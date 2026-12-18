@@ -1,21 +1,28 @@
 //! Host-owned file transport. Queue checkpoints live in the meta store.
 use super::*;
-use psf_guard_director_meta::transfer::{Destination, FileDelivery, Job, State as TransferState};
+use psf_guard_director_meta::transfer::{
+    Destination, FileDelivery, Job, State as TransferState, TransferPolicy,
+};
 use workflows::evidence::{self, Selection};
 mod prepare;
 mod worker;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "TransferRequest")]
 #[serde(deny_unknown_fields)]
 pub(super) struct Request {
     selection: Selection,
     #[serde(default)]
+    #[ts(optional = nullable)]
     output: Option<Output>,
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     confirm_wbpp_membership: bool,
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     automatic: bool,
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     upload_pending: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attempt: Option<Uuid>,
@@ -32,12 +39,47 @@ impl Request {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "TransferOutputKey")]
 #[serde(deny_unknown_fields)]
 pub(super) struct Output {
     job_id: String,
     group_index: usize,
     revision: String,
+}
+
+/// A stack of the selection's target and filter that a transfer can send
+/// in place of the raw frames.
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "TransferOutput")]
+pub(super) struct OutputChoice {
+    job_id: String,
+    group_index: usize,
+    revision: String,
+    label: String,
+    /// Made by the external stacking program, which records no list of the
+    /// frames it integrated.
+    wbpp: bool,
+    /// Integrates exactly the selected frames that were accepted.
+    matches_selection: bool,
+}
+
+impl OutputChoice {
+    /// The part of this choice a transfer request sends back.
+    fn key(self) -> Output {
+        Output {
+            job_id: self.job_id,
+            group_index: self.group_index,
+            revision: self.revision,
+        }
+    }
+}
+
+/// `{"outputs": …}`: the stacks a transfer of a selection can send.
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "TransferOutputs")]
+pub(super) struct Outputs {
+    outputs: Vec<OutputChoice>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -81,11 +123,16 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
 
 /// The transfer jobs and each connection's transfer policy. A server that
 /// runs no Director service lists no jobs and leaves out the policies.
-#[derive(Serialize)]
+///
+/// The jobs are the summaries the meta store keeps, which have the fields of
+/// [`TransferView`].
+#[derive(Serialize, ts_rs::TS)]
 struct TransferActivity {
+    #[ts(as = "Vec<TransferView>")]
     jobs: Vec<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    policies: Option<Vec<Value>>,
+    #[ts(optional)]
+    policies: Option<Vec<TransferPolicy>>,
 }
 
 async fn activity(
@@ -132,12 +179,15 @@ pub(in crate::server::director) async fn jobs(state: &Arc<AppState>) -> Result<V
 }
 
 /// A transfer job as the browser shows it, with its progress.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "TransferJob")]
 struct TransferView {
     id: Uuid,
     connection_id: Uuid,
     revision: u64,
     state: TransferState,
+    /// The catalog the request selected frames from.
+    #[ts(type = "string")]
     catalog: Value,
     label: String,
     total_files: usize,
@@ -155,7 +205,7 @@ struct TransferView {
 }
 
 /// `{"transfer": …}`: the job a start or a control changed.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 struct TransferChanged {
     transfer: TransferView,
 }
@@ -281,12 +331,19 @@ pub(super) async fn outputs(
     selection: Selection,
 ) -> Result<Value, Failure> {
     let (catalog, import) = prepare::context(state, service, b, &selection).await?;
-    blocking(move || prepare::outputs(&catalog, &import, &selection)).await?
+    reply(blocking(move || prepare::outputs(&catalog, &import, &selection)).await??)
 }
 
 /// `{"transfer_manifest": …}`: what a transfer job sends.
-#[derive(Serialize)]
+///
+/// The manifest is what the collaboration server receives. The browser
+/// shows its files; the rest is listed as `unknown`.
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "TransferManifestReply")]
 struct TransferManifest {
+    #[ts(
+        type = "{ version: number; task: string; night: string | null; panel: number; files: Array<{ kind: string; source: { path: string; bytes: number } }>; [key: string]: unknown }"
+    )]
     transfer_manifest: Value,
 }
 
@@ -314,6 +371,21 @@ pub(super) async fn manifest_view(
 pub(in crate::server::director) fn spawn(state: Arc<AppState>) {
     worker::spawn(state);
 }
+
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<Request>(),
+        declaration::<Output>(),
+        declaration::<Outputs>(),
+        declaration::<OutputChoice>(),
+        declaration::<TransferView>(),
+        declaration::<TransferActivity>(),
+        declaration::<TransferChanged>(),
+        declaration::<TransferManifest>(),
+    ]
+};
 
 pub(super) async fn policy(
     state: &Arc<AppState>,

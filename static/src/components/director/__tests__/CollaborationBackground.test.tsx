@@ -6,10 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
 import CollaborationBackground from '../CollaborationBackground';
-import type { CollaborationBackgroundReply, CollaborationConnection } from '../../../api/collaborationTypes';
+import type { CollaborationBackgroundReply, CollaborationConnection } from '../../../api/types';
 
 const connection: CollaborationConnection = { status: 'registered', binding: { id: 'connection', rig_id: 'rig', base_url: 'https://collab.example/', name: 'Rig', agent_id: '000000000001', allow_loopback_http: false, state: 'registered' } };
-const initial: CollaborationBackgroundReply = { policy: null, catalogs: [{ id: 'catalog', slug: 'rig-db', name: 'RedCat 61' }], projects: [{ id: '000000000002', name: 'M31' }], status: { running: false, last_started_ms: null, last_success_ms: null, next_run_ms: null, last_error: null, result: null } };
+const initial: CollaborationBackgroundReply = { connection_status: 'registered', policy: null, catalogs: [{ id: 'catalog', slug: 'rig-db', name: 'Test refractor' }], projects: [{ id: '000000000002', name: 'M31', project_id: 'project' }], status: { running: false, last_started_ms: null, last_success_ms: null, next_run_ms: null, last_error: null, result: null, reports: null, report_error: null, rejected_reports: [] } };
 function setup(canWrite = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><CollaborationBackground connection={connection} canWrite={canWrite} refresh={() => undefined} /></QueryClientProvider>);
@@ -36,7 +36,7 @@ describe('Automatic collaboration work', () => {
     }));
     setup();
     await userEvent.click(screen.getByText('Automatic work requests'));
-    await screen.findByText('Rig database: RedCat 61');
+    await screen.findByText('Rig database: Test refractor');
     await userEvent.click(screen.getByLabelText('Submit contribution reports automatically'));
     await userEvent.click(screen.getByRole('button', { name: 'Save automation' }));
     await waitFor(() => expect(requests.at(-1)).toMatchObject({ operation: 'background_configure', policy: { enabled: false, project_ids: [], automatic_reports: true, catalog_id: 'catalog' } }));
@@ -52,7 +52,7 @@ describe('Automatic collaboration work', () => {
     expect(requests).toEqual([]);
     await userEvent.click(screen.getByText('Automatic work requests'));
     expect(await screen.findByLabelText('Pull tonight automatically')).not.toBeChecked();
-    await screen.findByText('Rig database: RedCat 61');
+    await screen.findByText('Rig database: Test refractor');
     expect(screen.queryByRole('combobox', { name: 'Rig database' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Refresh interval (minutes)')).not.toBeInTheDocument();
     expect(screen.getByLabelText('M31')).not.toBeChecked();
@@ -76,7 +76,7 @@ describe('Automatic collaboration work', () => {
     }));
     const client = setup();
     await userEvent.click(screen.getByText('Automatic work requests'));
-    await screen.findByText('Rig database: RedCat 61');
+    await screen.findByText('Rig database: Test refractor');
     await userEvent.click(screen.getByLabelText('Pull tonight automatically'));
     await userEvent.click(screen.getByLabelText('M31'));
     data = { ...data, policy: { enabled: false, catalog_id: 'catalog', project_ids: ['000000000002'], interval_minutes: 60, activate: false, automatic_reports: true } };
@@ -115,7 +115,7 @@ describe('Automatic collaboration work', () => {
     server.use(http.post('/api/director/v1/collaboration/connection/work', () => HttpResponse.json({ success: true, data })));
     const client = setup();
     await userEvent.click(screen.getByText('Automatic work requests'));
-    await screen.findByText('Rig database: RedCat 61');
+    await screen.findByText('Rig database: Test refractor');
     data = { ...data, policy: { enabled: false, catalog_id: 'catalog', project_ids: [], interval_minutes: 15, activate: false, automatic_reports: true } };
     await act(() => client.invalidateQueries({ queryKey: ['collaboration-background', 'connection'] }));
     await waitFor(() => expect(screen.getByLabelText('Submit contribution reports automatically')).toBeChecked());

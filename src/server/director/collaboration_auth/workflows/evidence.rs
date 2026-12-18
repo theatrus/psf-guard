@@ -60,14 +60,16 @@ impl DirectorCapture {
 }
 
 /// A catalog a contribution report can draw its frames from.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationReportCatalog")]
 struct ReportCatalog {
     id: String,
     name: String,
 }
 
 /// An imported share a contribution report can answer.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationReportImport")]
 struct ReportImport {
     id: Uuid,
     name: Option<String>,
@@ -76,7 +78,8 @@ struct ReportImport {
 }
 
 /// Where the browser chooses what a contribution report covers.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationReportInputs")]
 struct ReportCandidates {
     catalogs: Vec<ReportCatalog>,
     imports: Vec<ReportImport>,
@@ -84,7 +87,8 @@ struct ReportCandidates {
 
 /// An accepted frame of the night that a contribution report could
 /// include, with the panel of the share it matches.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationCandidateImage")]
 struct CandidateImage {
     guid: Uuid,
     filter: String,
@@ -95,13 +99,15 @@ struct CandidateImage {
     source_digest: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationCandidateImages")]
 struct CandidateImages {
     images: Vec<CandidateImage>,
 }
 
 /// A contribution report and the frames it covers, for review.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationReportReview")]
 struct ReportReview {
     report: collaboration::ContributionReport,
     image_guids: Vec<Uuid>,
@@ -109,7 +115,8 @@ struct ReportReview {
 }
 
 /// A reviewed contribution report, queued for the next check-in.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationReportQueued")]
 struct ReportQueued {
     queued: psf_guard_director_meta::collaboration::QueuedReport,
     report: collaboration::ContributionReport,
@@ -147,7 +154,8 @@ pub(in crate::server::director::collaboration_auth) fn saved_path(
     crate::server::handlers::find_fits_file(catalog, image, target, filename).map_err(|_| held())
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(rename = "ContributionSelection")]
 #[serde(deny_unknown_fields)]
 pub(in crate::server::director::collaboration_auth) struct Selection {
     pub import_id: Uuid,
@@ -155,10 +163,28 @@ pub(in crate::server::director::collaboration_auth) struct Selection {
     pub panel: u32,
     pub image_guids: Vec<Uuid>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub source_digest: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub observing_night: Option<String>,
 }
+#[cfg(test)]
+pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
+    use crate::server::api_types::declaration;
+    &[
+        declaration::<ReportCandidates>(),
+        declaration::<ReportCatalog>(),
+        declaration::<ReportImport>(),
+        declaration::<CandidateImages>(),
+        declaration::<CandidateImage>(),
+        declaration::<automatic::AutomaticResult>(),
+        declaration::<ReportReview>(),
+        declaration::<ReportQueued>(),
+        declaration::<Selection>(),
+    ]
+};
+
 fn held() -> Failure {
     Failure(StatusCode::UNPROCESSABLE_ENTITY,"Report held: select accepted, saved images with stable GUIDs, matching exposures and fresh pixel solves; required calibration evidence must be present")
 }

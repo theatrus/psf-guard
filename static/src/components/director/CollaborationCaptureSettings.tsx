@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Plus, Save, X } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { CollaborationConnection, CollaborationSettings } from '../../api/collaborationTypes';
+import type { CollaborationConnection, CollaborationSettings } from '../../api/types';
 
 export default function CollaborationCaptureSettings({ connection, canWrite, onSaved, finish = false, onBusy }: {
   connection: CollaborationConnection; canWrite: boolean; onSaved: (settings: CollaborationSettings) => void; finish?: boolean; onBusy?: (busy: boolean) => void;

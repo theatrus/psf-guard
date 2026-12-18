@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Eye, Pause, Play, RotateCw, Upload, X } from 'lucide-react';
 import { apiClient } from '../../api/client';
-import type { ContributionSelection, CollaborationWorkInput } from '../../api/collaborationTypes';
-import type { TransferAction, TransferJob, TransferManifest } from '../../api/transferTypes';
-import { TRANSFER_QUERY_KEY } from '../../api/transferTypes';
+import type { ContributionSelection, CollaborationWorkInput } from '../../api/types';
+import type { TransferAction, TransferJob, TransferManifest } from '../../api/types';
+import { TRANSFER_QUERY_KEY } from '../../api/types';
 import { collaborationPanelNumber } from './collaborationPanels';
 import './CollaborationTransfers.css';
+import { workReply } from './collaborationUi';
 
 const transferLabel = (state: TransferJob['state']) => ({ preparing: 'Checking files', review: 'Review required', queued: 'Pending', uploading: 'Uploading', paused: 'Paused', retry: 'Retry scheduled', needs_review: 'Needs attention', complete: 'Uploaded', cancelled: 'Canceled' })[state];
 const transferBytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
@@ -35,7 +36,7 @@ export default function CollaborationTransfers({ connection, selection, canWrite
     refetchInterval: (q) => q.state.data?.jobs.some(j => ['preparing', 'queued', 'uploading'].includes(j.state)) ? 2000 : 10_000 });
   const mutation = useMutation({ retry: false, mutationFn: (input: CollaborationWorkInput) => apiClient.collaborationWork(connection, input),
     onSuccess: (result, input) => {
-      if (input.operation === 'transfer_manifest' && result.transfer_manifest) setManifest({ id: input.id, revision: input.revision, value: result.transfer_manifest });
+      if (input.operation === 'transfer_manifest') setManifest({ id: input.id, revision: input.revision, value: workReply('transfer_manifest', result).transfer_manifest });
       else void client.invalidateQueries({ queryKey: TRANSFER_QUERY_KEY });
     } });
   const output = outputs.data?.outputs?.find(o => `${o.job_id}:${o.group_index}:${o.revision}` === outputKey);
@@ -47,7 +48,7 @@ export default function CollaborationTransfers({ connection, selection, canWrite
     <h4>Contribution files</h4>
     <div className="rig-profile-grid">
       <label><input type="checkbox" disabled={policyBusy} checked={policy?.automatic ?? false} onChange={e => mutation.mutate({ operation: 'transfer_policy', automatic: e.target.checked, mode: policy?.mode ?? 'raw' })} />Upload accepted collaboration files automatically</label>
-      <label className="rig-profile-field"><span>Automatic files</span><select disabled={policyBusy} value={policy?.mode ?? 'raw'} onChange={e => mutation.mutate({ operation: 'transfer_policy', automatic: policy?.automatic ?? false, mode: e.target.value })}><option value="raw">Raw lights and matched calibration</option><option value="psf_guard">PSF Guard stacks</option></select></label>
+      <label className="rig-profile-field"><span>Automatic files</span><select disabled={policyBusy} value={policy?.mode ?? 'raw'} onChange={e => mutation.mutate({ operation: 'transfer_policy', automatic: policy?.automatic ?? false, mode: e.target.value === 'psf_guard' ? 'psf_guard' : 'raw' })}><option value="raw">Raw lights and matched calibration</option><option value="psf_guard">PSF Guard stacks</option></select></label>
     </div>
     <div className="rig-profile-grid"><label className="rig-profile-field"><span>Files to send</span>
       <select value={outputKey} disabled={!canWrite || mutation.isPending} onChange={e => { setOutput(e.target.value); setConfirmed(null); }}>

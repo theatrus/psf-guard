@@ -22,6 +22,8 @@ const MAX_FILTERS: usize = 32;
 const FULL_CIRCLE: u32 = 360 * MAS_PER_DEGREE;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteSource"))]
 pub struct Source {
     base_url: String,
     agent_id: String,
@@ -102,6 +104,8 @@ pub struct Profile {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteRequirements"))]
 pub struct Requirements {
     pub min_focal_length_mm: Option<f64>,
     pub max_focal_length_mm: Option<f64>,
@@ -127,6 +131,8 @@ pub struct Requirements {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteRegion"))]
 pub struct Region {
     pub icrs_ra_mas: u32,
     pub icrs_dec_mas: i32,
@@ -136,6 +142,8 @@ pub struct Region {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteCell"))]
 pub struct Cell {
     pub index: u32,
     pub row: u32,
@@ -145,6 +153,8 @@ pub struct Cell {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteProjectKind"))]
 pub enum Kind {
     Single,
     Mosaic,
@@ -153,6 +163,8 @@ pub enum Kind {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteShareState"))]
 pub enum State {
     Offered,
     Accepted,
@@ -164,6 +176,8 @@ pub enum State {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteReviewReason"))]
 pub enum ReviewReason {
     NotAccepted,
     UnknownKind,
@@ -191,18 +205,24 @@ pub fn panel_name(index: u32) -> String {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemotePanelDemand"))]
 pub struct PanelDemand {
     pub panel_index: u32,
     pub filter: String,
     pub exposure_ms: u64,
     pub requested_frames: u32,
-    /// Starfront data bands delivered through the physical `filter`.
+    /// The collaboration server's data bands delivered through the physical
+    /// `filter`. Left out when there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional))]
     pub channels: Vec<String>,
 }
 
 /// A proposed visit, not a Program, Allocation, reservation or dispatch permit.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteShare"))]
 pub struct Share {
     pub task_id: String,
     pub project_id: String,
@@ -230,6 +250,8 @@ pub struct Tonight {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteProject"))]
 pub struct Project {
     pub project_id: String,
     pub name: String,
@@ -244,6 +266,8 @@ pub struct Project {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "RemoteProjects"))]
 pub struct Projects {
     pub schema_version: u32,
     pub source: Source,

@@ -22,6 +22,8 @@ pub fn exposure_matches(requested_ms: u64, measured_ms: u64) -> bool {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationPreparedImport"))]
 pub struct PreparedImport {
     source: Source,
     night: String,
@@ -216,6 +218,7 @@ pub struct FrameEvidence {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MeasuredFootprint {
     pub ra: f64,
     pub dec: f64,
@@ -248,6 +251,7 @@ fn finite(v: f64, low: f64, high: f64) -> bool {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ContributionReport {
     project: String,
     task: String,
@@ -456,6 +460,8 @@ pub fn finalize_contribution_for_night(
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ContributionRecorded"))]
 pub struct Recorded {
     pub id: String,
     pub accepted: bool,
@@ -465,6 +471,8 @@ pub struct Recorded {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "ContributionVerdict"))]
 pub struct Verdict {
     pub accepted: bool,
     pub reasons: Vec<String>,

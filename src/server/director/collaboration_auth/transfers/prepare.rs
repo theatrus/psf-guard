@@ -119,7 +119,7 @@ pub(super) fn outputs(
     catalog: &DatabaseContext,
     import: &PreparedImport,
     selection: &Selection,
-) -> Result<Value, Failure> {
+) -> Result<Outputs, Failure> {
     let rows = rows(catalog, import, selection)?;
     let image = &rows.first().ok_or_else(invalid)?.1 .0;
     let ids = rows.iter().map(|(_, r)| r.0.id).collect::<BTreeSet<_>>();
@@ -128,11 +128,36 @@ pub(super) fn outputs(
         image.project_id,
         image.target_id,
     );
-    Ok(
-        json!({"outputs":entries.into_iter().filter(|(e,_)|e.group.filter_name.eq_ignore_ascii_case(&image.filter_name)).map(|(e,_)|{
-        let membership=e.group.frames.iter().filter(|f|matches!(f.disposition.as_str(),"reference"|"accepted")).map(|f|f.image_id).collect::<BTreeSet<_>>();
-        json!({"job_id":e.job_id,"group_index":e.group.index,"revision":e.artifact_revision,"label":format!("{} · {} · {}",if e.wbpp.is_some(){"WBPP"}else{"PSF Guard"},e.group.target_name,e.group.filter_name),"wbpp":e.wbpp.is_some(),"matches_selection":membership==ids})}).collect::<Vec<_>>()}),
-    )
+    let outputs = entries
+        .into_iter()
+        .filter(|(e, _)| e.group.filter_name.eq_ignore_ascii_case(&image.filter_name))
+        .map(|(e, _)| {
+            let membership = e
+                .group
+                .frames
+                .iter()
+                .filter(|f| matches!(f.disposition.as_str(), "reference" | "accepted"))
+                .map(|f| f.image_id)
+                .collect::<BTreeSet<_>>();
+            let program = if e.wbpp.is_some() {
+                "WBPP"
+            } else {
+                "PSF Guard"
+            };
+            OutputChoice {
+                label: format!(
+                    "{program} · {} · {}",
+                    e.group.target_name, e.group.filter_name
+                ),
+                job_id: e.job_id,
+                group_index: e.group.index,
+                revision: e.artifact_revision,
+                wbpp: e.wbpp.is_some(),
+                matches_selection: membership == ids,
+            }
+        })
+        .collect();
+    Ok(Outputs { outputs })
 }
 
 /// Metadata-only revalidation uses the same selection as preparation, without

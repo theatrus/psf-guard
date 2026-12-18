@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ExternalLink, Link2, RefreshCw, X } from 'lucide-react';
 import { apiClient, CollaborationRequestError } from '../../api/client';
-import type { CollaborationAction, CollaborationConnection, CollaborationReply } from '../../api/collaborationTypes';
+import type { CollaborationAction, CollaborationConnection, CollaborationAwaitingBrowser } from '../../api/types';
 import { collaborationMessage, connectionStates } from './collaborationUi';
 
 export default function CollaborationAuthorization({ connection, canWrite, refresh, onUpdate, onBusy }: {
@@ -11,7 +11,7 @@ export default function CollaborationAuthorization({ connection, canWrite, refre
 }) {
   const [code, setCode] = useState('');
   const [capabilities, setCapabilities] = useState<{ signin: boolean; pairing: boolean } | null>(null);
-  const [browser, setBrowser] = useState<CollaborationReply | null>(null);
+  const [browser, setBrowser] = useState<CollaborationAwaitingBrowser | null>(null);
   const operation = useMutation({ retry: false,
     mutationFn: ({ action, pairingCode }: { action: CollaborationAction; pairingCode?: string }) => apiClient.collaborationAction(connection.binding.id, action, pairingCode),
     onSuccess: (result, input) => {

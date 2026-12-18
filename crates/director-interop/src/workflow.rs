@@ -11,12 +11,16 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationFilterSetup"))]
 pub struct FilterSetup {
     pub exposure_seconds: f64,
     pub bandpass_nm: Option<f64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationSettings"))]
 pub struct Settings {
     pub binning: u32,
     pub colour: bool,
@@ -87,6 +91,8 @@ impl Settings {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CollaborationNight"))]
 pub struct Night {
     pub night: String,
     pub moon: f64,

@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[derive(ts_rs::TS)]
+#[ts(rename = "CollaborationVisit")]
 pub(super) struct Visit {
     pub import_id: Uuid,
     pub source_digest: String,
@@ -27,7 +28,8 @@ pub(super) const DDL: &str = "CREATE TABLE IF NOT EXISTS psf_guard_collaboration
 
 /// A share imported into a Director project, as the project's page lists
 /// it.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationProjectImport")]
 pub(super) struct ProjectImport {
     import_id: Uuid,
     rig_id: Uuid,
@@ -40,7 +42,8 @@ pub(super) struct ProjectImport {
 }
 
 /// `{"imports": …}`: the shares imported into a Director project.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(rename = "CollaborationActivationContext")]
 pub(super) struct ProjectImports {
     imports: Vec<ProjectImport>,
 }
@@ -575,7 +578,11 @@ pub(super) fn matching<'a>(
 #[cfg(test)]
 pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
     use crate::server::api_types::declaration;
-    &[declaration::<Visit>()]
+    &[
+        declaration::<Visit>(),
+        declaration::<ProjectImports>(),
+        declaration::<ProjectImport>(),
+    ]
 };
 
 #[cfg(test)]

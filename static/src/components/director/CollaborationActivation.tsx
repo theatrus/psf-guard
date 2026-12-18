@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
-import type { CollaborationVisit } from '../../api/collaborationTypes';
+import type { CollaborationVisit } from '../../api/types';
 import EarlyBeta, { COLLABORATION_BETA } from './EarlyBeta';
 import CollaborationLeaveDialog from './CollaborationLeaveDialog';
 import { leftSummary } from './collaborationLeaveText';

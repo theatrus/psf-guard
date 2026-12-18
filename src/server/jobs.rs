@@ -256,7 +256,7 @@ pub struct JobRow {
     pub state_label: Option<String>,
     /// The transfer job, as the transfers route lists it, for its controls.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, type = "import('../../api/transferTypes').TransferJob")]
+    #[ts(optional, type = "TransferJob")]
     pub transfer: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
