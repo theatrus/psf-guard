@@ -12,6 +12,8 @@ import { retryWhenBusy } from './retry';
 import { RigWeatherSummary } from './RigWeather';
 import { altitudeFromAirmass, cameraText, guidingText, lightTime, NEWEST_LIGHT_POLL_MS, trendSeries } from './rigCardsModel';
 import { describeRecent, describeSequence, describeSyncAction } from './syncLiveModel';
+import { RigProblem } from './RigProblems';
+import { rigProblemKey } from './rigReachModel';
 
 const STATE_LABEL: Record<DirectorRigStatusView['connectivity']['state'], string> = { online: 'Online', stale: 'Quiet', offline: 'Offline', never: 'Never seen' };
 
@@ -59,7 +61,8 @@ function RigCard({ view, now, receivedAt, tonight }: { view: DirectorRigStatusVi
   // Without a Director report, the Sync plugin's report is the rig's.
   const directorNow = view.status || !sequence ? describeNow(view, now) : null;
   const problems = view.sync?.problems ?? [];
-  const problemCount = errors.length + problems.length;
+  const reachProblems = view.reach?.problems ?? [];
+  const problemCount = errors.length + problems.length + reachProblems.length;
   const newest = lights.data?.newest ?? null;
   const pointing = pointingOf(view, now);
   const flip = view.sync?.sequence?.recent.meridian_flip_ms;
@@ -92,9 +95,10 @@ function RigCard({ view, now, receivedAt, tonight }: { view: DirectorRigStatusVi
       {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>}
     <Trend night={lights.data?.night ?? []} />
-    {(errors.length > 0 || problems.length > 0) && <ul className="live-card-messages" aria-label="Problems">
+    {problemCount > 0 && <ul className="live-card-messages" aria-label="Problems">
       {errors.map(error => <li key={error} className="director-error">{error}</li>)}
       {problems.map(problem => <li key={`${problem.action}:${problem.operation ?? ''}`} className="director-error">{describeSyncAction(problem)} <span className="director-muted">{formatAge(now - problem.at_ms)}</span></li>)}
+      {reachProblems.map(problem => <RigProblem key={rigProblemKey(problem)} problem={problem} slug={slug} now={now} item />)}
     </ul>}
     <footer className="live-card-foot">
       <div><span className="director-muted">Tonight: </span>{tonight}</div>

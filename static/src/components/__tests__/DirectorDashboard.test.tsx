@@ -13,6 +13,7 @@ const ok = (data: unknown) => ({ success: true, data, error: null });
 const NOW = 1_800_000_000_000;
 const rig = (id: string, name: string): DirectorRigStatusView['rig'] => ({ id, name, revision: 1 });
 const project = { id: 'pppppppp-pppp-4ppp-8ppp-pppppppppppp', name: 'Test nebula', revision: 1 };
+const noReach: NonNullable<DirectorRigStatusView['reach']> = { planning_pulled_ms: null, grades_pulled_ms: null, merged_ms: null, scheduling_applied_ms: null, changes_waiting: false, problems: [] };
 const online: DirectorRigStatusView = {
   rig: rig('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Refractor'), catalog_slug: 'refractor', catalog_name: 'Small refractor',
   status: { rig_id: 'a', session_id: 's1', reported_at_ms: NOW - 40_000, received_at_ms: NOW - 40_000,
@@ -182,6 +183,34 @@ describe('Director live dashboard', () => {
     mount([{ ...online, weather }]);
     expect(await screen.findByText(/^disconnected/)).toBeInTheDocument();
     expect(screen.queryByText(/5% cloud/)).toBeNull();
+  });
+
+  it('lists what keeps changes from a rig, opens its pairings, and gives when its plugins last pulled', async () => {
+    const opened: unknown[] = [];
+    const listen = (event: Event) => opened.push((event as CustomEvent).detail);
+    window.addEventListener('psf-guard:open-settings', listen);
+    server.use(http.get('/api/db/refractor/plugin-history', () => HttpResponse.json(ok([]))));
+    const reach: NonNullable<DirectorRigStatusView['reach']> = {
+      ...noReach, planning_pulled_ms: NOW - 2 * 86_400_000, merged_ms: NOW - 60_000, changes_waiting: true,
+      problems: [{ kind: 'duplicate_pairing', plugin: 'sync', name: 'Observatory PC', clients: [
+        { client_id: 'new', paired_at_ms: NOW - 86_400_000, last_contact_ms: NOW - 60_000, version: '1.2.3' },
+        { client_id: 'old', paired_at_ms: NOW - 30 * 86_400_000, last_contact_ms: null, version: null },
+      ] }],
+    };
+    try {
+      mount([{ ...online, reach }]);
+      const problem = await screen.findByTestId('rig-problem');
+      expect(problem).toHaveTextContent('The Sync plugin is paired 2 times as Observatory PC. Remove the pairings it no longer uses in Rig setup.');
+      expect(problem).toHaveTextContent('last call 1 min ago (1.2.3)');
+      expect(problem).toHaveTextContent('no calls');
+      expect(screen.getByTestId('changes-waiting')).toHaveTextContent("N.I.N.A. gets the latest plan changes at the Sync plugin's next Pull planning");
+      fireEvent.click(within(problem).getByRole('button', { name: 'Open Rig setup' }));
+      expect(opened).toEqual([{ intent: 'rigs', databaseId: 'refractor', field: 'plugins' }]);
+      fireEvent.click(screen.getByRole('button', { name: 'History' }));
+      expect(await screen.findByTestId('rig-reach')).toHaveTextContent('Planning pulled 2 d ago, captures sent 1 min ago');
+    } finally {
+      window.removeEventListener('psf-guard:open-settings', listen);
+    }
   });
 
   it('says when no rig exists yet', async () => {

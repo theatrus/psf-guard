@@ -313,6 +313,24 @@ pub struct PlanArgs {
     pub plan_id: String,
 }
 
+/// Which plugin a pairing belongs to.
+#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PairingPluginArg {
+    Sync,
+    Director,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct RemovePairingArgs {
+    /// The rig's id: `rig.id` in `get_live` or `list_rigs`.
+    pub rig: String,
+    /// `plugin` of the rig's `duplicate_pairing` problem.
+    pub plugin: PairingPluginArg,
+    /// `client_id` of the pairing to remove, from that problem's `clients`.
+    pub client_id: String,
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct RigArgs {
     /// The rig's id (a UUID): `rig.id` of a profile in `list_rigs`.
@@ -1533,6 +1551,37 @@ impl PsfGuardMcp {
         Ok(text_result(
             &json!({ "profiles": profiles, "status": status }),
         ))
+    }
+
+    #[tool(
+        description = "Remove one pairing of a rig's Sync or Director plugin, such as one left from pairing again that a `duplicate_pairing` problem in `get_live` lists. The plugin that used it can no longer call; pair it again to undo. Needs write access, and for a Sync pairing database management too."
+    )]
+    async fn remove_pairing(
+        &self,
+        Parameters(args): Parameters<RemovePairingArgs>,
+        ctx: RequestContext<RoleServer>,
+    ) -> ToolResult {
+        let rig = api::encode(&args.rig);
+        let client = api::encode(&args.client_id);
+        let path = match args.plugin {
+            PairingPluginArg::Director => format!("/director/v1/rigs/{rig}/clients/{client}"),
+            PairingPluginArg::Sync => {
+                let rigs = attempt!(self.get(&ctx, "/director/v1/rigs/status").await);
+                let slug = rigs
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|row| row["rig"]["id"].as_str() == Some(args.rig.as_str()))
+                    .and_then(|row| row["catalog_slug"].as_str().map(str::to_owned));
+                let Some(slug) = slug else {
+                    return Ok(failure(
+                        "No database is bound to that rig, so it has no Sync pairing. Check `rig.id` in get_live.",
+                    ));
+                };
+                format!("/databases/{}/clients/{client}", api::encode(&slug))
+            }
+        };
+        self.answer(&ctx, Method::DELETE, &path, None).await
     }
 
     #[tool(
