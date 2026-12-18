@@ -2186,6 +2186,15 @@ that becomes black, from 0 to 0.9.
 - On one layer, it keeps only the layer's bright parts in the picture.
 - On the picture, it darkens the sky and adds contrast.
 
+A new Black point starts from the sky of what it changes. PSF Studio
+samples the picture just before the step and sets **Amount** 2.7
+standard deviations of the sky's pixels below the sky, in the darkest
+channel. The sky darkens, and only a few of every thousand of its pixels
+become black. When a stretch has already made the sky black, Amount
+starts at 0 and the step changes nothing until you raise it. When the
+sky cannot be measured, Amount starts at 0.1, as does a Black point
+added from PSF Guard's web page.
+
 To set one layer's black point:
 
 1. Select the layer in the tree.

@@ -14,6 +14,12 @@
   and its message shows the field name, so a misspelt setting no longer
   answers `updated` while changing nothing.
   ([#1306](https://github.com/theatrus/psf-guard/issues/1306))
+- A new **Black point** in PSF Studio starts from the sky of what it
+  changes instead of at 0.1. PSF Studio measures the sky just before the
+  step and sets **Amount** below it, so the sky darkens and only a few of
+  every thousand of its pixels become black. Before, 0.1 often turned
+  most of a stretched sky black. A sky already at black gives 0; a sky
+  that cannot be measured still gives 0.1.
 - Darks from one session no longer read as stray light or noisy because
   their level drifts by a few ADU. The **Dark stray light** limits are now
   Suspect 2 and Poor 4 of the quietest dark's pixel spread, up from 0.5 and

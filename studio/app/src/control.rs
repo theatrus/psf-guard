@@ -1139,6 +1139,7 @@ impl Studio {
                         } else {
                             crate::image_steps::Accepts::Display
                         };
+                        let given = params.get("settings").is_some_and(|given| !given.is_null());
                         let mut step = StepRecord::new(StepKind::Operation {
                             operation: operation.to_string(),
                             accepts,
@@ -1172,6 +1173,12 @@ impl Studio {
                                 // works on them combined.
                                 step.combined = params["combined"].as_bool().unwrap_or(false);
                                 let id = step.id;
+                                // With no settings given, a step whose
+                                // start is measured from the picture
+                                // starts as the menus start it.
+                                if !given {
+                                    step = Self::start_measured(step);
+                                }
                                 // Where the step applies: one layer, the
                                 // picture, or the inputs its band names.
                                 // The document puts it where a new step of
@@ -1202,9 +1209,13 @@ impl Studio {
                                         .insert_step(stage, usize::MAX, step)
                                         .map(|()| Row::Final),
                                 }
-                                .map(|row| match row {
-                                    Row::Layer(layer) => Some(layer),
-                                    _ => None,
+                                .map(|row| {
+                                    let layer = match row {
+                                        Row::Layer(layer) => Some(layer),
+                                        _ => None,
+                                    };
+                                    self.measure_added(id, row);
+                                    layer
                                 });
                                 match inserted {
                                     Ok(layer) => {
