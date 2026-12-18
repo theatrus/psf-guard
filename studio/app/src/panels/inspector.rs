@@ -288,26 +288,13 @@ impl Studio {
                 "Add to this",
                 cx,
                 move |this, name| {
-                    let step = operation(name, Accepts::Display);
-                    let step_id = step.id;
-                    if this.document.insert_layer_step(id, step).is_ok() {
-                        this.selected = Row::LayerStep {
-                            layer: id,
-                            step: step_id,
-                        };
-                    }
+                    this.add_layer_step(id, operation(name, Accepts::Display));
                 },
             )))
             .child(Self::field(
                 "Tools",
                 self.tool_menu("layer-tool", "Run a tool on this", cx, move |this, step| {
-                    let step_id = step.id;
-                    if this.document.insert_layer_step(id, step).is_ok() {
-                        this.selected = Row::LayerStep {
-                            layer: id,
-                            step: step_id,
-                        };
-                    }
+                    this.add_layer_step(id, step);
                 }),
             ))
             .children(Self::help(
@@ -526,14 +513,7 @@ impl Studio {
                 "Add to this",
                 cx,
                 move |this, name| {
-                    let step = operation(name, Accepts::Display);
-                    let step_id = step.id;
-                    if this.document.insert_layer_step(id, step).is_ok() {
-                        this.selected = Row::LayerStep {
-                            layer: id,
-                            step: step_id,
-                        };
-                    }
+                    this.add_layer_step(id, operation(name, Accepts::Display));
                 },
             )))
             .group()
@@ -2406,14 +2386,7 @@ impl Studio {
             .child(Self::field(
                 "Adjust",
                 self.adjustment_menu("adjust-own", "Add to this", cx, move |this, name| {
-                    let step = operation(name, Accepts::Display);
-                    let step_id = step.id;
-                    if this.document.insert_layer_step(id, step).is_ok() {
-                        this.selected = Row::LayerStep {
-                            layer: id,
-                            step: step_id,
-                        };
-                    }
+                    this.add_layer_step(id, operation(name, Accepts::Display));
                 }),
             ))
             .group()
