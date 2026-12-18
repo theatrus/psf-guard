@@ -79,7 +79,24 @@ pub struct LocalTools {
     /// How many tasks the worker runs at once; a stack channel takes this
     /// share of its cores and memory.
     pub slots: usize,
+    /// What stacks a channel for a stack-channel task: PSF Guard's stack
+    /// previews. A worker without it does not offer to stack.
+    pub stack_channel: Option<ChannelStacker>,
 }
+
+/// Stacks one channel of a stack-channel task. It is given the task's spec,
+/// where each input is, the folder for the outputs, the folder for scratch
+/// files, the number of tasks the worker runs at once (the channel takes
+/// that share of the cores and memory), the task's stop and its report.
+pub type ChannelStacker = fn(
+    serde_json::Value,
+    &std::collections::BTreeMap<String, PathBuf>,
+    &Path,
+    &Path,
+    usize,
+    &crate::concurrency::Stop,
+    &mut dyn TaskReport,
+) -> Result<serde_json::Value, TaskError>;
 
 /// Waits for a person's work to end, unless the stop it is given fires.
 pub type YieldHook = Arc<dyn Fn(&dyn Fn() -> bool) + Send + Sync>;
@@ -131,7 +148,8 @@ impl LocalTools {
         if !rc_astro.is_empty() {
             work.push(TaskKind::RcAstroStep);
         }
-        if choice.takes_stack() {
+        let stacks = choice.takes_stack() && self.stack_channel.is_some();
+        if stacks {
             work.push(TaskKind::StackChannel);
         }
         (
@@ -140,12 +158,9 @@ impl LocalTools {
                 slots: 1,
                 work,
                 rc_astro,
-                stacking_version: choice
-                    .takes_stack()
+                stacking_version: stacks
                     .then(|| psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION.into()),
-                stacking_release: choice
-                    .takes_stack()
-                    .then(|| env!("CARGO_PKG_VERSION").into()),
+                stacking_release: stacks.then(|| env!("CARGO_PKG_VERSION").into()),
                 steps,
                 rc_astro_path: self
                     .rc_astro
@@ -322,7 +337,10 @@ pub fn execute(
                 stop,
                 report,
             } = context;
-            crate::server::stack_preview::remote_channel::execute(
+            let stack_channel = tools
+                .stack_channel
+                .ok_or("This worker cannot stack channels; update PSF Guard on it")?;
+            stack_channel(
                 spec,
                 inputs,
                 output_dir,
@@ -333,6 +351,29 @@ pub fn execute(
             )
         }
     }
+}
+
+/// This machine's host name, when it can be read.
+pub fn machine_name() -> Option<String> {
+    #[cfg(windows)]
+    let name = std::env::var("COMPUTERNAME").ok();
+    #[cfg(unix)]
+    let name = {
+        let mut buffer = [0u8; 256];
+        // SAFETY: gethostname writes at most `buffer.len()` bytes into it.
+        let read = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
+        (read == 0).then(|| {
+            let end = buffer
+                .iter()
+                .position(|byte| *byte == 0)
+                .unwrap_or(buffer.len());
+            String::from_utf8_lossy(&buffer[..end]).into_owned()
+        })
+    };
+    #[cfg(not(any(unix, windows)))]
+    let name: Option<String> = None;
+    name.map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
 }
 
 /// A file's SHA-256 in lowercase hex, and its size.
@@ -455,12 +496,48 @@ mod tests {
         assert!(!sharpen.takes_rc_astro_tool("bxt"));
     }
 
+    /// A stacker for tests that only read offers.
+    fn stacks_nothing(
+        _: serde_json::Value,
+        _: &std::collections::BTreeMap<String, PathBuf>,
+        _: &Path,
+        _: &Path,
+        _: usize,
+        _: &crate::concurrency::Stop,
+        _: &mut dyn TaskReport,
+    ) -> Result<serde_json::Value, TaskError> {
+        Err("This test stacks nothing".into())
+    }
+
+    #[test]
+    fn a_worker_offers_to_stack_only_when_it_has_a_stacker() {
+        let stack = WorkChoice::parse(&["stack".into()]).unwrap();
+        let (without, _) = LocalTools {
+            slots: 1,
+            ..Default::default()
+        }
+        .offers(4, &stack);
+        assert!(without.work.is_empty());
+        assert_eq!(without.stacking_version, None);
+        assert_eq!(without.stacking_release, None);
+        let (with, _) = LocalTools {
+            slots: 1,
+            stack_channel: Some(stacks_nothing),
+            ..Default::default()
+        }
+        .offers(4, &stack);
+        assert_eq!(with.work, vec![TaskKind::StackChannel]);
+        assert!(with.stacking_version.is_some());
+        assert!(with.stacking_release.is_some());
+    }
+
     #[test]
     fn a_worker_offers_the_noise_model_only_when_it_can_run_it() {
         let offers = |engine: Arc<dyn noise_model::Engine>, work: &[String]| {
             LocalTools {
                 seiza_models: Some(engine),
                 slots: 1,
+                stack_channel: Some(stacks_nothing),
                 ..Default::default()
             }
             .offers(4, &WorkChoice::parse(work).unwrap())

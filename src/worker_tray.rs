@@ -12,8 +12,8 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 
-use crate::commands::worker::control::{self, Connection, ControlClient, ControlFile};
-use crate::commands::worker::{WorkerControl, WorkerLaunch, WorkerStatus};
+use crate::worker::control::{self, Connection, ControlClient, ControlFile};
+use crate::worker::{WorkerControl, WorkerLaunch, WorkerStatus};
 
 /// How often the menu reads the worker's status.
 const REFRESH: Duration = Duration::from_secs(2);
@@ -34,7 +34,7 @@ pub fn run(settings: PathBuf) -> Result<()> {
             .spawn(move || {
                 let runtime = tokio::runtime::Runtime::new()?;
                 let launch = WorkerLaunch::Settings(settings);
-                let ran = runtime.block_on(crate::commands::worker::run_with(launch, control));
+                let ran = runtime.block_on(crate::worker::run_with(launch, control));
                 if let Err(error) = &ran {
                     tracing::error!("The worker stopped: {error:#}");
                 }
@@ -290,7 +290,7 @@ fn init_logging() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::worker::control::RunningTask;
+    use crate::worker::control::RunningTask;
 
     #[test]
     fn the_menu_explains_the_connection_the_work_and_the_pause() {

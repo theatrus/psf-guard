@@ -7,8 +7,8 @@
 use super::framing::{cover_warnings, rig_field, ShootingRig};
 use super::*;
 use crate::{
-    commands::sync::{sync_remote, RemoteDirection, RemoteSyncOptions},
     db_registry::PeerEntry,
+    server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
     server::{peers::registered_peers, rig_plugins},
     ts_schema::new_guid,
 };

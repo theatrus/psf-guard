@@ -5,7 +5,7 @@ use super::{
     source_fingerprint, StackGroupState, StackGroupStatus, StackJobState, StackPreviewJob,
     StackPreviewManager, MAX_REMEMBERED_JOBS,
 };
-use crate::server::file_body::file_body;
+use crate::file_body::file_body;
 use axum::{
     extract::{Path, State},
     http::{

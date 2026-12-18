@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
-    commands::sync::{sync_remote, RemoteDirection, RemoteSyncOptions},
     db_registry::{DbRegistry, PeerEntry},
+    server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
     server::{
         api::ApiResponse,
         handlers::{require_registry_path, AppError},
@@ -472,7 +472,7 @@ async fn pair(
     base_url: &str,
     code: &str,
 ) -> Result<crate::server::sync_client::RemotePairing, AppError> {
-    let client_name = crate::commands::worker::machine_name().unwrap_or_else(|| "PSF Guard".into());
+    let client_name = crate::remote_work::machine_name().unwrap_or_else(|| "PSF Guard".into());
     crate::server::sync_client::SyncClient::new(base_url, "")
         .map_err(|error| AppError::BadRequest(error.to_string()))?
         .pair(code, &client_name)

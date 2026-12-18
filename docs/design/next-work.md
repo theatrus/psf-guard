@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): the modules below the server no longer import from it, except `commands` and `remote_work` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` and `stack_preview` still use `AppState` |
 | 11 | [Starting values measured from the picture](#other-items) | Not started |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -232,16 +232,26 @@ server rather than reaching into it.
   the server: `color_steps` and `studio_sources` under `stack_preview`,
   `studio_flow` and `sync_client` under `server`.
 
+Done on 2026-12-17: the second step, so that `commands` and `remote_work`
+no longer import from the server either.
+
+- The worker command moved from `commands::worker` to `crate::worker`,
+  beside the tray and the desktop app's worker, which run it. The server
+  used only the machine's name from it, now `remote_work::machine_name`.
+- A worker's tools carry the function that stacks a channel
+  (`LocalTools::stack_channel`). The server and the worker command set it
+  to `stack_preview::remote_channel::execute`; a worker without it does
+  not offer to stack.
+- Remote sync moved from `commands::sync` to `server::sync_client`, beside
+  the client it drives. The Studio commands moved from `commands` to
+  `cli_main::studio_sources`.
+- `file_body` moved from the server to the crate root.
+- The test that sends a renamed light to a peer moved from
+  `renamed_lights` to `server::remote_sync`; the worker's tests start a
+  server, and moved with the worker command.
+
 Open:
 
-- `commands` and `remote_work` still import from the server, and the
-  server imports both. The import, export, sync, removal and worker code
-  in `commands` is library code the server runs; the commands that only
-  the command line runs are not. `remote_work` runs a worker's tasks, and
-  a stacking task runs `stack_preview::remote_channel`. Each needs its
-  library part separated from the part that sits above the server.
-- Tests in `renamed_lights` and `commands::worker` build server bundles
-  and a server.
 - `director` and `stack_preview` still use `AppState`. Its groups
   ([Group the server's shared state](#group-the-servers-shared-state))
   are the units a crate could take in place of the whole state.

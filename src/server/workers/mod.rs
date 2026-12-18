@@ -234,6 +234,7 @@ pub(crate) fn local_tools() -> LocalTools {
             .clone(),
         this_server: true,
         slots: 1,
+        stack_channel: Some(crate::server::stack_preview::remote_channel::execute),
     }
 }
 

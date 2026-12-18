@@ -25,7 +25,6 @@ pub mod show_images;
 pub mod sky_maps;
 pub mod stack_snr;
 pub mod stretch_to_png;
-pub mod studio_sources;
 pub mod studio_store;
 pub mod sync;
 pub mod template_removal;
@@ -33,7 +32,6 @@ pub mod update_grade;
 pub mod users;
 pub mod visualize_psf;
 pub mod visualize_psf_multi_common;
-pub mod worker;
 
 pub use analyze_fits::analyze_fits_and_compare;
 pub use annotate_stars::annotate_stars;

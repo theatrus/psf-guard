@@ -6,7 +6,7 @@ use super::{
     PREVIEW_MAX_DIMENSION,
 };
 use crate::concurrency::Stop;
-use crate::server::file_body::file_body;
+use crate::file_body::file_body;
 use axum::{
     extract::{Path, Query},
     http::{

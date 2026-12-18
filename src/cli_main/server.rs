@@ -23,7 +23,7 @@ pub(super) fn run_worker(args: WorkerArgs) -> Result<()> {
         work,
         slots,
     } = args;
-    use crate::commands::worker::{WorkerLaunch, WorkerSettings};
+    use crate::worker::{WorkerLaunch, WorkerSettings};
     let settings_path = || -> Result<std::path::PathBuf> {
         config
             .clone()
@@ -31,12 +31,12 @@ pub(super) fn run_worker(args: WorkerArgs) -> Result<()> {
             .map_or_else(WorkerSettings::default_path, Ok)
     };
     if tray {
-        crate::commands::worker::run_tray(settings_path()?)?;
+        crate::worker::run_tray(settings_path()?)?;
     } else if config.is_some() {
-        crate::commands::worker::run(WorkerLaunch::Settings(settings_path()?))?;
+        crate::worker::run(WorkerLaunch::Settings(settings_path()?))?;
     } else {
-        crate::commands::worker::run(WorkerLaunch::Arguments(Box::new(
-            crate::commands::worker::WorkerArgs {
+        crate::worker::run(WorkerLaunch::Arguments(Box::new(
+            crate::worker::WorkerArgs {
                 server: server.expect("clap requires --server"),
                 token,
                 name,
@@ -58,7 +58,7 @@ pub(super) fn run_worker(args: WorkerArgs) -> Result<()> {
 /// Runs `psf-guard worker-service`.
 pub(super) fn run_worker_service(action: WorkerServiceAction) -> Result<()> {
     use crate::cli::WorkerServiceAction;
-    use crate::commands::worker::{service, WorkerSettings};
+    use crate::worker::{service, WorkerSettings};
     match action {
         WorkerServiceAction::Install {
             config,

@@ -1856,7 +1856,7 @@ pub async fn get_wbpp_run_file(
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|e| AppError::InternalError(format!("opening {}: {e}", path.display())))?;
-    let body = crate::server::file_body::file_body_with_guard(file, protected);
+    let body = crate::file_body::file_body_with_guard(file, protected);
     axum::response::Response::builder()
         .header(header::CONTENT_TYPE, content_type)
         .header(

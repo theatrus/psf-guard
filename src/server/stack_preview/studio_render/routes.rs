@@ -225,7 +225,7 @@ async fn serve(
         );
     }
     response
-        .body(crate::server::file_body::file_body(file))
+        .body(crate::file_body::file_body(file))
         .map_err(|error| AppError::InternalError(error.to_string()))
 }
 

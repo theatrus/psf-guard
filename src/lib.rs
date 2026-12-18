@@ -15,6 +15,7 @@ pub mod desktop_log;
 #[cfg(any(feature = "tauri", test))]
 mod desktop_server;
 pub mod ephemeris;
+pub mod file_body;
 pub mod frame_derivatives;
 pub mod frame_stars;
 pub mod grading;
@@ -44,6 +45,7 @@ pub mod ts_sync;
 pub mod user_preferences;
 pub mod wbpp_output;
 pub mod web_step_defaults;
+pub mod worker;
 pub use psf_studio_core::verified_download;
 pub mod zero_point;
 

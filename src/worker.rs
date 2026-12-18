@@ -224,6 +224,7 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
             yield_to_person: None,
             this_server: false,
             slots: args.slots,
+            stack_channel: Some(crate::server::stack_preview::remote_channel::execute),
         },
         work: WorkChoice::parse(&args.work).map_err(anyhow::Error::msg)?,
         control: WorkerControl::default(),
@@ -242,30 +243,7 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
 /// without starting a process, which on Windows would open a console window
 /// for the tray worker.
 fn host_name() -> String {
-    machine_name().unwrap_or_else(|| "worker".into())
-}
-
-/// This machine's host name, when it can be read.
-pub(crate) fn machine_name() -> Option<String> {
-    #[cfg(windows)]
-    let name = std::env::var("COMPUTERNAME").ok();
-    #[cfg(unix)]
-    let name = {
-        let mut buffer = [0u8; 256];
-        // SAFETY: gethostname writes at most `buffer.len()` bytes into it.
-        let read = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-        (read == 0).then(|| {
-            let end = buffer
-                .iter()
-                .position(|byte| *byte == 0)
-                .unwrap_or(buffer.len());
-            String::from_utf8_lossy(&buffer[..end]).into_owned()
-        })
-    };
-    #[cfg(not(any(unix, windows)))]
-    let name: Option<String> = None;
-    name.map(|name| name.trim().to_string())
-        .filter(|name| !name.is_empty())
+    crate::remote_work::machine_name().unwrap_or_else(|| "worker".into())
 }
 
 /// Why a request to the server failed.
@@ -561,7 +539,7 @@ impl Client {
         let length = file.metadata().await.map(|metadata| metadata.len()).ok();
         let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(
             file,
-            crate::server::file_body::CHUNK,
+            crate::file_body::CHUNK,
         ));
         let mut request = self
             .task(
