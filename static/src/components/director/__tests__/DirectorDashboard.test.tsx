@@ -12,7 +12,7 @@ import type { DirectorRigStatusView } from '../../../api/types';
 const ok = (data: unknown) => ({ success: true, data, error: null });
 const NOW = 1_800_000_000_000;
 const rig = (id: string, name: string): DirectorRigStatusView['rig'] => ({ id, name, revision: 1 });
-const project = { id: 'pppppppp-pppp-4ppp-8ppp-pppppppppppp', name: 'Heart Nebula', revision: 1 };
+const project = { id: 'pppppppp-pppp-4ppp-8ppp-pppppppppppp', name: 'Test nebula', revision: 1 };
 /** What the server sends for a rig with no site: nothing to judge the sky by. */
 const noWeather = (rig_id: string): DirectorRigStatusView['weather'] => ({
   rig_id, site_id: null, evaluated_at_ms: NOW, cloud_threshold_percent: 30, dew_limit_celsius: null, reported: null, forecast: null,
@@ -20,16 +20,16 @@ const noWeather = (rig_id: string): DirectorRigStatusView['weather'] => ({
   forecast_conditions: { state: 'unknown', reason: 'no_site', valid_for_ms: 30_000 },
 });
 const online: DirectorRigStatusView = {
-  rig: rig('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'RedCat'), catalog_slug: 'redcat', catalog_name: 'RedCat 61',
+  rig: rig('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Refractor'), catalog_slug: 'refractor', catalog_name: 'Small refractor',
   status: { rig_id: 'a', session_id: 's1', reported_at_ms: NOW - 40_000, received_at_ms: NOW - 40_000,
-    payload: { phase: 'exposing', target_name: 'IC 1805 r1c1', operation: 'exposure', operation_started_ms: NOW - 200_000, queue_depth: 2, errors: ['guider lost the star once'] } },
+    payload: { phase: 'exposing', target_name: 'Test nebula r1c1', operation: 'exposure', operation_started_ms: NOW - 200_000, queue_depth: 2, errors: ['guider lost the star once'] } },
   status_age_ms: 40_000, status_stale: false, checkins: [],
   contacts: { program_pull: { at_ms: NOW - 3_600_000, detail: 'abcdef0123456789' }, check_in: { at_ms: NOW - 120_000, detail: 'ledger-1' }, status: { at_ms: NOW - 40_000, detail: 's1' } },
   connectivity: { state: 'online', last_contact_ms: NOW - 40_000, age_ms: 40_000 }, assignments: [{ project, activation_revision: 2, applied_at_ms: NOW - 86_400_000 }], pending_receipts: 5, active_projects: 3,
   weather: noWeather('a'), recent_operations: [], sync: null,
 };
 const quiet: DirectorRigStatusView = {
-  rig: rig('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'C925'), catalog_slug: 'c925', catalog_name: 'C925',
+  rig: rig('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Big SCT'), catalog_slug: 'big-sct', catalog_name: 'Big SCT',
   status: { rig_id: 'b', session_id: 's9', reported_at_ms: NOW - 3_000_000, received_at_ms: NOW - 3_000_000, payload: { phase: 'exposing' } },
   status_age_ms: 3_000_000, status_stale: true, checkins: [],
   contacts: { program_pull: null, check_in: null, status: { at_ms: NOW - 3_000_000, detail: 's9' } },
@@ -42,11 +42,11 @@ const never: DirectorRigStatusView = {
   active_projects: null, weather: noWeather('c'), recent_operations: [], sync: null,
 };
 
-function mount(rows: DirectorRigStatusView[]) {
+function mount(rows: DirectorRigStatusView[], entry = '/director?db=refractor&liveView=table') {
   server.use(http.get('/api/director/v1/rigs/status', () => HttpResponse.json(ok(rows))));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={client}><MemoryRouter initialEntries={['/director?db=redcat']}>{children}</MemoryRouter></QueryClientProvider>;
+    return <QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}>{children}</MemoryRouter></QueryClientProvider>;
   }
   return render(<DirectorDashboard />, { wrapper: Wrapper });
 }
@@ -59,12 +59,12 @@ describe('Director live dashboard', () => {
     mount([online, quiet, never]);
     expect(await screen.findByTestId('director-dashboard')).toBeInTheDocument();
     expect(screen.getByText('Online')).toBeInTheDocument();
-    expect(screen.getByText('exposing, IC 1805 r1c1, exposure for 3 min, 2 queued')).toBeInTheDocument();
+    expect(screen.getByText('exposing, Test nebula r1c1, exposure for 3 min, 2 queued')).toBeInTheDocument();
     expect(screen.getByText('guider lost the star once')).toBeInTheDocument();
     expect(screen.getByText(/5 saved, ungraded/)).toBeInTheDocument();
     expect(screen.getAllByText('Director')[0]).toHaveAttribute('title', expect.stringContaining('(rev abcdef01)'));
     // Projects link to the database's Active projects in the Library.
-    expect(screen.getByRole('link', { name: '3 active' })).toHaveAttribute('href', '/?db=redcat&dbfilter=redcat&show=active');
+    expect(screen.getByRole('link', { name: '3 active' })).toHaveAttribute('href', '/?db=refractor&dbfilter=refractor&show=active');
     // An old report is history, not the present.
     expect(screen.getByText('Offline')).toBeInTheDocument();
     expect(screen.getByText('exposing (stale, reported 50 min ago)')).toBeInTheDocument();
@@ -123,9 +123,9 @@ describe('Director live dashboard', () => {
     // Without its own report, Desert's row shows the Sync plugin's alone.
     expect(sequences[0]).toHaveTextContent(/^Exposing M 31: 300 s L, 3 of 30$/);
     expect(screen.queryByText('No report yet')).toBeNull();
-    // RedCat's Director report stays first; the Sync plugin's follows.
+    // Refractor's Director report stays first; the Sync plugin's follows.
     expect(sequences[1]).toHaveTextContent(/^Sync plugin: Exposing M 31/);
-    expect(screen.getByText('exposing, IC 1805 r1c1, exposure for 3 min, 2 queued')).toBeInTheDocument();
+    expect(screen.getByText('exposing, Test nebula r1c1, exposure for 3 min, 2 queued')).toBeInTheDocument();
   });
 
   it('lists the plans once, so a new database gets its rig, then reads the rigs again', async () => {
@@ -137,7 +137,7 @@ describe('Director live dashboard', () => {
     server.use(http.get('/api/director/v1/rigs/status', () => { reads++; return HttpResponse.json(ok(reads > 1 ? [online] : [])); }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
     render(<QueryClientProvider client={client}><MemoryRouter><DirectorDashboard /></MemoryRouter></QueryClientProvider>);
-    expect(await screen.findByText('RedCat 61')).toBeInTheDocument();
+    expect(await screen.findByText('Small refractor')).toBeInTheDocument();
     expect(listings).toBe(1);
     expect(reads).toBeGreaterThanOrEqual(2);
   });
@@ -151,7 +151,7 @@ describe('Director live dashboard', () => {
   });
 
   it("opens a rig's plugin history on click", async () => {
-    server.use(http.get('/api/db/redcat/plugin-history', () => HttpResponse.json(ok([
+    server.use(http.get('/api/db/refractor/plugin-history', () => HttpResponse.json(ok([
       { at_ms: NOW - 120_000, action: 'image_upload', outcome: 'ok', operation: 'light', detail: 'M31_0002.fits' },
       { at_ms: NOW - 600_000, action: 'apply', outcome: 'refused', operation: 'merge', detail: 'destination changed' },
     ]))));

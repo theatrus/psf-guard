@@ -47,6 +47,7 @@ pub use import_routes::{
 pub(crate) use import_routes::{
     run_import, spawn_import_job, spawn_import_job_with_trigger, spawn_quality_backfill,
 };
+pub use newest_lights::get_newest_lights;
 pub use overview::{get_overall_stats, get_projects_overview, get_targets_overview};
 #[cfg(test)]
 use quality_scan_routes::quality_scan_source;
@@ -130,6 +131,7 @@ mod export_routes;
 mod image_files;
 mod image_routes;
 mod import_routes;
+pub(in crate::server) mod newest_lights;
 mod overview;
 mod quality_scan_routes;
 mod sequence;

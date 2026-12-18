@@ -42,6 +42,16 @@ export const imagesApi = {
     return data.data;
   },
 
+  /** The catalog's newest light and the frames of its night, oldest first. */
+  getNewestLights: async (dbId: string): Promise<import('../types').NewestLights> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<import('../types').NewestLights>>(
+      dbPath(dbId, '/images/newest')
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to read the newest light');
+    return data.data;
+  },
+
   getImages: async (dbId: string, query: ImageQuery): Promise<Image[]> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.get<ApiResponse<Image[]>>(dbPath(dbId, '/images'), {

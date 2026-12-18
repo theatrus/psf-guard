@@ -6,6 +6,13 @@
 
 ## Changes
 
+- **Rigs › Live** shows each rig as a card with the newest light in its
+  database. Click the preview to open the light in **Images**. Each card
+  also shows what the rig is doing, the light's guiding RMS, camera
+  temperature, star count and HFR, a chart of HFR and guiding over the
+  night, and the rig's problems. A new light appears within a minute of the
+  server receiving it. Click **Table** to see the rigs as rows, as before.
+  ([#1320](https://github.com/theatrus/psf-guard/issues/1320))
 - In Settings, a rig's pages, **Sites** and **Exposure templates** use the
   full width of Settings, which stays centered on a wide screen. Before, they
   sat in a narrow column at the left. When the rig's page is narrow, **Rig
