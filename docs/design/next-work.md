@@ -75,6 +75,13 @@ later items read the same project and rig settings. See
 | 31 | [The night's plan beside what was captured](#the-nights-plan-beside-what-was-captured) ([#1303](https://github.com/theatrus/psf-guard/issues/1303)) | Done (2026-12-18): forecasts saved per rig and night before dusk; night details list planned beside captured by target and filter and grade, and the time between exposures, split by a Director rig's reported steps. Reusing measured step times as forecast timings is left open |
 | 32 | [Correct a panel's planned angle after capture](#correct-a-panels-planned-angle-after-capture) ([#1302](https://github.com/theatrus/psf-guard/issues/1302)) | Done (2026-12-18): reproduced; a locked panel can plan its target at the angle its frames were shot at |
 
+The sixth round, proposed on 2026-12-18: an issue filed that day. See
+[Act on many calibration frames at once](#act-on-many-calibration-frames-at-once).
+
+| # | Item | Status |
+|---|---|---|
+| 33 | [Act on many calibration frames at once](#act-on-many-calibration-frames-at-once) ([#1335](https://github.com/theatrus/psf-guard/issues/1335)) | Proposed (2026-12-18): waits for the user's choice on files |
+
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
 
@@ -922,6 +929,28 @@ the cards near the view once it shows more than 2,000. The page went from
 733,375 elements to about 4,200. Still open: the 30-second refresh reads
 every page again, though unchanged data redraws nothing. Sequence draws
 one target's frames at a time, so it was not changed.
+
+### Act on many calibration frames at once
+
+[#1335](https://github.com/theatrus/psf-guard/issues/1335): a library with
+many unusable calibration frames, such as flats graded too dim, has to be
+handled one frame at a time, and the frames' files stay in the folders.
+
+A flat graded Poor already stays out of masters and exports. What is
+missing is acting on many frames at once, and moving their files.
+Proposed:
+
+1. On the calibration page, filter frames by reason, such as **too dim**,
+   beside the grade filter.
+2. Keep out every frame the filter shows, after a confirmation that counts
+   them. Each frame then shows **Kept out by hand**, as **Keep out** does
+   for one frame.
+3. Let the reject archive take calibration frames kept out, with a dry
+   run, no overwrites and a restore, as it does for rejected lights
+   ([reject archive](reject-archive.md)).
+
+PSF Guard never deletes raw frames, so the archive moves files rather than
+deleting them. Whether to delete files as well is the user's choice.
 
 ## Rigs and planning
 
