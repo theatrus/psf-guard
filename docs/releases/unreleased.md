@@ -6,6 +6,16 @@
 
 ## Changes
 
+- You can set Target Scheduler's **Flats handling** once for every project
+  on a rig, a site or all rigs, beside the other scheduling defaults. In
+  **Settings › Rig setup › Limits and delivery**, set it, save, and click
+  **Apply** to write it into every project in the rig's database, including
+  projects with no frames yet. Projects PSF Guard creates take the value too.
+  The choices now match Target Scheduler's: **Within 10 days** and
+  **Within 14 days** are offered, and a project's own editor lists cadences
+  in days, not sessions. An MCP client with write access can now save these
+  defaults with `save_preferences`.
+  ([#1305](https://github.com/theatrus/psf-guard/issues/1305))
 - **Rigs › Live** lists a problem when a rig's Sync plugin sends captures
   but has not pulled planning for three days, when a Director rig calls in
   but has not pulled its program for six hours, and when a plugin is paired

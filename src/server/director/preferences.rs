@@ -57,8 +57,10 @@ async fn save(
     Extension(access): Extension<RequestAccess>,
     Json(settings): Json<Settings>,
 ) -> Response {
-    if let Err(response) = pairing::operator(&access) {
-        return *response;
+    // Any caller with write access saves preferences, an MCP client's API
+    // token included, as it may apply rig scheduling.
+    if access.role != crate::server::auth::AccessRole::ReadWrite {
+        return Error::Denied("Saving observing preferences requires write access").into_response();
     }
     let result = async {
         if scope != settings.scope || id != settings.scope_id {

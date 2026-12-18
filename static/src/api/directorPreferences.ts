@@ -26,6 +26,10 @@ export interface SchedulingOverrides {
   filter_switch_frequency?: number | null;
   dither_every?: number | null;
   smart_exposure_order?: boolean | null;
+  /** Target Scheduler's `flatsHandling`: 0 off; 1, 2, 3, 5, 7, 10 or 14,
+   *  within that many days of a night's lights; 100 at target completion;
+   *  200 only through the Immediate Flats instruction. */
+  flats_handling?: number | null;
 }
 export interface SchedulingValues {
   minimum_time_minutes: number;
@@ -39,6 +43,7 @@ export interface SchedulingValues {
   filter_switch_frequency: number;
   dither_every: number;
   smart_exposure_order: boolean;
+  flats_handling: number;
 }
 export interface ObservingSettings {
   scope: PreferenceScope;
