@@ -265,22 +265,24 @@ pub(crate) fn spawn_site_forecasts<S: Host>(state: &Arc<S>) {
 
 /// Keep the night plans someone read lately current.
 pub(crate) fn spawn_night_plan_refresh<S: Host>(state: &Arc<S>) {
-    crate::server::schedule::every(
-        &state.shared_server(),
+    crate::server::schedule::every_until(
+        state,
+        state.shutdown(),
         "night plan refresh",
         crate::server::schedule::Every::period(night_plans::REFRESH_EVERY),
-        night_plans::refresh_kept,
+        night_plans::refresh_kept::<S>,
     );
 }
 
 /// Send each rig's plan for tonight before dusk at its site, while that
 /// alert is on.
 pub(crate) fn spawn_tonights_plan_alerts<S: Host>(state: &Arc<S>) {
-    crate::server::schedule::every(
-        &state.shared_server(),
+    crate::server::schedule::every_until(
+        state,
+        state.shutdown(),
         "tonight's plan alerts",
         crate::server::schedule::Every::period(night_plans::tonights_plan::LOOK_EVERY),
-        night_plans::tonights_plan::look,
+        night_plans::tonights_plan::look::<S>,
     );
 }
 
@@ -1089,7 +1091,7 @@ fn enabled<S: Host>(state: &S) -> Result<Arc<Service>, Error> {
 /// server's database-management permission on top.
 fn writable<S: Host>(state: &S) -> Result<Arc<Service>, Error> {
     let service = enabled(state)?;
-    if !state.access().database_management_allowed() {
+    if !state.database_management_allowed() {
         return Err(Error::Forbidden);
     }
     Ok(service)
@@ -1113,7 +1115,7 @@ async fn status<S: Host>(State(state): State<Arc<S>>) -> Json<ApiResponse<Status
         protocol_version: 1,
         enabled: service.is_some(),
         instance_id: service.map(|s| s.instance_id),
-        database_management: state.access().database_management_allowed(),
+        database_management: state.database_management_allowed(),
     }))
 }
 

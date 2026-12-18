@@ -239,13 +239,7 @@ pub(super) async fn pull<S: Host>(
     if query.coordinator_instance_id != service.instance_id {
         return Err(Error::WrongRig.into());
     }
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let if_none_match = headers
         .get(IF_NONE_MATCH)

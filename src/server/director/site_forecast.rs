@@ -47,8 +47,9 @@ pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
 
 /// Refresh each site's forecast when it is due, while the server runs.
 pub(crate) fn spawn<S: Host>(state: &Arc<S>) {
-    crate::server::schedule::every(
-        &state.shared_server(),
+    crate::server::schedule::every_until(
+        state,
+        state.shutdown(),
         "site forecast",
         crate::server::schedule::Every::after(Duration::from_secs(60), CHECK_EVERY),
         |state| async move { refresh_due(&state).await },

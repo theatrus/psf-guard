@@ -502,13 +502,7 @@ pub(super) async fn get<S: Host>(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Mosaic>>, Error> {
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     let instance_id = service.instance_id;
     let mosaic = service
         .clone()

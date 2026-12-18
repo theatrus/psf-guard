@@ -247,13 +247,7 @@ async fn save<S: Host>(
         ));
     }
     let service = writable(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     let instance = service.instance_id;
     let context = service
         .clone()

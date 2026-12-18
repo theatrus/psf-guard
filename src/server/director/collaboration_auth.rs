@@ -142,10 +142,7 @@ fn conflict() -> Failure {
 }
 fn registry<S: Host>(state: &S) -> Result<PathBuf, Failure> {
     state
-        .registry()
-        .path
-        .read()
-        .map_err(|_| invalid())?
+        .registry_path()
         .as_deref()
         .map(credentials::path)
         .ok_or(Failure(
@@ -171,7 +168,7 @@ fn check_operator<S: Host>(
     access: &RequestAccess,
     headers: &HeaderMap,
 ) -> Result<String, NotOperator> {
-    if !state.access().database_management_allowed()
+    if !state.database_management_allowed()
         || access.api_token
         || access.role != auth::AccessRole::ReadWrite
     {
@@ -189,7 +186,7 @@ fn check_operator<S: Host>(
             .ok_or(NotOperator::BadOrigin)?;
         let expected = reqwest::Url::parse(&format!("{}://{host}", origin.scheme()))
             .map_err(|_| NotOperator::BadOrigin)?;
-        let tauri = state.access().anonymous_trusted()
+        let tauri = state.anonymous_trusted()
             && matches!(
                 origin.as_str(),
                 "http://tauri.localhost/" | "https://tauri.localhost/" | "tauri://localhost"
@@ -201,7 +198,7 @@ fn check_operator<S: Host>(
             return Err(NotOperator::CrossOrigin);
         }
     }
-    auth::setup_owner(state.server(), headers).ok_or(NotOperator::SignIn)
+    state.setup_owner(headers).ok_or(NotOperator::SignIn)
 }
 
 fn operator<S: Host>(

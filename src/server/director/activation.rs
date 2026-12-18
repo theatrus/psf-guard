@@ -9,8 +9,8 @@ use super::*;
 use crate::server::director::Host;
 use crate::{
     db_registry::PeerEntry,
+    server::rig_plugins,
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
-    server::{peers::registered_peers, rig_plugins},
     ts_schema::new_guid,
 };
 use psf_guard_director_core::{bandpass::frames_for_hours, framing::Panel};
@@ -219,7 +219,7 @@ pub(super) async fn last<S: Host>(
     State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Last>>, Error> {
-    let peers = registered_peers(state.server());
+    let peers = state.registered_peers();
     let catalogs = state.all_databases();
     let instance = enabled(&state)?.instance_id;
     let activation = enabled(&state)?
@@ -484,13 +484,7 @@ async fn execute_guarded<S: Host>(
     } else {
         enabled(&state)?
     };
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     // A check or a preview runs on an in-memory copy of each rig's planning
     // tables, taken in one read transaction, and writes nothing, so it skips
     // the turn at the rig databases that discovery, adoption and activations
@@ -504,11 +498,11 @@ async fn execute_guarded<S: Host>(
         Some(admit(&service.discovery_admission).await?)
     };
     let sync_guard = if expected.is_some() {
-        Some(state.transfers().apply_lock.lock().await)
+        Some(state.transfer_apply_lock().lock().await)
     } else {
         None
     };
-    let peers = registered_peers(state.server());
+    let peers = state.registered_peers();
     let known_peers = peers.clone();
     let delivery_state = state.clone();
     let orbits = super::comet_track::CometOrbits::load(state.astrometry());
@@ -1597,14 +1591,8 @@ pub(super) async fn push<S: Host>(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<PushReport>>, ActivationError> {
     let service = writable(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
-    let peers = registered_peers(state.server());
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let peers = state.registered_peers();
     let registered: std::collections::BTreeSet<String> =
         peers.iter().map(|peer| peer.id.clone()).collect();
     let instance = service.instance_id;

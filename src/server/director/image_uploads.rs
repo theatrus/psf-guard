@@ -47,13 +47,7 @@ async fn paired_database<S: Host>(
     service: &Service,
     client: &Client,
 ) -> Result<Option<Arc<DatabaseContext>>, AppError> {
-    let catalogs: Vec<_> = state
-        .databases()
-        .read()
-        .map_err(|_| AppError::InternalError("the database list could not be read".into()))?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<_> = state.all_databases();
     let (instance, catalog) = (service.instance_id, client.catalog_id);
     blocking(move || {
         identified_catalogs(&catalogs, instance)

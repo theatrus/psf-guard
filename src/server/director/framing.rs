@@ -167,13 +167,7 @@ pub(super) async fn put_draft<S: Host>(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     let instance_id = service.instance_id;
     // Only the server reads frames, so the shot geometry a locked panel is
     // drawn from is the server's own reading, written here whatever the
@@ -372,13 +366,7 @@ pub(super) async fn rig_profiles<S: Host>(
     State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Vec<RigProfileSummary>>>, Error> {
     let service = enabled(&state)?;
-    let catalogs: Vec<_> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<_> = state.all_databases();
     let summaries = service
         .clone()
         .with_reader(move |store| {

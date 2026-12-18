@@ -54,8 +54,9 @@ pub(crate) fn spawn<S: Host>(state: Arc<S>) {
     if state.director().is_none() {
         return;
     }
-    crate::server::schedule::every(
-        &state.shared_server(),
+    crate::server::schedule::every_until(
+        &state,
+        state.shutdown(),
         "collaboration refresh",
         crate::server::schedule::Every::after(Duration::ZERO, Duration::from_secs(30)),
         |state| async move {
@@ -67,7 +68,7 @@ pub(crate) fn spawn<S: Host>(state: Arc<S>) {
 }
 
 pub(super) async fn sweep<S: Host>(state: &Arc<S>) -> Result<(), Failure> {
-    if !state.access().database_management_allowed() {
+    if !state.database_management_allowed() {
         return Ok(());
     }
     let service = writable(state)?;

@@ -1523,14 +1523,8 @@ pub(super) async fn list<S: Host>(
     State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<PlanList>>, Error> {
     let service = enabled(&state)?;
-    let management = state.access().database_management_allowed();
-    let catalogs: Vec<_> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let management = state.database_management_allowed();
+    let catalogs: Vec<_> = state.all_databases();
     let (sources, mut warnings) = blocking({
         let service = service.clone();
         move || {

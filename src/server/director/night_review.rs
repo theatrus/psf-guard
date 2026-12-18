@@ -155,13 +155,7 @@ async fn review<S: Host>(
     Path((rig, date)): Path<(Uuid, NightDate)>,
 ) -> Result<Json<ApiResponse<Review>>, Error> {
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     let instance = service.instance_id;
     let read = service
         .with_reader(move |store| {

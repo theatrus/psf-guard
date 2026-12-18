@@ -50,13 +50,7 @@ async fn exchange<S: Host>(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| Uuid::parse_str(v).ok())
         .ok_or(Error::Invalid)?;
-    let catalogs: Vec<_> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<_> = state.all_databases();
     let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let instance = service.instance_id;
     let catalog = input.catalog_id;

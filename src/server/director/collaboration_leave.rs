@@ -336,7 +336,7 @@ async fn leave_now<S: Host>(
 ) -> Result<LeaveOutcome, Error> {
     let _gate = remote::hold(&service).await?;
     let catalogs = admit(&service.discovery_admission).await?;
-    let sync = state.transfers().apply_lock.lock().await;
+    let sync = state.transfer_apply_lock().lock().await;
     let (preview, contexts, collaboration) = read_preview(&state, &service, id).await?;
     if let Some(refusal) = preview.refusal {
         return Err(Error::Refused(refusal));

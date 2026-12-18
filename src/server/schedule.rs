@@ -47,13 +47,30 @@ pub fn every<F, Fut>(
     state: &Arc<AppState>,
     name: &'static str,
     when: Every,
-    mut run: F,
+    run: F,
 ) -> tokio::task::JoinHandle<()>
 where
     F: FnMut(Arc<AppState>) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    let shutdown = Arc::clone(&state.shutdown);
+    every_until(state, &state.shutdown, name, when, run)
+}
+
+/// [`every`] for any shared state, such as the planner's host, which stops
+/// when `shutdown` does or when `state` is dropped.
+pub fn every_until<S, F, Fut>(
+    state: &Arc<S>,
+    shutdown: &Arc<crate::server::shutdown::Shutdown>,
+    name: &'static str,
+    when: Every,
+    mut run: F,
+) -> tokio::task::JoinHandle<()>
+where
+    S: Send + Sync + 'static,
+    F: FnMut(Arc<S>) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    let shutdown = Arc::clone(shutdown);
     let state = Arc::downgrade(state);
     tokio::spawn(async move {
         let mut wait = when.first;

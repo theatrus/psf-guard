@@ -204,7 +204,8 @@ pub(super) async fn put<S: Host>(
     if let Some(peer) = edit.peer_id.clone() {
         let state = state.clone();
         let known = blocking(move || {
-            crate::server::peers::registered_peers(state.server())
+            state
+                .registered_peers()
                 .iter()
                 .any(|entry| entry.id == peer)
         })

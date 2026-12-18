@@ -57,7 +57,7 @@ impl Staged {
 impl Drop for Staged {
     fn drop(&mut self) {
         for (slug, id) in &self.previews {
-            let _ = self.state.transfers().previews.discard(id, slug);
+            let _ = self.state.transfer_previews().discard(id, slug);
         }
     }
 }
@@ -422,14 +422,13 @@ pub(super) fn stage<S: Host>(state: &S, context: &str, push: &mut Push) -> anyho
         .context("Missing approved TS projection")?
         .lock()
         .map_err(|_| anyhow::anyhow!("Planning projection lock was poisoned"))?;
-    let snapshot = state.transfers().previews.create_empty_source_snapshot()?;
+    let snapshot = state.transfer_previews().create_empty_source_snapshot()?;
     let store = || -> anyhow::Result<String> {
         let path = state
-            .transfers()
-            .previews
+            .transfer_previews()
             .source_snapshot_path_for_file(&snapshot)?;
         copy.backup("main", &path, None::<fn(rusqlite::backup::Progress)>)?;
-        let record = state.transfers().previews.store_activation(
+        let record = state.transfer_previews().store_activation(
             context.into(),
             request(context),
             snapshot.clone(),
@@ -441,7 +440,7 @@ pub(super) fn stage<S: Host>(state: &S, context: &str, push: &mut Push) -> anyho
     match store() {
         Ok(id) => push.ts_sync.as_mut().unwrap().preview_id = Some(id),
         Err(error) => {
-            state.transfers().previews.remove_source_snapshot(&snapshot);
+            state.transfer_previews().remove_source_snapshot(&snapshot);
             return Err(error);
         }
     }
@@ -474,7 +473,7 @@ async fn send_inner<S: Host>(
     delivery: TsSyncDelivery,
     automatic: bool,
 ) -> Push {
-    let _guard = state.transfers().apply_lock.lock().await;
+    let _guard = state.transfer_apply_lock().lock().await;
     let mut push = Push {
         peer_id: format!("ts:{}", context.id),
         peer_name: format!("Target Scheduler ({})", context.name),
@@ -491,7 +490,7 @@ async fn send_inner<S: Host>(
         ts_sync: Some(delivery.clone()),
     };
     let send = async {
-        if automatic && (state.shutdown().is_stopping() || state.jobs().ts_sync.stopped(&context.id)) {
+        if automatic && (state.shutdown().is_stopping() || state.ts_sync_stopped(&context.id)) {
             return Err("TS planning delivery was stopped.".into());
         }
         let current = service.clone().query(move |store| Ok(store.activation(waiting.project)?.is_some_and(|a| a.revision == waiting.revision))).await
@@ -500,10 +499,10 @@ async fn send_inner<S: Host>(
         let connected = state.get_database(&context.id).filter(|c| is_current(c, &delivery))
             .ok_or("This TS connection was removed or changed. Preview and activate again.")?;
         let preview_id = delivery.preview_id.as_ref().ok_or("TS was unavailable in the activation preview. Preview and activate again before sending planning.")?;
-        let record = state.transfers().previews.get(preview_id).map_err(|e| e.to_string())?
+        let record = state.transfer_previews().get(preview_id).map_err(|e| e.to_string())?
             .filter(|r| r.activation && r.local_db_id == context.id && r.request.peer_db_id == push.peer_id && matches!(r.request.kind, SchedulerSyncKind::PushPlanning))
             .ok_or("The approved TS transfer expired or was removed. Preview and activate again.")?;
-        let source = state.transfers().previews.source_snapshot_path(&record).map_err(|e| e.to_string())?;
+        let source = state.transfer_previews().source_snapshot_path(&record).map_err(|e| e.to_string())?;
         let destination = PathBuf::from(&connected.ts_sync.as_ref().unwrap().source_path);
         let server = state.shared_server();
         let run = |dry_run, guard| {
@@ -551,7 +550,7 @@ async fn send_inner<S: Host>(
         && push.applied
         && let Some(id) = delivery.preview_id
     {
-        let _ = state.transfers().previews.discard(&id, &context.id);
+        let _ = state.transfer_previews().discard(&id, &context.id);
     }
     if let Err(error) = recorded {
         tracing::warn!(?error, "Could not record TS activation delivery");
@@ -612,7 +611,7 @@ pub(super) async fn retry_pending<S: Host>(state: &Arc<S>, slug: &str) -> anyhow
         .map_err(|e| anyhow::anyhow!("Reading pending TS planning deliveries: {e:?}"))?;
     let mut failures = Vec::new();
     for (waiting, delivery) in pending {
-        if state.shutdown().is_stopping() || state.jobs().ts_sync.stopped(slug) {
+        if state.shutdown().is_stopping() || state.ts_sync_stopped(slug) {
             break;
         }
         let push = send_inner(state, &service, &context, waiting, delivery, true).await;

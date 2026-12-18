@@ -912,7 +912,7 @@ async fn compute<S: Host>(
     let first_night = request.first_night;
     let draft = request.override_draft;
     let ts_draft = request.ts_draft;
-    let database_management = state.access().database_management_allowed();
+    let database_management = state.database_management_allowed();
     let chosen: Option<std::collections::BTreeSet<Uuid>> = request
         .rigs
         .filter(|rigs| !rigs.is_empty())
@@ -920,13 +920,7 @@ async fn compute<S: Host>(
     if chosen.as_ref().is_some_and(|rigs| rigs.len() > MAX_RIGS) {
         return Err(Error::Invalid.into());
     }
-    let catalogs: Vec<_> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<_> = state.all_databases();
     let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let started = std::time::Instant::now();
     let gathered = service

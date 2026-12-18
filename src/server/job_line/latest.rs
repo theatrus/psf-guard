@@ -79,6 +79,17 @@ impl<K: Clone + Eq + Hash> LatestRequests<K> {
         self.start_run(key, label, Some(person))
     }
 
+    /// [`Self::start`] for a person's work that already holds its
+    /// interactive job guard, `person`, named `label`.
+    pub fn start_as(
+        &self,
+        person: InteractiveJobGuard,
+        key: K,
+        label: impl Into<String>,
+    ) -> LatestRun<K> {
+        self.start_run(key, label.into(), Some(person))
+    }
+
     /// [`Self::start`] for a request that no one on this server made, such
     /// as a sync another server pushes: background work keeps running.
     pub fn start_unattended(&self, key: K, label: impl Into<String>) -> LatestRun<K> {
