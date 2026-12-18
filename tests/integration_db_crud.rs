@@ -518,3 +518,77 @@ async fn crud_is_disabled_when_no_registry_path_configured() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// The projects overview includes a project with no frames yet, and leaves
+/// it out with `with_frames=true`. The plain list waits for a file scan this
+/// app does not run; `listed_project` covers its filter.
+#[tokio::test]
+async fn project_lists_include_projects_without_frames() {
+    let dir = tempdir().unwrap();
+    let cache_root = dir.path().join("cache");
+    std::fs::create_dir_all(&cache_root).unwrap();
+    let db_path = dir.path().join("rig.sqlite");
+    create_sqlite(&db_path);
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE project ADD COLUMN description TEXT;
+             INSERT INTO project (Id, name, profileId) VALUES (1, 'Imaged', 'p'), (2, 'New', 'p');
+             INSERT INTO target (Id, name, projectId, active, ra, dec) VALUES (1, 'T', 1, 1, 1.0, 2.0);
+             INSERT INTO acquiredimage (Id, projectId, targetId, gradingStatus, metadata, acquireddate, filtername)
+                 VALUES (1, 1, 1, 0, '{}', 1700000000, 'L');",
+        )
+        .unwrap();
+    }
+    let image_dir = dir.path().join("imgs");
+    std::fs::create_dir_all(&image_dir).unwrap();
+    let state = Arc::new(
+        AppState::from_databases(
+            vec![],
+            cache_root.to_string_lossy().into_owned(),
+            psf_guard::cli::PregenerationConfig::default(),
+        )
+        .unwrap(),
+    );
+    state.set_registry_path(Some(dir.path().join("config.json")));
+    state.set_allow_database_management(true);
+    let (status, _) = json_request(
+        build_app(state.clone()),
+        "POST",
+        "/api/databases",
+        Some(serde_json::json!({
+            "name": "Rig",
+            "db_path": db_path.to_string_lossy(),
+            "image_dirs": [image_dir.to_string_lossy()],
+            "slug": "rig",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let names = |body: &Value| -> Vec<String> {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|project| project["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let get = |uri: &'static str| {
+        let state = state.clone();
+        async move {
+            let (status, body) = json_request(build_app(state), "GET", uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+            body
+        }
+    };
+
+    assert_eq!(
+        names(&get("/api/db/rig/projects/overview").await),
+        ["Imaged", "New"]
+    );
+    assert_eq!(
+        names(&get("/api/db/rig/projects/overview?with_frames=true").await),
+        ["Imaged"]
+    );
+}
