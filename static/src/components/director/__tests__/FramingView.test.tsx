@@ -1548,6 +1548,44 @@ describe('Mosaic panels', () => {
     expect(saves[0].layout.panels[0]).toEqual({ id: 'r1c1', x: 0, y: 0, locked: false, unlocked_by_hand: true });
   });
 
+  it('plans a shot panel at the angle its frames were shot at, and keeps its frames', async () => {
+    // Eight frames shot at 36.5°, while the target is planned at 26.5°.
+    const shotGeometry = { center: { ra_degrees: seed.center.ra_degrees, dec_degrees: seed.center.dec_degrees }, position_angle_degrees: 36.5, size: { width_degrees: 6.2, height_degrees: 4.1 }, source: 'header' as const, size_source: 'header' as const, frames: 8 };
+    const { saves } = fixture(placed([{ id: 'r1c1', x: 0, y: 0, locked: false }]));
+    server.use(http.get('/api/director/v1/projects/project/mosaic', () => HttpResponse.json(ok({ ...mosaic, panels: [mosaic.panels[0]], measured: [{ framing_rig_id: null, panel_id: 'r1c1', geometry: shotGeometry, target_angle_degrees: 26.5 }] }))));
+    mount();
+    await waitFor(() => expect(document.querySelector("[data-panel-id='r1c1']")).toHaveAttribute('data-panel-state', 'locked'));
+    fireEvent.click(within(screen.getByRole('list', { name: 'Panels' })).getByRole('button', { name: /r1c1/ }));
+    const note = screen.getByTestId('framing-shot-angle');
+    expect(note).toHaveTextContent('Its target is planned at 26.5°: Rotation off plan.');
+    const button = within(note).getByRole('button', { name: 'Plan at the shot angle' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(note).toHaveTextContent('Activation sets its target to 36.5°.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save framing' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].layout.panels[0]).toEqual({ id: 'r1c1', x: 0, y: 0, locked: true, measured: shotGeometry, plan_at_shot_angle: true });
+    // Unlocked, the panel is planned again and drops the setting.
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    expect(screen.queryByTestId('framing-shot-angle')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save framing' }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].layout.panels[0]).toEqual({ id: 'r1c1', x: 0, y: 0, locked: false, unlocked_by_hand: true });
+  });
+
+  it('offers no shot angle for frames shot at the planned angle', async () => {
+    const shotGeometry = { center: { ra_degrees: seed.center.ra_degrees, dec_degrees: seed.center.dec_degrees }, position_angle_degrees: 207.0, size: { width_degrees: 6.2, height_degrees: 4.1 }, source: 'solved' as const, size_source: 'solved' as const, frames: 8 };
+    fixture(placed([{ id: 'r1c1', x: 0, y: 0, locked: false }]));
+    // Shot after the meridian flip, half a degree from the plan.
+    server.use(http.get('/api/director/v1/projects/project/mosaic', () => HttpResponse.json(ok({ ...mosaic, panels: [mosaic.panels[0]], measured: [{ framing_rig_id: null, panel_id: 'r1c1', geometry: shotGeometry, target_angle_degrees: 26.5 }] }))));
+    mount();
+    await waitFor(() => expect(document.querySelector("[data-panel-id='r1c1']")).toHaveAttribute('data-panel-state', 'locked'));
+    fireEvent.click(within(screen.getByRole('list', { name: 'Panels' })).getByRole('button', { name: /r1c1/ }));
+    expect(screen.getByTestId('framing-chosen-shot')).toBeInTheDocument();
+    expect(screen.queryByTestId('framing-shot-angle')).not.toBeInTheDocument();
+  });
+
   it('does not lock again a panel with frames that was unlocked by hand', async () => {
     const { saves } = fixture(placed([{ id: 'r1c1', x: 0, y: 0, locked: false, unlocked_by_hand: true }]));
     server.use(http.get('/api/director/v1/projects/project/mosaic', () => HttpResponse.json(ok({ ...mosaic, panels: [mosaic.panels[0]] }))));

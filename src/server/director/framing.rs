@@ -118,7 +118,7 @@ pub(super) fn cover_warnings(framing: &FramingDraft, shooting: &[ShootingRig]) -
 }
 
 use crate::server::database_context::DatabaseContext;
-use psf_guard_director_core::framing::{MeasuredGeometry, PanelPlacement};
+use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelPlacement};
 use psf_guard_director_meta::{framing::FramingDraft, profile::RigProfile, site_profile::RigSite};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -221,11 +221,20 @@ pub(super) async fn put_draft<S: Host>(
         for_each_panel(&mut draft, |_, panel| panel.measured = None);
         draft
     };
-    // A locked panel is not also unlocked by hand.
+    // A locked panel is not also unlocked by hand, and only a locked panel
+    // measured from its frames plans at the angle they were shot at.
     let mut draft = draft;
     for_each_panel(&mut draft, |_, panel| {
         if panel.locked {
             panel.unlocked_by_hand = false;
+        }
+        if !panel.locked
+            || panel
+                .measured
+                .as_ref()
+                .is_none_or(|measured| measured.source == MeasuredSource::Plan)
+        {
+            panel.plan_at_shot_angle = false;
         }
     });
     let view = service

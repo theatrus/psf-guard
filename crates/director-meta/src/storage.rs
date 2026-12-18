@@ -3,7 +3,7 @@ use rusqlite::backup::{Backup, StepResult};
 use tempfile::NamedTempFile;
 
 const APPLICATION_ID: i32 = 0x50474d44;
-const SCHEMA_VERSION: i32 = 39;
+const SCHEMA_VERSION: i32 = 40;
 
 impl MetaStore {
     /// Publish a complete database at a new path. Never adopt an existing empty
@@ -60,6 +60,7 @@ impl MetaStore {
         super::site_forecast::create_tables(&tx)?;
         super::night_override::create_tables(&tx)?;
         super::weather::create_tables(&tx)?;
+        super::night_forecast::create_table(&tx)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         conn.close().map_err(|(_, error)| Error::Sqlite(error))?;
@@ -198,6 +199,11 @@ impl MetaStore {
             // optional name pattern to its layout. Existing payloads need
             // no rewrite; the version keeps older builds, whose layouts
             // deny unknown fields, from opening a store that may hold them.
+            // Schema 40 saves each rig's night forecast for the night's
+            // review.
+            if version < 40 {
+                super::night_forecast::create_table(&tx)?;
+            }
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         tx.commit()?;
@@ -426,6 +432,9 @@ fn validate(conn: &Connection) -> Result<Uuid, Error> {
     }
     if version >= 37 {
         super::weather::validate_tables(conn)?;
+    }
+    if version >= 40 {
+        super::night_forecast::validate_table(conn)?;
     }
     let id: String = conn.query_row(
         "SELECT instance_id FROM meta WHERE singleton=1",

@@ -631,6 +631,12 @@ export type DirectorPanelPlacement = {
    */
   measured?: DirectorMeasuredGeometry;
   /**
+   * For a locked panel measured from its frames: activation sets its
+   * target's angle to the angle the frames were shot at, so they are
+   * graded against that angle. The target keeps its frames.
+   */
+  plan_at_shot_angle?: boolean;
+  /**
    * The panel's own turn from the framing's angle on the plane, degrees,
    * counter-clockwise as the camera sees the sky (the way a larger
    * position angle turns), -180 to 180. Most panels keep 0.
@@ -1467,6 +1473,11 @@ export type DirectorFramingPanel = {
    */
   measured?: DirectorMeasuredGeometry;
   /**
+   * Activation sets the target's angle to the angle its frames were shot
+   * at ([`PanelPlacement::plan_at_shot_angle`]).
+   */
+  plan_at_shot_angle?: boolean;
+  /**
    * The name a person gave the panel; without one its id is its name.
    */
   name?: string;
@@ -1974,6 +1985,12 @@ export type DirectorMeasuredPanel = {
   framing_rig_id: string | null;
   panel_id: string;
   geometry: DirectorMeasuredGeometry;
+  /**
+   * The angle the panel's target is planned at in the rig database:
+   * the angle Sequence grades its frames against. `None` when the
+   * database records none.
+   */
+  target_angle_degrees: number | null;
 };
 
 export type PanelProgress = {

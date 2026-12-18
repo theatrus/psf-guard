@@ -705,6 +705,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
   }, [state, onToggleRig, mosaic.data, rigList, shootingRigIds]);
   // Where each shot panel's frames say it was, as the server reads them.
   const measuredByKey = useMemo(() => new Map((mosaic.data?.measured ?? []).map(entry => [`${entry.framing_rig_id ?? ''}|${entry.panel_id}`, entry.geometry])), [mosaic.data]);
+  const targetAngleByKey = useMemo(() => new Map((mosaic.data?.measured ?? []).map(entry => [`${entry.framing_rig_id ?? ''}|${entry.panel_id}`, entry.target_angle_degrees ?? null])), [mosaic.data]);
   const activeKey = active?.rig ?? null;
   const panelFrames = useCallback((id: string) => framesOf(activeKey, id), [framesOf, activeKey]);
   const panelLocked = useCallback((id: string) => { const panel = active && findPanel(active.layout, id); return !!panel && (panel.locked || (!panel.unlocked_by_hand && panelFrames(id) > 0)); }, [active, panelFrames]);
@@ -1723,6 +1724,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
           notice={panelNotice.text} noticeKey={panelNotice.count} noticeAction={panelNotice.action}
           shot={id => active.geometry?.panels.find(panel => panel.id === id) ?? null}
           onTurn={(id, degrees) => turnChosen(id, degrees)}
+          targetAngle={id => targetAngleByKey.get(`${activeKey ?? ''}|${id}`) ?? null}
           gridBlocked={heldIn(active.rig, active.layout) ? 'Unlock the locked panels to lay out a new grid.' : null} />
       </fieldset>}
       <fieldset>
