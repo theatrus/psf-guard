@@ -2053,6 +2053,30 @@ revision they were read at; **Copy from** lists a rig's own templates and
 copies any of them into the library, skipping ones already there. Removing
 a template leaves plans that chose it with their copy of its settings.
 
+### Dither each filter at its own interval
+
+Set **Dither every** on a library template to the number of exposures of
+its filter between dithers. Enter 0 to turn dithering off for that filter.
+Leave it blank to use the project's interval in Target Scheduler, or the
+Director Session's interval when Director dithers. For example, set
+luminance templates to 5 and H-alpha templates to 1, and leave others blank
+to dither at the session's interval.
+
+Activation writes the interval into the template it adds to a rig's
+database. A plan whose template sets an interval uses only a rig template
+with the same interval, so a rig template with another interval is left as
+it is. Change a rig's own template under
+[Rig exposure templates](#rig-exposure-templates).
+
+Director reads each rig template's interval when it builds the rig's
+program. When the Director Session dithers, each exposure uses its
+template's interval, and the session's interval applies to templates
+without one. When the N.I.N.A. sequence dithers instead, Director sends no
+template intervals and the sequence keeps its own. Director counts
+exposures for each filter separately. A new target starts every count again,
+and a dither starts the count of the filter it precedes. Night forecasts
+count dithers the same way.
+
 Activation first merges the templates a rig's database repeats: templates
 in one profile with the same name and filter and every other setting equal.
 Each copy's exposure plans move to the template most plans use, and the copy

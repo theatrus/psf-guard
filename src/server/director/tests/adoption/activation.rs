@@ -44,6 +44,7 @@ async fn collaboration_activation_uses_exact_panels_and_returns_guid_association
                 bin: Some(1),
                 readout_mode: None,
                 moon: None,
+                dither_every: None,
             },
             exposure_seconds: 300.0,
             panel_ids: vec![],
@@ -529,6 +530,7 @@ pub(super) async fn activated_on(f: Fixture) -> Activated {
                             bin: Some(1),
                             readout_mode: None,
                             moon: None,
+                            dither_every: None,
                         },
                         exposure_seconds: 300.0,
                         panel_ids: vec![],
@@ -1471,6 +1473,7 @@ async fn a_library_template_is_written_into_the_rig_database_under_its_own_guid(
                 moon_down: true,
                 ..Default::default()
             }),
+            dither_every: Some(5),
             filter_name: "Ha".into(),
             gain: Some(200),
             offset: Some(50),
@@ -1523,9 +1526,43 @@ async fn a_library_template_is_written_into_the_rig_database_under_its_own_guid(
             "changed Moon settings clone a shared template once"
         );
         assert_eq!(count(&format!("SELECT count(*) FROM exposuretemplate WHERE guid='{library}' AND name='Ha 600 library' AND filtername='Ha' AND gain=200 AND offset=50 AND bin=2 AND profileId='profile-a'")), 1);
-        assert_eq!(count(&format!("SELECT count(*) FROM exposuretemplate WHERE guid='{library}' AND moonavoidanceenabled=1 AND moonavoidanceseparation=80 AND moonavoidancewidth=9 AND moonrelaxscale=2 AND moondownenabled=1")), 1);
+        assert_eq!(count(&format!("SELECT count(*) FROM exposuretemplate WHERE guid='{library}' AND moonavoidanceenabled=1 AND moonavoidanceseparation=80 AND moonavoidancewidth=9 AND moonrelaxscale=2 AND moondownenabled=1 AND ditherevery=5")), 1);
         let separation = if iteration < 2 { 80 } else { 90 };
         assert_eq!(count(&format!("SELECT count(*) FROM exposureplan WHERE exposure=600.0 AND exposureTemplateId IN (SELECT Id FROM exposuretemplate WHERE moonavoidanceseparation={separation})")), 2);
+    }
+
+    // A different dither interval is a different template: Hα every frame
+    // gets a row of its own. Left unset, the choice takes the first row
+    // with the other settings, whatever its interval.
+    for (dither, plan_dither) in [(Some(1), 1), (None, 5)] {
+        {
+            let mut store = a.f.state.director.as_ref().unwrap().writer.lock().unwrap();
+            let mut plan = store.plan_draft(a.project).unwrap().unwrap();
+            plan.contributions[0].template.dither_every = dither;
+            let revision = plan.revision;
+            store.save_plan_draft(&plan, revision).unwrap();
+        }
+        let (status, preview) = call(
+            &a.f.app,
+            "POST",
+            &format!("/projects/{}/activation/preview", a.project),
+            json!({}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let (status, applied) = call(
+            &a.f.app,
+            "POST",
+            &format!("/projects/{}/activation/apply", a.project),
+            json!({"preview_digest": preview["data"]["preview_digest"]}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(count("SELECT count(*) FROM exposuretemplate"), 4);
+        assert_eq!(count("SELECT count(*) FROM exposuretemplate WHERE ditherevery=1 AND moonavoidanceseparation=90"), 1);
+        assert_eq!(count(&format!("SELECT count(*) FROM exposureplan WHERE exposure=600.0 AND exposureTemplateId IN (SELECT Id FROM exposuretemplate WHERE ditherevery={plan_dither})")), 2);
     }
 }
 

@@ -47,6 +47,11 @@ pub struct TemplateChoice {
     pub readout_mode: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moon: Option<psf_guard_director_core::moon::MoonPolicy>,
+    /// The template's dither interval: exposures of its filter between
+    /// dithers, 0 for never. Absent leaves it to the rig's template, or for a
+    /// template activation writes, to the project or Director Session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dither_every: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

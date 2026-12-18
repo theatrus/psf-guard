@@ -676,6 +676,7 @@ pub(super) fn read_drafts(
                         bin: template.bin,
                         readout_mode: template.readout_mode,
                         moon: Some(template.moon.clone()),
+                        dither_every: template.dither_every,
                     },
                     exposure_seconds: exposure,
                     panel_ids: vec![],
