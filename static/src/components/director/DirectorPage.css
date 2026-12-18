@@ -43,7 +43,7 @@
 .director-rig-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
 .director-rig-title svg { flex: none; color: var(--color-text-secondary); }
 .director-rig.is-open .director-rig-title svg { color: var(--color-primary); }
-.rig-profile { margin: 0 0 16px; }
+.rig-profile { margin: 0 0 16px; container: rig-profile / inline-size; }
 .rig-profile > .rig-profile-heading { margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--color-border-secondary); }
 .rig-profile-heading h4 { margin: 0; font-size: 14px; color: var(--color-text-secondary); }
 .rig-setup-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); }
@@ -55,7 +55,11 @@
 .director-page .rig-setup-nav.workspace-tabs button.workspace-tab[aria-selected='true'] { border-left-color: var(--state-on-border); background: var(--color-bg-tertiary); color: var(--state-on-fg); font-weight: 600; }
 .director-page .rig-setup-nav.workspace-tabs button.workspace-tab:hover:not([aria-selected='true']) { background: var(--color-bg-tertiary); }
 .director-rigs + .director-sites { margin-top: 32px; padding-top: 8px; border-top: 2px solid var(--color-border-secondary); }
-@media (max-width: 799px) {
+/* The section list moves above the section when the rig's own box is
+   narrow, as it is in Settings beside its sidebar, so wide sections such as
+   the template table keep the room. Keep 900px equal to
+   RIG_SETUP_SIDE_LIST_WIDTH in RigProfileCard.tsx. */
+@container rig-profile (max-width: 900px) {
   .rig-setup-layout { grid-template-columns: minmax(0, 1fr); }
   .rig-setup-nav.workspace-tabs { flex-direction: row; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--color-border-secondary); }
   .director-page .rig-setup-nav.workspace-tabs button.workspace-tab { white-space: nowrap; }
