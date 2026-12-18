@@ -144,6 +144,11 @@ impl AstrometryConfig {
         }
     }
 
+    /// The Gaia DR3 photometry catalog. Seiza finds a Gaia DR4 science
+    /// catalog (`gaia-dr4.bin`) before it, which this release cannot read,
+    /// so a DR4 file found by searching is replaced by the DR3 catalog in
+    /// the same folders. A DR4 file named on its own is kept, and validating
+    /// it reports that it cannot be read.
     pub fn gaia_photometry_path(&self) -> AstrometryResourcePath {
         let explicit = self
             .gaia_photometry
@@ -151,6 +156,16 @@ impl AstrometryConfig {
             .is_some_and(|path| !path.is_empty());
         let input = self.resolver_input(&self.gaia_photometry);
         match seiza::data_paths::gaia_photometry(input.as_deref()) {
+            Ok(Some(path))
+                if path.file_name() == Some(std::ffi::OsStr::new(GAIA_DR4_CATALOG))
+                    && input.as_deref() != Some(path.as_path()) =>
+            {
+                match gaia_dr3_photometry_near(input.as_deref()) {
+                    Some(dr3) => Ok(Some(dr3)),
+                    None if explicit => Ok(Some(path)),
+                    None => Ok(None),
+                }
+            }
             // A bundle directory without the optional catalog has simply not
             // installed it.
             Err(seiza::data_paths::DataPathError::NotFoundInDirectory { .. }) if !explicit => {
@@ -174,6 +189,31 @@ impl AstrometryConfig {
             Some(path)
         }
     }
+}
+
+/// The Gaia DR4 science catalog's file name, which this release does not
+/// read.
+const GAIA_DR4_CATALOG: &str = "gaia-dr4.bin";
+/// The Gaia DR3 photometry catalog's file name.
+const GAIA_DR3_PHOTOMETRY: &str = "stars-gaia-photometry.bin";
+
+/// The Gaia DR3 photometry catalog in `dir`, or, with no directory, in the
+/// folder `SEIZA_GAIA_PHOTOMETRY` names or one of Seiza's catalog folders.
+fn gaia_dr3_photometry_near(dir: Option<&Path>) -> Option<PathBuf> {
+    let folders: Vec<PathBuf> = match dir {
+        Some(dir) => vec![dir.to_path_buf()],
+        None => std::env::var_os("SEIZA_GAIA_PHOTOMETRY")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir())
+            .into_iter()
+            .chain(seiza::data_paths::search_dirs())
+            .collect(),
+    };
+    folders
+        .into_iter()
+        .map(|folder| folder.join(GAIA_DR3_PHOTOMETRY))
+        .find(|path| path.is_file())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -3033,6 +3073,38 @@ mod tests {
             Some("SEIZAOB3")
         );
         assert!(context.try_validate_all().unwrap().all_configured_valid);
+    }
+
+    #[test]
+    fn a_found_gaia_dr4_catalog_gives_way_to_the_dr3_photometry_beside_it() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join(GAIA_DR4_CATALOG), b"dr4").unwrap();
+        let config = AstrometryConfig {
+            data_dir: Some(directory.path().to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        // With no DR3 catalog installed, Gaia photometry is not installed.
+        assert_eq!(config.gaia_photometry_path().unwrap(), None);
+
+        let dr3 = directory.path().join(GAIA_DR3_PHOTOMETRY);
+        std::fs::write(&dr3, b"dr3").unwrap();
+        assert_eq!(config.gaia_photometry_path().unwrap(), Some(dr3));
+
+        // A DR4 file named on its own stays, so validation can report it.
+        let named = AstrometryConfig {
+            gaia_photometry: Some(
+                directory
+                    .path()
+                    .join(GAIA_DR4_CATALOG)
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            ..Default::default()
+        };
+        assert_eq!(
+            named.gaia_photometry_path().unwrap(),
+            Some(directory.path().join(GAIA_DR4_CATALOG))
+        );
     }
 
     #[test]

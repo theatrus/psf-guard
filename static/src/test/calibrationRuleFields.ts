@@ -663,7 +663,7 @@ export const CALIBRATION_RULE_FIELDS: CalibrationRuleField[] = [
     "key": "grade_dark_level",
     "group": "grades",
     "label": "Dark stray light",
-    "help": "How much the dark frame's level exceeds the quietest matching dark, measured in units of that dark's spread. Light leaks raise this value.",
+    "help": "How far a dark's level sits above the quietest matching dark, in units of that dark's pixel spread. A rise of fewer than five sample steps (5 ADU in 16-bit data) is never flagged. Light leaks raise this value.",
     "effect": "grades",
     "kind": {
       "type": "limits",
@@ -675,15 +675,15 @@ export const CALIBRATION_RULE_FIELDS: CalibrationRuleField[] = [
       "lower_is_worse": false
     },
     "default": {
-      "poor": 1.0,
-      "suspect": 0.5
+      "poor": 4.0,
+      "suspect": 2.0
     }
   },
   {
     "key": "grade_dark_noise",
     "group": "grades",
     "label": "Dark noise",
-    "help": "A dark's noise as a ratio to its peers'.",
+    "help": "A dark's noise as a ratio to the median of its matching darks without stray light. Noise that adds less than one sample step (1 ADU in 16-bit data) is never flagged.",
     "effect": "grades",
     "kind": {
       "type": "limits",

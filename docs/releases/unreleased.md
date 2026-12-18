@@ -6,6 +6,31 @@
 
 ## Changes
 
+- Darks from one session no longer read as stray light or noisy because
+  their level drifts by a few ADU. The **Dark stray light** limits are now
+  Suspect 2 and Poor 4 of the quietest dark's pixel spread, up from 0.5 and
+  1, and a rise of fewer than five sample steps (5 ADU in 16-bit data) is
+  never flagged. A dark's noise is flagged only when it adds at least one
+  sample step to its peers' median. Darks where light got in, such as darks
+  shot as dawn came, are still graded Poor. The server measures every bias
+  and dark once more and grades them again. A limit you set yourself in
+  **Settings › Processing › Calibration** keeps its value. Before a dark
+  has a grade, master building now leaves it out only when it is past the
+  rig's Poor limit for stray light.
+  ([#1288](https://github.com/theatrus/psf-guard/issues/1288))
+- PSF Guard and PSF Studio use Seiza 0.73, up from 0.69.
+  - A wide mosaic's background drifts less from one side to the other,
+    and a wide-field mosaic keeps its lens correction in cases where Seiza
+    used to drop it.
+  - Star detection is several times faster, with the same results.
+  - A frame whose header records an exposure of zero (`EXPTIME = 0`)
+    keeps the exposure its other header cards give, so it stacks and
+    matches darks by that exposure.
+  - A light taken after a meridian flip can be calibrated with a flat
+    taken before the flip, when the two record opposite pier sides.
+  - Seiza's stacking output changed, so stacks, calibration masters and
+    color previews made before this update are made again the next time
+    they are needed. Update every remote worker to this release too.
 - A locked panel in a plan's framing shows the angle its target is planned
   at beside the angle its frames were shot at. When they differ by more
   than a degree, **Plan at the shot angle** sets the target to the shot
@@ -93,9 +118,12 @@
   clicked **Fix target position** one at a time. See
   [Fix every target's position at once](../ASTROMETRY_QUALITY.md#fix-every-targets-position-at-once).
   ([#1219](https://github.com/theatrus/psf-guard/issues/1219))
-- The calibration guide explains what a dark's noise and hot pixels are
-  compared with: the median of its peers without stray light, which can
-  come from other nights. A dark whose noise looks close to the frame
-  panel's Session column can still be graded noisy. See
+- A calibration frame's findings give the number each check compared it
+  with. A dark's noise is compared with its peers without stray light,
+  which can come from other nights, so a dark whose noise looks close to
+  the Session column can still be graded noisy. The finding now reads, for
+  example, `noise 1.52 times the median of 3.95 among its peers without
+  stray light`. Grades already stored gain the number the next time the
+  server starts. See
   [What is judged](../CALIBRATION_LIBRARY.md#what-is-judged).
   ([#1288](https://github.com/theatrus/psf-guard/issues/1288))

@@ -5469,7 +5469,8 @@ fn adopt_external_master(
         matches!(
             frame.kind,
             CalibrationKind::Dark | CalibrationKind::DarkFlat
-        ),
+        )
+        .then_some(LEGACY_DARK_LEVEL_LIMIT),
         // Another program's master is used as it is.
         None,
     );
@@ -5754,14 +5755,17 @@ fn build_master_once(
     // The integrator's own stray-light screen is for darks the library has
     // not graded yet. Once every dark is graded or chosen, the grades have
     // kept the poor ones out, and the screen would only overrule a person
-    // who chose to use one anyway.
-    let dark_level_screening = match quality::index_of(conn, frames) {
+    // who chose to use one anyway. It leaves out what grading would mark
+    // poor: a dark past the rig's stray-light limit, counted, as grading
+    // counts it, in the quietest dark's pixel spread.
+    let screen = match quality::index_of(conn, frames) {
         Ok(index) => seiza_calibration::library::dark_level_screening(kind, frames, &index),
         Err(error) => {
             tracing::warn!("reading dark grades: {error:#}; screening every dark");
             matches!(kind, CalibrationKind::Dark | CalibrationKind::DarkFlat)
         }
     };
+    let dark_level_screening = screen.then_some(rules.dark.level_excess.poor as f32);
     // Every input comes from one rig, so the first one's geometry is the
     // set's. A raw input of another size is left as it is by Seiza.
     let overscan = frames
@@ -5930,7 +5934,7 @@ fn build_master_once(
             .then(seiza_stacking::ImpulseFilterOptions::default),
         flat_star_masking: flat_star_masking.then(seiza_stacking::FlatStarMaskingOptions::default),
         dark_level_screening: dark_level_screening
-            .then(seiza_stacking::DarkLevelScreening::default),
+            .map(|max_excess_sigma| seiza_stacking::DarkLevelScreening { max_excess_sigma }),
         overscan: overscan.clone(),
         cancel,
         progress,
@@ -7029,12 +7033,17 @@ fn file_fingerprint(path: &Path) -> (String, i64, String) {
     (fingerprint, size, mtime_ns)
 }
 
+/// The stray-light limit every screened dark master was built with before
+/// the limit followed the rig's grading: one pixel spread of the quietest
+/// input.
+const LEGACY_DARK_LEVEL_LIMIT: f32 = 1.0;
+
 fn source_set_hash(
     frames: &[CalibrationFrame],
     bias_dependency: Option<&BuiltMaster>,
     dark_dependency: Option<&BuiltMaster>,
     flat_star_masking: bool,
-    dark_level_screening: bool,
+    dark_level_screening: Option<f32>,
     overscan: Option<&overscan::Overscan>,
 ) -> String {
     let mut values = frames
@@ -7054,9 +7063,15 @@ fn source_set_hash(
     }
     // A screened dark master leaves out inputs that caught stray light, so it
     // is a different master from the same frames than one built without the
-    // screen (as every dark master was before the screen existed).
-    if dark_level_screening {
-        values.push("dark-level-screening=v1".into());
+    // screen (as every dark master was before the screen existed). Another
+    // limit leaves out other inputs; masters screened at the first limit of
+    // one pixel spread keep their keys.
+    match dark_level_screening {
+        Some(limit) if limit == LEGACY_DARK_LEVEL_LIMIT => {
+            values.push("dark-level-screening=v1".into());
+        }
+        Some(limit) => values.push(format!("dark-level-screening=v1 limit={limit}")),
+        None => {}
     }
     // A master from trimmed inputs is another master, and a new geometry
     // makes another one again. None adds nothing, so masters built before
@@ -11167,6 +11182,24 @@ pub mod tests {
             .iter()
             .filter(|frame| !is_leak(Path::new(&frame.source_path)))
             .all(|frame| frame.stray_light.is_none()));
+        // The finding names the level it was measured against: the quietest
+        // dark's, about 503 counts, not the leaking dark's own night.
+        let findings: String = conn
+            .query_row(
+                "SELECT q.findings_json FROM psf_guard_calibration_frame_quality q
+                     JOIN psf_guard_calibration_frame f ON f.frame_uuid = q.frame_uuid
+                     WHERE f.source_path LIKE '%dark-3.fits'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let findings: Vec<serde_json::Value> = serde_json::from_str(&findings).unwrap();
+        assert!(
+            findings.iter().any(|finding| finding["reference"]
+                .as_f64()
+                .is_some_and(|reference| (reference - 503.0).abs() < 2.0)),
+            "{findings:?}"
+        );
 
         let selected = select_for_light(&conn, &light).unwrap();
         assert_eq!(selected.dark.len(), 3);
@@ -14006,6 +14039,18 @@ pub mod tests {
             report.kept.iter().map(|frame| frame.id).collect::<Vec<_>>(),
             vec![1, 2]
         );
+    }
+
+    #[test]
+    fn a_dark_masters_key_follows_its_stray_light_limit() {
+        let key = |limit: Option<f32>| source_set_hash(&[], None, None, false, limit, None);
+        let unscreened = key(None);
+        let first_limit = key(Some(LEGACY_DARK_LEVEL_LIMIT));
+        assert_ne!(first_limit, unscreened);
+        // A wider limit leaves fewer darks out: another master, another key.
+        assert_ne!(key(Some(4.0)), first_limit);
+        assert_ne!(key(Some(4.0)), key(Some(2.0)));
+        assert_eq!(key(Some(4.0)), key(Some(4.0)));
     }
 
     #[test]

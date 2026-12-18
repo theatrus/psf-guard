@@ -56,20 +56,20 @@ globset = "0.4"
 semver = "1"
 url = "2"
 byteorder = "1.5"
-seiza = "0.69.0"
-seiza-download = "0.13.0"
+seiza = "0.73.0"
+seiza-download = "0.16.1"
 # The learned noise model. It links nothing native: ONNX Runtime is found and
 # opened at run time, and only after a person asked PSF Guard to download it.
-seiza-model = "0.20.0"
+seiza-model = "0.30.0"
 seiza-imgproc = { version = "0.3.2", features = ["parallel"] }
-seiza-fits = "=0.15.0"
+seiza-fits = "=0.15.1"
 seiza-image-io = "0.20.0"
-seiza-satellites = { version = "0.27.9", features = ["serde"] }
-seiza-stacking = "0.77.0"
+seiza-satellites = { version = "0.30.2", features = ["serde"] }
+seiza-stacking = "0.85.0"
 # Color composition: palettes, LRGB, color calibration, star layers and the
 # compositor PSF Studio draws with.
-seiza-compose = { version = "0.13.0", default-features = false }
-seiza-stretch = "0.9.0"
+seiza-compose = { version = "0.21.0", default-features = false }
+seiza-stretch = "0.9.1"
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.
 psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads"] }
@@ -82,10 +82,10 @@ psf-stacking = { path = "crates/psf-stacking" }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
 seiza-xisf = "0.16.0"
-seiza-background = "0.5.0"
-seiza-calibration = "0.13.0"
-seiza-deconvolution = "0.3.6"
-seiza-stars = "0.7.6"
+seiza-background = "0.5.2"
+seiza-calibration = "0.14.0"
+seiza-deconvolution = "0.3.7"
+seiza-stars = "0.7.8"
 sha2 = "0.11"
 base64 = "0.23"
 rayon = "1"

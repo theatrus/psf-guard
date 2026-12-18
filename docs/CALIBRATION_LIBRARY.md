@@ -294,7 +294,8 @@ beside the median of the other measured frames of its session: for a flat
 its level, clipped share, noise and spots, read as `15 spots · 3 large
 disks`; for a bias or dark its level,
 spread, noise, row and column banding and hot pixels. Below them are the
-limits the frame crossed, each with its value and the limit.
+limits the frame crossed, each with its value, the limit and, for a check
+against other frames, the number it was compared with.
 
 With an editor account, the panel can keep the frame out of
 masters and exports, use a poor one anyway, or clear that choice (see
@@ -1295,7 +1296,7 @@ A frame is judged against its peers:
 | Bias | level, distance from the set's in noise | 1 | 3 |
 | Bias, dark | noise, ratio to its peers | 1.1 | 1.3 |
 | Bias, dark | row or column banding, ratio to its noise | 0.25 | 0.5 |
-| Dark | level above the quietest peer, in that frame's spread | 0.5 | 1.0 |
+| Dark | level above the quietest peer, in that frame's spread | 2 | 4 |
 | Dark | hot pixels, ratio to its peers | 1.5 | 3 |
 | Flat | samples clipped | 0.05% | 0.5% |
 | Flat | brightest channel, share of full scale | 80% | 92% |
@@ -1304,12 +1305,21 @@ A frame is judged against its peers:
 | Flat | clear spots in one frame | 100 | 500 |
 | Flat | spots that change across the session | 3 | 20 |
 
+A dark's level is compared with the quietest of its peers, in units of
+that frame's pixel spread. Light can only add to a dark, so the quietest
+frame is the one to trust, even on a night when most darks caught light. A
+rise of fewer than five sample steps is never flagged: 5 ADU in 16-bit
+data, or 80 ADU for a 12-bit camera that writes 16-bit files. A session's
+darks drift by a few ADU as the sensor settles, so the last darks of a
+session may grade Suspect but not Poor. Likewise, a dark's noise is flagged
+only when it adds at least one sample step to its peers' median noise.
+
 Darks are compared for noise and hot pixels only with the peers whose
 level passed, since light raises both. Those peers can come from other
 nights, so the median a dark's noise is compared with can sit below the
 Session column in the frame's panel, which shows the other darks of its
-own night. A dark whose noise looks close to the Session column can still
-be graded noisy. When most of a night's darks show stray light, that
+own night. A finding gives the number it used, such as `noise 1.52 times
+the median of 3.95 among its peers without stray light`. When most of a night's darks show stray light, that
 night's Session column is raised by the light too. Most checks need three or more
 peers; a frame with fewer is judged only on what it shows alone, such as
 clipping or banding. A flat's level is judged against a 16-bit full scale.
@@ -1402,16 +1412,19 @@ drops the worst frame but keeps the milder ones, and subtracting that master
 pushes every light's sky below zero and carves a bowl that later shows as
 colored corners.
 
-The dark check catches this. A dark more than one noise sigma above the
-quietest frame that could stand in for it is poor, with the reason **stray
-light**. Peers come from every night, so a morning whose darks all leaked
-is still caught by a clean set from another night. A lone frame with
+The dark check catches this. A dark more than four pixel spreads above the
+quietest frame that could stand in for it, and at least five sample steps
+above it, is poor, with the reason **stray light**. Peers come from every
+night, so a morning whose darks all leaked is still caught by a clean set
+from another night. A lone frame with
 nothing to compare against stays in use. The frame panel gives each measured
 dark's and dark-flat's level and spread in ADU beside its session's. The
 verdict also goes into the frame's `stray_light`
 column, which older PSF Guard builds read. While some dark in a master's set
-has no grade yet, master building applies the same rule to its own inputs,
-which catches a dark the job has not reached yet. Once every dark in the set
+has no grade yet, master building checks its own inputs, which catches a
+dark the job has not reached yet: it leaves out a dark above the quietest
+of them by more than the rig's Poor limit for **Dark stray light**. Once
+every dark in the set
 is graded or chosen, it leaves the grades to decide, so **Use anyway** puts a
 dark back into its master. A master's record lists only the frames it
 combined.
@@ -1912,7 +1925,7 @@ ASI2600MM)`. An editor can open the rig's settings from there.
 | `grade_bias_level` | Bias level, in the set's noise | suspect 1, poor 3 | 0–1000 | frame grades |
 | `grade_bias_noise` | Bias noise, ratio to its set | 1.1, 1.3 | 0–100 | frame grades |
 | `grade_bias_banding` | Bias banding, ratio to its noise | 0.25, 0.5 | 0–100 | frame grades |
-| `grade_dark_level` | Dark stray light, in its spread | 0.5, 1 | 0–1000 | frame grades |
+| `grade_dark_level` | Dark stray light, in the quietest dark's spread | 2, 4 | 0–1000 | frame grades and masters |
 | `grade_dark_noise` | Dark noise, ratio to its peers | 1.1, 1.3 | 0–100 | frame grades |
 | `grade_dark_hot_pixels` | Dark hot pixels, ratio to its peers | 1.5, 3 | 0–1000 | frame grades |
 | `grade_dark_banding` | Dark banding, ratio to its noise | 0.25, 0.5 | 0–100 | frame grades |

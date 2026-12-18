@@ -8161,11 +8161,12 @@ mod tests {
         // stack's reference began to come from the frames that hold the
         // group's stars (output 0.75.0, theatrus/seiza#566), and when a
         // monolithic stack began to find defects after each calibration it
-        // assigns (output 0.76.0, theatrus/seiza#570); each recomposes every
-        // color build.
+        // assigns (output 0.76.0, theatrus/seiza#570), and for the move to
+        // Seiza 0.73 (seiza-stacking output 0.85.0 and seiza-background
+        // 0.5.2); each recomposes every color build.
         assert_eq!(
             id,
-            "8e8f0a7fc21e4152022b4d7a0b99b770448c46e81cc917589005a35f3e62f09b"
+            "ff87630a5af15ed12e2ed0b790e58a7a41733247403c47b236a422cf7fcc8bd4"
         );
     }
 
