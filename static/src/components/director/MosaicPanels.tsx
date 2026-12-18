@@ -315,11 +315,7 @@ export default function MosaicPanels(props: MosaicPanelsProps) {
             const shotAngle = `${(planned + offset).toFixed(1)}°`;
             return <div className="framing-shot-angle" data-testid="framing-shot-angle">
               <p className="director-muted">
-                {Math.abs(offset) <= SHOT_ANGLE_OFFER_DEGREES
-                  ? `Its target is planned at ${planned.toFixed(1)}°, the angle its frames were shot at.`
-                  : `Its target is planned at ${planned.toFixed(1)}°, ${Math.abs(offset).toFixed(1)}° from the angle its frames were shot at.`}
-                {!on && Math.abs(offset) > OFF_PLAN_DEGREES && ` Sequence grades frames more than ${OFF_PLAN_DEGREES}° from the planned angle as Rotation off plan.`}
-                {on && ` Activation sets the target's angle to ${shotAngle}, the angle its frames were shot at, and keeps following them. The frames stay with the target. Frames already rejected for Rotation off plan stay rejected until you grade them again.`}
+                {on ? `Activation sets its target to ${shotAngle}.` : `Its target is planned at ${planned.toFixed(1)}°${Math.abs(offset) > OFF_PLAN_DEGREES ? ': Rotation off plan' : ''}.`}
               </p>
               {canWrite && <button type="button" aria-pressed={on} title="Plan the target at the angle its frames were shot at"
                 onClick={() => onEdit(setPlanAtShotAngle(layout, chosen.id, !on), on ? `${chosenLabel} keeps its target's planned angle.` : `${chosenLabel} will plan its target at ${shotAngle} when the plan is activated.`)}>

@@ -61,12 +61,11 @@ test("a locked panel's target is planned at the angle its frames were shot at", 
 
     // The chosen panel shows both angles and what Sequence makes of them.
     const note = page.getByTestId('framing-shot-angle');
-    await expect(note).toContainText('Its target is planned at 30.0°, 10.0° from the angle its frames were shot at.');
-    await expect(note).toContainText('Sequence grades frames more than 5° from the planned angle as Rotation off plan.');
+    await expect(note).toContainText('Its target is planned at 30.0°: Rotation off plan.');
     const button = note.getByRole('button', { name: 'Plan at the shot angle' });
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
-    await expect(note).toContainText("Activation sets the target's angle to 40.0°");
+    await expect(note).toContainText('Activation sets its target to 40.0°.');
     await page.getByTestId('framing-chosen').screenshot({ path: testInfo.outputPath('panel-shot-angle.png'), animations: 'disabled' });
 
     // Save, then activate: the same target turns to the shot angle.
@@ -77,8 +76,7 @@ test("a locked panel's target is planned at the angle its frames were shot at", 
     await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: /^Activate/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Activate on the rigs' });
     const changes = dialog.getByLabel('Field data activation');
-    await expect(changes).toContainText('angle 30.0° → 40.0°, the angle its 3 frames were shot at');
-    await expect(changes).toContainText('a frame already rejected for Rotation off plan stays rejected until you grade it again');
+    await expect(changes).toContainText('angle 30.0° → 40.0°, as its 3 frames were shot; frames rejected before stay rejected');
     await expect(dialog.getByRole('status')).toHaveText('Preview ready');
     await dialog.getByRole('button', { name: 'Activate', exact: true }).click();
     await expect(dialog.getByText(/^Activated/).first()).toBeVisible();

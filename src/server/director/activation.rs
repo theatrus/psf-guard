@@ -4159,7 +4159,7 @@ fn shot_angle(planned: f64, panel: &Panel) -> Option<f64> {
 /// its frames were shot at.
 fn describe_shot_angle(ra_hours: f64, dec: f64, from: f64, to: f64, frames: i64) -> String {
     format!(
-        "{} {}, angle {from:.1}° → {to:.1}°, the angle its {frames} frames were shot at. Sequence then compares them with {to:.1}°; a frame already rejected for Rotation off plan stays rejected until you grade it again",
+        "{} {}, angle {from:.1}° → {to:.1}°, as its {frames} frames were shot; frames rejected before stay rejected",
         format_ra(ra_hours),
         format_dec(dec)
     )
