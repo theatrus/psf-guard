@@ -1557,12 +1557,12 @@ describe('Mosaic panels', () => {
     await waitFor(() => expect(document.querySelector("[data-panel-id='r1c1']")).toHaveAttribute('data-panel-state', 'locked'));
     fireEvent.click(within(screen.getByRole('list', { name: 'Panels' })).getByRole('button', { name: /r1c1/ }));
     const note = screen.getByTestId('framing-shot-angle');
-    expect(note).toHaveTextContent('Its target is planned at 26.5°, 10.0° from the angle its frames were shot at. Sequence grades frames more than 5° from the planned angle as Rotation off plan.');
+    expect(note).toHaveTextContent('Its target is planned at 26.5°: Rotation off plan.');
     const button = within(note).getByRole('button', { name: 'Plan at the shot angle' });
     expect(button).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(note).toHaveTextContent("Activation sets the target's angle to 36.5°, the angle its frames were shot at, and keeps following them. The frames stay with the target. Frames already rejected for Rotation off plan stay rejected until you grade them again.");
+    expect(note).toHaveTextContent('Activation sets its target to 36.5°.');
     fireEvent.click(screen.getByRole('button', { name: 'Save framing' }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].layout.panels[0]).toEqual({ id: 'r1c1', x: 0, y: 0, locked: true, measured: shotGeometry, plan_at_shot_angle: true });

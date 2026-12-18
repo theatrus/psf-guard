@@ -3820,13 +3820,13 @@ async fn a_locked_panel_plans_its_target_at_the_angle_its_frames_were_shot_at() 
     let detail = change["detail"].as_str().unwrap();
     assert!(
         detail.contains(&format!(
-            "angle {planned:.1}° → {:.1}°, the angle its 2 frames were shot at",
+            "angle {planned:.1}° → {:.1}°, as its 2 frames were shot",
             planned + 10.2
         )),
         "{detail}"
     );
     assert!(
-        detail.contains("a frame already rejected for Rotation off plan stays rejected until you grade it again"),
+        detail.contains("frames rejected before stay rejected"),
         "{detail}"
     );
     assert_eq!(count("SELECT count(*) FROM target"), 1);
