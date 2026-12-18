@@ -73,7 +73,7 @@ later items read the same project and rig settings. See
 | 29 | [Dither intervals for each filter](#dither-intervals-for-each-filter) ([#1301](https://github.com/theatrus/psf-guard/issues/1301)) | Done (2026-12-18): library templates carry **Dither every**, activation writes and matches it, recipes carry the rig template's interval while the Director Session dithers, and forecasts count dithers per filter as the plugin does. The plugin's own check stays with theatrus/psf-guard-director-nina-plugin#105 |
 | 30 | [Each rig's own overheads in night forecasts](#each-rigs-own-overheads-in-night-forecasts) ([#1304](https://github.com/theatrus/psf-guard/issues/1304)) | Proposed (2026-12-17); after item 29 |
 | 31 | [The night's plan beside what was captured](#the-nights-plan-beside-what-was-captured) ([#1303](https://github.com/theatrus/psf-guard/issues/1303)) | Proposed (2026-12-17); after item 30 |
-| 32 | [Correct a panel's planned angle after capture](#correct-a-panels-planned-angle-after-capture) ([#1302](https://github.com/theatrus/psf-guard/issues/1302)) | Proposed (2026-12-17): confirm the report first |
+| 32 | [Correct a panel's planned angle after capture](#correct-a-panels-planned-angle-after-capture) ([#1302](https://github.com/theatrus/psf-guard/issues/1302)) | Done (2026-12-18): reproduced; a locked panel can plan its target at the angle its frames were shot at |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -923,3 +923,16 @@ unexplained, not given a cause. It reuses item 30's overheads.
 planned could not correct the plan, and the frames were graded for
 rotation off plan. The screenshots were lost, so first reproduce the lock
 as the issue describes, then choose a fix.
+
+Reproduced on 2026-12-18 from the server's own tests. A locked panel kept
+its target at the planned angle however its frames were shot, so every
+frame stayed graded against the plan. Unlocked and turned more than a
+degree, the panel got a new target, and the frames stayed with the old one
+at the old angle. Only editing the rotation in Target Scheduler cleared
+the flag.
+
+The fix: a locked panel measured from its frames shows its target's
+planned angle beside the angle its frames were shot at, and **Plan at the
+shot angle** has activation turn the same target to that angle. The
+frames stay with the target and Sequence compares them with the new
+angle. Grades already written stay until someone grades again.

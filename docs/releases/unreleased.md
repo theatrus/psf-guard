@@ -6,6 +6,12 @@
 
 ## Changes
 
+- A locked panel in a plan's framing shows the angle its target is planned
+  at beside the angle its frames were shot at. When they differ by more
+  than a degree, **Plan at the shot angle** sets the target to the shot
+  angle at the next activation. The frames stay with the target, and
+  Sequence stops grading them as **Rotation off plan**.
+  ([#1302](https://github.com/theatrus/psf-guard/issues/1302))
 - Each filter can dither at its own interval under Director. Set **Dither
   every** on a template in **Settings → Presets → Exposure templates**, or
   on a rig's own template; leave it blank to use the project's or the

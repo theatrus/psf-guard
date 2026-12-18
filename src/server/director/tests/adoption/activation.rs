@@ -3975,6 +3975,152 @@ async fn a_grid_change_gives_a_moved_panel_with_frames_a_new_target() {
     );
 }
 
+/// A locked panel whose frames were all shot 10° from its target's angle:
+/// set to plan at the shot angle, activation turns the same target to the
+/// angle the frames were shot at, so Sequence grades them against it, and
+/// the frames stay with it. Unlocked, the panel drops the setting.
+#[tokio::test]
+async fn a_locked_panel_plans_its_target_at_the_angle_its_frames_were_shot_at() {
+    let a = activated().await;
+    let count = |sql: &str| a.db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+    edit_framing(&a.f, a.project, |framing| {
+        framing.layout = Layout::single(20);
+    });
+    activate_now(&a.f, a.project, "one panel").await;
+    let (target, project_row, guid, ra, dec, planned): (i64, i64, String, f64, f64, f64) =
+        a.db.query_row(
+            "SELECT Id, projectid, guid, ra, dec, rotation FROM target",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .unwrap();
+    let dir = a.f._dir.path().to_path_buf();
+    for (n, turn) in [(1, 10.0), (2, 10.4)] {
+        super::mosaic::write_solved_header(
+            &dir.join(format!("frame-{n}.fits")),
+            (4000, 3000),
+            2.0,
+            (ra * 15.0, dec),
+            planned + turn,
+        );
+    }
+    a.db.execute_batch(&format!(
+        r#"UPDATE exposureplan SET acquired = 2;
+         INSERT INTO acquiredimage (Id, projectId, targetId, acquireddate, filtername, gradingStatus, metadata) VALUES
+           (101, {project_row}, {target}, 1, 'Ha', 0, '{{"FileName":"frame-1.fits"}}'),
+           (102, {project_row}, {target}, 2, 'Ha', 1, '{{"FileName":"frame-2.fits"}}');"#
+    ))
+    .unwrap();
+
+    // The panel's frames read 10.2° from the angle their target is planned at.
+    let (status, mosaic) = call(
+        &a.f.app,
+        "GET",
+        &format!("/projects/{}/mosaic", a.project),
+        Value::Null,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{mosaic}");
+    let measured = &mosaic["data"]["measured"][0];
+    assert_eq!(measured["geometry"]["source"], "header", "{measured}");
+    let shot = measured["geometry"]["position_angle_degrees"]
+        .as_f64()
+        .unwrap();
+    assert!((shot - planned - 10.2).abs() < 1e-6, "{measured}");
+    assert!(
+        (measured["target_angle_degrees"].as_f64().unwrap() - planned).abs() < 1e-9,
+        "{measured}"
+    );
+
+    // Locked and set to plan at the shot angle, the panel keeps the setting.
+    let framing = format!("/projects/{}/framing", a.project);
+    let (_, got) = call(&a.f.app, "GET", &framing, Value::Null, None).await;
+    let mut draft = got["data"]["draft"].clone();
+    draft["layout"]["panels"][0]["locked"] = json!(true);
+    draft["layout"]["panels"][0]["plan_at_shot_angle"] = json!(true);
+    let (status, saved) = call(&a.f.app, "PUT", &framing, draft, None).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let saved = saved["data"]["draft"].clone();
+    assert_eq!(
+        saved["layout"]["panels"][0]["plan_at_shot_angle"], true,
+        "{saved}"
+    );
+
+    // Activation turns the same target and says what it means for grading.
+    let data = activate_now(&a.f, a.project, "the shot angle").await;
+    let change = data["rigs"][0]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["kind"] == "target")
+        .unwrap_or_else(|| panic!("{data}"));
+    assert_eq!(change["action"], "update", "{change}");
+    let detail = change["detail"].as_str().unwrap();
+    assert!(
+        detail.contains(&format!(
+            "angle {planned:.1}° → {:.1}°, the angle its 2 frames were shot at",
+            planned + 10.2
+        )),
+        "{detail}"
+    );
+    assert!(
+        detail.contains("a frame already rejected for Rotation off plan stays rejected until you grade it again"),
+        "{detail}"
+    );
+    assert_eq!(count("SELECT count(*) FROM target"), 1);
+    let (now_guid, rotation, now_ra, now_dec): (String, f64, f64, f64) =
+        a.db.query_row("SELECT guid, rotation, ra, dec FROM target", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap();
+    assert_eq!(now_guid, guid);
+    assert!(
+        (rotation - planned - 10.2).abs() < 1e-6,
+        "{rotation} vs {planned}"
+    );
+    assert_eq!((now_ra, now_dec), (ra, dec), "only the angle changes");
+    assert_eq!(
+        count(&format!(
+            "SELECT count(*) FROM acquiredimage WHERE targetId = {target}"
+        )),
+        2
+    );
+
+    // Again, nothing is left to change.
+    let again = activate_now(&a.f, a.project, "nothing more").await;
+    let unchanged = again["rigs"][0]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["kind"] == "target")
+        .unwrap();
+    assert_eq!(unchanged["action"], "unchanged", "{unchanged}");
+
+    // Unlocked, the panel is planned again and drops the setting.
+    let (_, got) = call(&a.f.app, "GET", &framing, Value::Null, None).await;
+    let mut draft = got["data"]["draft"].clone();
+    draft["layout"]["panels"][0]["locked"] = json!(false);
+    draft["layout"]["panels"][0]["unlocked_by_hand"] = json!(true);
+    let (status, saved) = call(&a.f.app, "PUT", &framing, draft, None).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert!(
+        saved["data"]["draft"]["layout"]["panels"][0]
+            .get("plan_at_shot_angle")
+            .is_none(),
+        "{saved}"
+    );
+}
+
 /// A panel whose target has frames, unlocked by hand and turned, gets a new
 /// target at the new angle: the old one keeps its frames at their angle and
 /// stops being taken. A turn under a degree is made in place.
