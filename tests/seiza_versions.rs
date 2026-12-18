@@ -30,13 +30,19 @@ fn both_workspaces_lock_one_version_of_each_seiza_crate() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let guard = seiza_versions(&root.join("Cargo.lock"));
     let studio = seiza_versions(&root.join("studio/Cargo.lock"));
-    assert!(guard.contains_key("seiza-stacking"), "the lockfile was read");
+    assert!(
+        guard.contains_key("seiza-stacking"),
+        "the lockfile was read"
+    );
 
     let mut problems = Vec::new();
     for (workspace, versions) in [("PSF Guard", &guard), ("PSF Studio", &studio)] {
         for (name, locked) in versions {
             if locked.len() > 1 {
-                problems.push(format!("{workspace} locks {name} at {}", locked.join(" and ")));
+                problems.push(format!(
+                    "{workspace} locks {name} at {}",
+                    locked.join(" and ")
+                ));
             }
         }
     }
