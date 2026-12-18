@@ -112,9 +112,18 @@ impl Studio {
     /// a new step of its kind, and selects it. `hand` is the row it was
     /// added from.
     pub(super) fn add_step_to(&mut self, target: StepTarget, step: StepRecord, hand: InHand) {
+        let id = step.id;
+        let step = Self::start_measured(step);
         if let Ok(row) = self.document.add_step(&target, step, &hand) {
-            self.selected = row;
+            self.selected = row.clone();
+            self.measure_added(id, row);
         }
+    }
+
+    /// Adds `step` to the layer `layer`'s own steps, where a new step of
+    /// its kind goes, and selects it.
+    pub(super) fn add_layer_step(&mut self, layer: Uuid, step: StepRecord) {
+        self.add_step_to(StepTarget::Own(layer), step, InHand::layer(Some(layer)));
     }
 }
 

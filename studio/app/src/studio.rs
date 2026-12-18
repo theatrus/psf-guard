@@ -2274,6 +2274,11 @@ pub struct Studio {
     /// id of the sampling, and the id of the sampling asked for.
     final_samples: Option<(u64, Arc<Vec<f32>>)>,
     final_wanted: Option<u64>,
+    /// The version of the scenes that asked for `final_wanted`.
+    final_version: u64,
+    /// New steps whose starting values wait for a sampling of their
+    /// places, the first sampled first.
+    measuring: Vec<measured::Measuring>,
     /// The red, green and blue of the sky in the picture the histogram is
     /// of.
     picture_sky: Option<[f32; 3]>,
@@ -3000,6 +3005,8 @@ impl Studio {
             final_samples: None,
             picture_sky: None,
             final_wanted: None,
+            final_version: 0,
+            measuring: Vec::new(),
             final_peak: 1.0,
             export: None,
             edge_match: None,
@@ -4166,6 +4173,8 @@ mod mask_view;
 mod math_editor;
 #[path = "panels/mcp_feed.rs"]
 mod mcp_feed;
+#[path = "panels/measured.rs"]
+mod measured;
 #[path = "processing/model_settings.rs"]
 mod model_settings;
 #[path = "stacking/new_picture.rs"]
