@@ -672,7 +672,7 @@ sync — which left the two-instance arrangement this design is for unreachable
 except through a script.
 
 The client is one type over `reqwest`, and the directions sit on top of it in
-`commands/sync/remote.rs`:
+`server/sync_client/remote.rs`:
 
 - **Pull**: fetch a bundle from the peer, stage it as a throwaway SQLite
   source, and hand it to the same merge engine a local `sync pull` runs. The

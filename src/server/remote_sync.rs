@@ -2792,4 +2792,31 @@ mod tests {
             "expected a 400 naming the table, got {error:?}"
         );
     }
+
+    /// A peer that pulls a catalog whose light was renamed after the peer
+    /// took its copy gets the name its own copy has.
+    #[test]
+    fn a_renamed_light_goes_to_a_peer_under_the_name_its_copy_has() {
+        use crate::renamed_lights::tests::{relinked_with_source, OLD_NAME};
+        let (catalog, _source, _) = relinked_with_source();
+        let bundle = export_bundle(
+            &catalog.db,
+            "catalog",
+            SyncOperation::Merge,
+            false,
+            false,
+            Default::default(),
+        )
+        .unwrap();
+        let table = &bundle.tables["acquiredimage"];
+        let metadata = table
+            .columns
+            .iter()
+            .position(|column| column.name.eq_ignore_ascii_case("metadata"))
+            .unwrap();
+        let sent = table.rows[0].values[metadata].value.as_deref().unwrap();
+        let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
+        let old_path = catalog.images.join(OLD_NAME).to_string_lossy().into_owned();
+        assert_eq!(sent["FileName"].as_str(), Some(old_path.as_str()));
+    }
 }

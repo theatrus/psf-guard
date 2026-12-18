@@ -131,6 +131,7 @@ fn start_controlled_worker(
         tools: LocalTools {
             rc_astro: crate::remote_work::rc_astro::locate(None),
             slots: 1,
+            stack_channel: Some(crate::server::stack_preview::remote_channel::execute),
             ..Default::default()
         },
         work,
@@ -1112,6 +1113,7 @@ async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a
     let client = Client::new(&server.address, &server.secret).unwrap();
     let (offers, _) = LocalTools {
         slots: 1,
+        stack_channel: Some(crate::server::stack_preview::remote_channel::execute),
         ..Default::default()
     }
     .offers(1, &WorkChoice::parse(&["stack".into()]).unwrap());

@@ -19,8 +19,8 @@ pub(super) fn run_studio_sources(args: StudioSourcesArgs) -> Result<()> {
         output,
     } = args;
     let runtime = tokio::runtime::Runtime::new()?;
-    runtime.block_on(crate::commands::studio_sources::studio_sources(
-        crate::commands::studio_sources::StudioSourcesOptions {
+    runtime.block_on(super::studio_sources::studio_sources(
+        super::studio_sources::StudioSourcesOptions {
             server,
             database: db,
             token: studio_token(token, std::env::var("PSF_GUARD_TOKEN").ok()),
@@ -44,26 +44,24 @@ pub(super) fn run_studio_files(args: StudioFilesArgs) -> Result<()> {
         pointing,
         output,
     } = args;
-    crate::commands::studio_sources::studio_files(
-        crate::commands::studio_sources::StudioFilesOptions {
-            channels,
-            apply: apply.map(Into::into),
-            document: document.map(Into::into),
-            pointing: pointing
-                .map(|text| {
-                    let values = text
-                        .split(',')
-                        .map(|value| value.trim().parse::<f64>())
-                        .collect::<Result<Vec<_>, _>>()?;
-                    match values[..] {
-                        [ra, dec, scale] => Ok((ra, dec, scale)),
-                        _ => anyhow::bail!("--pointing takes three numbers: RA,DEC,SCALE"),
-                    }
-                })
-                .transpose()?,
-            output: output.into(),
-        },
-    )?;
+    super::studio_sources::studio_files(super::studio_sources::StudioFilesOptions {
+        channels,
+        apply: apply.map(Into::into),
+        document: document.map(Into::into),
+        pointing: pointing
+            .map(|text| {
+                let values = text
+                    .split(',')
+                    .map(|value| value.trim().parse::<f64>())
+                    .collect::<Result<Vec<_>, _>>()?;
+                match values[..] {
+                    [ra, dec, scale] => Ok((ra, dec, scale)),
+                    _ => anyhow::bail!("--pointing takes three numbers: RA,DEC,SCALE"),
+                }
+            })
+            .transpose()?,
+        output: output.into(),
+    })?;
     Ok(())
 }
 
@@ -97,11 +95,11 @@ pub(super) fn run_studio(args: StudioArgs) -> Result<()> {
         })
         .transpose()?;
     for file in unnamed {
-        files.push(crate::commands::studio_sources::channel_and_file(&file)?);
+        files.push(super::studio_sources::channel_and_file(&file)?);
     }
     let from = match (server, db, project, target) {
         (Some(server), Some(database), Some(project_id), Some(target_id)) => {
-            crate::commands::studio_sources::StudioFrom::Server {
+            super::studio_sources::StudioFrom::Server {
                 server,
                 database,
                 token: studio_token(token, std::env::var("PSF_GUARD_TOKEN").ok()),
@@ -110,7 +108,7 @@ pub(super) fn run_studio(args: StudioArgs) -> Result<()> {
                 channels,
             }
         }
-        _ if !files.is_empty() => crate::commands::studio_sources::StudioFrom::Files {
+        _ if !files.is_empty() => super::studio_sources::StudioFrom::Files {
             channels: files,
             pointing,
         },
@@ -118,7 +116,7 @@ pub(super) fn run_studio(args: StudioArgs) -> Result<()> {
             "say where the stacks are: --server with --db, --project and --target, or --channel"
         ),
     };
-    crate::commands::studio_sources::studio(crate::commands::studio_sources::StudioOptions {
+    super::studio_sources::studio(super::studio_sources::StudioOptions {
         from,
         folder: folder.into(),
         name,
@@ -136,14 +134,12 @@ pub(super) fn run_studio_prepare(args: StudioPrepareArgs) -> Result<()> {
         apply,
         output,
     } = args;
-    crate::commands::studio_sources::studio_prepare(
-        crate::commands::studio_sources::StudioPrepareOptions {
-            sources: sources.into(),
-            apply: apply.map(Into::into),
-            document: document.map(Into::into),
-            output: output.into(),
-        },
-    )
+    super::studio_sources::studio_prepare(super::studio_sources::StudioPrepareOptions {
+        sources: sources.into(),
+        apply: apply.map(Into::into),
+        document: document.map(Into::into),
+        output: output.into(),
+    })
 }
 
 /// Runs `psf-guard studio-tool`.
@@ -156,16 +152,14 @@ pub(super) fn run_studio_tool(args: StudioToolArgs) -> Result<()> {
         cache,
         shifted,
     } = args;
-    crate::commands::studio_sources::studio_tool(
-        crate::commands::studio_sources::StudioToolOptions {
-            input: input.into(),
-            tool,
-            output: output.into(),
-            stars: stars.map(Into::into),
-            cache: cache.into(),
-            shifted,
-        },
-    )
+    super::studio_sources::studio_tool(super::studio_sources::StudioToolOptions {
+        input: input.into(),
+        tool,
+        output: output.into(),
+        stars: stars.map(Into::into),
+        cache: cache.into(),
+        shifted,
+    })
 }
 
 /// The API token `psf-guard studio` and `psf-guard studio-sources` send:

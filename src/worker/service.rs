@@ -302,7 +302,7 @@ mod platform {
     use windows_service::{define_windows_service, service_dispatcher};
 
     use super::*;
-    use crate::commands::worker::{run_with, WorkerControl, WorkerLaunch};
+    use crate::worker::{run_with, WorkerControl, WorkerLaunch};
 
     /// How long the worker may take to stop: its tool stops within 30
     /// seconds, and it then leaves the server.
@@ -457,7 +457,7 @@ mod platform {
     }
 
     pub fn install(
-        settings: crate::commands::worker::WorkerSettings,
+        settings: crate::worker::WorkerSettings,
         options: &InstallOptions,
     ) -> Result<Installed> {
         let manager =
@@ -871,7 +871,7 @@ mod platform {
          systemd service. On macOS, open PSF Guard and choose Settings › Performance › Workers › Worker on this computer.";
 
     pub fn install(
-        _settings: crate::commands::worker::WorkerSettings,
+        _settings: crate::worker::WorkerSettings,
         _options: &InstallOptions,
     ) -> Result<Installed> {
         anyhow::bail!(ELSEWHERE)

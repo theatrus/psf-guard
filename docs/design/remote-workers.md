@@ -344,12 +344,12 @@ closes. On macOS it is an accessory app, with no Dock icon. It reuses the
 app's Tauri context (`tauri_main::context`), which embeds the frontend once,
 and registers no plugins.
 
-- **Settings.** `WorkerSettings` (`commands/worker/settings.rs`) is the
+- **Settings.** `WorkerSettings` (`worker/settings.rs`) is the
   worker's arguments as a file, `worker.json` in the user's local settings
   folder, written with mode 0600 on Unix. `--config FILE` runs a worker
   from it. The desktop app never returns the token to the page; a blank
   token on save keeps the saved one.
-- **Status and controls.** `WorkerControl` (`commands/worker/control.rs`)
+- **Status and controls.** `WorkerControl` (`worker/control.rs`)
   keeps the worker's status (connection, running tasks and their progress,
   the latest problem) and its pause and quit. A paused slot claims no new
   task; running tasks finish, and a claim already waiting at the server can
@@ -377,7 +377,7 @@ and registers no plugins.
 - **Desktop app.** `src/desktop_worker.rs` has the commands behind
   **Settings › Performance › Workers › Worker on this computer**. They read and save settings,
   start the tray process, and pause, resume and stop it through the control port.
-- **Windows service** (`commands/worker/service.rs`). Service startup uses
+- **Windows service** (`worker/service.rs`). Service startup uses
   copies that unprivileged processes cannot modify. `worker-service install`
   copies the executable to `%ProgramFiles%\PSF Guard Worker\psf-guard-worker.exe`
   and settings to `%ProgramData%\PSF Guard Worker\worker.json`. It sets
@@ -412,7 +412,7 @@ and registers no plugins.
   and logs, the virtual account's profile, and a logon right install gave. The desktop app disables **Start worker** until the service
   stops. A Windows service state does not prove a connection to the
   processing server, so the UI reports it separately.
-- **Start worker at login** (`commands/worker/login.rs`): a LaunchAgent with
+- **Start worker at login** (`worker/login.rs`): a LaunchAgent with
   `RunAtLoad` on macOS, and a value under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows. Both
   run `psf-guard worker --tray --config <settings>`.

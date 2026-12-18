@@ -16,6 +16,12 @@ use std::{collections::BTreeMap, path::Path, time::Duration};
 
 use crate::server::remote_sync::{CatalogBundle, SyncOperation};
 
+pub mod remote;
+pub use remote::{
+    print_summary as print_remote_summary, sync_remote, RemoteDirection, RemoteSyncOptions,
+    RemoteSyncOutcome,
+};
+
 /// Long enough for a large merge bundle to cross a domestic uplink, short
 /// enough that an unreachable peer fails while someone is still watching.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);

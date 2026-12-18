@@ -487,7 +487,7 @@ async fn download_input(
         }
     };
     let length = file.metadata().await.map(|metadata| metadata.len()).ok();
-    let mut response = crate::server::file_body::file_body(file).into_response();
+    let mut response = crate::file_body::file_body(file).into_response();
     if let Some(length) = length {
         response
             .headers_mut()

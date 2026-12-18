@@ -319,7 +319,7 @@ pub async fn file_route(
                 "private, max-age=31536000, immutable".to_string(),
             ),
         ],
-        crate::server::file_body::file_body(file),
+        crate::file_body::file_body(file),
     )
         .into_response())
 }

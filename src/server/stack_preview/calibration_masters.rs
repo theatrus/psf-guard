@@ -3,7 +3,7 @@
 use super::{
     color, LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState, StackPreviewJob,
 };
-use crate::server::file_body::file_body;
+use crate::file_body::file_body;
 use axum::{
     extract::{Path, Query, State},
     http::{

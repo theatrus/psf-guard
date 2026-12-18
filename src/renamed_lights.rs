@@ -1063,14 +1063,14 @@ pub fn repair_database(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::commands::import::headers::FrameMeta;
     use crate::commands::import::{import_frames, ImportOptions};
     use std::path::Path;
 
     const TARGET: &str = "Jellyfish Nebula SHO";
-    const OLD_NAME: &str =
+    pub(crate) const OLD_NAME: &str =
         "Jellyfish Nebula SHO_LIGHT_SII_300.00s_2026-10-27_23-06-46_Session_2026-10-27_0051.fits";
     const NEW_NAME: &str =
         "Jellyfish Nebula SHO_LIGHT_SII_300.00s_2026-10-27_23-06-46_Session_2026-10-27A_0051.fits";
@@ -1104,10 +1104,10 @@ mod tests {
 
     /// A catalog file and an image folder, with one light imported from
     /// `OLD_NAME`.
-    struct Catalog {
+    pub(crate) struct Catalog {
         _dir: tempfile::TempDir,
-        db: PathBuf,
-        images: PathBuf,
+        pub(crate) db: PathBuf,
+        pub(crate) images: PathBuf,
         conn: Connection,
     }
 
@@ -1940,7 +1940,7 @@ mod tests {
 
     /// The catalog's light as a sync's source would send it: renamed here
     /// after the copy is taken.
-    fn relinked_with_source() -> (Catalog, Connection, String) {
+    pub(crate) fn relinked_with_source() -> (Catalog, Connection, String) {
         let mut catalog = Catalog::with_first_import();
         let copy = catalog.db.with_file_name("source.sqlite");
         catalog
@@ -1987,25 +1987,6 @@ mod tests {
             .unwrap();
         tx.commit().unwrap();
         assert_eq!(catalog.lights()[0].2, new_path);
-
-        // A peer that pulls this catalog gets the name its own copy has.
-        let bundle = crate::server::remote_sync::export_bundle(
-            &catalog.db,
-            "catalog",
-            crate::server::remote_sync::SyncOperation::Merge,
-            false,
-            false,
-            Default::default(),
-        )
-        .unwrap();
-        let table = &bundle.tables["acquiredimage"];
-        let metadata = table
-            .columns
-            .iter()
-            .position(|column| column.name.eq_ignore_ascii_case("metadata"))
-            .unwrap();
-        let sent = table.rows[0].values[metadata].value.as_deref().unwrap();
-        assert_eq!(file_name_in(sent).as_deref(), Some(old_path.as_str()));
     }
 
     #[test]

@@ -15,6 +15,7 @@ mod catalog;
 mod rejects;
 mod server;
 mod studio;
+pub mod studio_sources;
 mod sync;
 
 use analysis::{
@@ -92,7 +93,7 @@ pub fn main() -> Result<()> {
         Commands::StudioPrepare(args) => run_studio_prepare(args)?,
         Commands::StudioFiles(args) => run_studio_files(args)?,
         Commands::Studio(args) => run_studio(args)?,
-        Commands::StudioTools => crate::commands::studio_sources::studio_tools()?,
+        Commands::StudioTools => studio_sources::studio_tools()?,
         Commands::StudioTool(args) => run_studio_tool(args)?,
         Commands::StudioStore {
             input,

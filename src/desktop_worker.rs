@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::commands::worker::control::{Connection, ControlClient, ControlFile};
-use crate::commands::worker::{login, WorkerSettings, WorkerStatus};
 use crate::remote_work::protocol::{FileMode, PathMap};
+use crate::worker::control::{Connection, ControlClient, ControlFile};
+use crate::worker::{login, WorkerSettings, WorkerStatus};
 
 /// How long Start waits for the worker to answer, and Stop for it to go.
 const START_LIMIT: Duration = Duration::from_secs(10);
@@ -47,7 +47,7 @@ pub struct DesktopWorker {
     /// The running worker's status, or `None` when it is not running.
     pub status: Option<WorkerStatus>,
     /// The Windows service's state, when the service is installed.
-    pub service: Option<crate::commands::worker::service::ServiceState>,
+    pub service: Option<crate::worker::service::ServiceState>,
     pub settings_path: String,
 }
 
@@ -100,7 +100,7 @@ async fn describe() -> Result<DesktopWorker, String> {
         }),
         start_at_login: login::enabled(),
         status: running_status().await?,
-        service: tokio::task::spawn_blocking(crate::commands::worker::service::state)
+        service: tokio::task::spawn_blocking(crate::worker::service::state)
             .await
             .unwrap_or(None),
         settings_path: path.display().to_string(),
