@@ -18,6 +18,32 @@
   has a grade, master building now leaves it out only when it is past the
   rig's Poor limit for stray light.
   ([#1288](https://github.com/theatrus/psf-guard/issues/1288))
+- Night forecasts can use each rig's own step times. Under **Settings →
+  Rig setup › Limits and delivery › Forecast timings**, set the download
+  time per exposure, the dither, target change and filter change times, and
+  an autofocus run with its interval; set them for every rig or a site in
+  observing preferences. Forecasts and hours owed use them in place of the
+  fixed 15 s per exposure, and the night's panel lists the times used.
+  ([#1304](https://github.com/theatrus/psf-guard/issues/1304))
+- Each filter can dither at its own interval under Director. Set **Dither
+  every** on a template in **Settings → Presets → Exposure templates**, or
+  on a rig's own template; leave it blank to use the project's or the
+  Director Session's interval, or enter 0 to turn dithering off for the
+  filter. While the Director Session dithers, each exposure uses its
+  template's interval. Before, Director used the session's interval for
+  every filter. Night forecasts now count dithers for each filter
+  separately, as the plugin does.
+  ([#1301](https://github.com/theatrus/psf-guard/issues/1301))
+- You can set Target Scheduler's **Flats handling** once for every project
+  on a rig, a site or all rigs, beside the other scheduling defaults. In
+  **Settings › Rig setup › Limits and delivery**, set it, save, and click
+  **Apply** to write it into every project in the rig's database, including
+  projects with no frames yet. Projects PSF Guard creates take the value too.
+  The choices now match Target Scheduler's: **Within 10 days** and
+  **Within 14 days** are offered, and a project's own editor lists cadences
+  in days, not sessions. An MCP client with write access can now save these
+  defaults with `save_preferences`.
+  ([#1305](https://github.com/theatrus/psf-guard/issues/1305))
 - **Rigs › Live** lists a problem when a rig's Sync plugin sends captures
   but has not pulled planning for three days, when a Director rig calls in
   but has not pulled its program for six hours, and when a plugin is paired

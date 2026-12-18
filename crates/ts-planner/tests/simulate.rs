@@ -222,6 +222,75 @@ fn estimate_mode_adds_overheads_and_counts_frames_at_the_acceptance_ratio() {
     assert!(per_frame > 314.0 && per_frame < 330.0, "{per_frame}");
 }
 
+/// An estimate with autofocus runs one before the night's first exposure
+/// and at its interval after that, adds each run's time, and counts the
+/// runs on the filter runs; a longer download fits fewer frames.
+#[test]
+fn estimate_mode_runs_autofocus_at_its_interval_and_download_time_counts() {
+    let owed = snapshot(
+        vec![project(
+            1,
+            "Sample",
+            vec![target(
+                10,
+                "Sample target",
+                38.2,
+                61.45,
+                vec![plan(100, 1, 500)],
+            )],
+        )],
+        vec![template(1, "Ha")],
+    );
+    let base = run(&owed, 1, None, Mode::Estimate(Estimate::default()));
+    let runs = |simulation: &Simulation| -> u32 {
+        simulation.nights[0]
+            .blocks
+            .iter()
+            .flat_map(|block| &block.runs)
+            .map(|run| run.autofocus_runs)
+            .sum()
+    };
+    assert_eq!(runs(&base), 0);
+    let focused = run(
+        &owed,
+        1,
+        None,
+        Mode::Estimate(Estimate {
+            overheads: Overheads {
+                autofocus_seconds: 300.0,
+                autofocus_every_minutes: 60,
+                ..Overheads::default()
+            },
+            ..Estimate::default()
+        }),
+    );
+    let night = &focused.nights[0];
+    assert!(night.blocks[0].runs[0].autofocus_runs >= 1);
+    // Dark lasts several hours: one run at the start, then one an hour.
+    let hours =
+        (night.blocks.last().unwrap().end_ms - night.blocks[0].start_ms) as f64 / 3_600_000.0;
+    let expected = hours.ceil() as u32;
+    assert!(
+        runs(&focused) + 1 >= expected && runs(&focused) <= expected + 1,
+        "{} runs over {hours:.1} h",
+        runs(&focused)
+    );
+    assert!(night.frames < base.nights[0].frames);
+    let slow = run(
+        &owed,
+        1,
+        None,
+        Mode::Estimate(Estimate {
+            overheads: Overheads {
+                per_exposure_seconds: 120.0,
+                ..Overheads::default()
+            },
+            ..Estimate::default()
+        }),
+    );
+    assert!(slow.nights[0].frames < base.nights[0].frames);
+}
+
 #[test]
 fn the_switch_penalty_holds_a_target_and_priority_wins_without_it() {
     let mut two = snapshot(

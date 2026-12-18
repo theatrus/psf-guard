@@ -20,8 +20,31 @@ fn template(name: &str, filter: &str) -> ExposureTemplate {
         readout_mode: None,
         default_exposure_seconds: 300.0,
         moon: None,
+        dither_every: None,
         updated_at_ms: 1,
     }
+}
+
+#[test]
+fn a_dither_interval_survives_storage_and_unset_stays_apart_from_never() {
+    let (_dir, path) = scratch();
+    let mut store = MetaStore::create(&path).unwrap();
+    let mut lum = template("L 60", "L");
+    lum.dither_every = Some(5);
+    let mut ha = template("Ha 300", "Ha");
+    ha.dither_every = Some(0);
+    let oiii = template("OIII 300", "OIII");
+    for t in [&lum, &ha, &oiii] {
+        store.save_template(t, 0).unwrap();
+    }
+    let reopened = MetaStore::open(&path).unwrap();
+    let read = |id| reopened.template(id).unwrap().unwrap().dither_every;
+    assert_eq!(read(lum.id), Some(5));
+    assert_eq!(read(ha.id), Some(0));
+    assert_eq!(read(oiii.id), None);
+    let mut too_long = template("L 1", "L");
+    too_long.dither_every = Some(10_001);
+    assert!(store.save_template(&too_long, 0).is_err());
 }
 
 #[test]

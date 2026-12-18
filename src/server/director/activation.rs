@@ -3290,7 +3290,7 @@ pub(super) struct Limit {
     pub(super) value: f64,
 }
 
-pub(super) fn limits(values: &SchedulingValues) -> [Limit; 9] {
+pub(super) fn limits(values: &SchedulingValues) -> [Limit; 10] {
     let flag = |v: bool| if v { 1.0 } else { 0.0 };
     [
         Limit {
@@ -3347,6 +3347,12 @@ pub(super) fn limits(values: &SchedulingValues) -> [Limit; 9] {
             label: "smart exposure order",
             value: flag(values.smart_exposure_order),
         },
+        Limit {
+            field: "flats_handling",
+            column: "flatsHandling",
+            label: "flats handling",
+            value: values.flats_handling.into(),
+        },
     ]
 }
 
@@ -3364,6 +3370,13 @@ pub(super) fn describe(field: &str, value: f64) -> String {
         "filter_switch_frequency" if whole == 0 => "automatic".into(),
         "dither_every" if whole == 0 => "per template".into(),
         "filter_switch_frequency" | "dither_every" => format!("every {whole}"),
+        "flats_handling" => match whole {
+            0 => "off".into(),
+            1 => "within 1 day".into(),
+            100 => "at target completion".into(),
+            200 => "immediate flats only".into(),
+            days => format!("within {days} days"),
+        },
         _ => {
             if value != 0.0 {
                 "on".into()
@@ -3829,6 +3842,24 @@ fn resolve_template(
             }
         })
     };
+    // A template that sets its own dither interval is matched on it; one
+    // that leaves it unset takes the row's.
+    let dither_matches = |id| -> Result<bool, RigError> {
+        Ok(match choice.dither_every {
+            None => true,
+            Some(wanted) => {
+                let found: Option<i64> = tx
+                    .query_row(
+                        "SELECT ditherevery FROM exposuretemplate WHERE Id=?1",
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .flatten();
+                super::plan::template_dither(found) == Some(wanted)
+            }
+        })
+    };
     let mut guid_used = false;
     if let Some(guid) = choice.template_guid {
         // A template belongs to one N.I.N.A. profile; the project's own.
@@ -3844,6 +3875,7 @@ fn resolve_template(
             && filter.eq_ignore_ascii_case(&choice.filter_name)
             && usable(&profile)
             && moon_matches(id)?
+            && dither_matches(id)?
         {
             return chosen(id);
         }
@@ -3877,6 +3909,7 @@ fn resolve_template(
     if let Some(id) = choice.template_id
         && settings_match(id)?
         && moon_matches(id)?
+        && dither_matches(id)?
     {
         return chosen(id);
     }
@@ -3899,7 +3932,7 @@ fn resolve_template(
             )?
             .collect::<Result<_, _>>()?;
         for id in existing {
-            if moon_matches(id)? {
+            if moon_matches(id)? && dither_matches(id)? {
                 return chosen(id);
             }
         }
@@ -3912,7 +3945,7 @@ fn resolve_template(
             moonavoidancewidth, maximumhumidity, defaultexposure,
             moonrelaxscale, moonrelaxmaxaltitude, moonrelaxminaltitude,
             moondownenabled, ditherevery, minutesOffset, guid
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?10, ?11, ?12, 0, ?8, ?13, ?14, ?15, ?16, -1, 0, ?9)",
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?10, ?11, ?12, 0, ?8, ?13, ?14, ?15, ?16, ?17, 0, ?9)",
         params![
             profile_id,
             if choice.name.is_empty() {
@@ -3936,6 +3969,8 @@ fn resolve_template(
             i64::from(moon.enabled), moon.separation_degrees, moon.width_days,
             moon.relax_degrees_per_degree, moon.relax_max_altitude_degrees,
             moon.relax_min_altitude_degrees, i64::from(moon.moon_down),
+            // -1 uses the project's interval, as Target Scheduler writes it.
+            choice.dither_every.map_or(-1, i64::from),
         ],
     )?;
     Ok(ResolvedTemplate {
@@ -4120,6 +4155,7 @@ mod goal_tests {
                 bin: None,
                 readout_mode: None,
                 moon: None,
+                dither_every: None,
             },
             exposure_seconds: 300.0,
             panel_ids: vec![],

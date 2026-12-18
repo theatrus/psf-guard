@@ -122,6 +122,92 @@ async fn a_template_left_to_the_camera_takes_the_reported_default() {
     assert_eq!(recipe["offset"], 30, "{recipe}");
 }
 
+/// A recipe carries its template's **Dither after every** while the
+/// Director Session dithers. Unset leaves the session's interval, 0 stops
+/// dithering for the filter, and while the sequence dithers no recipe
+/// carries one.
+#[tokio::test]
+async fn a_recipe_takes_its_template_dither_interval_while_director_dithers() {
+    let a = activated().await;
+    let instance = a.f.state.director.as_ref().unwrap().instance_id;
+    let path = format!(
+        "/rigs/{}/program?coordinator_instance_id={instance}&catalog_id={}",
+        a.rig, a.rig
+    );
+    let (status, preview) = call(
+        &a.f.app,
+        "POST",
+        &format!("/projects/{}/activation/preview", a.project),
+        json!({}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let (status, applied) = call(
+        &a.f.app,
+        "POST",
+        &format!("/projects/{}/activation/apply", a.project),
+        json!({"preview_digest": preview["data"]["preview_digest"]}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    a.db.execute("UPDATE exposuretemplate SET ditherevery=-1", [])
+        .unwrap();
+
+    let program: Value = serde_json::from_str(include_str!(
+        "../../../../../crates/director-core/tests/fixtures/execution-program.json"
+    ))
+    .unwrap();
+    let report = |dither_every: u32| {
+        let mut configuration = program["configuration"].clone();
+        configuration["rig_id"] = json!(a.rig.to_string());
+        configuration["filters"][0]["id"] = json!("filter-2");
+        configuration["gain"] = json!({"support":"range","minimum":0,"maximum":700});
+        configuration["offset"] = json!({"support":"range","minimum":0,"maximum":200});
+        configuration["dither_every"] = json!(dither_every);
+        json!({
+            "coordinator_instance_id": instance, "catalog_id": a.rig, "configuration": configuration,
+            "filter_names": {"filter-2":"Ha"}, "camera_defaults": {"gain": 100, "offset": 30},
+            "optics": {"sensor_width_px": 6248, "sensor_height_px": 4176, "pixel_size_um": 3.76, "focal_length_mm": 250.0, "aperture_mm": 51.0, "rotation": {"mode":"rotator"}},
+            "site": {"latitude_degrees": 34.2, "longitude_degrees": -118.3, "elevation_meters": 400.0},
+            "horizon": null, "limits": null, "reported_at_ms": 1_700_000_000_000u64,
+        })
+    };
+    let equipment = format!("/rigs/{}/equipment", a.rig);
+    let pulled_dither = || async {
+        let (status, _, pulled) = raw_get(&a.f.app, &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{pulled}");
+        let recipes = pulled["data"]["program"]["recipes"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert!(!recipes.is_empty(), "{pulled}");
+        recipes
+            .iter()
+            .map(|recipe| recipe["dither_override"].clone())
+            .collect::<Vec<_>>()
+    };
+
+    // The Director Session dithers every 3 exposures.
+    let (status, reported) = call(&a.f.app, "PUT", &equipment, report(3), None).await;
+    assert_eq!(status, StatusCode::OK, "{reported}");
+    assert!(pulled_dither().await.iter().all(Value::is_null));
+    a.db.execute("UPDATE exposuretemplate SET ditherevery=5", [])
+        .unwrap();
+    assert!(pulled_dither().await.iter().all(|value| *value == json!(5)));
+    a.db.execute("UPDATE exposuretemplate SET ditherevery=0", [])
+        .unwrap();
+    assert!(pulled_dither().await.iter().all(|value| *value == json!(0)));
+
+    // The sequence dithers: the template's interval stays out of the program.
+    a.db.execute("UPDATE exposuretemplate SET ditherevery=5", [])
+        .unwrap();
+    let (status, reported) = call(&a.f.app, "PUT", &equipment, report(0), None).await;
+    assert_eq!(status, StatusCode::OK, "{reported}");
+    assert!(pulled_dither().await.iter().all(Value::is_null));
+}
+
 #[tokio::test]
 async fn the_plugin_pulls_a_program_built_from_activation_and_its_own_equipment() {
     let a = activated().await;

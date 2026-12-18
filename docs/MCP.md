@@ -157,7 +157,7 @@ read, below `/api`, as you.
 | `push_activation` | Send an activated plan to remote rigs | yes, plus management |
 | `apply_rig_scheduling` | Write a rig's scheduling limits, with the digest `get_rig_scheduling` gave | yes, plus management |
 | `save_template`, `delete_template` | Change the shared exposure template library | yes |
-| `save_preferences` | Save observing preferences for global, a site or a rig | yes |
+| `save_preferences` | Save observing preferences, scheduling defaults such as flats handling, and forecast timings such as download and autofocus times, for global, a site or a rig | yes |
 | `start_stack`, `cancel_stack` | Build stack previews for a project, target or filter, each channel of a comet target on the stars and on the comet; stop one | yes |
 | `update_project`, `update_target` | Change scheduler settings; send only the fields to change | yes |
 | `update_exposure_plan`, `create_exposure_plan` | Change or add an exposure plan | yes |

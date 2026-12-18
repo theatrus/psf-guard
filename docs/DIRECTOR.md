@@ -382,7 +382,8 @@ longer exposes per-project importance, weights, presets or switching scores.
 
 A plan carries Target Scheduler's per-project scheduling limits: minimum time,
 minimum and maximum altitude, custom horizon and its offset, meridian window,
-filter switch frequency, dither interval and smart exposure order. Set the defaults once on
+filter switch frequency, dither interval, smart exposure order and flats
+handling. Set the defaults once on
 a plan's **Priority and defaults** tab, for every plan or a site (pick the
 scope at the top). A rig's own are in its **Setup**, under **Limits and
 delivery**, beside the planning limits Director plans with. Set one plan's own
@@ -405,6 +406,29 @@ no scope plans is left alone. The preview lists each change as
 `<project> · scheduling limits`, for example
 `minimum altitude 10° → 30°`. Columns an older Target Scheduler schema lacks
 are skipped.
+
+### Flats handling
+
+**Flats handling** sets when Target Scheduler's flats instructions take flats
+for a project's lights. The choices match Target Scheduler's project editor:
+
+- **Off**: Target Scheduler takes no flats for the project.
+- **Within 1 day** to **Within 14 days**: take flats no more than that many
+  days after a night's lights. A longer period takes one set of flats per
+  filter at its end.
+- **Target completion**: take flats once every exposure plan of the target is
+  complete.
+- **Immediate flats only**: take flats only through Target Scheduler's
+  Immediate Flats instruction, after each target's session.
+
+To give every project on a rig the same value, open **Settings › Rig setup**,
+choose the rig, and set **Flats handling** under **Limits and delivery**.
+Click **Save rig profile**. The section below the field then lists each
+project whose value differs. Click **Apply to N projects** to write the value
+into every project in the rig's Target Scheduler database, including projects
+with no frames yet. Projects that PSF Guard creates on the rig take it too. Target Scheduler stores the
+value in the project's `flatsHandling` column: 0 for Off, the number of days,
+100 for Target completion and 200 for Immediate flats only.
 
 ### Pause a Director plan around transit
 
@@ -2029,6 +2053,30 @@ revision they were read at; **Copy from** lists a rig's own templates and
 copies any of them into the library, skipping ones already there. Removing
 a template leaves plans that chose it with their copy of its settings.
 
+### Dither each filter at its own interval
+
+Set **Dither every** on a library template to the number of exposures of
+its filter between dithers. Enter 0 to turn dithering off for that filter.
+Leave it blank to use the project's interval in Target Scheduler, or the
+Director Session's interval when Director dithers. For example, set
+luminance templates to 5 and H-alpha templates to 1, and leave others blank
+to dither at the session's interval.
+
+Activation writes the interval into the template it adds to a rig's
+database. A plan whose template sets an interval uses only a rig template
+with the same interval, so a rig template with another interval is left as
+it is. Change a rig's own template under
+[Rig exposure templates](#rig-exposure-templates).
+
+Director reads each rig template's interval when it builds the rig's
+program. When the Director Session dithers, each exposure uses its
+template's interval, and the session's interval applies to templates
+without one. When the N.I.N.A. sequence dithers instead, Director sends no
+template intervals and the sequence keeps its own. Director counts
+exposures for each filter separately. A new target starts every count again,
+and a dither starts the count of the filter it precedes. Night forecasts
+count dithers the same way.
+
 Activation first merges the templates a rig's database repeats: templates
 in one profile with the same name and filter and every other setting equal.
 Each copy's exposure plans move to the template most plans use, and the copy
@@ -2812,11 +2860,42 @@ the rig: change a project's priority or whether it is active under
 Target Scheduler, to change the prediction.
 
 The schedule is the rig's own runtime's, counted as a live run: it adds
-time for slews, filter changes, dithers and downloads (90 s per target
-change, 10 s per filter change, 15 s per dither and 15 s per exposure), and
+time for slews, filter changes, dithers, autofocus runs and downloads, and
 counts planned frames at each plan's acceptance rate so far. The night
 plans API can also schedule a rig with the other runtime, or count as
 Target Scheduler's own Scheduler Preview does; the page does not.
+
+### Set how long a rig's steps take
+
+Night forecasts allow time for each step of a rig's night. The night's
+panel lists the times its forecast used, after the plans, with the scope
+that set each one. When no scope sets a time, the forecast uses the
+default:
+
+| Step | Default | When the forecast adds it |
+|---|---|---|
+| **Download** | 15 s | After each exposure |
+| **Dither** | 15 s | At each exposure template's dither interval, counted per filter |
+| **Target change** | 90 s | When the rig changes target |
+| **Filter change** | 10 s | When the rig changes filter |
+| **Autofocus run** | 120 s | Before the night's first exposure, then at **Autofocus every** |
+| **Autofocus every** | 0 (off) | Minutes between autofocus runs; 0 leaves autofocus out |
+
+To set them for one rig, open the rig's **Setup**, open **Limits and
+delivery**, fill in **Forecast timings**, and click **Save rig profile**.
+To set them for every rig or for a site, open a plan's **Priority and
+defaults** tab, pick the scope at the top, and fill in **Forecast timings
+for every rig** or **Forecast timings for this site**. A rig's times
+override its site's, and a site's override every rig's. Leave a field blank
+to inherit. Over the API they are the `timing` key of
+`PUT /preferences/{scope}/{id}` for the **global**, **site** or **rig**
+scope; a project cannot set them.
+
+A night's hours owed use the same times. Each exposure adds its download,
+its share of a dither at its template's interval, and its share of
+autofocus runs. Target changes and filter changes depend on the order of
+work, so only the schedule adds them. The times affect forecasts only; the
+plugin measures its own on the rig.
 
 Frames planned on one night count on the next, so the schedule shows when
 each plan finishes. Nothing is planned in the past: the night under way is

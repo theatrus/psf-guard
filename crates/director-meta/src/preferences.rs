@@ -38,6 +38,130 @@ pub struct SchedulingOverrides {
     pub dither_every: Option<u32>,
     /// Let Target Scheduler order exposures for the best conditions.
     pub smart_exposure_order: Option<bool>,
+    /// When Target Scheduler's flats instructions take flats for the
+    /// project's lights, as its `flatsHandling` stores it: 0 off; 1, 2, 3, 5,
+    /// 7, 10 or 14, at most that many days after a night's lights; 100 once
+    /// the target is complete; 200 only through the Immediate Flats
+    /// instruction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flats_handling: Option<i32>,
+}
+
+/// The values Target Scheduler offers for a project's flats handling: off,
+/// a cadence in days, target completion (100) and Immediate Flats (200).
+pub const FLATS_HANDLING_VALUES: [i32; 10] = [0, 1, 2, 3, 5, 7, 10, 14, 100, 200];
+
+/// How long a rig's steps take, for night forecasts: set once at a scope
+/// (global, site or rig); `None` inherits. Forecasts add each at its own
+/// frequency. They never reach the rig: the plugin measures its own.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TimingOverrides {
+    /// Download and save after each exposure, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_seconds: Option<f64>,
+    /// One dither, settling included, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dither_seconds: Option<f64>,
+    /// Slew, centering and rotation on a target change, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_change_seconds: Option<f64>,
+    /// One filter change, focus offset included, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter_change_seconds: Option<f64>,
+    /// One autofocus run, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autofocus_seconds: Option<f64>,
+    /// Minutes between autofocus runs; 0 leaves autofocus out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autofocus_every_minutes: Option<u32>,
+}
+
+/// The longest step a timing may set, in seconds.
+pub const MAX_TIMING_SECONDS: f64 = 3_600.0;
+/// The longest interval between autofocus runs, in minutes.
+pub const MAX_AUTOFOCUS_EVERY_MINUTES: u32 = 24 * 60;
+
+/// Every timing with a value: from a scope, else the default.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TimingValues {
+    pub download_seconds: f64,
+    pub dither_seconds: f64,
+    pub target_change_seconds: f64,
+    pub filter_change_seconds: f64,
+    pub autofocus_seconds: f64,
+    pub autofocus_every_minutes: u32,
+}
+
+impl Default for TimingValues {
+    fn default() -> Self {
+        Self {
+            download_seconds: 15.0,
+            dither_seconds: 15.0,
+            target_change_seconds: 90.0,
+            filter_change_seconds: 10.0,
+            autofocus_seconds: 120.0,
+            autofocus_every_minutes: 0,
+        }
+    }
+}
+
+/// The resolved timings and, for each, the scope that set it: absent is
+/// the default.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+pub struct ResolvedTiming {
+    pub values: TimingValues,
+    pub sources: std::collections::BTreeMap<String, Source>,
+}
+
+impl TimingOverrides {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+
+    fn validate(&self) -> Result<(), Error> {
+        let seconds = |value: Option<f64>| {
+            value.is_none_or(|v| v.is_finite() && (0.0..=MAX_TIMING_SECONDS).contains(&v))
+        };
+        if seconds(self.download_seconds)
+            && seconds(self.dither_seconds)
+            && seconds(self.target_change_seconds)
+            && seconds(self.filter_change_seconds)
+            && seconds(self.autofocus_seconds)
+            && self
+                .autofocus_every_minutes
+                .is_none_or(|v| v <= MAX_AUTOFOCUS_EVERY_MINUTES)
+        {
+            Ok(())
+        } else {
+            Err(Error::InvalidInput)
+        }
+    }
+}
+
+/// Resolve the timings through `layers`, most general first: each set
+/// value replaces what came before it.
+pub fn resolve_timing(layers: &[(&TimingOverrides, Source)]) -> ResolvedTiming {
+    let mut resolved = ResolvedTiming::default();
+    for (overrides, source) in layers {
+        macro_rules! take {
+            ($field:ident) => {
+                if let Some(value) = overrides.$field {
+                    resolved.values.$field = value;
+                    resolved
+                        .sources
+                        .insert(stringify!($field).to_string(), source.clone());
+                }
+            };
+        }
+        take!(download_seconds);
+        take!(dither_seconds);
+        take!(target_change_seconds);
+        take!(filter_change_seconds);
+        take!(autofocus_seconds);
+        take!(autofocus_every_minutes);
+    }
+    resolved
 }
 
 /// Every scheduling limit with a value: an override, else a default from a
@@ -57,6 +181,8 @@ pub struct SchedulingValues {
     pub filter_switch_frequency: u32,
     pub dither_every: u32,
     pub smart_exposure_order: bool,
+    #[serde(default)]
+    pub flats_handling: i32,
 }
 
 impl Default for SchedulingValues {
@@ -74,6 +200,7 @@ impl Default for SchedulingValues {
             filter_switch_frequency: 0,
             dither_every: 0,
             smart_exposure_order: false,
+            flats_handling: 0,
         }
     }
 }
@@ -113,6 +240,9 @@ impl SchedulingOverrides {
             && within(self.meridian_avoidance_after_minutes, 360)
             && within(self.filter_switch_frequency, 10_000)
             && within(self.dither_every, 10_000)
+            && self
+                .flats_handling
+                .is_none_or(|v| FLATS_HANDLING_VALUES.contains(&v))
         {
             Ok(())
         } else {
@@ -152,6 +282,7 @@ pub fn resolve_scheduling(layers: &[(&SchedulingOverrides, Source)]) -> Resolved
         take!(filter_switch_frequency);
         take!(dither_every);
         take!(smart_exposure_order);
+        take!(flats_handling);
     }
     ResolvedScheduling { values, sources }
 }
@@ -188,6 +319,9 @@ pub struct Settings {
     /// Target Scheduler scheduling limits set at this scope.
     #[serde(default, skip_serializing_if = "SchedulingOverrides::is_empty")]
     pub scheduling: SchedulingOverrides,
+    /// Forecast timings set at this scope; never at a project's.
+    #[serde(default, skip_serializing_if = "TimingOverrides::is_empty")]
+    pub timing: TimingOverrides,
 }
 
 impl Settings {
@@ -201,6 +335,7 @@ impl Settings {
             site_id: None,
             project_order: None,
             scheduling: SchedulingOverrides::default(),
+            timing: TimingOverrides::default(),
         }
     }
     fn source(&self) -> Source {
@@ -221,6 +356,8 @@ pub struct Effective {
     pub order_source: Option<Source>,
     /// Target Scheduler limits for this rig, and this project when given.
     pub scheduling: ResolvedScheduling,
+    /// How long the rig's steps take, for night forecasts.
+    pub timing: ResolvedTiming,
 }
 
 pub(crate) fn create_table(conn: &Connection) -> Result<(), Error> {
@@ -261,6 +398,7 @@ fn validate(conn: &Connection, instance: Uuid, value: &Settings) -> Result<(), E
         || value.scope == Scope::Project && value.enabled.is_some()
         || value.scope != Scope::Rig && value.site_id.is_some()
         || value.scope == Scope::Project && value.project_order.is_some()
+        || value.scope == Scope::Project && !value.timing.is_empty()
     {
         return Err(Error::InvalidInput);
     }
@@ -281,6 +419,7 @@ fn validate(conn: &Connection, instance: Uuid, value: &Settings) -> Result<(), E
         .apply_to(Policy::preset(Preset::Balanced))
         .map_err(|_| Error::InvalidInput)?;
     value.scheduling.validate()?;
+    value.timing.validate()?;
     Ok(())
 }
 
@@ -534,6 +673,14 @@ impl MetaStore {
                 .map(|s| (&s.scheduling, s.source()))
                 .collect::<Vec<_>>(),
         );
+        // Timings belong to the rig, so a project's settings do not count.
+        let timing = resolve_timing(
+            &settings
+                .iter()
+                .filter(|s| s.scope != Scope::Project)
+                .map(|s| (&s.timing, s.source()))
+                .collect::<Vec<_>>(),
+        );
         Ok(Effective {
             enabled,
             resolved,
@@ -541,6 +688,7 @@ impl MetaStore {
             project_order,
             order_source,
             scheduling,
+            timing,
         })
     }
 }

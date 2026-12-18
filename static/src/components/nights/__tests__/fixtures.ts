@@ -56,6 +56,7 @@ export function rig(overrides: Partial<RigNights> = {}): RigNights {
     time_zone: null,
     ts_save: { files: ['/data/redcat.sqlite'], refused: null },
     warnings: [],
+    timing: { values: { download_seconds: 15, dither_seconds: 15, target_change_seconds: 90, filter_change_seconds: 10, autofocus_seconds: 120, autofocus_every_minutes: 0 }, sources: {} },
     ...overrides,
   };
 }

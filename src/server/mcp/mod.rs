@@ -492,7 +492,10 @@ pub struct SaveTemplateArgs {
     pub template_id: String,
     /// The whole template: `id` (the same UUID), `revision` (0 for a new
     /// one, else the one you read), `name`, `filter_name`, `gain`, `offset`,
-    /// `bin`, `readout_mode`, `default_exposure_seconds`, `updated_at_ms`.
+    /// `bin`, `readout_mode`, `default_exposure_seconds`, `updated_at_ms`,
+    /// and optionally `moon` and `dither_every` (exposures of the filter
+    /// between dithers; 0 never dithers; absent uses the project's or the
+    /// Director Session's interval).
     pub template: Value,
 }
 
@@ -1879,7 +1882,7 @@ impl PsfGuardMcp {
     }
 
     #[tool(
-        description = "Save observing preferences for a scope (global, a site, or a rig): altitude, Moon, twilight and the like. Send the whole settings object, changed."
+        description = "Save observing preferences for a scope (global, a site, or a rig): altitude, Moon, twilight and the like, and in `scheduling` the Target Scheduler defaults (minimum altitude, dither interval, smart exposure order, flats handling and the rest). flats_handling is 0 for off; 1, 2, 3, 5, 7, 10 or 14 to take flats within that many days of a night's lights; 100 at target completion; 200 for immediate flats only. Send the whole settings object, changed. A rig's defaults reach its Target Scheduler projects through get_rig_scheduling and apply_rig_scheduling. In `timing` (global, site or rig, not a project), set how long the rig's steps take in night forecasts: download_seconds after each exposure, dither_seconds, target_change_seconds, filter_change_seconds, autofocus_seconds, and autofocus_every_minutes (0 leaves autofocus out). Needs write access."
     )]
     async fn save_preferences(
         &self,

@@ -21,6 +21,13 @@ describe("a library choice the rig's database already holds", () => {
     expect(ownTwin({ ...choice, moon: { ...moon, separation_degrees: moon.separation_degrees + 10 } }, [own])).toBeUndefined();
   });
 
+  it('needs the same dither interval only when the choice sets one', () => {
+    expect(ownTwin({ ...choice, dither_every: null }, [{ ...own, dither_every: 5 }])).toEqual({ ...own, dither_every: 5 });
+    expect(ownTwin({ ...choice, dither_every: 5 }, [own])).toBeUndefined();
+    expect(ownTwin({ ...choice, dither_every: 0 }, [{ ...own, dither_every: 5 }])).toBeUndefined();
+    expect(ownTwin({ ...choice, dither_every: 0 }, [{ ...own, dither_every: 0 }])).toEqual({ ...own, dither_every: 0 });
+  });
+
   it('matches the row written under its GUID even after the row changed', () => {
     expect(ownTwin({ ...choice, template_guid: own.guid!.toUpperCase(), gain: 200 }, [own])).toBe(own);
     // The GUID names a row now holding another filter: no match.

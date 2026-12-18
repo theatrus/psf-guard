@@ -2,6 +2,7 @@ import NumberInput from './NumberInput';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
+import { FLATS_HANDLING_CHOICES } from './director/schedulingModel';
 import type {
   CreateExposurePlanRequest,
   ExposurePlanDetails,
@@ -109,7 +110,9 @@ function ProjectForm({
         dither_every: form.dither_every,
         enable_grader: form.enable_grader,
         is_mosaic: form.is_mosaic,
-        flats_handling: form.flats_handling,
+        // Sent only when changed, so a value Target Scheduler does not list
+        // (an older 4 or 6) does not stop the project's other changes saving.
+        flats_handling: form.flats_handling === project.flats_handling ? undefined : form.flats_handling,
         smart_exposure_order: form.smart_exposure_order,
       });
       await reload();
@@ -172,12 +175,8 @@ function ProjectForm({
           <label><input type="checkbox" checked={form.smart_exposure_order} disabled={!canEdit} onChange={(e) => setForm({ ...form, smart_exposure_order: e.target.checked })} /> Smart exposure order</label>
           <label>Flats handling
             <select value={form.flats_handling} disabled={!canEdit} onChange={(e) => setForm({ ...form, flats_handling: Number(e.target.value) })}>
-              <option value={0}>Off</option>
-              {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-                <option key={n} value={n}>Every {n} session{n === 1 ? '' : 's'}</option>
-              ))}
-              <option value={100}>Target completion</option>
-              <option value={200}>Immediate</option>
+              {FLATS_HANDLING_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+              {!FLATS_HANDLING_CHOICES.some((choice) => choice.value === form.flats_handling) && <option value={form.flats_handling}>{form.flats_handling} days</option>}
             </select>
           </label>
         </div>

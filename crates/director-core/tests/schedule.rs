@@ -221,6 +221,125 @@ fn every_step_is_the_geometrys_own_decision() {
     assert!(night.gaps.iter().all(|gap| gap.end_ms > gap.start_ms));
 }
 
+/// Dithers follow the executor: each filter counts its own exposures, a
+/// recipe's interval replaces the session's, 0 never dithers, and a new
+/// target clears every count.
+#[test]
+fn each_filter_dithers_at_its_own_recipe_interval() {
+    // H-alpha finishes early in the night and OIII takes the rest.
+    let (mut program, constraints) = program([8, 200]);
+    // Both goals on one target, so the night changes filter on it.
+    program.bindings[1].target_id = program.bindings[0].target_id.clone();
+    program.targets.truncate(1);
+    program.recipes[0].dither_override = Some(1);
+    program.recipes[1].dither_override = None;
+    let replay = |exposures: &[schedule::PlannedExposure], cadence: &dyn Fn(&str) -> u32| {
+        let mut counts: BTreeMap<String, u32> = BTreeMap::new();
+        exposures
+            .iter()
+            .map(|e| {
+                if e.target_change {
+                    counts.clear();
+                }
+                let count = counts.entry(e.filter_id.clone()).or_default();
+                let every = cadence(&e.filter_id);
+                let dither = every > 0 && *count >= every;
+                *count = if dither { 1 } else { *count + 1 };
+                dither
+            })
+            .collect::<Vec<_>>()
+    };
+    let schedule = run(&program, &constraints, 1, None);
+    let exposures = &schedule.nights[0].exposures;
+    assert!(exposures.len() > 6, "{exposures:?}");
+    let planned: Vec<bool> = exposures.iter().map(|e| e.dither).collect();
+    // H-alpha every frame, OIII at the session's 3.
+    let every = |filter: &str| if filter == "Ha" { 1 } else { 3 };
+    assert_eq!(planned, replay(exposures, &every));
+    assert!(exposures.iter().any(|e| e.filter_id == "Ha" && e.dither));
+    assert!(exposures.iter().any(|e| e.filter_id == "OIII" && e.dither));
+    assert!(exposures
+        .iter()
+        .any(|e| e.filter_change && !e.target_change));
+
+    // 0 turns dithering off for the filter; the session's interval no longer
+    // applies to it.
+    program.recipes[0].dither_override = Some(0);
+    let schedule = run(&program, &constraints, 1, None);
+    let exposures = &schedule.nights[0].exposures;
+    assert!(exposures.iter().all(|e| e.filter_id != "Ha" || !e.dither));
+    let every = |filter: &str| if filter == "Ha" { 0 } else { 3 };
+    assert_eq!(
+        exposures.iter().map(|e| e.dither).collect::<Vec<_>>(),
+        replay(exposures, &every)
+    );
+}
+
+/// Autofocus runs come before the night's first exposure and then before
+/// the first exposure that starts the interval after the last one; each
+/// adds its time. Off, there are none.
+#[test]
+fn autofocus_runs_at_its_interval_and_takes_its_time() {
+    let (program, constraints) = program([200, 200]);
+    let range = nights(1);
+    let with = |overheads: Overheads| {
+        simulate(&ScheduleRequest {
+            program: &program,
+            constraints: &constraints,
+            nights: &range,
+            start_ms: START,
+            available: None,
+            overheads,
+            acceptance: &BTreeMap::new(),
+            narrowings: &[],
+        })
+        .unwrap()
+        .nights
+        .remove(0)
+        .exposures
+    };
+    let off = with(Overheads::default());
+    assert!(off.iter().all(|e| !e.autofocus));
+    let every = 60 * 60_000;
+    let on = with(Overheads {
+        autofocus_ms: 300_000,
+        autofocus_every_ms: every,
+        ..Overheads::default()
+    });
+    assert!(on[0].autofocus, "a run before the night's first exposure");
+    let runs: Vec<u64> = on
+        .iter()
+        .filter(|e| e.autofocus)
+        .map(|e| e.start_ms)
+        .collect();
+    assert!(runs.len() > 2, "{runs:?}");
+    for pair in runs.windows(2) {
+        // At the interval, not before it, and at the first exposure after it.
+        assert!(pair[1] - pair[0] >= every, "{runs:?}");
+        assert!(pair[1] - pair[0] < every + 20 * 60_000, "{runs:?}");
+    }
+    let first = &on[0];
+    assert!(first.end_ms - first.start_ms >= 300_000 + first.exposure_ms);
+    // The night's runs cost exposures.
+    assert!(on.len() < off.len(), "{} vs {}", on.len(), off.len());
+}
+
+/// A longer download fits fewer exposures into the same night.
+#[test]
+fn a_longer_download_fits_fewer_exposures() {
+    let (mut program, constraints) = program([200, 200]);
+    let short = run(&program, &constraints, 1, None).nights[0]
+        .exposures
+        .len();
+    for goal in &mut program.assignment.goals {
+        goal.overhead_ms = 120_000;
+    }
+    let long = run(&program, &constraints, 1, None).nights[0]
+        .exposures
+        .len();
+    assert!(long < short, "{long} vs {short}");
+}
+
 #[test]
 fn a_goal_that_completes_hands_the_night_to_the_next_and_carries_over() {
     let (program, constraints) = program([20, 400]);
