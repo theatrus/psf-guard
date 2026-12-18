@@ -69,7 +69,7 @@ describe('NightTimeline', () => {
   const block = (base: ReturnType<typeof night>) => ({
     target: { project_id: 7, project_name: 'Heart Nebula', target_id: 70, target_name: 'IC 1805' },
     start_ms: base.dusk_ms! + HOUR, end_ms: base.dusk_ms! + 3 * HOUR, slew: true,
-    runs: [{ exposure_plan_id: 700, filter: 'Ha', exposure_seconds: 300, frames: 24, dithers: 0, start_ms: base.dusk_ms! + HOUR, end_ms: base.dusk_ms! + 3 * HOUR }],
+    runs: [{ exposure_plan_id: 700, filter: 'Ha', exposure_seconds: 300, frames: 24, dithers: 0, autofocus_runs: 0, start_ms: base.dusk_ms! + HOUR, end_ms: base.dusk_ms! + 3 * HOUR }],
     decision: { kind: 'ranked' as const, candidates: [] },
   });
   const goals = [{ goal_id: 'e1', plan_id: 'p1', plan_name: 'Heart Nebula', target_guid: 't1', exposureplan_guid: 'e1', project_id: 7, target_id: 70, exposure_plan_id: 700, target_name: 'IC 1805', filter: 'Ha' }];
@@ -105,9 +105,9 @@ describe('NightTimeline', () => {
     const item = {
       ...block(base),
       runs: [
-        { exposure_plan_id: 700, filter: 'Ha', exposure_seconds: 300, frames: 12, dithers: 0, start_ms: start, end_ms: start + HOUR, moon: { max_altitude_degrees: 31.4, min_separation_degrees: 42.2 } },
-        { exposure_plan_id: 701, filter: 'OIII', exposure_seconds: 300, frames: 12, dithers: 0, start_ms: start + HOUR, end_ms: start + 2 * HOUR, moon: { max_altitude_degrees: -8, min_separation_degrees: 95 } },
-        { exposure_plan_id: 700, filter: 'Ha', exposure_seconds: 300, frames: 12, dithers: 0, start_ms: start + 2 * HOUR, end_ms: start + 3 * HOUR, moon: { max_altitude_degrees: 20, min_separation_degrees: 38 } },
+        { exposure_plan_id: 700, filter: 'Ha', exposure_seconds: 300, frames: 12, dithers: 0, autofocus_runs: 0, start_ms: start, end_ms: start + HOUR, moon: { max_altitude_degrees: 31.4, min_separation_degrees: 42.2 } },
+        { exposure_plan_id: 701, filter: 'OIII', exposure_seconds: 300, frames: 12, dithers: 0, autofocus_runs: 0, start_ms: start + HOUR, end_ms: start + 2 * HOUR, moon: { max_altitude_degrees: -8, min_separation_degrees: 95 } },
+        { exposure_plan_id: 700, filter: 'Ha', exposure_seconds: 300, frames: 12, dithers: 0, autofocus_runs: 0, start_ms: start + 2 * HOUR, end_ms: start + 3 * HOUR, moon: { max_altitude_degrees: 20, min_separation_degrees: 38 } },
       ],
       end_ms: start + 3 * HOUR,
     };

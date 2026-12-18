@@ -6,9 +6,11 @@ import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
 import { EditedMark } from './pageDrafts';
 import { useDraftSection, useDrafts } from './pageDraftsState';
-import type { ObservingSettings, PreferenceScope, SchedulingOverrides } from '../../api/types';
+import type { ObservingSettings, PreferenceScope, SchedulingOverrides, TimingOverrides } from '../../api/types';
 import SchedulingFields from './SchedulingFields';
 import { compactOverrides, inheritedLimits } from './schedulingModel';
+import TimingFields from './TimingFields';
+import { compactTiming, inheritedTimings, sameTiming } from './timingModel';
 import './ObservingPreferences.css';
 
 type Project = { id: string; name: string };
@@ -45,7 +47,7 @@ export default function ObservingPreferences({ projectId, rigs, projects, folded
     </div>
     {(settings.error || effective.error || defaults.error || available.error) && <p role="alert">{errorText(settings.error ?? effective.error ?? defaults.error ?? available.error)}</p>}
     {id && settings.isPending && <p role="status">Loading priority...</p>}
-    {settings.data && defaults.data && (scope === 'global' || effective.data) && <PriorityEditor key={`${scope}:${id}`} initial={settings.data} globalOrder={globalOrder} globalScheduling={effective.data?.settings.find(s => s.scope === 'global')?.scheduling} projects={projects} currentProject={projectId} sites={defaults.data.sites} onEditing={setEditing} />}
+    {settings.data && defaults.data && (scope === 'global' || effective.data) && <PriorityEditor key={`${scope}:${id}`} initial={settings.data} globalOrder={globalOrder} globalScheduling={effective.data?.settings.find(s => s.scope === 'global')?.scheduling} globalTiming={effective.data?.settings.find(s => s.scope === 'global')?.timing} projects={projects} currentProject={projectId} sites={defaults.data.sites} onEditing={setEditing} />}
   </>;
   return <section className="observing-preferences" aria-label="Project priority">
     {folded
@@ -57,7 +59,7 @@ export default function ObservingPreferences({ projectId, rigs, projects, folded
   </section>;
 }
 
-function PriorityEditor({ initial, globalOrder, globalScheduling, projects, currentProject, sites, onEditing }: { initial: ObservingSettings; globalOrder: string[]; globalScheduling?: SchedulingOverrides; projects: Project[]; currentProject: string; sites: Project[]; onEditing?: (editing: boolean) => void }) {
+function PriorityEditor({ initial, globalOrder, globalScheduling, globalTiming, projects, currentProject, sites, onEditing }: { initial: ObservingSettings; globalOrder: string[]; globalScheduling?: SchedulingOverrides; globalTiming?: TimingOverrides; projects: Project[]; currentProject: string; sites: Project[]; onEditing?: (editing: boolean) => void }) {
   const { canWrite } = useAccess();
   const client = useQueryClient();
   const [draft, setDraft] = useState(initial);
@@ -75,6 +77,7 @@ function PriorityEditor({ initial, globalOrder, globalScheduling, projects, curr
     initial.scope !== 'global' ? { overrides: globalScheduling, from: 'from every plan' } : null,
     initial.scope === 'rig' && draft.site_id ? { overrides: site.data?.scheduling, from: 'from the site' } : null,
   ]);
+  const parentTimings = inheritedTimings([initial.scope === 'site' ? { overrides: globalTiming, from: 'from every rig' } : null]);
   const reload = useMutation({ mutationFn: () => apiClient.getObservingSettings(initial.scope, initial.scope_id), retry: false, onSuccess: fresh => { setDraft(fresh); setStored(fresh); setSaved(false); save.reset(); } });
   const save = useMutation({ mutationKey: SKY_INPUTS_MUTATION, mutationFn: () => apiClient.saveObservingSettings({ ...draft, project_order: inherit ? null : list.map(p => p.id) }), retry: false, onSuccess: result => {
     setSaved(true); setDraft(result); setStored(result);
@@ -92,6 +95,7 @@ function PriorityEditor({ initial, globalOrder, globalScheduling, projects, curr
     changes: [
       JSON.stringify(draft.project_order ?? null) !== JSON.stringify(stored.project_order ?? null) && (draft.project_order == null ? 'back to the inherited order' : 'project order'),
       draft.site_id !== stored.site_id && 'planning site',
+      !sameTiming(draft.timing ?? {}, stored.timing ?? {}) && 'forecast timings',
     ].filter((change): change is string => !!change),
     save: async () => {
       if (!savable) return false;
@@ -131,6 +135,12 @@ function PriorityEditor({ initial, globalOrder, globalScheduling, projects, curr
       {initial.scope === 'global' && <p className="director-muted">Each plan can change these on its Rigs tab.</p>}
       <SchedulingFields label={`${initial.scope} scheduling defaults`} overrides={draft.scheduling ?? {}} onChange={next => change({ scheduling: compactOverrides(next) })}
         inherited={parentLimits.values} inheritedFrom={limit => parentLimits.from[limit]} disabled={!canWrite} />
+    </fieldset>}
+    {initial.scope !== 'rig' && <fieldset disabled={!canWrite || save.isPending || reload.isPending} className="scheduling-defaults">
+      <legend>Forecast timings{initial.scope === 'global' ? ' for every rig' : ' for this site'}</legend>
+      <p className="director-muted">Night forecasts use these times. Each rig can change them in Rig setup, under Limits and delivery.</p>
+      <TimingFields label={`${initial.scope} forecast timings`} overrides={draft.timing ?? {}} onChange={next => change({ timing: compactTiming(next) })}
+        inherited={parentTimings.values} inheritedFrom={key => parentTimings.from[key]} disabled={!canWrite} />
     </fieldset>}
     {save.error && <p role="alert">{errorText(reload.error ?? save.error)} <button type="button" disabled={reload.isPending} onClick={() => reload.mutate()}><RefreshCw size={16} />Reload saved priority</button></p>}
     {saved && <p role="status">Project priority saved.</p>}

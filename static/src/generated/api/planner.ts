@@ -810,6 +810,15 @@ export type ResolvedScheduling = {
   sources: { [key in string]: PreferenceSource };
 };
 
+/**
+ * The resolved timings and, for each, the scope that set it: absent is
+ * the default.
+ */
+export type ResolvedTiming = {
+  values: TimingValues;
+  sources: { [key in string]: PreferenceSource };
+};
+
 export type RigFilter = {
   name: string;
   /**
@@ -1255,6 +1264,50 @@ export type DirectorTemplateChoice = {
    * template activation writes, to the project or Director Session.
    */
   dither_every?: number | null;
+};
+
+/**
+ * How long a rig's steps take, for night forecasts: set once at a scope
+ * (global, site or rig); `None` inherits. Forecasts add each at its own
+ * frequency. They never reach the rig: the plugin measures its own.
+ */
+export type TimingOverrides = {
+  /**
+   * Download and save after each exposure, in seconds.
+   */
+  download_seconds?: number | null;
+  /**
+   * One dither, settling included, in seconds.
+   */
+  dither_seconds?: number | null;
+  /**
+   * Slew, centering and rotation on a target change, in seconds.
+   */
+  target_change_seconds?: number | null;
+  /**
+   * One filter change, focus offset included, in seconds.
+   */
+  filter_change_seconds?: number | null;
+  /**
+   * One autofocus run, in seconds.
+   */
+  autofocus_seconds?: number | null;
+  /**
+   * Minutes between autofocus runs; 0 leaves autofocus out.
+   */
+  autofocus_every_minutes?: number | null;
+};
+
+/**
+ * Every timing with a value: from a scope, else the default.
+ */
+export type TimingValues = {
+  download_seconds: number;
+  dither_seconds: number;
+  target_change_seconds: number;
+  filter_change_seconds: number;
+  autofocus_seconds: number;
+  autofocus_every_minutes: number;
 };
 
 export type TsSyncDelivery = {
@@ -2340,6 +2393,10 @@ export type ObservingSettings = {
    * Target Scheduler scheduling limits set at this scope.
    */
   scheduling?: SchedulingOverrides;
+  /**
+   * Forecast timings set at this scope; never at a project's.
+   */
+  timing?: TimingOverrides;
 };
 
 export type EffectiveObserving = {
@@ -2352,6 +2409,10 @@ export type EffectiveObserving = {
    * Target Scheduler limits for this rig, and this project when given.
    */
   scheduling: ResolvedScheduling;
+  /**
+   * How long the rig's steps take, for night forecasts.
+   */
+  timing: ResolvedTiming;
 };
 
 export type DirectorRigProfileView = {

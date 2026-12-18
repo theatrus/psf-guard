@@ -2,6 +2,8 @@
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
+import type { ResolvedTiming } from './planner';
+
 import type { ForecastProvider, ForecastHour } from './weather';
 
 /**
@@ -22,7 +24,8 @@ export type NightPlanAssumptions = {
    */
   dark_below_degrees: number;
   /**
-   * Seconds each exposure adds to the hours a plan owes.
+   * Seconds of download each exposure adds when no scope sets a rig's;
+   * each rig's own timings are in its `timing`.
    */
   overhead_seconds_per_exposure: number;
   sample_minutes: number;
@@ -287,6 +290,11 @@ export type RigNights = {
    */
   ts_save: TsSave;
   warnings: Array<string>;
+  /**
+   * How long the rig's steps take in its totals and schedule, and which
+   * scope set each; a timing no scope sets is the default.
+   */
+  timing: ResolvedTiming;
 };
 
 export type NightPlansView = {
@@ -480,6 +488,10 @@ export type ScheduleRun = {
   exposure_seconds: number;
   frames: number;
   dithers: number;
+  /**
+   * Autofocus runs before the run's exposures.
+   */
+  autofocus_runs: number;
   start_ms: number;
   end_ms: number;
   /**
@@ -569,6 +581,16 @@ export type ScheduleOverheads = {
   target_change_seconds: number;
   filter_change_seconds: number;
   dither_seconds: number;
+  /**
+   * One autofocus run.
+   */
+  autofocus_seconds: number;
+  /**
+   * Minutes between autofocus runs; 0 leaves autofocus out. A run comes
+   * before a night's first exposure and before the first exposure that
+   * starts this long after the last run.
+   */
+  autofocus_every_minutes: number;
 };
 
 /**
