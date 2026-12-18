@@ -31,7 +31,7 @@ with them.
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
 | 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` and `stack_preview` still use `AppState` |
-| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Proposed (2026-12-17); Deconvolution's star width first, the other decisions open |
+| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Proposed (2026-12-17); a measured star width did worse than 3.1 px on some real stacks, so it stays fixed for now |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
 The sizes under [PSF Guard's oldest code](#psf-guards-oldest-code) were
@@ -630,6 +630,28 @@ stored numbers, and no request handler measures anything.
 #### Decisions
 
 Decided on 2026-12-17: start with Deconvolution's star width alone.
+
+Tried on 2026-12-17, on the 56 distinct source stacks of the PSF Studio
+pictures on one computer. Seiza's PSF field (`seiza_stars::PsfField`)
+measured the width at the frame's centre in 0.2 to 1.6 s:
+
+- 53 stacks gave a width, mostly 2.0 to 2.7 px, and one gave 4.8 px.
+  3 color stacks had too few isolated, unsaturated stars and would keep
+  3.1 px.
+- With Seiza's conservative settings (4 iterations, amount 0.35), the
+  measured width and 3.1 px gave stars within 0.05 px of each other after
+  deconvolution on most stacks, and neither left a dark ring around
+  stars. On 4 stacks the measured width left stars 0.03 to 0.29 px wider.
+- With 20 iterations at full amount, on 11 of the stacks, the measured
+  width left a smaller dark ring on 8 but wider stars on 4.
+- The 4.8 px stack measures 3.1 px in its central 2,048 pixels. The
+  field fitted over the whole frame does not describe the centre there.
+
+So a measured width is not better than 3.1 px on every stack, and the
+starting width stays fixed. Two ways forward, neither started: measure
+the width over the part of the picture the step sees, or let the step
+deconvolve with Seiza's measured PSF field (`deconvolve_field`), which
+follows the stars' shape across the frame instead of one Gaussian width.
 
 Open:
 
