@@ -68,14 +68,17 @@ test('every database project is a plan, shared GUIDs make one plan across rigs, 
     await expect(activeRig).toHaveCount(1);
     await expect(activeRig.getByRole('heading', { name: 'C925 data', exact: true })).toBeVisible();
     // A section rail distinguishes rig setup from Settings and collaboration tabs.
+    // Beside the Settings sidebar, the rig's box is wider than 900 px only in
+    // the 1440 px window; narrower, the sections are tabs above the section.
     for (const width of [1440, 900, 390, 320]) {
       await page.setViewportSize({ width, height: 1000 });
+      const beside = width >= 1440;
       const nav = activeRig.getByRole('tablist', { name: 'Rig setup sections' });
-      await expect(nav).toHaveAttribute('aria-orientation', width >= 800 ? 'vertical' : 'horizontal');
+      await expect(nav).toHaveAttribute('aria-orientation', beside ? 'vertical' : 'horizontal');
       const railBox = await nav.boundingBox();
       const contentBox = await activeRig.locator('.rig-setup-content').boundingBox();
       expect(railBox).not.toBeNull(); expect(contentBox).not.toBeNull();
-      if (width >= 800) expect(contentBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width - 1);
+      if (beside) expect(contentBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width - 1);
       else expect(contentBox!.y).toBeGreaterThanOrEqual(railBox!.y + railBox!.height - 1);
       expect(await activeRig.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
       expect((await activeRig.getByRole('combobox', { name: 'Camera angle', exact: true }).boundingBox())!.width).toBeGreaterThanOrEqual(140);

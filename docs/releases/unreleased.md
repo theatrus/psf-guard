@@ -6,6 +6,13 @@
 
 ## Changes
 
+- In Settings, a rig's pages, **Sites** and **Exposure templates** use the
+  full width of Settings, which stays centered on a wide screen. Before, they
+  sat in a narrow column at the left. When the rig's page is narrow, **Rig
+  setup** lists its sections in a row of tabs above the section, so the
+  **Target Scheduler templates** table shows every column on a laptop
+  screen. In a narrower window the table scrolls sideways in its own box.
+  ([#1300](https://github.com/theatrus/psf-guard/issues/1300))
 - A new **Black point** in PSF Studio starts from the sky of what it
   changes instead of at 0.1. PSF Studio measures the sky just before the
   step and sets **Amount** below it, so the sky darkens and only a few of
