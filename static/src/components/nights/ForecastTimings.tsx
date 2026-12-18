@@ -1,5 +1,5 @@
 import type { ResolvedTiming } from '../../api/types';
-import { describeTiming, TIMINGS } from '../director/timingModel';
+import { describeTiming, TIMINGS, type TimingKey } from '../director/timingModel';
 
 const SCOPE_NAMES: Record<string, string> = { global: 'every rig', site: 'site', rig: 'rig' };
 
@@ -7,11 +7,11 @@ const SCOPE_NAMES: Record<string, string> = { global: 'every rig', site: 'site',
  *  when one did. */
 export default function ForecastTimings({ timing }: { timing: ResolvedTiming }) {
   const { values, sources } = timing;
-  const where = (key: string) => {
+  const where = (key: TimingKey) => {
     const scope = sources[key]?.scope;
     return scope ? ` (${SCOPE_NAMES[scope] ?? scope})` : '';
   };
-  const spec = (key: string) => TIMINGS.find(item => item.key === key)!;
+  const spec = (key: TimingKey) => TIMINGS.find(item => item.key === key)!;
   const autofocus = values.autofocus_every_minutes > 0
     ? `autofocus ${describeTiming(spec('autofocus_seconds'), values.autofocus_seconds)}${where('autofocus_seconds')} every ${describeTiming(spec('autofocus_every_minutes'), values.autofocus_every_minutes)}${where('autofocus_every_minutes')}`
     : `no autofocus${where('autofocus_every_minutes')}`;
