@@ -54,8 +54,8 @@ function Review({ rig, review }: { rig: RigNights; review: NightReview }) {
       : row.planned_frames === 0 ? 'unplanned' : undefined;
   return <>
     <p className="director-muted">{planned
-      ? `Planned from the forecast of ${new Date(forecast.saved_at_ms).toLocaleString()}, the last before the night began.`
-      : 'No forecast was saved before this night began, so only what the rig captured is listed. PSF Guard saves one each time it plans a night that has not begun.'}</p>
+      ? `Forecast of ${new Date(forecast.saved_at_ms).toLocaleString()}.`
+      : 'No forecast was saved before this night.'}</p>
     {rows.length === 0
       ? <p className="director-muted">{planned ? 'Nothing was planned or captured this night.' : 'The rig captured nothing this night.'}</p>
       : <div className="director-table-scroll"><table className="nights-plan-table" aria-label="Planned and captured by target and filter">
@@ -88,17 +88,17 @@ function Review({ rig, review }: { rig: RigNights; review: NightReview }) {
       </table></div>}
     <h5>Time between exposures</h5>
     {between.count === 0
-      ? <p className="director-muted">No two exposures in a row have recorded start times and lengths.</p>
-      : <p>{plural(between.count, 'gap', 'gaps')} between exposures, {formatDuration(between.total_seconds)} in all; median {formatDuration(between.median_seconds ?? 0)}, longest {formatDuration(between.longest_seconds ?? 0)}.</p>}
+      ? <p className="director-muted">No exposure times recorded.</p>
+      : <p>{plural(between.count, 'gap', 'gaps')}, {formatDuration(between.total_seconds)} in all; median {formatDuration(between.median_seconds ?? 0)}, longest {formatDuration(between.longest_seconds ?? 0)}.</p>}
     {steps === null
-      ? <p className="director-muted">Only Director rigs report how long each step takes, so this time is not broken down.</p>
-      : steps.length === 0 ? <p className="director-muted">The rig reported no steps this night.</p>
+      ? <p className="director-muted">Steps are reported only by Director rigs.</p>
+      : steps.length === 0 ? <p className="director-muted">No steps reported.</p>
       : <ul className="nights-review-steps" aria-label="Reported steps">
         {steps.map(step => <li key={step.step}>{STEP_LABEL[step.step]}: {plural(step.count, 'time', 'times')}, {formatDuration(step.total_seconds)} in all, median {formatDuration(step.median_seconds)}</li>)}
-        {between.unexplained_seconds !== null && between.count > 0 && <li>Not explained by any reported step: {formatDuration(between.unexplained_seconds)}</li>}
+        {between.unexplained_seconds !== null && between.count > 0 && <li>Unexplained: {formatDuration(between.unexplained_seconds)}</li>}
       </ul>}
-    {between.frames_without_start > 0 && <p className="director-muted">{plural(between.frames_without_start, 'frame has', 'frames have')} no recorded start time or length and {between.frames_without_start === 1 ? 'is' : 'are'} left out of these times.</p>}
-    {pauses.length > 0 && <p>Breaks of 15 minutes or more, with no recorded cause: {pauses.map(pause => `${clock(pause.start_ms)} – ${clock(pause.end_ms)}`).join(', ')}.</p>}
+    {between.frames_without_start > 0 && <p className="director-muted">{plural(between.frames_without_start, 'frame', 'frames')} without a start time left out.</p>}
+    {pauses.length > 0 && <p>Breaks over 15 min: {pauses.map(pause => `${clock(pause.start_ms)} – ${clock(pause.end_ms)}`).join(', ')}.</p>}
     {review.warnings.map(warning => <p key={warning} className="director-muted" role="note">{warning}</p>)}
   </>;
 }

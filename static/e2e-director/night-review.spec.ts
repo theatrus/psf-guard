@@ -42,14 +42,14 @@ test("a night that has passed lists what the rig captured and the time between e
     const review = detail.getByRole('region', { name: 'Planned and captured' });
     await expect(review).toBeVisible({ timeout: 30_000 });
     // Nobody planned the night before it began.
-    await expect(review.getByText(/^No forecast was saved before this night began/)).toBeVisible();
+    await expect(review.getByText(/^No forecast was saved before this night/)).toBeVisible();
     const table = review.getByRole('table', { name: 'Planned and captured by target and filter' });
     await expect(table.getByRole('row').filter({ hasText: 'Ha' })).toContainText('3 · 15 min');
     await expect(table.getByRole('row').filter({ hasText: 'OIII' })).toContainText('2 · 10 min');
     await expect(table.getByRole('row').filter({ hasText: 'All' })).toContainText('5 · 25 min');
-    await expect(review.getByText('3 gaps between exposures, 1 min 30 s in all; median 25 s, longest 40 s.')).toBeVisible();
-    await expect(review.getByText(/^Breaks of 15 minutes or more, with no recorded cause:/)).toBeVisible();
-    await expect(review.getByText('Only Director rigs report how long each step takes, so this time is not broken down.')).toBeVisible();
+    await expect(review.getByText('3 gaps, 1 min 30 s in all; median 25 s, longest 40 s.')).toBeVisible();
+    await expect(review.getByText(/^Breaks over 15 min:/)).toBeVisible();
+    await expect(review.getByText('Steps are reported only by Director rigs.')).toBeVisible();
     await review.scrollIntoViewIfNeeded();
     await shot(review, 'night-review', name => testInfo.outputPath(name), false);
 

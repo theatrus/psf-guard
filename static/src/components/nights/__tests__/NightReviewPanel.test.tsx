@@ -48,11 +48,11 @@ describe('Night review', () => {
     expect(rows[2]).toHaveClass('is-idle-plan');
     expect(within(rows[3]).getByText('not planned')).toBeInTheDocument();
     expect(rows[4]).toHaveTextContent('All36 · 3.0 h22 · 1.8 h1732');
-    expect(screen.getByText('20 gaps between exposures, 10 min 10 s in all; median 28 s, longest 1 min 35 s.')).toBeInTheDocument();
-    expect(screen.getByText('Only Director rigs report how long each step takes, so this time is not broken down.')).toBeInTheDocument();
-    expect(screen.getByText('1 frame has no recorded start time or length and is left out of these times.')).toBeInTheDocument();
+    expect(screen.getByText('20 gaps, 10 min 10 s in all; median 28 s, longest 1 min 35 s.')).toBeInTheDocument();
+    expect(screen.getByText('Steps are reported only by Director rigs.')).toBeInTheDocument();
+    expect(screen.getByText('1 frame without a start time left out.')).toBeInTheDocument();
     const [from, to] = [Date.UTC(2026, 8, 25, 7, 0), Date.UTC(2026, 8, 25, 7, 45)].map(ms => formatClock(ms, 'UTC'));
-    expect(screen.getByText(`Breaks of 15 minutes or more, with no recorded cause: ${from} – ${to}.`)).toBeInTheDocument();
+    expect(screen.getByText(`Breaks over 15 min: ${from} – ${to}.`)).toBeInTheDocument();
   });
 
   it("lists only what was captured when no forecast was saved, and a Director rig's steps", async () => {
@@ -67,14 +67,14 @@ describe('Night review', () => {
       between: { count: 12, total_seconds: 400, median_seconds: 30, longest_seconds: 60, unexplained_seconds: 242, frames_without_start: 0 },
       pauses: [],
     }));
-    expect(await screen.findByText(/No forecast was saved before this night began/)).toBeInTheDocument();
+    expect(await screen.findByText(/No forecast was saved before this night/)).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Planned and captured by target and filter' });
     expect(within(table).queryByRole('columnheader', { name: 'Planned' })).toBeNull();
     const steps = screen.getByRole('list', { name: 'Reported steps' });
     expect(within(steps).getAllByRole('listitem').map(item => item.textContent)).toEqual([
       'Filter change: 2 times, 8 s in all, median 4 s',
       'Dither: 10 times, 2 min 30 s in all, median 14 s',
-      'Not explained by any reported step: 4 min 2 s',
+      'Unexplained: 4 min 2 s',
     ]);
   });
 });
