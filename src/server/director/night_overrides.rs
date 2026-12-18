@@ -142,13 +142,7 @@ async fn write<S: Host>(
     expected_revision: u64,
 ) -> Result<Json<ApiResponse<Night>>, Error> {
     let service = enabled(state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     let instance = service.instance_id;
     let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let night = service

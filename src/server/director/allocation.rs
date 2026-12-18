@@ -161,13 +161,7 @@ pub(super) async fn admit<S: Host>(
             if input.allocation_id.is_nil() || input.client_id.is_nil() {
                 return Err(Error::Invalid.into());
             }
-            let catalogs: Vec<_> = state
-                .databases()
-                .read()
-                .map_err(|_| Error::Internal)?
-                .values()
-                .cloned()
-                .collect();
+            let catalogs: Vec<_> = state.all_databases();
             let orbits = super::comet_track::CometOrbits::load(state.astrometry());
             service
                 .clone()

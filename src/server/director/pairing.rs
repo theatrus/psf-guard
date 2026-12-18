@@ -86,8 +86,7 @@ pub(in crate::server) async fn authorize<S: Host>(
         // Preserve ordinary operator sessions/PATs, but an unrelated bearer
         // (including Sync) never falls through to an operator cookie or loopback.
         return if authorization.is_some()
-            && (!secret.is_some_and(|s| s.starts_with("psfg_"))
-                || state.access().server_auth().is_none())
+            && (!secret.is_some_and(|s| s.starts_with("psfg_")) || !state.has_sign_in())
         {
             Err(denied())
         } else {

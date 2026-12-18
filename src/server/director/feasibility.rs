@@ -172,13 +172,7 @@ pub(super) async fn evaluate<S: Host>(
             "start_ms must fall between 1970-01-02 and 2099-01-01.".into(),
         ));
     }
-    let catalogs: Vec<_> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<_> = state.all_databases();
     let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let view = service.clone().with_reader(move |store| {
         // This holds one reader slot for as long as the night curves take;

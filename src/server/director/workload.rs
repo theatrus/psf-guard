@@ -194,13 +194,7 @@ pub(super) async fn request<S: Host>(
                 return Err(Error::WrongRig.into());
             }
             let (hash, profile) = credential(&headers)?;
-            let catalogs = state
-                .databases()
-                .read()
-                .map_err(|_| Error::Internal)?
-                .values()
-                .cloned()
-                .collect::<Vec<_>>();
+            let catalogs = state.all_databases();
             let orbits = super::comet_track::CometOrbits::load(state.astrometry());
             service
                 .clone()

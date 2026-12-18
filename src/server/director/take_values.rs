@@ -55,13 +55,7 @@ pub(super) async fn take<S: Host>(
     Json(request): Json<Request>,
 ) -> Result<Json<ApiResponse<Response>>, ActivationError> {
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .map_err(|_| Error::Internal)?
-        .values()
-        .cloned()
-        .collect();
+    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
     let instance = service.instance_id;
     let rig = request.rig_id;
     let found = service

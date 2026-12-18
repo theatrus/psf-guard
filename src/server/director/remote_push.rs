@@ -9,8 +9,8 @@
 
 use super::activation::{send_planning, Push};
 use super::*;
+use crate::db_registry::PeerEntry;
 use crate::server::director::Host;
-use crate::{db_registry::PeerEntry, server::peers::registered_peers};
 use psf_guard_director_meta::activation::{
     Activation, RemotePush, MAX_PEER_NAME_CHARS, MAX_PUSH_ERROR_CHARS,
 };
@@ -110,7 +110,7 @@ async fn send_and_record<S: Host>(
     // cannot rewrite the rows while the bundle is read. The outcome is
     // recorded under the same lock: a failed push recorded after a later
     // one that landed would undo it.
-    let _guard = state.transfers().apply_lock.lock().await;
+    let _guard = state.transfer_apply_lock().lock().await;
     let instance = service.instance_id;
     let path = context.database_path.clone();
     let peer_id = peer.id.clone();
@@ -252,7 +252,7 @@ pub(crate) fn resends_under_way<S: Host>(state: &S) -> Vec<String> {
         Ok(peers) if !peers.is_empty() => peers.clone(),
         _ => return Vec::new(),
     };
-    let registered = registered_peers(state.server());
+    let registered = state.registered_peers();
     peers
         .into_iter()
         .map(|id| {
@@ -269,7 +269,8 @@ async fn resend<S: Host>(
     service: Arc<Service>,
     peer_id: &str,
 ) -> Vec<(String, bool)> {
-    let Some(peer) = registered_peers(state.server())
+    let Some(peer) = state
+        .registered_peers()
         .into_iter()
         .find(|peer| peer.id == peer_id)
     else {

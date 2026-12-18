@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait (2026-12-18), three more steps to its own crate; `stack_preview` still uses `AppState` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait of single reads and calls (2026-12-18), two more steps to its own crate; `stack_preview` still uses `AppState` |
 | 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -307,8 +307,14 @@ to do it, in this order, a pull request each:
    `auth::setup_owner`, the night plan previews, the scheduler sync, the
    plugin snapshot store and image uploads. File delivery's `Staged`
    keeps the whole state as a field.
-2. Narrow the trait: each method that returns a group or the whole state
-   becomes the one read or call director makes.
+2. Done on 2026-12-18: the trait is narrowed. Each method is one read
+   or call director makes, in place of the groups and the database map.
+   Scheduled jobs start through `schedule::every_until` and night plan
+   previews through `LatestRequests::start_as`, so neither needs the whole
+   state. The database list and the registry path are read even after a
+   thread panicked while changing them. `shared_server()` remains in four
+   places, for the three server functions that keep the whole state: the
+   plugin snapshot store, image uploads and file delivery (`Staged`).
 3. Errors, sign-in and the API type declarations moved to a crate both
    use.
 4. The remaining server modules, one at a time, behind the trait; then

@@ -42,12 +42,9 @@ fn shared<S: Host>(
     identity: &CatalogIdentity,
 ) -> bool {
     let others: Vec<Arc<DatabaseContext>> = state
-        .databases()
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .values()
+        .all_databases()
+        .into_iter()
         .filter(|other| other.id != catalog.id)
-        .cloned()
         .collect();
     others
         .iter()

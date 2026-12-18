@@ -2,11 +2,13 @@
 //!
 //! The planner's routes and helpers are generic over [`Host`], so they reach
 //! the server only through these methods. The server's `AppState` is the one
-//! host. The methods that return one of the server's groups of state are the
-//! next to narrow, so that a planner crate can take its host the same way.
+//! host. Each method is one read or call the planner makes, except
+//! `shared_server()`, which hands over the whole state to the three server
+//! functions that keep it: the plugin snapshot store, image uploads and
+//! file delivery.
 use super::Service;
 use crate::server::database_context::DatabaseContext;
-use crate::server::state::{groups, AppState, InteractiveJobGuard};
+use crate::server::state::{AppState, InteractiveJobGuard};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,20 +19,53 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn director(&self) -> Option<&Arc<Service>>;
     /// The database served under `slug`.
     fn get_database(&self, slug: &str) -> Option<Arc<DatabaseContext>>;
-    /// Every database the server serves.
+    /// Every database the server serves. The list is read even after a
+    /// thread panicked while changing it.
     fn all_databases(&self) -> Vec<Arc<DatabaseContext>>;
-    /// The databases the server serves, by slug.
-    fn databases(
-        &self,
-    ) -> &std::sync::RwLock<std::collections::HashMap<String, Arc<DatabaseContext>>>;
     fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext>;
     fn shutdown(&self) -> &Arc<crate::server::shutdown::Shutdown>;
     fn storage_roots(&self) -> &crate::server::storage::StorageRoots;
-    fn access(&self) -> &groups::Access;
-    fn transfers(&self) -> &groups::Transfers;
-    fn remote(&self) -> &groups::RemoteClients;
-    fn registry(&self) -> &groups::RegistryFiles;
-    fn jobs(&self) -> &groups::Jobs;
+    /// Whether this server may add, change and remove databases.
+    fn database_management_allowed(&self) -> bool;
+    /// Whether a caller without a session is trusted, as the desktop app is.
+    fn anonymous_trusted(&self) -> bool;
+    /// Whether the server has sign-in turned on.
+    fn has_sign_in(&self) -> bool;
+    /// The owner a setup request acts for, from its session or the trusted
+    /// desktop app; `None` when the request has neither.
+    fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String>;
+    /// The registry file the server was started with, if any.
+    fn registry_path(&self) -> Option<std::path::PathBuf>;
+    /// The servers this one is registered with.
+    fn registered_peers(&self) -> Vec<crate::db_registry::PeerEntry>;
+    /// The previews of database transfers, which Apply reads back.
+    fn transfer_previews(&self) -> &crate::server::sync_preview::SyncPreviewManager;
+    /// Held while a transfer writes a database, so two never overlap.
+    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()>;
+    /// What remote clients last sent and received, by database.
+    fn remote_audit(&self) -> &crate::server::remote_audit::RemoteAuditLog;
+    /// The Sync plugins that last reached a database, by rig.
+    fn sync_contacts_for(
+        &self,
+        catalog_id: &str,
+    ) -> std::collections::BTreeMap<String, crate::server::rig_plugins::SyncContact>;
+    /// A database's live Target Scheduler sync, when one is running.
+    fn sync_live(
+        &self,
+        catalog: &DatabaseContext,
+        now_ms: u64,
+    ) -> Option<crate::server::sync_sequence::SyncLive>;
+    /// Whether the person stopped the Target Scheduler sync of database
+    /// `slug`.
+    fn ts_sync_stopped(&self, slug: &str) -> bool;
+    /// Mark a database's automatic stacks for a refresh.
+    fn refresh_auto_stacks(
+        &self,
+        slug: &str,
+        reason: crate::server::stack_preview::automatic::RefreshReason,
+    );
+    /// The night plan previews in the job line, newest request first.
+    fn night_plan_previews(&self) -> &crate::server::job_line::latest::LatestRequests<String>;
     fn forecast_client(&self) -> crate::server::forecast::ForecastClient;
     fn worker_policy(&self) -> crate::concurrency::WorkerPolicy;
     fn lease_workers(
@@ -45,10 +80,8 @@ pub(crate) trait Host: Send + Sync + 'static {
         stop: impl Fn() -> bool,
         note: impl FnMut(Option<&str>),
     ) -> bool;
-    /// The server itself, for the server's own functions the planner still
-    /// calls. Each use is one to replace with a narrower method.
-    fn server(&self) -> &AppState;
-    /// The server itself, shared, for the server's functions that keep it.
+    /// The server itself, shared, for the plugin snapshot store, image
+    /// uploads and file delivery, which keep it.
     fn shared_server(self: &Arc<Self>) -> Arc<AppState>;
 }
 
@@ -60,12 +93,12 @@ impl Host for AppState {
         AppState::get_database(self, slug)
     }
     fn all_databases(&self) -> Vec<Arc<DatabaseContext>> {
-        AppState::all_databases(self)
-    }
-    fn databases(
-        &self,
-    ) -> &std::sync::RwLock<std::collections::HashMap<String, Arc<DatabaseContext>>> {
-        &self.databases
+        self.databases
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
     }
     fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext> {
         &self.astrometry
@@ -76,20 +109,62 @@ impl Host for AppState {
     fn storage_roots(&self) -> &crate::server::storage::StorageRoots {
         &self.storage_roots
     }
-    fn access(&self) -> &groups::Access {
-        &self.access
+    fn database_management_allowed(&self) -> bool {
+        self.access.database_management_allowed()
     }
-    fn transfers(&self) -> &groups::Transfers {
-        &self.transfers
+    fn anonymous_trusted(&self) -> bool {
+        self.access.anonymous_trusted()
     }
-    fn remote(&self) -> &groups::RemoteClients {
-        &self.remote
+    fn has_sign_in(&self) -> bool {
+        self.access.server_auth().is_some()
     }
-    fn registry(&self) -> &groups::RegistryFiles {
-        &self.registry
+    fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String> {
+        crate::server::auth::setup_owner(self, headers)
     }
-    fn jobs(&self) -> &groups::Jobs {
-        &self.jobs
+    fn registry_path(&self) -> Option<std::path::PathBuf> {
+        self.registry
+            .path
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+    fn registered_peers(&self) -> Vec<crate::db_registry::PeerEntry> {
+        crate::server::peers::registered_peers(self)
+    }
+    fn transfer_previews(&self) -> &crate::server::sync_preview::SyncPreviewManager {
+        &self.transfers.previews
+    }
+    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.transfers.apply_lock
+    }
+    fn remote_audit(&self) -> &crate::server::remote_audit::RemoteAuditLog {
+        &self.remote.audit
+    }
+    fn sync_contacts_for(
+        &self,
+        catalog_id: &str,
+    ) -> std::collections::BTreeMap<String, crate::server::rig_plugins::SyncContact> {
+        self.remote.sync_contacts.for_catalog(catalog_id)
+    }
+    fn sync_live(
+        &self,
+        catalog: &DatabaseContext,
+        now_ms: u64,
+    ) -> Option<crate::server::sync_sequence::SyncLive> {
+        crate::server::sync_sequence::SyncLive::for_catalog(self, catalog, now_ms)
+    }
+    fn ts_sync_stopped(&self, slug: &str) -> bool {
+        self.jobs.ts_sync.stopped(slug)
+    }
+    fn refresh_auto_stacks(
+        &self,
+        slug: &str,
+        reason: crate::server::stack_preview::automatic::RefreshReason,
+    ) {
+        self.jobs.auto_stacks.touch_database(slug, reason)
+    }
+    fn night_plan_previews(&self) -> &crate::server::job_line::latest::LatestRequests<String> {
+        &self.jobs.previews.night_plans
     }
     fn forecast_client(&self) -> crate::server::forecast::ForecastClient {
         AppState::forecast_client(self)
@@ -115,9 +190,6 @@ impl Host for AppState {
     ) -> bool {
         AppState::wait_for_interactive_work_unless(self, nap, stop, note)
     }
-    fn server(&self) -> &AppState {
-        self
-    }
     fn shared_server(self: &Arc<Self>) -> Arc<AppState> {
         self.clone()
     }
@@ -135,11 +207,6 @@ impl<H: Host> Host for Arc<H> {
     fn all_databases(&self) -> Vec<Arc<DatabaseContext>> {
         (**self).all_databases()
     }
-    fn databases(
-        &self,
-    ) -> &std::sync::RwLock<std::collections::HashMap<String, Arc<DatabaseContext>>> {
-        (**self).databases()
-    }
     fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext> {
         (**self).astrometry()
     }
@@ -149,20 +216,58 @@ impl<H: Host> Host for Arc<H> {
     fn storage_roots(&self) -> &crate::server::storage::StorageRoots {
         (**self).storage_roots()
     }
-    fn access(&self) -> &groups::Access {
-        (**self).access()
+    fn database_management_allowed(&self) -> bool {
+        (**self).database_management_allowed()
     }
-    fn transfers(&self) -> &groups::Transfers {
-        (**self).transfers()
+    fn anonymous_trusted(&self) -> bool {
+        (**self).anonymous_trusted()
     }
-    fn remote(&self) -> &groups::RemoteClients {
-        (**self).remote()
+    fn has_sign_in(&self) -> bool {
+        (**self).has_sign_in()
     }
-    fn registry(&self) -> &groups::RegistryFiles {
-        (**self).registry()
+    fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String> {
+        (**self).setup_owner(headers)
     }
-    fn jobs(&self) -> &groups::Jobs {
-        (**self).jobs()
+    fn registry_path(&self) -> Option<std::path::PathBuf> {
+        (**self).registry_path()
+    }
+    fn registered_peers(&self) -> Vec<crate::db_registry::PeerEntry> {
+        (**self).registered_peers()
+    }
+    fn transfer_previews(&self) -> &crate::server::sync_preview::SyncPreviewManager {
+        (**self).transfer_previews()
+    }
+    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
+        (**self).transfer_apply_lock()
+    }
+    fn remote_audit(&self) -> &crate::server::remote_audit::RemoteAuditLog {
+        (**self).remote_audit()
+    }
+    fn sync_contacts_for(
+        &self,
+        catalog_id: &str,
+    ) -> std::collections::BTreeMap<String, crate::server::rig_plugins::SyncContact> {
+        (**self).sync_contacts_for(catalog_id)
+    }
+    fn sync_live(
+        &self,
+        catalog: &DatabaseContext,
+        now_ms: u64,
+    ) -> Option<crate::server::sync_sequence::SyncLive> {
+        (**self).sync_live(catalog, now_ms)
+    }
+    fn ts_sync_stopped(&self, slug: &str) -> bool {
+        (**self).ts_sync_stopped(slug)
+    }
+    fn refresh_auto_stacks(
+        &self,
+        slug: &str,
+        reason: crate::server::stack_preview::automatic::RefreshReason,
+    ) {
+        (**self).refresh_auto_stacks(slug, reason)
+    }
+    fn night_plan_previews(&self) -> &crate::server::job_line::latest::LatestRequests<String> {
+        (**self).night_plan_previews()
     }
     fn forecast_client(&self) -> crate::server::forecast::ForecastClient {
         (**self).forecast_client()
@@ -187,9 +292,6 @@ impl<H: Host> Host for Arc<H> {
         note: impl FnMut(Option<&str>),
     ) -> bool {
         (**self).wait_for_interactive_work_unless(nap, stop, note)
-    }
-    fn server(&self) -> &AppState {
-        (**self).server()
     }
     fn shared_server(self: &Arc<Self>) -> Arc<AppState> {
         H::shared_server(self)

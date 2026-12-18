@@ -379,7 +379,7 @@ async fn delete_now<S: Host>(
         false => None,
     };
     let catalogs = admit(&service.discovery_admission).await?;
-    let sync = state.transfers().apply_lock.lock().await;
+    let sync = state.transfer_apply_lock().lock().await;
     let (preview, targets) = read_preview(&state, &service, id).await?;
     if let Some(refusal) = preview.refusal.clone() {
         return Err(Error::Refused(refusal));
@@ -436,7 +436,7 @@ async fn delete_now<S: Host>(
         .await?;
         match outcome {
             Ok(project_removal::Outcome::Removed { .. } | project_removal::Outcome::Missing) => {
-                state.jobs().auto_stacks.touch_database(
+                state.refresh_auto_stacks(
                     &context.id,
                     crate::server::stack_preview::automatic::RefreshReason::Sync,
                 );

@@ -178,13 +178,7 @@ pub(super) async fn get<S: Host>(
         let catalog = state.get_database(&slug).ok_or(Error::Missing)?;
         let (identity, _) = rig_profile::file_identity(&service, catalog).await?;
         let instance = service.instance_id;
-        let catalogs: Vec<_> = state
-            .databases()
-            .read()
-            .map_err(|_| Error::Internal)?
-            .values()
-            .cloned()
-            .collect();
+        let catalogs: Vec<_> = state.all_databases();
         let orbits = super::comet_track::CometOrbits::load(state.astrometry());
         service
             .with_reader(move |store| {
