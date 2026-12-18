@@ -57,6 +57,8 @@ pub(super) struct SceneOutcome {
     pub picture_wanted: Option<u64>,
     /// The sampling of the final picture the histogram asks for, if any.
     pub final_wanted: Option<u64>,
+    /// The version of the scenes built.
+    pub scene_version: u64,
     /// The brightest value the final picture shows.
     pub final_peak: f32,
     /// The planes the scenes wait for and read. `None` when a newer
@@ -674,6 +676,7 @@ fn build(
     Some(SceneOutcome {
         picture_wanted: caches.picture_wanted,
         final_wanted: caches.final_wanted,
+        scene_version: job.scene_version,
         final_peak: caches.final_peak,
         planes,
     })

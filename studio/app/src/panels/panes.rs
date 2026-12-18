@@ -657,7 +657,7 @@ impl Studio {
             histogram.smooth();
         }
         // One input, or one input's layer on its own, is a gray picture.
-        histogram.gray = self.histogram_place().is_some_and(|place| {
+        histogram.gray = self.sampled_place().is_some_and(|place| {
             place.is_input() || crate::studio_model::plan(&self.document, &place.view()).gray
         });
         // The sky is the whole picture's, whatever the mask's area is.
@@ -666,9 +666,11 @@ impl Studio {
             .then(|| psf_studio_core::signal_noise::patch_sky(&samples, side))
             .flatten();
         self.histogram = Some(Arc::new(histogram));
+        self.finish_measuring(&samples, side);
     }
 
     pub(super) fn follow_picture(&mut self) {
+        self.stop_measuring_unsampled();
         let sampled = self.canvas.read(|shared| shared.final_picture.clone());
         if let Some((id, samples)) = sampled
             && self
@@ -819,7 +821,7 @@ impl Studio {
             picture_samples: self.picture_samples.clone(),
             kept_samples: self.picture_kept.clone(),
             scene_version: self.scene_version,
-            histogram_place: self.histogram_place(),
+            histogram_place: self.sampled_place(),
             parity_wanted: self.parity_report.is_some() && self.band_info.store.is_some(),
             source_generation: self.source_generation,
             crop: self.crop_rect(),
@@ -937,8 +939,10 @@ impl Studio {
             self.histogram = None;
         }
         self.final_wanted = outcome.final_wanted;
+        self.final_version = outcome.scene_version;
         self.final_peak = outcome.final_peak;
         self.update_histogram();
+        self.stop_measuring_unsampled();
     }
 
     /// Ends a brush stroke. A mask stroke joins the selected row's mask. A

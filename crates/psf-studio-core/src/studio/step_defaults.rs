@@ -708,6 +708,66 @@ pub fn starting_settings(operation: &str) -> Value {
     filled_settings(operation, &seed)
 }
 
+/// What was measured of the picture where a new step goes, for the
+/// starting values [`measured_settings`] takes from it. Each part is
+/// `None` when it could not be measured.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Evidence {
+    /// The sky of the step's input, in display values.
+    pub sky: Option<crate::signal_noise::SkySpread>,
+}
+
+/// How many standard deviations of the sky's pixels a measured Black
+/// point sits below the sky: the black point Seiza's Median anchor
+/// stretch starts with. A few of every thousand pixels of the sky are at
+/// or below it.
+pub const BLACK_POINT_SPREADS: f32 = 2.7;
+
+/// The settings a new step of `operation` starts with when `evidence`
+/// measures what it should be, every setting written out. `None` when
+/// nothing measured applies to the step: it then starts with
+/// [`starting_settings`].
+///
+/// A Black point starts below the sky of its input by
+/// [`BLACK_POINT_SPREADS`] of the sky's spread, in the channel where that
+/// is lowest, so it darkens the sky and leaves its pixels above black. A
+/// fixed amount turns most of the sky black when a stretch has already
+/// put it low.
+pub fn measured_settings(operation: &str, evidence: &Evidence) -> Option<Value> {
+    match operation {
+        own::BLACK_POINT => {
+            let sky = evidence.sky?;
+            let black = sky
+                .level
+                .iter()
+                .zip(sky.spread)
+                .map(|(level, spread)| level - BLACK_POINT_SPREADS * spread)
+                .fold(f32::INFINITY, f32::min);
+            black.is_finite().then(|| {
+                filled_settings(
+                    operation,
+                    &json!({ AMOUNT: f64::from(black.clamp(0.0, MOST_BLACK_POINT)) }),
+                )
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The settings a new step of `operation` has while what reaches it is
+/// measured for [`measured_settings`]: ones that change nothing, so a
+/// sampling of the step's place is a sampling of its input. `None` for an
+/// operation whose starting values are not measured.
+pub fn settings_while_measured(operation: &str) -> Option<Value> {
+    match operation {
+        own::BLACK_POINT => Some(filled_settings(operation, &json!({ AMOUNT: 0.0 }))),
+        _ => None,
+    }
+}
+
+/// The highest Black point its control sets, and the canvas applies.
+const MOST_BLACK_POINT: f32 = 0.9;
+
 /// `settings` with each setting they leave out given the value a step of
 /// `operation` runs with. The settings they have are kept as they are,
 /// and so are settings this module does not know.
@@ -1124,6 +1184,40 @@ mod tests {
     }
 
     /// Every step of a new picture's document is of a listed operation.
+    /// A Black point starts below the sky by 2.7 spreads, in the channel
+    /// where that is lowest, never below 0; with no sky measured it has no
+    /// measured start, and other steps have none.
+    #[test]
+    fn a_black_point_starts_below_the_sky_it_measures() {
+        use crate::signal_noise::SkySpread;
+        let sky = |level: [f32; 3], spread: [f32; 3]| Evidence {
+            sky: Some(SkySpread { level, spread }),
+        };
+        let amount = |evidence: &Evidence| {
+            measured_settings(own::BLACK_POINT, evidence).expect("measured")[AMOUNT]
+                .as_f64()
+                .expect("an amount")
+        };
+        let black = amount(&sky([0.12, 0.10, 0.14], [0.01, 0.01, 0.02]));
+        assert!((black - 0.073).abs() < 1e-6, "{black}");
+        // A sky the stretch put at black already is left there.
+        assert_eq!(amount(&sky([0.02, 0.02, 0.02], [0.01, 0.01, 0.01])), 0.0);
+        assert_eq!(
+            measured_settings(own::BLACK_POINT, &Evidence::default()),
+            None
+        );
+        assert_eq!(
+            measured_settings(own::CURVES, &sky([0.1; 3], [0.01; 3])),
+            None
+        );
+        // Until it is measured it changes nothing.
+        assert_eq!(
+            settings_while_measured(own::BLACK_POINT).expect("measured")[AMOUNT],
+            0.0
+        );
+        assert_eq!(settings_while_measured(own::CURVES), None);
+    }
+
     #[test]
     fn a_new_documents_steps_are_all_listed() {
         let setup = default_setup();

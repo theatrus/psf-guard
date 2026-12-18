@@ -153,6 +153,22 @@ impl History {
         true
     }
 
+    /// Takes the document as it is `now` into the last edit, when the
+    /// edits have not changed since `changes`: Studio finishing an edit
+    /// it started, such as a new step's measured starting values. Undo
+    /// then goes back to before that edit. Returns false, and changes
+    /// nothing, when another edit came between.
+    pub(super) fn amend(&mut self, now: String, changes: u64) -> bool {
+        if self.changes != changes || self.undo.is_empty() {
+            return false;
+        }
+        if now != self.current {
+            self.changes += 1;
+            self.current = now;
+        }
+        true
+    }
+
     /// Takes the document as it is `now` without an edit to undo: a change
     /// Studio made itself, such as the inputs a new store brought or the
     /// file an external editor saved. The edits before it keep their
@@ -796,6 +812,25 @@ mod tests {
         assert!(!history.can_redo());
         assert_eq!(history.undo(), Some("e"));
         assert!(history.can_redo());
+    }
+
+    /// A step's measured settings join the edit that added it, so one
+    /// Undo goes back to before it, unless another edit came between.
+    #[test]
+    fn studio_finishes_its_own_last_edit() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("a".to_string());
+        assert!(history.note_plain("b".to_string(), start));
+        let changes = history.changes();
+        assert!(history.amend("c".to_string(), changes));
+        assert_eq!(history.words().0.len(), 1);
+        assert_eq!(history.undo(), Some("a"));
+        assert_eq!(history.redo(), Some("c"));
+        let changes = history.changes();
+        assert!(history.note_plain("d".to_string(), start + Duration::from_secs(1)));
+        assert!(!history.amend("e".to_string(), changes));
+        assert_eq!(history.undo(), Some("c"));
     }
 
     #[test]
