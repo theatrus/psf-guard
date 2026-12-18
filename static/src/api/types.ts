@@ -4898,6 +4898,11 @@ export interface ProjectOverview {
   date_range: DateRange;
   filters_used: string[];
   recent_images: ProjectRecentImage[];
+  /** Target Scheduler flats automation: 0 = off, 1..=7 = after every N
+   *  target sessions, 100 = on target completion, 200 = immediate. */
+  flats_handling: number;
+  /** Whether Target Scheduler orders the project's exposures for the best conditions. */
+  smart_exposure_order: boolean;
 }
 
 export interface ProjectRecentImage {
@@ -5039,6 +5044,9 @@ export interface ProjectSchedulerDetails {
   /** Target Scheduler flats automation: 0 off, 1-7 every N sessions,
    * 100 target completion, 200 immediate. */
   flats_handling: number;
+  /** Whether Target Scheduler orders this project's exposures for the
+   *  best conditions; false when its schema has no such column. */
+  smart_exposure_order: boolean;
   exposure_templates: ExposureTemplateDetails[];
   targets: SchedulerTargetDetails[];
 }
@@ -5196,6 +5204,8 @@ export interface ProjectSchedulerUpdate {
   enable_grader?: boolean;
   is_mosaic?: boolean;
   flats_handling?: number;
+  /** Let Target Scheduler order the project's exposures for the best conditions. */
+  smart_exposure_order?: boolean;
 }
 
 export interface TargetSchedulerUpdate {

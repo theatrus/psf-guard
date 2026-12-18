@@ -110,6 +110,7 @@ function ProjectForm({
         enable_grader: form.enable_grader,
         is_mosaic: form.is_mosaic,
         flats_handling: form.flats_handling,
+        smart_exposure_order: form.smart_exposure_order,
       });
       await reload();
       setStatus('Saved');
@@ -168,6 +169,7 @@ function ProjectForm({
           <label><input type="checkbox" checked={form.use_custom_horizon} disabled={!canEdit} onChange={(e) => setForm({ ...form, use_custom_horizon: e.target.checked })} /> Use custom horizon</label>
           <label><input type="checkbox" checked={form.enable_grader} disabled={!canEdit} onChange={(e) => setForm({ ...form, enable_grader: e.target.checked })} /> Enable grader</label>
           <label><input type="checkbox" checked={form.is_mosaic} disabled={!canEdit} onChange={(e) => setForm({ ...form, is_mosaic: e.target.checked })} /> Mosaic project</label>
+          <label><input type="checkbox" checked={form.smart_exposure_order} disabled={!canEdit} onChange={(e) => setForm({ ...form, smart_exposure_order: e.target.checked })} /> Smart exposure order</label>
           <label>Flats handling
             <select value={form.flats_handling} disabled={!canEdit} onChange={(e) => setForm({ ...form, flats_handling: Number(e.target.value) })}>
               <option value={0}>Off</option>

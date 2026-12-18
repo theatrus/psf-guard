@@ -34,6 +34,8 @@ const project: ProjectOverview & { db_id: string } = {
   date_range: { earliest: 100, latest: 200 },
   filters_used: ['Ha'],
   recent_images: [],
+  flats_handling: 0,
+  smart_exposure_order: false,
 };
 
 const target: TargetOverview & { db_id: string } = {
