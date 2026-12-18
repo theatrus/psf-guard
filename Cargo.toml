@@ -199,3 +199,11 @@ panic = "unwind"
 [build-dependencies]
 tauri-build = { version = "2.7.4", features = [] }
 toml_edit = "0.25"
+
+# Until seiza-calibration 0.13.1 is on crates.io: the dark-drift rule from
+# Seiza main. seiza-stats and seiza-imgproc come from the same commit so
+# the build has one copy of each.
+[patch.crates-io]
+seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "5b9ea4e6616969ed4c88949b1f16034ca775df4f" }
+seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "5b9ea4e6616969ed4c88949b1f16034ca775df4f" }
+seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "5b9ea4e6616969ed4c88949b1f16034ca775df4f" }

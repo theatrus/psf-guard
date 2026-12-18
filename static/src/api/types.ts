@@ -4134,6 +4134,10 @@ export interface CalibrationFinding {
   grade: 'suspect' | 'poor';
   value: number;
   limit: number;
+  /** What the frame was compared with, in its own sample units, for a check
+   *  that compares it with other frames. Absent for a check that judges the
+   *  frame alone, and in findings stored before the field existed. */
+  reference?: number;
   text: string;
 }
 

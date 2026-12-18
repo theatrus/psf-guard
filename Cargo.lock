@@ -5731,8 +5731,7 @@ dependencies = [
 [[package]]
 name = "seiza-calibration"
 version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c8cbf715da854934669cdcab39960e3edf4b8ff51cd5790fac341d2f9c4bf7a"
+source = "git+https://github.com/theatrus/seiza?rev=5b9ea4e6616969ed4c88949b1f16034ca775df4f#5b9ea4e6616969ed4c88949b1f16034ca775df4f"
 dependencies = [
  "chrono",
  "nalgebra",
@@ -5845,8 +5844,7 @@ dependencies = [
 [[package]]
 name = "seiza-imgproc"
 version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43903045bca0b629b5bda14bfda11b26758bbb3fd51d24dedb253c0155020f1d"
+source = "git+https://github.com/theatrus/seiza?rev=5b9ea4e6616969ed4c88949b1f16034ca775df4f#5b9ea4e6616969ed4c88949b1f16034ca775df4f"
 dependencies = [
  "rayon",
 ]
@@ -5942,8 +5940,7 @@ dependencies = [
 [[package]]
 name = "seiza-stats"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c8186b69bfb28834e39261d8caa00f07059d26ddf0712888e80d73a573ee9c6"
+source = "git+https://github.com/theatrus/seiza?rev=5b9ea4e6616969ed4c88949b1f16034ca775df4f#5b9ea4e6616969ed4c88949b1f16034ca775df4f"
 dependencies = [
  "bytemuck",
 ]
