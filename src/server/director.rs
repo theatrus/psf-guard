@@ -90,6 +90,7 @@ pub(in crate::server) const PLANNER_API_TYPES: &[&[crate::server::api_types::Dec
     plans::API_TYPES,
     preferences::API_TYPES,
     rig_profile::API_TYPES,
+    rig_reach::API_TYPES,
     rig_removal::API_TYPES,
     rig_scheduling::API_TYPES,
     site_forecast::API_TYPES,
@@ -116,6 +117,7 @@ mod rig_availability;
 mod ts_levers;
 pub(crate) use remote_push::{peer_reached, resends_under_way};
 mod rig_profile;
+mod rig_reach;
 pub(crate) mod rig_removal;
 mod rig_scheduling;
 mod rows_digest;
@@ -249,6 +251,8 @@ pub struct Service {
     liveness: Arc<psf_guard_director_meta::liveness::Liveness>,
     /// What the Live table read from the store for each rig.
     live_table: checkin::LiveTable,
+    /// When rig scheduling last changed each rig's projects.
+    scheduling_applied: rig_reach::SchedulingApplied,
 }
 
 /// Ask for each site's cloud forecast when it is due.
@@ -340,6 +344,7 @@ impl Service {
             live_rigs: live_rigs::LiveRigs::default(),
             liveness,
             live_table: checkin::LiveTable::default(),
+            scheduling_applied: rig_reach::SchedulingApplied::beside(path),
         })))
     }
 

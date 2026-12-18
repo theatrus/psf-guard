@@ -369,6 +369,26 @@ impl RemoteAuditLog {
             .max()
     }
 
+    /// The newest entry of one kind of action on `catalog_id`, whatever
+    /// its outcome: an action with its operation, such as an `export` of
+    /// `push_planning`, or an upload, whose operation is left out.
+    pub fn latest_of(
+        &self,
+        catalog_id: &str,
+        action: AuditAction,
+        operation: Option<&str>,
+    ) -> Option<LatestAction> {
+        let latest = self
+            .latest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        latest
+            .by_catalog
+            .get(catalog_id)?
+            .get(&kind_of(action, operation))
+            .cloned()
+    }
+
     /// The newest notable actions on `catalog_id`, newest first, at most
     /// `limit`, from the end of the log and its previous generation. Reads
     /// files, so call it off the async runtime.

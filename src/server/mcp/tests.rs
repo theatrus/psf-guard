@@ -169,6 +169,14 @@ async fn an_agent_reads_live_and_the_night_tools_refuse_what_they_cannot_send() 
     assert!(status_only.get("tonight").is_none(), "{status_only}");
 
     let rig = uuid::Uuid::new_v4().to_string();
+    let unbound = tool(
+        &app,
+        "remove_pairing",
+        json!({ "rig": rig, "plugin": "sync", "client_id": "stale" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(unbound.contains("No database is bound"), "{unbound}");
     let no_night = tool(&app, "get_night_overrides", json!({ "rig": rig }))
         .await
         .unwrap_err();

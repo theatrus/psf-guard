@@ -10,6 +10,8 @@ import type { DirectorRigStatusView, ForecastProvider } from '../../api/types';
 import type { RigNights } from '../../api/types';
 import { describeNow, errorsOf, formatAge } from './dashboardModel';
 import { describeRecent, describeSequence, describeSyncAction } from './syncLiveModel';
+import { RigProblem } from './RigProblems';
+import { describeReach, rigProblemKey } from './rigReachModel';
 import { retryWhenBusy } from './retry';
 import { RigWeatherSummary } from './RigWeather';
 import { PROVIDER_URL } from './forecastLabels';
@@ -93,6 +95,7 @@ export default function DirectorDashboard() {
         ].filter((plugin): plugin is { name: string; title: string } => !!plugin);
         const slug = view.catalog_slug;
         const historyShown = !!slug && historyOpen.has(view.rig.id);
+        const reached = describeReach(view.reach, now);
         return <Fragment key={view.rig.id}><tr className={`is-${view.connectivity.state}`}>
           <td className="live-rig"><span className="director-cell-label">Rig</span><strong>{view.catalog_name ?? view.rig.name}</strong>{view.catalog_name && view.catalog_name !== view.rig.name && <span className="director-muted"> {view.rig.name}</span>}
             <span className="live-link"><span className={`director-connectivity is-${view.connectivity.state}`}>{STATE_LABEL[view.connectivity.state]}</span>{view.connectivity.age_ms !== null && <span className="director-muted">{formatAge(view.connectivity.age_ms)}</span>}</span>
@@ -118,6 +121,8 @@ export default function DirectorDashboard() {
               : plugins.map((plugin, index) => <span key={plugin.name} title={plugin.title}>{index > 0 && ' · '}{plugin.name}</span>)}
             {view.pending_receipts > 0 && <span className="director-muted"> · {view.pending_receipts} saved, ungraded</span>}
             {problems.map(problem => <div key={`${problem.action}:${problem.operation ?? ''}`} className="director-error">{describeSyncAction(problem)} <span className="director-muted">{age(problem.at_ms)}</span></div>)}
+            {view.reach.problems.map(problem => <RigProblem key={rigProblemKey(problem)} problem={problem} slug={slug} now={now} />)}
+            {view.reach.changes_waiting && !view.reach.problems.some(problem => problem.kind === 'planning_not_pulled') && <div className="director-muted" data-testid="changes-waiting">N.I.N.A. gets the latest plan changes at the Sync plugin's next Pull planning</div>}
             {slug && (plugins.length > 0 || view.sync) && <div><button type="button" className="director-link-button" aria-expanded={historyShown} aria-controls={`history-${view.rig.id}`} onClick={() => toggleHistory(view.rig.id)}>History</button></div>}
           </td>
           <td><span className="director-cell-label">Projects</span>{slug
@@ -127,6 +132,7 @@ export default function DirectorDashboard() {
         </tr>
         {historyShown && slug && <tr className="live-history-row"><td colSpan={6} id={`history-${view.rig.id}`}>
           {plugins.map(plugin => <p key={plugin.name} className="live-history-details"><strong>{plugin.name}:</strong> {plugin.title}</p>)}
+          {reached && <p className="live-history-details" data-testid="rig-reach">{reached}</p>}
           <PluginHistory slug={slug} now={now} />
         </td></tr>}
         </Fragment>;

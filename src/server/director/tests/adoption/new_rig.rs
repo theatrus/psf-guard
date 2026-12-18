@@ -592,3 +592,51 @@ async fn activation_warns_when_a_template_filter_is_not_on_the_typed_list() {
     type_filters(revision, json!(["L", "ha"])).await;
     assert!(!preview_warnings(&a).await.contains("filter list"));
 }
+
+#[tokio::test]
+async fn live_reports_a_sync_rig_that_sends_captures_but_pulls_no_planning() {
+    use crate::server::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    let a = activated().await;
+    pair_sync_plugin(&a);
+    preview_and_apply(&a).await;
+    let audit = &a.f.state.remote.audit;
+    let record = |action, operation| {
+        audit.record(
+            "rig",
+            action,
+            AuditOutcome::Ok,
+            AuditRecord {
+                operation: Some(operation),
+                ..Default::default()
+            },
+        )
+    };
+    record(AuditAction::Apply, "merge");
+    let reach = |listed: &Value| {
+        listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["catalog_slug"] == "rig")
+            .unwrap()["reach"]
+            .clone()
+    };
+    let (_, listed) = call(&a.f.app, "GET", "/rigs/status", Value::Null, None).await;
+    let waiting = reach(&listed);
+    assert!(waiting["merged_ms"].is_u64(), "{waiting}");
+    assert_eq!(waiting["changes_waiting"], true, "{waiting}");
+    assert_eq!(
+        waiting["problems"][0]["kind"], "planning_not_pulled",
+        "{waiting}"
+    );
+    assert_eq!(waiting["problems"][0]["changes_waiting"], true, "{waiting}");
+
+    // A planning pull takes the activation to N.I.N.A.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    record(AuditAction::Export, "push_planning");
+    let (_, listed) = call(&a.f.app, "GET", "/rigs/status", Value::Null, None).await;
+    let pulled = reach(&listed);
+    assert!(pulled["planning_pulled_ms"].is_u64(), "{pulled}");
+    assert_eq!(pulled["changes_waiting"], false, "{pulled}");
+    assert_eq!(pulled["problems"], json!([]), "{pulled}");
+}

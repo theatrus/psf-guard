@@ -1692,6 +1692,11 @@ export type DirectorRigStatusView = {
    * database could not be read.
    */
   active_projects: number | null;
+  /**
+   * When the rig's plugins last pulled planning, grades or the program,
+   * and the problems that keep the server's changes from the rig.
+   */
+  reach: DirectorRigReach;
 };
 
 /**
@@ -2417,6 +2422,65 @@ export type ModeView = {
   equipment: boolean;
 };
 
+/**
+ * What reached one rig, and what stops the rest.
+ */
+export type DirectorRigReach = {
+  /**
+   * When the Sync plugin last pulled planning: an export of planning, or
+   * of the whole catalog, that worked.
+   */
+  planning_pulled_ms: number | null;
+  /**
+   * When the Sync plugin last pulled grades.
+   */
+  grades_pulled_ms: number | null;
+  /**
+   * When the Sync plugin last sent its captures: a merge applied here.
+   */
+  merged_ms: number | null;
+  /**
+   * When rig scheduling last changed the rig's projects.
+   */
+  scheduling_applied_ms: number | null;
+  /**
+   * An activation or rig scheduling changed the rig's planning after the
+   * Sync plugin's newest planning pull, so N.I.N.A. does not have it yet.
+   * Only for a Target Scheduler rig whose plugin pulls its planning.
+   */
+  changes_waiting: boolean;
+  problems: Array<DirectorRigProblem>;
+};
+
+/**
+ * Something that keeps the server's changes from a rig, or its captures
+ * from the server.
+ */
+export type DirectorRigProblem =
+  | { "kind": "planning_not_pulled", merged_ms: number, planning_pulled_ms: number | null, changes_waiting: boolean, }
+  | { "kind": "program_not_pulled", active_ms: number, active_from: 'director' | 'target_scheduler', program_pulled_ms: number | null, }
+  | { "kind": "duplicate_pairing", plugin: 'sync' | 'director', name: string, clients: Array<DirectorPairedClient>, }
+  | { "kind": "no_plugin_paired" };
+
+/**
+ * One pairing, for telling a stale one from the one in use.
+ */
+export type DirectorPairedClient = {
+  /**
+   * The ID a removal takes.
+   */
+  client_id: string;
+  paired_at_ms: number;
+  /**
+   * Sync pairings only: when this pairing last called.
+   */
+  last_contact_ms: number | null;
+  /**
+   * Sync pairings only: the plugin version it last reported.
+   */
+  version: string | null;
+};
+
 export type DirectorRigRemovalReview = {
   /**
    * `None` when the database has no rig.
@@ -2446,6 +2510,17 @@ export type DirectorRigScheduling = {
   unset: Array<string>;
   digest: string;
   applied: boolean;
+  /**
+   * When rig scheduling last changed this rig's projects, this apply
+   * included.
+   */
+  last_applied_ms: number | null;
+  /**
+   * When the Sync plugin last pulled planning from the rig's database
+   * here. N.I.N.A. has a change made after that only once it pulls
+   * again. `None` when no Sync plugin has pulled planning.
+   */
+  planning_pulled_ms: number | null;
   /**
    * Set when the rig's real database is on a Sync peer.
    */
