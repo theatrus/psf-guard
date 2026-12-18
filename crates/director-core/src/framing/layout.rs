@@ -61,6 +61,11 @@ pub struct PanelPlacement {
     /// panel is drawn, checked and activated as shot, not as planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measured: Option<MeasuredGeometry>,
+    /// For a locked panel measured from its frames: activation sets its
+    /// target's angle to the angle the frames were shot at, so they are
+    /// graded against that angle. The target keeps its frames.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan_at_shot_angle: bool,
     /// The panel's own turn from the framing's angle on the plane, degrees,
     /// counter-clockwise as the camera sees the sky (the way a larger
     /// position angle turns), -180 to 180. Most panels keep 0.
@@ -88,6 +93,7 @@ impl PanelPlacement {
             locked: false,
             unlocked_by_hand: false,
             measured: None,
+            plan_at_shot_angle: false,
             angle_offset_degrees: 0.0,
             name: None,
         }

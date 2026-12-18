@@ -251,6 +251,7 @@ fn place(id: &str, x: f64, y: f64, locked: bool) -> PanelPlacement {
         locked,
         unlocked_by_hand: false,
         measured: None,
+        plan_at_shot_angle: false,
         angle_offset_degrees: 0.0,
         name: None,
     }

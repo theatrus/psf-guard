@@ -167,6 +167,8 @@ fn same_places_in(a: &Layout, b: &Layout, frame: Option<PlannedFrame>) -> bool {
                 (panel.x - other.x).abs() <= PLACE_TOLERANCE_PANELS
                     && (panel.y - other.y).abs() <= PLACE_TOLERANCE_PANELS
                     && same_angle(panel.angle_offset_degrees, other.angle_offset_degrees)
+                    // Planning at the shot angle turns the panel's target.
+                    && panel.plan_at_shot_angle == other.plan_at_shot_angle
                     // A panel redrawn from solves that put it elsewhere moves.
                     && match (&panel.measured, &other.measured) {
                         (None, None) => true,

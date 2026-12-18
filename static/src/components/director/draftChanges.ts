@@ -16,6 +16,8 @@ export function describeLayoutChanges(before: DirectorLayout, after: DirectorLay
   const now = asGrid(after);
   // A lock is no place, so a grid locked by hand is still the same grid.
   const locks = after.panels.flatMap(panel => { const old = findPanel(before, panel.id); return old && old.locked !== panel.locked ? [`${panelLabel(panel)} ${panel.locked ? 'locked' : 'unlocked'}`] : []; });
+  // Planning a panel at its shot angle turns its target at activation.
+  const shotAngles = after.panels.flatMap(panel => { const old = findPanel(before, panel.id); return old && !!old.plan_at_shot_angle !== !!panel.plan_at_shot_angle ? [`${panelLabel(panel)} ${panel.plan_at_shot_angle ? 'planned at the shot angle' : 'back to its planned angle'}`] : []; });
   const list = (ids: string[]) => ids.length > 3 ? `${ids.slice(0, 3).join(', ')} and ${ids.length - 3} more` : ids.join(', ');
   // A panel that was there before and is called something else now.
   const renamed = after.panels.filter(panel => { const old = findPanel(before, panel.id); return !!old && panelLabel(old) !== panelLabel(panel); }).map(panelLabel);
@@ -25,7 +27,7 @@ export function describeLayoutChanges(before: DirectorLayout, after: DirectorLay
   ];
   if (was && now) {
     const grid = (m: DirectorMosaic) => `${m.rows}×${m.columns}, ${m.overlap_percent}% overlap`;
-    return [...(same(was, now) ? [] : [`mosaic ${grid(was)} → ${grid(now)}`]), ...names, ...locks];
+    return [...(same(was, now) ? [] : [`mosaic ${grid(was)} → ${grid(now)}`]), ...names, ...locks, ...shotAngles];
   }
   const changes: string[] = [];
   const added = after.panels.filter(panel => !findPanel(before, panel.id)).map(panelLabel);
@@ -36,7 +38,7 @@ export function describeLayoutChanges(before: DirectorLayout, after: DirectorLay
   if (removed.length) changes.push(`panel${removed.length === 1 ? '' : 's'} ${list(removed)} removed`);
   if (moved.length) changes.push(`panel${moved.length === 1 ? '' : 's'} ${list(moved)} moved`);
   if (turned.length) changes.push(`panel${turned.length === 1 ? '' : 's'} ${list(turned)} turned`);
-  changes.push(...names, ...locks);
+  changes.push(...names, ...locks, ...shotAngles);
   if (before.min_overlap_percent !== after.min_overlap_percent) changes.push(`minimum overlap ${before.min_overlap_percent}% → ${after.min_overlap_percent}%`);
   return changes;
 }

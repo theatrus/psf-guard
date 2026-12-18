@@ -272,4 +272,9 @@ fn only_a_layout_change_moves_the_layout_revision() {
             .layout_revision,
         5
     );
+    // Planning a panel at its shot angle turns its target at activation.
+    let mut shot = resaved.clone();
+    shot.layout.panels[0].plan_at_shot_angle = true;
+    let shot = store.save_framing_draft(&shot, 6).unwrap();
+    assert_eq!((shot.revision, shot.layout_revision), (7, 7));
 }
