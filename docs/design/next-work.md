@@ -31,7 +31,7 @@ with them.
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
 | 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` and `stack_preview` still use `AppState` |
-| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Proposed (2026-12-17); waits for the decisions at the end of its section |
+| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Proposed (2026-12-17); Deconvolution's star width first, the other decisions open |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
 The sizes under [PSF Guard's oldest code](#psf-guards-oldest-code) were
@@ -627,17 +627,19 @@ stack at hand. The server can measure each stack once, when the stack job
 builds it, and store the evidence beside the stack. The editor then reads
 stored numbers, and no request handler measures anything.
 
-#### Decisions needed
+#### Decisions
 
-1. Start with Deconvolution's star width alone, or with the width and
-   Black point together?
-2. Should the inspector mark a measured value, for example with
+Decided on 2026-12-17: start with Deconvolution's star width alone.
+
+Open:
+
+1. Should the inspector mark a measured value, for example with
    "Measured: 2.7 px" under the slider, and offer a button that measures
    again?
-3. When there is no evidence, such as no stars found, should the step
+2. When there is no evidence, such as no stars found, should the step
    start with the fixed value without a note, or with a note that says
    the value was not measured?
-4. On the server, should the evidence be measured as part of every stack
+3. On the server, should the evidence be measured as part of every stack
    job, which adds a star detection pass to each stack, or only when the
    editor first asks for it, as a job of its own?
 
