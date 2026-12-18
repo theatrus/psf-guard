@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
-import { pageErrors } from './pageErrors';
 
 /** A FITS header with a TAN solution: `width` by `height` pixels of
  *  `scale` arcseconds, centered on `center`, camera up at `angle` east of
@@ -26,7 +25,8 @@ function solvedHeader(file: string, width: number, height: number, scale: number
 
 test("a locked panel's target is planned at the angle its frames were shot at", async ({ page, request }, testInfo) => {
   test.setTimeout(120_000);
-  const errors = pageErrors(page);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 1000 });
   const root = mkdtempSync(path.join(process.env.PSF_GUARD_DIRECTOR_E2E_TMP!, 'shot-angle-'));
   const dbPath = path.join(root, 'catalog.sqlite');

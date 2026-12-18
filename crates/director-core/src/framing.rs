@@ -172,7 +172,6 @@ pub struct Panel {
     /// Activation sets the target's angle to the angle its frames were shot
     /// at ([`PanelPlacement::plan_at_shot_angle`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
     pub plan_at_shot_angle: bool,
     /// The name a person gave the panel; without one its id is its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]

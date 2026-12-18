@@ -264,6 +264,9 @@ export interface DirectorPanelPlacement {
   /** Unlocked by hand although its target has frames, so it is not locked again. */
   unlocked_by_hand?: boolean;
   measured?: DirectorMeasuredGeometry | null;
+  /** For a locked panel measured from its frames: activation sets its target's
+   *  angle to the angle the frames were shot at. */
+  plan_at_shot_angle?: boolean;
   /** Degrees counter-clockwise from the framing's angle on the plane; absent for 0. */
   angle_offset_degrees?: number;
   /** The name a person or the layout's name pattern gave the panel. It is shown in
@@ -304,6 +307,7 @@ export interface DirectorFramingPreview {
     position_angle_degrees: number;
     angle_offset_degrees: number;
     measured?: DirectorMeasuredGeometry | null;
+    plan_at_shot_angle?: boolean;
     /** The name a person gave the panel; absent, its id is its name. */
     name?: string;
   }>;
@@ -693,7 +697,12 @@ export interface DirectorMosaicPanel {
 }
 /** Where a framing panel's frames were shot: `framing_rig_id` names the rig
  *  framed on its own the panel belongs to, null for the shared framing. */
-export interface DirectorMeasuredPanel { framing_rig_id: string | null; panel_id: string; geometry: DirectorMeasuredGeometry }
+export interface DirectorMeasuredPanel {
+  framing_rig_id: string | null; panel_id: string; geometry: DirectorMeasuredGeometry;
+  /** The angle the panel's target is planned at in the rig database: the angle
+   *  Sequence grades its frames against. Null when the database records none. */
+  target_angle_degrees?: number | null;
+}
 export interface DirectorMosaicPreview {
   project: DirectorIdentity;
   activation_revision: number | null;
