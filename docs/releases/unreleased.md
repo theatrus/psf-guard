@@ -18,6 +18,14 @@
   has a grade, master building now leaves it out only when it is past the
   rig's Poor limit for stray light.
   ([#1288](https://github.com/theatrus/psf-guard/issues/1288))
+- The MCP server's `list_projects` tool and the API's
+  `GET /api/db/{db}/projects` and `/projects/overview` now list every
+  project, including active projects with no frames yet. Before, they left
+  those projects out, though rig scheduling counted them. Add
+  `with_frames=true` to list only projects with captured frames, as PSF
+  Guard's own pages still do. A project page in Planning that cannot be
+  planned no longer says a project with no frames is missing from the
+  catalog. ([#1307](https://github.com/theatrus/psf-guard/issues/1307))
 - Images, Sequence and Stacks show every light in the catalog. Before, they
   stopped at 10,000, so a catalog with more lights left the rest out of
   Images with no project chosen. PSF Guard now reads the lights in pages of

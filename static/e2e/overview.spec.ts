@@ -25,7 +25,7 @@ test.beforeEach(async ({ request }) => {
 test('overview puts projects ahead of a compact catalog summary', async ({
   page,
 }) => {
-  await page.route(`**/api/db/${dbId}/projects/overview`, async (route) => {
+  await page.route(`**/api/db/${dbId}/projects/overview?with_frames=true`, async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     const alpha = body.data.find(
@@ -194,7 +194,7 @@ test('overview marks projects with images added since they were opened', async (
   request,
 }) => {
   const response = await request.get(
-    `/api/db/${encodeURIComponent(dbId)}/projects/overview`
+    `/api/db/${encodeURIComponent(dbId)}/projects/overview?with_frames=true`
   );
   expect(response.ok()).toBe(true);
   const body = await response.json();

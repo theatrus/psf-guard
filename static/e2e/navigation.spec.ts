@@ -132,7 +132,7 @@ test('combined project tree reports target loading failures', async ({ page }) =
 
 test('recent projects rise to a highlighted group', async ({ page }) => {
   const now = Math.floor(Date.now() / 1000);
-  await page.route(`**/api/db/${dbId}/projects/overview`, async (route) => {
+  await page.route(`**/api/db/${dbId}/projects/overview?with_frames=true`, async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     const beta = body.data.find((project: { id: number }) => project.id === 2);
@@ -158,8 +158,8 @@ test('closed projects stay in collapsed archives', async ({ page }) => {
     body.data.find((project: { id: number }) => project.id === 2).state = 3;
     await route.fulfill({ response, json: body });
   };
-  await page.route(`**/api/db/${dbId}/projects/overview`, markBetaClosed);
-  await page.route(`**/api/db/${dbId}/projects`, markBetaClosed);
+  await page.route(`**/api/db/${dbId}/projects/overview?with_frames=true`, markBetaClosed);
+  await page.route(`**/api/db/${dbId}/projects?with_frames=true`, markBetaClosed);
 
   await page.goto('/');
   await expect(

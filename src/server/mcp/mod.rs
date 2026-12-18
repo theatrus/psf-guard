@@ -75,6 +75,16 @@ pub struct DatabaseArgs {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ListProjectsArgs {
+    /// Database id (slug) or name, as `list_databases` reports it.
+    pub database: String,
+    /// List only projects with captured frames. Without it, every project
+    /// is listed, including active projects with no frames yet.
+    #[serde(default)]
+    pub with_frames: bool,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct PauseArgs {
     /// Database id (slug) or name, as `list_databases` reports it.
     pub database: String,
@@ -894,15 +904,20 @@ impl PsfGuardMcp {
     }
 
     #[tool(
-        description = "Projects in a database with their targets, exposure plans, progress and recent frames."
+        description = "Every project in a database, including projects with no frames yet, with its targets, exposure plans, progress and recent frames. `with_frames` lists only projects with captured frames."
     )]
     async fn list_projects(
         &self,
-        Parameters(args): Parameters<DatabaseArgs>,
+        Parameters(args): Parameters<ListProjectsArgs>,
         ctx: RequestContext<RoleServer>,
     ) -> ToolResult {
         let db = database!(self, &args.database);
-        let path = format!("/db/{}/projects/overview", api::encode(&db.id));
+        let filter = if args.with_frames {
+            "?with_frames=true"
+        } else {
+            ""
+        };
+        let path = format!("/db/{}/projects/overview{filter}", api::encode(&db.id));
         self.answer(&ctx, Method::GET, &path, None).await
     }
 
