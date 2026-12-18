@@ -80,7 +80,7 @@ export async function waitForCacheReady(
 
   while (Date.now() < deadline) {
     const res = await request.get(
-      `/api/db/${encodeURIComponent(dbId)}/projects/overview`
+      `/api/db/${encodeURIComponent(dbId)}/projects/overview?with_frames=true`
     );
     if (res.ok()) {
       const body = await res.json();

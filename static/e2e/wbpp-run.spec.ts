@@ -282,7 +282,7 @@ test('the Overview stacks a project from its card and shows the masters', async 
 test('the Stacks view runs WBPP for its project and offers its masters after', async ({ page, request }) => {
   const configured = (await (await request.put('/api/settings/pixinsight', { data: { binary: fakeBinary } })).json()).data;
   test.skip(!configured.ready, 'no display and no xvfb-run on this machine');
-  const projects = (await (await request.get(`/api/db/${dbId}/projects`)).json()).data as Array<{
+  const projects = (await (await request.get(`/api/db/${dbId}/projects?with_frames=true`)).json()).data as Array<{
     id: number;
     name: string;
   }>;

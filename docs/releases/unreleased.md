@@ -6,6 +6,14 @@
 
 ## Changes
 
+- The MCP server's `list_projects` tool and the API's
+  `GET /api/db/{db}/projects` and `/projects/overview` now list every
+  project, including active projects with no frames yet. Before, they left
+  those projects out, though rig scheduling counted them. Add
+  `with_frames=true` to list only projects with captured frames, as PSF
+  Guard's own pages still do. A project page in Planning that cannot be
+  planned no longer says a project with no frames is missing from the
+  catalog. ([#1307](https://github.com/theatrus/psf-guard/issues/1307))
 - Darks from one session no longer read as stray light or noisy because
   their level drifts by a few ADU. The **Dark stray light** limits are now
   Suspect 2 and Poor 4 of the quietest dark's pixel spread, up from 0.5 and

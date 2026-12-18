@@ -18,7 +18,8 @@ export default function DirectorProjectContext({ instanceId, slug, projectId }: 
   const back = withoutPlanningParams(params.toString());
   // Listing the plans takes the database in; once its row has a plan, go there.
   const row = plans.data?.rows.find(entry => entry.links.some(link => link.catalog_slug === slug && link.source_row_id === projectId));
-  const projects = useQuery({ queryKey: ['db', slug, 'projects'], queryFn: () => apiClient.getProjects(slug), enabled: plans.isSuccess && !row, retry: false });
+  // Every project: a row that cannot be planned may have no frames yet.
+  const projects = useQuery({ queryKey: ['db', slug, 'projects', 'all'], queryFn: () => apiClient.getProjects(slug, { withFrames: false }), enabled: plans.isSuccess && !row, retry: false });
   const project = projects.data?.find(entry => entry.id === projectId);
   if (row) return <Navigate to={planHref(planKey(row, plans.data!.rows), params)} replace />;
   return <section aria-label="Project acquisition planning">

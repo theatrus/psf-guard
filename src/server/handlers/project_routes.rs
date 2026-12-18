@@ -221,6 +221,7 @@ pub async fn merge_project_route(
 
 pub async fn list_projects(
     ctx: DbContext,
+    Query(query): Query<crate::server::api::ProjectListQuery>,
 ) -> Result<Json<ApiResponse<Vec<ProjectResponse>>>, AppError> {
     tracing::debug!("Listing projects");
 
@@ -265,12 +266,11 @@ pub async fn list_projects(
             db.ambiguous_project_names().map_err(AppError::db)?,
         )
     };
-    // Keep the established acquisition-backed scope. A scheduler pull seeds
-    // newly changed projects into this map as known-but-missing, so they stay
-    // visible without exposing planning-only projects.
     let projects = projects
         .into_iter()
-        .filter(|(project, _)| file_existence_map.contains_key(&project.project.id))
+        .filter(|(project, _)| {
+            listed_project(query.with_frames, &file_existence_map, project.project.id)
+        })
         .collect::<Vec<_>>();
     let response: Vec<ProjectResponse> = projects
         .into_iter()
@@ -420,4 +420,29 @@ pub async fn list_all_targets(
     };
 
     Ok(Json(ApiResponse::success_with_status(response, api_status)))
+}
+
+/// Whether `GET /projects` lists the project `id`: every project, or with
+/// `with_frames` only those the file scan found frames for. A scheduler pull
+/// adds a project it changed to `scanned` as known but without files, so it
+/// stays in that list.
+fn listed_project(with_frames: bool, scanned: &HashMap<i32, bool>, id: i32) -> bool {
+    !with_frames || scanned.contains_key(&id)
+}
+
+#[cfg(test)]
+mod listed_project_tests {
+    use super::*;
+
+    #[test]
+    fn every_project_is_listed_unless_frames_are_asked_for() {
+        let scanned = HashMap::from([(1, true), (2, false)]);
+        for id in [1, 2, 3] {
+            assert!(listed_project(false, &scanned, id));
+        }
+        assert!(listed_project(true, &scanned, 1));
+        // Known to a scheduler pull, though its files are not found yet.
+        assert!(listed_project(true, &scanned, 2));
+        assert!(!listed_project(true, &scanned, 3));
+    }
 }
