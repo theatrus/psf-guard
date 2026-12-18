@@ -57,6 +57,24 @@ generated.
 | 21 | [Calibration limits that suit the frame's level](#calibration-limits-that-suit-the-frames-level) ([#1288](https://github.com/theatrus/psf-guard/issues/1288)) | Done (2026-12-17): each finding gives the number it was compared with, and a dark may drift a few sample steps before it is graded for stray light; 0.16 needs a `seiza-calibration` 0.13 patch release for both |
 | 22 | [Very large libraries](#very-large-libraries) ([#1290](https://github.com/theatrus/psf-guard/issues/1290)) | Done (2026-12-17) for Images: lights read in pages, cards drawn near the view; backported to 0.16 |
 
+The fifth round, proposed on 2026-12-17: the rig and planning issues filed
+that day, and rig cards on **Rigs › Live**. Fixes come first, because the
+later items read the same project and rig settings. See
+[Rigs and planning](#rigs-and-planning).
+
+| # | Item | Status |
+|---|---|---|
+| 23 | [List projects that have no frames](#list-projects-that-have-no-frames) ([#1307](https://github.com/theatrus/psf-guard/issues/1307)) | Proposed (2026-12-17) |
+| 24 | [Smart exposure order on each project](#smart-exposure-order-on-each-project) ([#1306](https://github.com/theatrus/psf-guard/issues/1306)) | Proposed (2026-12-17) |
+| 25 | [Target Scheduler templates in Firefox](#target-scheduler-templates-in-firefox) ([#1300](https://github.com/theatrus/psf-guard/issues/1300)) | Proposed (2026-12-17) |
+| 26 | [Rig cards on Rigs › Live](#rig-cards-on-rigs--live) ([#1320](https://github.com/theatrus/psf-guard/issues/1320)) | Proposed (2026-12-17) |
+| 27 | [Show whether changes reached each rig](#show-whether-changes-reached-each-rig) ([#1308](https://github.com/theatrus/psf-guard/issues/1308), [#1309](https://github.com/theatrus/psf-guard/issues/1309)) | Proposed (2026-12-17) |
+| 28 | [Flats handling for every project on a rig](#flats-handling-for-every-project-on-a-rig) ([#1305](https://github.com/theatrus/psf-guard/issues/1305)) | Proposed (2026-12-17) |
+| 29 | [Dither intervals for each filter](#dither-intervals-for-each-filter) ([#1301](https://github.com/theatrus/psf-guard/issues/1301)) | Proposed (2026-12-17) |
+| 30 | [Each rig's own overheads in night forecasts](#each-rigs-own-overheads-in-night-forecasts) ([#1304](https://github.com/theatrus/psf-guard/issues/1304)) | Proposed (2026-12-17); after item 29 |
+| 31 | [The night's plan beside what was captured](#the-nights-plan-beside-what-was-captured) ([#1303](https://github.com/theatrus/psf-guard/issues/1303)) | Proposed (2026-12-17); after item 30 |
+| 32 | [Correct a panel's planned angle after capture](#correct-a-panels-planned-angle-after-capture) ([#1302](https://github.com/theatrus/psf-guard/issues/1302)) | Proposed (2026-12-17): confirm the report first |
+
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
 
@@ -825,3 +843,83 @@ the cards near the view once it shows more than 2,000. The page went from
 733,375 elements to about 4,200. Still open: the 30-second refresh reads
 every page again, though unchanged data redraws nothing. Sequence draws
 one target's frames at a time, so it was not changed.
+
+## Rigs and planning
+
+Issues filed on 2026-12-17, most of them from running five rigs through
+the MCP server, and rig cards for **Rigs › Live**. Each issue has the
+details and what done means; this section lists what decides the order.
+
+### List projects that have no frames
+
+[#1307](https://github.com/theatrus/psf-guard/issues/1307): `GET /db/{db}/projects`, `/projects/overview` and the
+`list_projects` tool leave out every project with no frames yet, including
+active ones, while `get_rig_scheduling` counts them. New projects are the
+ones that most need setting up, so list every project and make a
+frames-only list an opt-in filter. Items 24, 27 and 28 read the same lists.
+
+### Smart exposure order on each project
+
+[#1306](https://github.com/theatrus/psf-guard/issues/1306): the project routes do not return `smartexposureorder`, and
+`update_project` answers `updated` for a field it ignores. Return and
+accept the field, make `update_project` refuse unknown fields by name, and
+check that the rig scheduling comparison and **Apply** cover it.
+
+### Target Scheduler templates in Firefox
+
+[#1300](https://github.com/theatrus/psf-guard/issues/1300): in Firefox, Settings is narrow and off center, and the template
+table's last columns, including **Dither every**, can be reached only by
+selecting text. Item 29 adds controls to the same table, so fix it first,
+with a Firefox test.
+
+### Rig cards on Rigs › Live
+
+[#1320](https://github.com/theatrus/psf-guard/issues/1320): show each rig as a card with its newest light frame, what it is
+doing, its guiding, camera and frame numbers, a small trend chart and its
+problems, with the table kept as a second view. First find which values
+the plugins report today; a card shows only the values PSF Guard has.
+
+### Show whether changes reached each rig
+
+[#1308](https://github.com/theatrus/psf-guard/issues/1308): nothing shows whether a rig pulled the planning or program the
+server changed. A Target Scheduler rig can send frames for weeks without
+pulling planning, and a Director rig can stop pulling its program, with
+`problems` empty. [#1309](https://github.com/theatrus/psf-guard/issues/1309): a duplicate or missing plugin pairing is not
+reported either. Both add entries to a rig's `problems`, which the rig
+cards in item 26 show.
+
+### Flats handling for every project on a rig
+
+[#1305](https://github.com/theatrus/psf-guard/issues/1305): add Target Scheduler's flats handling to the scheduling
+settings at global, site and rig scope, compared and applied like the
+other fields, and given to projects PSF Guard creates or activates. Also
+decide whether an MCP client with editor rights may save scheduling
+defaults; today `save_preferences` is refused outside the browser.
+
+### Dither intervals for each filter
+
+[#1301](https://github.com/theatrus/psf-guard/issues/1301): **Dither every** on a Target Scheduler template does not reach
+Director, whose recipes are built with no dither interval. Carry the
+interval into the recipe and the night forecast, and keep "use the
+session's interval" apart from "never dither". Tracked with
+theatrus/psf-guard-director-nina-plugin#105.
+
+### Each rig's own overheads in night forecasts
+
+[#1304](https://github.com/theatrus/psf-guard/issues/1304): forecasts allow a fixed 15 s per exposure. Let each rig set its
+download, dither and autofocus times, apply each at its own frequency, and
+show which values a forecast used. It needs item 29's per-filter dithering.
+
+### The night's plan beside what was captured
+
+[#1303](https://github.com/theatrus/psf-guard/issues/1303): after a night, compare the forecast saved for it with the
+frames captured, accepted and rejected, by target and filter, and show the
+time between exposures. Gaps the events do not explain are labeled as
+unexplained, not given a cause. It reuses item 30's overheads.
+
+### Correct a panel's planned angle after capture
+
+[#1302](https://github.com/theatrus/psf-guard/issues/1302): an observer who started a panel at a different angle than
+planned could not correct the plan, and the frames were graded for
+rotation off plan. The screenshots were lost, so first reproduce the lock
+as the issue describes, then choose a fix.

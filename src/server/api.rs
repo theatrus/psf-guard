@@ -1350,6 +1350,15 @@ pub struct FileStatusResponse {
     pub optimistic_assumption: bool, // true if we assumed files exist due to low hit rate
 }
 
+/// Which projects `GET /db/{db}/projects` and `/projects/overview` list.
+#[derive(Debug, Default, Deserialize)]
+pub struct ProjectListQuery {
+    /// List only projects with captured frames. Without it, every project
+    /// is listed, including active projects that have no frames yet.
+    #[serde(default)]
+    pub with_frames: bool,
+}
+
 // Sequence analysis request/response types
 
 #[derive(Debug, Default, Deserialize, ts_rs::TS)]
