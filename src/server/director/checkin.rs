@@ -353,6 +353,9 @@ pub(super) struct RigStatusView {
     /// including those a Director activation wrote. `None` when the
     /// database could not be read.
     active_projects: Option<u32>,
+    /// When the rig's plugins last pulled planning, grades or the program,
+    /// and the problems that keep the server's changes from the rig.
+    reach: super::rig_reach::RigReach,
 }
 
 /// How long a database's count of Active projects is kept. The count
@@ -594,6 +597,10 @@ struct RigExtras {
     assignments: Vec<AssignmentView>,
     pending_receipts: u32,
     recent_operations: Vec<psf_guard_director_meta::operation_inbox::OperationReceipt>,
+    runtime: super::night_plans::Runtime,
+    /// The rig's real database is on a Sync peer.
+    on_peer: bool,
+    director_clients: Vec<psf_guard_director_meta::client::Client>,
 }
 
 /// Weather is judged against the clock (a report's freshness, the forecast
@@ -660,6 +667,8 @@ impl Service {
                         .into_iter()
                         .map(|(_, count)| count)
                         .fold(0u32, u32::saturating_add);
+                    let profile = store.rig_profile(rig_id)?;
+                    let runtime = super::night_plans::runtime_of(store, rig_id, profile.as_ref())?;
                     extras.insert(
                         rig_id,
                         RigExtras {
@@ -668,6 +677,9 @@ impl Service {
                             assignments,
                             pending_receipts,
                             recent_operations: store.recent_operations(rig_id)?,
+                            runtime,
+                            on_peer: profile.is_some_and(|profile| profile.peer_id.is_some()),
+                            director_clients: store.clients(rig_id)?,
                         },
                     );
                 }
@@ -726,6 +738,17 @@ pub(super) async fn statuses(
             .as_ref()
             .and_then(|slug| active.remove(slug));
         let (contacts, connectivity) = rig_connectivity(entry, sync.as_ref(), &uploads, now);
+        let reach = rig_reach(
+            &state,
+            &service,
+            &catalogs,
+            entry,
+            &extra,
+            &contacts,
+            sync.as_ref(),
+            &uploads,
+            now,
+        );
         let status = entry.status.clone();
         views.push(RigStatusView {
             weather: extra.weather,
@@ -745,9 +768,62 @@ pub(super) async fn statuses(
             recent_operations: extra.recent_operations,
             sync,
             active_projects,
+            reach,
         });
     }
     Ok(Json(ApiResponse::success(views)))
+}
+
+/// What reached one rig, from the Sync audit, the plugins' contacts and the
+/// planning store.
+#[allow(clippy::too_many_arguments)]
+fn rig_reach(
+    state: &AppState,
+    service: &Service,
+    catalogs: &[Arc<DatabaseContext>],
+    entry: &super::live_rigs::LiveRig,
+    extra: &RigExtras,
+    contacts: &Contacts,
+    sync: Option<&crate::server::sync_sequence::SyncLive>,
+    uploads: &HashMap<String, u64>,
+    now: u64,
+) -> super::rig_reach::RigReach {
+    use super::rig_reach::{reach, ReachInputs, SyncPulls};
+    let catalog = entry
+        .catalog_slug
+        .as_ref()
+        .and_then(|slug| catalogs.iter().find(|catalog| &catalog.id == slug));
+    let sync_contacts = catalog
+        .map(|catalog| state.sync_contacts.for_catalog(&catalog.id))
+        .unwrap_or_default();
+    let pulls = catalog
+        .map(|catalog| SyncPulls::read(&state.remote_audit, &catalog.id))
+        .unwrap_or_default();
+    let at = |contact: &Option<ContactView>| contact.as_ref().map(|contact| contact.at_ms);
+    let director_active_ms = at(&contacts.status)
+        .max(at(&contacts.check_in))
+        .max(catalog.and_then(|catalog| uploads.get(&catalog.id).copied()));
+    let scheduling_applied_ms = service.scheduling_applied.get(entry.rig.id);
+    let planning_changed_ms = extra
+        .assignments
+        .iter()
+        .map(|assignment| assignment.applied_at_ms)
+        .max()
+        .max(scheduling_applied_ms);
+    reach(ReachInputs {
+        runtime: extra.runtime,
+        on_peer: extra.on_peer,
+        upload: catalog.and_then(|catalog| catalog.remote_image_upload.as_ref()),
+        sync_contacts: &sync_contacts,
+        director_clients: &extra.director_clients,
+        pulls,
+        program_pulled_ms: at(&contacts.program_pull),
+        director_active_ms,
+        sync_active_ms: sync.and_then(|sync| sync.last_contact_ms),
+        planning_changed_ms,
+        scheduling_applied_ms,
+        now,
+    })
 }
 
 /// What each rig is doing now, for the header's Rigs tab, the Sky and Night

@@ -6,6 +6,15 @@
 
 ## Changes
 
+- **Rigs › Live** lists a problem when a rig's Sync plugin sends captures
+  but has not pulled planning for three days, when a Director rig calls in
+  but has not pulled its program for six hours, and when a plugin is paired
+  twice or not at all. **Open Rig setup** goes to the pairings, where you
+  can remove a stale one. **History** shows when the Sync plugin last pulled
+  planning and grades. The MCP server's `get_live` returns the same, and
+  `remove_pairing` removes a stale pairing.
+  ([#1308](https://github.com/theatrus/psf-guard/issues/1308),
+  [#1309](https://github.com/theatrus/psf-guard/issues/1309))
 - **Rigs › Live** shows each rig as a card with the newest light in its
   database. Click the preview to open the light in **Images**. Each card
   also shows what the rig is doing, the light's guiding RMS, camera

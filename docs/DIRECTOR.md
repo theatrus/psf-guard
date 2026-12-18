@@ -3136,6 +3136,37 @@ it at once. `GET /api/db/{id}/images/newest` returns the newest light
 (`newest`, or `null` for a database with no lights) and the night's frames
 (`night`, oldest first, at most 500).
 
+### Check that changes reach each rig
+
+A Target Scheduler rig gets the server's plan changes only when its Sync
+plugin pulls planning, and a Director rig only when its Director plugin
+pulls its program. **Rigs › Live** lists a problem on the rig's card, and in
+the table's **Plugins** column, when:
+
+- the Sync plugin sent captures in the last three days but pulled no
+  planning in that time. Click **Pull planning** in the Sync plugin, or add
+  the Pull PSF Guard Planning instruction to the N.I.N.A. sequence;
+- a Director rig called in during the last day, but its plugin pulled no
+  program for six hours before that call. The problem identifies which
+  plugin still calls. When only the Sync plugin calls, Target Scheduler
+  picks the targets;
+- a plugin is paired more than once under one name. Each pairing shows when
+  it was made and, for the Sync plugin, its last call and version. Click
+  **Open Rig setup** and remove the pairings the plugin no longer uses on
+  the **Plugins** tab;
+- the database accepts the Sync plugin, but neither plugin is paired.
+
+A rig whose real database is on a Sync peer gets planning by push, so it is
+not checked for pulls. When an activation or rig scheduling changed the rig's
+planning after the Sync plugin's newest pull, the table shows that N.I.N.A.
+gets the changes at the next **Pull planning**. Click **History** to see
+when the Sync plugin last pulled planning and grades, when it last sent
+captures, and when rig scheduling last changed the rig's projects.
+
+The MCP server's `get_live` and `list_rigs` return these as each rig's
+`reach`, and `get_rig_scheduling` returns `last_applied_ms` and
+`planning_pulled_ms`. `remove_pairing` removes one pairing.
+
 ### Tonight on the Live tab
 
 Each rig's card and the table's **Tonight** column show the rig's clear

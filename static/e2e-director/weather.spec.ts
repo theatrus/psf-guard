@@ -14,6 +14,7 @@ for (const width of [1440, 390]) {
           catalog_slug: 'weather-test', catalog_name: 'Weather test', status: null,
           status_age_ms: null, status_stale: true, checkins: [], contacts: { program_pull: null, check_in: null, status: null },
           connectivity: { state: 'offline', last_contact_ms: null, age_ms: null }, assignments: [], pending_receipts: 0, recent_operations: [],
+          reach: { planning_pulled_ms: null, grades_pulled_ms: null, merged_ms: null, scheduling_applied_ms: null, changes_waiting: false, problems: [] },
           weather: {
             rig_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', site_id: null, evaluated_at_ms: now,
             cloud_threshold_percent: 30, dew_limit_celsius: 2,
