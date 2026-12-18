@@ -169,6 +169,10 @@ pub struct Panel {
     /// Where its frames were shot, for a locked panel measured from them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measured: Option<MeasuredGeometry>,
+    /// Activation sets the target's angle to the angle its frames were shot
+    /// at ([`PanelPlacement::plan_at_shot_angle`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan_at_shot_angle: bool,
     /// The name a person gave the panel; without one its id is its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -702,6 +706,7 @@ impl FramingRequest {
                 position_angle_degrees,
                 angle_offset_degrees: placement.angle_offset_degrees,
                 measured: placement.measured.clone(),
+                plan_at_shot_angle: placement.plan_at_shot_angle,
                 name: placement.name.clone(),
                 footprint,
             });

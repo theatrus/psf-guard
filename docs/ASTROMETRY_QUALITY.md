@@ -83,7 +83,9 @@ rotation after shooting part of it, the frames shot at the earlier angle are
 flagged off plan. Stack previews leave a flagged frame out even when its
 grade is Accepted. When the angle you shot is the framing you want, set the
 target's rotation to that angle, and the next analysis stops flagging the
-frames.
+frames. For a plan Director activates, choose the panel in the plan's
+framing and click **Plan at the shot angle**; see
+[Mosaic panels](DIRECTOR.md#mosaic-panels).
 
 ## Where the intended target comes from
 
