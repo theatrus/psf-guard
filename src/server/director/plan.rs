@@ -23,6 +23,11 @@ pub(super) struct Template {
     pub(super) readout_mode: Option<i32>,
     pub(super) default_exposure: f64,
     pub(super) moon: psf_guard_director_core::moon::MoonPolicy,
+    /// Exposures of this filter between dithers; 0 never dithers. Absent
+    /// uses the project's interval, or the Director Session's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub(super) dither_every: Option<u32>,
     pub(super) bandpass: Bandpass,
 }
 
@@ -181,9 +186,14 @@ fn read_templates_of(connection: &Connection, profile: Option<&str>) -> Result<T
     } else {
         "60"
     };
+    let dither = if has("ditherevery") {
+        "ditherevery"
+    } else {
+        "NULL"
+    };
     let mut statement = connection
         .prepare(&format!(
-            "SELECT Id, {guid}, profileId, name, filtername, gain, offset, bin, {readout}, {default_exposure}
+            "SELECT Id, {guid}, profileId, name, filtername, gain, offset, bin, {readout}, {default_exposure}, {dither}
              FROM exposuretemplate
              WHERE ?1 IS NULL OR lower(IFNULL(profileId, '')) IN (lower(?1), lower(?2))
              ORDER BY filtername, name, Id LIMIT 512"
@@ -202,6 +212,7 @@ fn read_templates_of(connection: &Connection, profile: Option<&str>) -> Result<T
                 row.get::<_, Option<i32>>(7)?,
                 row.get::<_, Option<i32>>(8)?,
                 row.get::<_, Option<f64>>(9)?,
+                row.get::<_, Option<i64>>(10)?,
             ))
         })
         .map_err(StoreError::from)?;
@@ -210,8 +221,19 @@ fn read_templates_of(connection: &Connection, profile: Option<&str>) -> Result<T
         unusable: Vec::new(),
     };
     for row in rows {
-        let (id, guid, profile_id, name, filter_name, gain, offset, bin, readout_mode, exposure) =
-            row.map_err(StoreError::from)?;
+        let (
+            id,
+            guid,
+            profile_id,
+            name,
+            filter_name,
+            gain,
+            offset,
+            bin,
+            readout_mode,
+            exposure,
+            dither,
+        ) = row.map_err(StoreError::from)?;
         let filter_name = filter_name.unwrap_or_default();
         if filter_name.trim().is_empty() {
             continue;
@@ -238,9 +260,16 @@ fn read_templates_of(connection: &Connection, profile: Option<&str>) -> Result<T
             readout_mode: readout_mode.filter(|value| *value >= 0),
             default_exposure: exposure.filter(|value| *value > 0.0).unwrap_or(60.0),
             moon,
+            dither_every: template_dither(dither),
         });
     }
     Ok(templates)
+}
+
+/// A Target Scheduler template's `ditherevery`: below 0, or blank, uses the
+/// project's interval; 0 never dithers.
+pub(super) fn template_dither(value: Option<i64>) -> Option<u32> {
+    value.and_then(|value| u32::try_from(value).ok())
 }
 
 const UNUSABLE_MOON: &str = "Invalid exposure template Moon avoidance settings";

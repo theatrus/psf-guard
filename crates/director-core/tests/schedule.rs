@@ -221,6 +221,60 @@ fn every_step_is_the_geometrys_own_decision() {
     assert!(night.gaps.iter().all(|gap| gap.end_ms > gap.start_ms));
 }
 
+/// Dithers follow the executor: each filter counts its own exposures, a
+/// recipe's interval replaces the session's, 0 never dithers, and a new
+/// target clears every count.
+#[test]
+fn each_filter_dithers_at_its_own_recipe_interval() {
+    // H-alpha finishes early in the night and OIII takes the rest.
+    let (mut program, constraints) = program([8, 200]);
+    // Both goals on one target, so the night changes filter on it.
+    program.bindings[1].target_id = program.bindings[0].target_id.clone();
+    program.targets.truncate(1);
+    program.recipes[0].dither_override = Some(1);
+    program.recipes[1].dither_override = None;
+    let replay = |exposures: &[schedule::PlannedExposure], cadence: &dyn Fn(&str) -> u32| {
+        let mut counts: BTreeMap<String, u32> = BTreeMap::new();
+        exposures
+            .iter()
+            .map(|e| {
+                if e.target_change {
+                    counts.clear();
+                }
+                let count = counts.entry(e.filter_id.clone()).or_default();
+                let every = cadence(&e.filter_id);
+                let dither = every > 0 && *count >= every;
+                *count = if dither { 1 } else { *count + 1 };
+                dither
+            })
+            .collect::<Vec<_>>()
+    };
+    let schedule = run(&program, &constraints, 1, None);
+    let exposures = &schedule.nights[0].exposures;
+    assert!(exposures.len() > 6, "{exposures:?}");
+    let planned: Vec<bool> = exposures.iter().map(|e| e.dither).collect();
+    // H-alpha every frame, OIII at the session's 3.
+    let every = |filter: &str| if filter == "Ha" { 1 } else { 3 };
+    assert_eq!(planned, replay(exposures, &every));
+    assert!(exposures.iter().any(|e| e.filter_id == "Ha" && e.dither));
+    assert!(exposures.iter().any(|e| e.filter_id == "OIII" && e.dither));
+    assert!(exposures
+        .iter()
+        .any(|e| e.filter_change && !e.target_change));
+
+    // 0 turns dithering off for the filter; the session's interval no longer
+    // applies to it.
+    program.recipes[0].dither_override = Some(0);
+    let schedule = run(&program, &constraints, 1, None);
+    let exposures = &schedule.nights[0].exposures;
+    assert!(exposures.iter().all(|e| e.filter_id != "Ha" || !e.dither));
+    let every = |filter: &str| if filter == "Ha" { 0 } else { 3 };
+    assert_eq!(
+        exposures.iter().map(|e| e.dither).collect::<Vec<_>>(),
+        replay(exposures, &every)
+    );
+}
+
 #[test]
 fn a_goal_that_completes_hands_the_night_to_the_next_and_carries_over() {
     let (program, constraints) = program([20, 400]);

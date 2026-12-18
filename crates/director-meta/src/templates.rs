@@ -29,10 +29,19 @@ pub struct ExposureTemplate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub moon: Option<psf_guard_director_core::moon::MoonPolicy>,
+    /// Exposures of this filter between dithers, as Target Scheduler's
+    /// template **Dither after every** stores it; 0 never dithers. Absent
+    /// uses the project's interval under Target Scheduler and the Director
+    /// Session's under Director.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub dither_every: Option<u32>,
     pub updated_at_ms: u64,
 }
 
 const MAX_TEMPLATES: i64 = 512;
+/// The longest dither interval a template takes, as for a project's.
+pub const MAX_DITHER_EVERY: u32 = 10_000;
 const MAX_TIME_MS: u64 = 4_102_444_800_000; // 2100-01-01
 
 fn text_ok(value: &str, max: usize) -> bool {
@@ -60,6 +69,9 @@ pub(crate) fn validate_template(template: &ExposureTemplate) -> Result<(), Error
         || template.default_exposure_seconds <= 0.0
         || template.default_exposure_seconds > 86_400.0
         || template.updated_at_ms > MAX_TIME_MS
+        || template
+            .dither_every
+            .is_some_and(|value| value > MAX_DITHER_EVERY)
         || template
             .moon
             .as_ref()

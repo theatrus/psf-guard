@@ -14,11 +14,14 @@ import './TemplateLibrary.css';
 const message = (error: unknown) => error instanceof Error ? error.message : 'Template request failed';
 type Draft = Omit<DirectorLibraryTemplate, 'bandpass'>;
 const blank = (): Draft => ({ id: newId(), revision: 0, name: '', filter_name: '', gain: null, offset: null, bin: 1, readout_mode: null, default_exposure_seconds: 120, updated_at_ms: 0 });
-const fromRig = (template: DirectorTemplate): Draft => ({ id: newId(), revision: 0, name: template.name, filter_name: template.filter_name, gain: template.gain, offset: template.offset, bin: template.bin, readout_mode: template.readout_mode, default_exposure_seconds: template.default_exposure > 0 ? template.default_exposure : 120, moon: template.moon, updated_at_ms: 0 });
+const fromRig = (template: DirectorTemplate): Draft => ({ id: newId(), revision: 0, name: template.name, filter_name: template.filter_name, gain: template.gain, offset: template.offset, bin: template.bin, readout_mode: template.readout_mode, default_exposure_seconds: template.default_exposure > 0 ? template.default_exposure : 120, moon: template.moon, dither_every: template.dither_every, updated_at_ms: 0 });
+/** What the Dither every column means, on its heading and field. */
+const DITHER_HINT = "Exposures of this filter between dithers. 0 turns dithering off for the filter. Leave blank to use the project's interval, or the Director Session's when Director dithers.";
 const numberOrNull = (value: string): number | null => { const parsed = Number(value); return value.trim() === '' || !Number.isFinite(parsed) ? null : Math.round(parsed); };
 /** Moon settings compared field by field, whatever order the keys arrived in. */
 const moonKey = (moon: Draft['moon']) => moon ? JSON.stringify(moon, Object.keys(moon).sort()) : '';
-const same = (a: Draft, b: Draft) => a.name === b.name && a.filter_name === b.filter_name && a.gain === b.gain && a.offset === b.offset && a.bin === b.bin && a.readout_mode === b.readout_mode && a.default_exposure_seconds === b.default_exposure_seconds && moonKey(a.moon) === moonKey(b.moon);
+const same = (a: Draft, b: Draft) => a.name === b.name && a.filter_name === b.filter_name && a.gain === b.gain && a.offset === b.offset && a.bin === b.bin && a.readout_mode === b.readout_mode && a.default_exposure_seconds === b.default_exposure_seconds && moonKey(a.moon) === moonKey(b.moon)
+  && (a.dither_every ?? null) === (b.dither_every ?? null);
 /** A rig template set beside the library's of the same name and filter:
  *  whether one of them has the same settings, and if none does and there is
  *  just one, that row brought up to the rig's. A row without Moon settings
@@ -95,6 +98,7 @@ export default function TemplateLibrary() {
     if (!draft.name.trim()) return 'The template needs a name.';
     if (!draft.filter_name.trim()) return 'Enter the filter as the rig spells it.';
     if (!(draft.default_exposure_seconds > 0)) return 'The exposure must be above zero seconds.';
+    if (draft.dither_every != null && (draft.dither_every < 0 || draft.dither_every > 10_000)) return 'Dither every must be from 0 to 10,000 exposures, or blank.';
     return moonProblem(draft.moon);
   };
   return <section aria-label="Exposure template library" className="director-records template-library">
@@ -127,7 +131,7 @@ export default function TemplateLibrary() {
     </div>}
     {rows.length === 0 && !library.isPending && <p className="director-muted">No library templates yet.</p>}
     {rows.length > 0 && <div className="director-table-scroll"><table className="template-table">
-      <thead><tr><th>Name</th><th>Filter</th><th>Band</th><th>Gain</th><th>Offset</th><th>Bin</th><th>Readout</th><th>Exposure</th><th>Moon</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Filter</th><th>Band</th><th>Gain</th><th>Offset</th><th>Bin</th><th>Readout</th><th>Exposure</th><th title={DITHER_HINT}>Dither every</th><th>Moon</th><th></th></tr></thead>
       <tbody>{rows.map(row => {
         const stored = saved.find(t => t.id === row.id);
         const dirty = !stored || !same(row, stored);
@@ -141,6 +145,7 @@ export default function TemplateLibrary() {
           <td><input aria-label="Template binning" type="number" min={1} max={8} step={1} value={row.bin ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { bin: numberOrNull(event.target.value) })} /></td>
           <td><input aria-label="Template readout mode" type="number" min={0} step={1} value={row.readout_mode ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { readout_mode: numberOrNull(event.target.value) })} /></td>
           <td><span className="plan-goal"><NumberInput aria-label="Template exposure seconds" min={1} step="any" value={row.default_exposure_seconds} disabled={!canWrite} onChange={event => edit(row.id, { default_exposure_seconds: Number(event.target.value) })} /><small>s</small></span></td>
+          <td><input aria-label="Template dither every" title={DITHER_HINT} type="number" min={0} max={10000} step={1} placeholder="Default" value={row.dither_every ?? ''} disabled={!canWrite} onChange={event => edit(row.id, { dither_every: numberOrNull(event.target.value) })} /></td>
           <td className="template-actions">
             <button type="button" aria-label={`Moon settings for ${row.name || 'template'}`} title="Moon avoidance" aria-expanded={moonEditor === row.id} onClick={() => setMoonEditor(moonEditor === row.id ? null : row.id)}><Moon size={16} />{row.moon?.enabled ? `${row.moon.separation_degrees}°` : 'Off'}</button>
           </td>
@@ -151,7 +156,7 @@ export default function TemplateLibrary() {
               ? <button type="button" aria-label={`Remove ${stored.name}`} title="Remove from the library" disabled={remove.isPending} onClick={() => { if (window.confirm(`Remove ${stored.name} from the library? Plans keep their copy.`)) remove.mutate(stored); }}><Trash2 size={16} /></button>
               : <button type="button" aria-label="Discard new template" title="Discard" onClick={() => forget(row.id)}><Trash2 size={16} /></button>)}
           </td>
-        </tr>{moonEditor === row.id && <tr><td colSpan={10}><MoonSettings value={row.moon} disabled={!canWrite || save.isPending} onChange={moon => edit(row.id, { moon })} /></td></tr>}</Fragment>;
+        </tr>{moonEditor === row.id && <tr><td colSpan={11}><MoonSettings value={row.moon} disabled={!canWrite || save.isPending} onChange={moon => edit(row.id, { moon })} /></td></tr>}</Fragment>;
       })}</tbody>
     </table></div>}
     {notice && <p role="status">{notice}</p>}

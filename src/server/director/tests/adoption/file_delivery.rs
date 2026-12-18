@@ -702,6 +702,7 @@ async fn collaboration_altitude_limit_is_delivered_on_reactivation() {
                 bin: Some(1),
                 readout_mode: None,
                 moon: None,
+                dither_every: None,
             },
             exposure_seconds: 300.0,
             panel_ids: vec![],
