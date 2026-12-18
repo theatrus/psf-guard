@@ -42,9 +42,6 @@ const DEFAULT_NIGHTS: u32 = 7;
 // Summaries count darkness as feasibility does: the Sun below −12°, on
 // the same step. Each runtime's schedule applies its own rule.
 use super::feasibility::{DARK_BELOW_DEGREES, STEP_MS};
-/// The download time each exposure adds when no scope sets one.
-const OVERHEAD_SECONDS: f64 = 15.0;
-
 /// Milliseconds in `seconds`, a timing the preferences checked.
 fn timing_ms(seconds: f64) -> u64 {
     (seconds.max(0.0) * 1000.0).round() as u64
@@ -1093,7 +1090,7 @@ async fn compute(
             warnings,
             assumptions: Assumptions {
                 dark_below_degrees: DARK_BELOW_DEGREES,
-                overhead_seconds_per_exposure: OVERHEAD_SECONDS,
+                overhead_seconds_per_exposure: TimingValues::default().download_seconds,
                 sample_minutes: STEP_MS / 60_000,
             },
             catalogs,
