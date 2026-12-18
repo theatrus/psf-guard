@@ -420,6 +420,43 @@ describe('Rig profile card', () => {
     await waitFor(() => expect(within(projects).getByTestId('rig-scheduling-summary')).toHaveTextContent('The one project in RedCat 61 has these limits.'));
   });
 
+  it("sets the rig's forecast timings over every rig's and saves them with the rig profile", async () => {
+    fixture();
+    const settingsSaves: Array<{ timing?: Record<string, unknown>; scheduling?: Record<string, unknown>; revision: number }> = [];
+    let rigSettings = { scope: 'rig', scope_id: rig.id, revision: 0, overrides: { weights: {} }, enabled: null, site_id: null as string | null, scheduling: {} as Record<string, unknown> };
+    server.use(
+      http.get('/api/director/v1/preferences/global/g', () => HttpResponse.json(ok({ scope: 'global', scope_id: 'g', revision: 1, overrides: { weights: {} }, enabled: null, site_id: null, timing: { dither_seconds: 25 } }))),
+      http.get(`/api/director/v1/preferences/rig/${rig.id}`, () => HttpResponse.json(ok(rigSettings))),
+      http.put(`/api/director/v1/preferences/rig/${rig.id}`, async ({ request }) => {
+        const body = await request.json() as typeof rigSettings & { timing?: Record<string, unknown> };
+        settingsSaves.push(body);
+        rigSettings = { ...body, revision: body.revision + 1 };
+        return HttpResponse.json(ok(rigSettings));
+      }),
+    );
+    mount();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Limits and delivery' }));
+    const fields = await screen.findByRole('group', { name: 'Rig forecast timings' });
+    // Empty, each timing follows every rig's or the default, and says which.
+    await waitFor(() => expect(within(fields).getByRole('spinbutton', { name: 'Dither' })).toHaveAttribute('placeholder', '25 s'));
+    expect(within(fields).getByText('25 s · from every rig')).toBeInTheDocument();
+    expect(within(fields).getByRole('spinbutton', { name: 'Download' })).toHaveAttribute('placeholder', '15 s');
+    expect(within(fields).getByText('off · default')).toBeInTheDocument();
+
+    fireEvent.change(within(fields).getByRole('spinbutton', { name: 'Download' }), { target: { value: '4.5' } });
+    fireEvent.change(within(fields).getByRole('spinbutton', { name: 'Autofocus every' }), { target: { value: '60' } });
+    expect(within(fields).getAllByText('set here')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Save rig profile' }));
+    await waitFor(() => expect(settingsSaves).toHaveLength(1));
+    expect(settingsSaves[0].timing).toEqual({ download_seconds: 4.5, autofocus_every_minutes: 60 });
+    expect(settingsSaves[0].scheduling).toEqual({});
+    // Clearing one inherits again.
+    fireEvent.click(within(fields).getByRole('button', { name: 'Inherit download' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save rig profile' }));
+    await waitFor(() => expect(settingsSaves).toHaveLength(2));
+    expect(settingsSaves[1].timing).toEqual({ autofocus_every_minutes: 60 });
+  });
+
   it('shows the saved site and limits in the first render with them, with nothing unsaved', async () => {
     fixture();
     const backyard = { id: '33333333-3333-4333-8333-333333333333', name: 'Backyard', revision: 1 };

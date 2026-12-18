@@ -1,3 +1,4 @@
+import ForecastTimings from './ForecastTimings';
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
@@ -195,6 +196,7 @@ export default function NightDetail({ rig, nights, colours, canMark, range, draf
       scheduled={scheduled} goals={goals} tonight={schedule.tonight} now={schedule.now}
       draft={draft} base={edit?.base ?? null} onDraft={setDraft} />}
     {single && <PlanHours rig={rig} night={first} colours={colours} view={schedule} />}
+    {single && rig.timing && <ForecastTimings timing={rig.timing} />}
     {rig.warnings.map(warning => <p key={warning} className="director-muted" role="note">{warning}</p>)}
     {canMark && <MarkEditor rig={rig} nights={nights} />}
   </section></DraftProvider>;

@@ -45,6 +45,29 @@ export interface SchedulingValues {
   smart_exposure_order: boolean;
   flats_handling: number;
 }
+/** How long a rig's steps take in night forecasts; each `null`/absent value
+ *  inherits from the scope above, then the default. */
+export interface TimingOverrides {
+  download_seconds?: number | null;
+  dither_seconds?: number | null;
+  target_change_seconds?: number | null;
+  filter_change_seconds?: number | null;
+  autofocus_seconds?: number | null;
+  /** Minutes between autofocus runs; 0 leaves autofocus out. */
+  autofocus_every_minutes?: number | null;
+}
+export interface TimingValues {
+  download_seconds: number;
+  dither_seconds: number;
+  target_change_seconds: number;
+  filter_change_seconds: number;
+  autofocus_seconds: number;
+  autofocus_every_minutes: number;
+}
+export interface ResolvedTiming {
+  values: TimingValues;
+  sources: Partial<Record<keyof TimingValues, PreferenceSource>>;
+}
 export interface ObservingSettings {
   scope: PreferenceScope;
   scope_id: string;
@@ -54,6 +77,7 @@ export interface ObservingSettings {
   site_id: string | null;
   project_order?: string[] | null;
   scheduling?: SchedulingOverrides;
+  timing?: TimingOverrides;
 }
 export interface PreferenceSource { scope: PreferenceScope; id: string; revision: number }
 export interface EffectiveObserving {
@@ -69,6 +93,8 @@ export interface EffectiveObserving {
   settings: ObservingSettings[];
   /** Resolved limits for the rig and project, and the scope behind each. */
   scheduling?: { values: SchedulingValues; sources: Partial<Record<keyof SchedulingValues, PreferenceSource>> };
+  /** Resolved forecast timings for the rig, and the scope behind each. */
+  timing?: ResolvedTiming;
 }
 export interface ObservingDefaults {
   global_id: string;
