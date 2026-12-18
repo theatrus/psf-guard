@@ -172,9 +172,14 @@ export const projectsApi = {
     if (!data.data) throw new Error(data.error || 'Failed to allow the project back');
   },
 
-  getProjects: async (dbId: string): Promise<Project[]> => {
+  /** The database's projects. By default only those with captured frames,
+   *  which is what image navigation offers; `withFrames: false` lists every
+   *  project, including ones with no frames yet. */
+  getProjects: async (dbId: string, { withFrames = true }: { withFrames?: boolean } = {}): Promise<Project[]> => {
     const apiInstance = await getApi();
-    const { data } = await apiInstance.get<ApiResponse<Project[]>>(dbPath(dbId, '/projects'));
+    const { data } = await apiInstance.get<ApiResponse<Project[]>>(
+      dbPath(dbId, withFrames ? '/projects?with_frames=true' : '/projects')
+    );
     // While the server first reads the database's files it answers "loading"
     // with no list. An empty list would read as a database with no projects.
     if (data.status === 'loading') throw new Error('The project list is still loading.');
@@ -261,7 +266,7 @@ export const projectsApi = {
   getProjectsOverview: async (dbId: string): Promise<ProjectOverview[]> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.get<ApiResponse<ProjectOverview[]>>(
-      dbPath(dbId, '/projects/overview')
+      dbPath(dbId, '/projects/overview?with_frames=true')
     );
     return data.data || [];
   },

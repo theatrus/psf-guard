@@ -78,7 +78,7 @@ function writeLibrary() {
 }
 
 async function projectId(request: APIRequestContext, dbId: string, name: string): Promise<number> {
-  const projects = (await (await request.get(`/api/db/${dbId}/projects`)).json()).data as { id: number; name: string }[];
+  const projects = (await (await request.get(`/api/db/${dbId}/projects?with_frames=true`)).json()).data as { id: number; name: string }[];
   const found = projects.find((project) => project.name === name);
   expect(found, `project ${name}`).toBeTruthy();
   return found!.id;

@@ -6,6 +6,14 @@
 
 ## Changes
 
+- The MCP server's `list_projects` tool and the API's
+  `GET /api/db/{db}/projects` and `/projects/overview` now list every
+  project, including active projects with no frames yet. Before, they left
+  those projects out, though rig scheduling counted them. Add
+  `with_frames=true` to list only projects with captured frames, as PSF
+  Guard's own pages still do. A project page in Planning that cannot be
+  planned no longer says a project with no frames is missing from the
+  catalog. ([#1307](https://github.com/theatrus/psf-guard/issues/1307))
 - A new **Black point** in PSF Studio starts from the sky of what it
   changes instead of at 0.1. PSF Studio measures the sky just before the
   step and sets **Amount** below it, so the sky darkens and only a few of
