@@ -15,6 +15,12 @@
   took and how much time no step explains. PSF Guard saves a night's
   forecast whenever it plans the night before dusk.
   ([#1303](https://github.com/theatrus/psf-guard/issues/1303))
+- A locked panel in a plan's framing shows the angle its target is planned
+  at beside the angle its frames were shot at. When they differ by more
+  than a degree, **Plan at the shot angle** sets the target to the shot
+  angle at the next activation. The frames stay with the target, and
+  Sequence stops grading them as **Rotation off plan**.
+  ([#1302](https://github.com/theatrus/psf-guard/issues/1302))
 - Night forecasts can use each rig's own step times. Under **Settings →
   Rig setup › Limits and delivery › Forecast timings**, set the download
   time per exposure, the dither, target change and filter change times, and
