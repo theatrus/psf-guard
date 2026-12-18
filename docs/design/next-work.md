@@ -31,7 +31,7 @@ with them.
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
 | 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait (2026-12-18), three more steps to its own crate; `stack_preview` still uses `AppState` |
-| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Black point built (2026-12-17, #1319); a measured star width did worse than 3.1 px on some real stacks, so it stays fixed; Background extraction next |
+| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
 The sizes under [PSF Guard's oldest code](#psf-guards-oldest-code) were
@@ -746,6 +746,39 @@ Open:
 3. On the server, should the evidence be measured as part of every stack
    job, which adds a star detection pass to each stack, or only when the
    editor first asks for it, as a job of its own?
+
+Tried on 2026-12-18 for step 3, Background extraction's Scale and Object
+protection; nothing is built:
+
+- Only the Multiscale model has these settings. A new Background
+  extraction starts with the surface model of the default setup, so a
+  measured Scale would apply only after a person picks Multiscale.
+- Seiza starts Multiscale at Scale 0.125 of the longer side and Object
+  protection 1, the most, so Object protection has no room to go up.
+  Objects smaller than about half of Scale stay out of the model.
+- A picture's object is already known: Studio keeps the first stack's
+  plate solve in the sources folder and lists the catalog's objects on the
+  picture, largest first (`sky_objects::objects_on`). The Scale that keeps
+  the largest object on the picture out of the model is four of its
+  longer half-axes over the picture's longer side, within Scale's range.
+
+On the 5 distinct stacks of the PSF Studio pictures on one computer that
+have a kept solve, the largest object spanned more than a third of the
+picture each time, so the measured Scale was 0.5, the most. Against 0.125:
+
+- The share of the object's brightness the model took fell on 3 stacks
+  (0.78 to 0.17, 0.70 to 0.29 and 0.56 to 0.43). It rose from 0.84 to 0.86
+  on one where the largest object is a dark nebula, and could not be
+  measured on the last.
+- The spread of the sky after subtraction, from the medians of 64 px
+  blocks away from every object, rose from 5.0 to 6.7 on one stack and
+  was nearly the same on another. A larger Scale follows less of a
+  gradient. On the rest too little sky lies away from the objects to
+  measure it.
+
+So a measured Scale is not better on every stack, and Scale stays fixed.
+Step 4 was to follow only if steps 1 to 3 did better with measured values;
+only the Black point did, so this work ends with the Black point.
 
 ### Seiza's star removal
 
