@@ -274,6 +274,36 @@ Open:
   ([Group the server's shared state](#group-the-servers-shared-state))
   are the units a crate could take in place of the whole state.
 
+Measured on 2026-12-18, before any of this is started. `director` has
+107 route handlers that take the whole `AppState` and 49 helpers that
+take it as an argument. Of its 400 or so reads of the state, 170 go to
+its own `Service` (`state.director`). The rest go to:
+
+- database access: `get_database`, `all_databases` and `databases`;
+- `access`: database management and trust of callers without a session;
+- `transfers`: previews and the apply lock;
+- `astrometry`, `shutdown`, `remote.audit`, `registry` and the worker
+  leases.
+
+It also calls about 30 other server modules: database contexts and
+scheduler connections, sign-in (`auth::RequestAccess`), errors
+(`handlers::AppError`), `api_types`, `sync_sequence`, `rig_plugins`,
+`stack_preview`, `comets`, `remote_upload`, `peers`, `forecast`,
+`alerts`, `flat_history`, `project_removal` and `schedule`.
+
+Before `director` can be its own crate, each of these needs a home below
+the server or an interface the server implements. One way to do it:
+
+1. A `Host` trait in `director` with the reads listed above. `AppState`
+   implements it, and the helpers take `&dyn Host`.
+2. Routes generic over the state (`Router<S>` with `S: Host`).
+3. Errors, sign-in and the API type declarations moved to a crate both
+   use.
+4. The remaining server modules, one at a time, behind the trait.
+
+Each step is its own pull request. Not decided: whether the build-time
+saving is worth this.
+
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left
 optimized. It is not a setting to turn on as it is: the unit tests then
