@@ -1394,6 +1394,14 @@ To keep out many frames at once, such as every flat graded too dim:
    frame. If the library changed and a different number of frames matches
    now, nothing changes and the page explains why.
 
+To move the files of frames you kept out by hand out of the folders other
+tools load, run `psf-guard move-rejects --db <slug> --calibration`. Add
+`--dry-run` first to list the moves. Each file goes to the reject archive of
+its image folder, such as `DARK/REJECT/`, and its frame stays in the library,
+kept out. `psf-guard restore-rejects --db <slug> --calibration` brings back
+the files of frames you let back in. See
+[reject archives](design/reject-archive.md#48-calibration-frames).
+
 The choice survives regrading, rescans and database copies. A frame kept out
 counts for nothing in [calibration health](#calibration-health): a suspect
 frame kept out no longer makes the lights it would have served worth a

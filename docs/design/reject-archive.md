@@ -290,6 +290,27 @@ current grade), moves each eligible archived file plus sidecars back toward
   counter) and left in place so the loss stays visible.
 - `--dry-run` prints the plan without moving files or deleting rows.
 
+### 4.8 Calibration frames
+
+`move-rejects --calibration` moves the files of raw calibration frames kept
+out by hand (**Keep out** on the calibration page, choice `exclude`). It
+uses the same segment, depth and sidecar rules, from the image folder that
+holds the frame. Frames kept out only by their grade stay where they are,
+since a later grade can let them back in. A file outside every image folder
+is listed and left alone, as is one whose archive path is taken.
+
+Each move is a row in `psf_guard_calibration_archive` (frame uuid, time,
+original and archive paths, segment, sidecars, database slug). The frame's
+record follows its file: its `source_path` and `source_fingerprint` change,
+and its measurement takes the new fingerprint. A rescan, archive folder
+included, meets the frame it already knows and adds nothing. The frame
+stays kept out, in the library.
+
+`restore-rejects --calibration` brings back the files of frames no longer
+kept out by hand, or every archived file with `--all`. It follows the
+light rules: never overwrite, `.restored` beside an occupant, prune the
+emptied archive folders. The code is `src/commands/calibration_archive.rs`.
+
 ---
 
 ## 5. Implementation phases

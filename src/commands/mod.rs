@@ -4,6 +4,7 @@ pub mod annotate_stars_common;
 pub mod backup;
 pub mod benchmark_detection;
 pub mod benchmark_psf;
+pub mod calibration_archive;
 pub mod calibration_repair;
 pub mod dump_grading;
 pub mod export;
