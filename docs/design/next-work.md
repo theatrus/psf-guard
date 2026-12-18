@@ -31,7 +31,7 @@ with them.
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
 | 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` and `stack_preview` still use `AppState` |
-| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Black point built (2026-12-17, #1319); a measured star width did worse than 3.1 px on some real stacks, so it stays fixed; Background extraction next |
+| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Black point built (2026-12-17, #1319); a measured star width did worse than 3.1 px on some real stacks, so it stays fixed; Background extraction needs each picture's object, which Studio does not record (2026-12-18) |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
 The sizes under [PSF Guard's oldest code](#psf-guards-oldest-code) were
@@ -736,6 +736,25 @@ Open:
 3. On the server, should the evidence be measured as part of every stack
    job, which adds a star detection pass to each stack, or only when the
    editor first asks for it, as a job of its own?
+
+Looked at on 2026-12-18 for step 3, Background extraction's Scale and
+Object protection; nothing is built:
+
+- Only the Multiscale model has these settings. A new Background
+  extraction starts with the surface model of the default setup, so a
+  measured Scale applies only after a person picks Multiscale.
+- Seiza starts Multiscale at Scale 0.125 of the longer side and Object
+  protection 1, the most. Objects smaller than about half of Scale stay
+  out of the model, so the fixed start already protects an object up to
+  about a sixteenth of the frame. Object protection is at its highest and
+  has no room to go up.
+- A Studio picture does not record its object. Measuring the object's size
+  needs the stack's target from PSF Guard, a solve of the stack for its
+  plate scale, and the object's size from a catalog. Pictures opened from
+  files have none of these.
+
+Not decided: whether to record each picture's target and solve for this,
+or end this work with the Black point.
 
 ### Seiza's star removal
 
