@@ -149,8 +149,9 @@ read, below `/api`, as you.
 | `save_target_scheduler_changes` | Change a Target Scheduler rig's project priority and state and which targets are active; each row carries the values you read | yes |
 | `get_site_forecast` | A site's forecast settings, stored hours, whether night plans use it now, and when the next refresh is due | |
 | `refresh_site_forecast` | Request a site's forecast from its provider now | yes |
-| `get_live` | What **Rigs › Live** shows: each rig's connection, what it reports doing, its plugins' last contacts and problems, and tonight's clear hours and schedule | |
+| `get_live` | What **Rigs › Live** shows: each rig's connection, what it reports doing, its plugins' last contacts and problems, when its Sync plugin last pulled planning and grades, what keeps changes from reaching it (`reach`), and tonight's clear hours and schedule | |
 | `get_plugin_history` | The Sync and Director plugins' recent actions on one rig's database, newest first | |
+| `remove_pairing` | Remove one pairing of a rig's Sync or Director plugin, such as a stale one a `duplicate_pairing` problem lists | yes; a Sync pairing also needs management |
 | `preview_activation` | Exactly what activating a plan would write to each rig, with a `preview_digest` | yes |
 | `apply_activation` | Write that preview to the rigs; refuses if anything changed since | yes, plus management |
 | `push_activation` | Send an activated plan to remote rigs | yes, plus management |

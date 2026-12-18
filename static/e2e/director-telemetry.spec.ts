@@ -12,6 +12,7 @@ for (const width of [1440, 390]) {
           received_at_ms: now - 120000, payload: { phase: 'completed', safety: 'Safe', operation: 'Autofocus', operation_elapsed_ms: 90000 } },
         status_age_ms: 120000, status_stale: true, checkins: [], contacts: { program_pull: null, check_in: { at_ms: now, detail: 'ledger' }, status: { at_ms: now - 120000, detail: 'session' } },
         connectivity: { state: 'online', last_contact_ms: now, age_ms: 0 }, assignments: [], pending_receipts: 0,
+        reach: { planning_pulled_ms: null, grades_pulled_ms: null, merged_ms: null, scheduling_applied_ms: null, changes_waiting: false, problems: [] },
         recent_operations: [{ received_at_ms: now, event: { ledger_id: 'ledger', sequence: 1, preparation_id: 'prep', event: { kind: 'completed', observation: {
           command: { target_id: 'target', operation: { operation: 'before_target' } },
           completion: { ended_at_ms: now - 3600000, elapsed_ms: 75000, outcome: { outcome: 'succeeded' } },

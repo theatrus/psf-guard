@@ -607,6 +607,10 @@ export interface DirectorRigScheduling {
   unset: string[];
   digest: string;
   applied: boolean;
+  /** When rig scheduling last changed this rig's projects. */
+  last_applied_ms: number | null;
+  /** When the Sync plugin last pulled planning from the rig's database here. */
+  planning_pulled_ms: number | null;
   push: { peer_id: string; peer_name: string; applied: boolean; error: string | null } | null;
   warnings: string[];
 }
@@ -793,6 +797,45 @@ export interface DirectorRigStatusView {
   active_projects?: number | null;
   /** The Sync plugin on this rig's database; absent without Sync. */
   sync?: SyncLive | null;
+  /** When the rig's plugins last pulled planning, grades or the program,
+   *  and the problems that keep the server's changes from the rig. */
+  reach?: DirectorRigReach;
+}
+
+/** What reached one rig, and what stops the rest. */
+export interface DirectorRigReach {
+  /** When the Sync plugin last pulled planning: an export of planning, or
+   *  of the whole catalog, that worked. */
+  planning_pulled_ms: number | null;
+  /** When the Sync plugin last pulled grades. */
+  grades_pulled_ms: number | null;
+  /** When the Sync plugin last sent its captures: a merge applied here. */
+  merged_ms: number | null;
+  /** When rig scheduling last changed the rig's projects. */
+  scheduling_applied_ms: number | null;
+  /** An activation or rig scheduling changed the rig's planning after the
+   *  Sync plugin's newest planning pull, so N.I.N.A. does not have it yet. */
+  changes_waiting: boolean;
+  problems: DirectorRigProblem[];
+}
+
+/** Something that keeps the server's changes from a rig, or its captures
+ *  from the server. */
+export type DirectorRigProblem =
+  | { kind: 'planning_not_pulled'; merged_ms: number; planning_pulled_ms: number | null; changes_waiting: boolean }
+  | { kind: 'program_not_pulled'; active_ms: number; active_from: 'director' | 'target_scheduler'; program_pulled_ms: number | null }
+  | { kind: 'duplicate_pairing'; plugin: 'sync' | 'director'; name: string; clients: DirectorPairedClient[] }
+  | { kind: 'no_plugin_paired' };
+
+/** One pairing, for telling a stale one from the one in use. */
+export interface DirectorPairedClient {
+  /** The ID a removal takes. */
+  client_id: string;
+  paired_at_ms: number;
+  /** Sync pairings only: when this pairing last called. */
+  last_contact_ms: number | null;
+  /** Sync pairings only: the plugin version it last reported. */
+  version: string | null;
 }
 
 /** The fields that say what a rig is doing now. */

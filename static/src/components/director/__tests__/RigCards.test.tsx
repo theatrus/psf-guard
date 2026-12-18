@@ -21,6 +21,7 @@ const base = (id: string, name: string, slug: string | null): DirectorRigStatusV
   rig: { id, name, revision: 1 }, catalog_slug: slug, catalog_name: name, status: null, status_age_ms: null, status_stale: false, checkins: [],
   contacts: { program_pull: null, check_in: null, status: null }, connectivity: { state: 'online', last_contact_ms: NOW - 20_000, age_ms: 20_000 },
   assignments: [], pending_receipts: 0, active_projects: 2, weather: noWeather(id), recent_operations: [], sync: null,
+  reach: { planning_pulled_ms: null, grades_pulled_ms: null, merged_ms: null, scheduling_applied_ms: null, changes_waiting: false, problems: [] },
 });
 const north: DirectorRigStatusView = {
   ...base('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'North dome', 'north-dome'),
