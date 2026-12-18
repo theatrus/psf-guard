@@ -1,9 +1,9 @@
 //! A rig's Director plugin in one view, from pairing to the work it holds, so
 //! the operator can see what is left to do and why the rig gets no work.
 use super::*;
-use crate::server::auth::RequestAccess;
 use crate::server::director::Host;
 use axum::Extension;
+use psf_guard_api::access::RequestAccess;
 use psf_guard_director_core::program::Configuration;
 use psf_guard_director_meta::{
     client::Client, equipment_report::EquipmentReport, profile::CameraDefaults, workload::Policy,
@@ -300,8 +300,8 @@ pub(super) async fn get<S: Host>(
 /// The types this module's routes send and receive, for the browser's
 /// generated types (`crate::server::api_types`).
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<PluginView>(),
         declaration::<PluginClient>(),

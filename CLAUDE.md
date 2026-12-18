@@ -205,6 +205,7 @@ catalog unless the task grants that access.
 | `src/astrometry.rs`, `src/acquisition_context.rs` | Solving, target context, and pointing evidence |
 | `src/satellites.rs` | Cached satellite prediction and trail alignment |
 | `crates/psf-stacking/` | Calibration and stacking, shared by PSF Guard and PSF Studio: the calibration catalog, matching and master provenance (`calibration`), channel integration (`stacking`), frame headers, and the Target Scheduler access they read; PSF Guard re-exports its modules at their old paths |
+| `crates/api/` | What the server and `director` share: `AppError`, the `ApiResponse` envelope, `RequestAccess`, and the functions that write the browser's generated API types; the server re-exports each at its old path |
 | `crates/psf-studio-core/` | What PSF Guard and PSF Studio share: the Studio document model, image steps, frame reading (`image_io`), tile stores, and the downloads that install catalogs, the noise model and ONNX Runtime; PSF Guard re-exports its modules at their old paths |
 | `crates/psf-studio-scene/` | A Studio document and its tile store as a Seiza picture: the scene PSF Studio draws and exports. Both workspaces build it; it must depend on no window toolkit (`scripts/check-studio-scene-deps.sh`) |
 | `static/src/` | React application |

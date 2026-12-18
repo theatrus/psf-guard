@@ -1,7 +1,7 @@
 use super::*;
-use crate::server::auth::RequestAccess;
 use crate::server::director::Host;
 use axum::Extension;
+use psf_guard_api::access::RequestAccess;
 use psf_guard_director_core::priority::{Policy, Preset, Scope};
 use psf_guard_director_meta::preferences::{Effective, Settings};
 
@@ -61,7 +61,7 @@ async fn save<S: Host>(
 ) -> Response {
     // Any caller with write access saves preferences, an MCP client's API
     // token included, as it may apply rig scheduling.
-    if access.role != crate::server::auth::AccessRole::ReadWrite {
+    if access.role != psf_guard_api::access::AccessRole::ReadWrite {
         return Error::Denied("Saving observing preferences requires write access").into_response();
     }
     let result = async {
@@ -102,8 +102,8 @@ async fn effective<S: Host>(
 /// The types this module's routes send and receive, for the browser's
 /// generated types (`crate::server::api_types`).
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<Defaults>(),
         declaration::<QueryArgs>(),

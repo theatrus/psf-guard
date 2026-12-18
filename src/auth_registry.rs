@@ -19,26 +19,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub use psf_guard_api::access::{AccessRole, TokenScope};
+
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 pub const MIN_PASSWORD_LENGTH: usize = 12;
 pub const MAX_PASSWORD_LENGTH: usize = 1024;
 pub const MAX_EMAIL_LENGTH: usize = 254;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[serde(rename_all = "snake_case")]
-pub enum AccessRole {
-    ReadOnly,
-    ReadWrite,
-}
-
-impl fmt::Display for AccessRole {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::ReadOnly => "read-only",
-            Self::ReadWrite => "read-write",
-        })
-    }
-}
 
 /// Fields a newer PSF Guard wrote that this version does not know. They are
 /// carried through load and save untouched, so a server can go back to an
@@ -146,27 +132,6 @@ pub(crate) fn verify_password_hash(password_hash: &str, password: &str) -> bool 
 pub const TOKEN_PREFIX: &str = "psfg_";
 pub const MAX_TOKEN_LABEL_LENGTH: usize = 80;
 pub const MAX_TOKEN_DAYS: u32 = 3650;
-
-/// What a token may be used for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[serde(rename_all = "snake_case")]
-pub enum TokenScope {
-    /// Everything its user's role allows, narrowed by `read_only`.
-    #[default]
-    All,
-    /// A PSF Studio connection: every read its user's role allows, and
-    /// saving Studio documents when the user is an editor. Nothing else.
-    ///
-    /// A Studio token is stored with `read_only` set, so a PSF Guard
-    /// that does not know this scope treats it as read-only, never as more.
-    Studio,
-}
-
-impl TokenScope {
-    pub fn is_all(&self) -> bool {
-        *self == Self::All
-    }
-}
 
 /// A personal API token for scripts and agents. The registry keeps only the
 /// SHA-256 of the secret; the secret is shown once, when it is minted. A

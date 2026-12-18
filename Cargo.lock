@@ -4529,6 +4529,7 @@ dependencies = [
  "libc",
  "mime_guess",
  "nalgebra",
+ "psf-guard-api",
  "psf-guard-director-core",
  "psf-guard-director-interop",
  "psf-guard-director-meta",
@@ -4588,6 +4589,16 @@ dependencies = [
  "windows-service",
  "windows-sys 0.101.0",
  "zip",
+]
+
+[[package]]
+name = "psf-guard-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "serde",
+ "tracing",
+ "ts-rs",
 ]
 
 [[package]]

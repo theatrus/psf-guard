@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait of single reads and calls (2026-12-18), two more steps to its own crate; `stack_preview` still uses `AppState` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait of single reads and calls, and imports errors, sign-in and API types from `crates/api` (2026-12-18), one more step to its own crate; `stack_preview` still uses `AppState` |
 | 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -315,8 +315,15 @@ to do it, in this order, a pull request each:
    thread panicked while changing them. `shared_server()` remains in four
    places, for the three server functions that keep the whole state: the
    plugin snapshot store, image uploads and file delivery (`Staged`).
-3. Errors, sign-in and the API type declarations moved to a crate both
-   use.
+3. Done on 2026-12-18: errors, sign-in and the API type declarations
+   moved to `crates/api` (`psf-guard-api`). It holds `AppError`, the
+   response envelope (`ApiResponse`, `ApiErrorCode`, `Updated`, `Deleted`,
+   `Saved`), `RequestAccess` with `AccessRole` and `TokenScope`, and the
+   functions that write TypeScript declarations. The server re-exports
+   each at its old path, and director imports them from the crate.
+   `RequestAccess::manages` takes whether the server allows database
+   management in place of the whole state. The list of generated files
+   stays in `server::api_types`, since it names types from every module.
 4. The remaining server modules, one at a time, behind the trait; then
    `director` moves to its own crate.
 

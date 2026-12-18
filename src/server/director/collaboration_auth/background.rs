@@ -243,8 +243,8 @@ struct BackgroundProject {
 }
 
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<BackgroundStatus<'static>>(),
         declaration::<Status>(),

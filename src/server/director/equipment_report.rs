@@ -179,7 +179,7 @@ pub(super) struct Accept {
 pub(super) async fn accept<S: Host>(
     State(state): State<Arc<S>>,
     Path((rig, client)): Path<(Uuid, Uuid)>,
-    Extension(access): Extension<crate::server::auth::RequestAccess>,
+    Extension(access): Extension<psf_guard_api::access::RequestAccess>,
     Json(input): Json<Accept>,
 ) -> Response {
     let result = async {

@@ -1,6 +1,5 @@
 //! Host-owned collaboration authentication. No acquisition or token ingress API.
 use super::*;
-use crate::server::auth::{self, RequestAccess};
 use crate::server::director::Host;
 use axum::{
     http::{
@@ -9,6 +8,7 @@ use axum::{
     },
     Extension,
 };
+use psf_guard_api::access::{AccessRole, RequestAccess};
 use psf_guard_director_interop::{
     astrocollab::{self, Source},
     auth as wire,
@@ -170,7 +170,7 @@ fn check_operator<S: Host>(
 ) -> Result<String, NotOperator> {
     if !state.database_management_allowed()
         || access.api_token
-        || access.role != auth::AccessRole::ReadWrite
+        || access.role != AccessRole::ReadWrite
     {
         return Err(NotOperator::Editor);
     }
@@ -296,8 +296,8 @@ struct Capabilities {
 }
 
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<ConnectionView>(),
         declaration::<AwaitingBrowser>(),

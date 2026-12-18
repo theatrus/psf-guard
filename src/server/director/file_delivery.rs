@@ -558,8 +558,8 @@ async fn send_inner<S: Host>(
     push
 }
 
-fn sync_error(error: crate::server::handlers::AppError) -> String {
-    use crate::server::handlers::AppError;
+fn sync_error(error: psf_guard_api::error::AppError) -> String {
+    use psf_guard_api::error::AppError;
     match error {
         AppError::DatabaseError(message)
         | AppError::BadRequest(message)
@@ -630,7 +630,7 @@ pub(super) async fn retry_pending<S: Host>(state: &Arc<S>, slug: &str) -> anyhow
 /// The types this module's routes send and receive, for the browser's
 /// generated types (`crate::server::api_types`).
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[declaration::<Preview>()]
 };

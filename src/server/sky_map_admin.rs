@@ -364,7 +364,10 @@ async fn read_view(state: &Arc<AppState>, manages: bool) -> Result<SkyMapsView, 
 /// Whether the caller may see server paths and full errors: an editor, on a
 /// server that allows database management, as the job list decides.
 fn manages(state: &AppState, access: &Option<Extension<RequestAccess>>) -> bool {
-    RequestAccess::manages(access.as_ref().map(|Extension(access)| access), state)
+    RequestAccess::manages(
+        access.as_ref().map(|Extension(access)| access),
+        state.access.database_management_allowed(),
+    )
 }
 
 /// GET /api/sky-maps

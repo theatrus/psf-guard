@@ -1,11 +1,11 @@
 //! Explicit first-allocation admission. Preview GETs never write this record.
 use super::*;
-use crate::server::auth::RequestAccess;
 use crate::server::director::Host;
 use axum::{
     http::{header::CACHE_CONTROL, HeaderValue},
     Extension,
 };
+use psf_guard_api::access::RequestAccess;
 use psf_guard_director_meta::allocation::Allocation;
 
 #[derive(Deserialize)]

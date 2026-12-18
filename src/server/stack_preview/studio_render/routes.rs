@@ -79,7 +79,10 @@ fn priority_of(asked: Option<AskedPriority>, access: Option<&RequestAccess>) -> 
 /// Whether the request may read a failure in full, with the server's
 /// paths: see [`RequestAccess::manages`].
 fn manages(access: &Option<Extension<RequestAccess>>, state: &AppState) -> bool {
-    RequestAccess::manages(access.as_ref().map(|Extension(access)| access), state)
+    RequestAccess::manages(
+        access.as_ref().map(|Extension(access)| access),
+        state.access.database_management_allowed(),
+    )
 }
 
 #[derive(Debug, Default, Deserialize)]

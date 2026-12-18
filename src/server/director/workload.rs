@@ -1,11 +1,11 @@
 //! Automatic grant intake under an interactive, reviewed commissioning policy.
 use super::*;
-use crate::server::auth::RequestAccess;
 use crate::server::director::Host;
 use axum::{
     http::{header::CACHE_CONTROL, HeaderValue},
     Extension,
 };
+use psf_guard_api::access::RequestAccess;
 use psf_guard_director_meta::{
     allocation::Allocation,
     workload::{Policy, Workload},

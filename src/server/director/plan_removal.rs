@@ -16,12 +16,12 @@ use super::collaboration_auth::leave as remote;
 use super::collaboration_leave::CollaborationView;
 use super::*;
 use crate::commands::project_removal;
-use crate::server::auth::RequestAccess;
 use crate::server::database_context::{
     open_scheduler_connection, open_scheduler_connection_with_flags, DatabaseContext,
 };
 use crate::server::director::Host;
 use axum::{http::HeaderMap, Extension};
+use psf_guard_api::access::RequestAccess;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 
@@ -517,8 +517,8 @@ fn now_seconds() -> i64 {
 /// The types this module's routes send and receive, for the browser's
 /// generated types (`crate::server::api_types`).
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<DeletionRequest>(),
         declaration::<DeletionOutcome>(),
