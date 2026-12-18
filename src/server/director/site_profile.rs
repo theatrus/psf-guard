@@ -4,6 +4,7 @@
 //! they are stored.
 
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::visibility::{Horizon, Site};
 use psf_guard_director_meta::{
     profile::{Reported, Source},
@@ -12,9 +13,12 @@ use psf_guard_director_meta::{
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/sites/{site}/profile", get(get_profile).put(put_profile))
+        .route(
+            "/sites/{site}/profile",
+            get(get_profile::<S>).put(put_profile::<S>),
+        )
         .route("/horizons/parse", axum::routing::post(parse))
         .layer(DefaultBodyLimit::max(
             psf_guard_director_core::MAX_REQUEST_BYTES,
@@ -67,8 +71,8 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-async fn get_profile(
-    State(state): State<Arc<AppState>>,
+async fn get_profile<S: Host>(
+    State(state): State<Arc<S>>,
     Path(site): Path<Uuid>,
 ) -> Result<Json<ApiResponse<ProfileView>>, Error> {
     let view = enabled(&state)?
@@ -86,8 +90,8 @@ async fn get_profile(
     Ok(Json(ApiResponse::success(view)))
 }
 
-async fn put_profile(
-    State(state): State<Arc<AppState>>,
+async fn put_profile<S: Host>(
+    State(state): State<Arc<S>>,
     Path(site): Path<Uuid>,
     Json(edit): Json<Edit>,
 ) -> Result<Json<ApiResponse<ProfileView>>, Error> {

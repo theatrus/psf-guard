@@ -1,6 +1,7 @@
 //! Read-only TS exchange discovery. Local row IDs locate evidence, never identity.
 
 use super::*;
+use crate::server::director::Host;
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 use std::{
@@ -140,8 +141,8 @@ impl IntoResponse for DiscoveryError {
     }
 }
 
-pub(super) async fn discover(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn discover<S: Host>(
+    State(state): State<Arc<S>>,
     axum::extract::Path(slug): axum::extract::Path<String>,
 ) -> Result<Json<ApiResponse<Discovery>>, DiscoveryError> {
     let service = enabled(&state)?;

@@ -1,5 +1,6 @@
 //! Host-owned file transport. Queue checkpoints live in the meta store.
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_meta::transfer::{
     Destination, FileDelivery, Job, State as TransferState, TransferPolicy,
 };
@@ -117,8 +118,8 @@ pub(super) struct Progress {
     bytes: u64,
 }
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/transfers", axum::routing::get(activity))
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
+    Router::new().route("/transfers", axum::routing::get(activity::<S>))
 }
 
 /// The transfer jobs and each connection's transfer policy. A server that
@@ -135,10 +136,10 @@ struct TransferActivity {
     policies: Option<Vec<TransferPolicy>>,
 }
 
-async fn activity(
-    State(state): State<Arc<AppState>>,
+async fn activity<S: Host>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<TransferActivity>>, Error> {
-    let Some(service) = state.director.clone() else {
+    let Some(service) = state.director().cloned() else {
         return Ok(Json(ApiResponse::success(TransferActivity {
             jobs: Vec::new(),
             policies: None,
@@ -154,8 +155,10 @@ async fn activity(
 
 /// The transfer jobs as the transfers route lists them, with the upload in
 /// progress filled in. Empty when the server runs no Director service.
-pub(in crate::server::director) async fn jobs(state: &Arc<AppState>) -> Result<Vec<Value>, Error> {
-    let Some(service) = state.director.clone() else {
+pub(in crate::server::director) async fn jobs<S: Host>(
+    state: &Arc<S>,
+) -> Result<Vec<Value>, Error> {
+    let Some(service) = state.director().cloned() else {
         return Ok(Vec::new());
     };
     let mut jobs = service.clone().query(|s| s.transfer_activity()).await?;
@@ -254,14 +257,14 @@ fn view(job: &Job, progress: &Progress) -> TransferView {
     }
 }
 
-pub(super) async fn start(
-    state: &Arc<AppState>,
+pub(super) async fn start<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     b: &ConnectionBinding,
     mut request: Request,
     upload_pending: bool,
 ) -> Result<Value, Failure> {
-    if state.shutdown.is_stopping() {
+    if state.shutdown().is_stopping() {
         return Err(Failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "Server is stopping; try again after restart",
@@ -324,8 +327,8 @@ pub(super) async fn control(
     })
 }
 
-pub(super) async fn outputs(
-    state: &Arc<AppState>,
+pub(super) async fn outputs<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     b: &ConnectionBinding,
     selection: Selection,
@@ -368,7 +371,7 @@ pub(super) async fn manifest_view(
     })
 }
 
-pub(in crate::server::director) fn spawn(state: Arc<AppState>) {
+pub(in crate::server::director) fn spawn<S: Host>(state: Arc<S>) {
     worker::spawn(state);
 }
 
@@ -387,8 +390,8 @@ pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] 
     ]
 };
 
-pub(super) async fn policy(
-    state: &Arc<AppState>,
+pub(super) async fn policy<S: Host>(
+    state: &Arc<S>,
     service: Arc<Service>,
     b: &ConnectionBinding,
     automatic: bool,

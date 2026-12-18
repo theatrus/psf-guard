@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::server::alerts::{self, Alert, AlertKey, AlertSettings};
+use crate::server::director::Host;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -77,7 +78,7 @@ impl Memory {
     }
 }
 
-fn memory_path(state: &AppState, catalog_slug: &str) -> Option<PathBuf> {
+fn memory_path<S: Host>(state: &S, catalog_slug: &str) -> Option<PathBuf> {
     Some(
         state
             .get_database(catalog_slug)?
@@ -108,13 +109,13 @@ fn standing(dusk_ms: Option<u64>, now_ms: u64, lead_ms: u64) -> Standing {
 }
 
 /// One look: send the plan for tonight for each rig whose dusk is near.
-pub(in crate::server::director) async fn look(state: Arc<AppState>) {
+pub(in crate::server::director) async fn look<S: Host>(state: Arc<S>) {
     look_with(&state, &alerts::current()).await;
 }
 
 /// One look with these alerts settings.
-pub(in crate::server::director) async fn look_with(
-    state: &Arc<AppState>,
+pub(in crate::server::director) async fn look_with<S: Host>(
+    state: &Arc<S>,
     settings: &AlertSettings,
 ) {
     if !settings.sends_tonights_plan() {
@@ -226,7 +227,7 @@ pub(in crate::server::director) async fn look_with(
         .set(if undelivered { now } else { next }, minutes);
 }
 
-fn remember(state: &AppState, rig: &RigNights, date: NightDate) {
+fn remember<S: Host>(state: &S, rig: &RigNights, date: NightDate) {
     let Some(path) = memory_path(state, &rig.catalog_slug) else {
         return;
     };

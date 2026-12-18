@@ -1,12 +1,16 @@
 //! Calibration recipes are settings, never an allocation or permission to move.
 //! Flat coverage shares the operator invalidation UI and replay rules with Sync.
 use super::*;
+use crate::server::director::Host;
 use crate::server::flat_history::{self, AcknowledgeResult, CaptureRecord, Scope, SnapshotRequest};
 use axum::http::{header::AUTHORIZATION, HeaderMap};
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/rigs/{rig}/calibration", axum::routing::post(exchange))
+        .route(
+            "/rigs/{rig}/calibration",
+            axum::routing::post(exchange::<S>),
+        )
         .layer(DefaultBodyLimit::max(flat_history::MAX_BODY_BYTES))
 }
 
@@ -20,8 +24,8 @@ struct Exchange {
     acknowledgements: Vec<AcknowledgeResult>,
 }
 
-async fn exchange(
-    State(state): State<Arc<AppState>>,
+async fn exchange<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: HeaderMap,
     Json(input): Json<Exchange>,
@@ -47,13 +51,13 @@ async fn exchange(
         .and_then(|v| Uuid::parse_str(v).ok())
         .ok_or(Error::Invalid)?;
     let catalogs: Vec<_> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
         .cloned()
         .collect();
-    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
+    let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let instance = service.instance_id;
     let catalog = input.catalog_id;
     let (ctx, configuration, recipes) = service

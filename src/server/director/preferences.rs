@@ -1,14 +1,15 @@
 use super::*;
 use crate::server::auth::RequestAccess;
+use crate::server::director::Host;
 use axum::Extension;
 use psf_guard_director_core::priority::{Policy, Preset, Scope};
 use psf_guard_director_meta::preferences::{Effective, Settings};
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/preferences", get(defaults))
-        .route("/preferences/{scope}/{id}", get(read).put(save))
-        .route("/rigs/{rig}/preferences", get(effective))
+        .route("/preferences", get(defaults::<S>))
+        .route("/preferences/{scope}/{id}", get(read::<S>).put(save::<S>))
+        .route("/rigs/{rig}/preferences", get(effective::<S>))
         .layer(axum::extract::DefaultBodyLimit::max(
             psf_guard_director_meta::preferences::MAX_SETTINGS_BYTES,
         ))
@@ -21,8 +22,8 @@ struct Defaults {
     presets: std::collections::BTreeMap<String, Policy>,
     sites: Vec<NamedIdentity>,
 }
-async fn defaults(
-    State(state): State<Arc<AppState>>,
+async fn defaults<S: Host>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Defaults>>, Error> {
     let service = enabled(&state)?;
     let sites = service.clone().query(|s| s.sites(None, 200)).await?.items;
@@ -41,8 +42,8 @@ async fn defaults(
     })))
 }
 
-async fn read(
-    State(state): State<Arc<AppState>>,
+async fn read<S: Host>(
+    State(state): State<Arc<S>>,
     Path((scope, id)): Path<(Scope, Uuid)>,
 ) -> Result<Json<ApiResponse<Settings>>, Error> {
     Ok(Json(ApiResponse::success(
@@ -52,8 +53,8 @@ async fn read(
     )))
 }
 
-async fn save(
-    State(state): State<Arc<AppState>>,
+async fn save<S: Host>(
+    State(state): State<Arc<S>>,
     Path((scope, id)): Path<(Scope, Uuid)>,
     Extension(access): Extension<RequestAccess>,
     Json(settings): Json<Settings>,
@@ -86,8 +87,8 @@ struct QueryArgs {
     #[ts(optional = nullable)]
     project_id: Option<Uuid>,
 }
-async fn effective(
-    State(state): State<Arc<AppState>>,
+async fn effective<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Query(query): Query<QueryArgs>,
 ) -> Result<Json<ApiResponse<Effective>>, Error> {

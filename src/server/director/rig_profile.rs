@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::server::database_context::DatabaseContext;
+use crate::server::director::Host;
 use psf_guard_director_core::{
     optics::{FieldOfView, Optics, Rotation},
     program::Configuration,
@@ -162,8 +163,8 @@ fn view(
     })
 }
 
-pub(super) async fn get(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn get<S: Host>(
+    State(state): State<Arc<S>>,
     Path(slug): Path<String>,
 ) -> Result<Json<ApiResponse<ProfileView>>, Error> {
     let service = enabled(&state)?;
@@ -190,8 +191,8 @@ pub(super) async fn get(
     Ok(Json(ApiResponse::success(shown)))
 }
 
-pub(super) async fn put(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn put<S: Host>(
+    State(state): State<Arc<S>>,
     Path(slug): Path<String>,
     Json(edit): Json<Edit>,
 ) -> Result<Json<ApiResponse<ProfileView>>, Error> {
@@ -203,7 +204,7 @@ pub(super) async fn put(
     if let Some(peer) = edit.peer_id.clone() {
         let state = state.clone();
         let known = blocking(move || {
-            crate::server::peers::registered_peers(&state)
+            crate::server::peers::registered_peers(state.server())
                 .iter()
                 .any(|entry| entry.id == peer)
         })
@@ -314,8 +315,8 @@ fn stamp<T: PartialEq>(
     })
 }
 
-pub(super) async fn report_equipment(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn report_equipment<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Json(report): Json<EquipmentReport>,
 ) -> Result<Json<ApiResponse<ProfileView>>, Error> {

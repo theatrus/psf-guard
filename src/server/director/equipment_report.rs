@@ -3,6 +3,7 @@
 //! replace each other's equipment. Manual optics, limits, work permission and
 //! project selection remain unchanged.
 use super::*;
+use crate::server::director::Host;
 use axum::{
     http::{
         header::{AUTHORIZATION, CACHE_CONTROL},
@@ -49,8 +50,8 @@ pub(super) fn now_ms() -> Result<u64, Error> {
         .ok_or(Error::Internal)
 }
 
-pub(super) async fn submit(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn submit<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: HeaderMap,
     Json(input): Json<Submit>,
@@ -156,8 +157,8 @@ pub(super) async fn submit(
     Ok(no_store(Json(ApiResponse::success(answer)).into_response()))
 }
 
-pub(super) async fn list(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn list<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
 ) -> Result<Response, Error> {
     let value = enabled(&state)?
@@ -175,8 +176,8 @@ pub(super) struct Accept {
     expected_revision: u64,
 }
 
-pub(super) async fn accept(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn accept<S: Host>(
+    State(state): State<Arc<S>>,
     Path((rig, client)): Path<(Uuid, Uuid)>,
     Extension(access): Extension<crate::server::auth::RequestAccess>,
     Json(input): Json<Accept>,

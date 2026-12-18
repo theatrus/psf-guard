@@ -4,6 +4,7 @@
 //! [`crate::server::star_detection_settings`]); the catalog comes from the
 //! rig's pairing rather than the body.
 use super::*;
+use crate::server::director::Host;
 use crate::server::handlers::AppError;
 use crate::server::star_detection_settings::{
     plugin_body, store_plugin_snapshot, PluginProfileRequest, PluginProfileResponse,
@@ -12,8 +13,8 @@ use crate::star_detection::RecordSource;
 use axum::http::HeaderMap;
 
 /// POST /api/director/v1/rigs/{rig}/star-detection-settings
-pub(super) async fn submit(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn submit<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: HeaderMap,
     body: Result<Json<PluginProfileRequest>, axum::extract::rejection::JsonRejection>,
@@ -35,7 +36,7 @@ pub(super) async fn submit(
         ));
     }
     let response: PluginProfileResponse = store_plugin_snapshot(
-        &state,
+        &state.shared_server(),
         RecordSource::DirectorPlugin,
         client.catalog_id.to_string(),
         request,

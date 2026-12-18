@@ -30,8 +30,8 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` and `stack_preview` still use `AppState` |
-| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Black point built (2026-12-17, #1319); a measured star width did worse than 3.1 px on some real stacks, so it stays fixed; Background extraction needs each picture's object, which Studio does not record (2026-12-18) |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait (2026-12-18), three more steps to its own crate; `stack_preview` still uses `AppState` |
+| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Black point built (2026-12-17, #1319); a measured star width did worse than 3.1 px on some real stacks, so it stays fixed; Background extraction next |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
 The sizes under [PSF Guard's oldest code](#psf-guards-oldest-code) were
@@ -292,17 +292,27 @@ scheduler connections, sign-in (`auth::RequestAccess`), errors
 `alerts`, `flat_history`, `project_removal` and `schedule`.
 
 Before `director` can be its own crate, each of these needs a home below
-the server or an interface the server implements. One way to do it:
+the server or an interface the server implements. Decided on 2026-12-18
+to do it, in this order, a pull request each:
 
-1. A `Host` trait in `director` with the reads listed above. `AppState`
-   implements it, and the helpers take `&dyn Host`.
-2. Routes generic over the state (`Router<S>` with `S: Host`).
+1. Done on 2026-12-18: a `Host` trait (`server/director/host.rs`) holds
+   every read above, and director's routes and helpers are generic over
+   it (`Router<Arc<S>>` with `S: Host`). `AppState` is the one host, and
+   the compiler keeps director to the trait's methods. Some methods still
+   return one of the server's groups (`access`, `transfers`, `jobs`,
+   `remote`, `registry`) or the database map. `server()` and
+   `shared_server()`, used in 18 places, hand over the whole state for
+   server functions director still calls: `schedule::every`,
+   `peers::registered_peers`, `SyncLive::for_catalog`,
+   `auth::setup_owner`, the night plan previews, the scheduler sync, the
+   plugin snapshot store and image uploads. File delivery's `Staged`
+   keeps the whole state as a field.
+2. Narrow the trait: each method that returns a group or the whole state
+   becomes the one read or call director makes.
 3. Errors, sign-in and the API type declarations moved to a crate both
    use.
-4. The remaining server modules, one at a time, behind the trait.
-
-Each step is its own pull request. Not decided: whether the build-time
-saving is worth this.
+4. The remaining server modules, one at a time, behind the trait; then
+   `director` moves to its own crate.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left
@@ -736,25 +746,6 @@ Open:
 3. On the server, should the evidence be measured as part of every stack
    job, which adds a star detection pass to each stack, or only when the
    editor first asks for it, as a job of its own?
-
-Looked at on 2026-12-18 for step 3, Background extraction's Scale and
-Object protection; nothing is built:
-
-- Only the Multiscale model has these settings. A new Background
-  extraction starts with the surface model of the default setup, so a
-  measured Scale applies only after a person picks Multiscale.
-- Seiza starts Multiscale at Scale 0.125 of the longer side and Object
-  protection 1, the most. Objects smaller than about half of Scale stay
-  out of the model, so the fixed start already protects an object up to
-  about a sixteenth of the frame. Object protection is at its highest and
-  has no room to go up.
-- A Studio picture does not record its object. Measuring the object's size
-  needs the stack's target from PSF Guard, a solve of the stack for its
-  plate scale, and the object's size from a catalog. Pictures opened from
-  files have none of these.
-
-Not decided: whether to record each picture's target and solve for this,
-or end this work with the Black point.
 
 ### Seiza's star removal
 

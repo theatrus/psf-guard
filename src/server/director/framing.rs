@@ -3,6 +3,7 @@
 //! allocation, and the preview is stateless.
 
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::{
     bandpass::{default_exposure_seconds, BandpassKind, ExposureContext},
     framing::{
@@ -122,8 +123,8 @@ use psf_guard_director_meta::{framing::FramingDraft, profile::RigProfile, site_p
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) async fn preview(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn preview<S: Host>(
+    State(state): State<Arc<S>>,
     Json(request): Json<FramingRequest>,
 ) -> Result<Json<ApiResponse<FramingPreview>>, Error> {
     enabled(&state)?;
@@ -138,8 +139,8 @@ pub(super) struct DraftView {
     draft: Option<FramingDraft>,
 }
 
-pub(super) async fn get_draft(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn get_draft<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<DraftView>>, Error> {
     let view = enabled(&state)?
@@ -153,8 +154,8 @@ pub(super) async fn get_draft(
 }
 
 /// The body is the whole draft; its `revision` is the one the caller read.
-pub(super) async fn put_draft(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn put_draft<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Json(mut draft): Json<FramingDraft>,
 ) -> Result<Json<ApiResponse<DraftView>>, Error> {
@@ -167,7 +168,7 @@ pub(super) async fn put_draft(
         .unwrap_or(0);
     let service = enabled(&state)?;
     let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()
@@ -358,12 +359,12 @@ fn default_exposures(
 
 /// Every registered database that is bound to a rig, with the rig's profile.
 /// Databases that cannot be opened or are not bound are left out, not failed.
-pub(super) async fn rig_profiles(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn rig_profiles<S: Host>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Vec<RigProfileSummary>>>, Error> {
     let service = enabled(&state)?;
     let catalogs: Vec<_> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()

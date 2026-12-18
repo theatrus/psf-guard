@@ -4,6 +4,7 @@
 //! ([`crate::server::remote_upload`]), and the database's **Image uploads**
 //! setting governs both plugins.
 use super::*;
+use crate::server::director::Host;
 use crate::server::handlers::AppError;
 use axum::extract::Multipart;
 use axum::http::{header::AUTHORIZATION, HeaderMap};
@@ -41,13 +42,13 @@ pub(super) async fn paired_client(
 /// The registered database a paired client's catalog identity names, or
 /// `None` when none is registered now. Reads each database's identity, so it
 /// runs off the async workers.
-async fn paired_database(
-    state: &AppState,
+async fn paired_database<S: Host>(
+    state: &S,
     service: &Service,
     client: &Client,
 ) -> Result<Option<Arc<DatabaseContext>>, AppError> {
     let catalogs: Vec<_> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| AppError::InternalError("the database list could not be read".into()))?
         .values()
@@ -97,8 +98,8 @@ fn upload_state(database: Option<&DatabaseContext>) -> UploadState {
 }
 
 /// GET /api/director/v1/rigs/{rig}/uploads
-pub(super) async fn state(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn state<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
@@ -116,8 +117,8 @@ pub(super) async fn state(
 ///
 /// One multipart `image` field, with `X-Content-SHA256`, as the
 /// Sync upload takes it.
-pub(super) async fn upload(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn upload<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     headers: HeaderMap,
     multipart: Multipart,
@@ -127,8 +128,12 @@ pub(super) async fn upload(
     let database = paired_database(&state, &service, &client)
         .await?
         .ok_or_else(|| AppError::Forbidden(NOT_REGISTERED.into()))?;
-    let answer =
-        crate::server::remote_upload::receive_director_image(state, database, headers, multipart)
-            .await?;
+    let answer = crate::server::remote_upload::receive_director_image(
+        state.shared_server(),
+        database,
+        headers,
+        multipart,
+    )
+    .await?;
     Ok(super::pairing::no_store(answer))
 }

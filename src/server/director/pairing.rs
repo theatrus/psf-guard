@@ -1,5 +1,6 @@
 //! Separate Director credentials; never Sync keys or global operator tokens.
 use super::*;
+use crate::server::director::Host;
 use crate::{
     auth_registry::{hash_token, AccessRole},
     server::auth::RequestAccess,
@@ -18,14 +19,14 @@ const CLIENT_PREFIX: &str = "psfdrc_";
 const PROFILE_HEADER: &str = "x-psf-director-profile";
 const SCOPES: [&str; 3] = ["program:read", "checkin:write", "status:write"];
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/rigs/{rig}/pairing-token", axum::routing::post(issue))
-        .route("/pair", axum::routing::post(pair))
-        .route("/rigs/{rig}/clients", get(clients))
+        .route("/rigs/{rig}/pairing-token", axum::routing::post(issue::<S>))
+        .route("/pair", axum::routing::post(pair::<S>))
+        .route("/rigs/{rig}/clients", get(clients::<S>))
         .route(
             "/rigs/{rig}/clients/{client}",
-            axum::routing::delete(revoke),
+            axum::routing::delete(revoke::<S>),
         )
 }
 
@@ -53,8 +54,8 @@ pub(super) fn no_store(response: impl IntoResponse) -> Response {
 // The error is the response the auth middleware returns at once; boxing it
 // would add an allocation and nothing else.
 #[allow(clippy::result_large_err)]
-pub(in crate::server) async fn authorize(
-    state: &Arc<AppState>,
+pub(in crate::server) async fn authorize<S: Host>(
+    state: &Arc<S>,
     path: &str,
     method: &Method,
     headers: &HeaderMap,
@@ -86,7 +87,7 @@ pub(in crate::server) async fn authorize(
         // (including Sync) never falls through to an operator cookie or loopback.
         return if authorization.is_some()
             && (!secret.is_some_and(|s| s.starts_with("psfg_"))
-                || state.access.server_auth().is_none())
+                || state.access().server_auth().is_none())
         {
             Err(denied())
         } else {
@@ -218,8 +219,8 @@ struct Issue {
     catalog_id: Uuid,
 }
 
-async fn issue(
-    State(state): State<Arc<AppState>>,
+async fn issue<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Extension(access): Extension<RequestAccess>,
     Json(input): Json<Issue>,
@@ -261,8 +262,8 @@ struct Pair {
     client_name: String,
 }
 
-async fn pair(
-    State(state): State<Arc<AppState>>,
+async fn pair<S: Host>(
+    State(state): State<Arc<S>>,
     input: Result<Json<Pair>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     // Serde may quote a malformed field/value. Never reflect a pairing secret
@@ -337,8 +338,8 @@ async fn pair(
     .map_or_else(no_store, no_store)
 }
 
-async fn clients(
-    State(state): State<Arc<AppState>>,
+async fn clients<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Extension(access): Extension<RequestAccess>,
 ) -> Response {
@@ -362,8 +363,8 @@ struct Revoked {
     revoked: bool,
 }
 
-async fn revoke(
-    State(state): State<Arc<AppState>>,
+async fn revoke<S: Host>(
+    State(state): State<Arc<S>>,
     Path((rig, client)): Path<(Uuid, Uuid)>,
     Extension(access): Extension<RequestAccess>,
 ) -> Response {

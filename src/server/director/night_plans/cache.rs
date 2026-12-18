@@ -26,6 +26,7 @@
 //! get the kept view, and automatic work leaves it alone for a while.
 
 use super::*;
+use crate::server::director::Host;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::watch;
@@ -126,9 +127,9 @@ struct Catalog {
 
 impl Inputs {
     /// The inputs now, with every registered rig database.
-    fn read(state: &AppState, service: &Service) -> Self {
+    fn read<S: Host>(state: &S, service: &Service) -> Self {
         let catalogs = state
-            .databases
+            .databases()
             .read()
             .map(|databases| {
                 databases
@@ -166,7 +167,7 @@ impl Inputs {
         Self {
             meta: service.planning_rows.load(Ordering::Acquire),
             catalogs,
-            database_management: state.access.database_management_allowed(),
+            database_management: state.access().database_management_allowed(),
         }
     }
 
@@ -258,9 +259,9 @@ fn behind(view: &View, now: u64) -> bool {
 impl Cache {
     /// The night plans `request` asks for: kept, or computed now.
     /// `refresh` computes them again whatever is kept.
-    pub(super) async fn plan(
+    pub(super) async fn plan<S: Host>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         service: &Arc<Service>,
         request: Request,
         refresh: bool,
@@ -278,9 +279,9 @@ impl Cache {
 
     /// The night plans `request` asks for, for the server's own use: kept,
     /// or computed now as no one's work.
-    pub(super) async fn plan_unattended(
+    pub(super) async fn plan_unattended<S: Host>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         service: &Arc<Service>,
         request: Request,
     ) -> Outcome {
@@ -295,9 +296,9 @@ impl Cache {
 
     /// The kept view, when it can answer now; it starts its computation
     /// again when it aged.
-    fn kept(
+    fn kept<S: Host>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         service: &Arc<Service>,
         key: &str,
         request: &Request,
@@ -343,7 +344,7 @@ impl Cache {
     /// Compute again, one at a time and as no one's work, each view read in
     /// the last [`VIEWED_MS`] whose inputs changed or that aged, and let go
     /// of views no one read for [`KEPT_MS`].
-    pub(super) async fn refresh(&self, state: &Arc<AppState>, service: &Arc<Service>) {
+    pub(super) async fn refresh<S: Host>(&self, state: &Arc<S>, service: &Arc<Service>) {
         let now = now_ms();
         let inputs = Inputs::read(state, service);
         let due: Vec<(String, Request)> = {
@@ -363,7 +364,7 @@ impl Cache {
                 .collect()
         };
         for (key, request) in due {
-            if state.shutdown.is_stopping() {
+            if state.shutdown().is_stopping() {
                 return;
             }
             let reading = self.readings.fetch_add(1, Ordering::AcqRel);
@@ -387,9 +388,9 @@ impl Cache {
     /// Wait for a computation of `key` that read the inputs after
     /// `reading`: join the one under way when it did, or wait for it to end
     /// and start another.
-    async fn wait(
+    async fn wait<S: Host>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         service: &Arc<Service>,
         key: String,
         request: Request,
@@ -435,9 +436,9 @@ impl Cache {
     /// The computation of `key` under way, or a new one. It runs on its own
     /// task, so the view is kept even when the request that asked for it
     /// goes away.
-    fn start(
+    fn start<S: Host>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         service: &Arc<Service>,
         key: String,
         request: Request,
@@ -488,18 +489,20 @@ impl Cache {
         receiver
     }
 
-    async fn compute_kept(
+    async fn compute_kept<S: Host>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         service: &Arc<Service>,
         key: &str,
         request: Request,
         reading: u64,
         waiting: Waiting,
     ) -> Outcome {
-        let previews = &state.jobs.previews.night_plans;
+        let previews = &state.jobs().previews.night_plans;
         let run = match waiting {
-            Waiting::Person => previews.start(state, key.to_owned(), label(&request, waiting)),
+            Waiting::Person => {
+                previews.start(state.server(), key.to_owned(), label(&request, waiting))
+            }
             Waiting::Automatic => {
                 previews.start_unattended(key.to_owned(), label(&request, waiting))
             }
@@ -573,18 +576,17 @@ impl Cache {
 
     /// A request that is not kept: computed now as a person's work. A
     /// newer request for the same edited night stops it.
-    async fn run_once(&self, state: &Arc<AppState>, request: Request) -> Outcome {
+    async fn run_once<S: Host>(&self, state: &Arc<S>, request: Request) -> Outcome {
         let key = match (&request.override_draft, &request.ts_draft) {
             (Some(draft), _) => format!("edit:{}:{}", draft.rig, draft.date),
             (None, Some(draft)) => format!("edit:{}", draft.rig),
             (None, None) => format!("request:{}", self.next.fetch_add(1, Ordering::Relaxed)),
         };
-        let run =
-            state
-                .jobs
-                .previews
-                .night_plans
-                .start(state, key, label(&request, Waiting::Person));
+        let run = state.jobs().previews.night_plans.start(
+            state.server(),
+            key,
+            label(&request, Waiting::Person),
+        );
         let computed_at_ms = now_ms();
         let view = compute(state, request, run.stop()).await?;
         if !run.is_latest() {

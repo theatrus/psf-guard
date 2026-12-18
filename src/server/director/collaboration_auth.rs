@@ -1,6 +1,7 @@
 //! Host-owned collaboration authentication. No acquisition or token ingress API.
 use super::*;
 use crate::server::auth::{self, RequestAccess};
+use crate::server::director::Host;
 use axum::{
     http::{
         header::{HOST, ORIGIN},
@@ -35,7 +36,7 @@ pub(super) struct SessionState {
     background: Mutex<HashMap<Uuid, background::Record>>,
     transfers: Mutex<transfers::Progress>,
 }
-pub(super) fn forward_status(state: Arc<AppState>, rig: Uuid) {
+pub(super) fn forward_status<S: Host>(state: Arc<S>, rig: Uuid) {
     workflows::forward_status(state, rig);
 }
 struct Pending {
@@ -78,10 +79,16 @@ enum Action {
     Validate,
 }
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/rigs/{rig}/collaboration", get(list).post(create))
-        .route("/collaboration/{id}/{action}", axum::routing::post(action))
+        .route(
+            "/rigs/{rig}/collaboration",
+            get(list::<S>).post(create::<S>),
+        )
+        .route(
+            "/collaboration/{id}/{action}",
+            axum::routing::post(action::<S>),
+        )
         .merge(workflows::routes())
         .merge(transfers::routes())
 }
@@ -133,9 +140,9 @@ fn invalid() -> Failure {
 fn conflict() -> Failure {
     Failure(StatusCode::CONFLICT, "This agent is already registered or setup has an uncertain outcome; retain this binding and register a new connection explicitly")
 }
-fn registry(state: &AppState) -> Result<PathBuf, Failure> {
+fn registry<S: Host>(state: &S) -> Result<PathBuf, Failure> {
     state
-        .registry
+        .registry()
         .path
         .read()
         .map_err(|_| invalid())?
@@ -159,12 +166,12 @@ enum NotOperator {
     SignIn,
 }
 
-fn check_operator(
-    state: &AppState,
+fn check_operator<S: Host>(
+    state: &S,
     access: &RequestAccess,
     headers: &HeaderMap,
 ) -> Result<String, NotOperator> {
-    if !state.access.database_management_allowed()
+    if !state.access().database_management_allowed()
         || access.api_token
         || access.role != auth::AccessRole::ReadWrite
     {
@@ -182,7 +189,7 @@ fn check_operator(
             .ok_or(NotOperator::BadOrigin)?;
         let expected = reqwest::Url::parse(&format!("{}://{host}", origin.scheme()))
             .map_err(|_| NotOperator::BadOrigin)?;
-        let tauri = state.access.anonymous_trusted()
+        let tauri = state.access().anonymous_trusted()
             && matches!(
                 origin.as_str(),
                 "http://tauri.localhost/" | "https://tauri.localhost/" | "tauri://localhost"
@@ -194,11 +201,11 @@ fn check_operator(
             return Err(NotOperator::CrossOrigin);
         }
     }
-    auth::setup_owner(state, headers).ok_or(NotOperator::SignIn)
+    auth::setup_owner(state.server(), headers).ok_or(NotOperator::SignIn)
 }
 
-fn operator(
-    state: &AppState,
+fn operator<S: Host>(
+    state: &S,
     access: &RequestAccess,
     headers: &HeaderMap,
 ) -> Result<String, Failure> {
@@ -348,8 +355,8 @@ async fn view(path: PathBuf, b: ConnectionBinding) -> Result<ConnectionView, Fai
     };
     Ok(ConnectionView { binding: b, status })
 }
-async fn list(
-    State(state): State<Arc<AppState>>,
+async fn list<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Vec<ConnectionView>>>, Failure> {
     let service = enabled(&state)?;
@@ -376,8 +383,8 @@ async fn list(
     }
     Ok(Json(ApiResponse::success(result)))
 }
-async fn create(
-    State(state): State<Arc<AppState>>,
+async fn create<S: Host>(
+    State(state): State<Arc<S>>,
     Path(rig): Path<Uuid>,
     Extension(access): Extension<RequestAccess>,
     headers: HeaderMap,
@@ -408,8 +415,8 @@ async fn create(
     Ok(Json(ApiResponse::success(view(p, b).await?)))
 }
 
-async fn action(
-    State(state): State<Arc<AppState>>,
+async fn action<S: Host>(
+    State(state): State<Arc<S>>,
     Path((id, action)): Path<(Uuid, Action)>,
     Extension(access): Extension<RequestAccess>,
     headers: HeaderMap,
@@ -468,8 +475,8 @@ fn pending_insert(service: &Service, id: Uuid, p: Pending) -> Result<(), Failure
     pending.insert(id, p);
     Ok(())
 }
-async fn execute(
-    state: &AppState,
+async fn execute<S: Host>(
+    state: &S,
     service: Arc<Service>,
     id: Uuid,
     action: Action,

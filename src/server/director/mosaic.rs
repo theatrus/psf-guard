@@ -6,6 +6,7 @@
 //! in from Target Scheduler that already matches it is never activated.
 
 use super::*;
+use crate::server::director::Host;
 use crate::server::{
     database_context::DatabaseContext,
     sky_coverage::{stacks_for, SkyPreview},
@@ -486,13 +487,13 @@ impl Mosaic {
     }
 }
 
-pub(super) async fn get(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn get<S: Host>(
+    State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Mosaic>>, Error> {
     let service = enabled(&state)?;
     let catalogs: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .map_err(|_| Error::Internal)?
         .values()

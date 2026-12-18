@@ -4,6 +4,7 @@
 //! changes the registry, then deletes the rig with [`remove`].
 
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_meta::rig_removal::{RemovalBlocker, RigRemoval};
 
 #[derive(Serialize, ts_rs::TS)]
@@ -13,8 +14,8 @@ pub(super) struct Review {
     removal: Option<RigRemoval>,
 }
 
-pub(super) async fn preview(
-    State(state): State<Arc<AppState>>,
+pub(super) async fn preview<S: Host>(
+    State(state): State<Arc<S>>,
     Path(slug): Path<String>,
 ) -> Result<Json<ApiResponse<Review>>, Error> {
     let service = enabled(&state)?;
@@ -34,14 +35,14 @@ pub(super) async fn preview(
 /// Whether another registered database carries `catalog`'s identity, and so
 /// its rig: the same file under two names, or a copy of it. Removing one of
 /// them leaves the rig to the other.
-fn shared(
-    state: &AppState,
+fn shared<S: Host>(
+    state: &S,
     catalog: &DatabaseContext,
     instance: Uuid,
     identity: &CatalogIdentity,
 ) -> bool {
     let others: Vec<Arc<DatabaseContext>> = state
-        .databases
+        .databases()
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .values()
@@ -59,7 +60,7 @@ const OPEN_WORK: &str =
 /// Why the database's rig stops its removal, if anything does. A Director
 /// store that cannot be read does not: the database can still be removed,
 /// and [`remove`] then deletes what it can.
-pub(crate) async fn refusal(state: &Arc<AppState>, catalog: &DatabaseContext) -> Option<String> {
+pub(crate) async fn refusal<S: Host>(state: &Arc<S>, catalog: &DatabaseContext) -> Option<String> {
     let service = enabled(state).ok()?;
     let instance = service.instance_id;
     let identity = identity_of(instance, &catalog.database_path);
@@ -93,8 +94,8 @@ pub(crate) enum RemovalError {
 /// rig was deleted: a database with no rig, or a server without Director,
 /// has nothing to delete. A rig with collaboration records keeps them, since
 /// they can hold reports not sent yet, and adding the file back restores it.
-pub(crate) async fn remove(
-    state: &Arc<AppState>,
+pub(crate) async fn remove<S: Host>(
+    state: &Arc<S>,
     catalog: Arc<DatabaseContext>,
 ) -> Result<bool, RemovalError> {
     let Ok(service) = enabled(state) else {

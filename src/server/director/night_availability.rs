@@ -4,18 +4,19 @@
 //! only: marks never reach a program, the plugin or Target Scheduler.
 
 use super::*;
+use crate::server::director::Host;
 use psf_guard_director_core::night::NightDate;
 use psf_guard_director_meta::night_availability::{
     MarkEdit, MarkScope, NightMarks, MAX_NIGHTS_PER_READ,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) fn routes() -> Router<Arc<AppState>> {
+pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
     Router::new()
-        .route("/night-availability", get(list))
+        .route("/night-availability", get(list::<S>))
         .route(
             "/night-availability/{scope}/{id}",
-            axum::routing::put(save).delete(clear),
+            axum::routing::put(save::<S>).delete(clear::<S>),
         )
         .layer(DefaultBodyLimit::max(64 * 1024))
 }
@@ -59,8 +60,8 @@ fn scope_of(text: &str) -> Result<MarkScope, Error> {
     text.parse().map_err(|_| Error::Invalid)
 }
 
-async fn list(
-    State(state): State<Arc<AppState>>,
+async fn list<S: Host>(
+    State(state): State<Arc<S>>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ApiResponse<NightMarks>>, Error> {
     if query.from > query.to {
@@ -77,8 +78,8 @@ async fn list(
     Ok(Json(ApiResponse::success(marks)))
 }
 
-async fn save(
-    State(state): State<Arc<AppState>>,
+async fn save<S: Host>(
+    State(state): State<Arc<S>>,
     Path((scope, id)): Path<(String, Uuid)>,
     Json(body): Json<Save>,
 ) -> Result<Json<ApiResponse<NightMarks>>, Error> {
@@ -114,8 +115,8 @@ async fn save(
     Ok(Json(ApiResponse::success(saved)))
 }
 
-async fn clear(
-    State(state): State<Arc<AppState>>,
+async fn clear<S: Host>(
+    State(state): State<Arc<S>>,
     Path((scope, id)): Path<(String, Uuid)>,
     Json(body): Json<Clear>,
 ) -> Result<Json<ApiResponse<Cleared>>, Error> {
