@@ -91,9 +91,12 @@ describe('project priority controls', () => {
     expect(within(globalDefaults).getByRole('spinbutton', { name: 'Minimum altitude' })).toHaveValue(25);
     expect(within(globalDefaults).getByRole('spinbutton', { name: 'Meridian window' })).toHaveAttribute('placeholder', 'off');
     fireEvent.change(within(globalDefaults).getByRole('spinbutton', { name: 'Dither every' }), { target: { value: '3' } });
+    const flats = within(globalDefaults).getByRole('combobox', { name: 'Flats handling' });
+    expect(within(flats).getByRole('option', { name: 'Inherit (off)' })).toBeInTheDocument();
+    fireEvent.change(flats, { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save priority' }));
     await screen.findByText('Project priority saved.');
-    expect(saved[0].scheduling).toEqual({ minimum_altitude_degrees: 25, dither_every: 3 });
+    expect(saved[0].scheduling).toEqual({ minimum_altitude_degrees: 25, dither_every: 3, flats_handling: 1 });
 
     // A rig's limits are set in its setup, where Apply writes them.
     fireEvent.change(screen.getByLabelText('Priority scope'), { target: { value: 'rig' } });

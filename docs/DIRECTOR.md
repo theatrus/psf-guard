@@ -382,7 +382,8 @@ longer exposes per-project importance, weights, presets or switching scores.
 
 A plan carries Target Scheduler's per-project scheduling limits: minimum time,
 minimum and maximum altitude, custom horizon and its offset, meridian window,
-filter switch frequency, dither interval and smart exposure order. Set the defaults once on
+filter switch frequency, dither interval, smart exposure order and flats
+handling. Set the defaults once on
 a plan's **Priority and defaults** tab, for every plan or a site (pick the
 scope at the top). A rig's own are in its **Setup**, under **Limits and
 delivery**, beside the planning limits Director plans with. Set one plan's own
@@ -405,6 +406,29 @@ no scope plans is left alone. The preview lists each change as
 `<project> · scheduling limits`, for example
 `minimum altitude 10° → 30°`. Columns an older Target Scheduler schema lacks
 are skipped.
+
+### Flats handling
+
+**Flats handling** sets when Target Scheduler's flats instructions take flats
+for a project's lights. The choices match Target Scheduler's project editor:
+
+- **Off**: Target Scheduler takes no flats for the project.
+- **Within 1 day** to **Within 14 days**: take flats no more than that many
+  days after a night's lights. A longer period takes one set of flats per
+  filter at its end.
+- **Target completion**: take flats once every exposure plan of the target is
+  complete.
+- **Immediate flats only**: take flats only through Target Scheduler's
+  Immediate Flats instruction, after each target's session.
+
+To give every project on a rig the same value, open **Settings › Rig setup**,
+choose the rig, and set **Flats handling** under **Limits and delivery**.
+Click **Save rig profile**. The section below the field then lists each
+project whose value differs. Click **Apply to N projects** to write the value
+into every project in the rig's Target Scheduler database, including projects
+with no frames yet. Projects that PSF Guard creates on the rig take it too. Target Scheduler stores the
+value in the project's `flatsHandling` column: 0 for Off, the number of days,
+100 for Target completion and 200 for Immediate flats only.
 
 ### Pause a Director plan around transit
 

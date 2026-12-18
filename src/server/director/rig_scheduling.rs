@@ -480,4 +480,72 @@ mod tests {
             ]
         );
     }
+
+    /// A rig's flats handling reaches every project, inactive ones and those
+    /// with no frames included, and reads as Target Scheduler names it.
+    #[test]
+    fn a_rig_s_flats_handling_is_compared_and_written() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE project (Id INTEGER PRIMARY KEY, guid TEXT, name TEXT,
+                    state INTEGER, flatsHandling INTEGER);
+                 INSERT INTO project VALUES
+                    (1, NULL, 'Off', 1, 0), (2, NULL, 'Daily', 1, 1),
+                    (3, NULL, 'Completion', 0, 100), (4, NULL, 'Fortnight', 1, 14);",
+            )
+            .unwrap();
+        let rig = SchedulingOverrides {
+            flats_handling: Some(1),
+            ..Default::default()
+        };
+        let source = Source {
+            scope: Scope::Rig,
+            id: Uuid::nil().to_string(),
+            revision: 1,
+        };
+        let defaults = resolve_scheduling(&[(&rig, source)]);
+        let planned = plan(&connection, &defaults, &BTreeMap::new(), &BTreeSet::new()).unwrap();
+        let changed: Vec<(&str, &str, &str, &str)> = planned
+            .projects
+            .iter()
+            .flat_map(|project| {
+                project.changes.iter().map(|change| {
+                    (
+                        project.name.as_str(),
+                        change.label,
+                        change.was.as_str(),
+                        change.now.as_str(),
+                    )
+                })
+            })
+            .collect();
+        assert_eq!(
+            changed,
+            [
+                (
+                    "Completion",
+                    "flats handling",
+                    "at target completion",
+                    "within 1 day"
+                ),
+                (
+                    "Fortnight",
+                    "flats handling",
+                    "within 14 days",
+                    "within 1 day"
+                ),
+                ("Off", "flats handling", "off", "within 1 day"),
+            ]
+        );
+        assert_eq!(planned.matching, 1);
+        assert_eq!(
+            planned.writes,
+            [
+                (3, "flatsHandling", 1.0),
+                (4, "flatsHandling", 1.0),
+                (1, "flatsHandling", 1.0)
+            ]
+        );
+    }
 }

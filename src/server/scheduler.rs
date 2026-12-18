@@ -585,9 +585,9 @@ pub fn update_project(
         }
         // Valid values per Target Scheduler: 0 = off, 1..=7 = session
         // cadence, 100 = target completion, 200 = immediate.
-        if !((0..=7).contains(&flats_handling) || flats_handling == 100 || flats_handling == 200) {
+        if !psf_guard_director_meta::preferences::FLATS_HANDLING_VALUES.contains(&flats_handling) {
             return Err(AppError::BadRequest(
-                "flats handling must be 0-7, 100 (target completion), or 200 (immediate)".into(),
+                "flats handling must be 0 (off), 1, 2, 3, 5, 7, 10 or 14 days, 100 (target completion) or 200 (immediate flats only)".into(),
             ));
         }
     }
