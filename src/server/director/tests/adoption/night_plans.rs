@@ -593,6 +593,80 @@ async fn marks_round_trip_and_clip_the_nights_they_cover() {
     );
 }
 
+/// A rig's own download time and autofocus runs change its owed hours and
+/// its estimated schedule, and the view lists the timings it used and
+/// which scope set each.
+#[tokio::test]
+async fn a_rigs_own_timings_change_its_owed_hours_and_schedule() {
+    let a = activated().await;
+    place(&a).await;
+    // More frames than a night holds, so the schedule fills the night.
+    project(&a, "Sample", 25.0, 400, 0);
+    let body = json!({"nights": 2, "start_ms": START_MS, "schedule_nights": 1, "fidelity": "estimate", "plan_from_ms": START_MS});
+    let plan = |body: Value| {
+        let app = a.f.app.clone();
+        async move {
+            let (status, planned) = call(&app, "POST", "/night-plans", body, None).await;
+            assert_eq!(status, StatusCode::OK, "{planned}");
+            planned["data"]["rigs"][0].clone()
+        }
+    };
+    let before = plan(body.clone()).await;
+    assert_eq!(before["timing"]["values"]["download_seconds"], 15.0);
+    assert!(before["timing"]["sources"].as_object().unwrap().is_empty());
+    let owed = |rig: &Value| {
+        rig["plans"][0]["targets"][0]["hours_owed"]
+            .as_f64()
+            .unwrap()
+    };
+    let count = before["plans"][0]["targets"][0]["frames_owed"]
+        .as_f64()
+        .unwrap();
+    // Each frame's 300 s and 15 s to download.
+    let expected = count * 315.0 / 3600.0;
+    assert!((owed(&before) - expected).abs() < 1e-9, "{}", owed(&before));
+    let frames = |rig: &Value| rig["schedule"]["nights"][0]["frames"].as_u64().unwrap();
+
+    let path = format!("/preferences/rig/{}", a.rig);
+    let (_, preferences) = call(&a.f.app, "GET", &path, Value::Null, None).await;
+    let mut settings = preferences["data"].clone();
+    settings["timing"] = json!({"download_seconds": 45.0, "autofocus_seconds": 240.0, "autofocus_every_minutes": 60});
+    let (status, saved) = call(&a.f.app, "PUT", &path, settings, None).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+
+    let after = plan(body).await;
+    let timing = &after["timing"];
+    assert_eq!(timing["values"]["download_seconds"], 45.0);
+    assert_eq!(timing["values"]["dither_seconds"], 15.0);
+    assert_eq!(timing["sources"]["download_seconds"]["scope"], "rig");
+    assert!(timing["sources"]["dither_seconds"].is_null());
+    // Each frame now adds 45 s to download and its share of 240 s of
+    // autofocus an hour: 345 s × (1 + 240 / 3600).
+    let expected = count * 345.0 * (1.0 + 240.0 / 3600.0) / 3600.0;
+    assert!(
+        (owed(&after) - expected).abs() < 1e-9,
+        "{} vs {expected}",
+        owed(&after)
+    );
+    let overheads = &after["schedule"]["assumptions"]["overheads"];
+    assert_eq!(overheads["per_exposure_seconds"], 45.0);
+    assert_eq!(overheads["autofocus_every_minutes"], 60);
+    assert!(
+        frames(&after) < frames(&before),
+        "{} vs {}",
+        frames(&after),
+        frames(&before)
+    );
+    let runs: u64 = after["schedule"]["nights"][0]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|block| block["runs"].as_array().unwrap())
+        .map(|run| run["autofocus_runs"].as_u64().unwrap())
+        .sum();
+    assert!(runs >= 2, "{runs}");
+}
+
 #[tokio::test]
 async fn a_target_scheduler_rig_gets_a_schedule_and_its_database_is_left_alone() {
     let a = activated().await;

@@ -50,6 +50,12 @@ pub struct Overheads {
     pub target_change_seconds: f64,
     pub filter_change_seconds: f64,
     pub dither_seconds: f64,
+    /// One autofocus run.
+    pub autofocus_seconds: f64,
+    /// Minutes between autofocus runs; 0 leaves autofocus out. A run comes
+    /// before a night's first exposure and before the first exposure that
+    /// starts this long after the last run.
+    pub autofocus_every_minutes: u32,
 }
 
 impl Default for Overheads {
@@ -59,6 +65,8 @@ impl Default for Overheads {
             target_change_seconds: 90.0,
             filter_change_seconds: 10.0,
             dither_seconds: 15.0,
+            autofocus_seconds: 120.0,
+            autofocus_every_minutes: 0,
         }
     }
 }
@@ -145,6 +153,8 @@ pub struct FilterRun {
     pub exposure_seconds: f64,
     pub frames: u32,
     pub dithers: u32,
+    /// Autofocus runs before the run's exposures.
+    pub autofocus_runs: u32,
     pub start_ms: u64,
     pub end_ms: u64,
     /// The Moon over the run, as the site sees it. `None` when the target
@@ -480,6 +490,8 @@ fn run_night(
     let mut at = start;
     let mut previous: Option<usize> = None;
     let mut last_filter: Option<String> = None;
+    // When the night's last autofocus run started.
+    let mut last_autofocus: Option<i64> = None;
     let mut calls = 0;
     while at < end && calls < MAX_CALLS_PER_NIGHT {
         calls += 1;
@@ -520,6 +532,7 @@ fn run_night(
                 let filter = planner.targets[target].all[exposure].filter.clone();
                 let mut before = 0.0;
                 let mut after = 0.0;
+                let mut autofocus = false;
                 if let Some(estimate) = estimate {
                     let overheads = &estimate.overheads;
                     if slew {
@@ -530,6 +543,11 @@ fn run_night(
                     }
                     if dither {
                         before += overheads.dither_seconds;
+                    }
+                    let every = i64::from(overheads.autofocus_every_minutes) * 60_000;
+                    autofocus = every > 0 && last_autofocus.is_none_or(|last| at - last >= every);
+                    if autofocus {
+                        before += overheads.autofocus_seconds;
                     }
                     after = overheads.per_exposure_seconds;
                 }
@@ -571,11 +589,15 @@ fn run_night(
                         exposure,
                         slew,
                         dither,
+                        autofocus,
                         start: at,
                         finish,
                     },
                     decision,
                 );
+                if autofocus {
+                    last_autofocus = Some(at);
+                }
                 if request.mode == Mode::Preview
                     && let Some(previous) = previous
                     && previous != target
@@ -775,13 +797,14 @@ fn decide(planner: &Planner, chosen: usize, continued: bool) -> Decision {
 }
 
 /// One exposure the simulation takes: the target and exposure plan
-/// indices, whether a slew or a dither comes first, and when it starts and
-/// finishes.
+/// indices, whether a slew, a dither or an autofocus run comes first, and
+/// when it starts and finishes.
 struct Shot {
     target: usize,
     exposure: usize,
     slew: bool,
     dither: bool,
+    autofocus: bool,
     start: i64,
     finish: i64,
 }
@@ -792,6 +815,7 @@ fn record(night: &mut NightSchedule, planner: &Planner, shot: Shot, decision: De
         exposure,
         slew,
         dither,
+        autofocus,
         start,
         finish,
     } = shot;
@@ -820,6 +844,7 @@ fn record(night: &mut NightSchedule, planner: &Planner, shot: Shot, decision: De
         Some(run) if run.exposure_plan_id == plan.plan.id && run.end_ms == ms(start) => {
             run.frames += 1;
             run.dithers += u32::from(dither);
+            run.autofocus_runs += u32::from(autofocus);
             run.end_ms = ms(finish);
         }
         _ => block.runs.push(FilterRun {
@@ -828,6 +853,7 @@ fn record(night: &mut NightSchedule, planner: &Planner, shot: Shot, decision: De
             exposure_seconds: plan.seconds,
             frames: 1,
             dithers: u32::from(dither),
+            autofocus_runs: u32::from(autofocus),
             start_ms: ms(start),
             end_ms: ms(finish),
             moon: None,

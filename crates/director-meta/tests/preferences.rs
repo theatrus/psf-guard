@@ -452,6 +452,106 @@ fn scheduling_limits_inherit_and_say_where_each_came_from() {
     assert!(resolve_scheduling(&[]).sources.is_empty());
 }
 
+/// Forecast timings resolve global, site, rig, each saying where it came
+/// from; one rig's timing leaves another's alone, a project cannot set
+/// them, and out-of-range values are refused.
+#[test]
+fn forecast_timings_inherit_by_rig_and_say_where_each_came_from() {
+    use psf_guard_director_meta::preferences::{TimingOverrides, TimingValues};
+    let dir = TempDir::new().unwrap();
+    let mut store = MetaStore::create(&dir.path().join("meta.sqlite")).unwrap();
+    let rig = store.create_rig(Uuid::new_v4(), "Rig").unwrap().id;
+    let other = store.create_rig(Uuid::new_v4(), "Other rig").unwrap().id;
+    let site = store.create_site(Uuid::new_v4(), "Site").unwrap().id;
+    let project = store.create_project(Uuid::new_v4(), "Project").unwrap().id;
+    let untouched = store
+        .effective_observing_preferences(rig, None)
+        .unwrap()
+        .timing;
+    assert_eq!(untouched.values, TimingValues::default());
+    assert_eq!(untouched.values.download_seconds, 15.0);
+    assert_eq!(untouched.values.autofocus_every_minutes, 0);
+    assert!(untouched.sources.is_empty());
+
+    let mut global = Settings::empty(Scope::Global, store.instance_id());
+    global.timing.dither_seconds = Some(25.0);
+    global.timing.download_seconds = Some(8.0);
+    store.save_observing_settings(&global).unwrap();
+    let mut settings = Settings::empty(Scope::Site, site);
+    settings.timing.autofocus_every_minutes = Some(60);
+    store.save_observing_settings(&settings).unwrap();
+    let mut settings = Settings::empty(Scope::Rig, rig);
+    settings.site_id = Some(site);
+    settings.timing.download_seconds = Some(3.5);
+    settings.timing.autofocus_seconds = Some(180.0);
+    store.save_observing_settings(&settings).unwrap();
+
+    let resolved = store
+        .effective_observing_preferences(rig, Some(project))
+        .unwrap()
+        .timing;
+    assert_eq!(resolved.values.download_seconds, 3.5);
+    assert_eq!(resolved.values.dither_seconds, 25.0);
+    assert_eq!(resolved.values.autofocus_every_minutes, 60);
+    assert_eq!(resolved.values.autofocus_seconds, 180.0);
+    assert_eq!(resolved.values.target_change_seconds, 90.0);
+    let scope = |field: &str| resolved.sources.get(field).map(|source| source.scope);
+    assert_eq!(scope("download_seconds"), Some(Scope::Rig));
+    assert_eq!(scope("dither_seconds"), Some(Scope::Global));
+    assert_eq!(scope("autofocus_every_minutes"), Some(Scope::Site));
+    assert_eq!(scope("target_change_seconds"), None);
+
+    // The other rig, on no site, gets the global timings only.
+    let other = store
+        .effective_observing_preferences(other, None)
+        .unwrap()
+        .timing;
+    assert_eq!(other.values.download_seconds, 8.0);
+    assert_eq!(other.values.autofocus_every_minutes, 0);
+
+    // A project cannot set them; out of range is refused.
+    let mut settings = Settings::empty(Scope::Project, project);
+    settings.timing.download_seconds = Some(5.0);
+    assert!(matches!(
+        store.save_observing_settings(&settings),
+        Err(Error::InvalidInput)
+    ));
+    for bad in [
+        TimingOverrides {
+            download_seconds: Some(-1.0),
+            ..Default::default()
+        },
+        TimingOverrides {
+            dither_seconds: Some(f64::INFINITY),
+            ..Default::default()
+        },
+        TimingOverrides {
+            target_change_seconds: Some(3_601.0),
+            ..Default::default()
+        },
+        TimingOverrides {
+            autofocus_every_minutes: Some(24 * 60 + 1),
+            ..Default::default()
+        },
+    ] {
+        let mut settings = store.observing_settings(Scope::Rig, rig).unwrap();
+        settings.timing = bad;
+        assert!(matches!(
+            store.save_observing_settings(&settings),
+            Err(Error::InvalidInput)
+        ));
+    }
+    // Settings with no timings serialise as before, and a stored rig's
+    // timings survive a reopen.
+    assert!(!serde_json::to_string(&Settings::empty(Scope::Rig, rig))
+        .unwrap()
+        .contains("timing"));
+    drop(store);
+    let store = MetaStore::open(&dir.path().join("meta.sqlite")).unwrap();
+    let reopened = store.observing_settings(Scope::Rig, rig).unwrap();
+    assert_eq!(reopened.timing.download_seconds, Some(3.5));
+}
+
 /// A deleted plan leaves no preferences behind, and leaves every project
 /// order, so the order can be saved again.
 #[test]
