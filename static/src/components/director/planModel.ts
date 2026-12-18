@@ -49,7 +49,7 @@ export function libraryFor(bandpassId: string, library: DirectorLibraryTemplate[
 /** A library template as a plan binds to it: by its library GUID and its
  *  settings, with no row id, since the rig database has no such row yet. */
 export function libraryChoice(template: DirectorLibraryTemplate): DirectorTemplateChoice {
-  return { template_guid: template.id, template_id: null, name: template.name, filter_name: template.filter_name, gain: template.gain, offset: template.offset, bin: template.bin, readout_mode: template.readout_mode, moon: template.moon };
+  return { template_guid: template.id, template_id: null, name: template.name, filter_name: template.filter_name, gain: template.gain, offset: template.offset, bin: template.bin, readout_mode: template.readout_mode, moon: template.moon, dither_every: template.dither_every ?? null };
 }
 
 export function newLibraryContribution(objective: DirectorObjective, rig: DirectorRigProfileSummary, template: DirectorLibraryTemplate): DirectorContribution {
@@ -64,14 +64,17 @@ const sameMoon = (wanted: DirectorMoonPolicy | undefined, found: DirectorMoonPol
 
 /** The rig's own template a library choice already names: the row
  *  activation wrote under the library GUID, or one with the same filter,
- *  camera settings and Moon rules. Activation picks that row rather than
+ *  camera settings, Moon rules and, when the choice sets one, dither
+ *  interval. Activation picks that row rather than
  *  writing the library's (`resolve_template`), so the library adds nothing
  *  for this rig. */
 export function ownTwin(choice: DirectorTemplateChoice, templates: DirectorTemplate[]): DirectorTemplate | undefined {
   const filter = (name: string) => name.trim().toLowerCase();
   const unset = (value: number | null | undefined) => value === null || value === undefined || value < 0 ? -1 : value;
   const bin = (value: number | null | undefined) => value === null || value === undefined || value < 1 ? 1 : value;
-  const fits = (template: DirectorTemplate) => filter(template.filter_name) === filter(choice.filter_name) && sameMoon(choice.moon, template.moon);
+  // A choice with its own dither interval needs a row with that interval.
+  const fits = (template: DirectorTemplate) => filter(template.filter_name) === filter(choice.filter_name) && sameMoon(choice.moon, template.moon)
+    && (choice.dither_every == null || template.dither_every === choice.dither_every);
   const guid = choice.template_guid?.toLowerCase();
   return (guid ? templates.find(template => template.guid?.toLowerCase() === guid && fits(template)) : undefined)
     ?? templates.find(template => fits(template) && unset(template.gain) === unset(choice.gain) && unset(template.offset) === unset(choice.offset)
@@ -115,7 +118,7 @@ export function templatesFor(bandpassId: string, templates: DirectorTemplate[]):
 }
 
 export function choiceFrom(template: DirectorTemplate): DirectorTemplateChoice {
-  return { template_guid: template.guid, template_id: template.id, name: template.name, filter_name: template.filter_name, gain: template.gain, offset: template.offset, bin: template.bin, readout_mode: template.readout_mode, moon: template.moon };
+  return { template_guid: template.guid, template_id: template.id, name: template.name, filter_name: template.filter_name, gain: template.gain, offset: template.offset, bin: template.bin, readout_mode: template.readout_mode, moon: template.moon, dither_every: template.dither_every };
 }
 
 /** The template's own default when it is a usable sub length, else the

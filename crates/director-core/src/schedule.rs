@@ -331,7 +331,10 @@ pub fn simulate(request: &ScheduleRequest) -> Result<Schedule, Error> {
         );
         let mut last_target: Option<String> = None;
         let mut last_filter: Option<String> = None;
-        let mut since_dither: u32 = 0;
+        // Exposures of each filter since its last dither, as the executor
+        // counts them: a new target clears every count, and a dither
+        // clears the count of the filter it precedes.
+        let mut since_dither: std::collections::HashMap<String, u32> = Default::default();
         let dither_every = request.program.configuration.dither_every;
         let mut steps = 0;
         while at < dark.end_ms && steps < MAX_STEPS_PER_NIGHT {
@@ -379,9 +382,13 @@ pub fn simulate(request: &ScheduleRequest) -> Result<Schedule, Error> {
                     let filter_change =
                         last_filter.as_deref() != Some(resolved.recipe.filter_id.as_str());
                     if target_change {
-                        since_dither = 0;
+                        since_dither.clear();
                     }
-                    let dither = dither_every > 0 && since_dither >= dither_every;
+                    let cadence = resolved.recipe.dither_override.unwrap_or(dither_every);
+                    let count = since_dither
+                        .entry(resolved.recipe.filter_id.clone())
+                        .or_default();
+                    let dither = cadence > 0 && *count >= cadence;
                     let goal = goals
                         .iter_mut()
                         .find(|g| g.id == goal_id)
@@ -404,7 +411,7 @@ pub fn simulate(request: &ScheduleRequest) -> Result<Schedule, Error> {
                         reason,
                         priority: geometry.priority(&goal_id).unwrap_or(goal.priority),
                     });
-                    since_dither = if dither { 1 } else { since_dither + 1 };
+                    *count = if dither { 1 } else { *count + 1 };
                     last_target = Some(resolved.target.id.clone());
                     last_filter = Some(resolved.recipe.filter_id.clone());
                     let rate = request.acceptance.get(&goal_id).copied().unwrap_or(1.0);

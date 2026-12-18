@@ -30,6 +30,7 @@ fn plan(project: Uuid, rig: Uuid) -> PlanDraft {
                 bin: Some(1),
                 readout_mode: None,
                 moon: None,
+                dither_every: None,
             },
             exposure_seconds: 300.0,
             panel_ids: vec![],

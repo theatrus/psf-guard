@@ -475,6 +475,8 @@ export interface DirectorTemplate {
   readout_mode: number | null;
   default_exposure: number;
   moon?: DirectorMoonPolicy;
+  /** Exposures of this filter between dithers; 0 never dithers. Absent uses the project's interval, or the Director Session's. */
+  dither_every?: number;
   bandpass: DirectorBandpass;
 }
 export interface DirectorTemplateList { catalog_slug: string; catalog_name: string; rig: DirectorIdentity | null; templates: DirectorTemplate[]; /** Templates left out by name, with why. */ warnings?: string[]; /** Templates of the database's other N.I.N.A. profiles, left out: the rig uses its own profile's. */ other_profile_templates?: number }
@@ -491,6 +493,8 @@ export interface DirectorLibraryTemplate {
   readout_mode: number | null;
   default_exposure_seconds: number;
   moon?: DirectorMoonPolicy;
+  /** Exposures of this filter between dithers; 0 never dithers. Absent uses the project's interval, or the Director Session's. */
+  dither_every?: number | null;
   updated_at_ms: number;
   bandpass: DirectorBandpass;
 }
@@ -506,6 +510,8 @@ export interface DirectorTemplateChoice {
   bin: number | null;
   readout_mode: number | null;
   moon?: DirectorMoonPolicy;
+  /** Absent leaves the interval to the rig's template. */
+  dither_every?: number | null;
 }
 export interface DirectorContribution {
   id: string;
