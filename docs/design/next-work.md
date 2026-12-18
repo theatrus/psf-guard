@@ -31,7 +31,7 @@ with them.
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
 | 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` and `stack_preview` still use `AppState` |
-| 11 | [Starting values measured from the picture](#other-items) | Not started |
+| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Proposed (2026-12-17); waits for the decisions at the end of its section |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
 The sizes under [PSF Guard's oldest code](#psf-guards-oldest-code) were
@@ -554,6 +554,93 @@ lines for little gain.
 
 ## Features missing in PSF Studio
 
+### Starting values measured from the picture
+
+Proposed on 2026-12-09 in a few lines of the PSF Studio design record
+(under *Starting values and checks*). Written out on 2026-12-17 for a
+decision; nothing is built.
+
+A new step starts with the values in `step_defaults.rs`. Some of those
+values should depend on the picture, and today they are fixed:
+
+- **Deconvolution's star width.** A new step starts at 3.1 pixels. The
+  same width is fixed in other places too: 3.1 in the server's stack
+  previews, 3.0 in the server's Studio flow, and 2.5 where a store is
+  prepared. Seiza's `DeconvolutionConfig::conservative` takes the width
+  as an argument because it should be measured. A width wider than the
+  stars sharpens too hard and rings; a narrower one does little.
+- **Black point.** A new step makes 0.1 of the brightness black. On a
+  picture whose sky sits above 0.1 after its stretch, that leaves the sky
+  grey. On one whose sky sits well below, it cuts faint light.
+- **Noise reduction.** The tool's own default strength applies whatever
+  the input's signal over noise.
+- **Scales.** Background extraction's **Scale** and **Object
+  protection**, Multiscale HDR's **Scale** and Local histogram
+  equalization's radius do not depend on how large the object is in the
+  frame.
+
+#### Proposal
+
+One function beside `starting_settings`:
+`measured_settings(operation, evidence) -> Option<Value>`. `evidence` holds
+what was measured about one input or the picture. Each field is optional:
+
+- the sky's level and the noise of one pixel (`signal_noise::SkyNoise`,
+  from Seiza's `frame_noise` and `sky_level`);
+- the stars' width, as the middle of Seiza's PSF field
+  (`seiza_deconvolution` reports each channel's FWHM range);
+- the share of samples at black and at white after the input's stretch;
+- the catalog object's size in pixels, from its size and the plate scale.
+
+When a measurement is missing, the step starts with the fixed value, as
+grading does when evidence is missing. A measured value is written into
+the step when the step is made, so the picture opens the same way next
+time. Nothing is measured again without a person asking.
+
+Values are measured from pixels, not from headers: a frame's recorded
+HFR or the catalog's FWHM may help as a check, but the stack's own stars
+decide.
+
+Order of work, one pull request each, each value tried on real stacks
+before it replaces the fixed one:
+
+1. **Deconvolution's star width**, measured from the input's stars. All
+   four fixed widths above take the measured one. Compare on the same
+   stacks: the stars' width after deconvolution, and Seiza's check of the
+   stars' profiles for ringing.
+2. **Black point**, set from the sky's level and noise after the stretch,
+   so that the sky's noise stays above black. Compare the share of sky
+   samples at black.
+3. **Background extraction's Scale and Object protection**, from the
+   object's size, so that the model does not take the object for sky.
+4. **Noise reduction** and the multiscale scales, only if steps 1 to 3
+   show that measured values do better than fixed ones.
+
+A value stays fixed if it does worse than the fixed one on any of the
+stacks it is tried on. No new threshold is chosen in this work: a value
+is measured and used, or it stays fixed.
+
+The browser's editor reads fixed values from
+`static/src/generated/stepDefaults.json`, which cannot hold values for one
+picture. A measured value therefore has to come from the server for the
+stack at hand. The server can measure each stack once, when the stack job
+builds it, and store the evidence beside the stack. The editor then reads
+stored numbers, and no request handler measures anything.
+
+#### Decisions needed
+
+1. Start with Deconvolution's star width alone, or with the width and
+   Black point together?
+2. Should the inspector mark a measured value, for example with
+   "Measured: 2.7 px" under the slider, and offer a button that measures
+   again?
+3. When there is no evidence, such as no stars found, should the step
+   start with the fixed value without a note, or with a note that says
+   the value was not measured?
+4. On the server, should the evidence be measured as part of every stack
+   job, which adds a star detection pass to each stack, or only when the
+   editor first asks for it, as a job of its own?
+
 ### Seiza's star removal
 
 Seiza 0.72.2 added a star removal model, `starless-v1-x74`. PSF Studio's
@@ -609,8 +696,6 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
 
 ### Other items
 
-- **Starting values measured from the picture.** Proposed on 2026-12-09, not
-  built.
 - **Updates for PSF Studio on its own.** Studio shows that a release is out
   and opens the release page. It does not install the update.
 - **PSD/PSB export.** Not started.
