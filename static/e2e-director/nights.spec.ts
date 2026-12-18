@@ -84,7 +84,7 @@ test('Nights shows every rig across the coming nights, a night\'s schedule, and 
     // Live says what each rig plans tonight and links to the night.
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/#/rigs');
-    const tonight = page.getByTestId('director-dashboard').getByRole('link', { name: /clear/ }).first();
+    const tonight = page.getByTestId('rig-cards').getByRole('link', { name: /clear/ }).first();
     await expect(tonight).toBeVisible({ timeout: 30_000 });
     await shot(page, 'rigs-live', name => testInfo.outputPath(name));
     await tonight.click();
