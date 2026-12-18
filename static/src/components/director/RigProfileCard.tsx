@@ -22,6 +22,10 @@ import { workspacePanel } from './workspacePanel';
 import { applyDefaults, describeSource, editFromForm, fieldOfView, filterNames, formFromProfile, formatFieldOfView, opticsFromForm, type RigProfileForm } from './rigProfileForm';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 
+/** The rig box width, in CSS pixels, above which Rig setup lists its sections
+ * beside the section. Keep it equal to the container query in DirectorPage.css. */
+const RIG_SETUP_SIDE_LIST_WIDTH = 900;
+
 const message = (error: unknown) => isAxiosError(error)
   ? error.response?.data?.error || error.message
   : error instanceof Error ? error.message : 'Rig profile request failed';
@@ -90,8 +94,18 @@ export default function RigProfileCard({ slug, syncPlugin, initialTab }: {
   const [collaborationVisited, setCollaborationVisited] = useState(false);
   // Kept once opened, so its unsaved template edits survive a tab switch.
   const [templatesVisited, setTemplatesVisited] = useState(initialTab === 'templates');
+  // The section list stands beside the section while the rig's box is wider
+  // than RIG_SETUP_SIDE_LIST_WIDTH, as the container query in DirectorPage.css
+  // draws it; arrow keys follow the same orientation.
+  const profile = useRef<HTMLElement>(null);
   const [vertical, setVertical] = useState(() => window.matchMedia?.('(min-width: 800px)').matches ?? false);
   useEffect(() => {
+    const box = profile.current;
+    if (box && typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(([entry]) => setVertical(entry.contentRect.width > RIG_SETUP_SIDE_LIST_WIDTH));
+      observer.observe(box);
+      return () => observer.disconnect();
+    }
     const media = window.matchMedia?.('(min-width: 800px)');
     if (!media) return;
     const update = () => setVertical(media.matches);
@@ -215,7 +229,7 @@ export default function RigProfileCard({ slug, syncPlugin, initialTab }: {
   const disabled = !canWrite || save.isPending || stale;
   const optics = form ? opticsFromForm(form) : null;
   const preview = optics ? fieldOfView(optics) : null;
-  return <section className="rig-profile" aria-label="Rig profile">
+  return <section ref={profile} className="rig-profile" aria-label="Rig profile">
     <div className="director-toolbar rig-profile-heading"><h4>Setup</h4></div>
     {loaded.isPending && <p role="status">Loading rig profile...</p>}
     {/* A database with no rig yet still pairs the Sync plugin; its record line

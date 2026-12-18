@@ -6,6 +6,13 @@
 
 ## Changes
 
+- In Settings, a rig's pages, **Sites** and **Exposure templates** use the
+  full width of Settings, which stays centered on a wide screen. Before, they
+  sat in a narrow column at the left. When the rig's page is narrow, **Rig
+  setup** lists its sections in a row of tabs above the section, so the
+  **Target Scheduler templates** table shows every column on a laptop
+  screen. In a narrower window the table scrolls sideways in its own box.
+  ([#1300](https://github.com/theatrus/psf-guard/issues/1300))
 - A project's Target Scheduler settings include **Smart exposure order**,
   which you can turn on or off there. The MCP server's
   `get_project_scheduler` and `list_projects` tools, and the matching API
