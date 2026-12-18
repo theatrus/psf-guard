@@ -2272,6 +2272,12 @@
   max-width: 62rem;
 }
 
+/* Rigs, sites and exposure templates hold wide tables: they use the whole
+   page, which stays centered once it reaches its maximum width. */
+.tauri-settings .settings-setups.director-embedded {
+  max-width: none;
+}
+
 .tauri-settings .settings-setups > * {
   min-width: 0;
   margin: 0;

@@ -523,7 +523,9 @@ pub struct ProjectChangesArgs {
     /// Only the fields to change: `name`, `description`, `state`,
     /// `priority`, `minimum_time`, `minimum_altitude`, `maximum_altitude`,
     /// `use_custom_horizon`, `horizon_offset`, `meridian_window`,
-    /// `filter_switch_frequency`, … as `get_project_scheduler` spells them.
+    /// `filter_switch_frequency`, `dither_every`, `flats_handling`,
+    /// `smart_exposure_order`, … as `get_project_scheduler` spells them.
+    /// An unknown field is refused by name and nothing changes.
     pub changes: Value,
 }
 
@@ -1906,7 +1908,7 @@ impl PsfGuardMcp {
     }
 
     #[tool(
-        description = "Change a project's Target Scheduler settings: send only the fields to change (priority, state, altitude limits, meridian window, …). Needs write access."
+        description = "Change a project's Target Scheduler settings: send only the fields to change (priority, state, altitude limits, meridian window, flats handling, smart exposure order, …). An unknown field is refused by name and nothing changes. Needs write access."
     )]
     async fn update_project(
         &self,
