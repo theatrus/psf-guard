@@ -5,7 +5,7 @@ use super::*;
 const START_MS: u64 = 1_790_294_400_000;
 
 /// Give the rig a Los Angeles site with a rig minimum of 25°.
-async fn place(a: &Activated) {
+pub(super) async fn place(a: &Activated) {
     let (_, view) = call(
         &a.f.app,
         "GET",
@@ -28,7 +28,13 @@ async fn place(a: &Activated) {
 
 /// A Target Scheduler project of the rig's profile with one target and one
 /// H-alpha exposure plan on the template the fixture made.
-fn project(a: &Activated, name: &str, minimum_altitude: f64, desired: u32, accepted: u32) -> i64 {
+pub(super) fn project(
+    a: &Activated,
+    name: &str,
+    minimum_altitude: f64,
+    desired: u32,
+    accepted: u32,
+) -> i64 {
     a.db.execute(
         "INSERT INTO project (profileId, name, state, priority, minimumtime, minimumaltitude, usecustomhorizon,
             horizonoffset, meridianwindow, filterswitchfrequency, ditherevery, enablegrader, guid)

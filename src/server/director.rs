@@ -58,6 +58,7 @@ mod mosaic;
 mod night_availability;
 mod night_overrides;
 mod night_plans;
+mod night_review;
 #[cfg(test)]
 pub(in crate::server) use night_plans::API_TYPES as NIGHT_PLAN_API_TYPES;
 /// The collaboration types for the browser, module by module.
@@ -1015,6 +1016,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .merge(calibration::routes())
         .merge(night_availability::routes())
         .merge(night_overrides::routes())
+        .merge(night_review::routes())
         .merge(ts_levers::routes())
         .merge(preferences::routes())
         .merge(rig_scheduling::routes())

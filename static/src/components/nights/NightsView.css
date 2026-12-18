@@ -283,6 +283,10 @@
 .nights-live { margin: 4px 0 8px; font-size: 13px; }
 .nights-plans { margin: 12px 0; }
 .nights-plans h4 { margin: 0 0 4px; font-size: 14px; }
+.nights-review h5 { margin: 12px 0 4px; font-size: 13px; }
+.nights-review p { margin: 4px 0; }
+.nights-plan-table tfoot th, .nights-plan-table tfoot td { border-top: 1px solid var(--color-border-primary); font-weight: 500; }
+.nights-review-steps { margin: 4px 0; padding-left: 18px; font-size: 13px; }
 .nights-other-plans { margin: 6px 0; font-size: 13px; }
 .nights-other-plans summary { cursor: pointer; color: var(--color-text-secondary); }
 .nights-other-plans ul { margin: 4px 0; padding-left: 18px; }

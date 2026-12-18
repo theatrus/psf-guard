@@ -1,4 +1,5 @@
 import ForecastTimings from './ForecastTimings';
+import NightReviewPanel from './NightReviewPanel';
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
@@ -175,6 +176,8 @@ export default function NightDetail({ rig, nights, colours, canMark, range, draf
     onMoveBlock: move,
   } : undefined;
   const nightEnded = schedule.now >= first.noon_ms + 86_400_000;
+  // Once dark falls, or by midnight on a night that never gets dark.
+  const nightBegun = schedule.now >= (first.dusk_ms ?? first.noon_ms + 43_200_000);
   const canEdit = single && director && canMark && !nightEnded && !!saved.data && goals.length > 0;
   return <DraftProvider drafts={drafts}><section className="nights-detail director-records" aria-label="Night details">
     <SaveBar drafts={drafts} canWrite={canMark} pageKeys={RIGS_PAGE_KEYS} />
@@ -197,6 +200,7 @@ export default function NightDetail({ rig, nights, colours, canMark, range, draf
       draft={draft} base={edit?.base ?? null} onDraft={setDraft} />}
     {single && <PlanHours rig={rig} night={first} colours={colours} view={schedule} />}
     {single && rig.timing && <ForecastTimings timing={rig.timing} />}
+    {single && nightBegun && <NightReviewPanel rig={rig} night={first} />}
     {rig.warnings.map(warning => <p key={warning} className="director-muted" role="note">{warning}</p>)}
     {canMark && <MarkEditor rig={rig} nights={nights} />}
   </section></DraftProvider>;

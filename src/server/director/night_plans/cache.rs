@@ -533,6 +533,19 @@ impl Cache {
             }
             Err(error) => return Err(error),
         };
+        let forecasts = forecasts_to_save(&view, &request, computed_at_ms);
+        if !forecasts.is_empty() {
+            let saving = service.clone().with_writer(move |store| {
+                for (rig, forecast) in &forecasts {
+                    store.save_night_forecast(*rig, forecast)?;
+                }
+                Ok::<_, Error>(())
+            });
+            // A plan is still answered when its forecast cannot be saved.
+            if let Err(error) = saving.await {
+                tracing::warn!(?error, "Could not save the night forecasts");
+            }
+        }
         let catalogs = view.catalogs.clone();
         let ages_at_ms = ages_at(&view, computed_at_ms);
         let kept = Kept {

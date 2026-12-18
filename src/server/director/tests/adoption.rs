@@ -16,6 +16,7 @@ mod new_rig;
 mod night_overrides;
 mod night_plans;
 mod night_plans_timing;
+mod night_review;
 mod plan;
 mod plan_progress;
 mod plan_removal;

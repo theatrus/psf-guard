@@ -16,6 +16,7 @@ import type {
   NightMarkScope,
   NightOverride,
   NightOverridesNight,
+  NightReview,
   NightPlans,
   NightPlansRequest,
   TsChanges,
@@ -602,6 +603,13 @@ export const directorApi = {
     const api = await getApi();
     const { data } = await api.delete<ApiResponse<{ revision: number }>>(`/director/v1/night-availability/${scope}/${encodeURIComponent(id)}`, { data: { expected_revision, dates } });
     if (!data.data) throw new Error(data.error || 'The marks could not be cleared');
+    return data.data;
+  },
+
+  getNightReview: async (rig: string, date: string): Promise<NightReview> => {
+    const api = await getApi();
+    const { data } = await api.get<ApiResponse<NightReview>>(`/director/v1/rigs/${encodeURIComponent(rig)}/night-review/${encodeURIComponent(date)}`);
+    if (!data.data) throw new Error(data.error || "The night's review could not be loaded");
     return data.data;
   },
 
