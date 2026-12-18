@@ -13,6 +13,14 @@
   **Target Scheduler templates** table shows every column on a laptop
   screen. In a narrower window the table scrolls sideways in its own box.
   ([#1300](https://github.com/theatrus/psf-guard/issues/1300))
+- A project's Target Scheduler settings include **Smart exposure order**,
+  which you can turn on or off there. The MCP server's
+  `get_project_scheduler` and `list_projects` tools, and the matching API
+  routes, return `smart_exposure_order`; `list_projects` also returns
+  `flats_handling`. `update_project` now refuses a setting it does not know,
+  and its message shows the field name, so a misspelt setting no longer
+  answers `updated` while changing nothing.
+  ([#1306](https://github.com/theatrus/psf-guard/issues/1306))
 - The MCP server's `list_projects` tool and the API's
   `GET /api/db/{db}/projects` and `/projects/overview` now list every
   project, including active projects with no frames yet. Before, they left

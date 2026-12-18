@@ -106,6 +106,28 @@ describe('ProjectPlanEditor', () => {
     expect(screen.getByText(/View only/)).toBeInTheDocument();
   });
 
+  it('saves smart exposure order with the project settings', async () => {
+    let saved: Record<string, unknown> | null = null;
+    server.use(
+      http.get('/api/db/db-test/projects/7/scheduler', () =>
+        HttpResponse.json({ success: true, data: { ...project, flats_handling: 0, smart_exposure_order: false }, error: null, status: 'ready' })
+      ),
+      http.put('/api/db/db-test/projects/7', async ({ request }) => {
+        saved = await request.json() as Record<string, unknown>;
+        return HttpResponse.json({ success: true, data: { updated: true }, error: null, status: 'ready' });
+      })
+    );
+    renderDialog();
+
+    const smart = await screen.findByRole('checkbox', { name: 'Smart exposure order' });
+    expect(smart).not.toBeChecked();
+    await userEvent.click(smart);
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }));
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toMatchObject({ smart_exposure_order: true, flats_handling: 0 });
+  });
+
   it('creates a plan with template inputs kept separate from counts', async () => {
     let posted: unknown = null;
     server.use(
