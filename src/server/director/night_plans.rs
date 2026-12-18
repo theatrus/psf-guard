@@ -662,6 +662,14 @@ pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] 
         declaration::<psf_guard_director_meta::night_availability::MarkEdit>(),
         declaration::<psf_guard_director_meta::night_availability::NightMarks>(),
         declaration::<super::night_overrides::Night>(),
+        declaration::<psf_guard_director_meta::night_forecast::PlannedRow>(),
+        declaration::<psf_guard_director_meta::night_forecast::NightForecast>(),
+        declaration::<super::night_review::ReviewRow>(),
+        declaration::<super::night_review::ReviewTotals>(),
+        declaration::<super::night_review::Between>(),
+        declaration::<super::night_review::StepKind>(),
+        declaration::<super::night_review::StepTime>(),
+        declaration::<super::night_review::Review>(),
         declaration::<Request>(),
         declaration::<ProjectionRequest>(),
         declaration::<Projection>(),
@@ -780,6 +788,87 @@ pub(super) async fn refresh_kept(state: Arc<AppState>) {
 
 /// Compute the night plans a request asks for. `stop`, set from the
 /// header or by a newer request, ends the work early.
+/// The night forecasts a kept view saves: each rig's scheduled nights that
+/// had not begun (dusk) when it was computed, planned by the rig's own
+/// runtime as a live run is expected to go. A night that never gets dark
+/// saves none. Each forecast lists what the night was planned to take, by
+/// target and filter.
+pub(super) fn forecasts_to_save(
+    view: &View,
+    request: &Request,
+    computed_at_ms: u64,
+) -> Vec<(Uuid, psf_guard_director_meta::night_forecast::NightForecast)> {
+    use psf_guard_director_meta::night_forecast::{NightForecast, PlannedRow, MAX_ROWS};
+    if request.runtime.unwrap_or_default() != RuntimeChoice::Auto
+        || request.fidelity.unwrap_or_default() != Fidelity::Estimate
+        || request.override_draft.is_some()
+        || request.ts_draft.is_some()
+        || request.plan_from_ms.is_some()
+    {
+        return Vec::new();
+    }
+    let mut saved = Vec::new();
+    for rig in &view.rigs {
+        let Some(schedule) = &rig.schedule else {
+            continue;
+        };
+        for scheduled in &schedule.nights {
+            let not_begun = rig
+                .nights
+                .iter()
+                .find(|night| night.date == scheduled.date)
+                .and_then(|night| night.dusk_ms)
+                .is_some_and(|dusk| computed_at_ms < dusk);
+            if !not_begun {
+                continue;
+            }
+            let mut rows: Vec<PlannedRow> = Vec::new();
+            for block in &scheduled.schedule.blocks {
+                for run in &block.runs {
+                    let seconds = f64::from(run.frames) * run.exposure_seconds;
+                    match rows.iter_mut().find(|row| {
+                        row.project_id == block.target.project_id
+                            && row.target_id == block.target.target_id
+                            && row.filter == run.filter
+                    }) {
+                        Some(row) => {
+                            row.frames += run.frames;
+                            row.exposure_seconds += seconds;
+                        }
+                        None => rows.push(PlannedRow {
+                            project_id: block.target.project_id,
+                            project_name: block.target.project_name.clone(),
+                            target_id: block.target.target_id,
+                            target_name: block.target.target_name.clone(),
+                            filter: run.filter.clone(),
+                            frames: run.frames,
+                            exposure_seconds: seconds,
+                        }),
+                    }
+                }
+            }
+            if rows.len() > MAX_ROWS {
+                continue;
+            }
+            saved.push((
+                rig.rig.id,
+                NightForecast {
+                    date: scheduled.date,
+                    saved_at_ms: computed_at_ms,
+                    runtime: match schedule.runtime {
+                        Runtime::Director => "director",
+                        Runtime::TargetScheduler => "target_scheduler",
+                    }
+                    .to_owned(),
+                    timing: rig.timing.values.clone(),
+                    rows,
+                },
+            ));
+        }
+    }
+    saved
+}
+
 async fn compute(
     state: &Arc<AppState>,
     request: Request,

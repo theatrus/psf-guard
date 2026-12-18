@@ -9,18 +9,21 @@ fn schema_36_upgrade_adds_weather_after_the_dew_model() {
     let instance = MetaStore::create(&path).unwrap().instance_id();
     let conn = Connection::open(&path).unwrap();
     conn.execute_batch(
-        "DROP TABLE rig_weather; DROP TABLE rig_weather_history; PRAGMA user_version=36;",
+        "DROP TABLE rig_weather; DROP TABLE rig_weather_history; DROP TABLE night_forecast; PRAGMA user_version=36;",
     )
     .unwrap();
     assert_eq!(MetaStore::open(&path).unwrap().instance_id(), instance);
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        39
+        40
     );
     conn.prepare("SELECT rig_id,profile_id,payload FROM rig_weather")
         .unwrap();
     conn.prepare("SELECT rig_id,profile_id,minute_ms,payload FROM rig_weather_history")
+        .unwrap();
+    // Schema 40's saved night forecasts come with the same upgrade.
+    conn.prepare("SELECT rig_id,night_date,payload,saved_at_ms FROM night_forecast")
         .unwrap();
     MetaStore::open_reader(&path).unwrap();
 }
@@ -110,7 +113,7 @@ fn future_schema_and_corrupt_instance_are_refused() {
     let path = dir.path().join("meta.sqlite");
     drop(MetaStore::create(&path).unwrap());
     let conn = Connection::open(&path).unwrap();
-    conn.pragma_update(None, "user_version", 40).unwrap();
+    conn.pragma_update(None, "user_version", 41).unwrap();
     assert!(matches!(
         MetaStore::open(&path),
         Err(Error::UnsupportedSchema)
@@ -118,9 +121,9 @@ fn future_schema_and_corrupt_instance_are_refused() {
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        40
+        41
     );
-    conn.pragma_update(None, "user_version", 39).unwrap();
+    conn.pragma_update(None, "user_version", 40).unwrap();
     conn.execute("UPDATE meta SET instance_id=?1", [Uuid::nil().to_string()])
         .unwrap();
     assert!(matches!(
@@ -255,7 +258,7 @@ fn schema_eleven_upgrade_adds_contacts_without_recreating_client_tables() {
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        39
+        40
     );
     conn.prepare("SELECT rig_id,kind,at_ms,detail FROM rig_contact")
         .unwrap();

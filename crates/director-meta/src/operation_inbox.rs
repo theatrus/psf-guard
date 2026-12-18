@@ -7,6 +7,9 @@ pub use psf_guard_director_ledger::preparation::EventKind;
 
 pub const MAX_PAGE: usize = 32;
 
+/// Most completed operations one read returns.
+pub const MAX_OPERATIONS_READ: usize = 50_000;
+
 pub(crate) fn create_tables(conn: &Connection) -> Result<(), Error> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS rig_operation_feed(
@@ -234,6 +237,39 @@ impl MetaStore {
                 last_checkin_ms: now,
             },
         ))
+    }
+
+    /// The rig's completed operations received from `from_ms` on, oldest
+    /// first, up to [`MAX_OPERATIONS_READ`]; `None` when there are more.
+    pub fn completed_operations_since(
+        &self,
+        rig: Uuid,
+        from_ms: u64,
+    ) -> Result<Option<Vec<OperationReceipt>>, Error> {
+        valid_id(rig)?;
+        let from = i64::try_from(from_ms).map_err(|_| Error::InvalidInput)?;
+        let mut query = self.connection.prepare(
+            "SELECT payload,received_at_ms FROM rig_operation_event WHERE rig_id=?1 AND completed=1 AND received_at_ms>=?2 ORDER BY received_at_ms,sequence,ledger_id LIMIT ?3")?;
+        let rows = query
+            .query_map(
+                params![rig.to_string(), from, MAX_OPERATIONS_READ as i64 + 1],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        if rows.len() > MAX_OPERATIONS_READ {
+            return Ok(None);
+        }
+        rows.into_iter()
+            .map(|(payload, time)| {
+                let event: Event =
+                    serde_json::from_str(&payload).map_err(|_| Error::CorruptDatabase)?;
+                Ok(OperationReceipt {
+                    event,
+                    received_at_ms: u64::try_from(time).map_err(|_| Error::CorruptDatabase)?,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
     }
 
     pub fn recent_operations(&self, rig: Uuid) -> Result<Vec<OperationReceipt>, Error> {

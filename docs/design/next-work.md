@@ -72,7 +72,7 @@ later items read the same project and rig settings. See
 | 28 | [Flats handling for every project on a rig](#flats-handling-for-every-project-on-a-rig) ([#1305](https://github.com/theatrus/psf-guard/issues/1305)) | Done (2026-12-18): flats handling is a scheduling default at every scope, compared and applied like the others. An MCP client with write access may save scheduling defaults. Cadences match Target Scheduler's days (1, 2, 3, 5, 7, 10, 14) |
 | 29 | [Dither intervals for each filter](#dither-intervals-for-each-filter) ([#1301](https://github.com/theatrus/psf-guard/issues/1301)) | Done (2026-12-18): library templates carry **Dither every**, activation writes and matches it, recipes carry the rig template's interval while the Director Session dithers, and forecasts count dithers per filter as the plugin does. The plugin's own check stays with theatrus/psf-guard-director-nina-plugin#105 |
 | 30 | [Each rig's own overheads in night forecasts](#each-rigs-own-overheads-in-night-forecasts) ([#1304](https://github.com/theatrus/psf-guard/issues/1304)) | Done (2026-12-18): forecast timings at global, site and rig scope, used by both forecast engines and by hours owed, with autofocus runs; the night's panel lists the times used. Reusing measured times waits for item 31 |
-| 31 | [The night's plan beside what was captured](#the-nights-plan-beside-what-was-captured) ([#1303](https://github.com/theatrus/psf-guard/issues/1303)) | Proposed (2026-12-17); after item 30 |
+| 31 | [The night's plan beside what was captured](#the-nights-plan-beside-what-was-captured) ([#1303](https://github.com/theatrus/psf-guard/issues/1303)) | Done (2026-12-18): forecasts saved per rig and night before dusk; night details list planned beside captured by target and filter and grade, and the time between exposures, split by a Director rig's reported steps. Reusing measured step times as forecast timings is left open |
 | 32 | [Correct a panel's planned angle after capture](#correct-a-panels-planned-angle-after-capture) ([#1302](https://github.com/theatrus/psf-guard/issues/1302)) | Done (2026-12-18): reproduced; a locked panel can plan its target at the angle its frames were shot at |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
@@ -916,6 +916,10 @@ show which values a forecast used. It needs item 29's per-filter dithering.
 frames captured, accepted and rejected, by target and filter, and show the
 time between exposures. Gaps the events do not explain are labeled as
 unexplained, not given a cause. It reuses item 30's overheads.
+
+Built on 2026-12-18. Open: a rig's measured step times could fill its
+forecast timings (item 30) with one click; Target Scheduler rigs report no
+step times, so only Director rigs could offer that.
 
 ### Correct a panel's planned angle after capture
 

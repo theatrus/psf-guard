@@ -2,7 +2,7 @@
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 
-import type { ResolvedTiming } from './planner';
+import type { ResolvedTiming, TimingValues } from './planner';
 
 import type { ForecastProvider, ForecastHour } from './weather';
 
@@ -792,6 +792,149 @@ export type NightOverridesNight = {
   revision: number;
   entries: Array<NightOverride>;
   runtime: NightRuntime;
+};
+
+/**
+ * What one target was planned to take in one filter.
+ */
+export type PlannedFilterRow = {
+  /**
+   * The project and target, as the rig's database numbers them.
+   */
+  project_id: number;
+  project_name: string;
+  target_id: number;
+  target_name: string;
+  filter: string;
+  /**
+   * Exposures planned.
+   */
+  frames: number;
+  /**
+   * Their exposure time, in seconds.
+   */
+  exposure_seconds: number;
+};
+
+/**
+ * A night's saved forecast.
+ */
+export type SavedNightForecast = {
+  date: NightDate;
+  /**
+   * When the forecast was computed.
+   */
+  saved_at_ms: number;
+  /**
+   * The runtime the schedule followed: `director` or `target_scheduler`.
+   */
+  runtime: string;
+  /**
+   * The step times the schedule used.
+   */
+  timing: TimingValues;
+  rows: Array<PlannedFilterRow>;
+};
+
+/**
+ * One target in one filter: planned and captured.
+ */
+export type NightReviewRow = {
+  project_id: number;
+  project_name: string;
+  target_id: number;
+  target_name: string;
+  filter: string;
+  planned_frames: number;
+  planned_seconds: number;
+  /**
+   * Frames captured, and of them those accepted, rejected and not yet
+   * graded.
+   */
+  captured: number;
+  accepted: number;
+  rejected: number;
+  pending: number;
+  /**
+   * Exposure time captured, in seconds.
+   */
+  captured_seconds: number;
+};
+
+export type NightReviewTotals = {
+  planned_frames: number;
+  planned_seconds: number;
+  captured: number;
+  accepted: number;
+  rejected: number;
+  pending: number;
+  captured_seconds: number;
+};
+
+/**
+ * The time from the end of one exposure to the start of the next, for
+ * gaps shorter than a pause.
+ */
+export type NightReviewBetween = {
+  count: number;
+  total_seconds: number;
+  median_seconds: number | null;
+  longest_seconds: number | null;
+  /**
+   * The part of the total that no reported step accounts for; `None`
+   * without reports.
+   */
+  unexplained_seconds: number | null;
+  /**
+   * Frames without a recorded exposure start or length, left out of
+   * these times.
+   */
+  frames_without_start: number;
+};
+
+export type NightReviewStepKind = "unpark" | "centering" | "before_target" | "filter_change" | "dither" | "readout_mode";
+
+/**
+ * One kind of preparation step: how often it ran and how long it took.
+ */
+export type NightReviewStep = {
+  step: NightReviewStepKind;
+  count: number;
+  total_seconds: number;
+  median_seconds: number;
+};
+
+/**
+ * A rig's night: what was planned beside what was captured.
+ */
+export type NightReview = {
+  date: NightDate;
+  /**
+   * The night's noon-to-noon span at the rig's site.
+   */
+  span: NightInterval;
+  runtime: NightRuntime;
+  /**
+   * The forecast last computed before the night began; `None` when none
+   * was saved.
+   */
+  forecast: SavedNightForecast | null;
+  /**
+   * One row for each target and filter planned or captured.
+   */
+  rows: Array<NightReviewRow>;
+  totals: NightReviewTotals;
+  between: NightReviewBetween;
+  /**
+   * Time the rig's preparation steps took, from its reports during the
+   * night; `None` for a rig Director does not run, which reports none.
+   */
+  steps: Array<NightReviewStep> | null;
+  /**
+   * Gaps of 15 minutes or more between exposures.
+   */
+  pauses: Array<NightInterval>;
+  warnings: Array<string>;
 };
 
 export type NightPlansRequest = {

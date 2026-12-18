@@ -6,6 +6,15 @@
 
 ## Changes
 
+- Night details compare a night with its forecast once the night has
+  begun. **Planned and captured** lists each target and filter with the
+  frames planned, captured, accepted, rejected and not yet graded, and
+  marks what was missed or not planned. **Time between exposures** shows
+  the gaps between exposures and the breaks of 15 minutes or more; for a
+  Director rig it lists how long centering, filter changes and dithers
+  took and how much time no step explains. PSF Guard saves a night's
+  forecast whenever it plans the night before dusk.
+  ([#1303](https://github.com/theatrus/psf-guard/issues/1303))
 - A locked panel in a plan's framing shows the angle its target is planned
   at beside the angle its frames were shot at. When they differ by more
   than a degree, **Plan at the shot angle** sets the target to the shot
