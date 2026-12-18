@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useUrlParams } from '../../hooks/useUrlState';
+import RigCards from './RigCards';
+import { LIVE_VIEW_PARAM, liveViewOf } from './rigCardsModel';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { DirectorRigStatusView, ForecastProvider } from '../../api/directorTypes';
@@ -47,6 +50,10 @@ export default function DirectorDashboard() {
     if (!next.delete(rig)) next.add(rig);
     return next;
   });
+  const queryClient = useQueryClient();
+  const { getParam, updateParams } = useUrlParams();
+  const layout = liveViewOf(getParam(LIVE_VIEW_PARAM));
+  const tonightCell = (rigId: string) => <TonightCell rig={tonight.data?.rigs.find(entry => entry.rig.id === rigId)} pending={tonight.isPending} failed={tonight.isError ? message(tonight.error) : null} />;
   const rows = statuses.data ?? [];
   const age = (at: number | null | undefined) => at ? formatAge(now - at) : 'never';
   // Each forecast provider's credit, once for the page rather than on every rig.
@@ -57,12 +64,20 @@ export default function DirectorDashboard() {
   return <section className="director-records director-dashboard" aria-label="Live rigs">
     <div className="director-toolbar">
       <h2>Live</h2>
-      <button type="button" title="Refresh live status" aria-label="Refresh live status" disabled={statuses.isFetching} onClick={() => void statuses.refetch()}><RefreshCw size={16} /></button>
+      <div className="live-view-switch" role="group" aria-label="Show rigs as">
+        <button type="button" aria-pressed={layout === 'cards'} onClick={() => updateParams({ [LIVE_VIEW_PARAM]: null })}>Cards</button>
+        <button type="button" aria-pressed={layout === 'table'} onClick={() => updateParams({ [LIVE_VIEW_PARAM]: 'table' })}>Table</button>
+      </div>
+      <button type="button" title="Refresh live status" aria-label="Refresh live status" disabled={statuses.isFetching} onClick={() => {
+        void statuses.refetch();
+        void queryClient.invalidateQueries({ queryKey: ['newestLights'] });
+      }}><RefreshCw size={16} /></button>
     </div>
     {statuses.isPending && <p role="status">Loading live status...</p>}
     {statuses.isError && <p className="director-error" role="alert">{message(statuses.error)}</p>}
     {statuses.isSuccess && rows.length === 0 && <p className="director-muted">No rigs yet. Add a database under Settings → Databases &amp; rigs.</p>}
-    {rows.length > 0 && <div className="director-table-scroll"><table className="director-dashboard-table" data-testid="director-dashboard">
+    {rows.length > 0 && layout === 'cards' && <RigCards rows={rows} now={now} receivedAt={statuses.dataUpdatedAt} tonight={tonightCell} />}
+    {rows.length > 0 && layout === 'table' && <div className="director-table-scroll"><table className="director-dashboard-table" data-testid="director-dashboard">
       <thead><tr><th>Rig</th><th>Now</th><th>Weather</th><th>Plugins</th><th>Projects</th><th>Tonight</th></tr></thead>
       <tbody>{rows.map(view => {
         const errors = errorsOf(view);
@@ -106,7 +121,7 @@ export default function DirectorDashboard() {
           <td><span className="director-cell-label">Projects</span>{slug
             ? <Link to={`/?${new URLSearchParams({ db: slug, dbfilter: slug, show: 'active' })}`}>{view.active_projects == null ? 'Active projects' : `${view.active_projects} active`}</Link>
             : <span className="director-muted">no database</span>}</td>
-          <td><span className="director-cell-label">Tonight</span><TonightCell rig={tonight.data?.rigs.find(entry => entry.rig.id === view.rig.id)} pending={tonight.isPending} failed={tonight.isError ? message(tonight.error) : null} /></td>
+          <td><span className="director-cell-label">Tonight</span>{tonightCell(view.rig.id)}</td>
         </tr>
         {historyShown && slug && <tr className="live-history-row"><td colSpan={6} id={`history-${view.rig.id}`}>
           {plugins.map(plugin => <p key={plugin.name} className="live-history-details"><strong>{plugin.name}:</strong> {plugin.title}</p>)}

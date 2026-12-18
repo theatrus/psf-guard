@@ -798,6 +798,7 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             post(remote_upload::upload_image)
                 .layer(DefaultBodyLimit::max(remote_upload::MAX_MULTIPART_BYTES)),
         )
+        .route("/images/newest", get(handlers::get_newest_lights))
         .route("/images/{image_id}", get(handlers::get_image))
         .route(
             "/images/{image_id}/astrometry",

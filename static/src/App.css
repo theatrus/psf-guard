@@ -265,6 +265,8 @@
 
   /* A measured series in a chart, such as a stack's signal to noise. */
   --color-chart-line: #6ea8fe;
+  /* A second series drawn beside it, such as guiding beside HFR. */
+  --color-chart-line-second: #f0a35e;
 
   /* Charts of the sky: the Sky view, the framing and a mosaic's sky. */
   --sky-bg: var(--color-bg-image);

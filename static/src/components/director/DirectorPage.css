@@ -335,3 +335,37 @@ a.workspace-pill:hover { color: var(--color-text-primary); }
   gap: 6px 10px;
   margin: 6px 0;
 }
+
+/* Rigs › Live as cards: one per rig, its newest light on top. */
+.live-view-switch { display: inline-flex; margin-left: auto; border: 1px solid var(--color-border-secondary); border-radius: 6px; overflow: hidden; }
+.live-view-switch button { border: none; border-radius: 0; background: transparent; color: var(--color-text-secondary); padding: 3px 10px; font-size: 13px; cursor: pointer; }
+.live-view-switch button + button { border-left: 1px solid var(--color-border-secondary); }
+.live-view-switch button[aria-pressed='true'] { background: var(--state-on-bg); color: var(--state-on-fg); }
+.live-view-switch button:focus-visible { outline: none; box-shadow: var(--state-focus-ring); }
+.live-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.live-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--color-border-secondary); border-radius: 8px; background: var(--color-bg-secondary); }
+.live-card.is-offline, .live-card.is-never { opacity: 0.75; }
+.live-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.live-card-head h3 { margin: 0 auto 0 0; font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
+.live-card-problems { padding: 1px 8px; border-radius: 10px; font-weight: 600; background: var(--color-status-bad-bg); color: var(--color-status-bad); }
+.live-card-now { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.live-card-light { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.live-card-light.is-empty { aspect-ratio: 3 / 2; align-items: center; justify-content: center; border-radius: 6px; background: var(--color-bg-image); font-size: 13px; }
+.live-card-preview { position: relative; display: block; aspect-ratio: 3 / 2; overflow: hidden; border-radius: 6px; background: var(--color-bg-image); }
+.live-card-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.live-card-preview:focus-visible { outline: none; box-shadow: var(--state-focus-ring); }
+.live-card-preview .preview-status-box { position: absolute; inset: 0; }
+.live-card-light figcaption { font-size: 12px; overflow-wrap: anywhere; }
+.live-card-grade.is-accepted { color: var(--color-status-good); }
+.live-card-grade.is-rejected { color: var(--color-status-bad); }
+.live-card-numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px 10px; margin: 0; font-size: 12px; }
+.live-card-numbers dt { color: var(--color-text-secondary); }
+.live-card-numbers dd { margin: 0; font-variant-numeric: tabular-nums; }
+.live-card-trend { margin: 0; }
+.live-card-trend svg { display: block; width: 100%; height: 40px; }
+.live-card-trend polyline { stroke-width: 1.5; }
+.live-card-trend figcaption { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+.live-trend-hfr { stroke: var(--color-chart-line); color: var(--color-chart-line); }
+.live-trend-guiding { stroke: var(--color-chart-line-second); color: var(--color-chart-line-second); }
+.live-card-messages { margin: 0; padding-left: 0; list-style: none; font-size: 12px; }
+.live-card-foot { display: grid; gap: 4px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--color-border-secondary); font-size: 12px; }
