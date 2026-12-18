@@ -2570,8 +2570,8 @@ program that does not bind is a `422` with the reason, never a partial pull.
 
 ## Check-in and live status
 
-Director check-in and acquisition reporting remain early beta. The **Live**
-table also reads Sync reports for regular Target Scheduler monitoring.
+Director check-in and acquisition reporting remain early beta. **Rigs ›
+Live** also reads Sync reports for regular Target Scheduler monitoring.
 
 | Method | Route | Body or query |
 | --- | --- | --- |
@@ -3126,9 +3126,39 @@ To use a paid Open-Meteo plan, your own Open-Meteo instance, or to add contact
 details to each request, set `[server.forecasts]` in the
 server's configuration file; see the [README](../README.md).
 
+### Rig cards on the Live tab
+
+**Rigs › Live** shows each rig as a card. Click **Table** to see the rigs
+as rows instead; the URL stores the choice (`liveView=table`). The table
+also lists each rig's completed operations and its plugin history.
+
+Each card shows:
+
+- the rig's connection, the number of problems, and what the Director or
+  Sync plugin reports it doing;
+- the newest light in the rig's database. Click the preview to open the
+  light in **Images**. The caption shows when the server received the file,
+  for a light a plugin uploaded, or when it was captured otherwise;
+- the newest light's guiding RMS, camera temperature, star count and HFR,
+  its altitude at capture (from its airmass) and pier side, as N.I.N.A.
+  recorded them, the mount's pointing from a fresh Director report, and
+  the last meridian flip from the Sync plugin's report. A value the rig
+  does not report is left out;
+- HFR and guiding RMS over the frames of the newest light's night: every
+  frame in the 16 hours before it, back to the first gap of six hours or
+  more. The lines are scaled separately, so compare each line's shape, not
+  their heights;
+- the rig's problems, tonight's clear hours and plans, and its weather.
+
+A card reads its newest light every 30 seconds, so a new light appears
+within a minute of the server receiving it. **Refresh live status** reads
+it at once. `GET /api/db/{id}/images/newest` returns the newest light
+(`newest`, or `null` for a database with no lights) and the night's frames
+(`night`, oldest first, at most 500).
+
 ### Tonight on the Live tab
 
-The table on **Rigs › Live** has a **Tonight** column: each rig's clear
+Each rig's card and the table's **Tonight** column show the rig's clear
 hours tonight and the plans it would shoot. The link opens tonight's
 schedule on the **Nights** tab.
 

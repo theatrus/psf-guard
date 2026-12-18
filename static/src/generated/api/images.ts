@@ -28,6 +28,78 @@ export type PenaltyScaleParams = {
 };
 
 /**
+ * A catalog's newest light and the frames captured in the same night,
+ * oldest first. Both are empty for a catalog with no lights.
+ */
+export type NewestLights = {
+  newest: NewestLight | null;
+  night: Array<NightFrame>;
+};
+
+/**
+ * The catalog's newest light frame.
+ */
+export type NewestLight = {
+  id: number;
+  /**
+   * When the exposure started, from the catalog's capture date.
+   */
+  captured_at_ms: number;
+  /**
+   * When the server received the file, for a frame a plugin uploaded.
+   * `None` for frames PSF Guard did not receive itself.
+   */
+  received_at_ms: number | null;
+  project_id: number;
+  target_id: number;
+  target_name: string | null;
+  project_name: string | null;
+  filter_name: string;
+  exposure_seconds: number | null;
+  grading_status: 'pending' | 'accepted' | 'rejected';
+  numbers: FrameNumbers;
+};
+
+/**
+ * One frame of the night, for the trend chart.
+ */
+export type NightFrame = {
+  id: number;
+  captured_at_ms: number;
+  filter_name: string;
+  grading_status: 'pending' | 'accepted' | 'rejected';
+  hfr: number | null;
+  stars: number | null;
+  guiding_rms_arcsec: number | null;
+  guiding_rms_pixels: number | null;
+};
+
+/**
+ * Values read from one frame's metadata. Each is `None` when the frame
+ * does not record it.
+ */
+export type FrameNumbers = {
+  hfr: number | null;
+  stars: number | null;
+  /**
+   * Total guiding RMS in arcseconds, as N.I.N.A. records it.
+   */
+  guiding_rms_arcsec: number | null;
+  /**
+   * Total guiding RMS in guide-camera pixels, for frames that record no
+   * value in arcseconds.
+   */
+  guiding_rms_pixels: number | null;
+  camera_temp_c: number | null;
+  camera_target_temp_c: number | null;
+  /**
+   * Airmass at the start of the exposure.
+   */
+  airmass: number | null;
+  pier_side: string | null;
+};
+
+/**
  * Status payload for one artifact (batch-status response element).
  */
 export type GenerationStatus = {

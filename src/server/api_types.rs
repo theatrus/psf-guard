@@ -210,6 +210,10 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
         "images.ts",
         &[&[
             declaration::<crate::server::api::ScoringOverrideQuery>(),
+            declaration::<crate::server::handlers::newest_lights::NewestLights>(),
+            declaration::<crate::server::handlers::newest_lights::NewestLight>(),
+            declaration::<crate::server::handlers::newest_lights::NightFrame>(),
+            declaration::<crate::server::handlers::newest_lights::FrameNumbers>(),
             declaration::<crate::server::preview_queue::GenerationStatus>(),
             declaration::<crate::server::api::SequenceAnalysisQuery>(),
             declaration::<seiza_satellites::PixelPoint>(),

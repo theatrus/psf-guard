@@ -103,9 +103,9 @@ connected but its last status is over ten minutes old. A dotted ring labeled
 "at target" sits on the rig's target rather than a reported mount position.
 Saved pictures omit live rigs. A list beside the map shows each rig, whether it
 is online, and its reported activity; choosing a rig centers and zooms the map
-on it. The full Live table and each rig's plans for tonight and upcoming nights
-are on the Rigs page, which the list links to and the header's **Rigs** button
-opens. A rig is placed from the mount position its plugin reports, or at its
+on it. Each rig's card, with its plans for tonight, is on **Rigs › Live**,
+and its upcoming nights are on **Rigs › Nights**. The list links to the Rigs
+page, and the header's **Rigs** button opens it. A rig is placed from the mount position its plugin reports, or at its
 target when mount coordinates are unavailable; see the status payload in
 [DIRECTOR.md](DIRECTOR.md). The toggle state is stored in the URL (`live=1`).
 

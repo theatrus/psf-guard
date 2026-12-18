@@ -64,10 +64,10 @@ later items read the same project and rig settings. See
 
 | # | Item | Status |
 |---|---|---|
-| 23 | [List projects that have no frames](#list-projects-that-have-no-frames) ([#1307](https://github.com/theatrus/psf-guard/issues/1307)) | Proposed (2026-12-17) |
-| 24 | [Smart exposure order on each project](#smart-exposure-order-on-each-project) ([#1306](https://github.com/theatrus/psf-guard/issues/1306)) | Proposed (2026-12-17) |
-| 25 | [Target Scheduler templates in Firefox](#target-scheduler-templates-in-firefox) ([#1300](https://github.com/theatrus/psf-guard/issues/1300)) | Proposed (2026-12-17) |
-| 26 | [Rig cards on Rigs › Live](#rig-cards-on-rigs--live) ([#1320](https://github.com/theatrus/psf-guard/issues/1320)) | Proposed (2026-12-17) |
+| 23 | [List projects that have no frames](#list-projects-that-have-no-frames) ([#1307](https://github.com/theatrus/psf-guard/issues/1307)) | Done (2026-12-17); backported to 0.16 |
+| 24 | [Smart exposure order on each project](#smart-exposure-order-on-each-project) ([#1306](https://github.com/theatrus/psf-guard/issues/1306)) | Done (2026-12-18) for the project routes and `update_project`; backported to 0.16. The issue stays open: the rig scheduling part did not reproduce |
+| 25 | [Target Scheduler templates in Firefox](#target-scheduler-templates-in-firefox) ([#1300](https://github.com/theatrus/psf-guard/issues/1300)) | Done (2026-12-18), with a Firefox test in CI; backported to 0.16 |
+| 26 | [Rig cards on Rigs › Live](#rig-cards-on-rigs--live) ([#1320](https://github.com/theatrus/psf-guard/issues/1320)) | Done (2026-12-18): cards show the values the plugins and the newest light's metadata record; cooler power is left out, since no plugin reports it, and the offset from a fresh pixel solve is not shown yet |
 | 27 | [Show whether changes reached each rig](#show-whether-changes-reached-each-rig) ([#1308](https://github.com/theatrus/psf-guard/issues/1308), [#1309](https://github.com/theatrus/psf-guard/issues/1309)) | Proposed (2026-12-17) |
 | 28 | [Flats handling for every project on a rig](#flats-handling-for-every-project-on-a-rig) ([#1305](https://github.com/theatrus/psf-guard/issues/1305)) | Proposed (2026-12-17) |
 | 29 | [Dither intervals for each filter](#dither-intervals-for-each-filter) ([#1301](https://github.com/theatrus/psf-guard/issues/1301)) | Proposed (2026-12-17) |
