@@ -31,7 +31,7 @@ with them.
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
 | 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` and `stack_preview` still use `AppState` |
-| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Proposed (2026-12-17); a measured star width did worse than 3.1 px on some real stacks, so it stays fixed for now |
+| 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Black point built (2026-12-17, #1319); a measured star width did worse than 3.1 px on some real stacks, so it stays fixed; Background extraction next |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
 The sizes under [PSF Guard's oldest code](#psf-guards-oldest-code) were
@@ -652,6 +652,30 @@ starting width stays fixed. Two ways forward, neither started: measure
 the width over the part of the picture the step sees, or let the step
 deconvolve with Seiza's measured PSF field (`deconvolve_field`), which
 follows the stars' shape across the frame instead of one Gaussian width.
+
+The Black point was built next, on 2026-12-17 (#1319). PSF Studio adds a
+new Black point at Amount 0, samples its place, which is then its input,
+and sets Amount 2.7 standard deviations of the sky's pixels below the
+sky, in the darkest channel
+(`signal_noise::patch_sky_spread`, `step_defaults::measured_settings`).
+The sky is the median of the pixels in the darkest tenth of 8 px blocks;
+blocks entirely at 0 are left out as empty edges. On the same 56 stacks,
+after the default Layered stretch and sampled as Studio samples:
+
+- Amount 0.1 turned 12 to 98% of the sky's pixels black on 50 stacks.
+- The measured Amount turned at most 0.6% black on 47 stacks, and was 0
+  where the stretch had already put the sky near black.
+- On 3 stacks with a very smooth sky it turned 2.4 to 2.8% black, where
+  0.1 turned 1.5 to 1.7%: about one point more, for a darker sky.
+
+Taking the sky's level from `patch_sky` instead put the black point above
+the sky on a third of the stacks: its noise term comes from differences
+of block means, which stars inflate.
+
+The measurement is PSF Studio's, from the sampling it already makes for
+the histogram. A Black point added from PSF Guard's web page still starts
+at 0.1; giving the web editor measured values needs the server-side
+evidence described in this section's plan.
 
 Open:
 
