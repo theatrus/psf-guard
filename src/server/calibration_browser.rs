@@ -59,6 +59,9 @@ pub struct ListQuery {
     pub night_from: Option<String>,
     pub night_to: Option<String>,
     pub grade: Option<GradeFilter>,
+    /// Keep only frames graded for this reason: the code of the grade's
+    /// main finding, such as `dim`.
+    pub reason: Option<String>,
     pub kept_out: Option<bool>,
     /// Keep only frames shot at this rotator angle, in degrees.
     pub rotation: Option<f64>,
@@ -94,6 +97,7 @@ impl ListQuery {
             night_from: self.night_from.clone().filter(|night| !night.is_empty()),
             night_to: self.night_to.clone().filter(|night| !night.is_empty()),
             grade: self.grade,
+            reason: self.reason.clone().filter(|reason| !reason.is_empty()),
             kept_out: self.kept_out,
             rotation: self.rotation.filter(|angle| angle.is_finite()),
             session: self.session.clone().filter(|session| !session.is_empty()),
@@ -241,6 +245,67 @@ pub async fn list_frames(
     .await
     .map_err(joined)?;
     Ok(Json(ApiResponse::success(page)))
+}
+
+/// The body of [`set_matching_quality_override`].
+#[derive(Debug, Deserialize)]
+pub struct MatchingQualityOverride {
+    /// `use`, `exclude` or `clear`, as for a list of frames.
+    pub choice: String,
+    /// How many frames the person saw match. When the filters match a
+    /// different number now, nothing changes.
+    pub expected: usize,
+}
+
+/// PUT /api/db/{db}/calibrations/frames/quality/matching — make one choice
+/// for every frame the filters keep, on every page: use them, keep them
+/// out, or clear the choice. The query takes the frame list's filters.
+pub async fn set_matching_quality_override(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    Query(query): Query<ListQuery>,
+    Json(request): Json<MatchingQualityOverride>,
+) -> Result<Json<ApiResponse<crate::server::handlers::SetCalibrationValidityResponse>>, AppError> {
+    let choice = crate::server::handlers::quality_choice(&request.choice)?;
+    let filter = query.scoped_filter(&state, &ctx).await?;
+    let library = read_library(&ctx)?;
+    let roots = ReadableRoots::of(&ctx);
+    let missing_only = query.missing.unwrap_or(false);
+    let frame_uuids: Vec<String> = tokio::task::spawn_blocking(move || {
+        library
+            .kept(&filter)
+            .filter(|row| {
+                !missing_only || !roots.holds(std::path::Path::new(&row.frame.source_path))
+            })
+            .map(|row| row.frame.frame_uuid.clone())
+            .collect()
+    })
+    .await
+    .map_err(joined)?;
+    if frame_uuids.is_empty() {
+        return Err(AppError::BadRequest(
+            "No frames match these filters.".into(),
+        ));
+    }
+    if frame_uuids.len() != request.expected {
+        return Err(AppError::Conflict(format!(
+            "The list changed: {} match these filters now. Nothing was changed.",
+            frames_label(frame_uuids.len())
+        )));
+    }
+    let updated =
+        crate::server::handlers::apply_quality_choice(&state, &ctx, &frame_uuids, choice)?;
+    Ok(Json(ApiResponse::success(
+        crate::server::handlers::SetCalibrationValidityResponse { updated },
+    )))
+}
+
+fn frames_label(count: usize) -> String {
+    if count == 1 {
+        "1 frame".into()
+    } else {
+        format!("{count} frames")
+    }
 }
 
 /// GET /api/db/{db}/calibrations/sessions — one page of the sessions that

@@ -15,7 +15,8 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use psf_guard::server::{
-    calibration_quality, database_context::DatabaseContext, handlers, state::AppState,
+    calibration_browser, calibration_quality, database_context::DatabaseContext, handlers,
+    state::AppState,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -117,6 +118,10 @@ fn server() -> Server {
             put(handlers::set_calibration_quality_override),
         )
         .route(
+            "/api/db/{db_id}/calibrations/frames/quality/matching",
+            put(calibration_browser::set_matching_quality_override),
+        )
+        .route(
             "/api/db/{db_id}/calibrations/quality",
             get(calibration_quality::get_progress),
         )
@@ -170,6 +175,7 @@ async fn call(app: &Router, method: &str, uri: &str, body: Value) -> (StatusCode
 const DETAILS: &str = "/api/db/rig/calibrations/details";
 const QUALITY: &str = "/api/db/rig/calibrations/quality";
 const CHOICE: &str = "/api/db/rig/calibrations/frames/quality";
+const MATCHING: &str = "/api/db/rig/calibrations/frames/quality/matching";
 const VALIDITY: &str = "/api/db/rig/calibrations/frames/validity";
 const FRAMES: &str = "/api/db/rig/calibrations/frames";
 const MASTERS: &str = "/api/db/rig/calibrations/masters";
@@ -181,6 +187,67 @@ fn frame<'a>(details: &'a Value, name: &str) -> &'a Value {
         .iter()
         .find(|frame| frame["source_path"].as_str().unwrap().ends_with(name))
         .unwrap()
+}
+
+/// Keeping out every frame a filter shows changes those frames and no
+/// others, and only when the person saw as many frames as match now.
+#[tokio::test]
+async fn every_frame_a_filter_keeps_takes_one_choice() {
+    let server = server();
+    let connection = Connection::open(&server.database).unwrap();
+    psf_guard::calibration::measure_and_grade(&connection).unwrap();
+    drop(connection);
+    let stray = format!("{MATCHING}?reason=level_excess");
+
+    let (status, body) = call(
+        &server.app,
+        "PUT",
+        &stray,
+        json!({"choice": "exclude", "expected": 2}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("1 frame match"),
+        "{body}"
+    );
+    let (status, _) = call(
+        &server.app,
+        "PUT",
+        &format!("{MATCHING}?reason=dim"),
+        json!({"choice": "exclude", "expected": 0}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &server.app,
+        "PUT",
+        &stray,
+        json!({"choice": "maybe", "expected": 1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, body) = call(
+        &server.app,
+        "PUT",
+        &stray,
+        json!({"choice": "exclude", "expected": 1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["updated"], 1);
+    let (_, details) = call(&server.app, "GET", DETAILS, Value::Null).await;
+    assert_eq!(
+        frame(&details, "dark-3.fits")["quality_override"],
+        "exclude"
+    );
+    for quiet in ["dark-0.fits", "dark-1.fits", "dark-2.fits"] {
+        assert!(
+            frame(&details, quiet)["quality_override"].is_null(),
+            "{quiet}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -424,6 +491,11 @@ async fn editors_change_the_library_without_database_management_and_viewers_cann
     };
     let (first, second) = (uuid("dark-0.fits"), uuid("dark-1.fits"));
     let writes = [
+        (
+            "PUT",
+            format!("{MATCHING}?kind=dark"),
+            json!({"choice": "clear", "expected": 4}),
+        ),
         (
             "PUT",
             CHOICE.to_string(),

@@ -209,3 +209,47 @@ test('overrules a suspect flat with Use anyway, and Clear brings the grade back'
   await expect(panel.getByText(/^Suspect · /)).toBeVisible();
   await expect(checks).toHaveCount(suspect);
 });
+
+test('keeps out every flat a reason filter shows, after the count is confirmed', async ({ page, request }) => {
+  fs.mkdirSync(path.join(root, 'FLAT'), { recursive: true });
+  // The spotted flats of the test above: most of them graded suspect.
+  const depths = [0.16, 0.1, 0.05, 0.03];
+  for (let index = 0; index < 4; index++) {
+    writeFrame(
+      path.join(root, 'FLAT', `spotted-${index}.fits`),
+      { kind: 'FLAT', date: `2026-09-12T04:0${index}:00`, exposure: 2, filter: 'OIII' },
+      (x, y) => {
+        const spot = x >= 16 && x < 112 && y >= 16 && y < 88 && (x - 16) % 24 < 4 && (y - 16) % 24 < 4;
+        return 30000 * (spot ? 1 - depths[index] : 1) + noise(x, y, index + 7, 10);
+      },
+    );
+  }
+  const created = await request.post('/api/databases/create', {
+    data: { name: 'Graded flats', image_dirs: [root], slug: 'graded-flats-e2e' },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const dbId: string = (await created.json()).data.database.id;
+  const counts = async () => (await (await request.get(`/api/db/${dbId}/calibrations/quality`)).json()).data.counts;
+  await expect.poll(async () => (await counts()).measured, { timeout: 60_000 }).toBe(4);
+  await expect.poll(async () => (await counts()).suspect, { timeout: 30_000 }).toBeGreaterThan(0);
+  const listed = await (await request.get(`/api/db/${dbId}/calibrations/sessions`)).json();
+  const reason: string = listed.data.facets.reasons[0];
+  const matching = await (await request.get(`/api/db/${dbId}/calibrations/sessions?reason=${reason}`)).json();
+  const shown: number = matching.data.frames;
+  expect(shown).toBeGreaterThan(0);
+
+  await page.goto(`/#/calibration?db=${dbId}&calKind=flat`);
+  await expect(page.getByRole('button', { name: 'Keep out all' })).toHaveCount(0);
+  await page.getByLabel('Reason', { exact: true }).selectOption(reason);
+  const keepOut = page.getByRole('button', { name: 'Keep out all', exact: true });
+  await expect(keepOut).toBeEnabled();
+  const asked = new Promise<string>((resolve) => {
+    page.once('dialog', (dialog) => {
+      resolve(dialog.message());
+      void dialog.accept();
+    });
+  });
+  await keepOut.click();
+  expect(await asked).toContain(`Keep out ${shown} frame`);
+  await expect.poll(async () => (await counts()).kept_out_by_hand).toBe(shown);
+});

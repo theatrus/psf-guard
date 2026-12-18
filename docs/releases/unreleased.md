@@ -6,6 +6,10 @@
 
 ## Changes
 
+- The calibration page filters frames by the reason they were graded
+  for, such as **Too dim**, and **Keep out all** keeps out every frame a
+  grade or reason filter shows, on every page, after you confirm the
+  number. ([#1335](https://github.com/theatrus/psf-guard/issues/1335))
 - Night details compare a night with its forecast once the night has
   begun. **Planned and captured** lists each target and filter with the
   frames planned, captured, accepted, rejected and not yet graded, and

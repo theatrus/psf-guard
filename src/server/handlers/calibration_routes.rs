@@ -159,39 +159,57 @@ pub async fn set_calibration_quality_override(
     ctx: DbContext,
     Json(request): Json<SetCalibrationQualityOverrideRequest>,
 ) -> Result<Json<ApiResponse<SetCalibrationValidityResponse>>, AppError> {
-    let choice = match request.choice.as_str() {
-        "clear" => None,
-        "use" => Some(crate::calibration::QualityOverride::Use),
-        "exclude" => Some(crate::calibration::QualityOverride::Exclude),
-        other => {
-            return Err(AppError::BadRequest(format!(
-                "choice must be use, exclude, or clear, not {other:?}"
-            )));
-        }
-    };
+    let choice = quality_choice(&request.choice)?;
     if request.frame_uuids.is_empty() {
         return Err(AppError::BadRequest("no frames named".into()));
     }
+    let updated = apply_quality_choice(&state, &ctx, &request.frame_uuids, choice)?;
+    Ok(Json(ApiResponse::success(SetCalibrationValidityResponse {
+        updated,
+    })))
+}
+
+/// A frame choice as a request spells it: `use`, `exclude` or `clear`.
+pub(crate) fn quality_choice(
+    choice: &str,
+) -> Result<Option<crate::calibration::QualityOverride>, AppError> {
+    match choice {
+        "clear" => Ok(None),
+        "use" => Ok(Some(crate::calibration::QualityOverride::Use)),
+        "exclude" => Ok(Some(crate::calibration::QualityOverride::Exclude)),
+        other => Err(AppError::BadRequest(format!(
+            "choice must be use, exclude, or clear, not {other:?}"
+        ))),
+    }
+}
+
+/// Record one choice for `frame_uuids`, then queue what it changes: each
+/// project's calibration health, and the flat measurements of their rigs.
+/// Returns how many frames were updated.
+pub(crate) fn apply_quality_choice(
+    state: &Arc<AppState>,
+    ctx: &DbContext,
+    frame_uuids: &[String],
+    choice: Option<crate::calibration::QualityOverride>,
+) -> Result<usize, AppError> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let updated = crate::calibration::set_overrides(&conn, &request.frame_uuids, choice)
+    let updated = crate::calibration::set_overrides(&conn, frame_uuids, choice)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
     if updated == 0 {
         return Err(AppError::NotFound);
     }
     // What each project's lights get has changed.
-    crate::server::calibration_health::request(&state, &ctx.database_path);
+    crate::server::calibration_health::request(state, &ctx.database_path);
     // A flat kept out or let back in changes its session's response.
     crate::server::flat_measure::queue(
-        &state,
+        state,
         &ctx.database_path,
         crate::calibration::flat_groups::job::Scope::flats(
-            crate::server::flat_measure::rigs_of_frames(&conn, &request.frame_uuids),
+            crate::server::flat_measure::rigs_of_frames(&conn, frame_uuids),
         ),
     );
-    Ok(Json(ApiResponse::success(SetCalibrationValidityResponse {
-        updated,
-    })))
+    Ok(updated)
 }
 
 pub async fn clear_calibration_masters(

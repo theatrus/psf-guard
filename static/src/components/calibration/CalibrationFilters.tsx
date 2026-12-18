@@ -3,7 +3,7 @@ import type { CalibrationFacets, CalibrationRigSummary } from '../../api/types';
 import PillSelect from '../toolbar/PillSelect';
 import ToolbarPopover from '../toolbar/ToolbarPopover';
 import ViewToolbar from '../toolbar/ViewToolbar';
-import { KIND_LABELS } from './calibrationLabels';
+import { KIND_LABELS, reasonLabel } from './calibrationLabels';
 import { ALL_RIGS, type CalibrationFilterState } from './useCalibrationUrlState';
 
 interface CalibrationFiltersProps {
@@ -199,6 +199,20 @@ export default function CalibrationFilters({ filters, facets, rigs, scope, onCha
         <option value="ok">OK</option>
         <option value="ungraded">Not graded</option>
       </PillSelect>
+      {((facets?.reasons ?? []).length > 0 || filters.reason !== undefined) && (
+        <PillSelect
+          label="Reason"
+          active={filters.reason !== undefined}
+          value={filters.reason ?? ''}
+          onChange={(event) => onChange({ reason: event.target.value || undefined })}
+        >
+          <option value="">All</option>
+          {(facets?.reasons ?? []).map((code) => <option key={code} value={code}>{reasonLabel(code)}</option>)}
+          {filters.reason !== undefined && !(facets?.reasons ?? []).includes(filters.reason) && (
+            <option value={filters.reason}>{reasonLabel(filters.reason)}</option>
+          )}
+        </PillSelect>
+      )}
       <PillSelect
         label="Use"
         active={filters.keptOut !== undefined}
