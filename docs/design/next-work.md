@@ -95,7 +95,7 @@ this order after item 10's last step.
 |---|---|---|
 | 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
-| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Started (2026-12-19): frames and backup; extends item 16 |
+| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Started (2026-12-19): frames, backup and user preferences; extends item 16 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Proposed (2026-12-19) |
 | 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19) |
 
@@ -638,9 +638,12 @@ Started on 2026-12-19:
 - `psf_guard_backup::Error` tells a stopped backup (`Cancelled`) from a
   failed one at `write`, so the backup job matches a variant.
 
-Still to do: core's `DocumentTooLarge` (user preferences), which the
-server finds by downcasting; and the sync and import crates, whose
-callers do not choose by their errors today. `sqlite_copy::Cancelled`
+- `PreferencesError` in core's user preferences tells a document over
+  the size cap (`TooLarge`) from other failures, so the preferences
+  route matches a variant.
+
+Still to do: the sync and import crates, whose callers do not choose by
+their errors today. `sqlite_copy::Cancelled`
 stays a public marker because Target Scheduler sync uses it for its own
 stops.
 
