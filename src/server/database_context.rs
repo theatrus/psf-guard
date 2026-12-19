@@ -763,7 +763,7 @@ mod tests {
                 processing_overrides: None,
             }],
             tmp.path().join("cache").to_string_lossy().into_owned(),
-            crate::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .expect("the server starts");
         let ctx = state.get_database("moved").expect("the database is open");

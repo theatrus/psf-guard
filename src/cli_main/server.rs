@@ -194,7 +194,7 @@ pub(super) fn run_server(args: ServerArgs) -> Result<()> {
     // We deliberately do NOT call app_config.validate() — the DB path
     // requirement no longer applies (DBs come from the registry).
 
-    use crate::cli::PregenerationConfig;
+    use psf_guard_catalog::image_previews::PregenerationConfig;
     let pregeneration_config = if pregenerate_all
         || pregenerate_screen
         || pregenerate_large

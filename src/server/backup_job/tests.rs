@@ -53,7 +53,7 @@ fn fixture(frames: usize) -> Fixture {
     let state = AppState::from_databases(
         vec![],
         psf_guard_core::config::StorageRoots::single(root.join("cache")),
-        crate::cli::PregenerationConfig::default(),
+        psf_guard_catalog::image_previews::PregenerationConfig::default(),
     )
     .unwrap();
     state.registry.set_path(Some(registry.clone()));

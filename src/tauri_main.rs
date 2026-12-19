@@ -1,6 +1,6 @@
-use crate::cli::PregenerationConfig;
 use crate::desktop_server::Settings as DesktopSettings;
 use crate::server::listener::SharedTcpListener;
+use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::{DbEntry, DbRegistry};
 use psf_guard_core::shutdown::Shutdown;
 use std::path::{Path, PathBuf};

@@ -27,6 +27,7 @@ psf-guard-sync = { path = "../sync" }
 psf-stacking = { path = "../psf-stacking", features = ["ts"] }
 psf-studio-core = { path = "../psf-studio-core" }
 rayon = "1"
+humantime = "2.3"
 seiza-image-io.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 axum = { version = "0.8", features = ["multipart", "macros"] }

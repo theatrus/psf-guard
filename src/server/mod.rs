@@ -81,8 +81,8 @@ use crate::server::embedded_static::serve_embedded_file;
 use crate::server::page_build::PageBuild;
 use crate::server::static_file_service::StaticFileService;
 
-use crate::cli::PregenerationConfig;
 use crate::server::state::AppState;
+use psf_guard_catalog::image_previews::PregenerationConfig;
 use tokio::sync::oneshot;
 
 #[derive(Debug, Clone)]

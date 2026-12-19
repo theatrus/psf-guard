@@ -220,7 +220,7 @@ fn state_with_management(dir: &std::path::Path) -> Arc<AppState> {
         AppState::from_databases(
             vec![],
             cache_dir.to_string_lossy().into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );

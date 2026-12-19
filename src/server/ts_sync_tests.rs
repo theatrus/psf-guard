@@ -19,7 +19,7 @@ async fn phase_boundary_refuses_stopped_removed_or_replaced_connections() {
                 .join("cache")
                 .to_string_lossy()
                 .into_owned(),
-            crate::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );
@@ -95,7 +95,7 @@ async fn removing_a_catalog_keeps_its_running_job_visible_until_it_stops() {
                 .join("cache")
                 .to_string_lossy()
                 .into_owned(),
-            crate::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );

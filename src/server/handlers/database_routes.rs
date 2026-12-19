@@ -182,7 +182,7 @@ mod studio_folder_rename_tests {
             AppState::from_databases(
                 vec![],
                 folder.join("cache").to_string_lossy().into_owned(),
-                crate::cli::PregenerationConfig::default(),
+                psf_guard_catalog::image_previews::PregenerationConfig::default(),
             )
             .unwrap(),
         );

@@ -9,8 +9,8 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::cli::PregenerationConfig;
 use psf_guard::server::state::AppState;
+use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::RemoteClientKind;
 use psf_guard_core::db_registry::{DbEntry, DbRegistry};
 use psf_guard_sync::pairing;
