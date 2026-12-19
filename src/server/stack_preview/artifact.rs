@@ -211,7 +211,7 @@ pub async fn start_mono_artifact_search<S: StackHost>(
     super::validate_job_id(&job_id)?;
     validate_region(request.region)?;
     let stack = load_stack_job(&state, &ctx, &job_id)?;
-    if stack.database_id != ctx.id() {
+    if stack.database_id != ctx.catalog().id.as_str() {
         return Err(AppError::NotFound);
     }
     if stack.artifact_revision != request.artifact_revision {
@@ -235,7 +235,7 @@ pub async fn start_mono_artifact_search<S: StackHost>(
                 "Rebuild this stack before searching; its output mapping is missing".into(),
             )
         })?;
-    let ctx_arc = Arc::clone(&ctx.catalog());
+    let ctx_arc = Arc::clone(&ctx.stack_catalog());
     let prepared = tokio::task::spawn_blocking(move || {
         prepare_search(
             &ctx_arc,
@@ -260,7 +260,9 @@ pub async fn start_color_artifact_search<S: StackHost>(
     super::validate_job_id(&job_id)?;
     validate_region(request.region)?;
     let color_job = load_color_job(&state, &ctx, &job_id)?;
-    if color_job.database_id != ctx.id() || color_job.state != StackJobState::Completed {
+    if color_job.database_id != ctx.catalog().id.as_str()
+        || color_job.state != StackJobState::Completed
+    {
         return Err(AppError::NotFound);
     }
     if color_job.artifact_revision != request.artifact_revision {
@@ -269,7 +271,7 @@ pub async fn start_color_artifact_search<S: StackHost>(
         ));
     }
     let stack_sources = load_color_stack_sources(&state, &ctx, &color_job)?;
-    let ctx_arc = Arc::clone(&ctx.catalog());
+    let ctx_arc = Arc::clone(&ctx.stack_catalog());
     let prepared = tokio::task::spawn_blocking(move || {
         prepare_search(&ctx_arc, &job_id, "color", None, &request, stack_sources)
     })
@@ -285,7 +287,7 @@ pub async fn get_artifact_search<S: StackHost>(
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
     validate_search_id(&search_id)?;
     let mut job = load_artifact_job(&state, &ctx, &search_id)?;
-    if job.database_id != ctx.id() {
+    if job.database_id != ctx.catalog().id.as_str() {
         return Err(AppError::NotFound);
     }
     refresh_result_grades(&ctx, &mut job)?;
@@ -299,11 +301,12 @@ pub async fn get_artifact_crop<S: StackHost>(
 ) -> Result<Response, AppError> {
     validate_search_id(&search_id)?;
     let job = load_artifact_job(&state, &ctx, &search_id)?;
-    if job.database_id != ctx.id() || !job.results.iter().any(|result| result.image_id == image_id)
+    if job.database_id != ctx.catalog().id.as_str()
+        || !job.results.iter().any(|result| result.image_id == image_id)
     {
         return Err(AppError::NotFound);
     }
-    let path = artifact_crop_path(ctx.stack_root(), &search_id, image_id);
+    let path = artifact_crop_path(ctx.catalog().stack_root.as_path(), &search_id, image_id);
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| AppError::NotFound)?;
@@ -400,8 +403,11 @@ fn load_stack_job<S: StackHost>(
     if let Some(job) = state.stack_previews().get(job_id) {
         return Ok(job);
     }
-    let bytes = std::fs::read(super::manifest_path(ctx.stack_root(), job_id))
-        .map_err(|_| AppError::NotFound)?;
+    let bytes = std::fs::read(super::manifest_path(
+        ctx.catalog().stack_root.as_path(),
+        job_id,
+    ))
+    .map_err(|_| AppError::NotFound)?;
     serde_json::from_slice(&bytes)
         .map_err(|error| AppError::InternalError(format!("Invalid stack manifest: {error}")))
 }
@@ -415,7 +421,9 @@ fn load_color_job<S: StackHost>(
         .stack_previews()
         .get_color(job_id)
         .map(Ok)
-        .unwrap_or_else(|| color::load_persisted_color_job(ctx.stack_root(), job_id))
+        .unwrap_or_else(|| {
+            color::load_persisted_color_job(ctx.catalog().stack_root.as_path(), job_id)
+        })
 }
 
 fn load_color_stack_sources<S: StackHost>(
@@ -477,9 +485,13 @@ fn prepare_search(
     stack_groups: Vec<StackSearchGroup>,
 ) -> Result<PreparedSearch, AppError> {
     let reference_path = if source_kind == "mono" {
-        super::original_preview_path(ctx.stack_root(), source_job_id, group_index.unwrap_or(0))
+        super::original_preview_path(
+            ctx.catalog().stack_root.as_path(),
+            source_job_id,
+            group_index.unwrap_or(0),
+        )
     } else {
-        color::color_original_preview_path(ctx.stack_root(), source_job_id)
+        color::color_original_preview_path(ctx.catalog().stack_root.as_path(), source_job_id)
     };
     let reference_reader = image::ImageReader::open(reference_path).map_err(|error| {
         AppError::InternalError(format!("Failed to read the stack dimensions: {error}"))
@@ -495,7 +507,7 @@ fn prepare_search(
     let mut groups = Vec::new();
     let mut notes = Vec::new();
     let mut hasher = Sha256::new();
-    hasher.update(ctx.id().as_bytes());
+    hasher.update(ctx.catalog().id.as_bytes());
     hasher.update(source_job_id.as_bytes());
     hasher.update(source_kind.as_bytes());
     hasher.update(request.artifact_revision.as_bytes());
@@ -528,7 +540,7 @@ fn prepare_search(
             .map(|frame| frame.image_id)
             .collect::<Vec<_>>();
         let images = {
-            let conn = ctx.db();
+            let conn = ctx.catalog().db();
             let conn = conn.lock().map_err(AppError::db)?;
             Database::new(&conn)
                 .get_images_by_ids(&ids)
@@ -612,7 +624,7 @@ fn prepare_search(
         public: ArtifactSearchJob {
             schema_version: 2,
             search_id,
-            database_id: ctx.id().to_owned(),
+            database_id: ctx.catalog().id.clone(),
             source_job_id: source_job_id.into(),
             source_kind: source_kind.into(),
             group_index,
@@ -630,8 +642,8 @@ fn prepare_search(
         groups,
         reference_width,
         reference_height,
-        stack_root: ctx.stack_root().to_path_buf(),
-        calibration_root: ctx.calibration_root().to_path_buf(),
+        stack_root: ctx.catalog().stack_root.clone(),
+        calibration_root: ctx.catalog().calibration_root.clone(),
     })
 }
 
@@ -761,9 +773,10 @@ fn run_search_inner<S: StackHost>(
     // timeout as every other and the same in-place upgrade of PSF Guard's
     // tables. Opening it raw is how a stack came to read a catalog whose
     // calibration tables predated a column the query names.
-    let calibration_conn =
-        crate::scheduler_connection::open_scheduler_connection(ctx.database_path())
-            .map_err(|error| format!("Opening calibration catalog: {error}"))?;
+    let calibration_conn = crate::scheduler_connection::open_scheduler_connection(
+        ctx.catalog().database_path.as_str(),
+    )
+    .map_err(|error| format!("Opening calibration catalog: {error}"))?;
     let directory_tree = ctx
         .directory_tree()
         .map_err(|error| format!("Indexing calibration folders: {error}"))?;
@@ -1423,8 +1436,11 @@ fn load_artifact_job<S: StackHost>(
     if let Some(job) = state.stack_previews().get_artifact_search(search_id) {
         return Ok(job);
     }
-    let bytes = std::fs::read(artifact_manifest_path(ctx.stack_root(), search_id))
-        .map_err(|_| AppError::NotFound)?;
+    let bytes = std::fs::read(artifact_manifest_path(
+        ctx.catalog().stack_root.as_path(),
+        search_id,
+    ))
+    .map_err(|_| AppError::NotFound)?;
     let job = serde_json::from_slice::<ArtifactSearchJob>(&bytes).map_err(|error| {
         AppError::InternalError(format!("Invalid artifact search manifest: {error}"))
     })?;
@@ -1678,7 +1694,7 @@ mod tests {
         let (sender, receiver) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || {
             let result = prepare_search(
-                &ctx.catalog(),
+                &ctx.stack_catalog(),
                 &job_id,
                 "mono",
                 Some(0),

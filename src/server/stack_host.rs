@@ -3,7 +3,7 @@
 //! [`DatabaseContext`].
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::job_line::LineHost;
@@ -101,11 +101,12 @@ impl StackHost for AppState {
         crate::server::studio_home::usable_folder(self, database, home)
     }
     fn quality_paused(&self, catalog: &dyn StackCatalog) -> bool {
-        self.get_database(catalog.id()).is_some_and(|ctx| {
-            self.jobs
-                .catalogs
-                .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
-        })
+        self.get_database(catalog.catalog().id.as_str())
+            .is_some_and(|ctx| {
+                self.jobs
+                    .catalogs
+                    .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
+            })
     }
     fn protect_wbpp_output(
         &self,
@@ -120,9 +121,10 @@ impl StackHost for AppState {
         crate::server::noise_model::install_state(self)
     }
     fn sweep_masters(&self, catalog: &dyn StackCatalog, now: std::time::SystemTime) -> usize {
-        self.get_database(catalog.id()).map_or(0, |ctx| {
-            crate::server::master_cleanup::sweep(self, &ctx, now)
-        })
+        self.get_database(catalog.catalog().id.as_str())
+            .map_or(0, |ctx| {
+                crate::server::master_cleanup::sweep(self, &ctx, now)
+            })
     }
     fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>> {
         AppState::all_databases(self)
@@ -169,35 +171,8 @@ impl StackHost for AppState {
 }
 
 impl StackCatalog for DatabaseContext {
-    fn id(&self) -> &str {
-        &self.id
-    }
-    fn name(&self) -> &str {
-        &self.name
-    }
-    fn database_path(&self) -> &str {
-        &self.database_path
-    }
-    fn db(&self) -> Arc<Mutex<Connection>> {
-        self.catalog.db()
-    }
-    fn stack_root(&self) -> &Path {
-        &self.stack_root
-    }
-    fn cache_dir_path(&self) -> &Path {
-        &self.cache_dir_path
-    }
-    fn calibration_root(&self) -> &Path {
-        &self.calibration_root
-    }
-    fn image_dirs(&self) -> &[String] {
-        &self.image_dirs
-    }
-    fn image_dir_paths(&self) -> &[PathBuf] {
-        &self.image_dir_paths
-    }
-    fn studio_home(&self) -> &crate::server::studio_home::StudioHome {
-        &self.studio_home
+    fn catalog(&self) -> &crate::catalog::Catalog {
+        &self.catalog
     }
     fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
         &self.astrometry_evidence
@@ -252,7 +227,7 @@ impl StackCatalog for DatabaseContext {
 
 impl DatabaseContext {
     /// The catalog, as stack previews see it.
-    pub fn catalog(self: &Arc<Self>) -> Arc<dyn StackCatalog> {
+    pub fn stack_catalog(self: &Arc<Self>) -> Arc<dyn StackCatalog> {
         Arc::clone(self) as Arc<dyn StackCatalog>
     }
 }

@@ -260,7 +260,11 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: S
     else {
         return Ok(prepared);
     };
-    let path = super::super::fits_path(ctx.stack_root(), &reference.job_id, reference.group_index);
+    let path = super::super::fits_path(
+        ctx.catalog().stack_root.as_path(),
+        &reference.job_id,
+        reference.group_index,
+    );
     match super::super::canvas_astrometry::ensure_in_job(state, &path, priority) {
         Ok(true) => prepare_color_job(
             ctx,
@@ -286,7 +290,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
 ) -> Result<PreparedColorJob, AppError> {
     let mut request = request.clone();
     let latest = load_latest_stacks(ctx, project_id)?;
-    let targets = collect_sources(ctx.stack_root(), &latest);
+    let targets = collect_sources(ctx.catalog().stack_root.as_path(), &latest);
     let target = targets.get(&request.target_id).ok_or_else(|| {
         AppError::BadRequest("No completed channel stacks are available for that target".into())
     })?;
@@ -298,7 +302,8 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
     if let Some(processing) = &mut request.processing
         && processing.input_processing == ColorInputProcessing::Channels
     {
-        followed_channel_processing = channel_card_processing(ctx.stack_root(), &sources)?;
+        followed_channel_processing =
+            channel_card_processing(ctx.catalog().stack_root.as_path(), &sources)?;
         follow_channel_cards(processing, &followed_channel_processing);
     }
     if request.kind == StackColorKind::Narrowband
@@ -325,7 +330,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             ));
         }
         let (comet, plan) = comet::plan(
-            ctx.id(),
+            ctx.catalog().id.as_str(),
             workers,
             target,
             &sources,
@@ -414,7 +419,14 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
     } = request
         .processing
         .as_ref()
-        .map(|processing| channel_tools(ctx.id(), processing, &sources, &rc_astro_schemas))
+        .map(|processing| {
+            channel_tools(
+                ctx.catalog().id.as_str(),
+                processing,
+                &sources,
+                &rc_astro_schemas,
+            )
+        })
         .transpose()?
         .unwrap_or_default();
     let processed_channels = processed_channel_ids(&deconvolution_ids, &rc_astro_chains);
@@ -423,7 +435,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
         .as_ref()
         .map(|processing| {
             color_input_cache_id(
-                ctx.id(),
+                ctx.catalog().id.as_str(),
                 project_id,
                 request.target_id,
                 processing,
@@ -440,7 +452,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
         });
     let clipping_id = request
         .combination
-        .map(|_| emission::clipping_cache_revision(ctx.stack_root(), &sources));
+        .map(|_| emission::clipping_cache_revision(ctx.catalog().stack_root.as_path(), &sources));
     // A mapped residual changes the pixels supplied to color tools and SXT.
     // RGB star preparation remains independent of this nebula branch.
     let mapped_input_id = (request.combination
@@ -466,7 +478,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
     ) {
         (Some(config), Some(input_id)) => ColorRcAstroPlan {
             chain: color_rc_astro_chain_ids(
-                ctx.id(),
+                ctx.catalog().id.as_str(),
                 input_id,
                 color_channel_roles(request.kind, request.palette),
                 config,
@@ -508,7 +520,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             ))
             .map_err(|error| AppError::InternalError(error.to_string()))?;
             let nebula_chain = super::super::rc_astro::rc_astro_chain_ids(
-                ctx.id(),
+                ctx.catalog().id.as_str(),
                 &format!("narrowband-stars:{nebula_input}"),
                 &nebula_input,
                 &config,
@@ -532,7 +544,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
                             super::super::rc_astro::normalize_against_schemas(config, &schemas)
                                 .map_err(AppError::BadRequest)?;
                         let chain = super::super::rc_astro::rc_astro_chain_ids(
-                            ctx.id(),
+                            ctx.catalog().id.as_str(),
                             &format!("rgb-star-preparation:{input_id}"),
                             input_id,
                             &config,
@@ -555,7 +567,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             };
             let rgb_chain = if calibration.is_some() {
                 super::super::rc_astro::rc_astro_chain_ids(
-                    ctx.id(),
+                    ctx.catalog().id.as_str(),
                     // The chain reads the calibrated color picture, which
                     // Seiza's color composition makes.
                     &format!(
@@ -601,7 +613,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             .collect();
     }
     let base_job_id = color_job_id(&ColorJobIdentity {
-        database_id: ctx.id(),
+        database_id: ctx.catalog().id.as_str(),
         project_id,
         request: &request,
         label: &label,
@@ -684,7 +696,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             automatic: false,
             schema_version: 1,
             job_id: job_id.clone(),
-            database_id: ctx.id().to_owned(),
+            database_id: ctx.catalog().id.clone(),
             project_id,
             target_id: request.target_id,
             target_name: target.target_name.clone(),
@@ -739,11 +751,11 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             color_calibration: None,
             preview_url: format!(
                 "/api/db/{}/stack-previews/color/{job_id}/preview?v={artifact_revision}",
-                ctx.id()
+                ctx.catalog().id.as_str()
             ),
             fits_url: format!(
                 "/api/db/{}/stack-previews/color/{job_id}/fits?v={artifact_revision}",
-                ctx.id()
+                ctx.catalog().id.as_str()
             ),
             error: None,
             outdated: false,
@@ -751,7 +763,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             preparing: None,
             replaced_by: Vec::new(),
         },
-        stack_root: ctx.stack_root().to_path_buf(),
+        stack_root: ctx.catalog().stack_root.clone(),
         background_regions,
         rc_astro_schemas,
         rc_astro_chains,
@@ -778,7 +790,11 @@ pub(super) fn plan_color_calibration(
         reference.and_then(|source| source.sky_orientation.as_ref()),
     );
     let canvas_path = reference.map(|source| {
-        super::super::fits_path(ctx.stack_root(), &source.job_id, source.group_index)
+        super::super::fits_path(
+            ctx.catalog().stack_root.as_path(),
+            &source.job_id,
+            source.group_index,
+        )
     });
     let solution = if mosaic {
         canvas_path
@@ -787,8 +803,11 @@ pub(super) fn plan_color_calibration(
     } else {
         reference_image_id
             .and_then(|image_id| {
-                ctx.astrometry_evidence()
-                    .evidence_for_source(ctx.cache_dir_path(), image_id, None)
+                ctx.astrometry_evidence().evidence_for_source(
+                    ctx.catalog().cache_dir_path.as_path(),
+                    image_id,
+                    None,
+                )
             })
             .and_then(|analysis| analysis.solution)
     };
@@ -836,7 +855,7 @@ pub(in crate::server::stack_preview) fn reference_camera(
     /// Each frame's camera, by database and frame.
     type Cameras = HashMap<(String, i32), Option<String>>;
     static CAMERAS: LazyLock<Mutex<Cameras>> = LazyLock::new(Default::default);
-    let key = (ctx.id().to_owned(), image_id);
+    let key = (ctx.catalog().id.clone(), image_id);
     if let Some(known) = CAMERAS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -983,7 +1002,7 @@ pub(super) fn resolve_background_protection(
             continue;
         };
         let Some(analysis) = ctx.astrometry_evidence().evidence_for_source(
-            ctx.cache_dir_path(),
+            ctx.catalog().cache_dir_path.as_path(),
             reference_image_id,
             None,
         ) else {

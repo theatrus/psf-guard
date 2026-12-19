@@ -69,8 +69,8 @@ pub struct StackStore<'a> {
 impl<'a> From<&'a dyn StackCatalog> for StackStore<'a> {
     fn from(ctx: &'a dyn StackCatalog) -> Self {
         Self {
-            stack_root: ctx.stack_root(),
-            database_id: ctx.id(),
+            stack_root: ctx.catalog().stack_root.as_path(),
+            database_id: ctx.catalog().id.as_str(),
         }
     }
 }

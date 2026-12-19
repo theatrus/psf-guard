@@ -22,7 +22,7 @@ pub struct DbContext(pub Arc<DatabaseContext>);
 
 impl DbContext {
     /// The catalog, as stack previews see it.
-    pub fn catalog(&self) -> Arc<dyn crate::server::stack_preview::catalog::StackCatalog> {
+    pub fn stack_catalog(&self) -> Arc<dyn crate::server::stack_preview::catalog::StackCatalog> {
         Arc::clone(&self.0) as Arc<dyn crate::server::stack_preview::catalog::StackCatalog>
     }
 }

@@ -86,10 +86,12 @@ fn modes_path(stack_root: &Path, project_id: i32) -> PathBuf {
 
 /// A project's choices of mode; empty when it has made none.
 pub fn load_modes(ctx: &dyn StackCatalog, project_id: i32) -> OscModes {
-    std::fs::read(modes_path(ctx.stack_root(), project_id))
+    std::fs::read(modes_path(ctx.catalog().stack_root.as_path(), project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<OscModes>(&bytes).ok())
-        .filter(|modes| modes.database_id == ctx.id() && modes.project_id == project_id)
+        .filter(|modes| {
+            modes.database_id == ctx.catalog().id.as_str() && modes.project_id == project_id
+        })
         .unwrap_or_default()
 }
 
@@ -114,30 +116,35 @@ pub fn save_mode(
             "This project has no one-shot-color stack with the filter \"{filter_name}\", so no mode was saved."
         ));
     }
-    super::with_index_lock(ctx.stack_root(), || {
+    super::with_index_lock(ctx.catalog().stack_root.as_path(), || {
         let mut modes = load_modes(ctx, project_id);
         modes.schema_version = 1;
-        modes.database_id = ctx.id().to_owned();
+        modes.database_id = ctx.catalog().id.clone();
         modes.project_id = project_id;
         if split == OscSplit::for_filter(filter_name) {
             modes.filters.remove(filter_name);
         } else {
             modes.filters.insert(filter_name.to_string(), split);
         }
-        super::stretch::write_json_atomic(&modes_path(ctx.stack_root(), project_id), &modes)
+        super::stretch::write_json_atomic(
+            &modes_path(ctx.catalog().stack_root.as_path(), project_id),
+            &modes,
+        )
     })
 }
 
 /// A project's index of split channels as it was last written, empty when
 /// it has none. [`current_groups`] gives the entries that are still current.
 pub fn load_index(ctx: &dyn StackCatalog, project_id: i32) -> LatestStackPreviews {
-    std::fs::read(index_path(ctx.stack_root(), project_id))
+    std::fs::read(index_path(ctx.catalog().stack_root.as_path(), project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
-        .filter(|index| index.database_id == ctx.id() && index.project_id == project_id)
+        .filter(|index| {
+            index.database_id == ctx.catalog().id.as_str() && index.project_id == project_id
+        })
         .unwrap_or_else(|| LatestStackPreviews {
             schema_version: 1,
-            database_id: ctx.id().to_owned(),
+            database_id: ctx.catalog().id.clone(),
             project_id,
             updated_unix_seconds: 0,
             groups: Vec::new(),
@@ -288,7 +295,7 @@ fn band_entry(
     role: StackColorRole,
 ) -> LatestStackPreviewGroup {
     let split_key = split.key();
-    let job_id = band_job_id(ctx.id(), parent, &split_key, role);
+    let job_id = band_job_id(ctx.catalog().id.as_str(), parent, &split_key, role);
     let revision = format!("osc-{}", &job_id[..12]);
     let mut group = parent.group.clone();
     group.index = 0;
@@ -312,11 +319,11 @@ fn band_entry(
     group.frames = Vec::new();
     group.preview_url = Some(format!(
         "/api/db/{}/stack-previews/{job_id}/0/preview?v={revision}",
-        ctx.id()
+        ctx.catalog().id.as_str()
     ));
     group.fits_url = Some(format!(
         "/api/db/{}/stack-previews/{job_id}/0/fits?v={revision}",
-        ctx.id()
+        ctx.catalog().id.as_str()
     ));
     LatestStackPreviewGroup {
         job_id,
@@ -359,7 +366,7 @@ fn write_band(
     stack_headers: &[(String, seiza_fits::HeaderValue)],
     split: &OscSplit,
 ) -> Result<(), String> {
-    let stack_root = ctx.stack_root();
+    let stack_root = ctx.catalog().stack_root.as_path();
     let job_id = &entry.job_id;
     std::fs::create_dir_all(super::stack_dir(stack_root, job_id))
         .map_err(|error| error.to_string())?;
@@ -381,7 +388,7 @@ fn write_band(
     let job = StackPreviewJob {
         schema_version: 2,
         job_id: job_id.clone(),
-        database_id: ctx.id().to_owned(),
+        database_id: ctx.catalog().id.clone(),
         project_id,
         state: StackJobState::Completed,
         accepted_only: entry.accepted_only,
@@ -406,12 +413,17 @@ fn write_band(
 /// The project's cards as last written, for the stacks to split. This
 /// reads the index file only, never the catalog.
 fn cards(ctx: &dyn StackCatalog, project_id: i32) -> Vec<LatestStackPreviewGroup> {
-    std::fs::read(super::latest_path(ctx.stack_root(), project_id))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
-        .filter(|latest| latest.database_id == ctx.id() && latest.project_id == project_id)
-        .map(|latest| super::current_latest_stacks(latest).groups)
-        .unwrap_or_default()
+    std::fs::read(super::latest_path(
+        ctx.catalog().stack_root.as_path(),
+        project_id,
+    ))
+    .ok()
+    .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
+    .filter(|latest| {
+        latest.database_id == ctx.catalog().id.as_str() && latest.project_id == project_id
+    })
+    .map(|latest| super::current_latest_stacks(latest).groups)
+    .unwrap_or_default()
 }
 
 /// Splits each one-shot-color stack of the project's cards into the
@@ -436,7 +448,7 @@ pub(super) fn publish_with(
     let _guard = PUBLISH_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let stack_root = ctx.stack_root();
+    let stack_root = ctx.catalog().stack_root.as_path();
     let mut outcome = OscPublish::default();
     let stacks: Vec<LatestStackPreviewGroup> = cards(ctx, project_id)
         .into_iter()
@@ -528,7 +540,7 @@ pub(super) fn publish_with(
     }
     let index = LatestStackPreviews {
         schema_version: 1,
-        database_id: ctx.id().to_owned(),
+        database_id: ctx.catalog().id.clone(),
         project_id,
         updated_unix_seconds: chrono::Utc::now().timestamp(),
         groups: entries,
@@ -608,8 +620,8 @@ pub(super) fn view_with<S: StackHost>(
     for entry in &mut channels {
         entry.group.strip_for_client();
     }
-    let jobs = line.of_project(ctx.id(), project_id);
-    let publishing = line.is_publishing(ctx.id(), project_id);
+    let jobs = line.of_project(ctx.catalog().id.as_str(), project_id);
+    let publishing = line.is_publishing(ctx.catalog().id.as_str(), project_id);
     let filters = names
         .into_iter()
         .map(|name| {
@@ -678,7 +690,7 @@ impl OscSplitStatus {
     fn queued(request: &SplitRequest) -> Self {
         Self {
             job_id: Some(request.job_id.clone()),
-            database_id: request.ctx.id().to_owned(),
+            database_id: request.ctx.catalog().id.clone(),
             project_id: request.project_id,
             filter_name: request.filter_name.clone(),
             state: OscSplitState::Queued,
@@ -691,7 +703,7 @@ impl OscSplitStatus {
     fn after_build(ctx: &dyn StackCatalog, project_id: i32, filter_name: &str) -> Self {
         Self {
             job_id: None,
-            database_id: ctx.id().to_owned(),
+            database_id: ctx.catalog().id.clone(),
             project_id,
             filter_name: filter_name.to_string(),
             state: OscSplitState::Running,
@@ -987,28 +999,29 @@ impl<S: StackHost> OscSplitLine<S> {
         project_id: i32,
         filter_name: &str,
     ) -> String {
-        let job_id = split_job_id(ctx.id(), project_id, filter_name);
-        let job = self.catalogs.job(ctx.id());
-        self.catalogs.request(state, ctx.id(), |queue| {
-            if queue.pending.iter().any(|pending| pending.job_id == job_id) {
-                return;
-            }
-            let request = SplitRequest {
-                job_id: job_id.clone(),
-                ctx: Arc::clone(ctx),
-                project_id,
-                filter_name: filter_name.to_string(),
-            };
-            let running = queue.running.as_deref() == Some(job_id.as_str());
-            job.update(|status| {
-                // A running split keeps its progress; a failure is replaced.
-                if !running {
-                    status.remove(&job_id);
-                    status.splits.push(OscSplitStatus::queued(&request));
+        let job_id = split_job_id(ctx.catalog().id.as_str(), project_id, filter_name);
+        let job = self.catalogs.job(ctx.catalog().id.as_str());
+        self.catalogs
+            .request(state, ctx.catalog().id.as_str(), |queue| {
+                if queue.pending.iter().any(|pending| pending.job_id == job_id) {
+                    return;
                 }
+                let request = SplitRequest {
+                    job_id: job_id.clone(),
+                    ctx: Arc::clone(ctx),
+                    project_id,
+                    filter_name: filter_name.to_string(),
+                };
+                let running = queue.running.as_deref() == Some(job_id.as_str());
+                job.update(|status| {
+                    // A running split keeps its progress; a failure is replaced.
+                    if !running {
+                        status.remove(&job_id);
+                        status.splits.push(OscSplitStatus::queued(&request));
+                    }
+                });
+                queue.pending.push_back(request);
             });
-            queue.pending.push_back(request);
-        });
         job_id
     }
 
@@ -1247,7 +1260,7 @@ mod tests {
         let line = &state.stack_previews().osc_splits;
         save_mode(&ctx, 1, "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
 
-        let job_id = line.start(&state, &ctx.catalog(), 1, "L-eXtreme");
+        let job_id = line.start(&state, &ctx.stack_catalog(), 1, "L-eXtreme");
 
         assert_eq!(job_id.len(), 64);
         wait_until("the split ends", || line.is_idle(&ctx.id));
@@ -1286,13 +1299,13 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-        let first = line.start(&state, &ctx.catalog(), 1, "L-eXtreme");
+        let first = line.start(&state, &ctx.stack_catalog(), 1, "L-eXtreme");
         wait_until("the first split runs", || {
             split_of("L-eXtreme").split.map(|split| split.state) == Some(OscSplitState::Running)
         });
-        let second = line.start(&state, &ctx.catalog(), 1, "OSC");
+        let second = line.start(&state, &ctx.stack_catalog(), 1, "OSC");
         // The same filter asked for again joins the split that waits.
-        assert_eq!(line.start(&state, &ctx.catalog(), 1, "OSC"), second);
+        assert_eq!(line.start(&state, &ctx.stack_catalog(), 1, "OSC"), second);
 
         let shown = split_of("L-eXtreme");
         assert_eq!(shown.mode, OscMode::Rgb, "the saved mode");
@@ -1327,7 +1340,7 @@ mod tests {
         let kept = stack.with_extension("kept");
         std::fs::rename(&stack, &kept).unwrap();
 
-        line.start(&state, &ctx.catalog(), 1, "L-eXtreme");
+        line.start(&state, &ctx.stack_catalog(), 1, "L-eXtreme");
         wait_until("the split ends", || line.is_idle(&ctx.id));
 
         let view = view_with(&ctx, 1, &cards, line);
@@ -1349,7 +1362,7 @@ mod tests {
 
         // The file is back: the next split replaces the failure.
         std::fs::rename(&kept, &stack).unwrap();
-        line.start(&state, &ctx.catalog(), 1, "L-eXtreme");
+        line.start(&state, &ctx.stack_catalog(), 1, "L-eXtreme");
         wait_until("the second split ends", || line.is_idle(&ctx.id));
         assert!(view_with(&ctx, 1, &cards, line).filters[0].split.is_none());
         assert_eq!(channel_filters(&ctx, &cards).len(), 3);

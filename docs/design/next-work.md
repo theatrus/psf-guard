@@ -456,8 +456,9 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       holds the slug, name, file, folders, Studio home and connection,
       and reopens the connection when the file is replaced; the server
       registers what a reopen clears. `DatabaseContext` holds a `Catalog`
-      and dereferences to it. Still to do: the caches and jobs below, and
-      stack previews and the planner taking `&Catalog`.
+      and dereferences to it. `StackCatalog` hands out the `Catalog` and
+      keeps only the nine methods that reach server caches. Still to do:
+      the caches and jobs below, and the planner's `Catalog` trait.
       **Split `DatabaseContext`** (45 fields) into:
       - `Catalog`, a struct in `crates/core`: the key, name, database
         path, folders and connection;

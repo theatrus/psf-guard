@@ -704,7 +704,7 @@ fn tree<S: StackHost>(
             ))
         }
         (None, Some(sha)) => (
-            Wanted::Draft(kept_draft(state, ctx.id(), id, sha)?),
+            Wanted::Draft(kept_draft(state, ctx.catalog().id.as_str(), id, sha)?),
             Base::Draft(sha.to_string()),
         ),
         (Some(revision), None) => (Wanted::Revision(revision), Base::Revision(revision)),
@@ -722,7 +722,7 @@ pub async fn tree_route<S: StackHost>(
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<TreeQuery>,
 ) -> Result<Json<ApiResponse<TreeAnswer>>, AppError> {
-    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.catalog()));
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.stack_catalog()));
     let answer = off_the_runtime(move || {
         tree(
             job_state.as_ref(),
@@ -785,22 +785,27 @@ pub async fn edit_route<S: StackHost>(
         .map(EditCommand::from_json)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
-    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.catalog()));
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.stack_catalog()));
     let answer = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
         let record = record_of(state.as_ref(), ctx, &id)?;
         let wanted = match &body.base {
             Base::Revision(revision) => Wanted::Revision(*revision),
-            Base::Draft(sha) => Wanted::Draft(kept_draft(state.as_ref(), ctx.id(), &id, sha)?),
+            Base::Draft(sha) => Wanted::Draft(kept_draft(
+                state.as_ref(),
+                ctx.catalog().id.as_str(),
+                &id,
+                sha,
+            )?),
         };
         let base = picture::load(state.as_ref(), ctx, &id, &wanted)?;
         let (edited, commands) = apply_edits(&base.document, commands)
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
-        let draft =
-            state
-                .stack_previews()
-                .studio_renders
-                .keep_draft(ctx.id(), &id, Draft::new(edited));
+        let draft = state.stack_previews().studio_renders.keep_draft(
+            ctx.catalog().id.as_str(),
+            &id,
+            Draft::new(edited),
+        );
         let before = rows_of(&base.document, &HashMap::new());
         let notes = tool_notes(state.as_ref(), ctx, &id, &Wanted::Draft(draft.clone()));
         let tree = tree_of(
@@ -865,8 +870,8 @@ pub async fn save_route<S: StackHost>(
     Json(body): Json<SaveRequest>,
 ) -> Result<Response, AppError> {
     let by = saved_by(access);
-    let draft = kept_draft(state.as_ref(), ctx.id(), &id, &body.draft)?;
-    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.catalog()));
+    let draft = kept_draft(state.as_ref(), ctx.catalog().id.as_str(), &id, &body.draft)?;
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.stack_catalog()));
     let saved = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
         if !crate::studio_documents::valid_id(&id) {
@@ -875,7 +880,7 @@ pub async fn save_route<S: StackHost>(
             )));
         }
         let _one_at_a_time = state.lock_studio_documents();
-        state.refuse_studio_write_during_move(ctx.id())?;
+        state.refuse_studio_write_during_move(ctx.catalog().id.as_str())?;
         let store = picture::documents(state.as_ref(), ctx)?;
         let record = store
             .record(&id)

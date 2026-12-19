@@ -175,7 +175,7 @@ pub(in crate::server::stack_preview) fn start_prepared_color<S: StackHost>(
         )));
     }
     let origin = super::super::journal::JournaledStackJob::color(
-        ctx.id(),
+        ctx.catalog().id.as_str(),
         project_id,
         request,
         Some(&response.job_id),

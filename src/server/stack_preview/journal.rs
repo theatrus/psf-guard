@@ -387,7 +387,7 @@ pub fn snapshot<S: StackHost>(state: &S) -> Journal {
     for ctx in state.all_databases() {
         if let Some((request, pid)) = ctx.running_wbpp_request() {
             wbpp.push(JournaledWbppRun {
-                db_id: ctx.id().to_owned(),
+                db_id: ctx.catalog().id.clone(),
                 request,
                 cut_off: true,
                 pid,

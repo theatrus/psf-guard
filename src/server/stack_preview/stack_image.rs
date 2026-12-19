@@ -42,7 +42,7 @@ fn mono<S: StackHost>(
         .find(|group| group.index == group_index && group.state == StackGroupState::Ready)
         .ok_or(AppError::NotFound)?;
     Ok(StackImage {
-        path: fits_path(context.stack_root(), job_id, group_index),
+        path: fits_path(context.catalog().stack_root.as_path(), job_id, group_index),
         key: format!("mono-{job_id}-{group_index}"),
         carried: crate::server::sky_coverage::mono_stack_solution(context, &group),
         reference_image_id: group.reference_image_id,
@@ -51,13 +51,16 @@ fn mono<S: StackHost>(
 
 fn colour(context: &dyn StackCatalog, job_id: &str) -> Result<StackImage, AppError> {
     validate_job_id(job_id)?;
-    let job = std::fs::read(color::color_manifest_path(context.stack_root(), job_id))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<color::StackColorJob>(&bytes).ok())
-        .filter(|job| job.state == StackJobState::Completed)
-        .ok_or(AppError::NotFound)?;
+    let job = std::fs::read(color::color_manifest_path(
+        context.catalog().stack_root.as_path(),
+        job_id,
+    ))
+    .ok()
+    .and_then(|bytes| serde_json::from_slice::<color::StackColorJob>(&bytes).ok())
+    .filter(|job| job.state == StackJobState::Completed)
+    .ok_or(AppError::NotFound)?;
     Ok(StackImage {
-        path: color::color_fits_path(context.stack_root(), job_id),
+        path: color::color_fits_path(context.catalog().stack_root.as_path(), job_id),
         key: format!("colour-{job_id}"),
         carried: crate::server::sky_coverage::colour_stack_solution(context, &job),
         reference_image_id: crate::server::sky_coverage::colour_reference_image(context, &job),
@@ -70,7 +73,7 @@ async fn resolve<S: StackHost>(
     stack: StackRef,
 ) -> Result<StackImage, AppError> {
     let state = Arc::clone(state);
-    let context = Arc::clone(&ctx.catalog());
+    let context = Arc::clone(&ctx.stack_catalog());
     tokio::task::spawn_blocking(move || match stack {
         StackRef::Mono {
             job_id,
@@ -183,7 +186,7 @@ async fn astrometry<S: StackHost>(
     // The reference frame gives the expected target and, when no frame is
     // solved, the hint. A frame whose file is gone gives neither.
     let (reference, expected_target) = match stack.reference_image_id {
-        Some(id) => crate::server::handlers::resolve_astrometry_input(&ctx.catalog(), id)
+        Some(id) => crate::server::handlers::resolve_astrometry_input(&ctx.stack_catalog(), id)
             .await
             .map(|(path, expected)| (Some(path), expected))
             .unwrap_or((None, None)),

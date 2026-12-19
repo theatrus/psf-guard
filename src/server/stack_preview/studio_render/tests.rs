@@ -2047,7 +2047,7 @@ fn pictures_rendered_before_are_rendered_again_after_the_stacks_change() {
 
     server.cards[1].artifact_revision = "rev-2".into();
     server.publish();
-    super::after_stacks_changed(&server.state, &server.ctx.catalog(), 1);
+    super::after_stacks_changed(&server.state, &server.ctx.stack_catalog(), 1);
 
     let rows = server.line().rows();
     assert_eq!(rows.len(), 1, "{rows:?}");

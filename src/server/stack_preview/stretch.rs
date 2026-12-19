@@ -1409,10 +1409,10 @@ async fn restore_processing<S: StackHost>(
     let source = match super::stack_processing_source(state, &ctx, &job_id, group_index) {
         Ok(source) => source,
         // No stack folder at all: its disk may not be mounted yet.
-        Err(_) if !ctx.stack_root().exists() => {
+        Err(_) if !ctx.catalog().stack_root.exists() => {
             return Err(NotRestored::Retry(format!(
                 "the stack folder {} is not there",
-                ctx.stack_root().display()
+                ctx.catalog().stack_root.display()
             )));
         }
         Err(_) => {
@@ -1429,8 +1429,13 @@ async fn restore_processing<S: StackHost>(
         )));
     }
     // A person's re-apply is journaled as theirs; its carry knows the run.
-    let reapply =
-        automatic || carries_run(ctx.stack_root(), &source.key, &source.revision, &run_id);
+    let reapply = automatic
+        || carries_run(
+            ctx.catalog().stack_root.as_path(),
+            &source.key,
+            &source.revision,
+            &run_id,
+        );
     // A re-apply only ever runs on the newest revision of its channel.
     if reapply && !super::reapply::is_latest(&ctx, project_id, &source) {
         return Err(NotRestored::Skip(format!(
@@ -1441,7 +1446,7 @@ async fn restore_processing<S: StackHost>(
     validate_request(&request).map_err(NotRestored::Skip)?;
     let prepared = prepare_run(
         state,
-        ctx.id(),
+        ctx.catalog().id.as_str(),
         &source.key,
         &source.revision,
         source.calibration.as_ref(),
@@ -1464,8 +1469,12 @@ async fn restore_processing<S: StackHost>(
             short_id(&stretch_id)
         );
     }
-    let selection_path = selection_path(ctx.stack_root(), &source.key, &source.revision);
-    if read_cached_manifest(ctx.stack_root(), &stretch_id).is_some() {
+    let selection_path = selection_path(
+        ctx.catalog().stack_root.as_path(),
+        &source.key,
+        &source.revision,
+    );
+    if read_cached_manifest(ctx.catalog().stack_root.as_path(), &stretch_id).is_some() {
         complete_selection(&selection_path, &stretch_id).map_err(NotRestored::Skip)?;
         return Err(NotRestored::Skip(format!(
             "{} finished before the restart",
@@ -1480,7 +1489,7 @@ async fn restore_processing<S: StackHost>(
             NotRestored::Skip(format!("{} is already running", short_id(&stretch_id)))
         })?;
     let origin = JournaledStackJob::Processing {
-        database_id: ctx.id().to_owned(),
+        database_id: ctx.catalog().id.clone(),
         project_id,
         job_id,
         group_index,
@@ -1494,7 +1503,7 @@ async fn restore_processing<S: StackHost>(
     if reapply {
         super::reapply::restored(
             state,
-            ctx.id(),
+            ctx.catalog().id.as_str(),
             project_id,
             &source,
             prepared.request(),
@@ -1513,8 +1522,8 @@ async fn restore_processing<S: StackHost>(
     start_run(
         state,
         StackLocation {
-            database_id: ctx.id().to_owned(),
-            stack_root: ctx.stack_root().to_path_buf(),
+            database_id: ctx.catalog().id.clone(),
+            stack_root: ctx.catalog().stack_root.clone(),
         },
         source,
         selection_path,
@@ -1572,7 +1581,7 @@ pub(super) async fn start_reapply<S: StackHost>(
     validate_request(&request)?;
     let prepared = prepare_run(
         state,
-        ctx.id(),
+        ctx.catalog().id.as_str(),
         &source.key,
         &source.revision,
         source.calibration.as_ref(),
@@ -1584,7 +1593,11 @@ pub(super) async fn start_reapply<S: StackHost>(
         other => format!("{other:?}"),
     })?;
     let stretch_id = prepared.stretch_id.clone();
-    let selection_path = selection_path(ctx.stack_root(), &source.key, &source.revision);
+    let selection_path = selection_path(
+        ctx.catalog().stack_root.as_path(),
+        &source.key,
+        &source.revision,
+    );
     // Asked for on this revision, as a person's Apply would be, so the run
     // becomes the selection when it lands; the carried result stays until
     // then.
@@ -1600,7 +1613,7 @@ pub(super) async fn start_reapply<S: StackHost>(
     )? {
         return Ok(ReapplyStart::Withdrawn);
     }
-    if read_cached_manifest(ctx.stack_root(), &stretch_id).is_some() {
+    if read_cached_manifest(ctx.catalog().stack_root.as_path(), &stretch_id).is_some() {
         complete_selection(&selection_path, &stretch_id)?;
         update_carry(&selection_path, |_| ())?;
         return Ok(ReapplyStart::Done);
@@ -1611,7 +1624,7 @@ pub(super) async fn start_reapply<S: StackHost>(
         return Ok(ReapplyStart::Queued(stretch_id));
     };
     let origin = super::journal::JournaledStackJob::Processing {
-        database_id: ctx.id().to_owned(),
+        database_id: ctx.catalog().id.clone(),
         project_id: source.scope.project_id,
         job_id: source.job_id.clone(),
         group_index: source.group_index,
@@ -1627,13 +1640,13 @@ pub(super) async fn start_reapply<S: StackHost>(
         short_id(&stretch_id),
         prepared.operation(),
         source.scope.label(),
-        ctx.id()
+        ctx.catalog().id.as_str()
     );
     start_run(
         state,
         StackLocation {
-            database_id: ctx.id().to_owned(),
-            stack_root: ctx.stack_root().to_path_buf(),
+            database_id: ctx.catalog().id.clone(),
+            stack_root: ctx.catalog().stack_root.clone(),
         },
         source,
         selection_path,
@@ -2642,9 +2655,11 @@ pub async fn get_stack_stretch_image(
 ) -> Result<Response, AppError> {
     validate_job_id(&stretch_id)?;
     let path = match query.size {
-        StackPreviewImageSize::Screen => stretch_preview_path(ctx.stack_root(), &stretch_id),
+        StackPreviewImageSize::Screen => {
+            stretch_preview_path(ctx.catalog().stack_root.as_path(), &stretch_id)
+        }
         StackPreviewImageSize::Original => {
-            stretch_original_preview_path(ctx.stack_root(), &stretch_id)
+            stretch_original_preview_path(ctx.catalog().stack_root.as_path(), &stretch_id)
         }
     };
     let file = tokio::fs::File::open(&path)
@@ -2698,7 +2713,7 @@ pub async fn download_stack_stretch_fits(
     ctx: DbContext,
     Path((_db_id, stretch_id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
-    let (path, label) = processed_fits_path(ctx.stack_root(), &stretch_id)?;
+    let (path, label) = processed_fits_path(ctx.catalog().stack_root.as_path(), &stretch_id)?;
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| AppError::NotFound)?;
@@ -2732,7 +2747,7 @@ pub async fn read_stack_stretch_window(
     Path((_db_id, stretch_id)): Path<(String, String)>,
     Query(window): Query<crate::server::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
-    let (path, _) = processed_fits_path(ctx.stack_root(), &stretch_id)?;
+    let (path, _) = processed_fits_path(ctx.catalog().stack_root.as_path(), &stretch_id)?;
     crate::server::pixel_window::read(path, window).await
 }
 
@@ -2744,9 +2759,11 @@ pub async fn get_stack_stretch_stars_image(
 ) -> Result<Response, AppError> {
     validate_job_id(&stretch_id)?;
     let path = match query.size {
-        StackPreviewImageSize::Screen => stretch_stars_preview_path(ctx.stack_root(), &stretch_id),
+        StackPreviewImageSize::Screen => {
+            stretch_stars_preview_path(ctx.catalog().stack_root.as_path(), &stretch_id)
+        }
         StackPreviewImageSize::Original => {
-            stretch_stars_original_preview_path(ctx.stack_root(), &stretch_id)
+            stretch_stars_original_preview_path(ctx.catalog().stack_root.as_path(), &stretch_id)
         }
     };
     let file = tokio::fs::File::open(&path)
@@ -2774,13 +2791,17 @@ pub async fn download_stack_stretch_stars_fits(
     Path((_db_id, stretch_id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&stretch_id)?;
-    let manifest = std::fs::read(stretch_manifest_path(ctx.stack_root(), &stretch_id))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<StackStretchPreview>(&bytes).ok())
-        .ok_or(AppError::NotFound)?;
+    let manifest = std::fs::read(stretch_manifest_path(
+        ctx.catalog().stack_root.as_path(),
+        &stretch_id,
+    ))
+    .ok()
+    .and_then(|bytes| serde_json::from_slice::<StackStretchPreview>(&bytes).ok())
+    .ok_or(AppError::NotFound)?;
     let rc_astro_id = manifest.rc_astro_id.ok_or(AppError::NotFound)?;
     validate_job_id(&rc_astro_id)?;
-    let path = super::rc_astro::rc_astro_stars_path(ctx.stack_root(), &rc_astro_id);
+    let path =
+        super::rc_astro::rc_astro_stars_path(ctx.catalog().stack_root.as_path(), &rc_astro_id);
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| AppError::NotFound)?;

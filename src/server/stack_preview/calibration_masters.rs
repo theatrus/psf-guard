@@ -222,7 +222,7 @@ fn matching_group(
     ctx: &dyn StackCatalog,
     source: &MasterSource,
 ) -> Option<StackGroupStatus> {
-    if job.database_id != ctx.id()
+    if job.database_id != ctx.catalog().id.as_str()
         || job.job_id != source.job_id
         || job.artifact_revision != source.artifact_revision
     {
@@ -244,17 +244,20 @@ fn load_mono_group<S: StackHost>(
     if let Some(job) = state
         .stack_previews()
         .get(&source.job_id)
-        .filter(|j| j.database_id == ctx.id() && j.job_id == source.job_id)
+        .filter(|j| j.database_id == ctx.catalog().id.as_str() && j.job_id == source.job_id)
     {
         if let Some(group) = matching_group(&job, ctx, source) {
             return Ok(group);
         }
         project_id = Some(job.project_id);
     }
-    if let Ok(bytes) = std::fs::read(super::manifest_path(ctx.stack_root(), &source.job_id)) {
+    if let Ok(bytes) = std::fs::read(super::manifest_path(
+        ctx.catalog().stack_root.as_path(),
+        &source.job_id,
+    )) {
         let job: StackPreviewJob = serde_json::from_slice(&bytes)
             .map_err(|_| AppError::InternalError("Invalid stack manifest".into()))?;
-        if job.database_id != ctx.id() || job.job_id != source.job_id {
+        if job.database_id != ctx.catalog().id.as_str() || job.job_id != source.job_id {
             return Err(AppError::NotFound);
         }
         if let Some(group) = matching_group(&job, ctx, source) {
@@ -265,10 +268,13 @@ fn load_mono_group<S: StackHost>(
     // A forced rebuild can replace the live job while the UI still shows the
     // previous completed artifact. Its durable latest entry owns that history.
     if let Some(project_id) = project_id {
-        if let Ok(bytes) = std::fs::read(super::latest_path(ctx.stack_root(), project_id)) {
+        if let Ok(bytes) = std::fs::read(super::latest_path(
+            ctx.catalog().stack_root.as_path(),
+            project_id,
+        )) {
             let latest: LatestStackPreviews = serde_json::from_slice(&bytes)
                 .map_err(|_| AppError::InternalError("Invalid latest stack index".into()))?;
-            if latest.database_id != ctx.id() || latest.project_id != project_id {
+            if latest.database_id != ctx.catalog().id.as_str() || latest.project_id != project_id {
                 return Err(AppError::NotFound);
             }
             if let Some(entry) = latest.groups.into_iter().find(|entry| {
@@ -293,7 +299,7 @@ fn load_color_job<S: StackHost>(
     validate_source(source)?;
     let mut project_id = None;
     let matches = |job: &color::StackColorJob| {
-        job.database_id == ctx.id()
+        job.database_id == ctx.catalog().id.as_str()
             && job.job_id == source.job_id
             && job.artifact_revision == source.artifact_revision
             && job.state == StackJobState::Completed
@@ -301,15 +307,17 @@ fn load_color_job<S: StackHost>(
     if let Some(job) = state
         .stack_previews()
         .get_color(&source.job_id)
-        .filter(|j| j.database_id == ctx.id() && j.job_id == source.job_id)
+        .filter(|j| j.database_id == ctx.catalog().id.as_str() && j.job_id == source.job_id)
     {
         if matches(&job) {
             return Ok(job);
         }
         project_id = Some(job.project_id);
     }
-    if let Ok(job) = color::load_persisted_color_job(ctx.stack_root(), &source.job_id) {
-        if job.database_id != ctx.id() || job.job_id != source.job_id {
+    if let Ok(job) =
+        color::load_persisted_color_job(ctx.catalog().stack_root.as_path(), &source.job_id)
+    {
+        if job.database_id != ctx.catalog().id.as_str() || job.job_id != source.job_id {
             return Err(AppError::NotFound);
         }
         if matches(&job) {
@@ -522,9 +530,10 @@ pub(crate) fn master_file(
             "Invalid calibration master reference".into(),
         ));
     }
-    let base = std::fs::canonicalize(ctx.calibration_root()).map_err(|_| AppError::NotFound)?;
+    let base = std::fs::canonicalize(ctx.catalog().calibration_root.as_path())
+        .map_err(|_| AppError::NotFound)?;
     let root = std::fs::canonicalize(psf_stacking::hosted::calibration_masters(
-        ctx.calibration_root(),
+        ctx.catalog().calibration_root.as_path(),
     ))
     .map_err(|_| AppError::NotFound)?;
     let path = std::fs::canonicalize(root.join(label)).map_err(|_| AppError::NotFound)?;
@@ -538,13 +547,13 @@ fn source_base(ctx: &dyn StackCatalog, source: &MasterSource) -> String {
     match source.kind {
         SourceKind::Mono => format!(
             "/api/db/{}/stack-previews/{}/{}/calibration-masters",
-            ctx.id(),
+            ctx.catalog().id.as_str(),
             source.job_id,
             source.group_index.unwrap_or_default()
         ),
         SourceKind::Color => format!(
             "/api/db/{}/stack-previews/color/{}/calibration-masters",
-            ctx.id(),
+            ctx.catalog().id.as_str(),
             source.job_id
         ),
     }
@@ -559,11 +568,12 @@ fn supplement_entry(
 ) {
     // Catalog provenance is optional: forgotten inputs can remove this row
     // while the historical master remains on disk. Never rebuild or re-record it.
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let Ok(conn) = conn.try_lock() else {
         return;
     };
-    let path = psf_stacking::hosted::calibration_masters(ctx.calibration_root()).join(&entry.label);
+    let path = psf_stacking::hosted::calibration_masters(ctx.catalog().calibration_root.as_path())
+        .join(&entry.label);
     let row: Result<Option<(i64, String, String)>, _> = conn.query_row(
         "SELECT source_count, statistics_json, master_uuid FROM psf_guard_calibration_master WHERE cache_path = ?1",
         [path.to_string_lossy().as_ref()], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -722,7 +732,8 @@ pub(crate) fn master_preview_job(
         )
         .as_bytes(),
     );
-    let base = std::fs::canonicalize(ctx.cache_dir_path()).map_err(|_| AppError::NotFound)?;
+    let base = std::fs::canonicalize(ctx.catalog().cache_dir_path.as_path())
+        .map_err(|_| AppError::NotFound)?;
     let mut directory = base.clone();
     // Validate each existing ancestor before creating a child, including links.
     for component in ["previews", psf_stacking::hosted::CALIBRATION_MASTERS] {

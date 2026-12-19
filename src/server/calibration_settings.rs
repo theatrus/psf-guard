@@ -930,7 +930,7 @@ pub async fn get_image_rig(
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<ImageRig>>, AppError> {
     let (path, _) =
-        crate::server::handlers::resolve_astrometry_input(&ctx.catalog(), image_id).await?;
+        crate::server::handlers::resolve_astrometry_input(&ctx.stack_catalog(), image_id).await?;
     let rig = tokio::task::spawn_blocking(move || image_rig(&path))
         .await
         .map_err(|error| AppError::InternalError(format!("Reading the image failed: {error}")))??;

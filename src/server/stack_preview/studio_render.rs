@@ -637,7 +637,7 @@ impl<S: StackHost> StudioRenderLine<S> {
         }
         if let Some(key) = looked.artifact_key(state.as_ref(), ctx, request.output, &request.place)
             && let Some(artifact) = picture::find_artifact(
-                ctx.cache_dir_path(),
+                ctx.catalog().cache_dir_path.as_path(),
                 &looked.picture.id,
                 &key,
                 request.output,
@@ -733,8 +733,12 @@ impl<S: StackHost> StudioRenderLine<S> {
             height: None,
         };
         if let Some(key) = looked.artifact_key(state.as_ref(), ctx, output, place)
-            && let Some(artifact) =
-                picture::find_artifact(ctx.cache_dir_path(), &looked.picture.id, &key, output)
+            && let Some(artifact) = picture::find_artifact(
+                ctx.catalog().cache_dir_path.as_path(),
+                &looked.picture.id,
+                &key,
+                output,
+            )
             && (!save_to_project || looked.picture.keeps(&artifact))
         {
             status.state = GenerationState::Ready;
@@ -746,7 +750,7 @@ impl<S: StackHost> StudioRenderLine<S> {
             return Ok(status);
         }
         let key = picture::ask_key(&looked.picture.id, &looked.picture.source, output, place);
-        if let Some(row) = self.row_of_ask(ctx.id(), &key) {
+        if let Some(row) = self.row_of_ask(ctx.catalog().id.as_str(), &key) {
             status.stage = Some(row.stage.word());
             status.detail = Some(row.detail).filter(|detail| !detail.is_empty());
             status.percent = row.percent;
@@ -822,9 +826,10 @@ pub(crate) fn after_stacks_changed<S: StackHost>(
             .and_then(|store| store.list(Some(project_id), None).ok())
     };
     for document in listed.unwrap_or_default() {
-        let rendered = picture::document_cache(ctx.cache_dir_path(), &document.id)
-            .join(picture::RENDERS)
-            .is_dir();
+        let rendered =
+            picture::document_cache(ctx.catalog().cache_dir_path.as_path(), &document.id)
+                .join(picture::RENDERS)
+                .is_dir();
         if !rendered {
             continue;
         }

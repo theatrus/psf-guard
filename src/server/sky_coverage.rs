@@ -733,8 +733,11 @@ fn solution_lookup(
         solutions
             .entry(image_id)
             .or_insert_with(|| {
-                crate::astrometry::persisted_pixel_analysis(context.cache_dir_path(), image_id)
-                    .and_then(|analysis| analysis.solution)
+                crate::astrometry::persisted_pixel_analysis(
+                    context.catalog().cache_dir_path.as_path(),
+                    image_id,
+                )
+                .and_then(|analysis| analysis.solution)
             })
             .clone()
     }
@@ -800,7 +803,7 @@ pub(crate) fn colour_stack_solution(
     use super::stack_preview::LatestStackPreviews;
     use crate::server::storage::stacks;
     let mono: Vec<_> = super::stack_preview::read_latest_indices::<LatestStackPreviews>(&stacks(
-        context.stack_root(),
+        context.catalog().stack_root.as_path(),
     ))
     .into_iter()
     .flat_map(|index| index.groups.into_iter().map(|latest| latest.group))
@@ -817,11 +820,13 @@ pub(crate) fn colour_reference_image(
     use super::stack_preview::LatestStackPreviews;
     use crate::server::storage::stacks;
     let source = colour_reference_source(job)?;
-    super::stack_preview::read_latest_indices::<LatestStackPreviews>(&stacks(context.stack_root()))
-        .into_iter()
-        .flat_map(|index| index.groups.into_iter().map(|latest| latest.group))
-        .find(|group| group.target_id == job.target_id && group.filter_name == source.filter_name)?
-        .reference_image_id
+    super::stack_preview::read_latest_indices::<LatestStackPreviews>(&stacks(
+        context.catalog().stack_root.as_path(),
+    ))
+    .into_iter()
+    .flat_map(|index| index.groups.into_iter().map(|latest| latest.group))
+    .find(|group| group.target_id == job.target_id && group.filter_name == source.filter_name)?
+    .reference_image_id
 }
 
 /// The channel a colour stack's grid is: red for RGB, luminance for LRGB, H-alpha

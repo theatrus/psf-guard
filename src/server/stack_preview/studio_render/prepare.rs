@@ -64,7 +64,7 @@ impl Preparation {
     fn row(&self) -> StudioRow {
         StudioRow {
             job_id: self.job_id.clone(),
-            database_id: self.ctx.id().to_owned(),
+            database_id: self.ctx.catalog().id.clone(),
             project_id: self.project_id,
             document_id: self.document_id.clone(),
             name: self.name.clone(),
@@ -146,7 +146,7 @@ pub(super) struct StudioPrepares<S>(std::marker::PhantomData<fn() -> S>);
 /// Whether builds of the picture's channels are queued, running or being
 /// prepared, so the picture waits for their stacks.
 fn waits_for_channels<S: StackHost>(state: &S, preparation: &Preparation) -> bool {
-    let database_id = preparation.ctx.id();
+    let database_id = preparation.ctx.catalog().id.as_str();
     let mut keys = vec![super::super::project_channels_key(
         database_id,
         preparation.project_id,
@@ -340,7 +340,7 @@ impl<S: StackHost> Halt<S> {
 fn job_id_of(ask: &Ask) -> String {
     picture::job_id(
         "prepare",
-        ask.ctx.id(),
+        ask.ctx.catalog().id.as_str(),
         &format!("{}\0{}", ask.document_id, ask.source.key()),
     )
 }
@@ -407,7 +407,7 @@ fn take_turns<S: StackHost>(
 /// replaces leave ([`take_turns`]). A request that a newer one in the line
 /// replaces ends as replaced.
 pub(super) fn request<S: StackHost>(line: &StudioRenderLine<S>, state: &Arc<S>, ask: Ask) {
-    let database_id = ask.ctx.id().to_owned();
+    let database_id = ask.ctx.catalog().id.clone();
     let job_id = job_id_of(&ask);
     let job = line.prepares.job(&database_id);
     let mut replaced = Vec::new();
@@ -482,7 +482,7 @@ pub(super) fn request<S: StackHost>(line: &StudioRenderLine<S>, state: &Arc<S>, 
 /// Takes out of the line of pictures to prepare the requests `ask`
 /// replaces, when `ask` itself joins the render job.
 pub(super) fn give_way<S: StackHost>(line: &StudioRenderLine<S>, ask: &Ask) {
-    let Some(job) = line.prepares.existing(ask.ctx.id()) else {
+    let Some(job) = line.prepares.existing(ask.ctx.catalog().id.as_str()) else {
         return;
     };
     let mut replaced = Vec::new();
@@ -944,7 +944,7 @@ fn keep_solve<S: StackHost>(
         camera = crate::image_analysis::FitsImage::extract_camera_model(&path);
         let astrometry = state.astrometry();
         let fresh = astrometry.analyze_image(image_id, &path, expected)?;
-        let known = astrometry.with_cached_solution(ctx.cache_dir_path(), fresh);
+        let known = astrometry.with_cached_solution(ctx.catalog().cache_dir_path.as_path(), fresh);
         // Only a solve of the pixels shows where the stars are; a WCS
         // from the file's header may describe other pixels.
         let pixel_solve = known.solution.is_some()
@@ -958,7 +958,10 @@ fn keep_solve<S: StackHost>(
             .as_ref()
             .is_some_and(|attempt| attempt.cacheable)
         {
-            crate::astrometry::persist_pixel_analysis(ctx.cache_dir_path(), &analysis)?;
+            crate::astrometry::persist_pixel_analysis(
+                ctx.catalog().cache_dir_path.as_path(),
+                &analysis,
+            )?;
         }
         Ok(analysis.solution)
     })();
@@ -1050,7 +1053,7 @@ fn run_tool<S: StackHost>(
     use psf_studio_scene::late_tools::Running;
     let files = picture::StoredFiles {
         store: picture::documents(state.as_ref(), ctx).map_err(|error| error.message())?,
-        cache: picture::document_cache(ctx.cache_dir_path(), &looked.picture.id),
+        cache: picture::document_cache(ctx.catalog().cache_dir_path.as_path(), &looked.picture.id),
     };
     let cancel = halt.signal();
     // A tool may run longer than the storage budget's few minutes: the

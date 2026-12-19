@@ -617,7 +617,7 @@ pub(crate) fn resolve_image_meta(
     ctx: &dyn crate::server::stack_preview::catalog::StackCatalog,
     image_id: i32,
 ) -> Result<(crate::models::AcquiredImage, String, String), AppError> {
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
     let db = Database::new(&conn);
 

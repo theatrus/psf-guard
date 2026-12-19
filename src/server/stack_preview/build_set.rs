@@ -23,7 +23,7 @@ pub async fn start_stack_previews<S: StackHost>(
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<StackPreviewJob>>), AppError> {
     validate_request(&request)?;
-    let job = queue_preparation(&state, &ctx.catalog(), project_id, request, false)?;
+    let job = queue_preparation(&state, &ctx.stack_catalog(), project_id, request, false)?;
     Ok((
         StatusCode::ACCEPTED,
         Json(ApiResponse::success(job.for_client())),
@@ -48,7 +48,7 @@ pub async fn start_stack_preview_channels<S: StackHost>(
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<Vec<StackPreviewJob>>>), AppError> {
     validate_request(&request)?;
-    let job = queue_preparation(&state, &ctx.catalog(), project_id, request, true)?;
+    let job = queue_preparation(&state, &ctx.stack_catalog(), project_id, request, true)?;
     Ok((
         StatusCode::ACCEPTED,
         Json(ApiResponse::success(vec![job.for_client()])),
@@ -302,7 +302,7 @@ pub(super) fn queue<S: StackHost>(
     let manager = state.stack_previews();
     let runtime = tokio::runtime::Handle::try_current()
         .map_err(|_| AppError::InternalError("No runtime to prepare the stack build on".into()))?;
-    let request_key = asked.what.key(ctx.id(), asked.project_id);
+    let request_key = asked.what.key(ctx.catalog().id.as_str(), asked.project_id);
     let mut line = manager.preparing.by_request();
     if let Some(job_id) = line
         .get(&request_key)
@@ -316,13 +316,22 @@ pub(super) fn queue<S: StackHost>(
         .unwrap_or_else(|| slot_id(&request_key));
     let inserted = match &asked.what {
         What::Mono { request, .. } => {
-            let mut job = preparing_job(ctx.id(), asked.project_id, request, job_id.clone());
+            let mut job = preparing_job(
+                ctx.catalog().id.as_str(),
+                asked.project_id,
+                request,
+                job_id.clone(),
+            );
             job.automatic = asked.automatic;
             manager.insert(job)
         }
         What::Color(request) => {
-            let mut job =
-                color::preparing_color_job(ctx.id(), asked.project_id, request, job_id.clone());
+            let mut job = color::preparing_color_job(
+                ctx.catalog().id.as_str(),
+                asked.project_id,
+                request,
+                job_id.clone(),
+            );
             job.automatic = asked.automatic;
             manager.insert_color(job)
         }
@@ -336,14 +345,20 @@ pub(super) fn queue<S: StackHost>(
     let cancel = manager.track_job(&job_id);
     manager.remember_origin(
         &job_id,
-        asked
-            .what
-            .origin(ctx.id(), asked.project_id, &job_id, asked.automatic),
+        asked.what.origin(
+            ctx.catalog().id.as_str(),
+            asked.project_id,
+            &job_id,
+            asked.automatic,
+        ),
     );
     // A build being prepared holds every target of its project: which
     // channels it stacks is not known yet.
     let holds = match &asked.what {
-        What::Mono { .. } => vec![project_channels_key(ctx.id(), asked.project_id)],
+        What::Mono { .. } => vec![project_channels_key(
+            ctx.catalog().id.as_str(),
+            asked.project_id,
+        )],
         What::Color(_) => Vec::new(),
     };
     manager.hold_place(&job_id, holds, asked.automatic);
@@ -371,7 +386,7 @@ pub(super) fn queue<S: StackHost>(
 /// Put a preparation at the back of its catalog's line, and start the
 /// catalog's runner if none runs.
 fn line_up<S: StackHost>(state: &Arc<S>, preparation: Preparation) {
-    let database_id = preparation.ctx.id().to_owned();
+    let database_id = preparation.ctx.catalog().id.clone();
     state
         .stack_previews()
         .preparing
@@ -464,7 +479,7 @@ fn wait_for_channels<S: StackHost>(
         return Some(preparation);
     };
     let manager = state.stack_previews();
-    let database_id = preparation.ctx.id().to_owned();
+    let database_id = preparation.ctx.catalog().id.clone();
     let keys = vec![
         channel_key(&database_id, preparation.project_id, request.target_id),
         project_channels_key(&database_id, preparation.project_id),
@@ -531,7 +546,7 @@ impl<S: StackHost> super::Task<S> for ChannelWait<S> {
 /// Prepare it again in a minute, keeping its place and journal entry
 /// meanwhile. A stop leaves it in the journal for the next start.
 fn retry_later<S: StackHost>(state: &Arc<S>, preparation: Preparation) {
-    let database_id = preparation.ctx.id().to_owned();
+    let database_id = preparation.ctx.catalog().id.clone();
     let due = Instant::now() + journal::RETRY_EVERY;
     state
         .stack_previews()
@@ -884,7 +899,7 @@ pub(super) fn start_prepared<S: StackHost>(
         )));
     }
     let origin = journal::JournaledStackJob::mono(
-        ctx.id(),
+        ctx.catalog().id.as_str(),
         project_id,
         request,
         &response,
@@ -1035,12 +1050,12 @@ pub(super) fn prepare_channels(
         if status.state == StackGroupState::Queued {
             status.preview_url = Some(format!(
                 "/api/db/{}/stack-previews/{job_id}/0/preview?v={}",
-                ctx.id(),
+                ctx.catalog().id.as_str(),
                 public.artifact_revision
             ));
             status.fits_url = Some(format!(
                 "/api/db/{}/stack-previews/{job_id}/0/fits?v={}",
-                ctx.id(),
+                ctx.catalog().id.as_str(),
                 public.artifact_revision
             ));
         }
@@ -1146,7 +1161,7 @@ pub(super) fn prepare_whole(
     let scoring = scoring_from_overrides(&request.scoring);
     let requested = request.image_ids.iter().copied().collect::<HashSet<_>>();
     let (project_images, framing_by_image, mapped_sources, exposure_groups, mosaic, target_comets) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
         let exposure_groups = ctx.exposure_groups(&conn, project_id, request.mosaic)?;
@@ -1220,7 +1235,7 @@ pub(super) fn prepare_whole(
             .map_err(AppError::db)?;
         let mapped_sources = crate::server::remote_upload::mapped_light_sources(
             &conn,
-            ctx.image_dir_paths(),
+            ctx.catalog().image_dir_paths.as_slice(),
             relevant.iter().map(|(image, _, _)| image),
         )?;
         let target_comets = if mosaic.is_some() {
@@ -1297,7 +1312,7 @@ pub(super) fn prepare_whole(
     if exposure_groups.settings.split_exposure_groups {
         hasher.update(b"exposure-groups-v1\0");
     }
-    hasher.update(ctx.id().as_bytes());
+    hasher.update(ctx.catalog().id.as_bytes());
     hasher.update(project_id.to_le_bytes());
     hasher.update([request.accepted_only as u8]);
     hasher.update([request.north_up as u8]);
@@ -1504,7 +1519,7 @@ pub(super) fn prepare_whole(
             // header reads below go to storage, which a busy server makes
             // slow, and every other request waits on that connection.
             if matcher.is_none() {
-                let conn = ctx.db();
+                let conn = ctx.catalog().db();
                 let conn = conn.lock().map_err(AppError::db)?;
                 matcher = Some(
                     crate::calibration::LightMatcher::load(&conn, exclude_uncalibrated)
@@ -1735,14 +1750,14 @@ pub(super) fn prepare_whole(
         if group.state == StackGroupState::Queued {
             group.preview_url = Some(format!(
                 "/api/db/{}/stack-previews/{}/{}/preview?v={}",
-                ctx.id(),
+                ctx.catalog().id.as_str(),
                 job_id,
                 group.index,
                 artifact_revision
             ));
             group.fits_url = Some(format!(
                 "/api/db/{}/stack-previews/{}/{}/fits?v={}",
-                ctx.id(),
+                ctx.catalog().id.as_str(),
                 job_id,
                 group.index,
                 artifact_revision
@@ -1756,7 +1771,7 @@ pub(super) fn prepare_whole(
                 automatic: false,
                 schema_version: 2,
                 job_id,
-                database_id: ctx.id().to_owned(),
+                database_id: ctx.catalog().id.clone(),
                 project_id,
                 state: StackJobState::Queued,
                 accepted_only: request.accepted_only,
@@ -1774,8 +1789,8 @@ pub(super) fn prepare_whole(
                 replaced_by: Vec::new(),
             },
             groups: prepared_groups,
-            stack_root: ctx.stack_root().to_path_buf(),
-            calibration_root: ctx.calibration_root().to_path_buf(),
+            stack_root: ctx.catalog().stack_root.clone(),
+            calibration_root: ctx.catalog().calibration_root.clone(),
             north_up: request.north_up,
             order: request.order,
             orientation_peers: Vec::new(),
@@ -1835,7 +1850,7 @@ pub(crate) fn score_with_defaults(
         .map_err(AppError::db)?;
     let mapped_sources = crate::server::remote_upload::mapped_light_sources(
         conn,
-        ctx.image_dir_paths(),
+        ctx.catalog().image_dir_paths.as_slice(),
         images.iter().map(|(image, _, _)| image),
     )?;
     Ok(quality_results(
@@ -1854,7 +1869,10 @@ pub(super) fn quality_results(
     mapped_sources: &crate::server::remote_upload::MappedLightSources,
     scoring: &StackScoringSettings,
 ) -> Vec<ImageQualityResult> {
-    crate::server::spatial_scan::ensure_loaded(ctx.spatial_metrics(), ctx.cache_dir_path());
+    crate::server::spatial_scan::ensure_loaded(
+        ctx.spatial_metrics(),
+        ctx.catalog().cache_dir_path.as_path(),
+    );
     let mut grouped: BTreeMap<(i32, String, String), Vec<&AcquiredImage>> = BTreeMap::new();
     for (image, _, target_name) in images {
         grouped
@@ -1887,7 +1905,7 @@ pub(super) fn quality_results(
             );
             crate::server::handlers::merge_astrometry_metrics(
                 &mut value,
-                ctx.cache_dir_path(),
+                ctx.catalog().cache_dir_path.as_path(),
                 ctx.astrometry_evidence(),
                 crate::server::handlers::SolvedLight {
                     metadata_json: &image.metadata,

@@ -1,35 +1,20 @@
-//! What stack previews read from one catalog, and the server work they
-//! start on it. The server's `DatabaseContext` implements [`StackCatalog`]
-//! in `server/stack_host.rs`; stack previews hold `Arc<dyn StackCatalog>`
-//! rather than the server's whole context.
+//! What stack previews reach in one catalog beyond its [`Catalog`]: the
+//! server's caches of its files, groups and measurements. The server's
+//! `DatabaseContext` implements [`StackCatalog`] in `server/stack_host.rs`;
+//! stack previews hold `Arc<dyn StackCatalog>` rather than the server's
+//! whole context.
+//!
+//! [`Catalog`]: crate::catalog::Catalog
 
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use rusqlite::Connection;
 
 /// One catalog, as stack previews see it.
 pub trait StackCatalog: Send + Sync + 'static {
-    /// The catalog's slug, which URLs and cache keys carry.
-    fn id(&self) -> &str;
-    /// The name people gave the catalog.
-    fn name(&self) -> &str;
-    /// The path of the catalog's database file.
-    fn database_path(&self) -> &str;
-    /// The catalog's connection, reopened first when the file was replaced.
-    fn db(&self) -> Arc<Mutex<Connection>>;
-    /// The folder stacks and their processing are kept in.
-    fn stack_root(&self) -> &Path;
-    /// The folder per-image results are kept in.
-    fn cache_dir_path(&self) -> &Path;
-    /// The folder calibration masters are kept in.
-    fn calibration_root(&self) -> &Path;
-    /// The image folders, as configured.
-    fn image_dirs(&self) -> &[String];
-    /// The image folders, resolved.
-    fn image_dir_paths(&self) -> &[PathBuf];
-    /// Where the catalog's Studio pictures are kept.
-    fn studio_home(&self) -> &crate::server::studio_home::StudioHome;
+    /// The catalog's slug, name, file, folders and connection.
+    fn catalog(&self) -> &crate::catalog::Catalog;
     /// The plate-solve results of the catalog's frames.
     fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache>;
     /// Held while the catalog's frames are plate solved.
@@ -78,45 +63,9 @@ pub trait StackCatalog: Send + Sync + 'static {
 macro_rules! forward_stack_catalog {
     ($(@generic $generic:ident,)? $ty:ty, $this:ident => $catalog:expr) => {
         impl$(<$generic: StackCatalog + ?Sized>)? StackCatalog for $ty {
-            fn id(&self) -> &str {
+            fn catalog(&self) -> &crate::catalog::Catalog {
                 let $this = self;
-                $catalog.id()
-            }
-            fn name(&self) -> &str {
-                let $this = self;
-                $catalog.name()
-            }
-            fn database_path(&self) -> &str {
-                let $this = self;
-                $catalog.database_path()
-            }
-            fn db(&self) -> Arc<Mutex<Connection>> {
-                let $this = self;
-                $catalog.db()
-            }
-            fn stack_root(&self) -> &Path {
-                let $this = self;
-                $catalog.stack_root()
-            }
-            fn cache_dir_path(&self) -> &Path {
-                let $this = self;
-                $catalog.cache_dir_path()
-            }
-            fn calibration_root(&self) -> &Path {
-                let $this = self;
-                $catalog.calibration_root()
-            }
-            fn image_dirs(&self) -> &[String] {
-                let $this = self;
-                $catalog.image_dirs()
-            }
-            fn image_dir_paths(&self) -> &[PathBuf] {
-                let $this = self;
-                $catalog.image_dir_paths()
-            }
-            fn studio_home(&self) -> &crate::server::studio_home::StudioHome {
-                let $this = self;
-                $catalog.studio_home()
+                $catalog.catalog()
             }
             fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
                 let $this = self;

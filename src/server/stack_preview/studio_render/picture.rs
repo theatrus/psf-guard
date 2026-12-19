@@ -239,9 +239,10 @@ pub(crate) fn documents<S: StackHost>(
     state: &S,
     ctx: &dyn StackCatalog,
 ) -> Result<StudioDocuments, AppError> {
-    Ok(StudioDocuments::at(
-        state.studio_folder(ctx.id(), ctx.studio_home())?,
-    ))
+    Ok(StudioDocuments::at(state.studio_folder(
+        ctx.catalog().id.as_str(),
+        &ctx.catalog().studio_home,
+    )?))
 }
 
 /// Which document of a picture a request names, before it is read.
@@ -327,7 +328,7 @@ pub(crate) fn resolve_stacks(
         ));
     }
     let latest = color::load_latest_stacks(ctx, picture.project_id)?;
-    let targets = color::collect_sources(ctx.stack_root(), &latest);
+    let targets = color::collect_sources(ctx.catalog().stack_root.as_path(), &latest);
     // Each stack with whether it was made on a comet.
     let candidates: Vec<(&StackColorSource, bool)> = targets
         .iter()
@@ -396,12 +397,16 @@ pub(crate) fn resolve_stacks(
         .map(|source| {
             PrepareStack::of_job(
                 source.role,
-                super::super::fits_path(ctx.stack_root(), &source.job_id, source.group_index),
+                super::super::fits_path(
+                    ctx.catalog().stack_root.as_path(),
+                    &source.job_id,
+                    source.group_index,
+                ),
                 &source.job_id,
                 source.group_index as u64,
                 &source.artifact_revision,
                 Some(super::super::clipped_path(
-                    ctx.stack_root(),
+                    ctx.catalog().stack_root.as_path(),
                     &source.job_id,
                     source.group_index,
                 )),
@@ -581,7 +586,7 @@ pub(crate) fn plan<S: StackHost>(
         hasher.update(b"\0lines");
     }
     let digest = hex(hasher.finalize());
-    let store = document_cache(ctx.cache_dir_path(), &picture.id)
+    let store = document_cache(ctx.catalog().cache_dir_path.as_path(), &picture.id)
         .join(format!("{}.pgtiles", &digest[..32]));
     Ok(Plan {
         stacks,

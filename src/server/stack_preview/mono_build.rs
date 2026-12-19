@@ -454,9 +454,10 @@ pub(super) fn run_group<S: StackHost>(
     // timeout as every other and the same in-place upgrade of PSF Guard's
     // tables. Opening it raw is how a stack came to read a catalog whose
     // calibration tables predated a column the query names.
-    let calibration_conn =
-        crate::scheduler_connection::open_scheduler_connection(ctx.database_path())
-            .map_err(|error| format!("Opening calibration catalog: {error}"))?;
+    let calibration_conn = crate::scheduler_connection::open_scheduler_connection(
+        ctx.catalog().database_path.as_str(),
+    )
+    .map_err(|error| format!("Opening calibration catalog: {error}"))?;
     let directory_tree = ctx
         .directory_tree()
         .map_err(|error| format!("Indexing calibration folders: {error}"))?;
@@ -1059,7 +1060,7 @@ pub(super) fn cached_or_embedded_wcs(
     if let Some(solution) = ctx
         .astrometry_evidence()
         .evidence_for_source(
-            ctx.cache_dir_path(),
+            ctx.catalog().cache_dir_path.as_path(),
             reference.image_id,
             reference.expected_target,
         )

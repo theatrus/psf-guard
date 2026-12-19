@@ -280,7 +280,7 @@ impl<S: StackHost> StackPreviewManager<S> {
 
 /// Whether a stack is still the newest its channel has: what the card shows.
 pub(super) fn is_latest(ctx: &dyn StackCatalog, project_id: i32, source: &StretchSource) -> bool {
-    std::fs::read(latest_path(ctx.stack_root(), project_id))
+    std::fs::read(latest_path(ctx.catalog().stack_root.as_path(), project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
         .is_some_and(|latest| {
@@ -306,14 +306,14 @@ pub(super) fn after_build<S: StackHost>(
     let manager = state.stack_previews();
     let mut added = false;
     for (previous, current) in replaced {
-        let channel = channel_key(ctx.id(), project_id, &current.group);
+        let channel = channel_key(ctx.catalog().id.as_str(), project_id, &current.group);
         let current_key = source_key(&current.job_id, current.group.index);
         let previous_key = source_key(&previous.job_id, previous.group.index);
         // Read what the previous card shows before its own re-apply, if it
         // was still waiting, is dropped: that carried result moves on.
         let carried = if enabled() {
             stretch::carry_processing(
-                ctx.stack_root(),
+                ctx.catalog().stack_root.as_path(),
                 &previous_key,
                 &previous.artifact_revision,
                 &current_key,
@@ -333,7 +333,7 @@ pub(super) fn after_build<S: StackHost>(
         match carried {
             Ok(Some((request, _))) => {
                 tracing::info!(
-                    db = %ctx.id(),
+                    db = %ctx.catalog().id.as_str(),
                     project_id,
                     "{} refreshed; its processing will run again on the new stack",
                     super::channel_label(&current.group.target_name, &current.group.filter_name)
@@ -341,7 +341,7 @@ pub(super) fn after_build<S: StackHost>(
                 manager.record_reapply(
                     channel,
                     Reapply {
-                        database_id: ctx.id().to_owned(),
+                        database_id: ctx.catalog().id.clone(),
                         project_id,
                         target_id: Some(current.group.target_id),
                         label: group_label(&current.group),
@@ -359,7 +359,7 @@ pub(super) fn after_build<S: StackHost>(
             }
             Ok(None) => {}
             Err(error) => tracing::warn!(
-                db = %ctx.id(),
+                db = %ctx.catalog().id.as_str(),
                 project_id,
                 "could not carry processing to a refreshed stack: {error}"
             ),
@@ -396,7 +396,7 @@ fn drop_stale<S: StackHost>(
         manager.request_cancel(run_id);
     }
     if let Err(error) = stretch::end_carry(
-        ctx.stack_root(),
+        ctx.catalog().stack_root.as_path(),
         &stale.source_key,
         &stale.revision,
         CarryState::Stopped,
@@ -405,7 +405,7 @@ fn drop_stale<S: StackHost>(
         tracing::warn!("could not mark a superseded re-apply: {error}");
     }
     tracing::info!(
-        db = %ctx.id(),
+        db = %ctx.catalog().id.as_str(),
         project_id = stale.project_id,
         "A newer stack replaced the one a re-apply was waiting for; it is dropped"
     );
@@ -511,7 +511,7 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
         if current.is_none() {
             manager.forget_reapply(&channel);
             let _ = stretch::end_carry(
-                ctx.stack_root(),
+                ctx.catalog().stack_root.as_path(),
                 &reapply.source_key,
                 &reapply.revision,
                 CarryState::Stopped,
@@ -608,7 +608,7 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
             Ok(stretch::ReapplyStart::Done) => {
                 manager.forget_reapply(&channel);
                 let _ = stretch::carry_published(
-                    ctx.stack_root(),
+                    ctx.catalog().stack_root.as_path(),
                     &reapply.source_key,
                     &reapply.revision,
                 );
@@ -616,12 +616,12 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
             Err(error) => {
                 manager.forget_reapply(&channel);
                 tracing::warn!(
-                    db = %ctx.id(),
+                    db = %ctx.catalog().id.as_str(),
                     project_id = reapply.project_id,
                     "Could not re-apply processing to a refreshed stack: {error}"
                 );
                 let _ = stretch::end_carry(
-                    ctx.stack_root(),
+                    ctx.catalog().stack_root.as_path(),
                     &reapply.source_key,
                     &reapply.revision,
                     CarryState::Failed,
@@ -635,9 +635,13 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
 /// A run a re-apply joined ended before the re-apply could hear how. Its
 /// result shows if it published; otherwise nothing carried is left.
 fn settle_ended_run(ctx: &dyn StackCatalog, reapply: &Reapply) {
-    let _ = stretch::carry_published(ctx.stack_root(), &reapply.source_key, &reapply.revision);
+    let _ = stretch::carry_published(
+        ctx.catalog().stack_root.as_path(),
+        &reapply.source_key,
+        &reapply.revision,
+    );
     let _ = stretch::end_carry(
-        ctx.stack_root(),
+        ctx.catalog().stack_root.as_path(),
         &reapply.source_key,
         &reapply.revision,
         CarryState::Stopped,
@@ -669,8 +673,11 @@ pub(super) fn run_finished<S: StackHost>(state: &Arc<S>, run_id: &str, outcome: 
             entry.run_id = None;
         }
         if let Some(ctx) = state.catalog(&reapply.database_id) {
-            let _ =
-                stretch::clear_carry_run(ctx.stack_root(), &reapply.source_key, &reapply.revision);
+            let _ = stretch::clear_carry_run(
+                ctx.catalog().stack_root.as_path(),
+                &reapply.source_key,
+                &reapply.revision,
+            );
         }
         return;
     }
@@ -682,18 +689,20 @@ pub(super) fn run_finished<S: StackHost>(state: &Arc<S>, run_id: &str, outcome: 
         return;
     };
     let settled = match &outcome {
-        RunOutcome::Published => {
-            stretch::carry_published(ctx.stack_root(), &reapply.source_key, &reapply.revision)
-        }
+        RunOutcome::Published => stretch::carry_published(
+            ctx.catalog().stack_root.as_path(),
+            &reapply.source_key,
+            &reapply.revision,
+        ),
         RunOutcome::Failed(error) => {
             tracing::warn!(
-                db = %ctx.id(),
+                db = %ctx.catalog().id.as_str(),
                 project_id = reapply.project_id,
                 "Re-applying processing to a refreshed stack failed: {error}; the previous \
                  result stays"
             );
             stretch::end_carry(
-                ctx.stack_root(),
+                ctx.catalog().stack_root.as_path(),
                 &reapply.source_key,
                 &reapply.revision,
                 CarryState::Failed,
@@ -701,7 +710,7 @@ pub(super) fn run_finished<S: StackHost>(state: &Arc<S>, run_id: &str, outcome: 
             )
         }
         _ => stretch::end_carry(
-            ctx.stack_root(),
+            ctx.catalog().stack_root.as_path(),
             &reapply.source_key,
             &reapply.revision,
             CarryState::Stopped,
@@ -768,7 +777,9 @@ pub(super) fn give_up<S: StackHost>(
     };
     let key = source_key(job_id, *group_index);
     // A person's re-apply is journaled as theirs; its carry knows the run.
-    if !automatic && !stretch::carries_run(ctx.stack_root(), &key, revision, run_id) {
+    if !automatic
+        && !stretch::carries_run(ctx.catalog().stack_root.as_path(), &key, revision, run_id)
+    {
         return;
     }
     tracing::warn!(
@@ -776,7 +787,7 @@ pub(super) fn give_up<S: StackHost>(
         "A re-apply of processing to a refreshed stack is given up: {reason}"
     );
     if let Err(error) = stretch::end_carry(
-        ctx.stack_root(),
+        ctx.catalog().stack_root.as_path(),
         &key,
         revision,
         CarryState::Failed,
@@ -812,7 +823,7 @@ pub(crate) fn turned_off<S: StackHost>(state: &Arc<S>) {
         }
         if let Some(ctx) = state.catalog(&reapply.database_id) {
             let _ = stretch::end_carry(
-                ctx.stack_root(),
+                ctx.catalog().stack_root.as_path(),
                 &reapply.source_key,
                 &reapply.revision,
                 CarryState::Stopped,
@@ -865,7 +876,7 @@ pub(super) fn recover<S: StackHost>(state: &Arc<S>) {
         .collect::<HashSet<_>>();
     let mut recovered = 0;
     for ctx in state.all_databases() {
-        for waiting in stretch::waiting_carries(ctx.stack_root()) {
+        for waiting in stretch::waiting_carries(ctx.catalog().stack_root.as_path()) {
             if known.contains(&(waiting.key.clone(), waiting.revision.clone())) {
                 continue;
             }
@@ -886,7 +897,7 @@ pub(super) fn recover<S: StackHost>(state: &Arc<S>) {
                 .filter(|source| is_latest(&ctx, source.scope.project_id, source));
             let Some(source) = source else {
                 let _ = stretch::end_carry(
-                    ctx.stack_root(),
+                    ctx.catalog().stack_root.as_path(),
                     &waiting.key,
                     &waiting.revision,
                     CarryState::Stopped,
@@ -897,7 +908,7 @@ pub(super) fn recover<S: StackHost>(state: &Arc<S>) {
             state.stack_previews().record_reapply(
                 scope_channel(&source.scope),
                 Reapply {
-                    database_id: ctx.id().to_owned(),
+                    database_id: ctx.catalog().id.clone(),
                     project_id: source.scope.project_id,
                     target_id: Some(source.scope.target_id),
                     label: source.scope.label(),

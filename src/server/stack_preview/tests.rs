@@ -407,8 +407,8 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
         )
         .unwrap()
     };
-    let full = prepare_job(&ctx.catalog(), 1, &request(vec![1, 2, 3, 4]), None).unwrap();
-    let subset = prepare_job(&ctx.catalog(), 1, &request(vec![2, 4]), None).unwrap();
+    let full = prepare_job(&ctx.stack_catalog(), 1, &request(vec![1, 2, 3, 4]), None).unwrap();
+    let subset = prepare_job(&ctx.stack_catalog(), 1, &request(vec![2, 4]), None).unwrap();
     assert_eq!(full.public.groups.len(), 2);
     assert_eq!(subset.public.groups.len(), 2);
     for group in &subset.public.groups {
@@ -432,7 +432,7 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
             )
             .unwrap();
     }
-    let unsplit = prepare_job(&ctx.catalog(), 1, &request(vec![2, 4]), None).unwrap();
+    let unsplit = prepare_job(&ctx.stack_catalog(), 1, &request(vec![2, 4]), None).unwrap();
     assert_eq!(unsplit.public.groups.len(), 1);
     assert!(unsplit.public.groups[0].exposure_group.is_none());
     assert_ne!(unsplit.public.job_id, subset.public.job_id);
@@ -526,7 +526,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     };
 
     // Off unless a person turns it on: every light stacks.
-    let kept = prepare_job(&ctx.catalog(), 1, &request("auto"), None).unwrap();
+    let kept = prepare_job(&ctx.stack_catalog(), 1, &request("auto"), None).unwrap();
     assert_eq!(kept.public.groups[0].eligible_frames, 3);
     assert_eq!(kept.public.groups[0].calibration_excluded, 0);
 
@@ -538,7 +538,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     }
     let _restore = Restore;
     crate::calibration::configure_exclude_uncalibrated(true);
-    let auto = prepare_job(&ctx.catalog(), 1, &request("auto"), None).unwrap();
+    let auto = prepare_job(&ctx.stack_catalog(), 1, &request("auto"), None).unwrap();
     assert_ne!(auto.public.job_id, kept.public.job_id);
     let group = &auto.public.groups[0];
     assert_eq!(group.eligible_frames, 2);
@@ -555,7 +555,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     );
 
     // With calibration off nothing is missing, and the job differs.
-    let off = prepare_job(&ctx.catalog(), 1, &request("off"), None).unwrap();
+    let off = prepare_job(&ctx.stack_catalog(), 1, &request("off"), None).unwrap();
     assert_eq!(off.public.groups[0].eligible_frames, 3);
     assert_eq!(off.public.groups[0].calibration_excluded, 0);
     assert_ne!(off.public.job_id, auto.public.job_id);
@@ -582,7 +582,7 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     let request: StackPreviewRequest =
         serde_json::from_value(serde_json::json!({"image_ids":[1, 2, 3, 4],"calibration":"off"}))
             .unwrap();
-    let whole = prepare_job(&ctx.catalog(), 1, &request, None).unwrap();
+    let whole = prepare_job(&ctx.stack_catalog(), 1, &request, None).unwrap();
     // With no exposure recorded, the project's exposure split still
     // names the group.
     let oiii = StackChannelKey {
@@ -595,8 +595,8 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     };
     let mut alone = request.clone();
     alone.channel = Some(oiii.clone());
-    let first = prepare_job(&ctx.catalog(), 1, &alone, None).unwrap();
-    let again = prepare_job(&ctx.catalog(), 1, &alone, None).unwrap();
+    let first = prepare_job(&ctx.stack_catalog(), 1, &alone, None).unwrap();
+    let again = prepare_job(&ctx.stack_catalog(), 1, &alone, None).unwrap();
     assert_eq!(first.public.groups.len(), 1);
     assert_eq!(first.public.groups[0].filter_name, "OIII");
     assert_eq!(first.public.groups[0].index, 0);
@@ -609,7 +609,7 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     // No frame has a file, so the split has nothing to queue: both
     // channels come back together as one build that settles at once,
     // the same build the single route makes for their images.
-    let split = prepare_channels(&ctx.catalog(), 1, &request, None, None).unwrap();
+    let split = prepare_channels(&ctx.stack_catalog(), 1, &request, None, None).unwrap();
     assert_eq!(split.len(), 1);
     assert_eq!(split[0].1.public.groups.len(), 2);
     assert!(split[0]
@@ -622,7 +622,7 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     // Asked by name, a channel with too few frames still comes back,
     // as itself.
     let named = prepare_channels(
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         1,
         &request,
         Some(std::slice::from_ref(&oiii)),
@@ -1531,7 +1531,7 @@ fn the_whole_method_enters_the_job_id() {
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
         prepare_job(
-            &ctx.catalog(),
+            &ctx.stack_catalog(),
             1,
             &serde_json::from_value(body).unwrap(),
             None,
@@ -3595,7 +3595,7 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     let busy = db.lock().unwrap();
     let job = build_set::queue_preparation(
         &state,
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         1,
         build_request(vec![1, 2, 3, 4]),
         true,
@@ -3613,7 +3613,7 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     // The same click again is the same build.
     let again = build_set::queue_preparation(
         &state,
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         1,
         build_request(vec![4, 3, 2, 1]),
         true,
@@ -3626,7 +3626,7 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     assert_eq!(done.state, StackJobState::Replaced);
     assert!(done.preparing.is_none());
     let channels = prepare_channels(
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         1,
         &build_request(vec![1, 2, 3, 4]),
         None,
@@ -3645,7 +3645,7 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     // Once prepared, the next click is a new request.
     let later = build_set::queue_preparation(
         &state,
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         1,
         build_request(vec![1, 2, 3, 4]),
         true,
@@ -3660,11 +3660,11 @@ async fn a_single_build_is_prepared_into_the_build_it_names() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = state_with_frames(directory.path());
     let request = build_request(vec![1, 2, 3, 4]);
-    let job =
-        build_set::queue_preparation(&state, &ctx.catalog(), 1, request.clone(), false).unwrap();
+    let job = build_set::queue_preparation(&state, &ctx.stack_catalog(), 1, request.clone(), false)
+        .unwrap();
     let done = prepared(&state, &job.job_id).await;
     assert_eq!(done.state, StackJobState::Replaced);
-    let expected = prepare_job(&ctx.catalog(), 1, &request, None)
+    let expected = prepare_job(&ctx.stack_catalog(), 1, &request, None)
         .unwrap()
         .public
         .job_id;
@@ -3682,7 +3682,8 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
     let busy = state.jobs.stack_previews.line.try_reserve_main().unwrap();
     let request = build_request(vec![1, 2, 3, 4]);
     let slot =
-        build_set::queue_preparation(&state, &ctx.catalog(), 1, request.clone(), false).unwrap();
+        build_set::queue_preparation(&state, &ctx.stack_catalog(), 1, request.clone(), false)
+            .unwrap();
     let previewed = prepared(&state, &slot.job_id).await.replaced_by[0].clone();
     assert_eq!(
         state.jobs.stack_previews.get(&previewed).unwrap().state,
@@ -3697,7 +3698,7 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
             [],
         )
         .unwrap();
-    let expected = prepare_job(&ctx.catalog(), 1, &request, None)
+    let expected = prepare_job(&ctx.stack_catalog(), 1, &request, None)
         .unwrap()
         .public
         .job_id;
@@ -3726,9 +3727,14 @@ async fn a_build_that_cannot_be_prepared_fails_with_why() {
     // its first state is read (it did on macOS CI).
     let db = ctx.db();
     let busy = db.lock().unwrap();
-    let job =
-        build_set::queue_preparation(&state, &ctx.catalog(), 1, build_request(vec![1, 99]), false)
-            .unwrap();
+    let job = build_set::queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        1,
+        build_request(vec![1, 99]),
+        false,
+    )
+    .unwrap();
     assert_eq!(job.state, StackJobState::Preparing);
     drop(busy);
     let done = prepared(&state, &job.job_id).await;
@@ -3749,7 +3755,7 @@ async fn a_build_stopped_while_it_is_prepared_queues_nothing() {
     let busy = db.lock().unwrap();
     let job = build_set::queue_preparation(
         &state,
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         1,
         build_request(vec![1, 2, 3, 4]),
         true,
@@ -3827,12 +3833,22 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let busy = db.lock().unwrap();
     let channels_request = build_request(vec![1, 2, 3, 4]);
     let single_request = build_request(vec![1, 2]);
-    let split =
-        build_set::queue_preparation(&before, &ctx.catalog(), 1, channels_request.clone(), true)
-            .unwrap();
-    let single =
-        build_set::queue_preparation(&before, &ctx.catalog(), 1, single_request.clone(), false)
-            .unwrap();
+    let split = build_set::queue_preparation(
+        &before,
+        &ctx.stack_catalog(),
+        1,
+        channels_request.clone(),
+        true,
+    )
+    .unwrap();
+    let single = build_set::queue_preparation(
+        &before,
+        &ctx.stack_catalog(),
+        1,
+        single_request.clone(),
+        false,
+    )
+    .unwrap();
     assert_eq!(
         before.jobs.stack_previews.journal_entries(),
         vec![
@@ -3858,7 +3874,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     // A build prepared before the restart comes first in the line.
     let (after, after_ctx) = state_with_frames(directory.path());
     let queued_request = build_request(vec![3, 4]);
-    let queued_id = prepare_job(&after_ctx.catalog(), 1, &queued_request, None)
+    let queued_id = prepare_job(&after_ctx.stack_catalog(), 1, &queued_request, None)
         .unwrap()
         .public;
     let mut journal = journal::snapshot(before.as_ref());
@@ -3909,13 +3925,13 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let queued = prepared(&after, &queued_id).await;
     assert_ne!(queued.state, StackJobState::Replaced);
     assert!(queued.replaced_by.is_empty());
-    let channels = prepare_channels(&after_ctx.catalog(), 1, &channels_request, None, None)
+    let channels = prepare_channels(&after_ctx.stack_catalog(), 1, &channels_request, None, None)
         .unwrap()
         .into_iter()
         .map(|(_, prepared)| prepared.public.job_id)
         .collect::<Vec<_>>();
     assert_eq!(prepared(&after, &split.job_id).await.replaced_by, channels);
-    let expected = prepare_job(&after_ctx.catalog(), 1, &single_request, None)
+    let expected = prepare_job(&after_ctx.stack_catalog(), 1, &single_request, None)
         .unwrap()
         .public
         .job_id;
@@ -3940,7 +3956,7 @@ async fn a_build_put_back_that_cannot_be_prepared_yet_waits_to_try_again() {
     let request = build_request(vec![1, 99]);
     let job = build_set::queue(
         &state,
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         build_set::Asked {
             project_id: 1,
             what: build_set::What::Mono {
@@ -4039,8 +4055,8 @@ async fn a_persons_request_goes_ahead_of_an_automatic_one_still_being_prepared()
         retry_until: None,
     };
     // An automatic refresh's request, not yet prepared, then a person's.
-    let automatic = build_set::queue(&state, &ctx.catalog(), asked(true)).unwrap();
-    let person = build_set::queue(&state, &ctx.catalog(), asked(false)).unwrap();
+    let automatic = build_set::queue(&state, &ctx.stack_catalog(), asked(true)).unwrap();
+    let person = build_set::queue(&state, &ctx.stack_catalog(), asked(false)).unwrap();
     assert_eq!(
         state.jobs.stack_previews.line.order(),
         [person.clone(), automatic.clone()]
@@ -4070,8 +4086,9 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
     let lrgb: color::StackColorRequest =
         serde_json::from_value(serde_json::json!({"target_id": 7, "kind": "lrgb"})).unwrap();
     let waiting =
-        build_set::queue_color_preparation(&state, &ctx.catalog(), 1, rgb.clone()).unwrap();
-    let stopped = build_set::queue_color_preparation(&state, &ctx.catalog(), 1, lrgb).unwrap();
+        build_set::queue_color_preparation(&state, &ctx.stack_catalog(), 1, rgb.clone()).unwrap();
+    let stopped =
+        build_set::queue_color_preparation(&state, &ctx.stack_catalog(), 1, lrgb).unwrap();
     assert_eq!(waiting.state, StackJobState::Preparing);
     assert_eq!(waiting.preparing.as_deref(), Some("RGB"));
     let waits = |job_id: &str| {
@@ -4168,7 +4185,7 @@ async fn a_composition_put_back_by_the_journal_keeps_its_id() {
         serde_json::from_value(serde_json::json!({"target_id": 7, "kind": "rgb"})).unwrap();
     let job_id = build_set::queue(
         &state,
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         build_set::Asked {
             project_id: 1,
             what: build_set::What::Color(Box::new(request)),
@@ -4200,11 +4217,16 @@ async fn a_stop_keeps_a_build_being_prepared_and_a_cancel_drops_it() {
     let db = ctx.db();
     let busy = db.lock().unwrap();
     let request = build_request(vec![1, 2, 3, 4]);
-    let cancelled =
-        build_set::queue_preparation(&state, &ctx.catalog(), 1, build_request(vec![1, 2]), false)
-            .unwrap();
-    let kept =
-        build_set::queue_preparation(&state, &ctx.catalog(), 1, request.clone(), true).unwrap();
+    let cancelled = build_set::queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        1,
+        build_request(vec![1, 2]),
+        false,
+    )
+    .unwrap();
+    let kept = build_set::queue_preparation(&state, &ctx.stack_catalog(), 1, request.clone(), true)
+        .unwrap();
     // A person's cancel ends it and frees its place at once, and a
     // restart does not bring it back.
     assert!(state.jobs.stack_previews.request_cancel(&cancelled.job_id));
@@ -4258,7 +4280,7 @@ fn build_again(state: &Arc<AppState>, cache: &FsPath, job_id: &str) -> Started {
         serde_json::from_value(serde_json::json!({"image_ids": [1, 2]})).unwrap();
     start_prepared(
         state,
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         7,
         &request,
         prepared,
@@ -4476,7 +4498,7 @@ async fn a_refresh_that_finds_a_targets_channels_built_composes_its_first_color_
     let refresh = automatic_refresh(&state);
     let render_queued = automatic::reuse_finished_build(
         &state,
-        &ctx.catalog(),
+        &ctx.stack_catalog(),
         automatic_blue(&channels),
         &refresh,
     )
@@ -4528,7 +4550,7 @@ async fn a_refresh_that_renders_a_finished_build_again_gives_it_the_color_pipeli
     let mut found = automatic_blue(&channels);
     found.groups[0].preview_stretch_version = Some("0.2.2".into());
     let job_id = found.job_id.clone();
-    assert!(automatic::reuse_finished_build(&state, &ctx.catalog(), found, &refresh).await);
+    assert!(automatic::reuse_finished_build(&state, &ctx.stack_catalog(), found, &refresh).await);
     // The render composes the target's color when it ends, with this.
     let rendering = state.jobs.stack_previews.get(&job_id).unwrap();
     assert_eq!(rendering.state, StackJobState::Queued);
@@ -4557,14 +4579,24 @@ async fn a_first_color_preview_that_failed_is_not_tried_again_by_each_refresh() 
     let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
     let refresh = automatic_refresh(&state);
-    automatic::reuse_finished_build(&state, &ctx.catalog(), automatic_blue(&channels), &refresh)
-        .await;
+    automatic::reuse_finished_build(
+        &state,
+        &ctx.stack_catalog(),
+        automatic_blue(&channels),
+        &refresh,
+    )
+    .await;
     let first = color_jobs(&state).remove(0);
     fail_color_job(&state, &first.job_id);
 
     // The next refresh leaves it failed.
-    automatic::reuse_finished_build(&state, &ctx.catalog(), automatic_blue(&channels), &refresh)
-        .await;
+    automatic::reuse_finished_build(
+        &state,
+        &ctx.stack_catalog(),
+        automatic_blue(&channels),
+        &refresh,
+    )
+    .await;
     let after = color_jobs(&state);
     assert_eq!(after.len(), 1);
     assert_eq!(after[0].state, StackJobState::Failed);
@@ -4572,7 +4604,7 @@ async fn a_first_color_preview_that_failed_is_not_tried_again_by_each_refresh() 
     // A person's build tries it again.
     let mut persons = channels[2].clone();
     persons.color_defaults = refresh.color_defaults.clone();
-    automatic::compose_colors_after(&state, &ctx.catalog(), &persons);
+    automatic::compose_colors_after(&state, &ctx.stack_catalog(), &persons);
     let retried = state.jobs.stack_previews.get_color(&first.job_id).unwrap();
     // A small composition takes the quick lane, which the reserved main
     // lane does not hold, so a runner may have started it already.
@@ -4597,8 +4629,13 @@ async fn a_refresh_tries_again_a_failed_recomposition_of_an_existing_color_previ
     let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
     let refresh = automatic_refresh(&state);
-    automatic::reuse_finished_build(&state, &ctx.catalog(), automatic_blue(&channels), &refresh)
-        .await;
+    automatic::reuse_finished_build(
+        &state,
+        &ctx.stack_catalog(),
+        automatic_blue(&channels),
+        &refresh,
+    )
+    .await;
     // The target shows this preview, composed from an older stack of each
     // channel: a refresh composes it again from the current ones.
     let composed = color_jobs(&state).remove(0);
@@ -4614,8 +4651,13 @@ async fn a_refresh_tries_again_a_failed_recomposition_of_an_existing_color_previ
     // That composition failed, perhaps for a moment.
     fail_color_job(&state, &composed.job_id);
 
-    automatic::reuse_finished_build(&state, &ctx.catalog(), automatic_blue(&channels), &refresh)
-        .await;
+    automatic::reuse_finished_build(
+        &state,
+        &ctx.stack_catalog(),
+        automatic_blue(&channels),
+        &refresh,
+    )
+    .await;
     let retried = state
         .jobs
         .stack_previews
@@ -4637,14 +4679,14 @@ async fn an_automatic_render_leaves_a_persons_build_and_its_color_defaults_as_th
     job.groups[0].preview_stretch_version = Some("0.2.2".into());
     job.color_defaults = Some(color::StackColorProcessing::default());
     let busy = state.jobs.stack_previews.line.reserve_main().await;
-    let queued = queue_preview_render(&state, &ctx.catalog(), &job, true, None).unwrap();
+    let queued = queue_preview_render(&state, &ctx.stack_catalog(), &job, true, None).unwrap();
     assert!(!queued.automatic, "a person's build stays theirs");
     assert_eq!(
         serde_json::to_value(&queued.color_defaults).unwrap(),
         serde_json::to_value(&job.color_defaults).unwrap()
     );
     // The same build found again while it waits queues nothing more.
-    assert!(queue_preview_render(&state, &ctx.catalog(), &job, false, None).is_none());
+    assert!(queue_preview_render(&state, &ctx.stack_catalog(), &job, false, None).is_none());
     assert_eq!(state.jobs.stack_previews.line_position(&job_id), Some(0));
     drop(busy);
     eventually("the preview renders", || {
@@ -5265,10 +5307,10 @@ fn mosaic_preparation_groups_the_panels_but_keeps_panel_builds_separate() {
     ctx.use_storage_for_test(directory.path());
     let ctx = Arc::new(ctx);
     let mut request = build_request((2..10).collect());
-    let mut panels = prepare_job(&ctx.catalog(), 1, &request, None).unwrap();
+    let mut panels = prepare_job(&ctx.stack_catalog(), 1, &request, None).unwrap();
     assert_eq!(panels.public.groups.len(), 4);
     request.mosaic = true;
-    let mut mosaic = prepare_job(&ctx.catalog(), 1, &request, None).unwrap();
+    let mut mosaic = prepare_job(&ctx.stack_catalog(), 1, &request, None).unwrap();
     assert_eq!(mosaic.public.groups.len(), 1);
     assert_eq!(mosaic.public.groups[0].target_id, -1);
     assert_eq!(mosaic.public.groups[0].total_candidates, 8);

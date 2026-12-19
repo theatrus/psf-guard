@@ -133,7 +133,8 @@ pub async fn get_image_astrometry(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<crate::astrometry::AstrometryAnalysis>>, AppError> {
-    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.catalog(), image_id).await?;
+    let (fits_path, expected_target) =
+        resolve_astrometry_input(&ctx.stack_catalog(), image_id).await?;
     let cache_dir = ctx.cache_dir_path.clone();
     let astrometry = Arc::clone(&state.astrometry);
     let guard = state.begin_named_interactive_job("a plate solve");
@@ -166,7 +167,8 @@ pub async fn solve_image_astrometry(
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<crate::astrometry::AstrometryAnalysis>>, AppError> {
     let _solve_guard = ctx.astrometry_solve_mutex.lock().await;
-    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.catalog(), image_id).await?;
+    let (fits_path, expected_target) =
+        resolve_astrometry_input(&ctx.stack_catalog(), image_id).await?;
     let cache_dir = ctx.cache_dir_path.clone();
     let astrometry = Arc::clone(&state.astrometry);
     let guard = state.begin_named_interactive_job("a plate solve");
@@ -212,7 +214,8 @@ pub async fn get_image_satellites(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<crate::satellites::SatelliteAnalysisStatus>>, AppError> {
-    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.catalog(), image_id).await?;
+    let (fits_path, expected_target) =
+        resolve_astrometry_input(&ctx.stack_catalog(), image_id).await?;
     let cache_dir = ctx.cache_dir_path.clone();
     let astrometry = Arc::clone(&state.astrometry);
     let guard = state.begin_named_interactive_job("a satellite prediction");
@@ -247,7 +250,8 @@ pub async fn predict_image_satellites(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<crate::satellites::SatelliteAnalysis>>, AppError> {
-    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.catalog(), image_id).await?;
+    let (fits_path, expected_target) =
+        resolve_astrometry_input(&ctx.stack_catalog(), image_id).await?;
     let cache_dir = ctx.cache_dir_path.clone();
     let astrometry = Arc::clone(&state.astrometry);
     let guard = state.begin_named_interactive_job("a satellite prediction");
@@ -324,7 +328,7 @@ pub(crate) async fn resolve_astrometry_input(
 ) -> Result<(PathBuf, Option<(f64, f64)>), AppError> {
     let (image, file_only, target_name) = resolve_image_meta(&**ctx, image_id)?;
     let expected_target = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         crate::acquisition_context::load(&conn, &image)
             .map_err(AppError::db)?

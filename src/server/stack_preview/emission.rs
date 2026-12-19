@@ -764,7 +764,12 @@ pub(super) async fn artifact<S: StackHost>(
         "sii" => StackColorRole::Sii,
         _ => return Err(AppError::NotFound),
     };
-    let job = artifact_job(state, ctx.stack_root(), ctx.id(), &job_id)?;
+    let job = artifact_job(
+        state,
+        ctx.catalog().stack_root.as_path(),
+        ctx.catalog().id.as_str(),
+        &job_id,
+    )?;
     let result = job
         .continuum
         .iter()
@@ -774,11 +779,11 @@ pub(super) async fn artifact<S: StackHost>(
     let id = result.cache_id.as_deref().ok_or(AppError::NotFound)?;
     super::super::validate_job_id(input)?;
     super::super::validate_job_id(id)?;
-    let directory = cache_dir(ctx.stack_root(), input, id);
+    let directory = cache_dir(ctx.catalog().stack_root.as_path(), input, id);
     if matches!(kind.as_str(), "flux" | "flux-report") {
         let id = result.flux_cache_id.as_deref().ok_or(AppError::NotFound)?;
         super::super::validate_job_id(id)?;
-        let directory = color_input_dir(ctx.stack_root(), input)
+        let directory = color_input_dir(ctx.catalog().stack_root.as_path(), input)
             .join("emission-flux")
             .join(id);
         return if kind == "flux" {

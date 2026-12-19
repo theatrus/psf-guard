@@ -204,7 +204,7 @@ pub(crate) fn target_color_picture(
         .into_iter()
         .filter(|job| job.target_id == target_id && job.state == StackJobState::Completed)
         .max_by_key(|job| job.created_unix_seconds)
-        .map(|job| color_preview_path(ctx.stack_root(), &job.job_id))
+        .map(|job| color_preview_path(ctx.catalog().stack_root.as_path(), &job.job_id))
         .filter(|path| path.is_file())
 }
 

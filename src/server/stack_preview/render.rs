@@ -17,7 +17,7 @@ pub(super) fn preview_needs_render<S: StackHost>(
 ) -> bool {
     if group.state != StackGroupState::Ready
         || group.preview_render_failed.as_deref() == Some(stretch::SEIZA_STRETCH_OUTPUT_VERSION)
-        || !fits_path(ctx.stack_root(), job_id, group.index).is_file()
+        || !fits_path(ctx.catalog().stack_root.as_path(), job_id, group.index).is_file()
     {
         return false;
     }
@@ -32,7 +32,7 @@ pub(super) fn preview_needs_render<S: StackHost>(
                 ctx,
                 group.reference_image_id,
                 group.sky_orientation.clone(),
-                &fits_path(ctx.stack_root(), job_id, group.index),
+                &fits_path(ctx.catalog().stack_root.as_path(), job_id, group.index),
             )
         })
         .is_some()
@@ -76,7 +76,7 @@ pub(super) fn queue_preview_render<S: StackHost>(
     let (unrun_ctx, unrun_job) = (Arc::clone(ctx), job_id.clone());
     let failed_job = job_id.clone();
     let spec = RenderSpec {
-        database_id: ctx.id().to_owned(),
+        database_id: ctx.catalog().id.clone(),
         job_id: job_id.clone(),
         stale,
     };
@@ -93,7 +93,7 @@ pub(super) fn queue_preview_render<S: StackHost>(
     )
     .map(|submission| {
         let (job_id, cancel) = (job_id.clone(), cancel.clone());
-        let database_id = ctx.id().to_owned();
+        let database_id = ctx.catalog().id.clone();
         submission.finally(move |state, _| {
             state.stack_previews().forget_job_of(&job_id, &cancel);
             drop(work);
@@ -182,7 +182,7 @@ pub(super) fn render_stale_previews<S: StackHost>(
         state.stack_previews().update(job_id, |job| {
             job.groups[index].phase = PHASE_RENDERING.into();
         });
-        let fits = fits_path(ctx.stack_root(), job_id, index);
+        let fits = fits_path(ctx.catalog().stack_root.as_path(), job_id, index);
         let budget = crate::concurrency::plan_workers(
             None,
             &worker_policy,
@@ -197,12 +197,18 @@ pub(super) fn render_stale_previews<S: StackHost>(
                     let frame = crate::image_io::open_linear_frame(&fits)
                         .map_err(|error| error.to_string())?;
                     let clipped = (frame.image.channels == 3)
-                        .then(|| read_clipped(&clipped_path(ctx.stack_root(), job_id, index)))
+                        .then(|| {
+                            read_clipped(&clipped_path(
+                                ctx.catalog().stack_root.as_path(),
+                                job_id,
+                                index,
+                            ))
+                        })
                         .flatten();
                     render_group_previews(
                         state.as_ref(),
                         ctx,
-                        ctx.stack_root(),
+                        ctx.catalog().stack_root.as_path(),
                         job_id,
                         index,
                         &frame.image,
@@ -255,7 +261,7 @@ pub(super) fn finish_preview_render<S: StackHost>(
     settle(&mut job);
     // On disk before it reads as finished: a client that sees it finished
     // reads the latest index next, and must find the new preview there.
-    if let Err(error) = persist_manifest(ctx.stack_root(), &job) {
+    if let Err(error) = persist_manifest(ctx.catalog().stack_root.as_path(), &job) {
         tracing::warn!("Failed to persist stack preview manifest: {error}");
     }
     // The artifact revision is unchanged, so no card moves and no processing

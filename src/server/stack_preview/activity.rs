@@ -97,7 +97,7 @@ pub(super) fn automatic_work_waits_for<S: StackHost>(
             // A paused analysis holds no refresh.
             let paused = state.quality_paused(&ctx);
             (ctx.quality_analysis_running() && !paused)
-                .then(|| format!("the quality analysis of {}", ctx.name()))
+                .then(|| format!("the quality analysis of {}", ctx.catalog().name.as_str()))
         })
 }
 
@@ -221,14 +221,16 @@ pub(super) fn name_scheduled<S: StackHost>(
             let project_name = match (&ctx, refresh.project_id) {
                 // Not waiting for the shared connection: a busy one leaves
                 // the name out, and the row shows the project's number.
-                (Some(ctx), Some(project_id)) => ctx.db().try_lock().ok().and_then(|conn| {
-                    conn.query_row(
-                        "SELECT name FROM project WHERE Id = ?1",
-                        [project_id],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .ok()
-                }),
+                (Some(ctx), Some(project_id)) => {
+                    ctx.catalog().db().try_lock().ok().and_then(|conn| {
+                        conn.query_row(
+                            "SELECT name FROM project WHERE Id = ?1",
+                            [project_id],
+                            |row| row.get::<_, String>(0),
+                        )
+                        .ok()
+                    })
+                }
                 _ => None,
             };
             let waiting_for = refresh
@@ -237,7 +239,7 @@ pub(super) fn name_scheduled<S: StackHost>(
                 .flatten();
             ScheduledRefreshView {
                 database_name: ctx
-                    .map(|ctx| ctx.name().to_owned())
+                    .map(|ctx| ctx.catalog().name.clone())
                     .unwrap_or_else(|| refresh.database_id.clone()),
                 database_id: refresh.database_id,
                 project_id: refresh.project_id,

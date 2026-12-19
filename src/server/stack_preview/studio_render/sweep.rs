@@ -275,13 +275,13 @@ pub(super) fn after_store<S: StackHost>(
     store: &Path,
 ) {
     prune_document(
-        &picture::document_cache(ctx.cache_dir_path(), document_id),
+        &picture::document_cache(ctx.catalog().cache_dir_path.as_path(), document_id),
         Some(store),
         SystemTime::now(),
         &state.stack_previews().studio_renders.stores_in_use(),
     );
     if let Some(live) = live_documents(state.as_ref(), ctx) {
-        prune_deleted(ctx.cache_dir_path(), &live);
+        prune_deleted(ctx.catalog().cache_dir_path.as_path(), &live);
     }
 }
 
@@ -298,15 +298,15 @@ pub(crate) fn sweep_database<S: StackHost>(
     ctx: &dyn StackCatalog,
     now: SystemTime,
 ) -> usize {
-    if !ctx.cache_dir_path().join(FOLDER).is_dir() {
+    if !ctx.catalog().cache_dir_path.join(FOLDER).is_dir() {
         return 0;
     }
     let Some(live) = live_documents(state, ctx) else {
         return 0;
     };
-    let mut removed = prune_deleted(ctx.cache_dir_path(), &live);
+    let mut removed = prune_deleted(ctx.catalog().cache_dir_path.as_path(), &live);
     for document_id in &live {
-        let folder = picture::document_cache(ctx.cache_dir_path(), document_id);
+        let folder = picture::document_cache(ctx.catalog().cache_dir_path.as_path(), document_id);
         if !folder.is_dir() {
             continue;
         }

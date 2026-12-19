@@ -698,26 +698,27 @@ fn followed_projects(ctx: &dyn StackCatalog) -> Vec<i32> {
 
 /// Projects whose cards this database shows now.
 fn stacked_projects(ctx: &dyn StackCatalog) -> Vec<i32> {
-    let mut projects: Vec<i32> =
-        read_latest_indices::<LatestStackPreviews>(&psf_stacking::hosted::stacks(ctx.stack_root()))
-            .into_iter()
-            .filter(|latest| latest.database_id == ctx.id())
-            .filter_map(|latest| {
-                let project_id = latest.project_id;
-                match current_project_latest_stacks(ctx, project_id, latest) {
-                    Ok(latest) if !latest.groups.is_empty() => Some(project_id),
-                    Ok(_) => None,
-                    Err(error) => {
-                        tracing::warn!(
-                            db = %ctx.id(),
-                            project_id,
-                            "could not read remembered stack previews: {error:?}"
-                        );
-                        None
-                    }
-                }
-            })
-            .collect();
+    let mut projects: Vec<i32> = read_latest_indices::<LatestStackPreviews>(
+        &psf_stacking::hosted::stacks(ctx.catalog().stack_root.as_path()),
+    )
+    .into_iter()
+    .filter(|latest| latest.database_id == ctx.catalog().id.as_str())
+    .filter_map(|latest| {
+        let project_id = latest.project_id;
+        match current_project_latest_stacks(ctx, project_id, latest) {
+            Ok(latest) if !latest.groups.is_empty() => Some(project_id),
+            Ok(_) => None,
+            Err(error) => {
+                tracing::warn!(
+                    db = %ctx.catalog().id.as_str(),
+                    project_id,
+                    "could not read remembered stack previews: {error:?}"
+                );
+                None
+            }
+        }
+    })
+    .collect();
     projects.sort_unstable();
     projects.dedup();
     projects
@@ -728,7 +729,7 @@ fn stacked_projects(ctx: &dyn StackCatalog) -> Vec<i32> {
 /// start stacking from nothing.
 fn projects_with_recent_frames(ctx: &dyn StackCatalog) -> Vec<i32> {
     let since = new_channel_since();
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let Ok(conn) = conn.lock() else {
         return Vec::new();
     };
@@ -750,7 +751,7 @@ fn read_latest(
     ctx: &dyn StackCatalog,
     project_id: i32,
 ) -> Result<Option<LatestStackPreviews>, AppError> {
-    let bytes = match std::fs::read(latest_path(ctx.stack_root(), project_id)) {
+    let bytes = match std::fs::read(latest_path(ctx.catalog().stack_root.as_path(), project_id)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
@@ -867,7 +868,7 @@ async fn refresh_project<S: StackHost>(
             break;
         }
         tracing::info!(
-            db = %ctx.id(),
+            db = %ctx.catalog().id.as_str(),
             project_id,
             job_id,
             "Refreshing {} after {}",
@@ -880,7 +881,7 @@ async fn refresh_project<S: StackHost>(
             reason.label(),
         );
         let origin = super::journal::JournaledStackJob::mono(
-            ctx.id(),
+            ctx.catalog().id.as_str(),
             project_id,
             &request,
             &prepared.public,
@@ -1074,7 +1075,7 @@ pub(super) fn expected_channels(
             match plan_refresh_mode(ctx, project_id, mosaic) {
                 Ok(plan) => plan,
                 Err(error) => {
-                    tracing::debug!(db = %ctx.id(), project_id, "could not plan a refresh: {error:?}");
+                    tracing::debug!(db = %ctx.catalog().id.as_str(), project_id, "could not plan a refresh: {error:?}");
                     None
                 }
             }
@@ -1117,7 +1118,7 @@ fn plan_refresh_mode(
 ) -> Result<Option<RefreshPlan>, AppError> {
     let mut latest = read_latest(ctx, project_id)?.unwrap_or_else(|| LatestStackPreviews {
         schema_version: 1,
-        database_id: ctx.id().to_owned(),
+        database_id: ctx.catalog().id.clone(),
         project_id,
         updated_unix_seconds: 0,
         groups: Vec::new(),
@@ -1133,7 +1134,7 @@ fn plan_refresh_mode(
         return Ok(None);
     }
     let (images, exposure_groups) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let images = Database::new(&conn)
             .get_images_by_project_id(project_id)
@@ -1426,7 +1427,7 @@ pub(super) fn compose_colors_after<S: StackHost>(
             Ok(planned) => planned,
             Err(error) => {
                 tracing::warn!(
-                    db = %ctx.id(),
+                    db = %ctx.catalog().id.as_str(),
                     project_id = job.project_id,
                     target_id,
                     "could not plan the color previews after a build: {error:?}"
@@ -1473,7 +1474,7 @@ fn enqueue_color_after<S: StackHost>(
         Ok(prepared) => prepared,
         Err(error) => {
             tracing::warn!(
-                db = %ctx.id(),
+                db = %ctx.catalog().id.as_str(),
                 project_id,
                 "could not prepare a color preview after a build: {error:?}"
             );
@@ -1503,14 +1504,14 @@ fn enqueue_color_after<S: StackHost>(
         return;
     }
     tracing::info!(
-        db = %ctx.id(),
+        db = %ctx.catalog().id.as_str(),
         project_id,
         job_id = color_id,
         "Composing the {} color preview after its channels were stacked",
         prepared.public.label
     );
     let origin = super::journal::JournaledStackJob::color(
-        ctx.id(),
+        ctx.catalog().id.as_str(),
         project_id,
         request,
         Some(&prepared.public.job_id),

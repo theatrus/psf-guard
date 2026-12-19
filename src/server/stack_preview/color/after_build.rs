@@ -34,7 +34,7 @@ pub(in crate::server::stack_preview) fn requests_after_build(
     defaults: Option<&StackColorProcessing>,
 ) -> Result<ColorAfterBuild, AppError> {
     let latest = load_latest_stacks(ctx, project_id)?;
-    let sources = collect_sources(ctx.stack_root(), &latest);
+    let sources = collect_sources(ctx.catalog().stack_root.as_path(), &latest);
     let Some(target) = sources.get(&target_id) else {
         return Ok(ColorAfterBuild::default());
     };
@@ -98,7 +98,7 @@ pub(in crate::server::stack_preview) fn named_families(
     let Ok(latest) = load_latest_stacks(ctx, project_id) else {
         return BTreeMap::new();
     };
-    families_in(ctx.stack_root(), &latest, request)
+    families_in(ctx.catalog().stack_root.as_path(), &latest, request)
 }
 
 /// [`named_families`] in a latest index already read.
@@ -146,7 +146,12 @@ pub(in crate::server::stack_preview) fn with_newest_sources(
     let Ok(latest) = load_latest_stacks(ctx, project_id) else {
         return request.clone();
     };
-    newest_sources_in(ctx.stack_root(), &latest, request, families)
+    newest_sources_in(
+        ctx.catalog().stack_root.as_path(),
+        &latest,
+        request,
+        families,
+    )
 }
 
 /// [`with_newest_sources`] in a latest index already read.
