@@ -1144,9 +1144,9 @@ async fn capabilities_advertise_project_tombstones() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|value| value == remote_sync::PROJECT_TOMBSTONES_CAPABILITY));
+        .any(|value| value == psf_guard_sync::bundle::PROJECT_TOMBSTONES_CAPABILITY));
     assert_eq!(
-        remote_sync::PROJECT_TOMBSTONES_CAPABILITY,
+        psf_guard_sync::bundle::PROJECT_TOMBSTONES_CAPABILITY,
         "project_tombstones_v1"
     );
 }

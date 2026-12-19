@@ -10,7 +10,7 @@
 use axum::http::HeaderMap;
 use std::collections::BTreeMap;
 
-use crate::server::remote_sync::{
+use psf_guard_sync::bundle::{
     seal, BundleTable, CatalogBundle, SyncOperation, WireValue, WireValueKind,
 };
 
@@ -147,7 +147,7 @@ pub(crate) fn place_waiting_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::remote_sync::{
+    use psf_guard_sync::bundle::{
         digest_hex, BundleColumn, BundleRow, CatalogIdentity, PROTOCOL_VERSION,
     };
 

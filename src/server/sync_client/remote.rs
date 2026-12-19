@@ -16,9 +16,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::server::remote_sync::{OptionalTables, SyncOperation};
 use crate::server::sync_client::{local_bundle, materialize, SyncClient};
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_guard_sync::bundle::{OptionalTables, SyncOperation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteDirection {

@@ -3,6 +3,7 @@
 //! builds on the frames crate's frame identity and removals, and knows
 //! nothing of the server's routes or state.
 
+pub mod bundle;
 pub mod commands;
 #[cfg(test)]
 mod frame_tests;

@@ -14,7 +14,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
-use crate::server::remote_sync::{CatalogBundle, SyncOperation};
+use psf_guard_sync::bundle::{CatalogBundle, SyncOperation};
 
 pub mod remote;
 pub use remote::{
@@ -303,9 +303,9 @@ pub fn local_bundle(
     operation: SyncOperation,
     reviewed_only: bool,
     include_thumbnails: bool,
-    optional: crate::server::remote_sync::OptionalTables,
+    optional: psf_guard_sync::bundle::OptionalTables,
 ) -> Result<CatalogBundle> {
-    crate::server::remote_sync::export_bundle(
+    psf_guard_sync::bundle::export_bundle(
         database_path,
         catalog_id,
         operation,
@@ -319,7 +319,7 @@ pub fn local_bundle(
 /// local sync engine can read, borrowing DDL from `template_path` for any
 /// table the peer left out.
 pub fn materialize(bundle: &CatalogBundle, into: &Path, template_path: &Path) -> Result<()> {
-    crate::server::remote_sync::materialize_bundle(into, template_path, bundle)
+    psf_guard_sync::bundle::materialize_bundle(into, template_path, bundle)
 }
 
 /// Headers PSF Guard sends as a sync client. A PSF Guard catalog stores rows
