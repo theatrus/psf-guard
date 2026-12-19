@@ -94,7 +94,7 @@ this order after item 10's last step.
 | # | Item | Status |
 |---|---|---|
 | 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
-| 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
+| 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Started (2026-12-19): row ids in `psf_stacking::ids`, used by the domain crates' public functions |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Proposed (2026-12-19) |
 | 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19): core's Studio picture modules are `crates/studio-pictures`; the server's Studio routes remain |
@@ -651,6 +651,21 @@ a `&str` database id, or a `String` path. Give each a newtype in core
 struct where a function takes several of them. Start with the domain
 crates' public functions, since those are what item 35 exposes. Keep
 the wire format unchanged: the newtypes serialize as the plain value.
+
+Started on 2026-12-19:
+
+- `psf_stacking::ids` holds `ProjectId`, `TargetId` and `ImageId`. They
+  live in psf-stacking rather than core because the quality crate, which
+  core does not reach, takes image ids too. Each serializes and binds in
+  SQL as its plain `i32`.
+- Every public function of the frames and quality crates that took a
+  bare project, target or image id now takes the typed one, and
+  `psf_guard_frames::error::Error::TargetNotFound` carries a `TargetId`.
+  The comet routes read a `TargetId` from the URL path.
+- Next: the id fields of `psf_stacking::models`, so callers stop
+  wrapping `row.id` at each call; director, which reads target ids as
+  `i64` throughout (`measured::planned_angle`); then a `DatabaseId` for
+  the `&str` database ids.
 
 ### An error type for each domain crate
 

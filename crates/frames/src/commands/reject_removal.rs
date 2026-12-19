@@ -1390,7 +1390,11 @@ pub fn restore_with(
         }
         // A project deleted after this frame was removed may have given its
         // Id to a new project, which the frame must not join.
-        if let Some(project) = tombstone.project_id
+        // An id beyond i32 names no Target Scheduler project.
+        if let Some(project) = tombstone
+            .project_id
+            .and_then(|id| i32::try_from(id).ok())
+            .map(psf_stacking::ids::ProjectId)
             && crate::commands::project_removal::project_removed_since(
                 conn,
                 project,

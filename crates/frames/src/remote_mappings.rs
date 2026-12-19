@@ -140,15 +140,17 @@ impl MappedLightSources {
         self.sources.get(image_id)
     }
 
-    pub fn is_invalid(&self, image_id: i32) -> bool {
+    pub fn is_invalid(&self, image_id: psf_stacking::ids::ImageId) -> bool {
+        let image_id = image_id.get();
         self.invalid.contains(&image_id)
     }
 
-    pub fn quality_revision(&self, image_id: i32) -> Option<&str> {
+    pub fn quality_revision(&self, image_id: psf_stacking::ids::ImageId) -> Option<&str> {
         if self.is_invalid(image_id) {
             Some("mapping:invalid")
         } else {
-            self.get(&image_id).map(|source| source.revision.as_str())
+            self.get(&image_id.get())
+                .map(|source| source.revision.as_str())
         }
     }
 }

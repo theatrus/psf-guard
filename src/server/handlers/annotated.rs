@@ -278,7 +278,10 @@ pub(super) fn status_for_item(
     let Some(file_only) = filename_from_metadata(&image.metadata) else {
         return err("no filename in metadata");
     };
-    if lookup.mapped_sources.is_invalid(image.id) {
+    if lookup
+        .mapped_sources
+        .is_invalid(psf_stacking::ids::ImageId(image.id))
+    {
         return err("remote image provenance is invalid");
     }
     let mapping_revision = lookup

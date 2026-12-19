@@ -441,9 +441,10 @@ fn footprints_for(
             let Some(light) = candidate else {
                 continue;
             };
-            let Some(analysis) =
-                psf_guard_quality::astrometry::persisted_pixel_analysis(&cache_dir, light.id)
-            else {
+            let Some(analysis) = psf_guard_quality::astrometry::persisted_pixel_analysis(
+                &cache_dir,
+                psf_stacking::ids::ImageId(light.id),
+            ) else {
                 continue;
             };
             let Some(solution) = analysis.solution else {

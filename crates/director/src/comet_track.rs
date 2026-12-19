@@ -78,9 +78,13 @@ impl CometOrbits {
             return Ok(None);
         };
         let catalog = self.catalog.as_deref().map_err(String::as_str);
-        psf_guard_frames::comet_targets::target_comet(connection, catalog, id)
-            .map(|comet| comet.comet)
-            .map_err(|error| error.to_string())
+        psf_guard_frames::comet_targets::target_comet(
+            connection,
+            catalog,
+            psf_stacking::ids::TargetId(id),
+        )
+        .map(|comet| comet.comet)
+        .map_err(|error| error.to_string())
     }
 
     /// The comet a plan target named `name` is, when its name is a comet's.

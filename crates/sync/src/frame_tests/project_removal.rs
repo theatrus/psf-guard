@@ -115,7 +115,7 @@ fn a_deleted_project_can_be_allowed_back() {
     assert!(deletions(&local).unwrap().is_empty());
     assert!(removed_project_guids(&local).unwrap().is_empty());
     assert!(removed_file_names(&local).unwrap().is_empty());
-    assert!(project_removed_since(&local, 1, NOW - 10).unwrap());
+    assert!(project_removed_since(&local, psf_stacking::ids::ProjectId(1), NOW - 10).unwrap());
 
     let options = PullOptions {
         dry_run: false,
