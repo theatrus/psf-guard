@@ -1838,7 +1838,7 @@ fn a_paused_analysis_lists_a_persons_scan_beside_it() {
 /// while it copies and none once the database uses the new folder.
 #[test]
 fn a_move_of_studio_files_is_a_row_that_stops_only_while_it_copies() {
-    use crate::server::studio_home::{MoveStage, RunningMove};
+    use psf_guard_studio_pictures::home_moves::{MoveStage, RunningMove};
     let running = |stage, stop_requested| RunningMove {
         from: "/srv/psf-guard/studio-documents/astro".into(),
         to: "/tank/studio".into(),

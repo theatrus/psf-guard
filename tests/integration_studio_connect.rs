@@ -1223,7 +1223,7 @@ async fn a_save_is_refused_while_the_files_move_and_reads_go_on() {
         "test",
         &default_folder,
         &chosen,
-        psf_guard::server::studio_home::MoveStage::Copying
+        psf_guard_studio_pictures::home_moves::MoveStage::Copying
     ));
     let base = "/api/db/test/studio-documents";
     let (status, refused, _) = send(

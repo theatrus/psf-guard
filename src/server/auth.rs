@@ -113,7 +113,7 @@ const STUDIO_RENEW_SECONDS: i64 = 86_400;
 /// renewal: 90 days from now, once a day at most. `None` when it is not
 /// due, or never expires.
 fn studio_renewal(expires_at: Option<i64>, now: i64) -> Option<i64> {
-    let lifetime = i64::from(super::studio_connect::STUDIO_TOKEN_DAYS) * 86_400;
+    let lifetime = i64::from(psf_guard_studio_pictures::connects::STUDIO_TOKEN_DAYS) * 86_400;
     let renewed = now + lifetime;
     expires_at.filter(|expires_at| renewed - *expires_at >= STUDIO_RENEW_SECONDS)?;
     Some(renewed)

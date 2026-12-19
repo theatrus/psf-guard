@@ -697,7 +697,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<psf_guard_studio_pictures::studio_documents::DocumentRecord>(),
             declaration::<psf_guard_studio_pictures::studio_documents::DocumentSummary>(),
             declaration::<psf_guard_studio_pictures::studio_documents::Usage>(),
-            declaration::<crate::server::studio_home::MoveStage>(),
+            declaration::<psf_guard_studio_pictures::home_moves::MoveStage>(),
             declaration::<crate::server::studio_home::MoveView>(),
             declaration::<crate::server::studio_home::StudioHomeResponse>(),
             declaration::<crate::server::studio_home::PreviewResponse>(),

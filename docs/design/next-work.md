@@ -97,7 +97,7 @@ this order after item 10's last step.
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
-| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19): core's Studio picture modules are `crates/studio-pictures`; the server's Studio routes remain |
+| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Started (2026-12-19): core's Studio picture modules and the server's Studio state are in `crates/studio-pictures`; the server's Studio routes remain |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -756,6 +756,12 @@ registry file and the storage roots. The plan:
 2. Move the routes beside it, taking a catalog through a route
    extractor as stack previews do (`RouteCatalog`).
 3. List in `CLAUDE.md` which crates each product builds.
+
+Step 1's state is done on 2026-12-19: `psf_guard_studio_pictures` keeps
+`StudioState`, with the connects waiting for approval (`connects`), the
+folder moves (`home_moves`) and the write lock, and their unit tests.
+The server's `AppState` holds one. The routes and the rest of the
+`StudioHost` trait are next.
 
 ### Group the PSF Studio app's modules
 

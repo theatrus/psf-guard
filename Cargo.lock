@@ -4969,8 +4969,11 @@ name = "psf-guard-studio-pictures"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "psf-guard-api",
+ "psf-guard-core",
  "psf-stacking",
  "psf-studio-core",
+ "rand 0.10.5",
  "seiza-compose",
  "seiza-fits",
  "serde",
