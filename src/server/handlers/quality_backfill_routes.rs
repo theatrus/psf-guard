@@ -17,9 +17,9 @@ pub async fn start_quality_backfill_route(
             .map(|target| target.target.id)
             .collect::<Vec<_>>()
     };
-    let started = spawn_quality_backfill(
+    let started = crate::server::quality_scans::queue_analysis(
         &state,
-        ctx.0.clone(),
+        &ctx.0,
         target_ids,
         req.force,
         req.fill_metadata.unwrap_or(true),

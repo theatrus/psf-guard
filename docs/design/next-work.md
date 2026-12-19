@@ -786,10 +786,11 @@ steps:
    (scanning new frames) and `alerts`, about 2,250 lines. It reads the
    astrometry settings, satellite elements, worker leases and the
    import's frame rules, and tells alerts and the automatic stacks what
-   changed. It moves behind a `QualityHost` with those few methods, after
-   imports, since `quality_scan_work` and `quality_arrival` call
-   `import_run`. Its progress record, `quality_backfill`, moved first
-   (2026-12-19).
+   changed. It moves behind a `QualityHost` with those few methods. Its
+   progress record, `quality_backfill`, moved first (2026-12-19). The
+   quality work no longer calls the import: the star-metadata fill moved
+   from `import_run` to `quality_scan_work`, and new frames queue the
+   analysis directly, so imports can move after it.
 5. **Routes:** `handlers` and `organization`.
 
 ### Split `crates/core` into domain crates

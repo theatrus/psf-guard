@@ -6,7 +6,6 @@ use std::sync::Arc;
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_stacking::db::Database;
 
 /// Start an import into one database: a preview runs at once, and a run
 /// that writes queues on the database's import runner. Optional quality
@@ -252,7 +251,13 @@ pub(crate) fn run_import(
     // picks the frames up once it finishes, if the database asks.
     let queued = backfill
         && !target_ids.is_empty()
-        && spawn_quality_backfill(state, ctx.clone(), target_ids, false, fill_metadata);
+        && crate::server::quality_scans::queue_analysis(
+            state,
+            &ctx,
+            target_ids,
+            false,
+            fill_metadata,
+        );
     if !queued && imported_any {
         crate::server::quality_arrival::note_arrival(state, &ctx.id);
     }
@@ -401,140 +406,4 @@ pub(crate) fn run_import_blocking(
     outcome.scan_rules = scan_rule_report;
     imp::count_left_out(&mut outcome, &left_out);
     Ok(outcome)
-}
-
-/// Write scan-measured star count and HFR into `acquiredimage.metadata` for
-/// frames that imported without them, so an imported catalog carries the same
-/// star metadata a N.I.N.A. catalog does. `pending` is `(image id, filename,
-/// metadata JSON as read, mapped source revision)`. The patch fills only missing keys — a measured
-/// N.I.N.A. value is never overwritten — and a row that changed since it was
-/// read is left alone.
-pub(crate) fn fill_missing_star_metadata(
-    ctx: &DatabaseContext,
-    pending: &[(i32, String, String, Option<String>)],
-) -> usize {
-    use psf_guard_quality::spatial_scan as scan;
-
-    let patches: Vec<(i32, &String, String, Option<String>)> = pending
-        .iter()
-        .filter_map(|(image_id, filename, metadata, mapped_source_revision)| {
-            let entry = scan::valid_quality_entry_for_source(
-                &ctx.spatial_metrics,
-                *image_id,
-                filename,
-                mapped_source_revision.as_deref(),
-                psf_guard_quality::star_detection::FwhmEvidence::of_metadata(metadata),
-            )
-            // HocusFocus's stand-in values stay in the scan cache: written
-            // into the catalog they would read as N.I.N.A.'s own scale.
-            // Hocus Focus as the rig's own detector is the scale its
-            // N.I.N.A. records, so its values are written.
-            .filter(|entry| {
-                entry.detector == psf_guard_quality::frame_stars::QUALITY_DETECTOR
-                    || entry.detector
-                        == psf_guard_quality::frame_stars::PRIMARY_HOCUS_FOCUS_DETECTOR
-            })?;
-            scan::star_metrics_metadata_patch(
-                metadata,
-                entry.star_count,
-                entry.avg_hfr,
-                entry.source_revision.as_deref(),
-            )
-            .map(|updated| (*image_id, metadata, updated, mapped_source_revision.clone()))
-        })
-        .collect();
-    if patches.is_empty() {
-        return 0;
-    }
-
-    // A dedicated connection: this runs on a blocking scan thread and must
-    // not tie up the shared request connection.
-    let mut conn =
-        match psf_guard_core::scheduler_connection::open_scheduler_connection(&ctx.database_path) {
-            Ok(conn) => conn,
-            Err(e) => {
-                tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
-                return 0;
-            }
-        };
-    // Reserve the writer before re-reading upload provenance. This makes the
-    // source check and metadata CAS one serializable operation with a remote
-    // upload's mapping update and stale-metadata cleanup.
-    let transaction = match conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-    {
-        Ok(transaction) => transaction,
-        Err(e) => {
-            tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
-            return 0;
-        }
-    };
-    let image_ids = patches
-        .iter()
-        .map(|(image_id, _, _, _)| *image_id)
-        .collect::<Vec<_>>();
-    let images = match Database::new(&transaction).get_images_by_ids(&image_ids) {
-        Ok(images) => images,
-        Err(e) => {
-            tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
-            return 0;
-        }
-    };
-    let mapped_sources = match psf_guard_frames::remote_mappings::mapped_light_sources(
-        &transaction,
-        &ctx.image_dir_paths,
-        images.iter(),
-    ) {
-        Ok(sources) => sources,
-        Err(e) => {
-            tracing::warn!(
-                "Star-metadata provenance check skipped for db={}: {:?}",
-                ctx.id,
-                e
-            );
-            return 0;
-        }
-    };
-    let filled = {
-        let db = Database::new(&transaction);
-        let mut filled = 0usize;
-        for (image_id, expected, updated, expected_mapped_source) in &patches {
-            if mapped_sources.quality_revision(psf_stacking::ids::ImageId(*image_id))
-                != expected_mapped_source.as_deref()
-            {
-                continue;
-            }
-            match db.update_image_metadata_if_unchanged(*image_id, expected, updated) {
-                Ok(true) => filled += 1,
-                Ok(false) => {} // concurrent writer wins; skip quietly
-                Err(e) => {
-                    tracing::warn!("Star-metadata fill failed for image {}: {}", image_id, e)
-                }
-            }
-        }
-        filled
-    };
-    if let Err(e) = transaction.commit() {
-        tracing::warn!("Star-metadata fill commit failed for db={}: {}", ctx.id, e);
-        return 0;
-    }
-    if filled > 0 {
-        tracing::info!(
-            "Filled measured star metrics into {} imported image(s) (db={})",
-            filled,
-            ctx.id
-        );
-    }
-    filled
-}
-
-/// Queue the database-wide quality analysis of `target_ids`. False when an
-/// analysis is already queued or running, or the server is shutting down.
-pub(crate) fn spawn_quality_backfill(
-    state: &Arc<AppState>,
-    ctx: Arc<DatabaseContext>,
-    target_ids: Vec<i32>,
-    force: bool,
-    fill_metadata: bool,
-) -> bool {
-    crate::server::quality_scans::queue_analysis(state, &ctx, target_ids, force, fill_metadata)
 }
