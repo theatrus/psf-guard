@@ -6,7 +6,7 @@
 //! Seiza, which is the first thing every later step needs.
 
 use crate::server::stack_preview::color::StackColorSource;
-use crate::server::workers::Workers;
+use crate::workers::Workers;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::de::DeserializeOwned;
 use std::path::Path;

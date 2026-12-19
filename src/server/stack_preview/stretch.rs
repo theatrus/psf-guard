@@ -1014,7 +1014,7 @@ impl PreparedRun {
 #[derive(Debug)]
 enum PrepareError {
     /// A step's tool is not on this server or a connected worker now.
-    Unavailable(crate::server::workers::rc_astro::StepUnavailable),
+    Unavailable(crate::workers::rc_astro::StepUnavailable),
     Refused(AppError),
 }
 
@@ -2512,7 +2512,7 @@ fn render_fits_variant<S: StackHost>(
         let cancel = stop.signal();
         rc_astro_outcome = Some(pool.install(|| {
             super::rc_astro::apply_rc_astro(
-                crate::server::workers::rc_astro::RcAstroRunner {
+                crate::workers::rc_astro::RcAstroRunner {
                     workers: state.workers(),
                     person: priority == crate::concurrency::Priority::Interactive,
                 },

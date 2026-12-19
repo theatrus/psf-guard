@@ -19,7 +19,7 @@ pub trait StackHost:
     /// The scheduled stack refreshes.
     fn auto_stacks(&self) -> &super::automatic::AutomaticStackRefresh;
     /// The remote workers and the tools on this computer.
-    fn workers(&self) -> &crate::server::workers::Workers;
+    fn workers(&self) -> &crate::workers::Workers;
     /// How the server encodes image previews.
     fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding;
     /// Whether the preview at `cache_path` of the frame at `source_path` is

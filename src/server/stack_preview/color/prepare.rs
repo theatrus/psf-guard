@@ -284,7 +284,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: S
 pub(in crate::server::stack_preview) fn prepare_color_job(
     ctx: &dyn StackCatalog,
     astrometry: &crate::astrometry::AstrometryContext,
-    workers: &crate::server::workers::Workers,
+    workers: &crate::workers::Workers,
     project_id: i32,
     request: &StackColorRequest,
 ) -> Result<PreparedColorJob, AppError> {

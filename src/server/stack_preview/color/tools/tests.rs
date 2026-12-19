@@ -18,9 +18,9 @@ use crate::server::stack_preview::color::progress::color_progress;
 #[cfg(unix)]
 use crate::server::stack_preview::color::storage::persist_latest_color;
 #[cfg(unix)]
-use crate::server::workers::rc_astro::RcAstroRunner;
+use crate::workers::rc_astro::RcAstroRunner;
 #[cfg(unix)]
-use crate::server::workers::Workers;
+use crate::workers::Workers;
 
 #[test]
 fn a_color_build_runs_channel_tools_before_registration_and_shares_them() {

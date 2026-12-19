@@ -94,7 +94,7 @@ pub struct ProcessingCapabilities {
     #[ts(optional)]
     pub error: Option<String>,
     /// Every provider, in the order a chain runs their categories.
-    pub providers: Vec<crate::server::workers::rc_astro::ProviderState>,
+    pub providers: Vec<crate::workers::rc_astro::ProviderState>,
     /// What this server has installed for Seiza's models, and the download
     /// under way.
     pub seiza: crate::server::noise_model::SeizaInstall,
@@ -167,9 +167,9 @@ pub async fn get_rc_astro_capabilities<S: StackHost>(
 /// connected worker, or explain which tool cannot run. May spawn
 /// short-lived processes; callers wrap it in `spawn_blocking`.
 pub(crate) fn schemas_for(
-    workers: &crate::server::workers::Workers,
+    workers: &crate::workers::Workers,
     config: &RcAstroProcessing,
-) -> Result<Vec<(String, ExternalToolSchema)>, crate::server::workers::rc_astro::StepUnavailable> {
+) -> Result<Vec<(String, ExternalToolSchema)>, crate::workers::rc_astro::StepUnavailable> {
     config
         .ordered()
         .into_iter()
@@ -229,7 +229,7 @@ pub async fn download_rc_astro_fits(
 /// tool starts; an error ends the chain there, keeping the steps already
 /// cached.
 pub(crate) fn apply_rc_astro(
-    runner: crate::server::workers::rc_astro::RcAstroRunner<'_>,
+    runner: crate::workers::rc_astro::RcAstroRunner<'_>,
     chain: ChainSteps<'_>,
     image: &LinearImage,
     reference_headers: &[(String, seiza_fits::HeaderValue)],
@@ -630,8 +630,8 @@ mod tests {
     /// Workers whose own worker runs stand-ins for Seiza's models.
     fn workers_with_noise_model(
         engine: std::sync::Arc<crate::remote_work::noise_model::testing::FixedEngine>,
-    ) -> crate::server::workers::Workers {
-        let workers = crate::server::workers::Workers::default();
+    ) -> crate::workers::Workers {
+        let workers = crate::workers::Workers::default();
         workers.set_tool_source(std::sync::Arc::new(move || {
             crate::remote_work::LocalTools {
                 seiza_models: Some(engine.clone()),
@@ -671,7 +671,7 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let engine = FixedEngine::with(&["noise-v1", "sharpen-v1"]);
         let workers = workers_with_noise_model(engine.clone());
-        let runner = crate::server::workers::rc_astro::RcAstroRunner {
+        let runner = crate::workers::rc_astro::RcAstroRunner {
             workers: &workers,
             person: true,
         };
@@ -846,7 +846,7 @@ mod tests {
     fn a_noise_model_on_this_server_under_workers_only_says_why_it_does_not_run() {
         use crate::db_registry::{RemoteWorkerSettings, WorkPlacement};
         use crate::remote_work::noise_model::testing::FixedEngine;
-        use crate::server::workers::rc_astro::ProviderReadiness;
+        use crate::workers::rc_astro::ProviderReadiness;
 
         let exchange = tempfile::tempdir().unwrap();
         let workers = workers_with_noise_model(FixedEngine::new("noise-v1"));
@@ -894,7 +894,7 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let engine = FixedEngine::new("noise-v1");
         let workers = workers_with_noise_model(engine.clone());
-        let runner = crate::server::workers::rc_astro::RcAstroRunner {
+        let runner = crate::workers::rc_astro::RcAstroRunner {
             workers: &workers,
             person: true,
         };
@@ -1405,8 +1405,8 @@ mod tests {
         };
         // The tools run on this server's own worker, through the board, at
         // the versions it offers.
-        let workers = crate::server::workers::Workers::default();
-        let runner = crate::server::workers::rc_astro::RcAstroRunner {
+        let workers = crate::workers::Workers::default();
+        let runner = crate::workers::rc_astro::RcAstroRunner {
             workers: &workers,
             person: true,
         };

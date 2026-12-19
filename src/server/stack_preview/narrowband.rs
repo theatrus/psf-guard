@@ -207,7 +207,7 @@ type ResolvedSources = (
 );
 
 pub(super) fn resolve(
-    workers: &crate::server::workers::Workers,
+    workers: &crate::workers::Workers,
     target: &TargetSources,
     request: &mut StackColorRequest,
 ) -> Result<ResolvedSources, AppError> {
@@ -665,7 +665,7 @@ pub(super) fn separate_stars<S: StackHost>(
         None,
         None,
     );
-    let runner = crate::server::workers::rc_astro::RcAstroRunner {
+    let runner = crate::workers::rc_astro::RcAstroRunner {
         workers: state.workers(),
         person: !job.automatic,
     };
@@ -986,7 +986,7 @@ mod tests {
     use crate::server::stack_preview::color_calibration;
     #[cfg(unix)]
     use crate::server::state::AppState;
-    use crate::server::workers::Workers;
+    use crate::workers::Workers;
 
     fn source(role: StackColorRole) -> StackColorSource {
         serde_json::from_value(serde_json::json!({

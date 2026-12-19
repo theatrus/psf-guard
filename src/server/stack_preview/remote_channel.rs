@@ -26,7 +26,7 @@ use super::integrate::{self, ChannelEvents, RestoredFrames};
 use super::*;
 use crate::remote_work::protocol::TaskKind;
 use crate::remote_work::{TaskError, TaskReport};
-use crate::server::workers::{NewTask, TaskNeeds, WaitError, Waiting};
+use crate::workers::{NewTask, TaskNeeds, WaitError, Waiting};
 
 const STACK: &str = "stack.fits";
 const CLIPPED: &str = "clipped.fits";
