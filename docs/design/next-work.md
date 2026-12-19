@@ -95,7 +95,7 @@ this order after item 10's last step.
 |---|---|---|
 | 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
-| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Started (2026-12-19): frames, backup and user preferences; extends item 16 |
+| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Proposed (2026-12-19) |
 | 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19): core's Studio picture modules are `crates/studio-pictures`; the server's Studio routes remain |
 
@@ -674,10 +674,14 @@ Started on 2026-12-19:
   the size cap (`TooLarge`) from other failures, so the preferences
   route matches a variant.
 
-Still to do: the sync and import crates, whose callers do not choose by
-their errors today. `sqlite_copy::Cancelled`
-stays a public marker because Target Scheduler sync uses it for its own
-stops.
+Checked later on 2026-12-19: no caller chooses by an error of the sync
+or import crates, so neither needs an error type yet. The server does
+choose by five markers of its own sync code: `PreviewStopped` and
+`StaleSyncPreview` (`scheduler_sync_run`), `SyncSnapshotContention` and
+`SnapshotStopped` (`sync_preview`), and `LiveDestinationCatalogAccess`
+(`remote_sync`). They become the sync crate's error type when item 34
+moves that code into it. `sqlite_copy::Cancelled` stays a public marker
+because Target Scheduler sync uses it for its own stops.
 
 ### Small traits between the crates
 
