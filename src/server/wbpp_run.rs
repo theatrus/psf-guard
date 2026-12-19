@@ -19,6 +19,7 @@ use axum::{
     http::header,
     Json,
 };
+use psf_guard_core::commands::export::wbpp::StartWbppRunRequest;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -36,7 +37,6 @@ use crate::pixinsight::{
     self, detect, display_plan, Detection, DisplayPlan, OutputFile, PixInsightInstall,
 };
 use crate::scheduler_connection::open_scheduler_connection_with_flags;
-use crate::server::wbpp_queue::QueuedRun;
 use crate::server::{
     extract::DbContext,
     registry_edits::{require_database_management_allowed, require_registry_path, update_registry},
@@ -44,6 +44,7 @@ use crate::server::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::commands::export::wbpp::QueuedRun;
 
 /// How many log lines the status carries.
 const LOG_TAIL: usize = 40;
@@ -477,8 +478,6 @@ pub async fn update_pixinsight_settings(
 // Runs
 // ----------------------------------------------------------------------------
 
-pub use crate::commands::export::wbpp::StartWbppRunRequest;
-
 #[derive(Debug, Deserialize)]
 pub struct PublishRequest {
     /// The folder below the process directory (`<process_dir>/<folder>/master/`).
@@ -619,7 +618,7 @@ fn publish_and_record(
     {
         let conn = ctx.db();
         if let Ok(mut conn) = conn.lock()
-            && let Err(error) = crate::server::exposure_groups::remember_process_folder(
+            && let Err(error) = psf_guard_core::exposure_groups::remember_process_folder(
                 &mut conn, project_id, &name,
             )
         {
@@ -642,7 +641,7 @@ pub struct WbppRunStatusResponse {
     pub queue_id: Option<String>,
     /// This database's runs waiting their turn, with their place in the
     /// server-wide line.
-    pub queued: Vec<crate::server::wbpp_queue::QueuedRunSummary>,
+    pub queued: Vec<psf_guard_core::commands::export::wbpp::QueuedRunSummary>,
     pub progress: WbppRunProgress,
 }
 
@@ -1581,7 +1580,7 @@ pub struct WbppQueuedActivity {
     pub db_id: String,
     pub db_name: String,
     #[serde(flatten)]
-    pub run: crate::server::wbpp_queue::QueuedRunSummary,
+    pub run: psf_guard_core::commands::export::wbpp::QueuedRunSummary,
 }
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]

@@ -26,8 +26,9 @@ use crate::concurrency::{ComputePool, Priority, Stop};
 use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::models::AcquiredImage;
 use crate::server::database_context::DatabaseContext;
-use crate::server::preview_queue::{max_dimensions_for_size, GenJob, GenKind};
+use crate::server::preview_queue::{GenJob, GenKind};
 use crate::server::state::AppState;
+use psf_guard_core::preview_generation::max_dimensions_for_size;
 
 /// The stretch pre-generation renders with. It matches the request path's
 /// defaults, because an artifact rendered with anything else is one the
@@ -362,7 +363,7 @@ fn previews_to_write(
             }
         };
     let path = |category: &str, key: &str| {
-        crate::server::image_artifacts::artifact_cache_path(ctx, category, key, encoding)
+        psf_guard_core::image_artifacts::artifact_cache_path(ctx, category, key, encoding)
             .map_err(|error| anyhow::anyhow!("{error:?}"))
     };
     let sizes = [

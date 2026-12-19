@@ -158,7 +158,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
             .delayed_file_probes_for_batch(&[IMAGE_ID], MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH)
             [&IMAGE_ID];
         let mut canonical_roots = None;
-        let mapped_sources = crate::server::remote_upload::MappedLightSources::default();
+        let mapped_sources = psf_guard_core::remote_mappings::MappedLightSources::default();
         let lookup = GenerationStatusLookup {
             images: &images,
             target_names: &targets,

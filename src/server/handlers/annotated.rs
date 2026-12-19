@@ -142,7 +142,7 @@ pub(super) const MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH: usize = 8;
 pub(super) struct GenerationStatusLookup<'a> {
     images: &'a HashMap<i32, crate::models::AcquiredImage>,
     target_names: &'a HashMap<i32, String>,
-    mapped_sources: &'a crate::server::remote_upload::MappedLightSources,
+    mapped_sources: &'a psf_guard_core::remote_mappings::MappedLightSources,
 }
 
 pub(super) fn consume_delayed_batch_probe(
@@ -184,7 +184,7 @@ pub async fn post_generation_status(
     let (images_by_id, target_names, mapped_sources): (
         HashMap<i32, crate::models::AcquiredImage>,
         HashMap<i32, String>,
-        crate::server::remote_upload::MappedLightSources,
+        psf_guard_core::remote_mappings::MappedLightSources,
     ) = {
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
@@ -192,7 +192,7 @@ pub async fn post_generation_status(
         let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
         let target_ids: Vec<i32> = images.iter().map(|i| i.target_id).collect();
         let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
-        let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             images.iter(),
@@ -258,7 +258,8 @@ pub(super) fn status_for_item(
     delayed_probe: crate::server::database_context::DelayedFileProbe,
     canonical_roots: &mut Option<Vec<PathBuf>>,
 ) -> crate::preview_generation::GenerationStatus {
-    use crate::server::preview_queue::{GenJob, GenKind, GenerationState, GenerationStatus};
+    use crate::server::preview_queue::{GenJob, GenKind};
+    use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
 
     let err = |msg: &str| GenerationStatus {
         state: GenerationState::Error,

@@ -25,8 +25,9 @@ use crate::concurrency::{Priority, Stop};
 use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::api::SpatialScanRequest;
 use crate::server::database_context::DatabaseContext;
+use crate::server::quality_backfill;
 use crate::server::state::AppState;
-use crate::server::{quality_backfill, spatial_scan};
+use psf_guard_quality::spatial_scan;
 
 /// Quality scans as a job with one runner per catalog.
 pub(crate) struct QualityScans;

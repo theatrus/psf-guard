@@ -192,7 +192,6 @@ pub struct VolumeReport {
     pub checked_unix: i64,
 }
 
-pub use crate::cache::note_served_soon;
 pub use psf_stacking::hosted::note_served;
 
 /// Read every cache volume every few minutes and cull when one is over,

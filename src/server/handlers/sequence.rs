@@ -91,7 +91,7 @@ pub async fn analyze_sequence(
             images_data.push(image);
         }
 
-        let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             images_data.iter().map(|(image, _, _)| image),
@@ -115,7 +115,7 @@ pub async fn analyze_sequence(
 
     // Extract metrics and group by filter. A prior quality scan supplies fresh
     // star/HFR measurements plus the spatial fields N.I.N.A. does not store.
-    crate::server::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
+    psf_guard_quality::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
     let spatial_store = ctx.spatial_metrics.clone();
     let astrometry_cache_dir = ctx.cache_dir_path.clone();
     let astrometry_evidence = ctx.astrometry_evidence.clone();
@@ -266,7 +266,7 @@ pub async fn analyze_sequence(
 pub async fn get_image_quality(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
-    Query(overrides): Query<crate::server::api::ScoringOverrideQuery>,
+    Query(overrides): Query<psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery>,
 ) -> Result<Json<ApiResponse<crate::server::api::ImageQualityContextResponse>>, AppError> {
     use psf_guard_quality::sequence_analysis::{
         extract_light_metrics, SequenceAnalyzer, SequenceAnalyzerConfig,
@@ -328,7 +328,7 @@ pub async fn get_image_quality(
             .collect::<Result<std::collections::HashMap<_, _>, _>>()
             .map_err(AppError::db)?;
 
-        let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             filter_images.iter().map(|(image, _, _)| image),
@@ -361,7 +361,7 @@ pub async fn get_image_quality(
     let filter_name_for_task = filter_name.clone();
     let seq_target_id = target_image.target_id;
     let target_name_clone = target_name.clone();
-    crate::server::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
+    psf_guard_quality::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
     let spatial_store = ctx.spatial_metrics.clone();
     let astrometry_cache_dir = ctx.cache_dir_path.clone();
     let astrometry_evidence = ctx.astrometry_evidence.clone();

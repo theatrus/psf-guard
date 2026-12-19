@@ -33,7 +33,7 @@ pub async fn start_spatial_scan(
     }
     let started = crate::server::quality_scans::queue_scan(&state, &ctx.0, req);
     let (progress, cached_count) =
-        crate::server::spatial_scan::progress_snapshot(&ctx.spatial_metrics);
+        psf_guard_quality::spatial_scan::progress_snapshot(&ctx.spatial_metrics);
     Ok(Json(ApiResponse::success(SpatialScanStatusResponse {
         started,
         progress,
@@ -48,7 +48,7 @@ pub async fn get_spatial_scan_progress(
     ctx: DbContext,
     Query(query): Query<SpatialScanStatusQuery>,
 ) -> Result<Json<ApiResponse<SpatialScanStatusResponse>>, AppError> {
-    use crate::server::spatial_scan as scan;
+    use psf_guard_quality::spatial_scan as scan;
 
     scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
     let scope = if let Some(target_id) = query.target_id {

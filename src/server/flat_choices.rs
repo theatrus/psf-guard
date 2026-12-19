@@ -552,7 +552,7 @@ pub async fn put_light_choices(
     let one_light = match (request.image_ids.as_slice(), request.choice.as_str()) {
         ([id], "before" | "after") if !request.whole_session => i32::try_from(*id)
             .ok()
-            .and_then(|id| crate::server::image_artifacts::resolve_image_meta(&ctx, id).ok())
+            .and_then(|id| psf_guard_core::image_artifacts::resolve_image_meta(&ctx, id).ok())
             .and_then(|(image, filename, target)| {
                 crate::server::frame_files::find_fits_file(&ctx, &image, &target, &filename).ok()
             }),

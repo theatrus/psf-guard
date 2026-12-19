@@ -125,7 +125,7 @@ pub struct DatabaseContext {
     /// work for it. A finished directory refresh tells those jobs.
     pub server: ServerLink,
     pub(crate) exposure_groups_cache:
-        Arc<Mutex<crate::server::exposure_groups::ProjectExposureGroupsCache>>,
+        Arc<Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>>,
     /// Frame sizes by camera setup, for the grid's thumbnails. A setup's
     /// size does not change with the catalog, so a reopen keeps them.
     pub(crate) frame_shapes: Arc<Mutex<crate::server::frame_shapes::FrameShapes>>,
@@ -142,7 +142,7 @@ pub struct DatabaseContext {
     pub astrometry_evidence: Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache>,
     /// Per-DB spatial (occlusion) metrics store + scan progress; persisted
     /// under `cache_dir` as spatial_metrics.json.
-    pub spatial_metrics: crate::server::spatial_scan::SharedSpatialStore,
+    pub spatial_metrics: psf_guard_quality::spatial_scan::SharedSpatialStore,
     /// The catalog's import, export, outside stacking run and quality
     /// analysis, each with the record its page polls.
     pub jobs: CatalogJobRecords,
@@ -1888,7 +1888,7 @@ mod tests {
         let before = {
             let db = ctx.db();
             let conn = db.lock().unwrap();
-            crate::server::exposure_groups::cached_project_groups(
+            psf_guard_core::exposure_groups::cached_project_groups(
                 &ctx.exposure_groups_cache,
                 &conn,
                 1,
@@ -1900,7 +1900,7 @@ mod tests {
         let after = {
             let db = shared.db();
             let conn = db.lock().unwrap();
-            crate::server::exposure_groups::cached_project_groups(
+            psf_guard_core::exposure_groups::cached_project_groups(
                 &shared.exposure_groups_cache,
                 &conn,
                 1,

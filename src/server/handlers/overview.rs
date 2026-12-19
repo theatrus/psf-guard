@@ -261,7 +261,7 @@ pub async fn get_overall_stats(
     // For now, we'll return empty recent activity - this could be enhanced later
     let recent_activity = Vec::new();
     let night_boundary_seconds =
-        crate::server::sky_coverage::cached_night_boundary(&ctx.exposure_groups_cache, &conn)?;
+        psf_guard_core::exposure_groups::cached_night_boundary(&ctx.exposure_groups_cache, &conn)?;
 
     let response = OverallStatsResponse {
         total_projects: stats.total_projects,

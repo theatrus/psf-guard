@@ -1,14 +1,13 @@
 //! The route that serves a project's mosaic, with each panel's sky preview.
 //! The panels themselves are `psf_guard_director::mosaic_scope`.
 
-pub use psf_guard_director::mosaic_scope::*;
-
 use super::extract::DbContext;
 use super::sky_coverage::previews_for;
 use crate::sky_preview::SkyPreview;
 use axum::{extract::Path, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_director::mosaic_scope::*;
 use std::collections::HashMap;
 
 /// GET /api/db/{db}/projects/{project_id}/mosaic

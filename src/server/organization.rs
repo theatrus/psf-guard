@@ -1315,7 +1315,7 @@ fn apply_plan(
             )?;
             let new_project =
                 i32::try_from(id).map_err(|_| invalid("new project ID exceeds supported range"))?;
-            crate::server::exposure_groups::copy_project_settings(
+            psf_guard_core::exposure_groups::copy_project_settings(
                 tx,
                 plan.source.project_id,
                 new_project,
@@ -2752,7 +2752,7 @@ mod tests {
         .unwrap();
         let result = preview_and_apply(&mut conn, move_target(1, None, Some("Spring campaign")));
         let settings =
-            crate::server::exposure_groups::load_settings(&conn, result.project_id).unwrap();
+            psf_guard_core::exposure_groups::load_settings(&conn, result.project_id).unwrap();
         assert!(!settings.split_exposure_groups);
         assert_eq!(settings.process_folder.as_deref(), Some("iris"));
         assert_eq!(

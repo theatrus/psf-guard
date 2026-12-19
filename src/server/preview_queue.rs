@@ -17,6 +17,7 @@
 //! `Path::exists`), generation writes to a temp file and atomically renames,
 //! so a poll never sees a half-written PNG.
 
+use psf_guard_core::preview_generation::{generate_annotated, temp_path, GenerationStatus};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -25,9 +26,6 @@ use std::time::SystemTime;
 use tokio::sync::Semaphore;
 
 use crate::concurrency::{self, Priority, WorkerPolicy};
-pub use crate::preview_generation::{
-    generate_annotated, max_dimensions_for_size, temp_path, GenerationState, GenerationStatus,
-};
 use crate::server::state::AppState;
 
 /// What to generate for a job.
@@ -489,6 +487,7 @@ fn generate_calibration_master(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_guard_core::preview_generation::GenerationState;
 
     fn master_job(directory: &Path, channels: usize, data: Vec<f32>, bayer: bool) -> GenJob {
         let source = directory.join("master.fits");

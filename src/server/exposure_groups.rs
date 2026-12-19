@@ -1,13 +1,12 @@
 //! Routes for a project's processing settings, and tests of the exposure
 //! groups in `crate::exposure_groups`.
 
-pub use crate::exposure_groups::*;
-
 use axum::{extract::Path, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 
 use super::extract::DbContext;
+use psf_guard_core::exposure_groups::{load_settings, save_settings, ProjectProcessingSettings};
 
 pub async fn get_project_settings(
     ctx: DbContext,

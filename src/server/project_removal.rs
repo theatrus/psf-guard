@@ -361,7 +361,7 @@ pub(crate) fn after_removal(
     reject_removal::forget_image_caches(&context.cache_dir_path, &removed);
     for frame in frames {
         if let Ok(id) = i32::try_from(frame.image_id) {
-            crate::server::spatial_scan::invalidate_image_source(
+            psf_guard_quality::spatial_scan::invalidate_image_source(
                 &context.spatial_metrics,
                 &context.cache_dir_path,
                 id,

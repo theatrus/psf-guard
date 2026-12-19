@@ -12,6 +12,7 @@ use axum::{
     http::{header::AUTHORIZATION, HeaderMap},
     Json,
 };
+use psf_guard_core::remote_mappings::*;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -20,7 +21,6 @@ use tokio::io::AsyncWriteExt;
 use crate::calibration::{self, CalibrationKind};
 use crate::commands::import::{self, ImportOptions, ImportOutcome};
 use crate::db_registry::RemoteImageUploadPlacement;
-pub use crate::remote_mappings::*;
 use crate::remote_upload_response::MAX_IMAGE_BYTES;
 use crate::remote_upload_response::{
     RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
@@ -398,7 +398,7 @@ async fn receive_image(
         && let Ok(image_id) = i32::try_from(resolution.image_id)
     {
         ctx.clear_remote_image_verification(image_id);
-        if crate::server::spatial_scan::invalidate_image_source(
+        if psf_guard_quality::spatial_scan::invalidate_image_source(
             &ctx.spatial_metrics,
             &ctx.cache_dir_path,
             image_id,

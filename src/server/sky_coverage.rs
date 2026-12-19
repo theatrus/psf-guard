@@ -211,7 +211,7 @@ fn load_lights(conn: &Connection) -> rusqlite::Result<Vec<LightRow>> {
             captured_at: row.get(2)?,
             filter: row.get(3)?,
             accepted: grading == 1,
-            seconds: super::exposure_groups::exposure_seconds_from_metadata(&metadata)
+            seconds: psf_guard_core::exposure_groups::exposure_seconds_from_metadata(&metadata)
                 .unwrap_or(0.0),
             profile: row.get(6)?,
             file_name: psf_guard_quality::nina_metadata::filename_from_metadata(&metadata),
@@ -221,8 +221,6 @@ fn load_lights(conn: &Connection) -> rusqlite::Result<Vec<LightRow>> {
 }
 
 pub use psf_stacking::hosted::{catalog_night_boundary, night_boundary, night_of};
-
-pub use crate::exposure_groups::{cached_light_nights, cached_night_boundary};
 
 fn assemble(
     targets: Vec<TargetRow>,
@@ -536,6 +534,7 @@ pub(crate) fn previews_for(context: &DatabaseContext) -> HashMap<i32, SkyPreview
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_guard_core::exposure_groups::{cached_light_nights, cached_night_boundary};
 
     /// The image list's lights' nights are kept until the catalog or the
     /// settings change, and a view's override is kept apart.

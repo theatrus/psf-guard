@@ -15,7 +15,7 @@
 //! DELETE land in `requires_write`. A change applies as soon as it is saved:
 //! frames whose settings now resolve differently read as outdated, and the
 //! next quality scan or backfill measures them again (see
-//! [`crate::server::spatial_scan::detection_is_current`]).
+//! [`psf_guard_quality::spatial_scan::detection_is_current`]).
 
 use axum::{
     extract::{Path, State},

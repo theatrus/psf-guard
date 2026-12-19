@@ -2,6 +2,7 @@
 //! merging spatial, photometric and astrometry results into the stores, and
 //! the scan of one target that the quality scan runner runs.
 
+use psf_guard_quality::quality_merge::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -10,18 +11,18 @@ use crate::server::api::*;
 use crate::server::database_context::DatabaseContext;
 use crate::server::frame_files::find_fits_file;
 use crate::server::image_artifacts::{
-    rendered_artifact_mapping_revision, resolve_copy, source_file_cache_token, ResolvedCopy,
+    rendered_artifact_mapping_revision, resolve_copy, ResolvedCopy,
 };
 use crate::server::import_run::fill_missing_star_metadata;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
+use psf_guard_core::image_artifacts::source_file_cache_token;
 use psf_guard_quality::nina_metadata::filename_from_metadata;
-pub use psf_guard_quality::quality_merge::*;
 
 /// One frame of a quality scan: the work item, the expected target position,
 /// and whether it needs the spatial, astrometry and satellite stages.
 pub(crate) type QualityScanItem = (
-    crate::server::spatial_scan::ScanWorkItem,
+    psf_guard_quality::spatial_scan::ScanWorkItem,
     Option<(f64, f64)>,
     bool,
     bool,
@@ -75,7 +76,7 @@ pub(crate) fn record_frame_zero_points(
         });
         attempts.push((item.image_id, zero_point));
     }
-    crate::server::spatial_scan::record_zero_points(
+    psf_guard_quality::spatial_scan::record_zero_points(
         &ctx.spatial_metrics,
         &ctx.cache_dir_path,
         &attempts,
@@ -102,7 +103,7 @@ pub(crate) fn quality_scan_source(
     let calibrated = |token: String| {
         format!(
             "{}{token}",
-            crate::server::spatial_scan::CALIBRATED_SOURCE_PREFIX
+            psf_guard_quality::spatial_scan::CALIBRATED_SOURCE_PREFIX
         )
     };
     if own_file_is_calibrated(ctx, image) {
@@ -115,7 +116,7 @@ pub(crate) fn quality_scan_source(
     {
         let revision = format!(
             "{}{}",
-            crate::server::spatial_scan::CALIBRATED_SOURCE_PREFIX,
+            psf_guard_quality::spatial_scan::CALIBRATED_SOURCE_PREFIX,
             copy.token
         );
         return Ok((copy.path, Some(revision)));
@@ -138,7 +139,7 @@ pub(crate) fn light_header_path(
     source_revision: Option<&str>,
 ) -> Option<PathBuf> {
     let calibrated = source_revision.is_some_and(|revision| {
-        revision.starts_with(crate::server::spatial_scan::CALIBRATED_SOURCE_PREFIX)
+        revision.starts_with(psf_guard_quality::spatial_scan::CALIBRATED_SOURCE_PREFIX)
     });
     if !calibrated {
         return Some(source.to_path_buf());
@@ -200,7 +201,7 @@ pub(crate) fn scan_target(
     stop: &crate::concurrency::Stop,
     runtime: &tokio::runtime::Handle,
 ) -> Result<bool, AppError> {
-    use crate::server::spatial_scan as scan;
+    use psf_guard_quality::spatial_scan as scan;
 
     scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
 
@@ -247,7 +248,7 @@ pub(crate) fn scan_target(
                 .map_err(AppError::db)?;
             candidates.push((img, target_name.clone(), expected));
         }
-        let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             candidates.iter().map(|(image, _, _)| image),
@@ -311,7 +312,8 @@ pub(crate) fn scan_target(
         let Some((file_only, fwhm)) = row_facts(&img.metadata) else {
             continue;
         };
-        if fill_metadata && crate::server::spatial_scan::metadata_wants_star_fill(&img.metadata) {
+        if fill_metadata && psf_guard_quality::spatial_scan::metadata_wants_star_fill(&img.metadata)
+        {
             star_fill.push((
                 img.id,
                 file_only.clone(),
@@ -362,7 +364,9 @@ pub(crate) fn scan_target(
                 .unwrap()
                 .metrics
                 .get(&img.id)
-                .is_some_and(crate::server::spatial_scan::StoredSpatialMetrics::wants_zero_point);
+                .is_some_and(
+                    psf_guard_quality::spatial_scan::StoredSpatialMetrics::wants_zero_point,
+                );
         let satellite_cached = !include_satellites
             || (!force_satellites
                 && cached_astrometry.as_ref().is_some_and(|analysis| {
@@ -441,14 +445,14 @@ pub(crate) fn scan_target(
                 need_satellite,
             ) in &work
             {
-                let source_generation = crate::server::spatial_scan::source_generation(
+                let source_generation = psf_guard_quality::spatial_scan::source_generation(
                     &ctx_arc.spatial_metrics,
                     img.id,
                 );
                 let resolved = quality_scan_source(&ctx_arc, img, target_name, file_only).and_then(
                     |(path, source_revision)| {
                         if source_generation
-                            != crate::server::spatial_scan::source_generation(
+                            != psf_guard_quality::spatial_scan::source_generation(
                                 &ctx_arc.spatial_metrics,
                                 img.id,
                             )
@@ -478,7 +482,7 @@ pub(crate) fn scan_target(
                             } else {
                                 None
                             };
-                            crate::server::spatial_scan::ScanWorkItem::new(
+                            psf_guard_quality::spatial_scan::ScanWorkItem::new(
                                 img,
                                 file_only.clone(),
                                 path,
@@ -546,7 +550,7 @@ pub(crate) fn scan_target(
                 scheduling_state.wait_for_interactive_work(
                     std::time::Duration::from_millis(250),
                     |waiting_for| {
-                        crate::server::spatial_scan::set_waiting_for(
+                        psf_guard_quality::spatial_scan::set_waiting_for(
                             &ctx_arc.spatial_metrics,
                             waiting_for,
                         )
@@ -560,7 +564,7 @@ pub(crate) fn scan_target(
                     budget.rationale,
                     lease.summary()
                 );
-                crate::server::spatial_scan::run_scan(
+                psf_guard_quality::spatial_scan::run_scan(
                     &ctx_arc.spatial_metrics,
                     &ctx_arc.cache_dir_path,
                     &spatial_items,
@@ -579,7 +583,7 @@ pub(crate) fn scan_target(
                 .filter(|item| item.3 || item.4)
                 .collect::<Vec<_>>();
             if !astrometry_items.is_empty() {
-                crate::server::spatial_scan::begin_astrometry_stage(
+                psf_guard_quality::spatial_scan::begin_astrometry_stage(
                     &ctx_arc.spatial_metrics,
                     astrometry_items.len(),
                 );
@@ -597,7 +601,7 @@ pub(crate) fn scan_target(
                     if !wait_for_turn() {
                         return;
                     }
-                    crate::server::spatial_scan::begin_astrometry_item(
+                    psf_guard_quality::spatial_scan::begin_astrometry_item(
                         &ctx_arc.spatial_metrics,
                         &item.filename,
                     );
@@ -675,7 +679,7 @@ pub(crate) fn scan_target(
                                     ),
                                 }
                             }
-                            crate::server::spatial_scan::record_astrometry_result(
+                            psf_guard_quality::spatial_scan::record_astrometry_result(
                                 &ctx_arc.spatial_metrics,
                                 &item.filename,
                                 solved,
@@ -683,7 +687,7 @@ pub(crate) fn scan_target(
                                 operational_error,
                             );
                         }
-                        Err(error) => crate::server::spatial_scan::record_astrometry_result(
+                        Err(error) => psf_guard_quality::spatial_scan::record_astrometry_result(
                             &ctx_arc.spatial_metrics,
                             &item.filename,
                             false,
@@ -694,7 +698,7 @@ pub(crate) fn scan_target(
                 });
             }
             record_frame_zero_points(&ctx_arc, &astrometry, &items);
-            crate::server::spatial_scan::finalize_scan(&ctx_arc.spatial_metrics);
+            psf_guard_quality::spatial_scan::finalize_scan(&ctx_arc.spatial_metrics);
         }));
         if scan_body.is_err() {
             tracing::error!(
@@ -702,7 +706,7 @@ pub(crate) fn scan_target(
                 ctx_arc.id,
                 target_id
             );
-            crate::server::spatial_scan::finalize_scan(&ctx_arc.spatial_metrics);
+            psf_guard_quality::spatial_scan::finalize_scan(&ctx_arc.spatial_metrics);
         } else {
             tracing::info!(
                 "Quality scan finished for db={} target={}",

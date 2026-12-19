@@ -112,14 +112,17 @@ impl StackHost for AppState {
     fn record_wbpp_cut_off(
         self: &Arc<Self>,
         db_id: &str,
-        request: &crate::server::wbpp_run::StartWbppRunRequest,
+        request: &psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
         pid: Option<u32>,
     ) {
         crate::server::wbpp_run::record_cut_off(self, db_id, request, pid)
     }
     fn restore_wbpp_queue(
         self: &Arc<Self>,
-        runs: Vec<(String, crate::server::wbpp_run::StartWbppRunRequest)>,
+        runs: Vec<(
+            String,
+            psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
+        )>,
     ) {
         crate::server::wbpp_run::restore_queue(self, runs)
     }
@@ -144,10 +147,10 @@ impl StackHost for AppState {
                     .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
             })
     }
-    fn wbpp_journal_entries(&self) -> Vec<crate::server::wbpp_queue::QueuedRun> {
+    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::commands::export::wbpp::QueuedRun> {
         self.jobs.wbpp_queue.journal_entries()
     }
-    fn noise_model_install(&self) -> crate::server::noise_model::SeizaInstall {
+    fn noise_model_install(&self) -> psf_guard_core::seiza_install::SeizaInstall {
         crate::server::noise_model::install_state(self)
     }
     fn sweep_masters(&self, catalog: &dyn StackCatalog, now: std::time::SystemTime) -> usize {
@@ -200,10 +203,10 @@ impl StackCatalog for DatabaseContext {
         project_id: i32,
         mosaic: bool,
     ) -> Result<
-        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+        Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
     > {
-        crate::server::exposure_groups::cached_groups(
+        psf_guard_core::exposure_groups::cached_groups(
             &self.exposure_groups_cache,
             conn,
             project_id,
@@ -215,21 +218,24 @@ impl StackCatalog for DatabaseContext {
         conn: &Connection,
         project_id: i32,
     ) -> Result<
-        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+        Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
     > {
-        crate::server::exposure_groups::cached_project_groups(
+        psf_guard_core::exposure_groups::cached_project_groups(
             &self.exposure_groups_cache,
             conn,
             project_id,
         )
     }
-    fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore {
+    fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
         &self.spatial_metrics
     }
     fn running_wbpp_request(
         &self,
-    ) -> Option<(crate::server::wbpp_run::StartWbppRunRequest, Option<u32>)> {
+    ) -> Option<(
+        psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
+        Option<u32>,
+    )> {
         self.jobs.wbpp_run.read().unwrap().running_request()
     }
 }

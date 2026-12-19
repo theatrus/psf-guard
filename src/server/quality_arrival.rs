@@ -167,7 +167,7 @@ fn untried(tried: &mut HashMap<i32, Instant>, unmeasured: &[(i32, i32)], now: In
 fn unmeasured_frames(ctx: &DatabaseContext) -> Option<Vec<(i32, i32)>> {
     // After a start or a database edit the store is empty until loaded, and
     // every frame would look unmeasured.
-    crate::server::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
+    psf_guard_quality::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
     let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         &ctx.database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -184,8 +184,8 @@ fn unmeasured_frames(ctx: &DatabaseContext) -> Option<Vec<(i32, i32)>> {
     Some(
         rows.into_iter()
             .filter_map(|(image_id, target_id, metadata)| {
-                let (filename, fwhm) = crate::server::quality_scan_work::row_facts(&metadata)?;
-                crate::server::spatial_scan::valid_quality_entry(
+                let (filename, fwhm) = psf_guard_quality::quality_merge::row_facts(&metadata)?;
+                psf_guard_quality::spatial_scan::valid_quality_entry(
                     &ctx.spatial_metrics,
                     image_id,
                     &filename,

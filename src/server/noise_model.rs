@@ -8,6 +8,7 @@
 //! Runtime they installed, the model's step is not offered and a request
 //! for it fails with what to click.
 
+use psf_guard_core::seiza_install::{DownloadPart, DownloadProgress, SeizaInstall};
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,7 +24,6 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 
 use crate::db_registry::NoiseModelSettings;
-pub use crate::seiza_install::{DownloadPart, DownloadProgress, SeizaInstall};
 
 /// `PUT /api/settings/noise-model`. An absent `onnxruntime` clears the
 /// path; an absent `both_engines` keeps the saved choice, so a client from

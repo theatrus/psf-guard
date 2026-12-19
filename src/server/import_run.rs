@@ -413,7 +413,7 @@ pub(crate) fn fill_missing_star_metadata(
     ctx: &DatabaseContext,
     pending: &[(i32, String, String, Option<String>)],
 ) -> usize {
-    use crate::server::spatial_scan as scan;
+    use psf_guard_quality::spatial_scan as scan;
 
     let patches: Vec<(i32, &String, String, Option<String>)> = pending
         .iter()
@@ -479,7 +479,7 @@ pub(crate) fn fill_missing_star_metadata(
             return 0;
         }
     };
-    let mapped_sources = match crate::server::remote_upload::mapped_light_sources(
+    let mapped_sources = match psf_guard_core::remote_mappings::mapped_light_sources(
         &transaction,
         &ctx.image_dir_paths,
         images.iter(),

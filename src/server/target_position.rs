@@ -13,12 +13,12 @@
 
 use crate::db::Database;
 use crate::server::extract::DbContext;
-use crate::server::quality_scan_work::matching_pixel_analysis;
 use axum::extract::Path as AxumPath;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_quality::astrometry::AstrometryEvidenceCache;
+use psf_guard_quality::quality_merge::matching_pixel_analysis;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -317,7 +317,7 @@ pub(crate) struct TargetRows {
     name: String,
     stored: Option<SkyPosition>,
     images: Vec<crate::models::AcquiredImage>,
-    mapped: crate::server::remote_upload::MappedLightSources,
+    mapped: psf_guard_core::remote_mappings::MappedLightSources,
 }
 
 /// The target's row and lights. None when the target does not exist.
@@ -335,7 +335,7 @@ pub(crate) fn read_rows(
         .into_iter()
         .map(|(image, _, _)| image)
         .collect();
-    let mapped = crate::server::remote_upload::mapped_light_sources(conn, image_roots, &images)?;
+    let mapped = psf_guard_core::remote_mappings::mapped_light_sources(conn, image_roots, &images)?;
     Ok(Some(TargetRows {
         target_id,
         name,

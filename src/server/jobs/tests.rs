@@ -106,7 +106,7 @@ fn wbpp(running: Vec<WbppActiveRun>, queued: Vec<Value>) -> WbppActivity {
             .map(|run| WbppQueuedActivity {
                 db_id: run["db_id"].as_str().unwrap().into(),
                 db_name: run["db_name"].as_str().unwrap().into(),
-                run: crate::server::wbpp_queue::QueuedRunSummary {
+                run: psf_guard_core::commands::export::wbpp::QueuedRunSummary {
                     id: run["id"].as_str().unwrap().into(),
                     scope: run["scope"].as_str().unwrap().into(),
                     project_id: run["project_id"].as_i64().map(|id| id as i32),
@@ -1586,7 +1586,7 @@ async fn the_route_lists_a_queued_wbpp_run_and_each_database() {
         &state,
         &db_id,
         "project Bubble".into(),
-        crate::server::wbpp_run::StartWbppRunRequest {
+        psf_guard_core::commands::export::wbpp::StartWbppRunRequest {
             project_id: Some(1),
             ..Default::default()
         },
@@ -1615,7 +1615,7 @@ async fn the_route_lists_a_queued_wbpp_run_and_each_database() {
 #[test]
 fn a_queued_scan_says_it_finds_its_frames_first() {
     let rows = row_list(&with_db(DatabaseState {
-        scan: scan(0, 0, crate::server::spatial_scan::STAGE_PREPARING),
+        scan: scan(0, 0, psf_guard_quality::spatial_scan::STAGE_PREPARING),
         ..db("a", "Askar")
     }));
     assert_eq!(rows.len(), 1);

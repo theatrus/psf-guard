@@ -15,6 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -29,7 +30,7 @@ use crate::{
     server::{
         extract::DbContext,
         handlers::GenerationStatusBatch,
-        preview_queue::{GenJob, GenKind, GenerationState, GenerationStatus},
+        preview_queue::{GenJob, GenKind},
     },
 };
 use psf_guard_api::error::AppError;

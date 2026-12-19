@@ -61,7 +61,7 @@ pub async fn get_images(
         for project_id in projects {
             exposure_groups.insert(
                 project_id,
-                crate::server::exposure_groups::cached_groups(
+                psf_guard_core::exposure_groups::cached_groups(
                     &ctx.exposure_groups_cache,
                     &conn,
                     project_id,
@@ -78,7 +78,7 @@ pub async fn get_images(
             .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?;
         // Each light's observing night, split at its rig's local noon, so every
         // view groups and marks nights from this one answer.
-        let light_nights = crate::server::sky_coverage::cached_light_nights(
+        let light_nights = psf_guard_core::exposure_groups::cached_light_nights(
             &ctx.exposure_groups_cache,
             &conn,
             nights_view(params.nights.as_deref()),
@@ -234,7 +234,7 @@ pub async fn get_image(
         let metadata: serde_json::Value = serde_json::from_str(&image.metadata)
             .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
 
-        let exposure_group = crate::server::exposure_groups::cached_project_groups(
+        let exposure_group = psf_guard_core::exposure_groups::cached_project_groups(
             &ctx.exposure_groups_cache,
             &conn,
             image.project_id,

@@ -1,6 +1,6 @@
 use crate::scheduler_sync::SchedulerSyncResponse;
 use crate::server::state::RefreshStatus;
-pub use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
+use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
 use psf_guard_quality::sequence_analysis::{
     ImageQualityResult, NormalizedMetrics, ReferenceValues, ScoredSequence, SequenceSummary,
     TargetFilterRollup,
@@ -158,7 +158,7 @@ pub struct RecentActivity {
 #[ts(rename = "Image")]
 pub struct ImageResponse {
     pub id: i32,
-    pub exposure_group: Option<crate::server::exposure_groups::ExposureGroup>,
+    pub exposure_group: Option<psf_guard_core::exposure_groups::ExposureGroup>,
     pub project_id: i32,
     pub project_name: String,
     pub project_display_name: String,
@@ -1217,7 +1217,7 @@ pub struct SpatialScanStatusResponse {
     /// POST: whether this request started a new scan. GET: whether a scan is
     /// currently running.
     pub started: bool,
-    pub progress: crate::server::spatial_scan::SpatialScanProgress,
+    pub progress: psf_guard_quality::spatial_scan::SpatialScanProgress,
     /// Total number of images with cached spatial metrics in this database.
     pub cached_count: usize,
     /// Work left in the requested target/filter scope. GET only.

@@ -4269,7 +4269,7 @@ async fn panels_added_round_a_locked_target_become_targets_of_their_own() {
         3
     );
     let project_row = count("SELECT Id FROM project") as i32;
-    let mosaic = crate::server::mosaic_scope::project_mosaic(&a.db, project_row)
+    let mosaic = psf_guard_director::mosaic_scope::project_mosaic(&a.db, project_row)
         .unwrap()
         .expect("the panels read as one mosaic");
     assert_eq!(mosaic.panels.len(), 3);
