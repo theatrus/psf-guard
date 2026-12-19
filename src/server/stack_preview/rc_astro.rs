@@ -97,7 +97,7 @@ pub struct ProcessingCapabilities {
     pub providers: Vec<crate::workers::rc_astro::ProviderState>,
     /// What this server has installed for Seiza's models, and the download
     /// under way.
-    pub seiza: crate::server::noise_model::SeizaInstall,
+    pub seiza: crate::seiza_install::SeizaInstall,
 }
 
 fn capabilities<S: StackHost>(state: &S) -> ProcessingCapabilities {

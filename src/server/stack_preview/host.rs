@@ -65,7 +65,7 @@ pub trait StackHost:
     /// The WBPP runs waiting in line, for the job journal.
     fn wbpp_journal_entries(&self) -> Vec<crate::server::wbpp_queue::QueuedRun>;
     /// Whether the Seiza noise model is installed, and its state.
-    fn noise_model_install(&self) -> crate::server::noise_model::SeizaInstall;
+    fn noise_model_install(&self) -> crate::seiza_install::SeizaInstall;
     /// Removes calibration master files left by interrupted builds.
     fn sweep_masters(&self, ctx: &dyn StackCatalog, now: std::time::SystemTime) -> usize;
     /// Every open catalog.

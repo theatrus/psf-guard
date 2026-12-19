@@ -50,6 +50,7 @@ pub mod schedule;
 pub mod scheduler_connection;
 pub mod scheduler_sync;
 pub mod scoring_defaults;
+pub mod seiza_install;
 pub mod sequence_analysis;
 pub mod server_files;
 pub mod shutdown;
