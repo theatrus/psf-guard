@@ -47,7 +47,7 @@ impl Catalog for DatabaseContext {
         target_name: &str,
         filename: &str,
     ) -> Result<PathBuf, AppError> {
-        crate::server::handlers::find_fits_file(self, image, target_name, filename)
+        crate::server::frame_files::find_fits_file(self, image, target_name, filename)
     }
     fn contribution_outputs(&self, project: i32, target: i32) -> Vec<StackOutput> {
         crate::server::stack_preview::contribution_outputs(self, project, target)

@@ -489,7 +489,12 @@ fn render(
             };
         }
     };
-    let fits_path = match handlers::find_fits_file(ctx, row, &image.target_name, &image.file_only) {
+    let fits_path = match crate::server::frame_files::find_fits_file(
+        ctx,
+        row,
+        &image.target_name,
+        &image.file_only,
+    ) {
         Ok(path) => path,
         Err(error) => {
             tracing::warn!(

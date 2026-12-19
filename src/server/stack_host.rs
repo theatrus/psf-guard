@@ -195,7 +195,7 @@ impl StackCatalog for DatabaseContext {
         target_name: &str,
         filename: &str,
     ) -> Result<PathBuf, psf_guard_api::error::AppError> {
-        crate::server::handlers::find_fits_file(self, image, target_name, filename)
+        crate::server::frame_files::find_fits_file(self, image, target_name, filename)
     }
     fn directory_tree(&self) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>> {
         self.get_directory_tree()

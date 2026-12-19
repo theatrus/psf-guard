@@ -554,7 +554,7 @@ pub async fn put_light_choices(
             .ok()
             .and_then(|id| crate::server::handlers::resolve_image_meta(&ctx, id).ok())
             .and_then(|(image, filename, target)| {
-                crate::server::handlers::find_fits_file(&ctx, &image, &target, &filename).ok()
+                crate::server::frame_files::find_fits_file(&ctx, &image, &target, &filename).ok()
             }),
         _ => None,
     };

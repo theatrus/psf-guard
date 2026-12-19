@@ -1,4 +1,5 @@
 use crate::nina_metadata::filename_from_metadata;
+use crate::server::frame_files::*;
 pub use annotated::{
     get_annotated_image, get_psf_visualization, post_generation_status, GenStatusItem,
     GenerationStatusBatch, GenerationStatusRequest, PsfMultiOptions,
@@ -18,16 +19,7 @@ pub use export_routes::{
     export_archive_route, export_local_route, get_server_export_progress,
     start_server_export_route, stop_server_export_route, CalibrationReportQuery, NightsQuery,
 };
-pub(crate) use image_files::find_fits_file_async;
-use image_files::{
-    canonical_image_roots, find_fits_file_cached_async, find_fits_file_cached_with_roots,
-};
-pub use image_files::{find_fits_file, get_image_preview, get_image_stars, get_image_window};
-#[cfg(test)]
-use image_files::{
-    find_fits_file_cached, mapped_file_sha256, metadata_suffix_candidates,
-    resolve_mapped_remote_image_with,
-};
+pub use image_files::{get_image_preview, get_image_stars, get_image_window};
 #[cfg(test)]
 use image_routes::image_file_identity_cache_token;
 pub(crate) use image_routes::{
@@ -62,7 +54,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::io::Read as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 pub use sync_routes::{
@@ -80,8 +71,7 @@ use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::scheduler_sync::*;
 use crate::server::api::*;
 use crate::server::database_context::{
-    error_has_sqlite_failure, error_is_sqlite_contention, remote_image_file_identity,
-    DatabaseContext,
+    error_has_sqlite_failure, error_is_sqlite_contention, DatabaseContext,
 };
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
