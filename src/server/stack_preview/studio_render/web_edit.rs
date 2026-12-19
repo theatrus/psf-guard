@@ -671,11 +671,7 @@ fn record_of<S: StackHost>(
             "{id:?} is not a document's id"
         )));
     }
-    let _one_at_a_time = state
-        .studio()
-        .documents_write
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _one_at_a_time = state.lock_studio_documents();
     picture::documents(state, ctx)?
         .record(id)
         .map_err(|error| AppError::BadRequest(error.to_string()))?
@@ -878,11 +874,7 @@ pub async fn save_route<S: StackHost>(
                 "{id:?} is not a document's id"
             )));
         }
-        let _one_at_a_time = state
-            .studio()
-            .documents_write
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _one_at_a_time = state.lock_studio_documents();
         state.refuse_studio_write_during_move(ctx.id())?;
         let store = picture::documents(state.as_ref(), ctx)?;
         let record = store

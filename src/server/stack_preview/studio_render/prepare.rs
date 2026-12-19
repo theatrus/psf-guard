@@ -614,7 +614,7 @@ where
 /// otherwise waits for a person's work before each step.
 pub(super) struct Turns<'a, S: StackHost> {
     state: &'a S,
-    person: Option<crate::server::state::InteractiveJobGuard>,
+    person: Option<S::Guard>,
 }
 
 impl<'a, S: StackHost> Turns<'a, S> {

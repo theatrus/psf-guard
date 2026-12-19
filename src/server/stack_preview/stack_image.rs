@@ -237,7 +237,7 @@ async fn star_marks<S: StackHost>(
     let stack = resolve(state, ctx, stack).await?;
     let token =
         crate::server::handlers::source_file_cache_token(&stack.path).ok_or(AppError::NotFound)?;
-    let encoding = state.image_previews().encoding();
+    let encoding = state.preview_encoding();
     let cache_path = crate::server::handlers::artifact_cache_path(
         ctx,
         "stack_annotated",

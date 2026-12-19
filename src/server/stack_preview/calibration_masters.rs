@@ -762,11 +762,7 @@ pub(crate) fn master_preview_job(
 }
 
 pub(crate) fn generation_status<S: StackHost>(state: &Arc<S>, job: GenJob) -> GenerationStatus {
-    if let Some(status) = state
-        .image_previews()
-        .queue
-        .status_for_source(&job.cache_path, &job.fits_path)
-    {
+    if let Some(status) = state.preview_status(&job.cache_path, &job.fits_path) {
         return status;
     }
     state.enqueue_preview(job);

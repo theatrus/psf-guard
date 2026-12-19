@@ -663,11 +663,7 @@ fn save_to_project<S: StackHost>(
     });
     let kept = (|| -> anyhow::Result<()> {
         // The lock every Studio document request takes.
-        let _one_at_a_time = state
-            .studio()
-            .documents_write
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _one_at_a_time = state.lock_studio_documents();
         state
             .refuse_studio_write_during_move(ask.ctx.id())
             .map_err(|error| anyhow::anyhow!(error.message()))?;

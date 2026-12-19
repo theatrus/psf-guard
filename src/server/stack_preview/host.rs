@@ -8,9 +8,7 @@ use std::time::Duration;
 
 /// The server, as stack previews see it.
 pub trait StackHost:
-    Sized
-    + crate::server::extract::DatabaseLookup
-    + crate::job_line::LineHost<Guard = crate::server::state::InteractiveJobGuard>
+    Sized + crate::server::extract::DatabaseLookup + crate::job_line::LineHost
 {
     /// The builds, compositions and processing runs, and the line they
     /// wait in.
@@ -23,10 +21,17 @@ pub trait StackHost:
     fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext>;
     /// Whether this server lets people change its databases.
     fn database_management_allowed(&self) -> bool;
-    /// Image previews: their queue and how the server encodes them.
-    fn image_previews(&self) -> &crate::server::state::groups::ImagePreviews;
-    /// Studio pictures: their folders, moves and writes.
-    fn studio(&self) -> &crate::server::state::groups::StudioState;
+    /// How the server encodes image previews.
+    fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding;
+    /// Whether the preview at `cache_path` of the frame at `source_path` is
+    /// ready, being drawn or failed; `None` when it is not queued.
+    fn preview_status(
+        &self,
+        cache_path: &std::path::Path,
+        source_path: &std::path::Path,
+    ) -> Option<crate::server::preview_queue::GenerationStatus>;
+    /// Held while a Studio picture is written, so writes do not overlap.
+    fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()>;
     /// The registry file the job journal is written beside, if any.
     fn registry_path(&self) -> Option<std::path::PathBuf>;
     /// How long no interactive work has run, or `None` while some runs.
@@ -81,7 +86,7 @@ pub trait StackHost:
         wanted: usize,
     ) -> crate::concurrency::WorkerLease;
     /// Marks work a person started, which background work yields to.
-    fn begin_interactive_job(&self) -> crate::server::state::InteractiveJobGuard;
+    fn begin_interactive_job(&self) -> Self::Guard;
     /// Whether work a person started is running.
     fn interactive_job_active(&self) -> bool;
     /// The name of the interactive work running, if any.

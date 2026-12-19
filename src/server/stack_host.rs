@@ -44,11 +44,23 @@ impl StackHost for AppState {
     fn database_management_allowed(&self) -> bool {
         self.access.database_management_allowed()
     }
-    fn image_previews(&self) -> &crate::server::state::groups::ImagePreviews {
-        &self.image_previews
+    fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding {
+        self.image_previews.encoding()
     }
-    fn studio(&self) -> &crate::server::state::groups::StudioState {
-        &self.studio
+    fn preview_status(
+        &self,
+        cache_path: &Path,
+        source_path: &Path,
+    ) -> Option<crate::server::preview_queue::GenerationStatus> {
+        self.image_previews
+            .queue
+            .status_for_source(cache_path, source_path)
+    }
+    fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.studio
+            .documents_write
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
     fn registry_path(&self) -> Option<std::path::PathBuf> {
         self.registry.path.read().unwrap().clone()

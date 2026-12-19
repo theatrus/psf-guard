@@ -816,11 +816,7 @@ pub(crate) fn after_stacks_changed<S: StackHost>(
     project_id: i32,
 ) {
     let listed = {
-        let _one_at_a_time = state
-            .studio()
-            .documents_write
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _one_at_a_time = state.lock_studio_documents();
         picture::documents(state.as_ref(), ctx)
             .ok()
             .and_then(|store| store.list(Some(project_id), None).ok())
