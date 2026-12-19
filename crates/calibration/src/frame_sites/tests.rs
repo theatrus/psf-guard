@@ -1,7 +1,9 @@
 use super::*;
+use crate::test_host::TestHost;
+use psf_guard_core::host::ServerRuntime;
 
-fn test_state() -> Arc<AppState> {
-    Arc::new(AppState::new_for_test(
+fn test_state() -> Arc<TestHost> {
+    Arc::new(TestHost::new_for_test(
         Connection::open_in_memory().unwrap(),
     ))
 }
@@ -59,27 +61,26 @@ fn the_watch_starts_no_runner_for_a_paused_job() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 1);
     let state = test_state();
-    assert!(job(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).pause());
+    assert!(job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path)).pause());
     nudge(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert!(
-        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+        !job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
     );
     assert_eq!(
-        status(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).state,
+        status(&*state, &psf_guard_core::catalog::CatalogKey::of(&path)).state,
         "paused"
     );
     assert!(state
-        .jobs
-        .catalogs
+        .calibration
         .frame_sites
         .resume(&state, &psf_guard_core::catalog::CatalogKey::of(&path)));
     wait_until("the pass ran after Resume", || {
-        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+        !job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
-            && status(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+            && status(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
                 .last
                 .is_some()
     });
@@ -91,15 +92,15 @@ fn the_watch_starts_no_runner_for_a_paused_job() {
 fn the_status_says_when_another_pass_waits() {
     let state = test_state();
     let path = "/next-pass/frame-sites.sqlite";
-    let job = job(&state, &psf_guard_core::catalog::CatalogKey::of(path));
+    let job = job(&*state, &psf_guard_core::catalog::CatalogKey::of(path));
     job.queue().running = true;
-    assert!(!status(&state, &psf_guard_core::catalog::CatalogKey::of(path)).next_pass);
+    assert!(!status(&*state, &psf_guard_core::catalog::CatalogKey::of(path)).next_pass);
     job.queue().add(Instant::now());
-    let running = status(&state, &psf_guard_core::catalog::CatalogKey::of(path));
+    let running = status(&*state, &psf_guard_core::catalog::CatalogKey::of(path));
     assert_eq!(running.state, "running");
     assert!(running.next_pass);
     job.queue().running = false;
-    let queued = status(&state, &psf_guard_core::catalog::CatalogKey::of(path));
+    let queued = status(&*state, &psf_guard_core::catalog::CatalogKey::of(path));
     assert_eq!(queued.state, "queued");
     assert!(!queued.next_pass, "only behind a pass under way");
     job.queue().pending = false;
@@ -157,7 +158,7 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
     let temp = tempfile::tempdir().unwrap();
     let (path, files) = library(temp.path(), 3);
     let state = test_state();
-    let job = Job::default();
+    let job = Job::<TestHost>::default();
     // Unmounted: every file away.
     let away = temp.path().join("away");
     std::fs::create_dir(&away).unwrap();
@@ -207,12 +208,11 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
     assert_eq!(done.last_error, None);
     assert_eq!(job.queue().attempts, 0);
     // Its rig went to flat measuring, which waits for grading.
-    assert!(!psf_guard_calibration::flat_measure::status(
-        &*state,
-        &psf_guard_core::catalog::CatalogKey::of(&path)
-    )
-    .rigs
-    .is_empty());
+    assert!(
+        !crate::flat_measure::status(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
+            .rigs
+            .is_empty()
+    );
 }
 
 fn wait_until(what: &str, done: impl Fn() -> bool) {
@@ -234,26 +234,28 @@ fn the_runner_exits_when_idle_and_starts_again_on_request() {
     let (path, _files) = library(temp.path(), 2);
     let state = test_state();
     queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
-    assert!(job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
-        .queue()
-        .has_runner());
+    assert!(
+        job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
+            .queue()
+            .has_runner()
+    );
     wait_until("the runner never let go", || {
-        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+        !job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
     });
-    let done = status(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
+    let done = status(&*state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert_eq!(done.state, "idle");
     assert_eq!(done.last.unwrap().clocked, 2);
     queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert!(
-        job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+        job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner(),
         "a new request starts a runner"
     );
     wait_until("the second runner never let go", || {
-        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+        !job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
     });
@@ -266,15 +268,15 @@ fn the_runner_ends_with_the_server() {
     let (path, _files) = library(temp.path(), 1);
     let state = test_state();
     queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
-    state.shutdown.begin();
+    state.shutdown().begin();
     wait_until("the runner outlived the server", || {
-        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+        !job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
     });
     queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert!(
-        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+        !job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
     );
@@ -292,7 +294,7 @@ fn a_failed_runner_reports_an_error() {
         active: true,
         ..FrameSitesStatus::default()
     };
-    FrameSites::runner_failed(&mut queue, &mut status);
+    FrameSites::<TestHost>::runner_failed(&mut queue, &mut status);
     assert!(!queue.running && !status.active);
     assert!(status.last_error.is_some());
 }
@@ -307,7 +309,7 @@ fn a_pause_during_a_pass_runs_it_again_at_resume() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 2);
     let state = test_state();
-    let job = Job::default();
+    let job = Job::<TestHost>::default();
     job.queue().running = true;
     let paused = Stop::new();
     paused.request();

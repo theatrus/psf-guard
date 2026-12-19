@@ -139,7 +139,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<psf_guard_calibration::flat_choices::LightChoiceOptions>(),
             declaration::<psf_guard_calibration::quality::CalibrationQualityProgress>(),
             declaration::<psf_stacking::calibration::night::SiteBackfillOutcome>(),
-            declaration::<crate::server::frame_sites::FrameSitesStatus>(),
+            declaration::<psf_guard_calibration::frame_sites::FrameSitesStatus>(),
             declaration::<psf_guard_calibration::flat_measure::FlatMeasureStatus>(),
         ]],
     ),

@@ -756,8 +756,11 @@ steps:
    catalogs for astrometry, not a database's catalog, so it is not part
    of this crate. It stays in the server for now: it needs core's
    interactive-work guard, and the quality crate, which holds the
-   astrometry settings, sits below core.
-3. **Work through a `CatalogHost`:** `target_positions`, `frame_sites`,
+   astrometry settings, sits below core. The frame-sites job
+   (`frame_sites`) reads the site of each calibration frame and hands on
+   to flat measuring, so it moved to the calibration crate instead, and
+   `CalibrationHost` lost `queue_frame_sites`.
+3. **Work through a `CatalogHost`:** `target_positions`,
    `reject_removal`, `project_removal`, `catalog_upkeep`, `catalog_files`,
    `cache_budget`, the preview queue and pre-generation, quality scans,
    and imports. `CatalogHost` takes core's small traits as supertraits and

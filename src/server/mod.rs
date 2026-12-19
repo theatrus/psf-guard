@@ -26,7 +26,6 @@ pub mod extract;
 mod flat_history_tests;
 #[cfg(test)]
 mod flat_measure_tests;
-pub mod frame_sites;
 pub mod handlers;
 pub mod image_artifacts;
 pub mod import_job;
@@ -563,7 +562,7 @@ async fn run_server_internal(
             // Frames imported before the catalog kept their sites: a rig
             // whose sites it reads is graded again and its flats planned
             // again as each chunk commits.
-            crate::server::frame_sites::queue(
+            psf_guard_calibration::frame_sites::queue(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
             );
@@ -608,7 +607,7 @@ async fn run_server_internal(
     // Scan newly arrived frames where a database asks for it.
     quality_arrival::note_start(&state);
     alerts::note_start(&state);
-    frame_sites::spawn_away_watch(&state);
+    psf_guard_calibration::frame_sites::spawn_away_watch(&state);
 
     // Start preview pre-generation when the server was started with it on.
     preview_pregeneration::spawn(&state);

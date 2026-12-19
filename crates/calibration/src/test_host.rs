@@ -32,8 +32,6 @@ pub struct TestHost {
     pub shutdown: Arc<Shutdown>,
     /// The catalogs asked to report their directory refreshes, in order.
     pub watched: Mutex<Vec<CatalogKey>>,
-    /// The catalogs whose frame sites were queued for reading, in order.
-    pub frame_sites_queued: Mutex<Vec<CatalogKey>>,
     /// The calibration pictures asked for, in order. None is drawn.
     pub previews: Mutex<Vec<CalibrationPreview>>,
     /// The master previews asked for, in order. None is drawn.
@@ -55,7 +53,6 @@ impl TestHost {
             work: Compute::default(),
             shutdown: Arc::default(),
             watched: Mutex::default(),
-            frame_sites_queued: Mutex::default(),
             previews: Mutex::default(),
             master_previews: Mutex::default(),
             astrometry: Arc::default(),
@@ -84,7 +81,6 @@ impl TestHost {
             work: Compute::default(),
             shutdown: Arc::default(),
             watched: Mutex::default(),
-            frame_sites_queued: Mutex::default(),
             previews: Mutex::default(),
             master_previews: Mutex::default(),
             astrometry: Arc::default(),
@@ -224,10 +220,6 @@ impl CalibrationHost for TestHost {
 
     fn watch_catalog(self: &Arc<Self>, key: &CatalogKey) {
         self.watched.lock().unwrap().push(key.clone());
-    }
-
-    fn queue_frame_sites(self: &Arc<Self>, key: &CatalogKey) {
-        self.frame_sites_queued.lock().unwrap().push(key.clone());
     }
 
     fn calibration_preview_status(

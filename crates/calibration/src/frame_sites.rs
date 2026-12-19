@@ -2,7 +2,7 @@
 //! before the catalog kept one ([`psf_stacking::calibration::backfill_frame_sites`]),
 //! so its nights split at local noon where it was shot. A tracked
 //! background job, one per catalog, on the patterns of
-//! [`crate::server::flat_measure`]:
+//! [`crate::flat_measure`]:
 //!
 //! - **Queued** at start and after a change that may bring frames; requests
 //!   merge and the pass starts once they pause for [`SETTLE`].
@@ -13,7 +13,7 @@
 //!   is away is marked and read again a week later ([`spawn_away_watch`]
 //!   queues the pass), or on import.
 //! - **Handed on as it goes.** The rigs it placed are graded again and
-//!   their flat measuring queued ([`super::flat_measure::sites_found`]) at
+//!   their flat measuring queued ([`crate::flat_measure::sites_found`]) at
 //!   most every [`psf_stacking::calibration::night::SITE_FLUSH_EVERY`] and once
 //!   when the pass ends, so flat measuring does not wait for the whole pass
 //!   and one that ends early has handed on what it placed.
@@ -24,16 +24,17 @@
 //!   person started, and says what it waits for.
 //! - **Tracked.** [`status`] feeds the header's job line.
 
-use crate::server::extract::DbContext;
-use crate::server::state::AppState;
+use crate::host::CalibrationHost;
 use axum::extract::State;
 use axum::Json;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::{backfill_frame_sites, SiteBackfill, SiteBackfillOutcome};
 use psf_stacking::concurrency::Stop;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -90,7 +91,7 @@ pub struct FrameSitesStatus {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     pending: bool,
     /// When the last request came.
     last: Option<Instant>,
@@ -162,19 +163,19 @@ impl Queue {
 }
 
 /// Frame site reads, run on one thread per catalog.
-pub(crate) struct FrameSites;
+pub struct FrameSites<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<FrameSites>;
+type Job<H> = CatalogJob<FrameSites<H>>;
 
-impl CatalogWork for FrameSites {
-    type Host = AppState;
+impl<H: CalibrationHost> CatalogWork for FrameSites<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = FrameSitesStatus;
     type Item = ();
     const RUNNER: &'static str = "frame-sites";
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("frame sites");
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, now: Instant) -> Step<()> {
+    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<()> {
         let step = queue.next_step(now);
         if step == Step::Run(()) {
             queue.running = true;
@@ -182,7 +183,7 @@ impl CatalogWork for FrameSites {
         step
     }
 
-    fn run(state: &Arc<AppState>, path: &str, job: &Job, (): (), stop: &Stop) {
+    fn run(state: &Arc<H>, path: &str, job: &Job<H>, (): (), stop: &Stop) {
         run_logged(
             state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
@@ -203,8 +204,8 @@ impl CatalogWork for FrameSites {
     }
 }
 
-fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
-    state.jobs.catalogs.frame_sites.job(path)
+fn job<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job<H>> {
+    state.calibration_jobs().frame_sites.job(path)
 }
 
 fn unix_at(at: Instant) -> i64 {
@@ -213,7 +214,10 @@ fn unix_at(at: Instant) -> i64 {
 }
 
 /// Where the frame-sites job stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> FrameSitesStatus {
+pub fn status<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> FrameSitesStatus {
     let job = job(state, path);
     let mut status = job.status();
     let queue = job.queue();
@@ -251,35 +255,34 @@ pub fn label(done: usize, total: usize) -> String {
 }
 
 /// Read the sites of the catalog at `path`'s frames that have none yet.
-pub fn queue(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
+pub fn queue<H: CalibrationHost>(state: &Arc<H>, path: &psf_guard_core::catalog::CatalogKey) {
     request(state, path, Queue::add);
 }
 
 /// [`queue`] for the hourly watch: nothing while a retry waits, whose tries
 /// it leaves alone ([`Queue::nudge`]).
-pub fn nudge(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
+pub fn nudge<H: CalibrationHost>(state: &Arc<H>, path: &psf_guard_core::catalog::CatalogKey) {
     request(state, path, Queue::nudge);
 }
 
-fn request(
-    state: &Arc<AppState>,
+fn request<H: CalibrationHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
     ask: fn(&mut Queue, Instant),
 ) {
-    if state.shutdown.is_stopping() {
+    if state.shutdown().is_stopping() {
         return;
     }
     state
-        .jobs
-        .catalogs
+        .calibration_jobs()
         .frame_sites
         .request(state, path, |queue| ask(queue, Instant::now()));
 }
 
-fn run_logged(
-    state: &Arc<AppState>,
+fn run_logged<H: CalibrationHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
     stop: &Stop,
 ) {
     job.update(|status| {
@@ -354,10 +357,10 @@ fn run_logged(
     });
 }
 
-fn run(
-    state: &Arc<AppState>,
+fn run<H: CalibrationHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
     stop: &Stop,
 ) -> anyhow::Result<SiteBackfillOutcome> {
     let conn = Connection::open_with_flags(
@@ -371,14 +374,14 @@ fn run(
     run_on(state, path, job, stop, &conn)
 }
 
-fn run_on(
-    state: &Arc<AppState>,
+fn run_on<H: CalibrationHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
     stop: &Stop,
     conn: &Connection,
 ) -> anyhow::Result<SiteBackfillOutcome> {
-    let keep_going = || !state.shutdown.is_stopping() && !stop.requested();
+    let keep_going = || !state.shutdown().is_stopping() && !stop.requested();
     let yield_now = || {
         state.wait_for_interactive_work(POLL, |waiting_for| {
             job.update(|status| status.waiting_for = waiting_for.map(str::to_string));
@@ -392,7 +395,7 @@ fn run_on(
         });
     };
     let mut placed = |rigs: &[String]| {
-        psf_guard_calibration::flat_measure::sites_found(state, path, rigs.to_vec());
+        crate::flat_measure::sites_found(state, path, rigs.to_vec());
     };
     backfill_frame_sites(
         conn,
@@ -412,7 +415,7 @@ pub const AWAY_WATCH: Duration = Duration::from_secs(60 * 60);
 /// Every [`AWAY_WATCH`], queue a pass for each catalog with frames marked
 /// away a week or more ago, so they are read again without waiting for an
 /// import or a restart.
-pub fn spawn_away_watch(state: &Arc<AppState>) {
+pub fn spawn_away_watch<H: CalibrationHost>(state: &Arc<H>) {
     psf_guard_core::schedule::every(
         state,
         "away-frame watch",
@@ -421,7 +424,7 @@ pub fn spawn_away_watch(state: &Arc<AppState>) {
             let paths: Vec<psf_guard_core::catalog::CatalogKey> = state
                 .all_databases()
                 .into_iter()
-                .map(|ctx| ctx.key())
+                .map(|ctx| ctx.catalog().key())
                 .collect();
             let due: Vec<psf_guard_core::catalog::CatalogKey> =
                 tokio::task::spawn_blocking(move || {
@@ -451,11 +454,11 @@ pub fn spawn_away_watch(state: &Arc<AppState>) {
 // Routes.
 
 /// `GET /api/db/{db}/calibrations/frame-sites` — where the job stands.
-pub async fn get_status(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_status<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Json<ApiResponse<FrameSitesStatus>> {
-    Json(ApiResponse::success(status(&state, &ctx.key())))
+    Json(ApiResponse::success(status(&*state, &ctx.catalog().key())))
 }
 
 #[cfg(test)]
