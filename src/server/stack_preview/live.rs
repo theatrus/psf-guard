@@ -1,7 +1,6 @@
 //! Temporary card images of a running stack. Rendering stays on the build's
 //! leased pool, between preparation batches, without publishing a stack artifact.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -10,7 +9,6 @@ use seiza_stacking::{LinearImage, LiveStacker};
 use serde::{Deserialize, Serialize};
 
 use super::{stack_dir, stretch};
-use crate::server::state::AppState;
 
 const INTERVAL: Duration = Duration::from_secs(5);
 const MAX_DIMENSION: usize = 1024;
@@ -127,8 +125,8 @@ pub(super) fn show_received<S: StackHost>(
     }
 }
 
-pub(super) struct Publisher<'a> {
-    state: &'a AppState,
+pub(super) struct Publisher<'a, S: StackHost> {
+    state: &'a S,
     root: &'a Path,
     job: &'a str,
     group: usize,
@@ -136,8 +134,8 @@ pub(super) struct Publisher<'a> {
     cadence: Cadence,
 }
 
-impl<'a> Publisher<'a> {
-    pub fn new<S: StackHost>(
+impl<'a, S: StackHost> Publisher<'a, S> {
+    pub fn new(
         state: &'a S,
         root: &'a Path,
         job: &'a str,

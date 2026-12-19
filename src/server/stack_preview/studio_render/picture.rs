@@ -2,7 +2,6 @@
 //! its record and document, the channel stacks it is made from, the store
 //! it is prepared into, and the name of each file rendered from it.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,8 +14,6 @@ use sha2::{Digest, Sha256};
 
 use super::super::color::{self, StackColorSource};
 use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
-use crate::server::studio_home;
 use crate::studio::{Document, Place, StageKind, StepKind};
 use crate::studio_documents::{StackFingerprint, StudioDocuments};
 use psf_guard_api::error::AppError;
@@ -242,11 +239,9 @@ pub(crate) fn documents<S: StackHost>(
     state: &S,
     ctx: &DatabaseContext,
 ) -> Result<StudioDocuments, AppError> {
-    Ok(StudioDocuments::at(studio_home::usable_folder(
-        state,
-        &ctx.id,
-        &ctx.studio_home,
-    )?))
+    Ok(StudioDocuments::at(
+        state.studio_folder(&ctx.id, &ctx.studio_home)?,
+    ))
 }
 
 /// Which document of a picture a request names, before it is read.
@@ -270,7 +265,7 @@ pub(crate) fn load<S: StackHost>(
     // The lock every Studio document request takes, so a folder move
     // switches between two reads, never inside one.
     let _one_at_a_time = state
-        .studio
+        .studio()
         .documents_write
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -568,11 +563,11 @@ pub(crate) fn plan<S: StackHost>(
     picture: &Picture,
     stacks: Stacks,
 ) -> Result<Plan, AppError> {
-    let (runs, unavailable) = as_the_server_runs(&picture.document, &state.workers());
+    let (runs, unavailable) = as_the_server_runs(&picture.document, state.workers());
     let planned = psf_studio_core::prepare::planned_key(&stacks.prepare, &runs, true)
         .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
     let catalog = state
-        .astrometry
+        .astrometry()
         .gaia_photometry_signature()
         .and_then(|signature| serde_json::to_string(&signature).ok())
         .unwrap_or_default();

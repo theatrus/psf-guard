@@ -10,7 +10,6 @@
 //! linear source and the stars image is stored beside it — so each can be
 //! stretched on its own.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::collections::BTreeMap;
 use std::path::Path as FsPath;
@@ -21,7 +20,6 @@ use seiza_stacking::{ExternalToolRequest, ExternalToolSchema, LinearImage};
 use serde::{Deserialize, Serialize};
 
 use crate::remote_work::steps;
-use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 
@@ -105,7 +103,7 @@ fn capabilities<S: StackHost>(state: &S) -> ProcessingCapabilities {
     // The download first: one that reads as finished has already had this
     // server's tools probed again, so the providers include what it
     // installed.
-    let seiza = crate::server::noise_model::install_state(state);
+    let seiza = state.noise_model_install();
     let providers = state.workers().providers();
     let rc_astro: Vec<_> = providers
         .iter()
@@ -143,7 +141,7 @@ pub async fn get_rc_astro_capabilities<S: StackHost>(
 ) -> Result<Json<ApiResponse<ProcessingCapabilities>>, AppError> {
     let probed = Arc::clone(&state);
     // Spawns rc-astro, and opens ONNX Runtime when its library is installed.
-    let mut capabilities = tokio::task::spawn_blocking(move || capabilities(&probed))
+    let mut capabilities = tokio::task::spawn_blocking(move || capabilities(probed.as_ref()))
         .await
         .map_err(|error| AppError::InternalError(format!("Processing probe failed: {error}")))?;
     // Every viewer may see which providers exist; the license line names

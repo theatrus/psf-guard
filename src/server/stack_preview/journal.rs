@@ -9,12 +9,10 @@
 //! server writes it once more on a clean shutdown. The file sits beside the
 //! database registry, so a server without one keeps no journal.
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use super::automatic::RefreshReason;
 use super::color::StackColorRequest;
 use super::{StackPreviewJob, StackPreviewRequest};
-use crate::server::state::AppState;
+use crate::server::stack_preview::host::StackHost;
 use crate::server::wbpp_run::StartWbppRunRequest;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -397,9 +395,7 @@ pub fn snapshot<S: StackHost>(state: &S) -> Journal {
     }
     wbpp.extend(
         state
-            .jobs
-            .wbpp_queue
-            .journal_entries()
+            .wbpp_journal_entries()
             .into_iter()
             .map(|run| JournaledWbppRun {
                 db_id: run.db_id,
@@ -488,18 +484,12 @@ pub(super) fn read(path: &Path) -> Option<Journal> {
 }
 
 fn path_for<S: StackHost>(state: &S) -> Option<PathBuf> {
-    state
-        .registry
-        .path
-        .read()
-        .unwrap()
-        .as_deref()
-        .map(journal_path)
+    state.registry_path().as_deref().map(journal_path)
 }
 
 /// Keep the journal current until the server stops, which writes it itself.
 pub fn spawn_writer<S: StackHost>(state: Arc<S>) {
-    let Some(path) = path_for(&state) else {
+    let Some(path) = path_for(state.as_ref()) else {
         return;
     };
     // The journal last written, which a run compares the current one with.
@@ -511,7 +501,7 @@ pub fn spawn_writer<S: StackHost>(state: Arc<S>) {
         move |state| {
             let (path, last) = (path.clone(), Arc::clone(&last));
             async move {
-                let current = snapshot(&state);
+                let current = snapshot(state.as_ref());
                 if current == *last.lock().unwrap() {
                     return;
                 }
@@ -573,7 +563,7 @@ impl Restored {
 /// settling refreshes, then the WBPP line. The scheduler waits until this is
 /// done, so no refresh slips in ahead of a build that was waiting.
 pub async fn restore<S: StackHost>(state: &Arc<S>) {
-    let journal = path_for(state).and_then(|path| read(&path));
+    let journal = path_for(state.as_ref()).and_then(|path| read(&path));
     if let Some(journal) = journal {
         tracing::info!(
             stack = journal.stack.len(),
@@ -606,15 +596,14 @@ pub async fn restore<S: StackHost>(state: &Arc<S>) {
                 Err(NotRestored::Retry(reason)) => {
                     tracing::info!("A queued {noun} will be retried: {reason}");
                     state
-                        .jobs
-                        .stack_previews
+                        .stack_previews()
                         .deferred_restores
                         .push(job, Instant::now());
                 }
             }
         }
         if restored_a_persons_build {
-            super::interrupt_automatic(state);
+            super::interrupt_automatic(state.as_ref());
         }
         for refresh in &journal.automatic {
             state.auto_stacks().restore(refresh);
@@ -622,12 +611,12 @@ pub async fn restore<S: StackHost>(state: &Arc<S>) {
         let mut queued = Vec::new();
         for run in journal.wbpp {
             if run.cut_off {
-                crate::server::wbpp_run::record_cut_off(state, &run.db_id, &run.request, run.pid);
+                state.record_wbpp_cut_off(&run.db_id, &run.request, run.pid);
             } else {
                 queued.push((run.db_id, run.request));
             }
         }
-        crate::server::wbpp_run::restore_queue(state, queued);
+        state.restore_wbpp_queue(queued);
     }
     state.stack_previews().journal_restored.mark_done();
     // Re-applies that were still settling come back from the selections

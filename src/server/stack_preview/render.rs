@@ -1,9 +1,8 @@
 //! Rendering a finished build's card previews again from its FITS, when an
 //! older stretch release or an out-of-date color calibration rendered them.
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use super::*;
+use crate::server::stack_preview::host::StackHost;
 
 /// Whether a finished channel's card preview should be rendered again from
 /// its FITS: an older stretch release rendered it, or a one-shot-color
@@ -55,16 +54,13 @@ pub(super) fn queue_preview_render<S: StackHost>(
     let stale = finished
         .groups
         .iter()
-        .filter(|group| preview_needs_render(state, ctx, &finished.job_id, group))
+        .filter(|group| preview_needs_render(state.as_ref(), ctx, &finished.job_id, group))
         .map(|group| group.index)
         .collect::<Vec<_>>();
     if stale.is_empty()
-        || !state.stack_previews().begin_preview_render(
-            finished,
-            &stale,
-            automatic,
-            color_defaults,
-        )
+        || !state
+            .stack_previews()
+            .begin_preview_render(finished, &stale, automatic, color_defaults)
     {
         return None;
     }
@@ -83,7 +79,7 @@ pub(super) fn queue_preview_render<S: StackHost>(
         job_id: job_id.clone(),
         stale,
     };
-    let submission = Submission::<RenderWork>::new(
+    let submission = Submission::<RenderWork<S>, S>::new(
         "a stack preview render",
         &spec,
         move |state, rendered| {
@@ -110,11 +106,7 @@ pub(super) fn queue_preview_render<S: StackHost>(
                 let automatic = state.stack_previews().is_automatic(&job_id);
                 queue_preview_render(state, &ctx, &finished, automatic, None);
                 if automatic {
-                    state
-                        .jobs
-                        .stack_previews
-                        .line
-                        .move_ahead_of_automatic(&job_id);
+                    state.stack_previews().line.move_ahead_of_automatic(&job_id);
                 }
             }
         })
@@ -135,7 +127,7 @@ pub(super) fn queue_preview_render<S: StackHost>(
 }
 
 /// A finished build's card previews rendered again from its FITS.
-pub(super) struct RenderWork;
+pub(super) struct RenderWork<S>(std::marker::PhantomData<fn() -> S>);
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct RenderSpec {
@@ -145,7 +137,7 @@ pub(super) struct RenderSpec {
     stale: Vec<usize>,
 }
 
-impl LineWork for RenderWork {
+impl<S: StackHost> LineWork for RenderWork<S> {
     type Spec = RenderSpec;
     type Output = ();
     /// It reads the build's FITS from this server's stack cache and records
@@ -153,7 +145,7 @@ impl LineWork for RenderWork {
     const NEEDS: Needs = Needs::ThisServer;
 
     fn execute(spec: RenderSpec, worker: &Worker<'_>) {
-        let state = worker.server();
+        let state = &worker.server::<S>();
         let Some(ctx) = state.get_database(&spec.database_id) else {
             return;
         };
@@ -206,7 +198,7 @@ pub(super) fn render_stale_previews<S: StackHost>(
                         .then(|| read_clipped(&clipped_path(&ctx.stack_root, job_id, index)))
                         .flatten();
                     render_group_previews(
-                        state,
+                        state.as_ref(),
                         ctx,
                         &ctx.stack_root,
                         job_id,

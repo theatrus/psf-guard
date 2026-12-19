@@ -28,8 +28,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 
+use super::LineHost;
 use crate::concurrency::Stop;
-use crate::server::state::AppState;
 
 /// The longest a sleeping runner thread waits before it looks again, so it
 /// sees a server stop.
@@ -94,6 +94,8 @@ impl Settling {
 
 /// One kind of background job that runs one thread per catalog.
 pub trait CatalogWork: Sized + Send + Sync + 'static {
+    /// The server the work runs on.
+    type Host: LineHost;
     /// The pending work: merged requests and retries.
     type Queue: Default + Send;
     /// Progress and results for the status routes, apart from the queue.
@@ -112,7 +114,7 @@ pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// `state` and `catalog` let a job check another job, as flat measuring
     /// checks whether grading is running.
     fn next(
-        state: &AppState,
+        state: &Self::Host,
         catalog: &str,
         queue: &mut Self::Queue,
         now: Instant,
@@ -124,7 +126,7 @@ pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// paused puts what it had left back in the queue when `stop` is
     /// requested outside server shutdown.
     fn run(
-        state: &Arc<AppState>,
+        state: &Arc<Self::Host>,
         catalog: &str,
         job: &CatalogJob<Self>,
         item: Self::Item,
@@ -141,7 +143,7 @@ pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// asked for, which a pause does not hold. By default nothing runs, and
     /// the runner thread exits.
     fn next_while_paused(
-        _state: &AppState,
+        _state: &Self::Host,
         _catalog: &str,
         _queue: &mut Self::Queue,
         _now: Instant,
@@ -167,7 +169,7 @@ pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// rely on it. A job
     /// that hands its results to another job requests that job here, once
     /// per batch of items.
-    fn after_queue_empty(_state: &Arc<AppState>, _catalog: &str) {}
+    fn after_queue_empty(_state: &Arc<Self::Host>, _catalog: &str) {}
 
     /// The runner thread panicked or could not start. Clear the running
     /// state from the queue and the status, and record the error. It runs
@@ -383,7 +385,7 @@ impl<W: CatalogWork> CatalogJobs<W> {
     /// starts during server shutdown.
     pub fn request<R>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<W::Host>,
         catalog: &str,
         edit: impl FnOnce(&mut W::Queue) -> R,
     ) -> R {
@@ -392,7 +394,7 @@ impl<W: CatalogWork> CatalogJobs<W> {
 
     /// End a pause of the catalog's job, and start a runner thread when its
     /// queue has work. Returns false when the job was not paused.
-    pub fn resume(&self, state: &Arc<AppState>, catalog: &str) -> bool {
+    pub fn resume(&self, state: &Arc<W::Host>, catalog: &str) -> bool {
         self.change(state, catalog, |queued| std::mem::take(&mut queued.paused))
     }
 
@@ -400,7 +402,7 @@ impl<W: CatalogWork> CatalogJobs<W> {
     /// when none exists and the job has work it may run.
     fn change<R>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<W::Host>,
         catalog: &str,
         edit: impl FnOnce(&mut Queued<W::Queue>) -> R,
     ) -> R {
@@ -416,7 +418,7 @@ impl<W: CatalogWork> CatalogJobs<W> {
             } else {
                 W::has_work(&queued.queue)
             };
-            let start = !queued.runner_active && !state.shutdown.is_stopping() && has_work;
+            let start = !queued.runner_active && !state.shutdown().is_stopping() && has_work;
             if start {
                 queued.runner_active = true;
             }
@@ -480,12 +482,12 @@ impl<W: CatalogWork> Drop for PanicGuard<'_, W> {
 /// sleeps while queued work is not due, and exits when the queue is empty,
 /// when the job is paused with nothing a person asked for, or when the
 /// server shuts down.
-fn run_queue<W: CatalogWork>(state: &Arc<AppState>, catalog: &str, job: &CatalogJob<W>) {
+fn run_queue<W: CatalogWork>(state: &Arc<W::Host>, catalog: &str, job: &CatalogJob<W>) {
     let mut guard = PanicGuard { job, exited: false };
     loop {
         let (item, stop) = {
             let mut queued = job.lock();
-            if state.shutdown.is_stopping() {
+            if state.shutdown().is_stopping() {
                 queued.runner_active = false;
                 guard.exited = true;
                 return;
@@ -526,7 +528,7 @@ fn run_queue<W: CatalogWork>(state: &Arc<AppState>, catalog: &str, job: &Catalog
         };
         {
             let _shutdown_hold = W::SHUTDOWN_WAITS_FOR
-                .map(|what| state.shutdown.hold(format!("{what} ({catalog})")));
+                .map(|what| state.shutdown().hold(format!("{what} ({catalog})")));
             W::run(state, catalog, job, item, &stop);
         }
         job.lock().current_stop = None;
@@ -536,6 +538,7 @@ fn run_queue<W: CatalogWork>(state: &Arc<AppState>, catalog: &str, job: &Catalog
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::state::AppState;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static RUNS: AtomicUsize = AtomicUsize::new(0);
@@ -544,6 +547,7 @@ mod tests {
     struct Counting;
 
     impl CatalogWork for Counting {
+        type Host = AppState;
         type Queue = Vec<u32>;
         type Status = Vec<u32>;
         type Item = u32;
@@ -605,6 +609,7 @@ mod tests {
     struct Sleeper;
 
     impl CatalogWork for Sleeper {
+        type Host = AppState;
         /// When the queued number is due.
         type Queue = Option<(Instant, u32)>;
         type Status = Vec<u32>;
@@ -633,6 +638,7 @@ mod tests {
     struct RuntimeCheck;
 
     impl CatalogWork for RuntimeCheck {
+        type Host = AppState;
         type Queue = bool;
         /// Whether the run found an async runtime.
         type Status = Option<bool>;
@@ -745,6 +751,7 @@ mod tests {
     }
 
     impl CatalogWork for Held {
+        type Host = AppState;
         type Queue = HeldQueue;
         type Status = Vec<u32>;
         type Item = u32;

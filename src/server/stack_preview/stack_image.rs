@@ -7,11 +7,10 @@
 //! (`canvas_astrometry`). It is not acquisition-image evidence and never
 //! enters the catalog's astrometry cache.
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use super::*;
 use crate::astrometry::{AstrometryAnalysis, PixelSolveHint};
 use crate::server::sky_coverage::StackSolution;
+use crate::server::stack_preview::host::StackHost;
 use axum::http::HeaderMap;
 
 // The astrometry engine's response needs an ID. Zero is local to this
@@ -189,7 +188,7 @@ async fn astrometry<S: StackHost>(
             .unwrap_or((None, None)),
         None => (None, None),
     };
-    let astrometry = Arc::clone(&state.astrometry());
+    let astrometry = Arc::clone(state.astrometry());
     let guard = state.begin_named_interactive_job("a stack plate solve");
     let analysis = tokio::task::spawn_blocking(move || {
         let _guard = guard;
@@ -237,7 +236,7 @@ async fn star_marks<S: StackHost>(
     let stack = resolve(state, ctx, stack).await?;
     let token =
         crate::server::handlers::source_file_cache_token(&stack.path).ok_or(AppError::NotFound)?;
-    let encoding = state.image_preview_encoding();
+    let encoding = state.image_previews().encoding();
     let cache_path = crate::server::handlers::artifact_cache_path(
         ctx,
         "stack_annotated",

@@ -1,7 +1,6 @@
 //! Preparing a picture on the server: its tile store, then the processing
 //! tools after the Linear stage. One picture at a time per database.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -17,7 +16,6 @@ use super::{
 use crate::concurrency::{ComputePool, Priority, Stop};
 use crate::server::database_context::DatabaseContext;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
-use crate::server::state::AppState;
 
 /// How often a job that waits for a person's work, or for channel builds,
 /// looks again.
@@ -143,7 +141,7 @@ pub(super) struct Turn {
     superseded: Superseded,
 }
 
-pub(super) struct StudioPrepares;
+pub(super) struct StudioPrepares<S>(std::marker::PhantomData<fn() -> S>);
 
 /// Whether builds of the picture's channels are queued, running or being
 /// prepared, so the picture waits for their stacks.
@@ -163,7 +161,8 @@ fn waits_for_channels<S: StackHost>(state: &S, preparation: &Preparation) -> boo
     state.stack_previews().line.holds_any(&keys)
 }
 
-impl CatalogWork for StudioPrepares {
+impl<S: StackHost> CatalogWork for StudioPrepares<S> {
+    type Host = S;
     type Queue = PrepareQueue;
     type Status = Rows;
     type Item = Turn;
@@ -172,7 +171,7 @@ impl CatalogWork for StudioPrepares {
     /// the tool in hand.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("a PSF Studio picture being prepared");
 
-    fn next<S: StackHost>(state: &S, catalog: &str, queue: &mut PrepareQueue, _: Instant) -> Step<Turn> {
+    fn next(state: &S, catalog: &str, queue: &mut PrepareQueue, _: Instant) -> Step<Turn> {
         if queue.pending.is_empty() {
             return Step::Exit;
         }
@@ -184,8 +183,7 @@ impl CatalogWork for StudioPrepares {
             (rank(preparation.priority()), preparation.first())
         });
         let job = state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .studio_renders
             .prepares
             .existing(catalog);
@@ -220,7 +218,7 @@ impl CatalogWork for StudioPrepares {
         Step::Sleep(CHANNELS_LOOK_EVERY)
     }
 
-    fn run<S: StackHost>(state: &Arc<S>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
+    fn run(state: &Arc<S>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
         let line = &state.stack_previews().studio_renders;
         let halt = Halt {
             stop: stop.clone(),
@@ -301,14 +299,23 @@ impl CatalogWork for StudioPrepares {
 
 /// What ends a job's work: its Stop, a newer request, or the server
 /// stopping.
-#[derive(Clone)]
-pub(super) struct Halt {
+pub(super) struct Halt<S: StackHost> {
     pub stop: Stop,
     pub superseded: Superseded,
-    pub state: Arc<AppState>,
+    pub state: Arc<S>,
 }
 
-impl Halt {
+impl<S: StackHost> Clone for Halt<S> {
+    fn clone(&self) -> Self {
+        Self {
+            stop: self.stop.clone(),
+            superseded: self.superseded.clone(),
+            state: self.state.clone(),
+        }
+    }
+}
+
+impl<S: StackHost> Halt<S> {
     pub(super) fn requested(&self) -> bool {
         self.stop.requested() || self.superseded.requested() || self.state.shutdown().is_stopping()
     }
@@ -343,8 +350,8 @@ fn job_id_of(ask: &Ask) -> String {
 /// request left leaves the line. The running preparation left with no
 /// request ends, unless it is writing the store `ask` needs: it finishes
 /// the store and ends there.
-fn take_turns(
-    job: &CatalogJob<StudioPrepares>,
+fn take_turns<S: StackHost>(
+    job: &CatalogJob<StudioPrepares<S>>,
     queue: &mut PrepareQueue,
     ask: &Ask,
     replaced: &mut Vec<String>,
@@ -399,7 +406,7 @@ fn take_turns(
 /// ending: then the document waits for a new turn. The requests it
 /// replaces leave ([`take_turns`]). A request that a newer one in the line
 /// replaces ends as replaced.
-pub(super) fn request<S: StackHost>(line: &StudioRenderLine, state: &Arc<S>, ask: Ask) {
+pub(super) fn request<S: StackHost>(line: &StudioRenderLine<S>, state: &Arc<S>, ask: Ask) {
     let database_id = ask.ctx.id.clone();
     let job_id = job_id_of(&ask);
     let job = line.prepares.job(&database_id);
@@ -474,7 +481,7 @@ pub(super) fn request<S: StackHost>(line: &StudioRenderLine, state: &Arc<S>, ask
 
 /// Takes out of the line of pictures to prepare the requests `ask`
 /// replaces, when `ask` itself joins the render job.
-pub(super) fn give_way(line: &StudioRenderLine, ask: &Ask) {
+pub(super) fn give_way<S: StackHost>(line: &StudioRenderLine<S>, ask: &Ask) {
     let Some(job) = line.prepares.existing(&ask.ctx.id) else {
         return;
     };
@@ -486,7 +493,7 @@ pub(super) fn give_way(line: &StudioRenderLine, ask: &Ask) {
 }
 
 /// Stop the preparation `job_id`. See [`StudioRenderLine::stop`].
-pub(super) fn stop(line: &StudioRenderLine, job_id: &str) -> bool {
+pub(super) fn stop<S: StackHost>(line: &StudioRenderLine<S>, job_id: &str) -> bool {
     for catalog in line.prepares.catalogs() {
         let Some(job) = line.prepares.existing(&catalog) else {
             continue;
@@ -541,7 +548,11 @@ pub(super) fn stores(queue: &PrepareQueue, stores: &mut HashSet<PathBuf>) {
 }
 
 /// The preparation that holds the request `key`, by its job id.
-pub(super) fn job_of_ask(line: &StudioRenderLine, database_id: &str, key: &str) -> Option<String> {
+pub(super) fn job_of_ask<S: StackHost>(
+    line: &StudioRenderLine<S>,
+    database_id: &str,
+    key: &str,
+) -> Option<String> {
     let job = line.prepares.existing(database_id)?;
     let queue = job.queue();
     queue
@@ -554,7 +565,7 @@ pub(super) fn job_of_ask(line: &StudioRenderLine, database_id: &str, key: &str) 
 }
 
 #[cfg(test)]
-pub(super) fn is_idle(line: &StudioRenderLine, database_id: &str) -> bool {
+pub(super) fn is_idle<S: StackHost>(line: &StudioRenderLine<S>, database_id: &str) -> bool {
     line.prepares.existing(database_id).is_none_or(|job| {
         let queue = job.queue();
         !queue.has_runner() && queue.pending.is_empty() && queue.running.is_none()
@@ -571,7 +582,7 @@ struct Now {
     wanted_by_anyone: bool,
 }
 
-fn now(job: &CatalogJob<StudioPrepares>) -> Option<Now> {
+fn now<S: StackHost>(job: &CatalogJob<StudioPrepares<S>>) -> Option<Now> {
     let queue = job.queue();
     let running = queue.running.as_ref()?;
     let preparation = &running.preparation;
@@ -601,13 +612,13 @@ where
 
 /// Holds the interactive guard while the work is a person's, and
 /// otherwise waits for a person's work before each step.
-pub(super) struct Turns<'a> {
-    state: &'a AppState,
+pub(super) struct Turns<'a, S: StackHost> {
+    state: &'a S,
     person: Option<crate::server::state::InteractiveJobGuard>,
 }
 
-impl<'a> Turns<'a> {
-    pub(super) fn new<S: StackHost>(state: &'a S) -> Self {
+impl<'a, S: StackHost> Turns<'a, S> {
+    pub(super) fn new(state: &'a S) -> Self {
         Self {
             state,
             person: None,
@@ -620,7 +631,7 @@ impl<'a> Turns<'a> {
     pub(super) fn step(
         &mut self,
         priority: Priority,
-        halt: &Halt,
+        halt: &Halt<S>,
         note: impl FnMut(Option<&str>),
     ) -> bool {
         if priority == Priority::Interactive {
@@ -641,27 +652,31 @@ impl<'a> Turns<'a> {
 /// server can run.
 fn prepare<S: StackHost>(
     state: &Arc<S>,
-    job: &CatalogJob<StudioPrepares>,
+    job: &CatalogJob<StudioPrepares<S>>,
     turn: &Turn,
-    halt: &Halt,
+    halt: &Halt<S>,
 ) -> Result<(), String> {
     let Some(first) = now(job) else {
         return Ok(());
     };
-    let mut turns = Turns::new(state);
+    let mut turns = Turns::new(state.as_ref());
     let waits = |waiting_for: Option<&str>| {
         show(job, &turn.job_id, |row| {
             row.waiting_for = waiting_for.map(str::to_string)
         })
     };
-    let looked = super::look(state, &first.ctx, &first.document_id, &first.wanted)
-        .map_err(|error| error.message())?;
+    let looked = super::look(
+        state.as_ref(),
+        &first.ctx,
+        &first.document_id,
+        &first.wanted,
+    )
+    .map_err(|error| error.message())?;
     // The store as planned now, which the stacks may have changed since
     // the request: the sweep and the storage budget leave it while this
     // works on it.
     let _in_use = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .studio_renders
         .hold_store(&looked.plan.store);
     if let Some(running) = job.queue().running.as_mut() {
@@ -707,8 +722,7 @@ fn prepare<S: StackHost>(
         if !current.wanted_by_anyone {
             return Ok(());
         }
-        let readiness =
-            picture::readiness(&looked.picture.document, &looked.plan, &state.workers());
+        let readiness = picture::readiness(&looked.picture.document, &looked.plan, state.workers());
         let Some(late) = readiness.late.into_iter().find(|late| !late.present) else {
             return Ok(());
         };
@@ -795,7 +809,7 @@ fn write_store<S: StackHost>(
     ctx: &Arc<DatabaseContext>,
     looked: &Looked,
     priority: Priority,
-    halt: &Halt,
+    halt: &Halt<S>,
     tell: &(dyn Fn(&str, Option<u32>) + Sync),
 ) -> Result<(), String> {
     use psf_studio_core::calibration::{FirstStack, SkyLayout};
@@ -823,10 +837,10 @@ fn write_store<S: StackHost>(
     let solves =
         has(StackColorRole::Red) && has(StackColorRole::Green) && has(StackColorRole::Blue)
             || psf_studio_core::calibration::wants_calibration(&plan.runs);
-    let gaia = crate::server::catalog_files::catalog_source(state);
+    let gaia = state.astrometry().catalog_source();
     let cancel = halt.signal();
     let (_lease, pool) = leased_pool(
-        state,
+        state.as_ref(),
         priority,
         &plan.stacks.prepare[0].path,
         "studio-prepare",
@@ -858,7 +872,7 @@ fn write_store<S: StackHost>(
             return Err(halt.reason().to_string());
         }
         let tools = crate::server::stack_preview::studio_sources::WorkerTools {
-            host: &state.workers(),
+            host: state.workers(),
             cache: &folder,
             cancel: Some(&cancel),
         };
@@ -928,7 +942,7 @@ fn keep_solve<S: StackHost>(
             ))
             .map_err(|error| error.message())?;
         camera = crate::image_analysis::FitsImage::extract_camera_model(&path);
-        let astrometry = &state.astrometry();
+        let astrometry = state.astrometry();
         let fresh = astrometry.analyze_image(image_id, &path, expected)?;
         let known = astrometry.with_cached_solution(&ctx.cache_dir_path, fresh);
         // Only a solve of the pixels shows where the stars are; a WCS
@@ -997,7 +1011,7 @@ fn keep_stack_solve<S: StackHost>(
         return;
     }
     solving();
-    if let Err(error) = canvas_astrometry::ensure(&state.astrometry(), path) {
+    if let Err(error) = canvas_astrometry::ensure(state.astrometry(), path) {
         tracing::info!("No plate solve of the stack {}: {error}", path.display());
         return;
     }
@@ -1030,12 +1044,12 @@ fn run_tool<S: StackHost>(
     looked: &Looked,
     step: &psf_studio_scene::late_tools::LateStep,
     priority: Priority,
-    halt: &Halt,
+    halt: &Halt<S>,
     tell: &(dyn Fn(&str, Option<u32>) + Sync),
 ) -> Result<(), String> {
     use psf_studio_scene::late_tools::Running;
     let files = picture::StoredFiles {
-        store: picture::documents(state, ctx).map_err(|error| error.message())?,
+        store: picture::documents(state.as_ref(), ctx).map_err(|error| error.message())?,
         cache: picture::document_cache(&ctx.cache_dir_path, &looked.picture.id),
     };
     let cancel = halt.signal();
@@ -1043,14 +1057,14 @@ fn run_tool<S: StackHost>(
     // store it reads is in use.
     crate::server::cache_budget::note_served(&looked.plan.store);
     let (_lease, pool) = leased_pool(
-        state,
+        state.as_ref(),
         priority,
         &looked.plan.stacks.prepare[0].path,
         "studio-prepare",
     )?;
     pool.install(|| {
         psf_studio_scene::late_tools::run_step(
-            &state.workers(),
+            state.workers(),
             &looked.picture.document,
             &looked.plan.store,
             &files,

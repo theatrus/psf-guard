@@ -307,7 +307,7 @@ fn a_late_request_does_not_take_a_newer_ones_turn() {
     );
     let ask_of = |wanted: &Wanted| {
         let request = viewed(&server, &id, wanted);
-        let looked = super::super::look(&server.state, &server.ctx, &id, wanted).unwrap();
+        let looked = super::super::look(server.state.as_ref(), &server.ctx, &id, wanted).unwrap();
         server.line().new_ask(&server.ctx, &looked, request)
     };
     let (first, second) = (ask_of(&older), ask_of(&newer));
@@ -509,7 +509,7 @@ fn a_store_a_request_waits_for_is_in_use() {
     server
         .ask(server.request(&id, PREVIEW, Priority::Viewed))
         .unwrap();
-    let planned = super::super::look(&server.state, &server.ctx, &id, &Wanted::Newest)
+    let planned = super::super::look(server.state.as_ref(), &server.ctx, &id, &Wanted::Newest)
         .unwrap()
         .plan
         .store;
@@ -650,7 +650,7 @@ fn the_hourly_sweep_keeps_each_documents_current_store() {
     let deleted = server.document_cache(&uuid::Uuid::new_v4().to_string());
     fake_store(&deleted, "store", Duration::ZERO);
 
-    let removed = sweep::sweep_database(&server.state, &server.ctx, SystemTime::now());
+    let removed = sweep::sweep_database(server.state.as_ref(), &server.ctx, SystemTime::now());
 
     assert!(removed > 0);
     assert!(current.exists(), "the newest revision's store stays");

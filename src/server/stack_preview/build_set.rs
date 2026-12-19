@@ -3,7 +3,6 @@
 //! matches each light to the calibration library, then queues each build,
 //! or hands back the same build already queued, running or finished.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
@@ -58,7 +57,7 @@ pub async fn start_stack_preview_channels<S: StackHost>(
 /// Builds and compositions waiting to be previewed: one queue and one
 /// runner thread per catalog, so a long preparation in one catalog never
 /// holds up another's.
-pub(super) struct Preparations;
+pub(super) struct Preparations<S>(std::marker::PhantomData<fn() -> S>);
 
 /// One catalog's requests, in the order they were made, and those waiting
 /// to be tried again.
@@ -69,7 +68,8 @@ pub(super) struct PreparationQueue {
     retries: Vec<(Instant, Preparation)>,
 }
 
-impl CatalogWork for Preparations {
+impl<S: StackHost> CatalogWork for Preparations<S> {
+    type Host = S;
     type Queue = PreparationQueue;
     type Status = ();
     type Item = Preparation;
@@ -77,12 +77,7 @@ impl CatalogWork for Preparations {
     /// Each preparation registers its own shutdown hold.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next<S: StackHost>(
-        _: &S,
-        _: &str,
-        queue: &mut PreparationQueue,
-        now: Instant,
-    ) -> Step<Preparation> {
+    fn next(_: &S, _: &str, queue: &mut PreparationQueue, now: Instant) -> Step<Preparation> {
         let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.retries)
             .into_iter()
             .partition(|(at, _)| *at <= now);
@@ -99,13 +94,7 @@ impl CatalogWork for Preparations {
         }
     }
 
-    fn run<S: StackHost>(
-        state: &Arc<S>,
-        _: &str,
-        _: &CatalogJob<Self>,
-        preparation: Preparation,
-        _: &Stop,
-    ) {
+    fn run(state: &Arc<S>, _: &str, _: &CatalogJob<Self>, preparation: Preparation, _: &Stop) {
         // Queueing what it prepares starts work on the async runtime.
         let _runtime = preparation.runtime.enter();
         prepare_one(state, preparation);
@@ -118,13 +107,21 @@ impl CatalogWork for Preparations {
 /// The preparation line of every catalog, and the build each request
 /// waiting or being prepared became, by request, so the same click twice
 /// joins one build.
-#[derive(Default)]
-pub(super) struct PreparationLine {
-    catalogs: CatalogJobs<Preparations>,
+pub(super) struct PreparationLine<S: StackHost> {
+    catalogs: CatalogJobs<Preparations<S>>,
     by_request: Mutex<HashMap<String, String>>,
 }
 
-impl PreparationLine {
+impl<S: StackHost> Default for PreparationLine<S> {
+    fn default() -> Self {
+        Self {
+            catalogs: Default::default(),
+            by_request: Default::default(),
+        }
+    }
+}
+
+impl<S: StackHost> PreparationLine<S> {
     fn by_request(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
         self.by_request
             .lock()
@@ -262,8 +259,7 @@ pub(super) fn queue_preparation<S: StackHost>(
         },
     )?;
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .get(&job_id)
         .ok_or_else(|| AppError::InternalError("the queued build is gone".into()))
 }
@@ -288,8 +284,7 @@ pub(super) fn queue_color_preparation<S: StackHost>(
         },
     )?;
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .get_color(&job_id)
         .ok_or_else(|| AppError::InternalError("the queued composition is gone".into()))
 }
@@ -303,7 +298,7 @@ pub(super) fn queue<S: StackHost>(
     ctx: &Arc<DatabaseContext>,
     asked: Asked,
 ) -> Result<String, AppError> {
-    let manager = &state.stack_previews();
+    let manager = state.stack_previews();
     let runtime = tokio::runtime::Handle::try_current()
         .map_err(|_| AppError::InternalError("No runtime to prepare the stack build on".into()))?;
     let request_key = asked.what.key(&ctx.id, asked.project_id);
@@ -377,8 +372,7 @@ pub(super) fn queue<S: StackHost>(
 fn line_up<S: StackHost>(state: &Arc<S>, preparation: Preparation) {
     let database_id = preparation.ctx.id.clone();
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .preparing
         .catalogs
         .request(state, &database_id, |queue| {
@@ -447,7 +441,7 @@ fn prepare_one<S: StackHost>(state: &Arc<S>, preparation: Preparation) {
         && preparation
             .retry_until
             .is_some_and(|until| Instant::now() < until)
-        && !preparation_stopped(state, &preparation)
+        && !preparation_stopped(state.as_ref(), &preparation)
     {
         tracing::info!("A queued stack build will be prepared again: {error}");
         retry_later(state, preparation);
@@ -461,17 +455,20 @@ fn prepare_one<S: StackHost>(state: &Arc<S>, preparation: Preparation) {
 /// Returns `None` when the composition waits: it joins the quick lane,
 /// blocked by its target's channel keys, and goes back to its catalog's
 /// preparation line when no build holds them.
-fn wait_for_channels<S: StackHost>(state: &Arc<S>, mut preparation: Preparation) -> Option<Preparation> {
+fn wait_for_channels<S: StackHost>(
+    state: &Arc<S>,
+    mut preparation: Preparation,
+) -> Option<Preparation> {
     let What::Color(request) = &preparation.what else {
         return Some(preparation);
     };
-    let manager = &state.stack_previews();
+    let manager = state.stack_previews();
     let database_id = preparation.ctx.id.clone();
     let keys = vec![
         channel_key(&database_id, preparation.project_id, request.target_id),
         project_channels_key(&database_id, preparation.project_id),
     ];
-    if preparation_stopped(state, &preparation) || !manager.line.holds_any(&keys) {
+    if preparation_stopped(state.as_ref(), &preparation) || !manager.line.holds_any(&keys) {
         return Some(preparation);
     }
     // The stacks it names, as they stand before their channels rebuild.
@@ -500,7 +497,7 @@ fn wait_for_channels<S: StackHost>(state: &Arc<S>, mut preparation: Preparation)
         preparation.job_id.clone(),
         super::Lane::Quick,
         preparation.cancel.clone(),
-        Box::new(ChannelWait(preparation)),
+        Box::new(ChannelWait::<S>(preparation, std::marker::PhantomData)),
     )
     .blocked_by(keys)
     .tier(tier);
@@ -512,20 +509,26 @@ fn wait_for_channels<S: StackHost>(state: &Arc<S>, mut preparation: Preparation)
 /// When the line runs it, no build holds the channels, and the composition
 /// goes back to its catalog's preparation line to be prepared from the new
 /// stacks. A stopped composition goes back too, and preparation ends it.
-struct ChannelWait(Preparation);
+struct ChannelWait<S>(Preparation, std::marker::PhantomData<fn() -> S>);
 
-impl super::Task for ChannelWait {
+impl<S: StackHost> super::Task for ChannelWait<S> {
     fn what(&self) -> &'static str {
         "a color composition"
     }
 
-    fn run<S: StackHost>(self: Box<Self>, state: &Arc<S>, _worker: &super::Worker<'_>) {
+    fn run(
+        self: Box<Self>,
+        server: &crate::server::job_line::LineServer,
+        _worker: &super::Worker<'_>,
+    ) {
+        let state = &server.get::<S>();
         let mut preparation = self.0;
         preparation.waited = true;
         line_up(state, preparation);
     }
 
-    fn stopped<S: StackHost>(self: Box<Self>, state: &Arc<S>) {
+    fn stopped(self: Box<Self>, server: &crate::server::job_line::LineServer) {
+        let state = &server.get::<S>();
         line_up(state, self.0);
     }
 }
@@ -536,8 +539,7 @@ fn retry_later<S: StackHost>(state: &Arc<S>, preparation: Preparation) {
     let database_id = preparation.ctx.id.clone();
     let due = Instant::now() + journal::RETRY_EVERY;
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .preparing
         .catalogs
         .request(state, &database_id, |queue| {
@@ -556,7 +558,7 @@ fn prepare_and_queue<S: StackHost>(
     state: &Arc<S>,
     preparation: &Preparation,
 ) -> Result<Option<Vec<String>>, String> {
-    if preparation_stopped(state, preparation) {
+    if preparation_stopped(state.as_ref(), preparation) {
         return Ok(None);
     }
     // A person is waiting on it, and the server's stop waits for it.
@@ -580,14 +582,14 @@ fn prepare_and_queue<S: StackHost>(
                 _ => (**request).clone(),
             };
             let prepared = color::prepare_color_job_with_mosaic_solve(
-                state,
+                state.as_ref(),
                 ctx,
                 project_id,
                 &request,
                 super::job_priority(placement.automatic),
             )
             .map_err(|error| error.message())?;
-            if preparation_stopped(state, preparation) {
+            if preparation_stopped(state.as_ref(), preparation) {
                 return Ok(None);
             }
             let job =
@@ -605,7 +607,7 @@ fn prepare_and_queue<S: StackHost>(
             .map(|prepared| vec![((**request).clone(), prepared)])
     }
     .map_err(|error| error.message())?;
-    if preparation_stopped(state, preparation) {
+    if preparation_stopped(state.as_ref(), preparation) {
         return Ok(None);
     }
     let mut job_ids = Vec::with_capacity(parts.len());
@@ -613,13 +615,12 @@ fn prepare_and_queue<S: StackHost>(
     let mut queued = Vec::new();
     let mut cached = Vec::new();
     for (part_request, prepared) in parts {
-        if preparation_stopped(state, preparation) {
+        if preparation_stopped(state.as_ref(), preparation) {
             break;
         }
         // A build prepared under the id its request held is new too.
         let new = state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .get(&prepared.public.job_id)
             .is_none_or(|job| job.state == StackJobState::Preparing);
         let placement = Placement {
@@ -640,7 +641,7 @@ fn prepare_and_queue<S: StackHost>(
     }
     // A stop that came while the builds were queued stops the ones this
     // request queued; builds that were already in the line keep going.
-    if preparation_stopped(state, preparation) {
+    if preparation_stopped(state.as_ref(), preparation) {
         for job_id in &queued {
             state.stack_previews().request_cancel(job_id);
         }
@@ -661,7 +662,7 @@ fn end_preparation<S: StackHost>(
     preparation: &Preparation,
     outcome: Result<Option<Vec<String>>, String>,
 ) {
-    let manager = &state.stack_previews();
+    let manager = state.stack_previews();
     let slot = &preparation.job_id;
     // One the journal put back under its own id is that one again.
     let became_itself = matches!(&outcome, Ok(Some(job_ids)) if job_ids.contains(slot));
@@ -812,10 +813,9 @@ pub(super) fn start_prepared<S: StackHost>(
                     job.color_defaults = defaults;
                 });
             }
-            interrupt_automatic(state);
+            interrupt_automatic(state.as_ref());
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .get(&existing.job_id)
                 .unwrap_or(existing)
         } else {
@@ -878,7 +878,7 @@ pub(super) fn start_prepared<S: StackHost>(
 
     // Real work is about to queue: the user's build takes the worker.
     if person {
-        interrupt_automatic(state);
+        interrupt_automatic(state.as_ref());
     }
     prepared.public.automatic = placement.automatic;
     let response = prepared.public.clone();

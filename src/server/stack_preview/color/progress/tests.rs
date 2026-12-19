@@ -4,6 +4,7 @@ use super::*;
 use crate::server::stack_preview::color::tests::*;
 use crate::server::stack_preview::color::*;
 use crate::server::stack_preview::StackPreviewManager;
+use crate::server::state::AppState;
 use seiza_background::{BackgroundConfig, CorrectionMode};
 
 #[test]
@@ -37,7 +38,7 @@ fn the_job_line_hears_what_a_running_color_job_does_and_how_far_its_tool_got() {
 
 #[test]
 fn active_reports_running_color_jobs_by_phase_units() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     assert!(manager.insert_color(running_color_job("color-running", StackJobState::Running)));
     assert!(manager.insert_color(running_color_job(
         "color-finished",
@@ -63,7 +64,7 @@ fn active_reports_running_color_jobs_by_phase_units() {
 
 #[test]
 fn active_falls_back_to_channel_counts_without_phase_units() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     let mut job = running_color_job("color-legacy", StackJobState::Running);
     job.progress = StackColorProgress::default();
     job.phase = String::new();

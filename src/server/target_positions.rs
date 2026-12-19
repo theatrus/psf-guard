@@ -144,6 +144,7 @@ pub(crate) struct Queue {
 }
 
 impl CatalogWork for TargetPositions {
+    type Host = AppState;
     type Queue = Queue;
     type Status = TargetPositionsStatus;
     type Item = (Action, Arc<DatabaseContext>);

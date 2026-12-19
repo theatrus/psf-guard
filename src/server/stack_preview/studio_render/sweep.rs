@@ -32,7 +32,6 @@
 //! a render last read it, and a tool or a wait behind a person's work can
 //! outlast any age limit.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -41,7 +40,6 @@ use std::time::{Duration, SystemTime};
 
 use super::picture::{self, FILES, FOLDER, RENDERS};
 use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
 
 /// How long a store stays after a render last read it, once its document
 /// has a newer one: an earlier revision may still be on someone's screen.
@@ -262,7 +260,7 @@ pub(crate) fn forget(cache_dir: &Path, document_id: &str) {
 /// cannot be read: that says nothing of which documents are gone.
 fn live_documents<S: StackHost>(state: &S, ctx: &DatabaseContext) -> Option<HashSet<String>> {
     let _one_at_a_time = state
-        .studio
+        .studio()
         .documents_write
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -286,7 +284,7 @@ pub(super) fn after_store<S: StackHost>(
         SystemTime::now(),
         &state.stack_previews().studio_renders.stores_in_use(),
     );
-    if let Some(live) = live_documents(state, ctx) {
+    if let Some(live) = live_documents(state.as_ref(), ctx) {
         prune_deleted(&ctx.cache_dir_path, &live);
     }
 }
@@ -299,7 +297,11 @@ pub(super) fn after_store<S: StackHost>(
 ///
 /// It reads each document's record, its newest revision and the project's
 /// list of stacks, and renders nothing.
-pub(crate) fn sweep_database<S: StackHost>(state: &S, ctx: &DatabaseContext, now: SystemTime) -> usize {
+pub(crate) fn sweep_database<S: StackHost>(
+    state: &S,
+    ctx: &DatabaseContext,
+    now: SystemTime,
+) -> usize {
     if !ctx.cache_dir_path.join(FOLDER).is_dir() {
         return 0;
     }

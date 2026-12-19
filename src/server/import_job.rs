@@ -210,6 +210,7 @@ pub(crate) struct Queue {
 }
 
 impl CatalogWork for Imports {
+    type Host = AppState;
     type Queue = Queue;
     type Status = ();
     type Item = ImportRun;

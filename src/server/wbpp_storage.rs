@@ -517,6 +517,7 @@ fn remove_file(manager: &Manager, revision: u64, run: &Path, file: &File) -> std
 
 pub(crate) struct Cleanup;
 impl CatalogWork for Cleanup {
+    type Host = AppState;
     type Queue = bool;
     type Status = Status;
     type Item = ();

@@ -6,6 +6,7 @@ use super::identity::color_channel_roles;
 use super::progress::ColorProgressTracker;
 use super::queue::ColorStop;
 use super::{ColorRcAstroPlan, StackColorJob, StackColorProgressPhase, StackColorRcAstroResult};
+use crate::server::stack_preview::host::StackHost;
 use psf_studio_core::color::StackColorRole;
 use seiza_stacking::{FitsFrame, LinearImage};
 use std::collections::BTreeMap;
@@ -13,21 +14,28 @@ use std::path::Path as FsPath;
 
 /// What every step of a color job reads: the job, the folder its stacks
 /// are kept in, where it reports progress, and its stop.
-#[derive(Clone, Copy)]
-pub(super) struct ColorStep<'a> {
+pub(super) struct ColorStep<'a, S: StackHost> {
     pub(super) job: &'a StackColorJob,
     pub(super) stack_root: &'a FsPath,
-    pub(super) progress: &'a ColorProgressTracker<'a>,
+    pub(super) progress: &'a ColorProgressTracker<'a, S>,
     pub(super) stop: &'a ColorStop,
 }
+
+impl<S: StackHost> Clone for ColorStep<'_, S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S: StackHost> Copy for ColorStep<'_, S> {}
 
 /// Run each channel's deconvolution and RC-Astro tools on its own stack and
 /// put the result in its place. Deconvolution comes from, or goes to, the
 /// cache its channel card uses (`input_deconvolution_ids`); RC-Astro caches
 /// each step under the card's chain ids. A channel without tools is left as
 /// it is.
-pub(super) fn run_channel_tools(
-    step: ColorStep<'_>,
+pub(super) fn run_channel_tools<S: StackHost>(
+    step: ColorStep<'_, S>,
     pool: &crate::concurrency::ComputePool,
     frames: &mut BTreeMap<StackColorRole, FitsFrame>,
     rc_astro_schemas: &BTreeMap<StackColorRole, Vec<(String, seiza_stacking::ExternalToolSchema)>>,
@@ -86,14 +94,11 @@ pub(super) fn run_channel_tools(
                     request,
                 ) {
                     resolved_deconvolutions.insert(source.role, result.clone());
-                    state
-                        .jobs
-                        .stack_previews
-                        .update_color(&job.job_id, |current| {
-                            current
-                                .resolved_input_deconvolutions
-                                .insert(source.role, result);
-                        });
+                    state.stack_previews().update_color(&job.job_id, |current| {
+                        current
+                            .resolved_input_deconvolutions
+                            .insert(source.role, result);
+                    });
                 }
                 progress.advance(StackColorProgressPhase::DeconvolvingInputs, 1);
                 continue;
@@ -136,14 +141,11 @@ pub(super) fn run_channel_tools(
                 result
             };
             resolved_deconvolutions.insert(source.role, result.clone());
-            state
-                .jobs
-                .stack_previews
-                .update_color(&job.job_id, |current| {
-                    current
-                        .resolved_input_deconvolutions
-                        .insert(source.role, result);
-                });
+            state.stack_previews().update_color(&job.job_id, |current| {
+                current
+                    .resolved_input_deconvolutions
+                    .insert(source.role, result);
+            });
             progress.advance(StackColorProgressPhase::DeconvolvingInputs, 1);
         }
         progress.finish(StackColorProgressPhase::DeconvolvingInputs);
@@ -173,7 +175,7 @@ pub(super) fn run_channel_tools(
         let outcome = pool.install(|| {
             crate::server::stack_preview::color_steps::run_tool_chain(
                 crate::server::workers::rc_astro::RcAstroRunner {
-                    workers: &state.jobs.workers,
+                    workers: state.workers(),
                     person: !job.automatic,
                 },
                 psf_studio_core::tools::chain::ChainSteps {
@@ -221,12 +223,9 @@ pub(super) fn run_channel_tools(
         };
         frame.image = outcome.image;
         resolved_rc_astro.insert(source.role, result.clone());
-        state
-            .jobs
-            .stack_previews
-            .update_color(&job.job_id, |current| {
-                current.resolved_input_rc_astro.insert(source.role, result);
-            });
+        state.stack_previews().update_color(&job.job_id, |current| {
+            current.resolved_input_rc_astro.insert(source.role, result);
+        });
         progress.advance(StackColorProgressPhase::RcAstroInputs, steps);
     }
     progress.finish(StackColorProgressPhase::RcAstroInputs);
@@ -236,9 +235,9 @@ pub(super) fn run_channel_tools(
 /// Run (or reuse) the RC-Astro chain on the aligned, normalized color
 /// channels as one three-channel image, and put each channel back. Every
 /// step is cached under `plan.chain`, so a stop keeps the finished ones.
-pub(super) fn run_color_rc_astro(
+pub(super) fn run_color_rc_astro<S: StackHost>(
     workers: &crate::server::workers::Workers,
-    step: ColorStep<'_>,
+    step: ColorStep<'_, S>,
     plan: &ColorRcAstroPlan,
     config: &super::super::rc_astro::RcAstroProcessing,
     images: &mut BTreeMap<StackColorRole, LinearImage>,

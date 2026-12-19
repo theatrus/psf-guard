@@ -4,9 +4,8 @@
 
 use std::sync::Arc;
 
-use super::{Dispatch, JobLine, Lane, Worker};
+use super::{Dispatch, JobLine, Lane, LineHost, LineServer, Worker};
 use crate::concurrency::Priority;
-use crate::server::state::AppState;
 
 /// How an entry runs, decided when it starts: a person can adopt
 /// automatic work while it is queued.
@@ -17,34 +16,35 @@ pub struct Turn {
     pub pauses_background_work: bool,
 }
 
-/// How the dispatchers of a line on this server run its entries.
-pub struct DispatchRules {
+/// How the dispatchers of a line on a server of type `H` run its entries.
+/// A line implements it on a type of its own.
+pub trait DispatchRules<H>: 'static {
     /// The line's name in the log: `stack`, `WBPP`.
-    pub name: &'static str,
-    /// The line, read from the server state.
-    pub line: fn(&AppState) -> &JobLine,
+    const NAME: &'static str;
     /// The lanes that get a dispatcher.
-    pub lanes: &'static [Lane],
+    const LANES: &'static [Lane];
+    /// The line, read from the server.
+    fn line(state: &H) -> &JobLine;
     /// How the entry with the given id runs.
-    pub turn: fn(&AppState, &str) -> Turn,
+    fn turn(state: &H, id: &str) -> Turn;
     /// Whether an automatic entry may start now. While this returns false,
     /// such as while a person's work runs elsewhere on the server, the
     /// dispatcher passes over automatic entries.
-    pub automatic_may_start: fn(&AppState) -> bool,
+    fn automatic_may_start(state: &H) -> bool;
 }
 
 impl JobLine {
     /// Start the dispatcher of each lane in `rules` that has none running.
-    pub fn ensure_dispatching(&self, state: &Arc<AppState>, rules: &'static DispatchRules) {
+    pub fn ensure_dispatching<H: LineHost, R: DispatchRules<H>>(&self, state: &Arc<H>) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            tracing::warn!("No runtime to dispatch the {} line on", rules.name);
+            tracing::warn!("No runtime to dispatch the {} line on", R::NAME);
             return;
         };
         let mut dispatchers = self
             .dispatchers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for &lane in rules.lanes {
+        for &lane in R::LANES {
             if dispatchers
                 .get(&lane)
                 .is_some_and(|dispatcher| !dispatcher.is_finished())
@@ -53,7 +53,7 @@ impl JobLine {
             }
             dispatchers.insert(
                 lane,
-                runtime.spawn(dispatch(Arc::clone(state), rules, lane)),
+                runtime.spawn(dispatch::<H, R>(Arc::clone(state), lane)),
             );
         }
     }
@@ -61,12 +61,13 @@ impl JobLine {
 
 /// A lane's dispatcher: runs each entry in order on this server, and settles
 /// each entry that was stopped while queued.
-async fn dispatch(state: Arc<AppState>, rules: &'static DispatchRules, lane: Lane) {
+async fn dispatch<H: LineHost, R: DispatchRules<H>>(state: Arc<H>, lane: Lane) {
+    let server = LineServer::new(Arc::clone(&state));
     loop {
-        let next = (rules.line)(&state)
-            .next_when(lane, || (rules.automatic_may_start)(&state))
+        let next = R::line(&state)
+            .next_when(lane, || R::automatic_may_start(&state))
             .await;
-        let state = Arc::clone(&state);
+        let (state, server) = (Arc::clone(&state), server.clone());
         match next {
             Dispatch::Run {
                 id,
@@ -74,7 +75,7 @@ async fn dispatch(state: Arc<AppState>, rules: &'static DispatchRules, lane: Lan
                 mut task,
                 lease,
             } => {
-                if let Some(work) = task.take_future(&state, &stop) {
+                if let Some(work) = task.take_future(&server, &stop) {
                     // Awaited on the runtime, which drops it when the
                     // server stops, as it drops other async work.
                     tokio::spawn(async move {
@@ -83,19 +84,19 @@ async fn dispatch(state: Arc<AppState>, rules: &'static DispatchRules, lane: Lan
                     });
                     continue;
                 }
-                let turn = (rules.turn)(&state, &id);
+                let turn = R::turn(&state, &id);
                 let person = turn
                     .pauses_background_work
                     .then(|| state.begin_named_interactive_job(task.what()));
                 tokio::task::spawn_blocking(move || {
-                    let worker = Worker::this_server(&state, &stop, turn.priority);
-                    task.run(&state, &worker);
+                    let worker = Worker::this_server(&server, &stop, turn.priority);
+                    task.run(&server, &worker);
                     drop(person);
                     drop(lease);
                 });
             }
             Dispatch::Stopped { task, .. } => {
-                tokio::task::spawn_blocking(move || task.stopped(&state));
+                tokio::task::spawn_blocking(move || task.stopped(&server));
             }
         }
     }

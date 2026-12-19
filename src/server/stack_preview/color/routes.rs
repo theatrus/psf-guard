@@ -1,8 +1,6 @@
 //! The color preview routes: the catalog of what a target can compose, a
 //! job's state, and its image, FITS file and plate solution.
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use super::super::{
     StackJobState, StackPreviewImageQuery, StackPreviewImageSize, StackPreviewManager,
     MAX_REMEMBERED_JOBS,
@@ -19,7 +17,7 @@ use super::storage::{
 use super::{emission, StackColorCatalog, StackColorJob, StackColorRequest};
 use crate::file_body::file_body;
 use crate::server::extract::DbContext;
-use crate::server::state::AppState;
+use crate::server::stack_preview::host::StackHost;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::StatusCode;
@@ -30,7 +28,7 @@ use psf_guard_api::response::ApiResponse;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-impl StackPreviewManager {
+impl<S: StackHost> StackPreviewManager<S> {
     /// Whether another queued or running composition than `except` prepares
     /// the inputs `input_id` names.
     pub(super) fn color_inputs_in_flight(&self, input_id: &str, except: &str) -> bool {
@@ -113,7 +111,7 @@ pub async fn get_stack_color_catalog<S: StackHost>(
     let targets = availability(&sources);
     let mut jobs = load_latest_colors(&ctx, project_id)?.jobs;
     for job in &mut jobs {
-        job.outdated_reason = color_job_outdated_reason(&ctx, &state.astrometry(), job, &latest)?;
+        job.outdated_reason = color_job_outdated_reason(&ctx, state.astrometry(), job, &latest)?;
         job.outdated = job.outdated_reason.is_some();
     }
     jobs.sort_by(|left, right| {

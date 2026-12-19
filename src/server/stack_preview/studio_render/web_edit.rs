@@ -20,7 +20,6 @@
 //! changes a document in memory, and the picture is rendered by the job
 //! the render route queues.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -38,7 +37,6 @@ use super::picture::{self, Draft, Wanted};
 use crate::auth_registry::unix_now;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::state::AppState;
 use crate::studio::{
     apply_edits, control_value, palettes_for, recipes_for, shown_controls, step_controls,
     tree_rows, Document, EditCommand, LayerRecord, LayerSource, MaskRecord, Place, Row, StageKind,
@@ -427,8 +425,7 @@ fn tool_notes<S: StackHost>(
 ) -> Result<HashMap<Uuid, String>, AppError> {
     let looked = super::look(state, ctx, document_id, wanted)?;
     let mut notes = HashMap::new();
-    for (step, why) in
-        picture::unavailable_linear_tools(&looked.picture.document, &state.workers())
+    for (step, why) in picture::unavailable_linear_tools(&looked.picture.document, state.workers())
     {
         notes.insert(
             step,
@@ -656,8 +653,7 @@ fn kept_draft<S: StackHost>(
         )));
     }
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .studio_renders
         .draft(database_id, document_id, sha)
         .ok_or_else(|| AppError::NotFoundMessage(super::DRAFT_GONE.into()))
@@ -676,7 +672,7 @@ fn record_of<S: StackHost>(
         )));
     }
     let _one_at_a_time = state
-        .studio
+        .studio()
         .documents_write
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -733,7 +729,7 @@ pub async fn tree_route<S: StackHost>(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let answer = off_the_runtime(move || {
         tree(
-            &job_state,
+            job_state.as_ref(),
             &job_ctx,
             &id,
             query.revision,
@@ -796,22 +792,21 @@ pub async fn edit_route<S: StackHost>(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let answer = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
-        let record = record_of(state, ctx, &id)?;
+        let record = record_of(state.as_ref(), ctx, &id)?;
         let wanted = match &body.base {
             Base::Revision(revision) => Wanted::Revision(*revision),
-            Base::Draft(sha) => Wanted::Draft(kept_draft(state, &ctx.id, &id, sha)?),
+            Base::Draft(sha) => Wanted::Draft(kept_draft(state.as_ref(), &ctx.id, &id, sha)?),
         };
-        let base = picture::load(state, ctx, &id, &wanted)?;
+        let base = picture::load(state.as_ref(), ctx, &id, &wanted)?;
         let (edited, commands) = apply_edits(&base.document, commands)
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
         let draft =
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .studio_renders
                 .keep_draft(&ctx.id, &id, Draft::new(edited));
         let before = rows_of(&base.document, &HashMap::new());
-        let notes = tool_notes(state, ctx, &id, &Wanted::Draft(draft.clone()));
+        let notes = tool_notes(state.as_ref(), ctx, &id, &Wanted::Draft(draft.clone()));
         let tree = tree_of(
             &record,
             &draft.document,
@@ -874,7 +869,7 @@ pub async fn save_route<S: StackHost>(
     Json(body): Json<SaveRequest>,
 ) -> Result<Response, AppError> {
     let by = saved_by(access);
-    let draft = kept_draft(&state, &ctx.id, &id, &body.draft)?;
+    let draft = kept_draft(state.as_ref(), &ctx.id, &id, &body.draft)?;
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let saved = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
@@ -884,12 +879,12 @@ pub async fn save_route<S: StackHost>(
             )));
         }
         let _one_at_a_time = state
-            .studio
+            .studio()
             .documents_write
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        crate::server::studio_home::refuse_write_during_move(state, &ctx.id)?;
-        let store = picture::documents(state, ctx)?;
+        state.refuse_studio_write_during_move(&ctx.id)?;
+        let store = picture::documents(state.as_ref(), ctx)?;
         let record = store
             .record(&id)
             .map_err(|error| AppError::BadRequest(error.to_string()))?

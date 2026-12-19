@@ -9,12 +9,12 @@ mod activity;
 pub mod artifact;
 pub mod automatic;
 mod build_set;
-pub mod host;
 pub mod calibration_masters;
 pub mod color;
 pub mod color_calibration;
 mod color_memory;
 pub mod color_steps;
+pub mod host;
 mod janitor;
 pub mod journal;
 mod line_work;
@@ -34,9 +34,8 @@ pub mod studio_render;
 pub mod studio_sources;
 pub mod wbpp_stacks;
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use crate::concurrency::Stop;
+use crate::server::stack_preview::host::StackHost;
 pub use activity::{
     cancel_stack_activity_job, get_stack_activity, move_stack_job, run_scheduled_refresh_now,
     skip_scheduled_refresh, MoveStackJobRequest, ScheduledRefreshRequest,
@@ -98,7 +97,6 @@ use crate::sequence_analysis::{
 use crate::server::database_context::DatabaseContext;
 use crate::server::exposure_groups::{ExposureGroup, ProjectExposureGroups};
 use crate::server::extract::DbContext;
-use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 // A channel's integration, its checkpoint and the types they share live in
@@ -976,7 +974,7 @@ fn color_activity(job: &color::StackColorJob) -> StackActivityEntry {
     }
 }
 
-pub struct StackPreviewManager {
+pub struct StackPreviewManager<S: StackHost> {
     jobs: Mutex<HashMap<String, StackPreviewJob>>,
     color_jobs: Mutex<HashMap<String, color::StackColorJob>>,
     artifact_jobs: Mutex<HashMap<String, artifact::ArtifactSearchJob>>,
@@ -1007,18 +1005,18 @@ pub struct StackPreviewManager {
     /// the next poll.
     stretch_runs: stretch::StretchRuns,
     /// Builds a person asked for that wait to be prepared, in click order.
-    preparing: build_set::PreparationLine,
+    preparing: build_set::PreparationLine<S>,
     /// Splits of one-shot-color stacks a person started by choosing a mode,
     /// and the projects whose build is publishing its cards.
-    osc_splits: osc_bands::OscSplitLine,
+    osc_splits: osc_bands::OscSplitLine<S>,
     /// PSF Studio pictures the server prepares and renders.
-    pub(crate) studio_renders: studio_render::StudioRenderLine,
+    pub(crate) studio_renders: studio_render::StudioRenderLine<S>,
     /// The longest the next turn is kept for a person's re-apply that has
     /// not joined the line yet, once that turn holds anything up.
     turn_held_for: std::time::Duration,
 }
 
-impl StackPreviewManager {
+impl<S: StackHost> StackPreviewManager<S> {
     pub fn new() -> Self {
         Self {
             jobs: Mutex::new(HashMap::new()),
@@ -1615,7 +1613,7 @@ impl StackPreviewManager {
 }
 
 #[cfg(test)]
-impl StackPreviewManager {
+impl<S: StackHost> StackPreviewManager<S> {
     /// Put a build that does nothing in line under `job_id`, stopped by its
     /// own flag.
     pub(super) fn queue_test_build(&self, job_id: &str) {
@@ -1642,7 +1640,7 @@ impl StackPreviewManager {
     }
 }
 
-impl Default for StackPreviewManager {
+impl<S: StackHost> Default for StackPreviewManager<S> {
     fn default() -> Self {
         Self::new()
     }
@@ -1817,8 +1815,7 @@ pub(super) fn persist_latest_and_reapply<S: StackHost>(
     // A page that reads the project's channels meanwhile is told a split is
     // under way, and reads again until this ends.
     let publishing = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .osc_splits
         .begin_publishing(&ctx.id, job.project_id);
     let moved = state.stack_previews().persist_latest(ctx, job)?;
@@ -1858,8 +1855,7 @@ pub async fn cancel_stack_preview_job<S: StackHost>(
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
     let job = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .get(&job_id)
         .ok_or(AppError::NotFound)?;
     if job.database_id != ctx.id || job.project_id != project_id {
@@ -1872,8 +1868,7 @@ pub async fn cancel_stack_preview_job<S: StackHost>(
     }
     Ok(Json(ApiResponse::success(
         state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .get(&job_id)
             .unwrap_or(job)
             .for_client(),
@@ -1967,10 +1962,7 @@ pub async fn import_wbpp_stacks<S: StackHost>(
             crate::server::wbpp_run::last_target(&store),
         )
     };
-    let protected = state
-        .jobs
-        .wbpp_storage
-        .protect(output_dir.parent().unwrap_or(&output_dir));
+    let protected = state.protect_wbpp_output(output_dir.parent().unwrap_or(&output_dir));
     let ctx = Arc::clone(&ctx.0);
     let target_id = request.target_id.or(last_target);
     tokio::task::spawn_blocking(move || {
@@ -2107,7 +2099,7 @@ pub async fn get_latest_stack_previews<S: StackHost>(
         let group = &mut entry.group;
         group.color_calibration_outdated = preview_calibration_outdated(group, || {
             osc_calibration_source(
-                &state,
+                state.as_ref(),
                 &ctx,
                 group.reference_image_id,
                 group.sky_orientation.clone(),
@@ -2358,7 +2350,7 @@ pub async fn apply_stack_preview_stretch<S: StackHost>(
         !query.poll,
     )
     .await?;
-    Ok(stretch::apply_response(result, &state.stack_previews()))
+    Ok(stretch::apply_response(result, state.stack_previews()))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -2377,7 +2369,7 @@ pub async fn get_stack_preview_processing<S: StackHost>(
     let source = stack_processing_source(&state, &ctx, &job_id, group_index)?;
     validate_processing_revision(query.v.as_deref(), &source.revision)?;
     let mut preview = stretch::selected_or_carried(
-        &state.stack_previews(),
+        state.stack_previews(),
         &ctx.stack_root,
         &source.key,
         &source.revision,
@@ -2500,7 +2492,7 @@ fn stack_processing_source<S: StackHost>(
         group_index: group.index,
         calibration: (group.output_channels == 3).then(|| {
             osc_calibration_source(
-                state,
+                state.as_ref(),
                 ctx,
                 group.reference_image_id,
                 group.sky_orientation.clone(),
@@ -2930,12 +2922,12 @@ pub fn spawn_janitor<S: StackHost>(state: &Arc<S>) {
                 }
                 // A sweep under way finishes the files it is moving.
                 let work = state
-                    .shutdown
+                    .shutdown()
                     .hold(format!("stack folder sweep (db={})", ctx.id));
                 let state = Arc::clone(&state);
                 let _ = tokio::task::spawn_blocking(move || {
                     let _work = work;
-                    sweep_database(&state, &ctx)
+                    sweep_database(state.as_ref(), &ctx)
                 })
                 .await;
             }
@@ -3060,7 +3052,7 @@ fn sweep_database<S: StackHost>(state: &S, ctx: &DatabaseContext) {
         );
     }
     state.stack_previews().prune_cache(&ctx.stack_root);
-    crate::server::master_cleanup::sweep(state, ctx, std::time::SystemTime::now());
+    state.sweep_masters(ctx, std::time::SystemTime::now());
 }
 
 /// Every `<prefix>*.json` index in a folder, or the first that could not be

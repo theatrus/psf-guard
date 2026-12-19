@@ -169,6 +169,7 @@ pub(crate) struct Queue {
 }
 
 impl CatalogWork for Duplicates {
+    type Host = AppState;
     type Queue = Queue;
     type Status = DuplicateJobStatus;
     type Item = (Action, Arc<DatabaseContext>);

@@ -5,7 +5,7 @@ use super::{
     StackColorPhaseProgress, StackColorProcessing, StackColorProgress, StackColorProgressPhase,
     StackColorProgressState,
 };
-use crate::server::state::AppState;
+use crate::server::stack_preview::host::StackHost;
 use psf_studio_core::color::StackColorRole;
 use std::sync::Arc;
 
@@ -180,12 +180,12 @@ pub(super) fn color_progress(
     }
 }
 
-pub(super) struct ColorProgressTracker<'a> {
-    pub(super) state: &'a Arc<AppState>,
+pub(super) struct ColorProgressTracker<'a, S: StackHost> {
+    pub(super) state: &'a Arc<S>,
     pub(super) job_id: &'a str,
 }
 
-impl ColorProgressTracker<'_> {
+impl<S: StackHost> ColorProgressTracker<'_, S> {
     pub(super) fn begin(
         &self,
         phase: StackColorProgressPhase,
@@ -195,8 +195,7 @@ impl ColorProgressTracker<'_> {
     ) {
         let label = label.into();
         self.state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_color(self.job_id, |job| {
                 job.phase = label.clone();
                 job.progress.active_phase = Some(phase);
@@ -217,8 +216,7 @@ impl ColorProgressTracker<'_> {
 
     pub(super) fn advance(&self, phase: StackColorProgressPhase, units: usize) {
         self.state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_color(self.job_id, |job| {
                 job.progress.partial_units = 0.0;
                 if let Some(entry) = job
@@ -237,8 +235,7 @@ impl ColorProgressTracker<'_> {
 
     pub(super) fn finish(&self, phase: StackColorProgressPhase) {
         self.state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_color(self.job_id, |job| {
                 job.progress.partial_units = 0.0;
                 if let Some(entry) = job
@@ -258,8 +255,7 @@ impl ColorProgressTracker<'_> {
     pub(super) fn skip(&self, phase: StackColorProgressPhase, label: impl Into<String>) {
         let label = label.into();
         self.state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_color(self.job_id, |job| {
                 job.progress.partial_units = 0.0;
                 if let Some(entry) = job
@@ -280,8 +276,7 @@ impl ColorProgressTracker<'_> {
     pub(super) fn reuse(&self, phase: StackColorProgressPhase, label: impl Into<String>) {
         let label = label.into();
         self.state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_color(self.job_id, |job| {
                 job.progress.partial_units = 0.0;
                 if let Some(entry) = job
@@ -304,8 +299,7 @@ impl ColorProgressTracker<'_> {
     pub(super) fn partial(&self, units: usize, fraction: f32) {
         let done = f64::from(fraction.clamp(0.0, 1.0)) * units as f64;
         self.state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_color(self.job_id, |job| {
                 job.progress.partial_units = done;
             });
@@ -313,8 +307,7 @@ impl ColorProgressTracker<'_> {
 
     pub(super) fn fail_active(&self) {
         self.state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_color(self.job_id, |job| {
                 let Some(active) = job.progress.active_phase else {
                     return;

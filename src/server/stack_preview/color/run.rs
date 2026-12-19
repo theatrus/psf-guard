@@ -1,8 +1,6 @@
 //! Running a composition as a job: the run itself, the record of how it
 //! ended, and the steps its memory estimate counts.
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use super::super::{color_memory, StackJobState};
 use super::compose::{compose_color, ColorPlans};
 use super::progress::ColorProgressTracker;
@@ -11,11 +9,15 @@ use super::sources::{load_latest_stacks, validate_current_color_sources};
 use super::storage::persist_color_manifest;
 use super::{PreparedColorJob, StackColorJob, StackColorProgressPhase, StackColorProgressState};
 use crate::concurrency::Stop;
-use crate::server::state::AppState;
+use crate::server::stack_preview::host::StackHost;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
-pub(super) fn run_color_job<S: StackHost>(state: &Arc<S>, prepared: PreparedColorJob, cancel: Stop) {
+pub(super) fn run_color_job<S: StackHost>(
+    state: &Arc<S>,
+    prepared: PreparedColorJob,
+    cancel: Stop,
+) {
     let stop = ColorStop { cancel };
     let job_id = prepared.public.job_id.clone();
     state.stack_previews().update_color(&job_id, |job| {
@@ -83,8 +85,7 @@ pub(super) fn run_color_job<S: StackHost>(state: &Arc<S>, prepared: PreparedColo
                             Ok(())
                         } else {
                             state
-                                .jobs
-                                .stack_previews
+                                .stack_previews()
                                 .persist_latest_color(&prepared.stack_root, &completed)
                         }
                     });

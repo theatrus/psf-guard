@@ -2,9 +2,8 @@
 //! groups on the worker, rendering their previews, and publishing what the
 //! build made.
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use super::*;
+use crate::server::stack_preview::host::StackHost;
 
 /// Whether every channel reached a state the job cannot improve on. A channel
 /// that stopped short is not settled: it is work the stop took away.
@@ -206,8 +205,11 @@ pub(super) fn job_priority(automatic: bool) -> crate::concurrency::Priority {
 }
 
 /// Stack each channel of a prepared build, recording how each one went.
-pub(super) fn execute_build(prepared: PreparedJob, worker: &Worker<'_>) -> BuildOutput {
-    let state = worker.server();
+pub(super) fn execute_build<S: StackHost>(
+    prepared: PreparedJob,
+    worker: &Worker<'_>,
+) -> BuildOutput {
+    let state = &worker.server::<S>();
     let cancel = worker.stop_flag();
     let job_id = prepared.public.job_id.clone();
     let database_id = prepared.public.database_id.clone();
@@ -275,24 +277,21 @@ pub(super) fn execute_build(prepared: PreparedJob, worker: &Worker<'_>) -> Build
                 job.groups[group.index].calibration_progress = None;
                 job.groups[group.index].live_preview = None;
             });
-            state
-                .jobs
-                .stack_previews
-                .update(&job_id, |job| match result {
-                    Ok(GroupOutcome::Built) => {
-                        job.groups[group.index].state = StackGroupState::Ready;
-                        job.groups[group.index].phase = "ready".into();
-                    }
-                    Ok(GroupOutcome::Cancelled) => {
-                        job.groups[group.index].state = StackGroupState::Cancelled;
-                        job.groups[group.index].phase = "cancelled".into();
-                    }
-                    Err(error) => {
-                        job.groups[group.index].state = StackGroupState::Error;
-                        job.groups[group.index].phase = "error".into();
-                        job.groups[group.index].error = Some(error);
-                    }
-                });
+            state.stack_previews().update(&job_id, |job| match result {
+                Ok(GroupOutcome::Built) => {
+                    job.groups[group.index].state = StackGroupState::Ready;
+                    job.groups[group.index].phase = "ready".into();
+                }
+                Ok(GroupOutcome::Cancelled) => {
+                    job.groups[group.index].state = StackGroupState::Cancelled;
+                    job.groups[group.index].phase = "cancelled".into();
+                }
+                Err(error) => {
+                    job.groups[group.index].state = StackGroupState::Error;
+                    job.groups[group.index].phase = "error".into();
+                    job.groups[group.index].error = Some(error);
+                }
+            });
         }
     }));
     let cancelled = cancel.requested();
@@ -520,8 +519,7 @@ pub(super) fn run_group<S: StackHost>(
         status.phase = "stacking".into();
     });
     let (group_target_id, group_filter_name, group_exposure_key) = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .get(job_id)
         .map(|job| {
             let status = &job.groups[group.index];
@@ -585,7 +583,7 @@ pub(super) fn run_group<S: StackHost>(
             .map_err(|error| error.to_string())?;
         // On the build's leased pool, as everything this build computes.
         let (wcs, source) =
-            pool.install(|| resolve_stack_wcs(state, &ctx, &group.frames[0], &headers))?;
+            pool.install(|| resolve_stack_wcs(state.as_ref(), &ctx, &group.frames[0], &headers))?;
         state.stack_previews().update(job_id, |job| {
             job.groups[group.index].phase = "stacking".into();
         });
@@ -600,7 +598,7 @@ pub(super) fn run_group<S: StackHost>(
         state.stack_previews().update(job_id, |job| {
             job.groups[group.index].phase = "placing the comet".into();
         });
-        pool.install(|| place_comet(state, &ctx, &mut group))?;
+        pool.install(|| place_comet(state.as_ref(), &ctx, &mut group))?;
         let placed = group.comet.as_ref().and_then(|comet| comet.placed.clone());
         state.stack_previews().update(job_id, |job| {
             let status = &mut job.groups[group.index];
@@ -624,8 +622,7 @@ pub(super) fn run_group<S: StackHost>(
     // What the card lists before the stack begins, such as the frames the
     // build left out: a worker, and this server after it, start from it.
     let listed_before = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .get(job_id)
         .and_then(|job| {
             job.groups
@@ -640,7 +637,7 @@ pub(super) fn run_group<S: StackHost>(
             job_id,
             index: group.index,
             live: Some(live::Publisher::new(
-                state,
+                state.as_ref(),
                 stack_root,
                 job_id,
                 group.index,
@@ -685,83 +682,83 @@ pub(super) fn run_group<S: StackHost>(
     }
     // A worker from an earlier release would stack a comet group on its
     // stars, unaware of the track, so comet groups stack on this server.
-    let (integrated, lease, pool) = if remote_channel::wanted(state) && group.comet.is_none() {
-        drop(pool);
-        drop(lease);
-        let mut events = CardEvents {
-            state,
-            job_id,
-            index: group.index,
-            live: None,
-            stack_root,
-            database_id,
-            identity: identity.clone(),
-            listed_before: Some(listed_before.clone()),
-        };
-        let remote = remote_channel::run_on_worker(
-            state,
-            remote_channel::RemoteChannel {
+    let (integrated, lease, pool) =
+        if remote_channel::wanted(state.as_ref()) && group.comet.is_none() {
+            drop(pool);
+            drop(lease);
+            let mut events = CardEvents {
+                state,
                 job_id,
-                automatic: state.stack_previews().is_automatic(job_id),
-                group: &group,
-                plan: &plan,
-                checkpoint: checkpoint.clone(),
-                accepted_only,
-                scoring,
-                method,
-                gpu,
-                order,
-                calibration_fingerprint: &calibration_fingerprint,
+                index: group.index,
+                live: None,
+                stack_root,
+                database_id,
                 identity: identity.clone(),
-                orientation: &orientation,
-                outputs: &outputs,
-                cancel,
-            },
-            &mut events,
-        );
-        let lease = state.lease_workers(priority, budget.workers);
-        let pool = crate::concurrency::ComputePool::take("stack-preview", lease.workers)
-            .map_err(|error| error.to_string())?;
-        let integrated = match remote {
-            Ok(outcome) => outcome,
-            // Under workers first, this server stacks a channel no worker
-            // could take, or one a worker failed, such as when it ran out
-            // of memory. A channel its frames made fail, such as a mosaic
-            // whose frames joined from too few panels, would fail the same
-            // way here.
-            Err(
-                remote_channel::NotStacked::NoWorker(message)
-                | remote_channel::NotStacked::Failed(message),
-            ) if state
-                .jobs
-                .workers
-                .board
-                .placement(crate::remote_work::protocol::TaskKind::StackChannel)
-                .allows(true) =>
-            {
-                tracing::warn!(job_id, "{message}; this server stacks the channel");
-                add_note_to(
-                    state,
+                listed_before: Some(listed_before.clone()),
+            };
+            let remote = remote_channel::run_on_worker(
+                state,
+                remote_channel::RemoteChannel {
                     job_id,
-                    group.index,
-                    &format!("{message}; stacked on this server"),
-                );
-                stack_here(&pool, checkpoint).map_err(|error| error.to_string())?
-            }
-            Err(
-                remote_channel::NotStacked::NoWorker(message)
-                | remote_channel::NotStacked::Failed(message)
-                | remote_channel::NotStacked::Inputs(message),
-            ) => return Err(message),
+                    automatic: state.stack_previews().is_automatic(job_id),
+                    group: &group,
+                    plan: &plan,
+                    checkpoint: checkpoint.clone(),
+                    accepted_only,
+                    scoring,
+                    method,
+                    gpu,
+                    order,
+                    calibration_fingerprint: &calibration_fingerprint,
+                    identity: identity.clone(),
+                    orientation: &orientation,
+                    outputs: &outputs,
+                    cancel,
+                },
+                &mut events,
+            );
+            let lease = state.lease_workers(priority, budget.workers);
+            let pool = crate::concurrency::ComputePool::take("stack-preview", lease.workers)
+                .map_err(|error| error.to_string())?;
+            let integrated = match remote {
+                Ok(outcome) => outcome,
+                // Under workers first, this server stacks a channel no worker
+                // could take, or one a worker failed, such as when it ran out
+                // of memory. A channel its frames made fail, such as a mosaic
+                // whose frames joined from too few panels, would fail the same
+                // way here.
+                Err(
+                    remote_channel::NotStacked::NoWorker(message)
+                    | remote_channel::NotStacked::Failed(message),
+                ) if state
+                    .workers()
+                    .board
+                    .placement(crate::remote_work::protocol::TaskKind::StackChannel)
+                    .allows(true) =>
+                {
+                    tracing::warn!(job_id, "{message}; this server stacks the channel");
+                    add_note_to(
+                        state.as_ref(),
+                        job_id,
+                        group.index,
+                        &format!("{message}; stacked on this server"),
+                    );
+                    stack_here(&pool, checkpoint).map_err(|error| error.to_string())?
+                }
+                Err(
+                    remote_channel::NotStacked::NoWorker(message)
+                    | remote_channel::NotStacked::Failed(message)
+                    | remote_channel::NotStacked::Inputs(message),
+                ) => return Err(message),
+            };
+            (integrated, lease, pool)
+        } else {
+            (
+                stack_here(&pool, checkpoint).map_err(|error| error.to_string())?,
+                lease,
+                pool,
+            )
         };
-        (integrated, lease, pool)
-    } else {
-        (
-            stack_here(&pool, checkpoint).map_err(|error| error.to_string())?,
-            lease,
-            pool,
-        )
-    };
     let _held = lease;
     let built = match integrated {
         integrate::ChannelOutcome::Built(built) => built,
@@ -769,7 +766,7 @@ pub(super) fn run_group<S: StackHost>(
     };
     pool.install(|| {
         render_group_previews(
-            state,
+            state.as_ref(),
             &ctx,
             stack_root,
             job_id,
@@ -825,12 +822,12 @@ fn add_note_to<S: StackHost>(state: &S, job_id: &str, index: usize, sentence: &s
 }
 
 /// A channel's integration, as it shows on this server's build card.
-pub(super) struct CardEvents<'a> {
-    pub(super) state: &'a Arc<AppState>,
+pub(super) struct CardEvents<'a, S: StackHost> {
+    pub(super) state: &'a Arc<S>,
     pub(super) job_id: &'a str,
     pub(super) index: usize,
     /// The running image, for a channel this server stacks.
-    pub(super) live: Option<live::Publisher<'a>>,
+    pub(super) live: Option<live::Publisher<'a, S>>,
     pub(super) stack_root: &'a FsPath,
     pub(super) database_id: &'a str,
     pub(super) identity: integrate::CheckpointIdentity,
@@ -840,17 +837,16 @@ pub(super) struct CardEvents<'a> {
     pub(super) listed_before: Option<Vec<StackFrameDecision>>,
 }
 
-impl CardEvents<'_> {
+impl<S: StackHost> CardEvents<'_, S> {
     fn update(&self, change: impl FnOnce(&mut StackGroupStatus)) {
         let index = self.index;
         self.state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update(self.job_id, |job| change(&mut job.groups[index]));
     }
 }
 
-impl integrate::ChannelEvents for CardEvents<'_> {
+impl<S: StackHost> integrate::ChannelEvents for CardEvents<'_, S> {
     fn calibration_note(&mut self, note: String) {
         self.update(|status| {
             let calibration = &mut status.calibration;
@@ -881,8 +877,7 @@ impl integrate::ChannelEvents for CardEvents<'_> {
         if self.listed_before.is_none() {
             self.listed_before = Some(
                 self.state
-                    .jobs
-                    .stack_previews
+                    .stack_previews()
                     .get(self.job_id)
                     .and_then(|job| job.groups.get(self.index).map(|group| group.frames.clone()))
                     .unwrap_or_default(),
@@ -977,7 +972,7 @@ impl integrate::ChannelEvents for CardEvents<'_> {
 
     fn worker_image(&mut self, png: &[u8], accepted: u32) {
         live::show_received(
-            self.state,
+            self.state.as_ref(),
             self.stack_root,
             self.job_id,
             self.index,
@@ -1005,15 +1000,14 @@ pub(super) fn render_group_previews<S: StackHost>(
 ) -> Result<(), String> {
     let calibrated = if image.channels == 3 {
         let status = state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .get(job_id)
             .and_then(|job| job.groups.get(group_index).cloned());
         let stack_path = fits_path(stack_root, job_id, group_index);
         if status.as_ref().is_some_and(|group| {
             super::canvas_astrometry::is_mosaic(group.sky_orientation.as_ref())
         }) && state.astrometry().gaia_photometry_signature().is_some()
-            && let Err(error) = super::canvas_astrometry::ensure(&state.astrometry(), &stack_path)
+            && let Err(error) = super::canvas_astrometry::ensure(state.astrometry(), &stack_path)
         {
             tracing::warn!(%job_id, group_index, %error, "Could not plate solve the OSC mosaic for color calibration");
         }
@@ -1025,7 +1019,7 @@ pub(super) fn render_group_previews<S: StackHost>(
             &stack_path,
         );
         let plan = source.plan(color_calibration::StackColorCalibration::default());
-        let open_catalog = || color_calibration::OpenedGaia::open(&state.astrometry());
+        let open_catalog = || color_calibration::OpenedGaia::open(state.astrometry());
         let (calibrated, outcome) =
             color_calibration::calibrate_stack(&plan, image, clipped, &open_catalog);
         let basis = source.basis();
@@ -1149,7 +1143,7 @@ pub(super) fn resolve_stack_wcs<S: StackHost>(
         return Ok(resolved);
     }
     let analysis = state
-        .astrometry
+        .astrometry()
         .solve_image(
             reference.image_id,
             &reference.path,

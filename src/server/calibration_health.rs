@@ -210,6 +210,7 @@ pub(crate) struct HealthStatus {
 }
 
 impl CatalogWork for CalibrationHealth {
+    type Host = AppState;
     type Queue = Queue;
     type Status = HealthStatus;
     type Item = ();

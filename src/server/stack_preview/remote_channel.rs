@@ -19,7 +19,6 @@
 //! This server stacks its own builds in process; only a worker on another
 //! machine claims this task.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::collections::BTreeMap;
 
@@ -779,6 +778,7 @@ fn place(source: &FsPath, destination: &FsPath) -> Result<(), String> {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::*;
+    use crate::server::state::AppState;
 
     /// What a stacked channel made, to compare.
     pub(crate) struct Stacked {

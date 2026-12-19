@@ -43,7 +43,9 @@ pub mod latest;
 mod tracked;
 mod work;
 pub use dispatch::{DispatchRules, Turn};
-pub use work::{Ending, LineWork, Needs, Submission, Task, TaskFuture, Worker};
+pub use work::{
+    Ending, LineHost, LineServer, LineWork, Needs, Submission, Task, TaskFuture, Worker,
+};
 
 /// Where an entry runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1117,16 +1119,12 @@ pub(crate) mod testing {
         fn what(&self) -> &'static str {
             "a test entry"
         }
-        fn run(
-            self: Box<Self>,
-            _state: &Arc<crate::server::state::AppState>,
-            _worker: &Worker<'_>,
-        ) {
+        fn run(self: Box<Self>, _server: &LineServer, _worker: &Worker<'_>) {
             if let Some(run) = self.0 {
                 run();
             }
         }
-        fn stopped(self: Box<Self>, _state: &Arc<crate::server::state::AppState>) {}
+        fn stopped(self: Box<Self>, _server: &LineServer) {}
     }
 
     /// An entry that does nothing when it runs.
@@ -1157,14 +1155,10 @@ mod tests {
         fn what(&self) -> &'static str {
             "a probe"
         }
-        fn run(
-            self: Box<Self>,
-            _state: &Arc<crate::server::state::AppState>,
-            _worker: &Worker<'_>,
-        ) {
+        fn run(self: Box<Self>, _server: &LineServer, _worker: &Worker<'_>) {
             self.0.send(("ran", self.1)).unwrap();
         }
-        fn stopped(self: Box<Self>, _state: &Arc<crate::server::state::AppState>) {
+        fn stopped(self: Box<Self>, _server: &LineServer) {
             self.0.send(("stopped", self.1)).unwrap();
         }
     }

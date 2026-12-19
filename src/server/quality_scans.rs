@@ -83,6 +83,7 @@ pub(crate) enum Item {
 }
 
 impl CatalogWork for QualityScans {
+    type Host = AppState;
     type Queue = Queue;
     type Status = ();
     type Item = Item;

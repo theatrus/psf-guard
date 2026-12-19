@@ -1,5 +1,6 @@
 use super::*;
 use crate::calibration::CalibrationSessionDetail;
+use crate::server::state::AppState;
 
 fn label(kind: CalibrationKind, marker: char) -> String {
     format!("{}-{}.fits", kind.as_str(), marker.to_string().repeat(64))
@@ -256,7 +257,7 @@ fn historical_catalog_does_not_need_current_catalog_rows_or_a_database_lock() {
         flat_master: Some(master.label.clone()),
         ..Default::default()
     });
-    let catalog = catalog(&fixture.state, &fixture.ctx, &source).unwrap();
+    let catalog = catalog(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
     assert_eq!(catalog.masters.len(), 1);
     let entry = &catalog.masters[0];
     assert!(entry.available);
@@ -269,7 +270,7 @@ fn historical_catalog_does_not_need_current_catalog_rows_or_a_database_lock() {
     assert!(entry.fits_url.as_deref().unwrap().contains(&master.id));
     let db = fixture.ctx.db();
     let _lock = db.lock().unwrap();
-    let catalog = super::catalog(&fixture.state, &fixture.ctx, &source).unwrap();
+    let catalog = super::catalog(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
     assert!(
         catalog.masters[0].available,
         "optional metadata must not block inspection"
@@ -297,7 +298,7 @@ fn optional_provenance_is_reported_without_recreating_forgotten_catalog_rows() {
             }).to_string()],
         ).unwrap();
     }
-    let before = catalog(&fixture.state, &fixture.ctx, &source).unwrap();
+    let before = catalog(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
     let entry = &before.masters[0];
     assert_eq!(entry.source_count, Some(8));
     // The library's record, which the Calibration page's Masters list opens.
@@ -317,7 +318,7 @@ fn optional_provenance_is_reported_without_recreating_forgotten_catalog_rows() {
         .unwrap()
         .execute("DELETE FROM psf_guard_calibration_master", [])
         .unwrap();
-    let after = catalog(&fixture.state, &fixture.ctx, &source).unwrap();
+    let after = catalog(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
     assert!(after.masters[0].available);
     assert_eq!(after.masters[0].source_count, None);
     assert_eq!(
@@ -365,7 +366,7 @@ fn a_master_reports_the_temperatures_and_nights_of_its_source_frames() {
         )
         .unwrap();
     }
-    let catalog = catalog(&fixture.state, &fixture.ctx, &source).unwrap();
+    let catalog = catalog(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
     let entry = &catalog.masters[0];
     assert_eq!(entry.source_count, Some(3));
     let sources = entry.sources.as_ref().unwrap();
@@ -402,17 +403,22 @@ fn missing_files_stay_unavailable_and_unrecorded_files_are_not_downloadable() {
         flat_master: Some(missing.label.clone()),
         ..Default::default()
     });
-    let catalog = catalog(&fixture.state, &fixture.ctx, &source).unwrap();
+    let catalog = catalog(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
     assert!(!catalog.masters[0].available);
     assert!(catalog.masters[0].unavailable_reason.is_some());
     assert!(catalog.masters[0].preview_url.is_none());
     assert!(catalog.masters[0].fits_url.is_none());
     assert!(matches!(
-        resolve_master(&fixture.state, &fixture.ctx, &source, &missing.id),
+        resolve_master(fixture.state.as_ref(), &fixture.ctx, &source, &missing.id),
         Err(AppError::NotFound)
     ));
     assert!(matches!(
-        resolve_master(&fixture.state, &fixture.ctx, &source, &unrecorded.id),
+        resolve_master(
+            fixture.state.as_ref(),
+            &fixture.ctx,
+            &source,
+            &unrecorded.id
+        ),
         Err(AppError::NotFound)
     ));
     assert!(!fixture
@@ -444,7 +450,7 @@ fn invalid_paths_wrong_kind_and_other_database_are_refused() {
     other.id = "other-db".into();
     other.use_storage_for_test(&fixture.ctx.cache_dir_path);
     assert!(matches!(
-        load_mono_group(&fixture.state, &other, &source),
+        load_mono_group(fixture.state.as_ref(), &other, &source),
         Err(AppError::NotFound)
     ));
     let mut invalid = source.clone();
@@ -482,7 +488,7 @@ fn a_forced_rebuild_keeps_the_retained_completed_revision_inspectable() {
     job.groups[0].calibration.flat_master = Some(label(CalibrationKind::Flat, 'c'));
     assert!(fixture.state.jobs.stack_previews.insert(job.clone()));
     super::super::persist_manifest(&fixture.ctx.cache_dir_path, &job).unwrap();
-    let loaded = load_mono_group(&fixture.state, &fixture.ctx, &source).unwrap();
+    let loaded = load_mono_group(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
     assert_eq!(
         loaded.calibration.flat_master.as_deref(),
         Some(old_master.label.as_str())
@@ -490,7 +496,7 @@ fn a_forced_rebuild_keeps_the_retained_completed_revision_inspectable() {
     let mut unknown = source.clone();
     unknown.artifact_revision = "never-built".into();
     assert!(matches!(
-        load_mono_group(&fixture.state, &fixture.ctx, &unknown),
+        load_mono_group(fixture.state.as_ref(), &fixture.ctx, &unknown),
         Err(AppError::Conflict(_))
     ));
     job.state = StackJobState::Completed;
@@ -498,7 +504,7 @@ fn a_forced_rebuild_keeps_the_retained_completed_revision_inspectable() {
     super::super::persist_latest_groups(&fixture.ctx.cache_dir_path, &job).unwrap();
     assert!(fixture.state.jobs.stack_previews.insert(job));
     assert!(matches!(
-        load_mono_group(&fixture.state, &fixture.ctx, &source),
+        load_mono_group(fixture.state.as_ref(), &fixture.ctx, &source),
         Err(AppError::Conflict(_))
     ));
 }
@@ -602,7 +608,7 @@ fn color_inspection_keeps_available_recorded_channels_and_reports_missing_source
         ..Default::default()
     });
     let source = color_fixture(&fixture, &mono);
-    let catalog = catalog(&fixture.state, &fixture.ctx, &source).unwrap();
+    let catalog = catalog(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
     assert_eq!(catalog.masters.len(), 1);
     assert!(catalog.masters[0].available);
     assert_eq!(catalog.masters[0].usages[0].channel, "R");
@@ -613,7 +619,7 @@ fn color_inspection_keeps_available_recorded_channels_and_reports_missing_source
     let mut stale_source = source;
     stale_source.artifact_revision = "another-color-revision".into();
     assert!(matches!(
-        load_color_job(&fixture.state, &fixture.ctx, &stale_source),
+        load_color_job(fixture.state.as_ref(), &fixture.ctx, &stale_source),
         Err(AppError::Conflict(_))
     ));
 }

@@ -1,9 +1,8 @@
 //! The stack work queued, running or waiting on every database, as the
 //! Stacks page lists it, and the routes that move, stop or start it.
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use super::*;
+use crate::server::stack_preview::host::StackHost;
 
 /// Cross-database view of stack builds still in flight. The manager is
 /// process-global, so this stays outside the per-database routes and lets the
@@ -40,14 +39,17 @@ pub(crate) enum RefreshPlanning {
 /// The stack work queued, running or waiting on every database. Reads a
 /// short query per scheduled refresh to name its project, so call it off
 /// the async runtime.
-pub(crate) fn stack_activity<S: StackHost>(state: &Arc<S>, planning: RefreshPlanning) -> StackActivity {
+pub(crate) fn stack_activity<S: StackHost>(
+    state: &Arc<S>,
+    planning: RefreshPlanning,
+) -> StackActivity {
     let scheduled = state.auto_stacks().scheduled();
     let scheduled = if scheduled.is_empty() {
         Vec::new()
     } else {
-        name_scheduled(state, scheduled, planning)
+        name_scheduled(state.as_ref(), scheduled, planning)
     };
-    let waiting_reapplies = waiting_reapplies(state, &scheduled);
+    let waiting_reapplies = waiting_reapplies(state.as_ref(), &scheduled);
     // Read after the refreshes and re-applies, so one that started
     // meanwhile is in the line by now; it is listed once, as its build or
     // run.
@@ -71,7 +73,7 @@ pub(super) fn automatic_work_waits_for<S: StackHost>(
     database_id: &str,
     reapply: bool,
 ) -> Option<String> {
-    let manager = &state.stack_previews();
+    let manager = state.stack_previews();
     let held = if reapply {
         !manager.active().is_empty()
     } else {
@@ -92,10 +94,7 @@ pub(super) fn automatic_work_waits_for<S: StackHost>(
         .or_else(|| {
             let ctx = state.get_database(database_id)?;
             // A paused analysis holds no refresh.
-            let paused = state
-                .jobs
-                .catalogs
-                .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx);
+            let paused = state.quality_paused(&ctx);
             (crate::server::quality_backfill::snapshot(&ctx.quality_backfill).running && !paused)
                 .then(|| format!("the quality analysis of {}", ctx.name))
         })
@@ -156,8 +155,7 @@ pub(super) fn waiting_reapplies<S: StackHost>(
             if view.personal {
                 // A person's waits only for their re-apply ahead of it.
                 view.waiting_for = state
-                    .jobs
-                    .stack_previews
+                    .stack_previews()
                     .personal_reapply_in_line()
                     .map(|label| format!("the processing of {label}"));
                 return view;
@@ -195,12 +193,12 @@ pub(super) fn name_scheduled<S: StackHost>(
             let ctx = state.get_database(&refresh.database_id)?;
             let expected = match planning {
                 RefreshPlanning::Plan => Some(automatic::expected_channels(
-                    &state.auto_stacks(),
+                    state.auto_stacks(),
                     &ctx,
                     &refresh,
                 )),
                 RefreshPlanning::CachedOnly => {
-                    automatic::cached_expected_channels(&state.auto_stacks(), &refresh)
+                    automatic::cached_expected_channels(state.auto_stacks(), &refresh)
                 }
             };
             // Not planned yet: a refresh due and waiting is listed, since
@@ -307,8 +305,7 @@ pub async fn move_stack_job<S: StackHost>(
 ) -> Result<Json<ApiResponse<StackActivity>>, AppError> {
     validate_job_id(&job_id)?;
     if !state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .move_in_line(&job_id, request.position)
     {
         return Err(AppError::BadRequest(

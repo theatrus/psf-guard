@@ -22,7 +22,6 @@ pub mod catalog_upkeep;
 pub mod comets;
 pub mod database_context;
 mod director_host;
-mod stack_host;
 #[cfg(test)]
 mod director_tests;
 pub mod embedded_static;
@@ -75,6 +74,7 @@ pub mod scoring_defaults;
 pub mod sky_coverage;
 pub mod sky_map_admin;
 pub mod spatial_scan;
+mod stack_host;
 pub mod stack_preview;
 pub mod stack_settings;
 pub mod star_detection_settings;

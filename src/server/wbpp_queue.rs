@@ -15,7 +15,7 @@ use std::sync::{
 use serde::{Deserialize, Serialize};
 
 use super::job_line::{
-    DispatchRules, Entry, JobLine, KeyHold, Lane, Lease, Task, TaskFuture, Turn, Worker,
+    DispatchRules, Entry, JobLine, KeyHold, Lane, Lease, LineServer, Task, TaskFuture, Turn, Worker,
 };
 use super::state::AppState;
 use super::wbpp_run::StartWbppRunRequest;
@@ -72,17 +72,25 @@ pub struct WbppQueue {
 
 /// How the WBPP line runs its entries. PixInsight runs as a separate
 /// process, so background work on this server keeps running beside it.
-static WBPP_LINE: DispatchRules = DispatchRules {
-    name: "WBPP",
-    line: |state| &state.jobs.wbpp_queue.line,
-    lanes: &[Lane::Main],
-    turn: |_, _| Turn {
-        priority: Priority::Interactive,
-        pauses_background_work: false,
-    },
+struct WbppLine;
+
+impl DispatchRules<AppState> for WbppLine {
+    const NAME: &'static str = "WBPP";
+    const LANES: &'static [Lane] = &[Lane::Main];
+    fn line(state: &AppState) -> &JobLine {
+        &state.jobs.wbpp_queue.line
+    }
+    fn turn(_: &AppState, _: &str) -> Turn {
+        Turn {
+            priority: Priority::Interactive,
+            pauses_background_work: false,
+        }
+    }
     // Every WBPP run is a person's.
-    automatic_may_start: |_| true,
-};
+    fn automatic_may_start(_: &AppState) -> bool {
+        true
+    }
+}
 
 /// The key a database's masters copy holds: the database's queued runs are
 /// blocked by it.
@@ -113,7 +121,7 @@ impl WbppQueue {
             },
             None,
         );
-        self.line.ensure_dispatching(state, &WBPP_LINE);
+        self.line.ensure_dispatching::<_, WbppLine>(state);
         let position = self.line.position(&id).map_or(1, |index| index + 1);
         (id, position)
     }
@@ -253,8 +261,8 @@ impl Task for StartQueuedRun {
 
     /// The dispatcher takes the future instead; this runs the same future
     /// on the calling thread for any other caller.
-    fn run(mut self: Box<Self>, state: &Arc<AppState>, worker: &Worker<'_>) {
-        if let Some(work) = self.take_future(state, worker.stop_flag()) {
+    fn run(mut self: Box<Self>, server: &LineServer, worker: &Worker<'_>) {
+        if let Some(work) = self.take_future(server, worker.stop_flag()) {
             tokio::runtime::Handle::current().block_on(work);
         }
     }
@@ -264,8 +272,8 @@ impl Task for StartQueuedRun {
     /// runs, when the run was removed from the queue meanwhile.
     /// The run's Stop is the entry's: Stop on the running run, or on the
     /// entry while it waits, reaches the same flag.
-    fn take_future(&mut self, state: &Arc<AppState>, stop: &Stop) -> Option<TaskFuture> {
-        let (state, stop) = (Arc::clone(state), stop.clone());
+    fn take_future(&mut self, server: &LineServer, stop: &Stop) -> Option<TaskFuture> {
+        let (state, stop) = (server.get::<AppState>(), stop.clone());
         let id = std::mem::take(&mut self.id);
         Some(Box::pin(async move {
             if let Some(run) = state.jobs.wbpp_queue.take(&id) {
@@ -274,8 +282,8 @@ impl Task for StartQueuedRun {
         }))
     }
 
-    fn stopped(self: Box<Self>, state: &Arc<AppState>) {
-        state.jobs.wbpp_queue.take(&self.id);
+    fn stopped(self: Box<Self>, server: &LineServer) {
+        server.get::<AppState>().jobs.wbpp_queue.take(&self.id);
     }
 }
 

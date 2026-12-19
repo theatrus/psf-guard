@@ -76,6 +76,7 @@ pub(crate) struct Pregeneration;
 type Job = CatalogJob<Pregeneration>;
 
 impl CatalogWork for Pregeneration {
+    type Host = AppState;
     type Queue = Queue;
     type Status = PregenerationStatus;
     type Item = ();

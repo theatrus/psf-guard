@@ -561,6 +561,7 @@ pub(crate) struct Item {
 }
 
 impl CatalogWork for TsSyncWork {
+    type Host = AppState;
     type Queue = Queue;
     type Status = ();
     type Item = Item;

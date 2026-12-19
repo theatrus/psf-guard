@@ -1,14 +1,13 @@
 //! Reversible deconvolution and display-stretch variants rendered from cached
 //! linear stack FITS.
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use super::{
     save_png_atomic, validate_job_id, StackPreviewImageQuery, StackPreviewImageSize,
     PREVIEW_MAX_DIMENSION,
 };
 use crate::concurrency::Stop;
 use crate::file_body::file_body;
+use crate::server::stack_preview::host::StackHost;
 use axum::{
     extract::{Path, Query},
     http::{
@@ -31,7 +30,6 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use crate::server::extract::DbContext;
-use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 // Shared with PSF Studio.
@@ -1063,7 +1061,7 @@ async fn prepare_run<S: StackHost>(
         Some(config) => Some(
             tokio::task::spawn_blocking({
                 let state = Arc::clone(state);
-                move || super::rc_astro::schemas_for(&state.workers(), &config)
+                move || super::rc_astro::schemas_for(state.workers(), &config)
             })
             .await
             .map_err(|error| AppError::InternalError(format!("RC-Astro probe failed: {error}")))?
@@ -1209,8 +1207,7 @@ pub(super) async fn apply_to_fits<S: StackHost>(
     // A detached run for this exact request already failed: hand the reason
     // to this poll instead of computing again unasked.
     if let Some(message) = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .stretch_runs
         .take_failure(&stretch_id)
     {
@@ -1250,7 +1247,7 @@ pub(super) async fn apply_to_fits<S: StackHost>(
         running: false,
     };
     // A person is waiting on this: an automatic build in the way yields.
-    super::interrupt_automatic(&state);
+    super::interrupt_automatic(state.as_ref());
     let (run, waits) = start_run(
         &state,
         StackLocation {
@@ -1272,8 +1269,7 @@ pub(super) async fn apply_to_fits<S: StackHost>(
         Ok(Ok(Some(response))) => Ok(StretchApplyOutcome::Ready(Box::new(response))),
         Ok(outcome) => {
             if let Some(message) = state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .stretch_runs
                 .take_failure(&stretch_id)
             {
@@ -1332,12 +1328,11 @@ fn start_run<S: StackHost>(
     // A server stop waits for the run to stop: a stretch or deconvolution in
     // hand finishes, and an RC-Astro tool is killed and reaped.
     let work = state
-        .shutdown
+        .shutdown()
         .hold(format!("{operation} on {label} (db={database_id})"));
     if waits {
         let wait = state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .processing_wait(&stretch_id)
             .map(|wait| wait.describe())
             .unwrap_or_default();
@@ -1477,8 +1472,7 @@ async fn restore_processing<S: StackHost>(
         )));
     }
     let token = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .stretch_runs
         .begin(&stretch_id)
         .ok_or_else(|| {
@@ -1864,8 +1858,8 @@ pub(super) fn carries_run(
 
 /// The processing a revision shows: its own, or the previous revision's
 /// while the server runs it again here, marked as such.
-pub(super) fn selected_or_carried(
-    manager: &super::StackPreviewManager,
+pub(super) fn selected_or_carried<S: StackHost>(
+    manager: &super::StackPreviewManager<S>,
     stack_root: &FsPath,
     source_key: &str,
     source_revision: &str,
@@ -1957,17 +1951,14 @@ struct ProcessingTicket {
 
 /// Takes a run out of the activity list and the line when it ends, however
 /// it ends.
-struct ProcessingRegistration {
-    state: Arc<AppState>,
+struct ProcessingRegistration<S: StackHost> {
+    state: Arc<S>,
     run_id: String,
 }
 
-impl Drop for ProcessingRegistration {
+impl<S: StackHost> Drop for ProcessingRegistration<S> {
     fn drop(&mut self) {
-        self.state
-            .jobs
-            .stack_previews
-            .finish_processing(&self.run_id);
+        self.state.stack_previews().finish_processing(&self.run_id);
     }
 }
 
@@ -2048,8 +2039,7 @@ fn submit_stretch_variant<S: StackHost>(
     let log = RunLog {
         short: short_id(&stretch_id).to_string(),
         summary: state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .processing_summary(&stretch_id)
             .unwrap_or_else(|| "processing".into()),
         run_id: stretch_id.clone(),
@@ -2060,7 +2050,7 @@ fn submit_stretch_variant<S: StackHost>(
     let run_stop = cancel.clone();
     let start_stop = cancel.clone();
     let queued_at = std::time::Instant::now();
-    let submission = super::Submission::<ProcessingWork>::new(
+    let submission = super::Submission::<ProcessingWork<S>, S>::new(
         "stack processing",
         &spec,
         move |state, outcome| {
@@ -2124,8 +2114,7 @@ fn submit_stretch_variant<S: StackHost>(
         // starting.
         submission.starting_with(move |state| {
             let starts = state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .start_processing(&log_start.run_id, &start_stop);
             if starts {
                 tracing::info!(
@@ -2140,10 +2129,7 @@ fn submit_stretch_variant<S: StackHost>(
     });
     match submission {
         Ok(submission) => {
-            let automatic = state
-                .jobs
-                .stack_previews
-                .is_automatic_processing(&stretch_id);
+            let automatic = state.stack_previews().is_automatic_processing(&stretch_id);
             // An automatic re-apply waits for builds of its own target,
             // which may bring a newer stack it would only be redone for. A
             // build still being prepared holds its whole project.
@@ -2205,14 +2191,9 @@ impl RunLog {
             super::reapply::RunOutcome::Interrupted
         } else {
             tracing::warn!("Stack stretch {} failed: {message}", self.run_id);
-            if !state
-                .jobs
-                .stack_previews
-                .is_automatic_processing(&self.run_id)
-            {
+            if !state.stack_previews().is_automatic_processing(&self.run_id) {
                 state
-                    .jobs
-                    .stack_previews
+                    .stack_previews()
                     .stretch_runs
                     .record_failure(&self.run_id, message.clone());
             }
@@ -2250,9 +2231,9 @@ enum Processed {
 }
 
 /// A stretch, deconvolution or RC-Astro run on the line.
-struct ProcessingWork;
+struct ProcessingWork<S>(std::marker::PhantomData<fn() -> S>);
 
-impl super::LineWork for ProcessingWork {
+impl<S: StackHost> super::LineWork for ProcessingWork<S> {
     type Spec = ProcessingSpec;
     type Output = Result<Processed, String>;
     /// It renders through this server's processing caches and writes the
@@ -2275,10 +2256,10 @@ impl super::LineWork for ProcessingWork {
             complete_selection(&identity.selection_path, &identity.stretch_id)?;
             return Ok(Processed::Cached(cached));
         }
-        let state = worker.server();
+        let state = &worker.server::<S>();
         let stop = RunStop {
             cancel: worker.stop_flag().clone(),
-            shutdown: Arc::clone(&state.shutdown()),
+            shutdown: Arc::clone(state.shutdown()),
         };
         let started = std::time::Instant::now();
         let rendered = render_fits_variant(
@@ -2416,8 +2397,7 @@ fn render_fits_variant<S: StackHost>(
         color_calibration_plan,
     } = steps;
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .stretch_runs
         .report_stage(stretch_id, "Reading the stack");
     let frame =
@@ -2484,8 +2464,7 @@ fn render_fits_variant<S: StackHost>(
         } else {
             stop.check()?;
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .stretch_runs
                 .report_stage(stretch_id, "Deconvolution");
             let (restored, result) = pool.install(|| apply_deconvolution(&frame.image, request))?;
@@ -2520,7 +2499,7 @@ fn render_fits_variant<S: StackHost>(
         rc_astro_outcome = Some(pool.install(|| {
             super::rc_astro::apply_rc_astro(
                 crate::server::workers::rc_astro::RcAstroRunner {
-                    workers: &state.workers(),
+                    workers: state.workers(),
                     person: priority == crate::concurrency::Priority::Interactive,
                 },
                 psf_studio_core::tools::chain::ChainSteps {
@@ -2533,8 +2512,7 @@ fn render_fits_variant<S: StackHost>(
                 &frame.headers,
                 &mut |stage, fraction| {
                     state
-                        .jobs
-                        .stack_previews
+                        .stack_previews()
                         .stretch_runs
                         .report_progress(stretch_id, stage, fraction)
                 },
@@ -2554,11 +2532,10 @@ fn render_fits_variant<S: StackHost>(
         Some(plan) if source_transfer == StackStretchSourceTransfer::Linear => {
             stop.check()?;
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .stretch_runs
                 .report_stage(stretch_id, "Color calibration");
-            let open_catalog = || super::color_calibration::OpenedGaia::open(&state.astrometry());
+            let open_catalog = || super::color_calibration::OpenedGaia::open(state.astrometry());
             // A starless image has nebula where the clipped cores were, which
             // rendering them neutral would grey out.
             let clipped = rc_astro_outcome
@@ -2585,8 +2562,7 @@ fn render_fits_variant<S: StackHost>(
     };
     let linear = calibrated.as_ref().unwrap_or(linear);
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .stretch_runs
         .report_stage(stretch_id, "Rendering preview");
     let normalized = if source_transfer == StackStretchSourceTransfer::Linear {
@@ -2908,9 +2884,9 @@ pub(crate) struct StretchPendingStatus {
 
 /// Where a pending run stands now: waiting in the line, or running with its
 /// live progress.
-pub(super) fn pending_status(
+pub(super) fn pending_status<S: StackHost>(
     stretch_id: &str,
-    manager: &super::StackPreviewManager,
+    manager: &super::StackPreviewManager<S>,
 ) -> StretchPendingStatus {
     if let Some(wait) = manager.processing_wait(stretch_id) {
         return StretchPendingStatus {
@@ -2936,9 +2912,9 @@ pub(super) fn pending_status(
 /// A ready result answers 200 with the preview; a pending one answers 202
 /// with where the run stands, telling the client to re-send the same
 /// request.
-pub(super) fn apply_response(
+pub(super) fn apply_response<S: StackHost>(
     outcome: StretchApplyOutcome,
-    manager: &super::StackPreviewManager,
+    manager: &super::StackPreviewManager<S>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     match outcome {
@@ -2976,6 +2952,7 @@ pub(super) fn core_test_stack(width: usize, height: usize) -> LinearImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::state::AppState;
     use seiza_stretch::StretchParams;
 
     /// A Layered, HDR stretch stores 2 stops of headroom, which an SDR

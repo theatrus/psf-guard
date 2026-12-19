@@ -23,7 +23,6 @@
 //! editor's Studio token. No
 //! handler renders: each queues a job and answers.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::sync::Arc;
 
@@ -40,7 +39,6 @@ use super::{Asked, RenderStatus, Request, StatusQuery};
 use crate::concurrency::Priority;
 use crate::server::extract::DbContext;
 use crate::server::preview_queue::GenerationState;
-use crate::server::state::AppState;
 use crate::studio::{Document, Place};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
@@ -145,8 +143,7 @@ fn wanted<S: StackHost>(
                 )));
             }
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .studio_renders
                 .draft(database_id, document_id, sha)
                 .map(Wanted::Draft)
@@ -243,7 +240,13 @@ pub async fn render_route<S: StackHost>(
     Query(query): Query<RenderQuery>,
 ) -> Result<Response, AppError> {
     let place = parse_place(query.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        query.revision,
+        query.draft.as_deref(),
+    )?;
     let request = Request {
         document_id: id,
         wanted,
@@ -259,8 +262,7 @@ pub async fn render_route<S: StackHost>(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let asked = off_the_runtime(move || {
         job_state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .studio_renders
             .ask(&job_state, &job_ctx, request)
     })
@@ -279,9 +281,15 @@ pub async fn render_status_route<S: StackHost>(
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<RenderQuery>,
 ) -> Result<Json<ApiResponse<RenderStatus>>, AppError> {
-    let manages = manages(&access, &state);
+    let manages = manages(&access, state.as_ref());
     let place = parse_place(query.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        query.revision,
+        query.draft.as_deref(),
+    )?;
     let output = Output::Preview(query.size.unwrap_or_default());
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
@@ -414,7 +422,7 @@ fn batch_status<S: StackHost>(
         Err(error) => return refused(error, None),
     };
     let wanted = match wanted(
-        state,
+        state.as_ref(),
         &ctx.id,
         &item.document_id,
         item.revision,
@@ -452,7 +460,8 @@ fn batch_status<S: StackHost>(
             // Not found is the document or its revision: the record says
             // which.
             let no_document = matches!(error, AppError::NotFound)
-                && super::picture::load(state, ctx, &item.document_id, &Wanted::Newest).is_err();
+                && super::picture::load(state.as_ref(), ctx, &item.document_id, &Wanted::Newest)
+                    .is_err();
             refused(error, no_document.then_some(Missing::Document))
         }
     }
@@ -475,7 +484,7 @@ pub async fn render_status_batch_route<S: StackHost>(
             body.requests.len()
         )));
     }
-    let manages = manages(&access, &state);
+    let manages = manages(&access, state.as_ref());
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let statuses = off_the_runtime(move || {
         Ok(body
@@ -528,7 +537,7 @@ pub async fn render_draft_route<S: StackHost>(
     let (asked, sha) = off_the_runtime(move || {
         let line = &job_state.stack_previews().studio_renders;
         // The picture must be there before its draft is kept.
-        super::picture::load(&job_state, &job_ctx, &id, &Wanted::Newest)?;
+        super::picture::load(job_state.as_ref(), &job_ctx, &id, &Wanted::Newest)?;
         let draft = line.keep_draft(&job_ctx.id, &id, Draft::new(document));
         let sha = draft.sha.clone();
         let asked = line.ask(
@@ -609,9 +618,15 @@ pub async fn export_route<S: StackHost>(
     Json(body): Json<ExportRequest>,
 ) -> Result<Response, AppError> {
     let place = parse_place(body.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, body.revision, body.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        body.revision,
+        body.draft.as_deref(),
+    )?;
     let output = Output::Export(body.format);
-    let manages = manages(&access, &state);
+    let manages = manages(&access, state.as_ref());
     let by = asked_by(access);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
@@ -656,9 +671,15 @@ pub async fn export_status_route<S: StackHost>(
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<ExportRequest>,
 ) -> Result<Response, AppError> {
-    let manages = manages(&access, &state);
+    let manages = manages(&access, state.as_ref());
     let place = parse_place(query.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        query.revision,
+        query.draft.as_deref(),
+    )?;
     let output = Output::Export(query.format);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
@@ -688,13 +709,19 @@ pub async fn export_file_route<S: StackHost>(
     Query(query): Query<ExportRequest>,
 ) -> Result<Response, AppError> {
     let place = parse_place(query.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        query.revision,
+        query.draft.as_deref(),
+    )?;
     let output = Output::Export(query.format);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let found = off_the_runtime(move || {
-        let looked = super::look(&job_state, &job_ctx, &id, &wanted)?;
+        let looked = super::look(job_state.as_ref(), &job_ctx, &id, &wanted)?;
         let artifact = looked
-            .artifact_key(&job_state, &job_ctx, output, &place)
+            .artifact_key(job_state.as_ref(), &job_ctx, output, &place)
             .and_then(|key| {
                 super::picture::find_artifact(&job_ctx.cache_dir_path, &id, &key, output)
             });

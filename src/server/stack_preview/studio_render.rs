@@ -84,7 +84,6 @@ pub mod web_edit;
 #[cfg(test)]
 mod web_edit_tests;
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -95,7 +94,6 @@ use serde::Serialize;
 use crate::concurrency::{Priority, Stop};
 use crate::server::database_context::DatabaseContext;
 use crate::server::job_line::catalog::CatalogJobs;
-use crate::server::state::AppState;
 use crate::studio::Place;
 use picture::{Artifact, Draft, Output, Picture, Source, Wanted};
 use psf_guard_api::error::AppError;
@@ -311,12 +309,12 @@ impl Ended {
 
 /// What a store is held by while a job works on it or hands its requests
 /// on, so the sweep and the storage budget leave it.
-pub(crate) struct StoreHold<'a> {
-    line: &'a StudioRenderLine,
+pub(crate) struct StoreHold<'a, S: StackHost> {
+    line: &'a StudioRenderLine<S>,
     store: PathBuf,
 }
 
-impl Drop for StoreHold<'_> {
+impl<S: StackHost> Drop for StoreHold<'_, S> {
     fn drop(&mut self) {
         let mut held = self.line.held();
         if let Some(count) = held.get_mut(&self.store) {
@@ -335,10 +333,9 @@ type Drafts = HashMap<(String, String), VecDeque<Arc<Draft>>>;
 /// The server's rendering of Studio pictures: the two jobs of every
 /// database, the drafts posted to be rendered, and the requests that ended
 /// without a file.
-#[derive(Default)]
-pub struct StudioRenderLine {
-    prepares: CatalogJobs<prepare::StudioPrepares>,
-    renders: CatalogJobs<render::StudioRenders>,
+pub struct StudioRenderLine<S: StackHost> {
+    prepares: CatalogJobs<prepare::StudioPrepares<S>>,
+    renders: CatalogJobs<render::StudioRenders<S>>,
     /// By database and document, the drafts posted last, newest last.
     drafts: Mutex<Drafts>,
     /// By request key, why the request ended, oldest first.
@@ -346,6 +343,19 @@ pub struct StudioRenderLine {
     /// The stores a job works on now, each with how many jobs hold it.
     held: Mutex<HashMap<PathBuf, usize>>,
     next: std::sync::atomic::AtomicU64,
+}
+
+impl<S: StackHost> Default for StudioRenderLine<S> {
+    fn default() -> Self {
+        Self {
+            prepares: Default::default(),
+            renders: Default::default(),
+            drafts: Default::default(),
+            ended: Default::default(),
+            held: Default::default(),
+            next: Default::default(),
+        }
+    }
 }
 
 /// What a request for a rendered file is answered with.
@@ -491,7 +501,7 @@ fn look<S: StackHost>(
     let picture = picture::load(state, ctx, document_id, wanted)?;
     let stacks = picture::resolve_stacks(ctx, &picture)?;
     let plan = picture::plan(state, ctx, &picture, stacks)?;
-    let readiness = picture::readiness(&picture.document, &plan, &state.workers());
+    let readiness = picture::readiness(&picture.document, &plan, state.workers());
     Ok(Looked {
         picture,
         plan,
@@ -499,7 +509,7 @@ fn look<S: StackHost>(
     })
 }
 
-impl StudioRenderLine {
+impl<S: StackHost> StudioRenderLine<S> {
     fn ended(&self) -> MutexGuard<'_, VecDeque<(String, Ended)>> {
         self.ended
             .lock()
@@ -525,7 +535,7 @@ impl StudioRenderLine {
 
     /// Holds the store at `store` until the hold is dropped: the sweep and
     /// the storage budget leave a held store.
-    fn hold_store(&self, store: &Path) -> StoreHold<'_> {
+    fn hold_store(&self, store: &Path) -> StoreHold<'_, S> {
         *self.held().entry(store.to_path_buf()).or_default() += 1;
         StoreHold {
             line: self,
@@ -611,13 +621,13 @@ impl StudioRenderLine {
     /// picture's record, document and stack list, and a few files' sizes;
     /// renders nothing. A request that ended before, as when it failed, is
     /// tried again.
-    pub(crate) fn ask<S: StackHost>(
+    pub(crate) fn ask(
         &self,
         state: &Arc<S>,
         ctx: &Arc<DatabaseContext>,
         request: Request,
     ) -> Result<Asked, AppError> {
-        let looked = look(state, ctx, &request.document_id, &request.wanted)?;
+        let looked = look(state.as_ref(), ctx, &request.document_id, &request.wanted)?;
         if request.save_to_project && matches!(looked.picture.source, Source::Draft(_)) {
             return Err(AppError::BadRequest(
                 "An export kept in the project is of a saved revision. Save the picture, \
@@ -625,7 +635,7 @@ impl StudioRenderLine {
                     .into(),
             ));
         }
-        if let Some(key) = looked.artifact_key(state, ctx, request.output, &request.place)
+        if let Some(key) = looked.artifact_key(state.as_ref(), ctx, request.output, &request.place)
             && let Some(artifact) = picture::find_artifact(
                 &ctx.cache_dir_path,
                 &looked.picture.id,
@@ -687,7 +697,7 @@ impl StudioRenderLine {
     /// keep in the project (`save_to_project`) is ready once the project
     /// lists it for the revision. `manages` is `RequestAccess::manages`:
     /// another account reads a failure without the server's paths.
-    pub(crate) fn status<S: StackHost>(
+    pub(crate) fn status(
         &self,
         state: &Arc<S>,
         ctx: &Arc<DatabaseContext>,
@@ -702,7 +712,7 @@ impl StudioRenderLine {
             save_to_project,
         } = query;
         use crate::server::preview_queue::GenerationState;
-        let looked = look(state, ctx, document_id, wanted)?;
+        let looked = look(state.as_ref(), ctx, document_id, wanted)?;
         let revision = match looked.picture.source {
             Source::Revision(revision) => Some(revision),
             Source::Draft(_) => None,
@@ -722,7 +732,7 @@ impl StudioRenderLine {
             width: None,
             height: None,
         };
-        if let Some(key) = looked.artifact_key(state, ctx, output, place)
+        if let Some(key) = looked.artifact_key(state.as_ref(), ctx, output, place)
             && let Some(artifact) =
                 picture::find_artifact(&ctx.cache_dir_path, &looked.picture.id, &key, output)
             && (!save_to_project || looked.picture.keeps(&artifact))
@@ -781,11 +791,11 @@ impl StudioRenderLine {
         self.rows().into_iter().find(|row| row.job_id == job_id)
     }
 
-    fn queue_preparation<S: StackHost>(&self, state: &Arc<S>, ask: Ask) {
+    fn queue_preparation(&self, state: &Arc<S>, ask: Ask) {
         prepare::request(self, state, ask);
     }
 
-    fn queue_render<S: StackHost>(&self, state: &Arc<S>, ask: Ask) {
+    fn queue_render(&self, state: &Arc<S>, ask: Ask) {
         render::request(self, state, ask);
     }
 
@@ -807,11 +817,11 @@ pub(crate) fn after_stacks_changed<S: StackHost>(
 ) {
     let listed = {
         let _one_at_a_time = state
-            .studio
+            .studio()
             .documents_write
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        picture::documents(state, ctx)
+        picture::documents(state.as_ref(), ctx)
             .ok()
             .and_then(|store| store.list(Some(project_id), None).ok())
     };

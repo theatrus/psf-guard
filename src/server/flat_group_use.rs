@@ -426,6 +426,7 @@ pub(crate) struct Refresh {
 }
 
 impl CatalogWork for FlatGroupUse {
+    type Host = AppState;
     type Queue = Queue;
     type Status = ();
     type Item = Refresh;

@@ -3,9 +3,8 @@
 //! request, prepared again at its turn, with what happens when a person's
 //! work stops it.
 
-#[allow(unused_imports)]
-use crate::server::stack_preview::host::StackHost;
 use super::*;
+use crate::server::stack_preview::host::StackHost;
 
 /// Queue a previewed build: at the back of the line, or in the place
 /// `slot` held while the request it came from was previewed. The line
@@ -58,8 +57,7 @@ pub(super) fn submit_build<S: StackHost>(
     let job_id = spec.job_id.clone();
     let cancel = state.stack_previews().track_job(&job_id);
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .remember_origin(&job_id, origin.clone());
     // A stop waits for the build to checkpoint, or to leave the line.
     let work = state.shutdown().hold(format!(
@@ -68,7 +66,7 @@ pub(super) fn submit_build<S: StackHost>(
     ));
     let (stopped_job, failed_job) = (job_id.clone(), job_id.clone());
     let again = (spec.clone(), holds.clone(), origin);
-    let submission = Submission::<BuildWork>::new(
+    let submission = Submission::<BuildWork<S>, S>::new(
         "a stack build",
         &spec,
         move |state, built| match built {
@@ -108,7 +106,7 @@ pub(super) fn submit_build<S: StackHost>(
                 // keeps it for the next start.
                 if state.stack_previews().line.take_preempted(&job_id)
                     && !state.shutdown().is_stopping()
-                    && requeue_stopped_build(state, &job_id)
+                    && requeue_stopped_build(state.as_ref(), &job_id)
                 {
                     let (spec, holds, mut origin) = again;
                     // A person may have adopted it while it stopped.
@@ -116,11 +114,7 @@ pub(super) fn submit_build<S: StackHost>(
                     origin.set_automatic(automatic);
                     submit_build(Arc::clone(state), spec, holds, origin, automatic, None);
                     if automatic {
-                        state
-                            .jobs
-                            .stack_previews
-                            .line
-                            .move_ahead_of_automatic(&job_id);
+                        state.stack_previews().line.move_ahead_of_automatic(&job_id);
                     }
                 }
             })
@@ -202,37 +196,42 @@ pub(super) fn submit_entry<S: StackHost>(state: &Arc<S>, entry: Entry, before: O
 /// How the stack line runs its entries. A person's work runs at a higher
 /// priority than pre-generation and quality scans, and pauses background
 /// work while it runs.
-pub(super) static STACK_LINE: DispatchRules = DispatchRules {
-    name: "stack",
-    line: |state| &state.stack_previews().line,
-    lanes: &[Lane::Main, Lane::Quick],
-    turn: |state, id| {
+pub(super) struct StackLine;
+
+impl<S: StackHost> DispatchRules<S> for StackLine {
+    const NAME: &'static str = "stack";
+    const LANES: &'static [Lane] = &[Lane::Main, Lane::Quick];
+    fn line(state: &S) -> &crate::server::job_line::JobLine {
+        &state.stack_previews().line
+    }
+    fn turn(state: &S, id: &str) -> Turn {
         let automatic = state.stack_previews().is_automatic(id)
             || state.stack_previews().is_automatic_processing(id);
         Turn {
             priority: job_priority(automatic),
             pauses_background_work: !automatic,
         }
-    },
+    }
     // A person's work anywhere on the server comes first. A person's next
     // build that joins after automatic work started stops it, and the
     // automatic build resumes from its checkpoint.
-    automatic_may_start: |state| !state.interactive_job_active(),
-};
+    fn automatic_may_start(state: &S) -> bool {
+        !state.interactive_job_active()
+    }
+}
 
 /// Start each lane's dispatcher if it is not running.
 pub(super) fn ensure_dispatching<S: StackHost>(state: &Arc<S>) {
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .line
-        .ensure_dispatching(state, &STACK_LINE);
+        .ensure_dispatching::<S, StackLine>(state);
 }
 
 /// A stack build on the line.
-pub(super) struct BuildWork;
+pub(super) struct BuildWork<S>(std::marker::PhantomData<fn() -> S>);
 
-impl LineWork for BuildWork {
+impl<S: StackHost> LineWork for BuildWork<S> {
     type Spec = BuildRequest;
     /// `None` when the build was prepared at its turn into another build,
     /// or could not be prepared.
@@ -243,8 +242,8 @@ impl LineWork for BuildWork {
     const NEEDS: Needs = Needs::ThisServer;
 
     fn execute(spec: BuildRequest, worker: &Worker<'_>) -> Option<BuildOutput> {
-        let prepared = prepare_at_turn(&spec, worker.server(), worker.stop_flag())?;
-        Some(execute_build(prepared, worker))
+        let prepared = prepare_at_turn(&spec, &worker.server::<S>(), worker.stop_flag())?;
+        Some(execute_build::<S>(prepared, worker))
     }
 }
 
@@ -338,11 +337,7 @@ pub(super) fn prepare_at_turn<S: StackHost>(
             // A person's build keeps the turn the previewed build had; an
             // automatic one goes ahead of the other automatic work only.
             if automatic {
-                state
-                    .jobs
-                    .stack_previews
-                    .line
-                    .move_ahead_of_automatic(&became);
+                state.stack_previews().line.move_ahead_of_automatic(&became);
             } else {
                 state.stack_previews().move_in_line(&became, 0);
             }

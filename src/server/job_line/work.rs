@@ -19,7 +19,6 @@ use std::marker::PhantomData;
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::concurrency::Priority;
-use crate::server::state::AppState;
 
 /// The worker a kind of work can run on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,12 +34,49 @@ pub enum Needs {
 pub struct Worker<'a> {
     stop: &'a Stop,
     priority: Priority,
-    server: Option<&'a Arc<AppState>>,
+    server: Option<&'a LineServer>,
+}
+
+/// What a line's work reads from the server it runs on: the server's stop,
+/// its runtime, and the interactive work background work yields to.
+pub trait LineHost: Send + Sync + 'static {
+    /// Held while work a person started runs.
+    type Guard: Send + 'static;
+    /// Marks work a person started, with the name the job line shows.
+    fn begin_named_interactive_job(&self, name: impl Into<String>) -> Self::Guard;
+    /// The server's stop.
+    fn shutdown(&self) -> &Arc<crate::shutdown::Shutdown>;
+    /// The server's runtime, for work started outside it.
+    fn runtime(&self) -> Option<tokio::runtime::Handle>;
+}
+
+/// The server a line's dispatcher runs its work on, as each task receives
+/// it. The line takes no host type: each task reads the host its line was
+/// started with through [`LineServer::get`].
+#[derive(Clone)]
+pub struct LineServer(Arc<dyn std::any::Any + Send + Sync>);
+
+impl LineServer {
+    pub fn new<H: Send + Sync + 'static>(host: Arc<H>) -> Self {
+        Self(host)
+    }
+
+    /// The host.
+    ///
+    /// # Panics
+    ///
+    /// When the line was started with another host type. A line's entries
+    /// are written for the host its dispatcher is started with.
+    pub fn get<H: Send + Sync + 'static>(&self) -> Arc<H> {
+        Arc::clone(&self.0)
+            .downcast::<H>()
+            .unwrap_or_else(|_| panic!("a line's work reads the host its line was started with"))
+    }
 }
 
 impl<'a> Worker<'a> {
     /// This server's own worker.
-    pub fn this_server(server: &'a Arc<AppState>, stop: &'a Stop, priority: Priority) -> Self {
+    pub fn this_server(server: &'a LineServer, stop: &'a Stop, priority: Priority) -> Self {
         Self {
             stop,
             priority,
@@ -64,9 +100,10 @@ impl<'a> Worker<'a> {
     ///
     /// On a worker that is not this server. Only work whose
     /// [`LineWork::NEEDS`] is [`Needs::ThisServer`] calls it.
-    pub fn server(&self) -> &'a Arc<AppState> {
+    pub fn server<H: Send + Sync + 'static>(&self) -> Arc<H> {
         self.server
             .expect("work that reads this server's state runs on this server")
+            .get()
     }
 }
 
@@ -90,15 +127,15 @@ pub trait Task: Send + 'static {
     /// What a person is waiting on while it runs, as "a stack build".
     fn what(&self) -> &'static str;
     /// Run the work on `worker`, then publish what it made on this server.
-    fn run(self: Box<Self>, state: &Arc<AppState>, worker: &Worker<'_>);
+    fn run(self: Box<Self>, server: &LineServer, worker: &Worker<'_>);
     /// It was stopped before it ran.
-    fn stopped(self: Box<Self>, state: &Arc<AppState>);
+    fn stopped(self: Box<Self>, server: &LineServer);
     /// The work as a future, for work that spends its time waiting on
     /// async I/O, such as a WBPP run that watches PixInsight for hours.
     /// When this returns a future, the dispatcher awaits it on the runtime
     /// with the lane's lease held, and does not call [`Task::run`]. `stop`
     /// is the entry's: Stop on the entry reaches the work through it.
-    fn take_future(&mut self, _state: &Arc<AppState>, _stop: &Stop) -> Option<TaskFuture> {
+    fn take_future(&mut self, _server: &LineServer, _stop: &Stop) -> Option<TaskFuture> {
         None
     }
 }
@@ -106,10 +143,10 @@ pub trait Task: Send + 'static {
 /// Work a task runs on the async runtime; see [`Task::take_future`].
 pub type TaskFuture = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
-type Publish<W> = Box<dyn FnOnce(&Arc<AppState>, Result<<W as LineWork>::Output, String>) + Send>;
-type Settle = Box<dyn FnOnce(&Arc<AppState>) + Send>;
-type Starts = Box<dyn FnOnce(&Arc<AppState>) -> bool + Send>;
-type Finally = Box<dyn FnOnce(&Arc<AppState>, Ending) + Send>;
+type Publish<W, H> = Box<dyn FnOnce(&Arc<H>, Result<<W as LineWork>::Output, String>) + Send>;
+type Settle<H> = Box<dyn FnOnce(&Arc<H>) + Send>;
+type Starts<H> = Box<dyn FnOnce(&Arc<H>) -> bool + Send>;
+type Finally<H> = Box<dyn FnOnce(&Arc<H>, Ending) + Send>;
 
 /// How an entry's time in the line ended, for its last step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,25 +163,25 @@ pub enum Ending {
 /// One piece of [`LineWork`] in the line: its spec, serialized as it joins,
 /// and what the coordinator does once it has run or was stopped first.
 /// Running it reads the spec back, as a worker on another machine would.
-pub struct Submission<W: LineWork> {
+pub struct Submission<W: LineWork, H> {
     what: &'static str,
     spec: serde_json::Value,
-    starts: Option<Starts>,
-    publish: Publish<W>,
-    stopped: Settle,
-    finally: Option<Finally>,
+    starts: Option<Starts<H>>,
+    publish: Publish<W, H>,
+    stopped: Settle<H>,
+    finally: Option<Finally<H>>,
     kind: PhantomData<fn() -> W>,
 }
 
-impl<W: LineWork> Submission<W> {
+impl<W: LineWork, H> Submission<W, H> {
     /// `spec`, serialized now. `publish` takes what the work made, or why
     /// it could not run; `stopped` settles it when it is stopped before it
     /// runs.
     pub fn new(
         what: &'static str,
         spec: &W::Spec,
-        publish: impl FnOnce(&Arc<AppState>, Result<W::Output, String>) + Send + 'static,
-        stopped: impl FnOnce(&Arc<AppState>) + Send + 'static,
+        publish: impl FnOnce(&Arc<H>, Result<W::Output, String>) + Send + 'static,
+        stopped: impl FnOnce(&Arc<H>) + Send + 'static,
     ) -> Result<Self, String> {
         let spec = serde_json::to_value(spec)
             .map_err(|error| format!("The work could not be written down to queue: {error}"))?;
@@ -161,10 +198,7 @@ impl<W: LineWork> Submission<W> {
 
     /// Call `starts` on this server when the work's turn comes. When it
     /// returns false, the work is settled as stopped instead of run.
-    pub fn starting_with(
-        mut self,
-        starts: impl FnOnce(&Arc<AppState>) -> bool + Send + 'static,
-    ) -> Self {
+    pub fn starting_with(mut self, starts: impl FnOnce(&Arc<H>) -> bool + Send + 'static) -> Self {
         self.starts = Some(Box::new(starts));
         self
     }
@@ -172,10 +206,7 @@ impl<W: LineWork> Submission<W> {
     /// The last step, however the entry ends, even when publishing or
     /// settling it panicked: what must not be left behind, such as its stop
     /// flag and the server stop's wait.
-    pub fn finally(
-        mut self,
-        finally: impl FnOnce(&Arc<AppState>, Ending) + Send + 'static,
-    ) -> Self {
+    pub fn finally(mut self, finally: impl FnOnce(&Arc<H>, Ending) + Send + 'static) -> Self {
         self.finally = Some(Box::new(finally));
         self
     }
@@ -197,12 +228,13 @@ fn guarded(step: impl FnOnce(), on_success: Ending) -> Ending {
     }
 }
 
-impl<W: LineWork + 'static> Task for Submission<W> {
+impl<W: LineWork + 'static, H: Send + Sync + 'static> Task for Submission<W, H> {
     fn what(&self) -> &'static str {
         self.what
     }
 
-    fn run(self: Box<Self>, state: &Arc<AppState>, worker: &Worker<'_>) {
+    fn run(self: Box<Self>, server: &LineServer, worker: &Worker<'_>) {
+        let state = &server.get::<H>();
         let Self {
             spec,
             starts,
@@ -231,7 +263,8 @@ impl<W: LineWork + 'static> Task for Submission<W> {
         }
     }
 
-    fn stopped(self: Box<Self>, state: &Arc<AppState>) {
+    fn stopped(self: Box<Self>, server: &LineServer) {
+        let state = &server.get::<H>();
         let Self {
             stopped, finally, ..
         } = *self;

@@ -21,6 +21,7 @@
 use super::inputs::load_source_frame;
 use super::tools::ColorStep;
 use super::*;
+use crate::server::stack_preview::host::StackHost;
 
 /// What a color build joins for a comet picture.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
@@ -239,8 +240,8 @@ pub(super) fn plan(
 
 /// Join one channel: `star` is the channel's star stack as loaded, with its
 /// `headers`. It becomes the comet over the star field.
-pub(super) fn join_channel(
-    step: ColorStep<'_>,
+pub(super) fn join_channel<S: StackHost>(
+    step: ColorStep<'_, S>,
     comet: &ColorComet,
     plan: &CometJoinPlan,
     role: StackColorRole,
@@ -281,7 +282,7 @@ pub(super) fn join_channel(
         ));
     }
     let runner = crate::server::workers::rc_astro::RcAstroRunner {
-        workers: &state.jobs.workers,
+        workers: state.workers(),
         person: !job.automatic,
     };
     let remove_stars = |chain: &[String],

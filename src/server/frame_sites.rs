@@ -167,6 +167,7 @@ pub(crate) struct FrameSites;
 type Job = CatalogJob<FrameSites>;
 
 impl CatalogWork for FrameSites {
+    type Host = AppState;
     type Queue = Queue;
     type Status = FrameSitesStatus;
     type Item = ();

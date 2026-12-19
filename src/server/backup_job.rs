@@ -549,6 +549,7 @@ pub(crate) struct PendingRun {
 }
 
 impl CatalogWork for Backups {
+    type Host = AppState;
     type Queue = Queue;
     type Status = ();
     type Item = PendingRun;

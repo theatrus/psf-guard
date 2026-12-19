@@ -16,7 +16,6 @@
 //! result, marked as such. Each revision carries once: a re-apply that fails
 //! is not tried again.
 
-#[allow(unused_imports)]
 use crate::server::stack_preview::host::StackHost;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,7 +28,6 @@ use super::{
     StackPreviewManager,
 };
 use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 
@@ -148,7 +146,7 @@ fn group_label(group: &StackGroupStatus) -> String {
     label
 }
 
-impl StackPreviewManager {
+impl<S: StackHost> StackPreviewManager<S> {
     /// Re-applies waiting for their turn rather than queued as runs, with
     /// when each began to wait. One whose run is stepping aside counts as
     /// waiting already, so it is listed while its run winds down and after.
@@ -305,7 +303,7 @@ pub(super) fn after_build<S: StackHost>(
     replaced: Vec<(LatestStackPreviewGroup, LatestStackPreviewGroup)>,
     personal: bool,
 ) {
-    let manager = &state.stack_previews();
+    let manager = state.stack_previews();
     let mut added = false;
     for (previous, current) in replaced {
         let channel = channel_key(&ctx.id, project_id, &current.group);
@@ -382,7 +380,7 @@ fn drop_stale<S: StackHost>(
     current_key: &str,
     current_revision: &str,
 ) {
-    let manager = &state.stack_previews();
+    let manager = state.stack_previews();
     let stale = manager
         .reapplies
         .lock()
@@ -457,16 +455,11 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
     // in the line it waits behind a person's work by tier, and behind
     // builds of its own target by their channel key. A person's own is
     // theirs: it goes next.
-    let personal_turn = state
-        .jobs
-        .stack_previews
-        .personal_reapply_in_line()
-        .is_none();
+    let personal_turn = state.stack_previews().personal_reapply_in_line().is_none();
     let busy = state.interactive_job_active();
     let scheduled = state.auto_stacks().scheduled();
     let mut waiting = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .reapplies
         .lock()
         .unwrap()
@@ -486,8 +479,7 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
         // Each automatic one takes seconds to probe. Once a person's work
         // runs or a person's re-apply waits, this look gives way to it.
         if !reapply.personal
-            && (state.stack_previews().personal_reapply_waiting()
-                || state.interactive_job_active())
+            && (state.stack_previews().personal_reapply_waiting() || state.interactive_job_active())
         {
             return;
         }
@@ -504,7 +496,7 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
         {
             continue;
         }
-        let manager = &state.stack_previews();
+        let manager = state.stack_previews();
         let Some(ctx) = state.get_database(&reapply.database_id) else {
             manager.forget_reapply(&channel);
             continue;
@@ -536,8 +528,7 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
             let revision = reapply.revision.clone();
             move || {
                 state
-                    .jobs
-                    .stack_previews
+                    .stack_previews()
                     .reapplies
                     .lock()
                     .unwrap()
@@ -658,7 +649,7 @@ fn settle_ended_run(ctx: &DatabaseContext, reapply: &Reapply) {
 /// the new result, the failure beside the previous result, or nothing
 /// carried. One that stepped aside for a person's work waits again.
 pub(super) fn run_finished<S: StackHost>(state: &Arc<S>, run_id: &str, outcome: RunOutcome) {
-    let manager = &state.stack_previews();
+    let manager = state.stack_previews();
     // Stopped for a person's work, by the line or by the yield below: it
     // waits again rather than ending.
     let preempted = manager.line.take_preempted(run_id);
@@ -731,7 +722,7 @@ pub(super) fn replaced_by_person<S: StackHost>(
     source: &StretchSource,
     their_run: Option<&str>,
 ) {
-    let manager = &state.stack_previews();
+    let manager = state.stack_previews();
     let Some((channel, reapply)) = manager.reapply_for_source(&source.key, &source.revision) else {
         return;
     };
@@ -798,7 +789,7 @@ pub(super) fn give_up<S: StackHost>(
 /// The setting was turned off: re-applies not yet running are dropped and
 /// their cards stop showing the previous result. A running one finishes.
 pub(crate) fn turned_off<S: StackHost>(state: &Arc<S>) {
-    let manager = &state.stack_previews();
+    let manager = state.stack_previews();
     let all = manager
         .reapplies
         .lock()
@@ -865,8 +856,7 @@ pub(super) fn restored<S: StackHost>(
 /// restored as runs are known.
 pub(super) fn recover<S: StackHost>(state: &Arc<S>) {
     let known = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .reapplies
         .lock()
         .unwrap()
@@ -934,6 +924,7 @@ pub(super) fn recover<S: StackHost>(state: &Arc<S>) {
 mod tests {
     use super::*;
     use crate::server::stack_preview::processing_queue::{test_origin, ProcessingScope};
+    use crate::server::state::AppState;
 
     /// A person's re-apply of a channel: waiting, or queued as `run_id`.
     fn theirs(channel: &str, run_id: Option<&str>) -> Reapply {
@@ -967,7 +958,7 @@ mod tests {
 
     /// A build waiting for its turn; the task ends when it has the worker.
     fn waiting_build(
-        manager: &Arc<StackPreviewManager>,
+        manager: &Arc<StackPreviewManager<AppState>>,
         job_id: &'static str,
     ) -> tokio::task::JoinHandle<bool> {
         manager.queue_test_build(job_id);
@@ -983,7 +974,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_held_turn_never_stalls_a_build_ahead_of_their_reapply_run() {
-        let manager = Arc::new(StackPreviewManager::new());
+        let manager = Arc::new(StackPreviewManager::<AppState>::new());
         // B1 holds the worker. The person's re-apply run R waits in the
         // line, and they moved build B2 above it.
         let busy = manager.line.try_reserve_main().unwrap();
@@ -1004,7 +995,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_held_turn_runs_out_and_the_line_moves_on() {
-        let mut manager = StackPreviewManager::new();
+        let mut manager = StackPreviewManager::<AppState>::new();
         manager.turn_held_for = Duration::from_millis(300);
         let manager = Arc::new(manager);
         // Their re-apply waits to start, and never does.
@@ -1021,7 +1012,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_turn_held_while_their_reapply_runs_covers_the_next_one() {
-        let mut manager = StackPreviewManager::new();
+        let mut manager = StackPreviewManager::<AppState>::new();
         manager.turn_held_for = Duration::from_millis(300);
         let manager = Arc::new(manager);
         // Their re-apply of R runs, holding the worker; G waits for it, and

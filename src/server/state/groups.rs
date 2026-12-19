@@ -296,7 +296,8 @@ impl ImagePreviews {
 pub struct Jobs {
     /// Process-global, single-flight project stacking preview jobs. Full-frame
     /// stacking is memory intensive, so groups and databases share one permit.
-    pub stack_previews: crate::server::stack_preview::StackPreviewManager,
+    pub stack_previews:
+        crate::server::stack_preview::StackPreviewManager<crate::server::state::AppState>,
     /// Refreshes of remembered stack previews waiting on new frames or grades.
     pub auto_stacks: crate::server::stack_preview::automatic::AutomaticStackRefresh,
     /// Workers that run tasks for this server, this server's own included,

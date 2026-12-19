@@ -81,6 +81,7 @@ pub(crate) struct Queue {
 }
 
 impl CatalogWork for CalibrationQuality {
+    type Host = AppState;
     type Queue = Queue;
     type Status = CalibrationQualityProgress;
     type Item = ();
