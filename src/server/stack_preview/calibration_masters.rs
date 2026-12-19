@@ -851,15 +851,15 @@ pub async fn read_window<S: StackHost>(
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
-    Query(window): Query<crate::server::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<crate::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
     let source = path.source(query.revision);
     let id = path.master_id.ok_or(AppError::NotFound)?;
     let (_, path) =
         tokio::task::spawn_blocking(move || resolve_master(state.as_ref(), &ctx, &source, &id))
             .await
             .map_err(|_| AppError::InternalError("Master lookup failed".into()))??;
-    crate::server::pixel_window::read(path, window).await
+    crate::pixel_window::read(path, window).await
 }
 
 pub(crate) async fn serve_file(

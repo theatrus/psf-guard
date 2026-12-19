@@ -2312,10 +2312,10 @@ pub async fn get_stack_preview_maps(
 pub async fn read_stack_preview_window(
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
-    Query(window): Query<crate::server::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<crate::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
     validate_job_id(&job_id)?;
-    crate::server::pixel_window::read(
+    crate::pixel_window::read(
         fits_path(ctx.catalog().stack_root.as_path(), &job_id, group_index),
         window,
     )

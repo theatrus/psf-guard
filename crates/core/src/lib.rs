@@ -30,6 +30,7 @@ pub mod imported_copies;
 pub mod job_line;
 pub mod nina_metadata;
 pub mod photometry;
+pub mod pixel_window;
 pub mod pixinsight;
 pub mod preview_format;
 pub mod processing_setups;

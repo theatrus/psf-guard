@@ -53,7 +53,8 @@ pub mod organization;
 pub mod page_build;
 pub mod pairing;
 pub mod peers;
-pub mod pixel_window;
+#[cfg(test)]
+mod pixel_window;
 pub mod preview_pregeneration;
 pub mod preview_queue;
 pub mod previews;

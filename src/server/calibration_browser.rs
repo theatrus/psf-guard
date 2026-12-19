@@ -1047,8 +1047,8 @@ pub async fn download_master_fits(
 pub async fn read_master_window(
     ctx: DbContext,
     Path((_db_id, master_uuid)): Path<(String, String)>,
-    Query(window): Query<crate::server::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<crate::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
     let master = recorded_master(&ctx, &master_uuid)?;
     let label = label_of(&master);
     let ctx = Arc::clone(&ctx.0);
@@ -1056,7 +1056,7 @@ pub async fn read_master_window(
         tokio::task::spawn_blocking(move || stack_masters::master_file(&ctx, master.kind, &label))
             .await
             .map_err(joined)??;
-    crate::server::pixel_window::read(path, window).await
+    crate::pixel_window::read(path, window).await
 }
 
 #[cfg(test)]

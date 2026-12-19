@@ -2745,10 +2745,10 @@ pub async fn download_stack_stretch_fits(
 pub async fn read_stack_stretch_window(
     ctx: DbContext,
     Path((_db_id, stretch_id)): Path<(String, String)>,
-    Query(window): Query<crate::server::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<crate::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
     let (path, _) = processed_fits_path(ctx.catalog().stack_root.as_path(), &stretch_id)?;
-    crate::server::pixel_window::read(path, window).await
+    crate::pixel_window::read(path, window).await
 }
 
 /// GET /api/db/{db}/stack-previews/stretch/{id}/stars
