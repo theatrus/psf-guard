@@ -5008,6 +5008,7 @@ dependencies = [
  "psf-studio-core",
  "rayon",
  "reflink-copy",
+ "reqwest",
  "rusqlite",
  "seiza",
  "seiza-fits",
