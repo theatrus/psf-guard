@@ -39,22 +39,25 @@ pub(super) fn summary_of(
     ctx: &crate::server::database_context::DatabaseContext,
 ) -> DatabaseSummary {
     DatabaseSummary {
-        ts_sync: ctx.ts_sync.clone(),
+        ts_sync: ctx.settings.ts_sync.clone(),
         id: ctx.id.clone(),
         name: ctx.name.clone(),
         database_path: ctx.database_path.clone(),
         image_directories: ctx.image_dirs.clone(),
         remote_image_upload: remote_image_upload_summary(ctx, &state.remote.sync_contacts),
         export_directory: ctx
+            .settings
             .export_dir
             .as_ref()
             .map(|path| path.to_string_lossy().into_owned()),
         process_directory: ctx
+            .settings
             .process_dir
             .as_ref()
             .map(|path| path.to_string_lossy().into_owned()),
-        autoimport: ctx.autoimport.clone(),
-        scan_rules: (ctx.scan_rules != Default::default()).then(|| ctx.scan_rules.clone()),
+        autoimport: ctx.settings.autoimport.clone(),
+        scan_rules: (ctx.settings.scan_rules != Default::default())
+            .then(|| ctx.settings.scan_rules.clone()),
     }
 }
 
@@ -62,7 +65,7 @@ pub(super) fn remote_image_upload_summary(
     ctx: &crate::server::database_context::DatabaseContext,
     contacts: &crate::sync_plugin::SyncContacts,
 ) -> RemoteImageUploadSummary {
-    let config = ctx.remote_image_upload.as_ref();
+    let config = ctx.settings.remote_image_upload.as_ref();
     let mut contacts = contacts.for_catalog(&ctx.id);
     let directory_layout = config.and_then(|config| config.directory_layout.as_ref());
     RemoteImageUploadSummary {

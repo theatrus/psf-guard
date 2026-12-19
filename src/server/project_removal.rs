@@ -224,6 +224,7 @@ async fn preview_of(
         plan,
         linked_plan,
         synced_from: ctx
+            .settings
             .ts_sync
             .as_ref()
             .map(|sync| sync.source_path.clone())

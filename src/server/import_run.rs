@@ -280,6 +280,7 @@ pub(crate) fn run_import_blocking(
     // the patterns here, before any header is read, and the light filters
     // in the import itself.
     let path_filter = ctx
+        .settings
         .scan_rules
         .path_filter(&ctx.image_dir_paths)
         .map_err(|error| anyhow::anyhow!("scan rules: {error:#}"))?;
@@ -307,7 +308,7 @@ pub(crate) fn run_import_blocking(
     let scan_rule_report = collected.skipped;
     let mut files = collected.files;
     let mut prefiltered = 0usize;
-    let light_filter = ctx.scan_rules.light_filter();
+    let light_filter = ctx.settings.scan_rules.light_filter();
     // Lights the filters left out of an earlier run, unchanged since.
     let mut left_out = Vec::new();
     if options.only_new && !files.is_empty() {
@@ -370,9 +371,9 @@ pub(crate) fn run_import_blocking(
     .map_err(|e| anyhow::anyhow!("opening {} for import: {}", ctx.database_path, e))?;
     stop.interrupts(&mut conn);
     let mut options = options.clone();
-    options.pair_derivatives &= ctx.pair_calibrated_copies.is_on();
+    options.pair_derivatives &= ctx.settings.pair_calibrated_copies.is_on();
     options.light_filter = light_filter;
-    options.match_by_position = ctx.scan_rules.match_by_position;
+    options.match_by_position = ctx.settings.scan_rules.match_by_position;
     options.find_files = walked_names.map(|walked| {
         crate::renamed_lights::FileFinder::in_folders(
             ctx.directory_tree_cache.read().unwrap().clone(),

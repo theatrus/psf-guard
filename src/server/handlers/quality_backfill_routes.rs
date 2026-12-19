@@ -27,7 +27,7 @@ pub async fn start_quality_backfill_route(
     Ok(Json(ApiResponse::success(QualityBackfillStatusResponse {
         started,
         progress: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
-        analyze_new_frames: ctx.analyze_new_frames.is_on(),
+        analyze_new_frames: ctx.settings.analyze_new_frames.is_on(),
         paused: state
             .jobs
             .catalogs
@@ -68,7 +68,7 @@ pub async fn get_quality_backfill_progress(
     Ok(Json(ApiResponse::success(QualityBackfillStatusResponse {
         started: progress.running,
         progress,
-        analyze_new_frames: ctx.analyze_new_frames.is_on(),
+        analyze_new_frames: ctx.settings.analyze_new_frames.is_on(),
         paused: state
             .jobs
             .catalogs

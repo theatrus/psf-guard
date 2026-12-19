@@ -195,7 +195,7 @@ fn quality_scans_measure_the_calibrated_copy_only_when_asked() {
     assert_eq!(path, raw);
     assert!(revision.unwrap().starts_with("file:"));
 
-    ctx.scan_calibrated_copies.set(true);
+    ctx.settings.scan_calibrated_copies.set(true);
     let (path, revision) = quality_scan_source(&ctx, &light, "Target", "frame_0115.fits").unwrap();
     // The calibrated copy, never the registered one.
     assert_eq!(path, calibrated);

@@ -32,6 +32,7 @@ pub fn sync_live(
     let from_plugin = |holder: &str, contact: &crate::sync_plugin::SyncContact| {
         use crate::db_registry::RemoteClientKind;
         match catalog
+            .settings
             .remote_image_upload
             .as_ref()
             .and_then(|config| config.client_kind(holder))
@@ -52,9 +53,13 @@ pub fn sync_live(
     let latest_action = state.remote.audit.latest(&catalog.id);
     let problems = state.remote.audit.problems(&catalog.id);
     let sequence = state.remote.sync_sequences.get(&catalog.id);
-    let accepts = catalog.remote_image_upload.as_ref().is_some_and(|config| {
-        config.sync_enabled || config.sync_plugin_can_reach() || config.enabled
-    });
+    let accepts = catalog
+        .settings
+        .remote_image_upload
+        .as_ref()
+        .is_some_and(|config| {
+            config.sync_enabled || config.sync_plugin_can_reach() || config.enabled
+        });
     // A Director-only rig's refused upload still shows.
     if !accepts
         && newest.is_none()

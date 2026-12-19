@@ -845,7 +845,7 @@ pub async fn start_wbpp_run(
         let settings = configured(&state)?;
         let runs = runs_folder(
             settings.runs_dir.as_deref(),
-            ctx.export_dir.as_deref(),
+            ctx.settings.export_dir.as_deref(),
             &ctx.stack_root,
         );
         if !within_folder(Path::new(requested), &runs) {
@@ -868,7 +868,7 @@ pub async fn start_wbpp_run(
         .as_deref()
         .is_some_and(|folder| !folder.trim().is_empty())
     {
-        if ctx.process_dir.is_none() {
+        if ctx.settings.process_dir.is_none() {
             return Err(AppError::BadRequest(
                 "This database has no process directory to save masters to. Set one \
                  under Settings → Databases."
@@ -1035,7 +1035,7 @@ async fn prepare(
     let root = run_root(
         req.work_root.as_deref(),
         settings.runs_dir.as_deref(),
-        ctx.export_dir.as_deref(),
+        ctx.settings.export_dir.as_deref(),
         &ctx.stack_root,
         &ctx.id,
     );
@@ -1126,7 +1126,7 @@ async fn prepare(
         if let (Ok("complete"), Some(folder), Some(process_dir)) = (
             &outcome,
             publish_folder.as_deref(),
-            job_ctx.process_dir.clone(),
+            job_ctx.settings.process_dir.clone(),
         ) {
             update(&job_store, |progress| {
                 progress.publish = Some(PublishOutcome {
@@ -1742,7 +1742,7 @@ pub async fn publish_wbpp_run(
     ctx: DbContext,
     Json(request): Json<PublishRequest>,
 ) -> Result<Json<ApiResponse<WbppRunStatusResponse>>, AppError> {
-    let Some(process_dir) = ctx.process_dir.clone() else {
+    let Some(process_dir) = ctx.settings.process_dir.clone() else {
         return Err(AppError::BadRequest(
             "This database has no process directory to save masters to. Set one under \
              Settings → Databases."
@@ -2249,13 +2249,13 @@ mod tests {
         // counts as inside it.
         let exports = tempfile::tempdir().unwrap();
         let mut context = (*state.all_databases().remove(0)).clone();
-        context.export_dir = Some(exports.path().to_path_buf());
+        context.settings.export_dir = Some(exports.path().to_path_buf());
         let ctx = DbContext(Arc::new(context));
         assert!(!state.access.database_management_allowed());
         // Reserve PixInsight, so an accepted start joins the line rather
         // than looking for PixInsight.
         let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
-        let runs = runs_folder(None, ctx.export_dir.as_deref(), &ctx.stack_root);
+        let runs = runs_folder(None, ctx.settings.export_dir.as_deref(), &ctx.stack_root);
         let start = |work_root: Option<String>| {
             let state = Arc::clone(&state);
             let ctx = DbContext(ctx.0.clone());

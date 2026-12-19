@@ -119,32 +119,11 @@ pub struct DatabaseContext {
     /// The slug, name and file, the folders, and the connection. The
     /// context dereferences to it, so `ctx.id` and `ctx.db()` read it.
     pub catalog: crate::catalog::Catalog,
-    pub ts_sync: Option<crate::ts_sync::Settings>,
-    pub remote_image_upload: Option<crate::db_registry::RemoteImageUploadConfig>,
-    pub remote_image_upload_dir: Option<PathBuf>,
-    /// Operator-configured destination for UI-triggered exports. Consent to
-    /// write here was given when the directory was configured, so the export
-    /// job runs without the database-management grant.
-    pub export_dir: Option<PathBuf>,
-    /// Where this rig's finished work lives; a WBPP run's masters are saved
-    /// below it on request. Consent to write there was given when it was
-    /// configured.
-    pub process_dir: Option<PathBuf>,
-    /// Automatic import of new frames, when the operator turned it on.
-    pub autoimport: Option<crate::db_registry::AutoImportSettings>,
-    /// What every import from the image folders leaves out.
-    pub scan_rules: crate::commands::import::scan_rules::ScanRules,
-    /// Scan frames that arrive by sync, upload or auto-import for quality.
-    /// Settings changes it on the live context.
-    pub analyze_new_frames: crate::concurrency::LiveSetting,
+    /// The catalog's settings from the registry and Settings.
+    pub settings: CatalogSettings,
     /// The server whose jobs work for this catalog, once one has started
     /// work for it. A finished directory refresh tells those jobs.
     pub server: ServerLink,
-    /// Pair calibrated and registered copies with their lights, on import
-    /// and in the background pass. Settings changes it on the live context.
-    pub pair_calibrated_copies: crate::concurrency::LiveSetting,
-    /// Measure quality on calibrated copies instead of raw files.
-    pub scan_calibrated_copies: crate::concurrency::LiveSetting,
     pub(crate) exposure_groups_cache:
         Arc<Mutex<crate::server::exposure_groups::ProjectExposureGroupsCache>>,
     /// Frame sizes by camera setup, for the grid's thumbnails. A setup's
@@ -196,6 +175,35 @@ pub struct DatabaseContext {
     /// The catalog's import, export, outside stacking run and quality
     /// analysis, each with the record its page polls.
     pub jobs: CatalogJobRecords,
+}
+
+/// One catalog's settings, from its registry entry and the Settings page.
+/// Clones share the live settings.
+#[derive(Clone)]
+pub struct CatalogSettings {
+    pub ts_sync: Option<crate::ts_sync::Settings>,
+    pub remote_image_upload: Option<crate::db_registry::RemoteImageUploadConfig>,
+    pub remote_image_upload_dir: Option<PathBuf>,
+    /// Operator-configured destination for UI-triggered exports. Consent to
+    /// write here was given when the directory was configured, so the export
+    /// job runs without the database-management grant.
+    pub export_dir: Option<PathBuf>,
+    /// Where this rig's finished work lives; a WBPP run's masters are saved
+    /// below it on request. Consent to write there was given when it was
+    /// configured.
+    pub process_dir: Option<PathBuf>,
+    /// Automatic import of new frames, when the operator turned it on.
+    pub autoimport: Option<crate::db_registry::AutoImportSettings>,
+    /// What every import from the image folders leaves out.
+    pub scan_rules: crate::commands::import::scan_rules::ScanRules,
+    /// Scan frames that arrive by sync, upload or auto-import for quality.
+    /// Settings changes it on the live context.
+    pub analyze_new_frames: crate::concurrency::LiveSetting,
+    /// Pair calibrated and registered copies with their lights, on import
+    /// and in the background pass. Settings changes it on the live context.
+    pub pair_calibrated_copies: crate::concurrency::LiveSetting,
+    /// Measure quality on calibrated copies instead of raw files.
+    pub scan_calibrated_copies: crate::concurrency::LiveSetting,
 }
 
 /// One catalog's jobs, each with the record its page polls. Clones share
@@ -488,7 +496,7 @@ impl DatabaseContext {
         // Not validated here: a hand-edited block must not keep the whole
         // database from opening. The update route validates what it saves,
         // and the scheduler does nothing with a block that names no trigger.
-        context.autoimport = entry.autoimport.clone();
+        context.settings.autoimport = entry.autoimport.clone();
         // Not checked here: a folder on a drive that is not mounted must
         // not keep the database from opening. Each Studio document route
         // answers 503 while the folder is missing, and `GET /studio-home`
@@ -501,15 +509,20 @@ impl DatabaseContext {
                 .filter(|folder| !folder.trim().is_empty())
                 .map(PathBuf::from),
         );
-        context.ts_sync = entry.ts_sync.clone();
+        context.settings.ts_sync = entry.ts_sync.clone();
         // Not validated here either: a bad pattern fails the import that
         // uses it, with the pattern in the error, rather than the open.
-        context.scan_rules = entry.scan_rules.clone().unwrap_or_default();
-        context.analyze_new_frames.set(entry.analyze_new_frames);
+        context.settings.scan_rules = entry.scan_rules.clone().unwrap_or_default();
         context
+            .settings
+            .analyze_new_frames
+            .set(entry.analyze_new_frames);
+        context
+            .settings
             .pair_calibrated_copies
             .set(entry.pair_calibrated_copies);
         context
+            .settings
             .scan_calibrated_copies
             .set(entry.scan_calibrated_copies);
         Ok(context)
@@ -635,17 +648,19 @@ impl DatabaseContext {
                 studio_home: Default::default(),
                 connection,
             },
-            ts_sync: None,
-            remote_image_upload,
-            remote_image_upload_dir,
-            export_dir,
-            process_dir,
-            autoimport: None,
-            scan_rules: Default::default(),
-            analyze_new_frames: crate::concurrency::LiveSetting::new(false),
+            settings: CatalogSettings {
+                ts_sync: None,
+                remote_image_upload,
+                remote_image_upload_dir,
+                export_dir,
+                process_dir,
+                autoimport: None,
+                scan_rules: Default::default(),
+                analyze_new_frames: crate::concurrency::LiveSetting::new(false),
+                pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
+                scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
+            },
             server: ServerLink::default(),
-            pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
-            scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
             frame_shapes: Arc::new(Mutex::new(Default::default())),
             organization_mutex: Arc::new(Mutex::new(())),
@@ -804,7 +819,7 @@ impl DatabaseContext {
                 &state,
                 &self.key(),
                 Arc::clone(&tree),
-                self.pair_calibrated_copies.clone(),
+                self.settings.pair_calibrated_copies.clone(),
                 Arc::clone(&self.jobs.image_import_mutex),
             );
             crate::server::calibration_health::tree_published(&state, &self.key());
@@ -1768,17 +1783,19 @@ impl DatabaseContext {
                 studio_home: Default::default(),
                 connection: crate::catalog::CatalogConnection::new(conn, ":memory:"),
             },
-            ts_sync: None,
-            remote_image_upload: None,
-            remote_image_upload_dir: None,
-            export_dir: None,
-            process_dir: None,
-            autoimport: None,
-            scan_rules: Default::default(),
-            analyze_new_frames: crate::concurrency::LiveSetting::new(false),
+            settings: CatalogSettings {
+                ts_sync: None,
+                remote_image_upload: None,
+                remote_image_upload_dir: None,
+                export_dir: None,
+                process_dir: None,
+                autoimport: None,
+                scan_rules: Default::default(),
+                analyze_new_frames: crate::concurrency::LiveSetting::new(false),
+                pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
+                scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
+            },
             server: ServerLink::default(),
-            pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
-            scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
             frame_shapes: Arc::new(Mutex::new(Default::default())),
             organization_mutex: Arc::new(Mutex::new(())),
@@ -1806,17 +1823,8 @@ impl Clone for DatabaseContext {
     fn clone(&self) -> Self {
         Self {
             catalog: self.catalog.clone(),
-            ts_sync: self.ts_sync.clone(),
-            remote_image_upload: self.remote_image_upload.clone(),
-            remote_image_upload_dir: self.remote_image_upload_dir.clone(),
-            export_dir: self.export_dir.clone(),
-            process_dir: self.process_dir.clone(),
-            autoimport: self.autoimport.clone(),
-            scan_rules: self.scan_rules.clone(),
-            analyze_new_frames: self.analyze_new_frames.clone(),
+            settings: self.settings.clone(),
             server: self.server.clone(),
-            pair_calibrated_copies: self.pair_calibrated_copies.clone(),
-            scan_calibrated_copies: self.scan_calibrated_copies.clone(),
             exposure_groups_cache: self.exposure_groups_cache.clone(),
             frame_shapes: self.frame_shapes.clone(),
             organization_mutex: self.organization_mutex.clone(),
@@ -2151,7 +2159,7 @@ mod tests {
             ctx.split_image_dirs(),
             (vec![dirs[1].clone()], vec![dirs[0].clone()])
         );
-        assert!(ctx.remote_image_upload_dir.is_none());
+        assert!(ctx.settings.remote_image_upload_dir.is_none());
         let (checked, found, missing, _) = ctx.refresh_cache_unified_internal().await.unwrap();
         assert_eq!((checked, found, missing), (4, 2, 2));
     }

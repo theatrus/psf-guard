@@ -429,8 +429,8 @@ pub async fn get_calibrated_copies(
     .map_err(|error| AppError::InternalError(format!("counting pairings: {error}")))?
     .map_err(|error| AppError::InternalError(format!("counting pairings: {error:#}")))?;
     Ok(Json(ApiResponse::success(CalibratedCopiesResponse {
-        pair: ctx.pair_calibrated_copies.is_on(),
-        scan_calibrated: ctx.scan_calibrated_copies.is_on(),
+        pair: ctx.settings.pair_calibrated_copies.is_on(),
+        scan_calibrated: ctx.settings.scan_calibrated_copies.is_on(),
         counts,
     })))
 }

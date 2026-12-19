@@ -102,7 +102,7 @@ pub fn note_arrival(state: &Arc<AppState>, database_id: &str) {
 /// database that analyzes new frames is looked at once arrivals settle.
 pub fn note_start(state: &Arc<AppState>) {
     for ctx in state.all_databases() {
-        if ctx.analyze_new_frames.is_on() {
+        if ctx.settings.analyze_new_frames.is_on() {
             note_arrival(state, &ctx.id);
         }
     }
@@ -115,7 +115,7 @@ fn queue_scan(state: &Arc<AppState>, database_id: &str, job: &Job) {
     let Some(ctx) = state.get_database(database_id) else {
         return;
     };
-    if !ctx.analyze_new_frames.is_on() {
+    if !ctx.settings.analyze_new_frames.is_on() {
         return;
     }
     let retry = || job.queue().retry_at = Some(Instant::now() + RETRY);

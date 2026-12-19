@@ -1306,7 +1306,7 @@ fn keep_in_step(a: &Activated) -> std::path::PathBuf {
         a.f._dir.path().join("cache"),
     )
     .unwrap();
-    context.ts_sync = Some(crate::ts_sync::Settings {
+    context.settings.ts_sync = Some(crate::ts_sync::Settings {
         source_path: source.to_string_lossy().into(),
         writeback: false,
         on_open: false,

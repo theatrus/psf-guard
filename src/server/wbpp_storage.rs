@@ -411,13 +411,13 @@ fn roots_while_locked(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
         roots.insert(resolved(&super::wbpp_run::run_root(
             None,
             settings.runs_dir.as_deref(),
-            ctx.export_dir.as_deref(),
+            ctx.settings.export_dir.as_deref(),
             &ctx.stack_root,
             &ctx.id,
         )));
         // Include the former location after a setting or storage-root change.
         roots.insert(resolved(&ctx.stack_root.join(super::storage::WBPP_RUNS)));
-        if let Some(export) = &ctx.export_dir {
+        if let Some(export) = &ctx.settings.export_dir {
             roots.insert(resolved(&export.join("wbpp")));
         }
     }

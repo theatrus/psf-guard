@@ -431,7 +431,7 @@ pub(crate) fn quality_scan_source(
         let revision = source_file_cache_token(&path).map(calibrated);
         return Ok((path, revision));
     }
-    if ctx.scan_calibrated_copies.is_on()
+    if ctx.settings.scan_calibrated_copies.is_on()
         && let Some(copy) = calibrated_copy_for_scan(ctx, image)
     {
         let revision = format!(

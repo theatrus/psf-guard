@@ -24,13 +24,13 @@ impl Catalog for DatabaseContext {
         &self.catalog
     }
     fn ts_sync(&self) -> Option<&crate::ts_sync::Settings> {
-        self.ts_sync.as_ref()
+        self.settings.ts_sync.as_ref()
     }
     fn remote_image_upload(&self) -> Option<&crate::db_registry::RemoteImageUploadConfig> {
-        self.remote_image_upload.as_ref()
+        self.settings.remote_image_upload.as_ref()
     }
     fn remote_image_upload_dir(&self) -> Option<&Path> {
-        self.remote_image_upload_dir.as_deref()
+        self.settings.remote_image_upload_dir.as_deref()
     }
     fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
         &self.astrometry_evidence

@@ -195,7 +195,7 @@ pub async fn run_autoimport_now(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<ImportStatusResponse>>, AppError> {
-    let settings = ctx.autoimport.clone().unwrap_or_default();
+    let settings = ctx.settings.autoimport.clone().unwrap_or_default();
     let started = crate::server::autoimport::start(
         &state,
         &ctx.0,

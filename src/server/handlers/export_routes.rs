@@ -354,7 +354,7 @@ pub async fn start_server_export_route(
     use crate::commands::export::{sanitize_component, ExportOptions, Placement};
     use crate::server::export_job;
 
-    let Some(export_root) = ctx.0.export_dir.clone() else {
+    let Some(export_root) = ctx.0.settings.export_dir.clone() else {
         return Err(AppError::BadRequest(
             "No export directory is configured for this database. Set one in Settings, \
              or edit the registry's export_dir."

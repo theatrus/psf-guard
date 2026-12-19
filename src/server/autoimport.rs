@@ -132,7 +132,7 @@ impl AutoImportScheduler {
 
     pub fn status(&self, ctx: &DatabaseContext) -> AutoImportStatus {
         let record = self.records.lock().unwrap().get(&ctx.id).cloned();
-        let settings = ctx.autoimport.clone();
+        let settings = ctx.settings.autoimport.clone();
         let next_run_at = match (&settings, &record) {
             (Some(settings), Some(record)) if settings.enabled && settings.interval_minutes > 0 => {
                 Some(record.anchor_unix + i64::from(settings.interval_minutes) * 60)
@@ -247,7 +247,7 @@ pub async fn tick(state: &Arc<AppState>, now: Instant) {
         .collect::<Vec<_>>();
     state.jobs.autoimport.retain(&ids);
     for ctx in databases {
-        let Some(settings) = ctx.autoimport.clone() else {
+        let Some(settings) = ctx.settings.autoimport.clone() else {
             continue;
         };
         let reason = {
