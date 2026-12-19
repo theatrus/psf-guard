@@ -14,8 +14,7 @@ fn planning_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
     .unwrap();
     state.access.set_database_management(true);
     state.director =
-        crate::server::director::Service::configured(Some(&dir.path().join("meta.sqlite")))
-            .unwrap();
+        psf_guard_director::Service::configured(Some(&dir.path().join("meta.sqlite"))).unwrap();
     state.access.set_database_management(management);
     Arc::new(state)
 }

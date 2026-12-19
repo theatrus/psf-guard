@@ -360,15 +360,12 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::server::peers::RemoteSyncResult>(),
         ]],
     ),
-    ("planner.ts", crate::server::director::PLANNER_API_TYPES),
+    ("planner.ts", psf_guard_director::PLANNER_API_TYPES),
     (
         "collaboration.ts",
-        crate::server::director::COLLABORATION_API_TYPES,
+        psf_guard_director::COLLABORATION_API_TYPES,
     ),
-    (
-        "nightPlans.ts",
-        &[crate::server::director::NIGHT_PLAN_API_TYPES],
-    ),
+    ("nightPlans.ts", &[psf_guard_director::NIGHT_PLAN_API_TYPES]),
     (
         "projects.ts",
         &[&[

@@ -46,7 +46,7 @@ pub struct AppState {
     /// did, for Settings.
     pub storage_status: RwLock<StorageStatus>,
     /// Startup-only opt-in. Never inferred from a catalog or the registry path.
-    pub director: Option<Arc<crate::server::director::Service>>,
+    pub director: Option<Arc<psf_guard_director::Service>>,
     /// Process-global 24-hour cache for the public release notice feeds.
     pub update_notices: crate::server::update_notice::UpdateNoticeManager,
     /// Asks the cloud forecast providers, for the sites that take a forecast.

@@ -4531,6 +4531,7 @@ dependencies = [
  "nalgebra",
  "psf-guard-api",
  "psf-guard-core",
+ "psf-guard-director",
  "psf-guard-director-core",
  "psf-guard-director-interop",
  "psf-guard-director-meta",
@@ -4659,6 +4660,46 @@ dependencies = [
  "uuid",
  "windows-sys 0.101.0",
  "zip",
+]
+
+[[package]]
+name = "psf-guard-director"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "dunce",
+ "jiff",
+ "libc",
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-guard-director-core",
+ "psf-guard-director-interop",
+ "psf-guard-director-meta",
+ "psf-guard-ts-planner",
+ "psf-stacking",
+ "psf-studio-core",
+ "rand 0.10.5",
+ "rayon",
+ "regex",
+ "reqwest",
+ "rusqlite",
+ "seiza",
+ "seiza-fits",
+ "seiza-image-io",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tower",
+ "tracing",
+ "ts-rs",
+ "uuid",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

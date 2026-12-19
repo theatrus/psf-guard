@@ -21,8 +21,9 @@ pub mod catalog_refresh;
 pub mod catalog_upkeep;
 pub mod comets;
 pub mod database_context;
-pub mod director;
 mod director_host;
+#[cfg(test)]
+mod director_tests;
 pub mod embedded_static;
 pub mod export_job;
 pub mod export_settings;
@@ -273,7 +274,7 @@ fn check_management_needs_a_login(
 /// authorization layers.
 pub fn api_router(state: Arc<AppState>) -> Router {
     let api_routes = routes::server_routes()
-        .nest("/director/v1", director::routes())
+        .nest("/director/v1", psf_guard_director::routes())
         .merge(backup_job::routes())
         .nest("/workers/v1", workers::routes::worker_routes())
         .merge(workers::routes::settings_routes())
@@ -309,15 +310,15 @@ async fn run_server_internal(
         config.auth.is_some(),
     )?;
 
-    let director_meta = director::resolve_meta_path(
+    let director_meta = psf_guard_director::resolve_meta_path(
         config.director_meta.as_deref(),
         config.registry_path.as_deref(),
     );
-    director::validate_registry_separation(
+    psf_guard_director::validate_registry_separation(
         director_meta.as_deref(),
         config.registry_path.as_deref(),
     )?;
-    let director = director::Service::configured_or_off(director_meta.as_deref());
+    let director = psf_guard_director::Service::configured_or_off(director_meta.as_deref());
     if let (Some(path), Some(_)) = (&director_meta, &director) {
         tracing::info!("Director meta store: {}", path.display());
     }
@@ -548,10 +549,10 @@ async fn run_server_internal(
     crate::server::ts_sync::spawn(Arc::clone(&state));
     // Periodic backups, when Settings turned them on.
     crate::server::backup_job::spawn(Arc::clone(&state));
-    crate::server::director::spawn_collaboration(Arc::clone(&state));
-    crate::server::director::spawn_site_forecasts(&state);
-    crate::server::director::spawn_night_plan_refresh(&state);
-    crate::server::director::spawn_tonights_plan_alerts(&state);
+    psf_guard_director::spawn_collaboration(Arc::clone(&state));
+    psf_guard_director::spawn_site_forecasts(&state);
+    psf_guard_director::spawn_night_plan_refresh(&state);
+    psf_guard_director::spawn_tonights_plan_alerts(&state);
 
     // Each catalog's upkeep (query indexes, then readout modes) on its
     // runner, off the request path and before cache refreshes start

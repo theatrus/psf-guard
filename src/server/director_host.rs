@@ -9,16 +9,16 @@ use psf_guard_api::error::AppError;
 
 use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use crate::server::database_context::DatabaseContext;
-use crate::server::director::host::{
-    Catalog, FlatExchange, Host, NightPlanRun, StackOutput, UploadAnswer,
-};
-use crate::server::director::Service;
 use crate::server::handlers::{execute_scheduler_sync_paths, SyncGuardMode};
 use crate::server::job_line::latest::LatestRun;
 use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::{AppState, InteractiveJobGuard};
 use crate::star_detection::plugin_snapshot::{PluginProfileRequest, PluginProfileResponse};
 use crate::star_detection::RecordSource;
+use psf_guard_director::host::{
+    Catalog, FlatExchange, Host, NightPlanRun, PlanningPush, StackOutput, UploadAnswer,
+};
+use psf_guard_director::Service;
 
 impl Catalog for DatabaseContext {
     fn id(&self) -> &str {
@@ -231,6 +231,32 @@ impl Host for AppState {
         alert: &crate::alert_message::Alert,
     ) -> Vec<crate::alert_message::Delivery> {
         crate::server::alerts::send_to_all(settings, alert).await
+    }
+    async fn push_planning(
+        &self,
+        local_path: PathBuf,
+        local_id: String,
+        peer: &crate::db_registry::PeerEntry,
+    ) -> anyhow::Result<PlanningPush> {
+        use crate::server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions};
+        let outcome = sync_remote(RemoteSyncOptions {
+            direction: RemoteDirection::PushPlanning,
+            local_path,
+            local_id,
+            peer_url: peer.base_url.clone(),
+            peer_token: peer.token.clone(),
+            peer_catalog: peer.catalog_id.clone(),
+            reviewed_only: true,
+            dry_run: false,
+            with_image_data: false,
+            stop: crate::concurrency::Stop::new(),
+            deletions: Default::default(),
+        })
+        .await?;
+        Ok(PlanningPush {
+            applied: outcome.applied,
+            summary: outcome.summary,
+        })
     }
     async fn store_plugin_snapshot(
         self: &Arc<Self>,

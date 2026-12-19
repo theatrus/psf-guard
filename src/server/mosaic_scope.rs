@@ -121,7 +121,7 @@ pub(crate) fn project_mosaic(
     let (source, cells) = match recorded {
         Some(cells) => (MosaicSource::Director, Some(cells)),
         None => {
-            let inferred = crate::server::director::inferred_mosaic(conn, i64::from(project_id))
+            let inferred = psf_guard_director::inferred_mosaic(conn, i64::from(project_id))
                 .map_err(|error| AppError::InternalError(error.to_string()))?;
             (
                 MosaicSource::Inferred,
@@ -471,7 +471,7 @@ mod tests {
         add_target(&conn, 20, 2, "M31 north", 0.70, 42.0);
         add_target(&conn, 21, 2, "M31 south", 0.75, 40.0);
         add_target(&conn, 22, 2, "M31 west", 0.60, 41.5);
-        crate::server::director::create_rig_tables_for_tests(&conn);
+        psf_guard_director::create_rig_tables_for_tests(&conn);
         conn.execute_batch(
             "INSERT INTO psf_guard_director_target (target_guid, project_guid, panel_id, framing_revision) VALUES
                 ('target-20', 'director-m31', 'r1c2', 3),
@@ -505,7 +505,7 @@ mod tests {
             69.0,
         );
         add_target(&conn, 52, 3, "M81 p3", 9.9, 70.2);
-        crate::server::director::create_rig_tables_for_tests(&conn);
+        psf_guard_director::create_rig_tables_for_tests(&conn);
         conn.execute_batch(
             "INSERT INTO psf_guard_director_target (target_guid, project_guid, panel_id, framing_revision) VALUES
                 ('target-50', 'director-m81', 'r1c1', 1),
@@ -534,7 +534,7 @@ mod tests {
         add_target(&conn, 60, 2, "M31 r1c1", 0.70, 41.0);
         add_target(&conn, 61, 2, "M31 r1c2", 0.62, 41.0);
         add_target(&conn, 62, 2, "M31 r1c2", 0.54, 41.0);
-        crate::server::director::create_rig_tables_for_tests(&conn);
+        psf_guard_director::create_rig_tables_for_tests(&conn);
         conn.execute_batch(
             "INSERT INTO psf_guard_director_target (target_guid, project_guid, panel_id, framing_revision) VALUES
                 ('target-60', 'director-m31', 'r1c1', 2),
@@ -569,7 +569,7 @@ mod tests {
             69.0,
         );
         add_target(&conn, 62, 4, "Lantern North field", 9.9, 70.2);
-        crate::server::director::create_rig_tables_for_tests(&conn);
+        psf_guard_director::create_rig_tables_for_tests(&conn);
         conn.execute_batch(
             "INSERT INTO psf_guard_director_target (target_guid, project_guid, panel_id, framing_revision) VALUES
                 ('target-60', 'director-lantern', 'r1c1', 1),

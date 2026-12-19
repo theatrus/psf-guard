@@ -695,7 +695,7 @@ fn run_sync(
         // Grade conflicts and capture errors do not revoke a separate,
         // already reviewed planning delivery.
         current_settings(state, job_id, &entry.db_path, settings)?;
-        let planning = runtime.block_on(super::director::retry_ts_planning(state, &entry.id));
+        let planning = runtime.block_on(psf_guard_director::retry_ts_planning(state, &entry.id));
         if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job_id) {
             return Err(crate::backup::Cancelled.into());
         }

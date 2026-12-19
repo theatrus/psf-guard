@@ -420,7 +420,7 @@ pub async fn start_install(
         move || {
             // Framing offers the new map at once, not half a minute on.
             if let Some(state) = refreshing.upgrade() {
-                crate::server::director::forget_sky_maps(&state);
+                psf_guard_director::forget_sky_maps(&state);
             }
         },
     );
@@ -473,7 +473,7 @@ pub async fn remove_map(
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Removing the map failed: {error}")))??;
-    crate::server::director::forget_sky_maps(&state);
+    psf_guard_director::forget_sky_maps(&state);
     Ok(Json(ApiResponse::success(read_view(&state, true).await?)))
 }
 
@@ -501,7 +501,7 @@ pub async fn move_map(
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Moving the map failed: {error}")))??;
-    crate::server::director::forget_sky_maps(&state);
+    psf_guard_director::forget_sky_maps(&state);
     Ok(Json(ApiResponse::success(read_view(&state, true).await?)))
 }
 
@@ -540,7 +540,7 @@ pub async fn update_settings(
     })
     .await?;
     configure(Some(&settings));
-    crate::server::director::forget_sky_maps(&state);
+    psf_guard_director::forget_sky_maps(&state);
     Ok(Json(ApiResponse::success(read_view(&state, true).await?)))
 }
 

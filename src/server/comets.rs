@@ -127,7 +127,6 @@ pub struct CometSearch {
 
 /// `GET /api/comets?q=`: comets whose names contain `q`, with where each is
 /// and how bright the catalog predicts it.
-
 pub async fn search_comets(
     State(state): State<Arc<AppState>>,
     Query(search): Query<CometSearch>,

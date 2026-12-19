@@ -750,8 +750,13 @@ pub async fn authorize_api(
 ) -> Response {
     let path = api_path(request.uri().path());
     if request.method() != Method::OPTIONS {
-        match super::director::pairing::authorize(&state, path, request.method(), request.headers())
-            .await
+        match psf_guard_director::pairing::authorize(
+            &state,
+            path,
+            request.method(),
+            request.headers(),
+        )
+        .await
         {
             Ok(true) => {
                 let mut response = next.run(request).await;

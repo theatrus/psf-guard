@@ -15,7 +15,7 @@
 //!
 //! The plan for tonight is the exception: it is one message for each rig,
 //! sent on a timer from the night plans
-//! (`director::night_plans::tonights_plan`).
+//! (`psf_guard_director::night_plans::tonights_plan`).
 
 mod chatstronomy;
 pub(crate) mod deliver;

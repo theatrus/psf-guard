@@ -120,7 +120,7 @@ async fn linked_plan(
     };
     service
         .source_project_plan(
-            crate::server::director::Host::all_databases(state),
+            psf_guard_director::Host::all_databases(state),
             ctx.id.clone(),
             guid,
         )
@@ -152,7 +152,7 @@ pub(crate) async fn sync_deletion_rules(
     if let (Some(service), Some(slug)) = (state.director.clone(), db_slug) {
         rules.protected_projects = service
             .collaboration_source_projects(
-                crate::server::director::Host::all_databases(state),
+                psf_guard_director::Host::all_databases(state),
                 slug.to_string(),
             )
             .await
@@ -181,7 +181,7 @@ pub(crate) async fn forget_synced_deletions(state: &Arc<AppState>, db_id: &str, 
         if let Err(error) = service
             .clone()
             .forget_source_project(
-                crate::server::director::Host::all_databases(state),
+                psf_guard_director::Host::all_databases(state),
                 db_id.to_string(),
                 guid,
             )
@@ -311,7 +311,7 @@ pub async fn remove(
     let (linked, plan_error) = match (state.director.clone(), planning_guid(&plan)) {
         (Some(service), Some(guid)) => match service
             .forget_source_project(
-                crate::server::director::Host::all_databases(&*state),
+                psf_guard_director::Host::all_databases(&*state),
                 ctx.id.clone(),
                 guid,
             )

@@ -933,7 +933,7 @@ pub async fn remove_database_route(
     Path(db_id): Path<String>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
     use crate::db_registry::DbRegistry;
-    use crate::server::director::rig_removal::RemovalError;
+    use psf_guard_director::rig_removal::RemovalError;
 
     require_database_management_allowed(&state)?;
     let registry_path = require_registry_path(&state)?;
@@ -941,7 +941,7 @@ pub async fn remove_database_route(
     // Open work stops the removal while the database is still registered.
     let catalog = state.get_database(&db_id);
     if let Some(catalog) = &catalog
-        && let Some(reason) = crate::server::director::rig_removal::refusal(&state, catalog).await
+        && let Some(reason) = psf_guard_director::rig_removal::refusal(&state, catalog).await
     {
         return Err(AppError::Conflict(reason));
     }
@@ -959,15 +959,13 @@ pub async fn remove_database_route(
     // leaves both in place. A rig that cannot be deleted now keeps its
     // records, and the database is removed all the same.
     let rig_removed = match catalog {
-        Some(catalog) => {
-            match crate::server::director::rig_removal::remove(&state, catalog).await {
-                Ok(removed) => removed,
-                Err(RemovalError::Refused(reason) | RemovalError::Failed(reason)) => {
-                    tracing::warn!(database = %db_id, %reason, "Removed a database but kept its rig's records");
-                    false
-                }
+        Some(catalog) => match psf_guard_director::rig_removal::remove(&state, catalog).await {
+            Ok(removed) => removed,
+            Err(RemovalError::Refused(reason) | RemovalError::Failed(reason)) => {
+                tracing::warn!(database = %db_id, %reason, "Removed a database but kept its rig's records");
+                false
             }
-        }
+        },
         None => false,
     };
 
