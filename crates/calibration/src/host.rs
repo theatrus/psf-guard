@@ -29,10 +29,6 @@ pub trait CalibrationHost:
     /// went or moved.
     fn watch_catalog(self: &Arc<Self>, key: &CatalogKey);
 
-    /// Read the sites of new frames in the catalog at `key` whose headers
-    /// could not be read when they arrived.
-    fn queue_frame_sites(self: &Arc<Self>, key: &CatalogKey);
-
     /// Whether `preview` is drawn, being drawn or failed. The server queues
     /// it to be drawn when it is not.
     fn calibration_preview_status(
@@ -49,6 +45,7 @@ pub struct CalibrationJobs<H: CalibrationHost> {
     pub flat_measure: CatalogJobs<crate::flat_measure::FlatMeasure<H>>,
     pub flat_group_use: CatalogJobs<crate::flat_group_use::FlatGroupUse<H>>,
     pub duplicates: CatalogJobs<crate::duplicates::Duplicates<H>>,
+    pub frame_sites: CatalogJobs<crate::frame_sites::FrameSites<H>>,
 }
 
 impl<H: CalibrationHost> Default for CalibrationJobs<H> {
@@ -60,6 +57,7 @@ impl<H: CalibrationHost> Default for CalibrationJobs<H> {
             flat_measure: CatalogJobs::default(),
             flat_group_use: CatalogJobs::default(),
             duplicates: CatalogJobs::default(),
+            frame_sites: CatalogJobs::default(),
         }
     }
 }

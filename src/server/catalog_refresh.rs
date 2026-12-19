@@ -138,7 +138,7 @@ mod tests {
     use super::*;
 
     fn started(ctx: &DatabaseContext) -> bool {
-        ctx.get_cache_refresh_progress().is_some()
+        ctx.files.get_cache_refresh_progress().is_some()
     }
 
     #[test]
@@ -190,7 +190,7 @@ mod tests {
             "the refresh ran on the database's runner"
         );
         let started = Instant::now();
-        while ctx.get_cache_refresh_progress().is_some() {
+        while ctx.files.get_cache_refresh_progress().is_some() {
             assert!(
                 started.elapsed() < std::time::Duration::from_secs(10),
                 "the refresh never ended"

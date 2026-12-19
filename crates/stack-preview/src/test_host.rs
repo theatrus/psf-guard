@@ -364,7 +364,9 @@ pub struct TestCatalog {
 }
 
 impl TestCatalog {
-    fn with_catalog(catalog: Catalog) -> Self {
+    /// A test catalog on `catalog`, which shares its connection with any
+    /// clone of it.
+    pub fn with_catalog(catalog: Catalog) -> Self {
         Self {
             catalog,
             astrometry_evidence: Arc::new(AstrometryEvidenceCache::new()),

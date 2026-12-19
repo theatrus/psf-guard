@@ -1,4 +1,3 @@
-use crate::server::state::RefreshStatus;
 use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
 use psf_guard_quality::sequence_analysis::{
     ImageQualityResult, NormalizedMetrics, ReferenceValues, ScoredSequence, SequenceSummary,
@@ -6,19 +5,6 @@ use psf_guard_quality::sequence_analysis::{
 };
 use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
 use serde::{Deserialize, Serialize};
-
-use psf_guard_api::response::ApiRefreshStatus;
-
-impl From<RefreshStatus> for ApiRefreshStatus {
-    fn from(status: RefreshStatus) -> Self {
-        match status {
-            RefreshStatus::NotNeeded => ApiRefreshStatus::Ready,
-            RefreshStatus::InProgressServeStale => ApiRefreshStatus::Refreshing,
-            RefreshStatus::InProgressWait => ApiRefreshStatus::Loading,
-            RefreshStatus::NeedsRefresh => ApiRefreshStatus::Loading,
-        }
-    }
-}
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "Project")]
@@ -142,7 +128,7 @@ pub struct OverallStatsResponse {
     pub date_range: DateRange,
     pub recent_activity: Vec<RecentActivity>,
     /// Where this catalog's nights split, in seconds after 00:00 UTC
-    /// ([`crate::server::sky_coverage::night_boundary`]). Images groups by
+    /// ([`psf_guard_catalog::sky_coverage::night_boundary`]). Images groups by
     /// night here, as calibration and the AstroBin export do.
     pub night_boundary_seconds: i64,
 }
@@ -186,7 +172,7 @@ pub struct ImageResponse {
     /// (see `frame_shapes`), for shaping its thumbnail. Absent until known.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub frame_size: Option<crate::server::frame_shapes::FrameSize>,
+    pub frame_size: Option<psf_guard_catalog::frame_shapes::FrameSize>,
 }
 
 /// One calibrated or registered copy of a light.

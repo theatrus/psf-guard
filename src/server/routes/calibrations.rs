@@ -83,7 +83,10 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/calibrations/flat-measure/watch",
             post(psf_guard_calibration::flat_measure::post_watch::<AppState>),
         )
-        .route("/calibrations/frame-sites", get(frame_sites::get_status))
+        .route(
+            "/calibrations/frame-sites",
+            get(psf_guard_calibration::frame_sites::get_status::<AppState>),
+        )
         .route(
             "/calibrations/flat-groups/ratio",
             get(psf_guard_calibration::flat_groups::get_ratio_picture::<AppState>),

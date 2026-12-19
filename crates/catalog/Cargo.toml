@@ -1,0 +1,43 @@
+[package]
+name = "psf-guard-catalog"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "One catalog's own state and the work that reads it: what it knows about its files, and the sky coverage map"
+
+[features]
+# Helpers other crates' tests use.
+test-support = ["psf-guard-stack-preview/test-support"]
+
+[dependencies]
+psf-guard-api = { path = "../api" }
+anyhow = "1.0"
+sha2 = "0.11"
+psf-guard-core = { path = "../core" }
+psf-guard-frames = { path = "../frames" }
+psf-guard-quality = { path = "../quality" }
+psf-guard-stack-preview = { path = "../stack-preview" }
+psf-guard-sync = { path = "../sync" }
+psf-stacking = { path = "../psf-stacking", features = ["ts"] }
+seiza-image-io.workspace = true
+chrono = { version = "0.4", features = ["serde"] }
+axum = { version = "0.8", features = ["multipart", "macros"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["full"] }
+ts-rs = { workspace = true }
+tracing = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+seiza-fits.workspace = true
+seiza-stacking.workspace = true
+chrono = { version = "0.4", features = ["serde"] }
+psf-guard-stack-preview = { path = "../stack-preview", features = ["test-support"] }
+psf-stacking = { path = "../psf-stacking", features = ["ts", "test-support"] }
+tempfile = "3.27"

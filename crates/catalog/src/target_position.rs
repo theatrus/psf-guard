@@ -11,13 +11,13 @@
 //! Only fresh pixel-derived solves count. A FITS header or embedded WCS does
 //! not prove where the pixels are.
 
-use crate::server::extract::DbContext;
 use axum::extract::Path as AxumPath;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_quality::astrometry::AstrometryEvidenceCache;
 use psf_guard_quality::quality_merge::matching_pixel_analysis;
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::db::Database;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -312,7 +312,7 @@ fn stored_target(
 
 /// What the catalog records for one target: its name, stored position and
 /// lights. Read under the database lock; the solves are read after it.
-pub(crate) struct TargetRows {
+pub struct TargetRows {
     target_id: i32,
     name: String,
     stored: Option<SkyPosition>,
@@ -321,7 +321,7 @@ pub(crate) struct TargetRows {
 }
 
 /// The target's row and lights. None when the target does not exist.
-pub(crate) fn read_rows(
+pub fn read_rows(
     conn: &Connection,
     image_roots: &[PathBuf],
     target_id: i32,
@@ -348,7 +348,7 @@ pub(crate) fn read_rows(
 
 /// The preview from a target's rows and its lights' persisted pixel solves.
 /// Reads one cache file per light, so it runs without the database lock.
-pub(crate) fn measure(
+pub fn measure(
     rows: TargetRows,
     cache_dir: &Path,
     evidence: &AstrometryEvidenceCache,
@@ -498,30 +498,30 @@ pub fn apply(
 /// The current preview: the rows under the database lock, the solves after
 /// it.
 fn current_preview(
-    context: &crate::server::database_context::DatabaseContext,
+    context: &dyn StackCatalog,
     target_id: i32,
 ) -> Result<TargetPositionPreview, AppError> {
     let rows = {
-        let conn = context.db();
+        let conn = context.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
-        read_rows(&conn, &context.image_dir_paths, target_id)?
+        read_rows(&conn, &context.catalog().image_dir_paths, target_id)?
     }
     .ok_or(AppError::NotFound)?;
     Ok(measure(
         rows,
-        &context.cache_dir_path,
-        &context.astrometry_evidence,
+        &context.catalog().cache_dir_path,
+        context.astrometry_evidence(),
     ))
 }
 
 /// `GET /api/db/{db}/targets/{target_id}/position-from-frames`: where the
 /// target's solved frames place it, and what a move would change.
 pub async fn get_preview(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     AxumPath((_db, target_id)): AxumPath<(String, i32)>,
 ) -> Result<Json<ApiResponse<TargetPositionPreview>>, AppError> {
     let context = ctx.0.clone();
-    let preview = tokio::task::spawn_blocking(move || current_preview(&context, target_id))
+    let preview = tokio::task::spawn_blocking(move || current_preview(&*context, target_id))
         .await
         .map_err(|error| AppError::InternalError(error.to_string()))??;
     Ok(Json(ApiResponse::success(preview)))
@@ -530,15 +530,15 @@ pub async fn get_preview(
 /// `POST /api/db/{db}/targets/{target_id}/position-from-frames` with the
 /// stored and measured positions the preview showed.
 pub async fn move_target(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     AxumPath((_db, target_id)): AxumPath<(String, i32)>,
     Json(request): Json<MoveRequest>,
 ) -> Result<Json<ApiResponse<MoveOutcome>>, AppError> {
     let context = ctx.0.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        let current = current_preview(&context, target_id)?;
+        let current = current_preview(&*context, target_id)?;
         let applied = {
-            let conn = context.db();
+            let conn = context.catalog().db();
             let conn = conn.lock().map_err(AppError::db)?;
             apply(&conn, current, &request)?
         };
@@ -546,7 +546,7 @@ pub async fn move_target(
             Some(outcome) => Ok::<_, AppError>(outcome),
             // The target moved while its solves were read.
             None => Ok(MoveOutcome::Changed {
-                preview: current_preview(&context, target_id)?,
+                preview: current_preview(&*context, target_id)?,
             }),
         }
     })
@@ -556,5 +556,4 @@ pub async fn move_target(
 }
 
 #[cfg(test)]
-#[path = "target_position_tests.rs"]
 mod tests;

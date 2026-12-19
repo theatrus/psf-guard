@@ -585,7 +585,7 @@ fn render(
             };
         }
     };
-    let fits_path = match crate::server::frame_files::find_fits_file(
+    let fits_path = match psf_guard_catalog::frame_files::find_fits_file(
         ctx,
         row,
         &image.target_name,

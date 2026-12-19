@@ -4531,6 +4531,7 @@ dependencies = [
  "psf-guard-api",
  "psf-guard-backup",
  "psf-guard-calibration",
+ "psf-guard-catalog",
  "psf-guard-core",
  "psf-guard-director",
  "psf-guard-director-core",
@@ -4664,6 +4665,34 @@ dependencies = [
  "tracing",
  "ts-rs",
  "uuid",
+]
+
+[[package]]
+name = "psf-guard-catalog"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-guard-frames",
+ "psf-guard-quality",
+ "psf-guard-stack-preview",
+ "psf-guard-sync",
+ "psf-stacking",
+ "rusqlite",
+ "seiza-fits",
+ "seiza-image-io",
+ "seiza-stacking",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

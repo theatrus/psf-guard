@@ -732,7 +732,7 @@ fn frame_sites_show_progress_and_the_next_pass() {
     }))
     .is_empty());
     assert_eq!(
-        crate::server::frame_sites::label(0, 1),
+        psf_guard_calibration::frame_sites::label(0, 1),
         "Reading frame sites · 0 of 1 frame"
     );
 }

@@ -2,10 +2,10 @@
 //! The panels themselves are `psf_guard_director::mosaic_scope`.
 
 use super::extract::DbContext;
-use super::sky_coverage::previews_for;
 use axum::{extract::Path, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_catalog::sky_coverage::previews_for;
 use psf_guard_core::sky_preview::SkyPreview;
 use psf_guard_director::mosaic_scope::*;
 use std::collections::HashMap;

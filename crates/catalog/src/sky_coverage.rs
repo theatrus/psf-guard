@@ -13,17 +13,16 @@
 use psf_stacking::ts_schema::has_column;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 use axum::Json;
 use rusqlite::Connection;
 use serde::Serialize;
 
-use super::database_context::DatabaseContext;
-use super::extract::DbContext;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::sky_preview::SkyPreview;
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "SkyCoverage")]
@@ -137,10 +136,10 @@ struct TargetRow {
 
 /// GET /api/db/{db}/sky/coverage
 pub async fn get_sky_coverage(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<SkyCoverageResponse>>, AppError> {
     let (targets, lights) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         (
             load_targets(&conn).map_err(AppError::db)?,
@@ -149,8 +148,8 @@ pub async fn get_sky_coverage(
     };
     let context = ctx.0.clone();
     let response = tokio::task::spawn_blocking(move || {
-        let footprints = footprints_for(&context, &targets, &lights);
-        let previews = previews_for(&context);
+        let footprints = footprints_for(&*context, &targets, &lights);
+        let previews = previews_for(&*context);
         assemble(targets, lights, footprints, previews)
     })
     .await
@@ -422,12 +421,12 @@ fn solved_image_ids(cache_dir: &Path) -> HashSet<i32> {
 }
 
 fn footprints_for(
-    context: &Arc<DatabaseContext>,
+    context: &dyn StackCatalog,
     targets: &[TargetRow],
     lights: &[LightRow],
 ) -> HashMap<i32, SkyFootprint> {
     let mut footprints = HashMap::new();
-    let cache_dir = context.cache_dir_path.clone();
+    let cache_dir = context.catalog().cache_dir_path.clone();
     let solved = solved_image_ids(&cache_dir);
 
     // Newest accepted frame with a solution, per target.
@@ -476,7 +475,7 @@ fn footprints_for(
     if remaining.is_empty() {
         return footprints;
     }
-    let Ok(tree) = context.get_directory_tree() else {
+    let Ok(tree) = context.directory_tree() else {
         return footprints;
     };
     let mut by_profile: HashMap<Option<String>, Option<HeaderGeometry>> = HashMap::new();
@@ -519,7 +518,7 @@ fn footprints_for(
 
 /// The stack preview to draw for each target: the newest finished colour
 /// stack when there is one, else the mono stack with the most integration.
-pub(crate) fn previews_for(context: &DatabaseContext) -> HashMap<i32, SkyPreview> {
+pub fn previews_for(context: &dyn StackCatalog) -> HashMap<i32, SkyPreview> {
     psf_guard_stack_preview::sky::stacks_for(context)
         .into_iter()
         .filter_map(|(target, stacks)| stacks.into_iter().next().map(|best| (target, best)))
@@ -552,7 +551,7 @@ mod tests {
             ..Default::default()
         };
         psf_stacking::calibration::note_light_rig(&conn, Some("home"), &light).unwrap();
-        let ctx = super::super::database_context::DatabaseContext::new_for_test(conn);
+        let ctx = psf_guard_stack_preview::test_host::TestCatalog::new_for_test(conn);
         let shared = ctx.db();
         let conn = shared.lock().unwrap();
 
@@ -711,7 +710,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        let ctx = crate::server::database_context::DatabaseContext::new_for_test(
+        let ctx = psf_guard_stack_preview::test_host::TestCatalog::new_for_test(
             rusqlite::Connection::open(&path).unwrap(),
         );
         let db = ctx.db();

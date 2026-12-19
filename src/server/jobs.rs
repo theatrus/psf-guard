@@ -28,15 +28,16 @@ use serde_json::Value;
 use crate::server::backup_job::{JobStatus as BackupJob, Location};
 use crate::server::catalog_install::{CatalogInstallPreset, CatalogInstallProgress};
 use crate::server::catalog_jobs::PausableJob;
-use crate::server::frame_sites::FrameSitesStatus;
 use crate::server::previews::{PreviewKind, PreviewRun};
 use crate::server::quality_backfill::QualityBackfillProgress;
 use crate::server::reject_removal::RemovalJobStatus;
-use crate::server::state::{AppState, RefreshProgress, RefreshStage};
+use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_calibration::duplicates::DuplicateJobStatus;
 use psf_guard_calibration::flat_measure::FlatMeasureStatus;
+use psf_guard_calibration::frame_sites::FrameSitesStatus;
+use psf_guard_catalog::files::{RefreshProgress, RefreshStage};
 use psf_guard_quality::spatial_scan::SpatialScanProgress;
 use psf_guard_stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
 use psf_guard_stack_preview::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
@@ -374,7 +375,7 @@ pub struct DatabaseState {
     pub sites: FrameSitesStatus,
     pub duplicates: DuplicateJobStatus,
     pub rejects: RemovalJobStatus,
-    pub target_positions: crate::server::target_positions::TargetPositionsStatus,
+    pub target_positions: psf_guard_catalog::target_positions::TargetPositionsStatus,
     pub grading: psf_guard_calibration::quality::CalibrationQualityProgress,
     pub health: psf_guard_calibration::health::HealthProgress,
     /// The Calibration page's light header reads: lights read, and lights
@@ -798,7 +799,7 @@ fn flats_row(db: &DatabaseState, flats: &FlatMeasureStatus) -> JobRow {
 /// stored them, once a pass has frames to read, or while a person has
 /// paused it. Automatic.
 fn sites_row(db: &DatabaseState, sites: &FrameSitesStatus) -> JobRow {
-    let label = crate::server::frame_sites::label(sites.done, sites.total);
+    let label = psf_guard_calibration::frame_sites::label(sites.done, sites.total);
     // The pass a pause ended, if it had frames left.
     let progress = if sites.done < sites.total {
         label.clone()
@@ -1148,9 +1149,9 @@ fn rejects_row(db: &DatabaseState, rejects: &RemovalJobStatus) -> JobRow {
 /// Settings › Databases, so the row has no link.
 fn target_positions_row(
     db: &DatabaseState,
-    positions: &crate::server::target_positions::TargetPositionsStatus,
+    positions: &psf_guard_catalog::target_positions::TargetPositionsStatus,
 ) -> JobRow {
-    use crate::server::target_positions as positions_job;
+    use psf_guard_catalog::target_positions as positions_job;
     let action = positions.action.as_deref();
     JobRow {
         detail: positions_job::label(action, positions.done, positions.total),
@@ -2187,14 +2188,14 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         .map(|ctx| DatabaseState {
             id: ctx.id.clone(),
             name: ctx.name.clone(),
-            refresh: ctx.get_cache_refresh_progress(),
+            refresh: ctx.files.get_cache_refresh_progress(),
             scan: psf_guard_quality::spatial_scan::progress_snapshot(&ctx.spatial_metrics).0,
             backfill: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
             flats: psf_guard_calibration::flat_measure::status(&**state, &ctx.key()),
-            sites: crate::server::frame_sites::status(state, &ctx.key()),
+            sites: psf_guard_calibration::frame_sites::status(&**state, &ctx.key()),
             duplicates: psf_guard_calibration::duplicates::status(&**state, &ctx.key()),
             rejects: crate::server::reject_removal::status(state, &ctx.key()),
-            target_positions: crate::server::target_positions::status(state, &ctx.key()),
+            target_positions: psf_guard_catalog::target_positions::status(&**state, &ctx.key()),
             grading: psf_guard_calibration::quality::progress(&**state, &ctx.key()),
             health: psf_guard_calibration::health::progress(&**state, &ctx.key()),
             header_reads: psf_guard_calibration::scope::header_reads(&**state, &ctx.key()),

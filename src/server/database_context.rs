@@ -9,19 +9,18 @@
 //! used to be on `AppState`; `AppState` keeps thin compatibility shims for
 //! handlers until B2 nests them under `/api/db/{slug}/...`.
 
-use crate::server::state::{FileCheckCache, RefreshProgress, RefreshStage, RefreshStatus};
 use anyhow::Result;
+use psf_guard_catalog::files::{
+    publish_directory_tree_cache, publish_file_check_cache, CatalogFiles, RefreshStage,
+    RefreshStatus,
+};
 use psf_stacking::directory_tree::DirectoryTree;
 use rusqlite::Connection;
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock, Weak};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 use tokio::sync::Mutex as TokioMutex;
-
-const MAX_REMOTE_IMAGE_VERIFICATIONS: usize = 4096;
-const MAX_REMOTE_FILE_VERIFICATIONS: usize = 4096;
 
 // How the server opens its catalogs; see the module.
 use psf_guard_core::scheduler_connection::open_scheduler_connection;
@@ -72,7 +71,7 @@ pub struct DatabaseContext {
         Arc<Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>>,
     /// Frame sizes by camera setup, for the grid's thumbnails. A setup's
     /// size does not change with the catalog, so a reopen keeps them.
-    pub(crate) frame_shapes: Arc<Mutex<crate::server::frame_shapes::FrameShapes>>,
+    pub(crate) frame_shapes: Arc<Mutex<psf_guard_catalog::frame_shapes::FrameShapes>>,
     pub(crate) organization_mutex: Arc<Mutex<()>>,
     /// What the catalog knows about its files: the folder index, file
     /// checks, and remote-upload verifications.
@@ -90,65 +89,6 @@ pub struct DatabaseContext {
     /// The catalog's import, export, outside stacking run and quality
     /// analysis, each with the record its page polls.
     pub jobs: CatalogJobRecords,
-}
-
-/// What one catalog knows about its files: the folder index, which images'
-/// files were found, and remote-upload verifications. Clones share it.
-#[derive(Clone)]
-pub struct CatalogFiles {
-    /// Whether each image's file was found, by project and target.
-    pub file_check_cache: Arc<RwLock<FileCheckCache>>,
-    /// The image folders' files, from the last scan.
-    pub directory_tree_cache: Arc<RwLock<Option<Arc<DirectoryTree>>>>,
-    /// Files proven by requests since the current tree scan began. A rebuild
-    /// merges these just before publishing so it cannot overwrite a late hit.
-    directory_tree_additions: Arc<RwLock<HashSet<PathBuf>>>,
-    /// Navigation facts proven since the current file-cache refresh began.
-    file_check_additions: Arc<RwLock<HashMap<(i32, i32), FileCheckAddition>>>,
-    /// Images changed by a scheduler pull whose source files may arrive
-    /// shortly afterwards. Status polling advances each entry through a
-    /// bounded, nonblocking probe schedule; expired entries remain as strict
-    /// identity markers until displaced by the bounded-cap policy.
-    delayed_remote_images: Arc<Mutex<HashMap<i32, DelayedRemoteImage>>>,
-    /// Content checks for files accepted through remote-upload provenance.
-    /// The first resolver call hashes the file; later calls only compare its
-    /// canonical path, size, modification time, and expected upload digest.
-    remote_image_verifications: Arc<Mutex<HashMap<i32, RemoteImageVerification>>>,
-    /// File-level index of the same completed checks. This lets two scheduler
-    /// rows mapped to one file reuse the result without scanning every image.
-    remote_file_verifications: Arc<Mutex<HashSet<RemoteImageVerificationKey>>>,
-    /// Rendezvous locks for cold mapped-image content checks. Keys include the
-    /// observed file identity and accepted digest so concurrent resolvers for
-    /// the same large file share one hash, even if different scheduler rows
-    /// refer to it. Weak values keep completed keys from accumulating.
-    remote_image_verification_locks:
-        Arc<Mutex<HashMap<RemoteImageVerificationKey, Weak<Mutex<()>>>>>,
-    /// Serializes cold directory-tree builds so N concurrent requests on an
-    /// empty cache share one filesystem scan instead of starting N.
-    tree_build_lock: Arc<Mutex<()>>,
-    /// Marked while a stale-revalidation or progress tree rebuild is
-    /// scheduled or running.
-    tree_rebuild_inflight: psf_stacking::concurrency::InFlight,
-    /// Held while the file cache or folder index is refreshed.
-    pub refresh_mutex: Arc<TokioMutex<()>>,
-}
-
-impl CatalogFiles {
-    fn new() -> Self {
-        Self {
-            file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
-            directory_tree_cache: Arc::new(RwLock::new(None)),
-            directory_tree_additions: Arc::new(RwLock::new(HashSet::new())),
-            file_check_additions: Arc::new(RwLock::new(HashMap::new())),
-            delayed_remote_images: Arc::new(Mutex::new(HashMap::new())),
-            remote_image_verifications: Arc::new(Mutex::new(HashMap::new())),
-            remote_file_verifications: Arc::new(Mutex::new(HashSet::new())),
-            remote_image_verification_locks: Arc::new(Mutex::new(HashMap::new())),
-            tree_build_lock: Arc::new(Mutex::new(())),
-            tree_rebuild_inflight: psf_stacking::concurrency::InFlight::default(),
-            refresh_mutex: Arc::new(TokioMutex::new(())),
-        }
-    }
 }
 
 /// One catalog's settings, from its registry entry and the Settings page.
@@ -195,225 +135,6 @@ pub struct CatalogJobRecords {
     /// Held while a remotely posted image is published or imported, so
     /// file name checks and inserts in one database do not interleave.
     pub image_import_mutex: Arc<TokioMutex<()>>,
-}
-
-const DELAYED_REMOTE_IMAGE_GRACE: Duration = Duration::from_secs(10 * 60);
-const DELAYED_REMOTE_IMAGE_BACKOFF_SECS: [u64; 3] = [1, 2, 5];
-const MAX_DELAYED_REMOTE_IMAGES: usize = 4096;
-
-#[derive(Debug, Clone)]
-struct DelayedRemoteImage {
-    expires_at: Instant,
-    next_probe_at: Instant,
-    backoff_step: usize,
-    observed_source: Option<ArrivalSourceFingerprint>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ArrivalSourceFingerprint {
-    canonical_path: PathBuf,
-    len: u64,
-    modified: Option<std::time::SystemTime>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct RemoteImageFileIdentity {
-    canonical_path: PathBuf,
-    len: u64,
-    modified: Option<std::time::SystemTime>,
-    #[cfg(unix)]
-    device: u64,
-    #[cfg(unix)]
-    inode: u64,
-    #[cfg(unix)]
-    changed_seconds: i64,
-    #[cfg(unix)]
-    changed_nanoseconds: i64,
-    #[cfg(windows)]
-    volume_serial_number: Option<u32>,
-    #[cfg(windows)]
-    file_index: Option<u64>,
-    #[cfg(windows)]
-    creation_time: u64,
-    #[cfg(windows)]
-    change_time: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RemoteImageVerification {
-    identity: RemoteImageFileIdentity,
-    expected_sha256: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct RemoteImageVerificationKey {
-    identity: RemoteImageFileIdentity,
-    expected_sha256: String,
-}
-
-pub(crate) fn remote_image_file_identity(path: &Path) -> Option<RemoteImageFileIdentity> {
-    let metadata = std::fs::metadata(path).ok()?;
-    #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt as _;
-    #[cfg(windows)]
-    let (volume_serial_number, file_index, change_time) = windows_file_identity(path)?;
-    Some(RemoteImageFileIdentity {
-        canonical_path: std::fs::canonicalize(path).ok()?,
-        len: metadata.len(),
-        modified: metadata.modified().ok(),
-        #[cfg(unix)]
-        device: metadata.dev(),
-        #[cfg(unix)]
-        inode: metadata.ino(),
-        #[cfg(unix)]
-        changed_seconds: metadata.ctime(),
-        #[cfg(unix)]
-        changed_nanoseconds: metadata.ctime_nsec(),
-        #[cfg(windows)]
-        volume_serial_number: Some(volume_serial_number),
-        #[cfg(windows)]
-        file_index: Some(file_index),
-        #[cfg(windows)]
-        creation_time: {
-            use std::os::windows::fs::MetadataExt as _;
-            metadata.creation_time()
-        },
-        #[cfg(windows)]
-        change_time,
-    })
-}
-
-#[cfg(windows)]
-fn windows_file_identity(path: &Path) -> Option<(u32, u64, i64)> {
-    use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Foundation::HANDLE;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
-        BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO,
-    };
-
-    let file = std::fs::File::open(path).ok()?;
-    let handle = file.as_raw_handle() as HANDLE;
-    let mut information = unsafe { std::mem::zeroed::<BY_HANDLE_FILE_INFORMATION>() };
-    let success = unsafe { GetFileInformationByHandle(handle, &mut information) };
-    if success == 0 {
-        return None;
-    }
-    let file_index =
-        (u64::from(information.nFileIndexHigh) << 32) | u64::from(information.nFileIndexLow);
-    let mut basic_information = FILE_BASIC_INFO::default();
-    let basic_success = unsafe {
-        GetFileInformationByHandleEx(
-            handle,
-            FileBasicInfo,
-            std::ptr::addr_of_mut!(basic_information).cast::<std::ffi::c_void>(),
-            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
-        )
-    };
-    if basic_success == 0 {
-        return None;
-    }
-    Some((
-        information.dwVolumeSerialNumber,
-        file_index,
-        basic_information.ChangeTime,
-    ))
-}
-
-fn arrival_source_fingerprint(path: &Path) -> Option<ArrivalSourceFingerprint> {
-    let metadata = std::fs::metadata(path).ok()?;
-    Some(ArrivalSourceFingerprint {
-        canonical_path: std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
-        len: metadata.len(),
-        modified: metadata.modified().ok(),
-    })
-}
-
-fn advance_delayed_probe(arrival: &mut DelayedRemoteImage, now: Instant) {
-    let delay = DELAYED_REMOTE_IMAGE_BACKOFF_SECS[arrival
-        .backoff_step
-        .min(DELAYED_REMOTE_IMAGE_BACKOFF_SECS.len() - 1)];
-    arrival.next_probe_at = now + Duration::from_secs(delay);
-    arrival.backoff_step =
-        (arrival.backoff_step + 1).min(DELAYED_REMOTE_IMAGE_BACKOFF_SECS.len() - 1);
-}
-
-#[derive(Debug, Clone, Copy)]
-struct FileCheckAddition {
-    has_files: bool,
-    latest_image_date: Option<i64>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DelayedFileProbe {
-    NotPending,
-    Wait,
-    Probe,
-}
-
-fn publish_directory_tree_cache(
-    cache: &RwLock<Option<Arc<DirectoryTree>>>,
-    additions: &RwLock<HashSet<PathBuf>>,
-    mut rebuilt: DirectoryTree,
-) -> Arc<DirectoryTree> {
-    // Lock order matches record_resolved_image_file. The filesystem scan is
-    // already finished; only small in-memory merges happen while held.
-    let mut additions = additions.write().unwrap();
-    // The set is normally tiny. Check liveness before taking the tree cache
-    // lock so a file deleted while the scan ran is not published as a stale
-    // positive, and no filesystem call runs under the tree write lock.
-    let live_additions: Vec<PathBuf> = additions
-        .iter()
-        .filter(|path| path.is_file())
-        .cloned()
-        .collect();
-    let mut cache = cache.write().unwrap();
-    for path in &live_additions {
-        rebuilt.insert_file(path);
-    }
-    let rebuilt = Arc::new(rebuilt);
-    *cache = Some(Arc::clone(&rebuilt));
-    additions.clear();
-    rebuilt
-}
-
-fn publish_file_check_cache(
-    cache: &RwLock<FileCheckCache>,
-    additions: &RwLock<HashMap<(i32, i32), FileCheckAddition>>,
-    projects_with_files: HashMap<i32, bool>,
-    project_latest_image_dates: HashMap<i32, i64>,
-    targets_with_files: HashMap<i32, bool>,
-    organization_revision: u64,
-) {
-    // Lock order matches record_resolved_image_file. A request that proves a
-    // late file while this refresh is publishing either lands in this merge
-    // or waits and patches the published snapshot immediately afterwards.
-    let mut additions = additions.write().unwrap();
-    let mut cache = cache.write().unwrap();
-    if cache.organization_revision != organization_revision {
-        return;
-    }
-    cache.projects_with_files = projects_with_files;
-    cache.project_latest_image_dates = project_latest_image_dates;
-    cache.targets_with_files = targets_with_files;
-    cache.has_initial_data = true;
-    for (&(project_id, target_id), addition) in additions.iter() {
-        if addition.has_files {
-            cache.record_resolved_image(project_id, target_id, addition.latest_image_date);
-        } else {
-            cache.projects_with_files.entry(project_id).or_insert(false);
-            cache.targets_with_files.entry(target_id).or_insert(false);
-            if let Some(acquired_date) = addition.latest_image_date {
-                cache
-                    .project_latest_image_dates
-                    .entry(project_id)
-                    .and_modify(|latest| *latest = (*latest).max(acquired_date))
-                    .or_insert(acquired_date);
-            }
-        }
-    }
-    additions.clear();
-    cache.last_updated = std::time::Instant::now();
 }
 
 /// A database's own folders, as its registry entry gives them.
@@ -654,12 +375,10 @@ impl DatabaseContext {
     /// checks.
     fn clearing_caches_on_reopen(self) -> Self {
         let exposure_groups = Arc::clone(&self.exposure_groups_cache);
-        let images = Arc::clone(&self.files.remote_image_verifications);
-        let files = Arc::clone(&self.files.remote_file_verifications);
+        let remote_verifications = self.files.remote_verification_reset();
         self.catalog.connection.on_reopen(move || {
             lock_recover(&exposure_groups).clear();
-            lock_recover(&images).clear();
-            lock_recover(&files).clear();
+            remote_verifications();
         });
         self
     }
@@ -721,7 +440,7 @@ impl DatabaseContext {
     /// Rebuild a stale directory tree, unless another scan is under way or
     /// refreshed it meanwhile.
     pub(crate) fn revalidate_directory_tree(&self) {
-        let Some(inflight) = self.try_mark_directory_tree_rebuild() else {
+        let Some(inflight) = self.files.try_mark_directory_tree_rebuild() else {
             return;
         };
         let _build_guard = lock_recover(self.files.tree_build_lock.as_ref());
@@ -749,10 +468,6 @@ impl DatabaseContext {
                 e
             );
         }
-    }
-
-    fn try_mark_directory_tree_rebuild(&self) -> Option<psf_stacking::concurrency::InFlightClaim> {
-        self.files.tree_rebuild_inflight.claim()
     }
 
     fn rebuild_directory_tree_internal(&self) -> Result<Arc<DirectoryTree>> {
@@ -823,407 +538,6 @@ impl DatabaseContext {
             }
         }
         self.rebuild_directory_tree_internal()
-    }
-
-    pub fn clear_directory_tree_cache(&self) {
-        let mut cache = self.files.directory_tree_cache.write().unwrap();
-        *cache = None;
-        tracing::info!("Directory tree cache cleared for db={}", self.id);
-    }
-
-    pub(crate) fn remote_image_verification_is_current(
-        &self,
-        image_id: i32,
-        identity: &RemoteImageFileIdentity,
-        expected_sha256: &str,
-    ) -> bool {
-        lock_recover(&self.files.remote_image_verifications)
-            .get(&image_id)
-            .is_some_and(|verification| {
-                verification.identity == *identity
-                    && verification.expected_sha256 == expected_sha256
-            })
-    }
-
-    pub(crate) fn remote_image_verification_is_known(
-        &self,
-        identity: &RemoteImageFileIdentity,
-        expected_sha256: &str,
-    ) -> bool {
-        lock_recover(&self.files.remote_file_verifications).contains(&RemoteImageVerificationKey {
-            identity: identity.clone(),
-            expected_sha256: expected_sha256.to_ascii_lowercase(),
-        })
-    }
-
-    pub(crate) fn remote_image_verification_lock(
-        &self,
-        identity: &RemoteImageFileIdentity,
-        expected_sha256: &str,
-    ) -> Arc<Mutex<()>> {
-        let key = RemoteImageVerificationKey {
-            identity: identity.clone(),
-            expected_sha256: expected_sha256.to_ascii_lowercase(),
-        };
-        let mut locks = lock_recover(&self.files.remote_image_verification_locks);
-        if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
-            return lock;
-        }
-
-        locks.retain(|_, lock| lock.strong_count() > 0);
-        let lock = Arc::new(Mutex::new(()));
-        locks.insert(key, Arc::downgrade(&lock));
-        lock
-    }
-
-    pub(crate) fn record_remote_image_verification(
-        &self,
-        image_id: i32,
-        identity: RemoteImageFileIdentity,
-        expected_sha256: &str,
-    ) {
-        let expected_sha256 = expected_sha256.to_ascii_lowercase();
-        let mut image_verifications = lock_recover(&self.files.remote_image_verifications);
-        let evicted = if !image_verifications.contains_key(&image_id)
-            && image_verifications.len() >= MAX_REMOTE_IMAGE_VERIFICATIONS
-            && let Some(image_to_evict) = image_verifications.keys().next().copied()
-        {
-            image_verifications.remove(&image_to_evict)
-        } else {
-            None
-        };
-        let previous = image_verifications.insert(
-            image_id,
-            RemoteImageVerification {
-                identity: identity.clone(),
-                expected_sha256: expected_sha256.clone(),
-            },
-        );
-        drop(image_verifications);
-
-        let mut file_verifications = lock_recover(&self.files.remote_file_verifications);
-        for stale in [evicted, previous].into_iter().flatten() {
-            file_verifications.remove(&RemoteImageVerificationKey {
-                identity: stale.identity,
-                expected_sha256: stale.expected_sha256,
-            });
-        }
-        if file_verifications.len() >= MAX_REMOTE_FILE_VERIFICATIONS
-            && let Some(entry_to_evict) = file_verifications.iter().next().cloned()
-        {
-            file_verifications.remove(&entry_to_evict);
-        }
-        file_verifications.insert(RemoteImageVerificationKey {
-            identity,
-            expected_sha256,
-        });
-    }
-
-    pub(crate) fn clear_remote_image_verification(&self, image_id: i32) {
-        lock_recover(&self.files.remote_image_verifications).remove(&image_id);
-    }
-
-    pub fn get_directory_tree_stats(
-        &self,
-    ) -> Option<psf_stacking::directory_tree::DirectoryTreeStats> {
-        let cache = self.files.directory_tree_cache.read().unwrap();
-        cache.as_ref().map(|tree| tree.stats())
-    }
-
-    /// Record one source file that a request found after the cached tree was
-    /// built. This updates only the proven path and its navigation rows; it
-    /// does not reset either cache's age or scan the configured roots.
-    pub(crate) fn record_resolved_image_file(
-        &self,
-        image: &psf_stacking::models::AcquiredImage,
-        path: &std::path::Path,
-    ) {
-        let tree_needs_update = self.files.tree_rebuild_inflight.is_marked() || {
-            let cache = self.files.directory_tree_cache.read().unwrap();
-            cache
-                .as_ref()
-                .is_none_or(|directory_tree| !directory_tree.contains_path(path))
-        };
-        let inserted = if tree_needs_update {
-            let mut additions = self.files.directory_tree_additions.write().unwrap();
-            let mut cache = self.files.directory_tree_cache.write().unwrap();
-            let preserve_for_rebuild =
-                self.files.tree_rebuild_inflight.is_marked() || cache.is_none();
-            if preserve_for_rebuild {
-                additions.insert(path.to_path_buf());
-            }
-            cache
-                .as_mut()
-                .is_some_and(|directory_tree| Arc::make_mut(directory_tree).insert_file(path))
-        } else {
-            false
-        };
-
-        let file_cache_needs_update = {
-            let cache = self.files.file_check_cache.read().unwrap();
-            cache.refresh_in_progress
-                || !cache.has_initial_data
-                || cache.projects_with_files.get(&image.project_id) != Some(&true)
-                || cache.targets_with_files.get(&image.target_id) != Some(&true)
-                || image.acquired_date.is_some_and(|acquired_date| {
-                    cache
-                        .project_latest_image_dates
-                        .get(&image.project_id)
-                        .is_none_or(|latest| *latest < acquired_date)
-                })
-        };
-        if file_cache_needs_update {
-            let mut additions = self.files.file_check_additions.write().unwrap();
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            if cache.refresh_in_progress || !cache.has_initial_data {
-                additions
-                    .entry((image.project_id, image.target_id))
-                    .and_modify(|addition| {
-                        addition.has_files = true;
-                        if image.acquired_date > addition.latest_image_date {
-                            addition.latest_image_date = image.acquired_date;
-                        }
-                    })
-                    .or_insert(FileCheckAddition {
-                        has_files: true,
-                        latest_image_date: image.acquired_date,
-                    });
-            }
-            cache.record_resolved_image(image.project_id, image.target_id, image.acquired_date);
-        }
-        if inserted {
-            tracing::debug!(
-                "Added delayed image {} to the directory cache for db={}",
-                path.display(),
-                self.id
-            );
-        }
-    }
-
-    /// Give acquired-image rows changed by a successful scheduler pull a
-    /// bounded window in which their separately copied source files may
-    /// arrive. Also seed navigation as known-but-missing immediately, so a
-    /// fresh project or target is visible before the file cache refreshes.
-    pub(crate) fn register_remote_image_arrivals(
-        &self,
-        changed_images: &[psf_guard_sync::commands::sync::ChangedAcquiredImage],
-    ) {
-        if changed_images.is_empty() {
-            return;
-        }
-        let mut navigation: HashMap<(i32, i32), Option<i64>> = HashMap::new();
-        let mut candidate_dates: HashMap<i32, i64> = HashMap::new();
-        let mut newest = BinaryHeap::with_capacity(MAX_DELAYED_REMOTE_IMAGES + 1);
-        for image in changed_images {
-            let (Ok(image_id), Ok(project_id), Ok(target_id)) = (
-                i32::try_from(image.id),
-                i32::try_from(image.project_id),
-                i32::try_from(image.target_id),
-            ) else {
-                continue;
-            };
-            navigation
-                .entry((project_id, target_id))
-                .and_modify(|latest| {
-                    if image.acquired_date > *latest {
-                        *latest = image.acquired_date;
-                    }
-                })
-                .or_insert(image.acquired_date);
-
-            candidate_dates
-                .entry(image_id)
-                .and_modify(|date| {
-                    *date = (*date).max(image.acquired_date.unwrap_or(i64::MIN));
-                })
-                .or_insert(image.acquired_date.unwrap_or(i64::MIN));
-        }
-        for (image_id, acquired_date) in candidate_dates {
-            newest.push(Reverse((acquired_date, image_id)));
-            if newest.len() > MAX_DELAYED_REMOTE_IMAGES {
-                newest.pop();
-            }
-        }
-
-        {
-            let mut additions = self.files.file_check_additions.write().unwrap();
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            for (&(project_id, target_id), &acquired_date) in &navigation {
-                if cache.refresh_in_progress || !cache.has_initial_data {
-                    additions
-                        .entry((project_id, target_id))
-                        .and_modify(|addition| {
-                            if acquired_date > addition.latest_image_date {
-                                addition.latest_image_date = acquired_date;
-                            }
-                        })
-                        .or_insert(FileCheckAddition {
-                            has_files: false,
-                            latest_image_date: acquired_date,
-                        });
-                }
-                cache.projects_with_files.entry(project_id).or_insert(false);
-                cache.targets_with_files.entry(target_id).or_insert(false);
-                if let Some(acquired_date) = acquired_date {
-                    cache
-                        .project_latest_image_dates
-                        .entry(project_id)
-                        .and_modify(|latest| *latest = (*latest).max(acquired_date))
-                        .or_insert(acquired_date);
-                }
-            }
-        }
-
-        let now = Instant::now();
-        let mut pending = self.files.delayed_remote_images.lock().unwrap();
-        for Reverse((_, image_id)) in newest {
-            pending.insert(
-                image_id,
-                DelayedRemoteImage {
-                    expires_at: now + DELAYED_REMOTE_IMAGE_GRACE,
-                    next_probe_at: now,
-                    backoff_step: 0,
-                    observed_source: None,
-                },
-            );
-        }
-        if pending.len() > MAX_DELAYED_REMOTE_IMAGES {
-            let mut by_recency: Vec<(i32, Instant)> = pending
-                .iter()
-                .map(|(&image_id, arrival)| (image_id, arrival.expires_at))
-                .collect();
-            by_recency.sort_unstable_by_key(|entry| Reverse(entry.1));
-            let keep: HashSet<i32> = by_recency
-                .into_iter()
-                .take(MAX_DELAYED_REMOTE_IMAGES)
-                .map(|(image_id, _)| image_id)
-                .collect();
-            pending.retain(|image_id, _| keep.contains(image_id));
-        }
-    }
-
-    /// Advance one delayed source through its 1s, 2s, then 5s capped probe
-    /// schedule. Callers do no filesystem work for `Wait`.
-    pub(crate) fn delayed_file_probe(&self, image_id: i32) -> DelayedFileProbe {
-        let now = Instant::now();
-        let mut pending = self.files.delayed_remote_images.lock().unwrap();
-        let Some(arrival) = pending.get_mut(&image_id) else {
-            return DelayedFileProbe::NotPending;
-        };
-        if arrival.expires_at <= now {
-            return DelayedFileProbe::NotPending;
-        }
-        if arrival.next_probe_at > now {
-            return DelayedFileProbe::Wait;
-        }
-        advance_delayed_probe(arrival, now);
-        DelayedFileProbe::Probe
-    }
-
-    /// Whether every consumer of this row must use remote-arrival identity
-    /// validation. Unlike [`Self::delayed_file_probe`], this does not claim a
-    /// probe or advance its backoff; analysis, stacking, and pre-generation
-    /// still need the strict resolver while previews control polling cadence.
-    /// The identity requirement remains after polling expires.
-    pub(crate) fn requires_delayed_file_identity(&self, image_id: i32) -> bool {
-        self.files
-            .delayed_remote_images
-            .lock()
-            .unwrap()
-            .contains_key(&image_id)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn expire_delayed_remote_image_for_test(&self, image_id: i32) {
-        if let Some(arrival) = self
-            .files
-            .delayed_remote_images
-            .lock()
-            .unwrap()
-            .get_mut(&image_id)
-        {
-            arrival.expires_at = Instant::now();
-        }
-    }
-
-    /// Claim at most `limit` due probes for a status batch under one tracker
-    /// lock. Oldest deadlines win, so deferred images are selected before the
-    /// previous batch's probes become due again.
-    pub(crate) fn delayed_file_probes_for_batch(
-        &self,
-        image_ids: &[i32],
-        limit: usize,
-    ) -> HashMap<i32, DelayedFileProbe> {
-        let now = Instant::now();
-        let requested: HashSet<i32> = image_ids.iter().copied().collect();
-        let mut pending = self.files.delayed_remote_images.lock().unwrap();
-
-        let mut result = HashMap::with_capacity(requested.len());
-        let mut due = Vec::new();
-        for image_id in requested {
-            match pending.get(&image_id) {
-                None => {
-                    result.insert(image_id, DelayedFileProbe::NotPending);
-                }
-                Some(arrival) if arrival.expires_at <= now => {
-                    result.insert(image_id, DelayedFileProbe::NotPending);
-                }
-                Some(arrival) if arrival.next_probe_at > now => {
-                    result.insert(image_id, DelayedFileProbe::Wait);
-                }
-                Some(arrival) => {
-                    result.insert(image_id, DelayedFileProbe::Wait);
-                    due.push((arrival.next_probe_at, image_id));
-                }
-            }
-        }
-        due.sort_unstable();
-        for (_, image_id) in due.into_iter().take(limit) {
-            if let Some(arrival) = pending.get_mut(&image_id) {
-                advance_delayed_probe(arrival, now);
-                result.insert(image_id, DelayedFileProbe::Probe);
-            }
-        }
-        result
-    }
-
-    /// Retire delayed-arrival polling after a completed artifact has been
-    /// validated against the source's current fingerprint. The entry remains
-    /// as a strict identity marker, so another consumer cannot later bind the
-    /// row to a stale same-basename file if the validated source disappears.
-    pub(crate) fn complete_delayed_file_probe(&self, image_id: i32, source_path: &Path) -> bool {
-        let fingerprint = arrival_source_fingerprint(source_path);
-        let mut pending = self.files.delayed_remote_images.lock().unwrap();
-        let Some(arrival) = pending.get_mut(&image_id) else {
-            return false;
-        };
-        if fingerprint.is_some() && arrival.observed_source.as_ref() == fingerprint.as_ref() {
-            arrival.expires_at = Instant::now();
-            true
-        } else {
-            false
-        }
-    }
-
-    /// A tracked source must present the same path/size/mtime on two scheduled
-    /// observations before decoding. This narrows the window where a copy
-    /// pauses at a decodable prefix and would otherwise produce a permanent
-    /// preview before more pixels arrive.
-    pub(crate) fn delayed_source_is_stable(&self, image_id: i32, path: &Path) -> bool {
-        let fingerprint = arrival_source_fingerprint(path);
-        let mut pending = self.files.delayed_remote_images.lock().unwrap();
-        let Some(arrival) = pending.get_mut(&image_id) else {
-            return true;
-        };
-        if arrival.expires_at <= Instant::now() {
-            return true;
-        }
-        if arrival.observed_source.as_ref() == fingerprint.as_ref() && fingerprint.is_some() {
-            true
-        } else {
-            arrival.observed_source = fingerprint;
-            false
-        }
     }
 
     pub fn ensure_cache_available(&self) -> RefreshStatus {
@@ -1496,15 +810,6 @@ impl DatabaseContext {
             Err(e) => {
                 tracing::error!("Cache refresh for db={} failed: {:?}", self.id, e);
             }
-        }
-    }
-
-    pub fn get_cache_refresh_progress(&self) -> Option<RefreshProgress> {
-        let cache = self.files.file_check_cache.read().unwrap();
-        if cache.refresh_in_progress {
-            Some(cache.refresh_progress.clone())
-        } else {
-            None
         }
     }
 
@@ -2143,14 +1448,14 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [psf_guard_sync::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_catalog::files::RemoteArrival {
             id: 500,
             project_id: 42,
             target_id: 84,
             acquired_date: Some(12_345),
         }];
 
-        ctx.register_remote_image_arrivals(&changed);
+        ctx.files.register_remote_image_arrivals(&changed);
 
         {
             let cache = ctx.files.file_check_cache.read().unwrap();
@@ -2175,128 +1480,6 @@ mod tests {
         assert_eq!(cache.project_latest_image_dates.get(&42), Some(&12_345));
     }
 
-    #[test]
-    fn delayed_arrival_probe_backs_off_expires_and_requires_stability() {
-        let tmp = tempfile::tempdir().unwrap();
-        let db_path = tmp.path().join("sched.sqlite");
-        make_file_refresh_db(&db_path);
-        let ctx = build_ctx(tmp.path(), &db_path);
-        ctx.register_remote_image_arrivals(&[
-            psf_guard_sync::commands::sync::ChangedAcquiredImage {
-                id: 500,
-                project_id: 42,
-                target_id: 84,
-                acquired_date: Some(12_345),
-            },
-        ]);
-
-        assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Probe);
-        assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Wait);
-        {
-            let mut pending = ctx.files.delayed_remote_images.lock().unwrap();
-            pending.get_mut(&500).unwrap().next_probe_at = Instant::now();
-        }
-        assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Probe);
-
-        let source = tmp.path().join("images/arriving.fits");
-        std::fs::write(&source, b"first observation").unwrap();
-        assert!(!ctx.delayed_source_is_stable(500, &source));
-        assert!(ctx.delayed_source_is_stable(500, &source));
-        std::fs::write(&source, b"the source grew after a pause").unwrap();
-        assert!(!ctx.delayed_source_is_stable(500, &source));
-
-        ctx.files
-            .delayed_remote_images
-            .lock()
-            .unwrap()
-            .get_mut(&500)
-            .unwrap()
-            .expires_at = Instant::now();
-        assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::NotPending);
-        assert!(ctx.requires_delayed_file_identity(500));
-        assert!(ctx.delayed_source_is_stable(500, &source));
-        assert!(ctx.requires_delayed_file_identity(500));
-    }
-
-    #[test]
-    fn delayed_batch_claim_is_bounded_fair_and_does_not_advance_deferred_ids() {
-        let tmp = tempfile::tempdir().unwrap();
-        let db_path = tmp.path().join("sched.sqlite");
-        make_file_refresh_db(&db_path);
-        let ctx = build_ctx(tmp.path(), &db_path);
-        let changed: Vec<_> = (1..=10)
-            .map(|id| psf_guard_sync::commands::sync::ChangedAcquiredImage {
-                id,
-                project_id: 42,
-                target_id: 84,
-                acquired_date: Some(12_345 + id),
-            })
-            .collect();
-        ctx.register_remote_image_arrivals(&changed);
-        let ids: Vec<i32> = (1..=10).collect();
-
-        let first = ctx.delayed_file_probes_for_batch(&ids, 8);
-        let first_probes: HashSet<i32> = first
-            .iter()
-            .filter_map(|(&id, &probe)| (probe == DelayedFileProbe::Probe).then_some(id))
-            .collect();
-        assert_eq!(first_probes.len(), 8);
-
-        let second = ctx.delayed_file_probes_for_batch(&ids, 8);
-        let second_probes: HashSet<i32> = second
-            .iter()
-            .filter_map(|(&id, &probe)| (probe == DelayedFileProbe::Probe).then_some(id))
-            .collect();
-        assert_eq!(second_probes.len(), 2);
-        assert!(first_probes.is_disjoint(&second_probes));
-    }
-
-    #[test]
-    fn delayed_completion_does_not_remove_a_concurrently_reregistered_arrival() {
-        let tmp = tempfile::tempdir().unwrap();
-        let db_path = tmp.path().join("sched.sqlite");
-        make_file_refresh_db(&db_path);
-        let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [psf_guard_sync::commands::sync::ChangedAcquiredImage {
-            id: 500,
-            project_id: 42,
-            target_id: 84,
-            acquired_date: Some(12_345),
-        }];
-        let source = tmp.path().join("arriving.fits");
-        std::fs::write(&source, b"complete").unwrap();
-        ctx.register_remote_image_arrivals(&changed);
-        assert!(!ctx.delayed_source_is_stable(500, &source));
-        assert!(ctx.delayed_source_is_stable(500, &source));
-
-        ctx.register_remote_image_arrivals(&changed);
-        assert!(!ctx.complete_delayed_file_probe(500, &source));
-        assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Probe);
-    }
-
-    #[test]
-    fn delayed_completion_stops_polling_but_retains_identity_marker() {
-        let tmp = tempfile::tempdir().unwrap();
-        let db_path = tmp.path().join("sched.sqlite");
-        make_file_refresh_db(&db_path);
-        let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [psf_guard_sync::commands::sync::ChangedAcquiredImage {
-            id: 500,
-            project_id: 42,
-            target_id: 84,
-            acquired_date: Some(12_345),
-        }];
-        let source = tmp.path().join("arriving.fits");
-        std::fs::write(&source, b"complete").unwrap();
-        ctx.register_remote_image_arrivals(&changed);
-        assert!(!ctx.delayed_source_is_stable(500, &source));
-        assert!(ctx.delayed_source_is_stable(500, &source));
-
-        assert!(ctx.complete_delayed_file_probe(500, &source));
-        assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::NotPending);
-        assert!(ctx.requires_delayed_file_identity(500));
-    }
-
     /// The refresh's task is spawned on this single-threaded runtime and
     /// does not run before the test yields, so each start can be read.
     #[tokio::test]
@@ -2308,13 +1491,13 @@ mod tests {
         // Started because the cache had nothing yet: automatic.
         let expired = build_ctx(&tmp.path().join("expired"), &db_path);
         expired.ensure_cache_available();
-        let progress = expired.get_cache_refresh_progress().unwrap();
+        let progress = expired.files.get_cache_refresh_progress().unwrap();
         assert!(!progress.requested);
 
         // Refresh, as the route and the reject archive ask for it.
         let forced = build_ctx(&tmp.path().join("forced"), &db_path);
         forced.force_directory_tree_refresh();
-        assert!(forced.get_cache_refresh_progress().unwrap().requested);
+        assert!(forced.files.get_cache_refresh_progress().unwrap().requested);
         // The ask is spent on that refresh, not kept for the next expiry.
         assert!(
             !forced
@@ -2328,70 +1511,13 @@ mod tests {
         // A person who asks while an automatic refresh runs waits on it:
         // it is theirs from then on.
         expired.request_cache_refresh();
-        assert!(expired.get_cache_refresh_progress().unwrap().requested);
-    }
-
-    #[test]
-    fn old_refresh_cannot_publish_after_organization() {
-        let mut cache = FileCheckCache::new();
-        cache.organization_revision = 1;
-        cache.mark_refresh_started();
-        let cache = RwLock::new(cache);
-        let additions = RwLock::new(HashMap::new());
-        publish_file_check_cache(
-            &cache,
-            &additions,
-            HashMap::from([(1, true)]),
-            HashMap::from([(1, 99)]),
-            HashMap::from([(1, true)]),
-            0,
+        assert!(
+            expired
+                .files
+                .get_cache_refresh_progress()
+                .unwrap()
+                .requested
         );
-        let mut cache = cache.write().unwrap();
-        cache.mark_refresh_completed();
-        assert!(!cache.has_initial_data);
-        assert!(!cache.refresh_in_progress);
-        assert!(cache.projects_with_files.is_empty());
-        assert!(cache.targets_with_files.is_empty());
-    }
-
-    #[test]
-    fn cache_publication_keeps_live_late_additions_only() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("images");
-        std::fs::create_dir_all(&root).unwrap();
-        let stale = DirectoryTree::build(&root).unwrap();
-        let live = root.join("late.fits");
-        let deleted = root.join("deleted.fits");
-        std::fs::write(&live, b"live").unwrap();
-        std::fs::write(&deleted, b"gone soon").unwrap();
-
-        let cache = RwLock::new(None);
-        let additions = RwLock::new(HashSet::from([live.clone(), deleted.clone()]));
-        std::fs::remove_file(&deleted).unwrap();
-        let published = publish_directory_tree_cache(&cache, &additions, stale);
-        assert!(published.contains_path(&live));
-        assert!(!published.contains_path(&deleted));
-
-        let file_cache = RwLock::new(FileCheckCache::new());
-        let file_additions = RwLock::new(HashMap::from([(
-            (7, 3),
-            FileCheckAddition {
-                has_files: true,
-                latest_image_date: Some(99),
-            },
-        )]));
-        publish_file_check_cache(
-            &file_cache,
-            &file_additions,
-            HashMap::from([(7, false)]),
-            HashMap::new(),
-            HashMap::from([(3, false)]),
-            0,
-        );
-        let file_cache = file_cache.read().unwrap();
-        assert_eq!(file_cache.projects_with_files.get(&7), Some(&true));
-        assert_eq!(file_cache.targets_with_files.get(&3), Some(&true));
-        assert_eq!(file_cache.project_latest_image_dates.get(&7), Some(&99));
     }
 
     // Unix-only: the proactive reopen this exercises is itself `#[cfg(unix)]`
@@ -2504,111 +1630,5 @@ mod tests {
         assert!(!error_is_corruption(&anyhow::anyhow!(
             "some unrelated failure"
         )));
-    }
-
-    #[test]
-    fn remote_file_identity_changes_for_same_size_preserved_mtime_replacement() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("mapped.fits");
-        let replacement = directory.path().join("replacement.fits");
-        std::fs::write(&path, b"original").unwrap();
-        let original_metadata = std::fs::metadata(&path).unwrap();
-        let original_mtime = original_metadata.modified().unwrap();
-        let before = remote_image_file_identity(&path).unwrap();
-
-        std::fs::write(&replacement, b"replaced").unwrap();
-        std::fs::set_times(
-            &replacement,
-            std::fs::FileTimes::new().set_modified(original_mtime),
-        )
-        .unwrap();
-        std::fs::remove_file(&path).unwrap();
-        std::fs::rename(&replacement, &path).unwrap();
-
-        let after_metadata = std::fs::metadata(&path).unwrap();
-        assert_eq!(after_metadata.modified().unwrap(), original_mtime);
-        let after = remote_image_file_identity(&path).unwrap();
-        assert_ne!(before, after);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn remote_file_identity_changes_for_in_place_write_with_preserved_mtime() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("mapped.fits");
-        std::fs::write(&path, b"original").unwrap();
-        let original_metadata = std::fs::metadata(&path).unwrap();
-        let original_mtime = original_metadata.modified().unwrap();
-        let before = remote_image_file_identity(&path).unwrap();
-
-        std::thread::sleep(Duration::from_millis(20));
-        std::fs::write(&path, b"replaced").unwrap();
-        std::fs::set_times(
-            &path,
-            std::fs::FileTimes::new().set_modified(original_mtime),
-        )
-        .unwrap();
-
-        let after_metadata = std::fs::metadata(&path).unwrap();
-        assert_eq!(after_metadata.modified().unwrap(), original_mtime);
-        let after = remote_image_file_identity(&path).unwrap();
-        assert_eq!(before.file_index, after.file_index);
-        assert_eq!(before.creation_time, after.creation_time);
-        assert_ne!(before.change_time, after.change_time);
-        assert_ne!(before, after);
-    }
-
-    #[test]
-    fn remote_image_verifications_are_bounded() {
-        let context = DatabaseContext::new_for_test(Connection::open_in_memory().unwrap());
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("mapped.fits");
-        std::fs::write(&path, b"fixture").unwrap();
-        let identity = remote_image_file_identity(&path).unwrap();
-
-        for image_id in 0..=MAX_REMOTE_IMAGE_VERIFICATIONS {
-            let mut image_identity = identity.clone();
-            image_identity.len = image_id as u64;
-            context.record_remote_image_verification(
-                image_id as i32,
-                image_identity,
-                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            );
-        }
-
-        let newest_image_id = MAX_REMOTE_IMAGE_VERIFICATIONS as i32;
-        let stale_key = {
-            let verifications = lock_recover(&context.files.remote_image_verifications);
-            assert_eq!(verifications.len(), MAX_REMOTE_IMAGE_VERIFICATIONS);
-            let newest = verifications.get(&newest_image_id).unwrap();
-            let file_verifications = lock_recover(&context.files.remote_file_verifications);
-            assert_eq!(file_verifications.len(), MAX_REMOTE_FILE_VERIFICATIONS);
-            assert!(verifications.values().all(|verification| {
-                file_verifications.contains(&RemoteImageVerificationKey {
-                    identity: verification.identity.clone(),
-                    expected_sha256: verification.expected_sha256.clone(),
-                })
-            }));
-            RemoteImageVerificationKey {
-                identity: newest.identity.clone(),
-                expected_sha256: newest.expected_sha256.clone(),
-            }
-        };
-
-        let mut replacement_identity = identity;
-        replacement_identity.len = (MAX_REMOTE_IMAGE_VERIFICATIONS + 1) as u64;
-        let replacement_sha = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
-        context.record_remote_image_verification(
-            newest_image_id,
-            replacement_identity.clone(),
-            replacement_sha,
-        );
-
-        let file_verifications = lock_recover(&context.files.remote_file_verifications);
-        assert!(!file_verifications.contains(&stale_key));
-        assert!(file_verifications.contains(&RemoteImageVerificationKey {
-            identity: replacement_identity,
-            expected_sha256: replacement_sha.to_string(),
-        }));
     }
 }

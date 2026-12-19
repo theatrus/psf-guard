@@ -6,7 +6,7 @@ pub async fn get_images(
     ctx: DbContext,
     Query(params): Query<ImageQuery>,
 ) -> Result<Json<ApiResponse<Vec<ImageResponse>>>, AppError> {
-    use crate::server::frame_shapes::{Candidate, SetupKey};
+    use psf_guard_catalog::frame_shapes::{Candidate, SetupKey};
 
     // Read the catalog under the connection's lock, then let it go before
     // any file is touched for the frames' sizes.
@@ -110,7 +110,7 @@ pub async fn get_images(
                     .and_then(|name| name.split(&['\\', '/'][..]).next_back())
                     .filter(|name| !name.is_empty());
                 if let Some(file_name) = file_name
-                    && !ctx.requires_delayed_file_identity(img.id)
+                    && !ctx.files.requires_delayed_file_identity(img.id)
                 {
                     let frames = candidates.entry(setup.clone()).or_default();
                     if frames.len() < 3 {
@@ -160,7 +160,7 @@ pub async fn get_images(
 
     // One header per camera setup, kept for the life of the server.
     let resolver_ctx = std::sync::Arc::clone(&ctx.0);
-    let sizes = crate::server::frame_shapes::sizes_for(
+    let sizes = psf_guard_catalog::frame_shapes::sizes_for(
         &ctx.frame_shapes,
         candidates,
         move |frame: &Candidate| {
@@ -178,7 +178,7 @@ pub async fn get_images(
         image.frame_size = sizes
             .get(setup)
             .cloned()
-            .map(crate::server::frame_shapes::FrameSize::for_viewer);
+            .map(psf_guard_catalog::frame_shapes::FrameSize::for_viewer);
     }
 
     Ok(Json(ApiResponse::success(response)))
@@ -253,23 +253,22 @@ pub async fn get_image(
     }; // Database connection is dropped here
 
     // Try to resolve the filesystem path for the FITS file
-    let delayed_probe = ctx.delayed_file_probe(image.id);
+    let delayed_probe = ctx.files.delayed_file_probe(image.id);
     let resolved_fits_path = if let Some(filename) = metadata["FileName"].as_str() {
         let file_only = filename.split(&['\\', '/'][..]).next_back();
-        if delayed_probe == crate::server::database_context::DelayedFileProbe::Wait {
+        if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Wait {
             None
         } else if let Some(file_only) = file_only {
-            let resolved =
-                if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe {
-                    find_fits_file_cached_async(&ctx.0, &image, &target_name, file_only).await
-                } else {
-                    find_fits_file_async(&ctx.0, &image, &target_name, file_only).await
-                };
+            let resolved = if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
+                find_fits_file_cached_async(&ctx.0, &image, &target_name, file_only).await
+            } else {
+                find_fits_file_async(&ctx.0, &image, &target_name, file_only).await
+            };
             // Detail metadata remains usable for a missing or ambiguous
             // source; preview generation-status carries the terminal message.
             resolved.ok().filter(|path| {
-                delayed_probe != crate::server::database_context::DelayedFileProbe::Probe
-                    || ctx.delayed_source_is_stable(image.id, path)
+                delayed_probe != psf_guard_catalog::files::DelayedFileProbe::Probe
+                    || ctx.files.delayed_source_is_stable(image.id, path)
             })
         } else {
             None
@@ -285,8 +284,8 @@ pub async fn get_image(
     // overscan; one header read tells which.
     let frame_size = match resolved_fits_path.clone() {
         Some(path) => tokio::task::spawn_blocking(move || {
-            crate::server::frame_shapes::read_frame_size(&path)
-                .map(crate::server::frame_shapes::FrameSize::for_viewer)
+            psf_guard_catalog::frame_shapes::read_frame_size(&path)
+                .map(psf_guard_catalog::frame_shapes::FrameSize::for_viewer)
         })
         .await
         .ok()

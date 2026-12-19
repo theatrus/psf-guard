@@ -63,8 +63,8 @@ pub async fn get_image_preview(
         return Ok(generating_response());
     }
 
-    let delayed_probe = ctx.delayed_file_probe(image.id);
-    if delayed_probe == crate::server::database_context::DelayedFileProbe::NotPending
+    let delayed_probe = ctx.files.delayed_file_probe(image.id);
+    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::NotPending
         && cache_path.exists()
     {
         return serve_cached_png(&cache_path, &headers).await;
@@ -72,10 +72,10 @@ pub async fn get_image_preview(
 
     // Miss: resolve the source (404 if truly missing), hand generation to the
     // bounded interactive queue, and tell the client to poll.
-    if delayed_probe == crate::server::database_context::DelayedFileProbe::Wait {
+    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Wait {
         return Ok(generating_response());
     }
-    let source = if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe {
+    let source = if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
         find_fits_file_cached_async(&ctx.0, &image, &target_name, &file_only).await
     } else {
         find_fits_file_async(&ctx.0, &image, &target_name, &file_only).await
@@ -83,19 +83,19 @@ pub async fn get_image_preview(
     let fits_path = match source {
         Ok(path) => path,
         Err(AppError::NotFound)
-            if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe =>
+            if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe =>
         {
             return Ok(generating_response());
         }
         Err(error) => return Err(error),
     };
-    if !ctx.delayed_source_is_stable(image.id, &fits_path) {
+    if !ctx.files.delayed_source_is_stable(image.id, &fits_path) {
         return Ok(generating_response());
     }
-    if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe
+    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe
         && tracked_cache_matches_source(&state, &cache_path, &fits_path)?
     {
-        if ctx.complete_delayed_file_probe(image.id, &fits_path) {
+        if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
             return serve_cached_png(&cache_path, &headers).await;
         }
         return Ok(generating_response());

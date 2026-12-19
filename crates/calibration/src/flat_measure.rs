@@ -1006,7 +1006,7 @@ pub fn queue_change<H: CalibrationHost>(
     if !scope.flats.is_empty() {
         // New frames record their sites as they come; any whose header
         // could not be read then is read by the frame-sites job.
-        state.queue_frame_sites(path);
+        crate::frame_sites::queue(state, path);
     }
     if lights {
         scope.merge(Scope::lights(Rigs::All));

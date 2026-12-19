@@ -150,7 +150,7 @@ fn a_frame_with_no_file_is_skipped_until_the_folder_index_lists_it() {
     assert_eq!(later.still_missing, missing);
 
     write_fits(&frame);
-    ctx.clear_directory_tree_cache();
+    ctx.files.clear_directory_tree_cache(&ctx.id);
     let found = pending_images(&state, &ctx, &missing).unwrap();
     assert_eq!(found.pending.len(), 1, "the index lists the file again");
     assert!(found.still_missing.is_empty());

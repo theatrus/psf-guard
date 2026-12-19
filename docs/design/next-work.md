@@ -597,7 +597,7 @@ them director tests. Three groups of its modules have clear edges:
 |---|---|---|---|
 | `psf-guard-sync` (exists; gains routes) | `ts_sync`, `scheduler_sync_run`, `sync_preview`, `remote_sync`, `remote_upload`, `remote_upload_layout`, `peers`, `pairing`, `sync_client` | 11,000 | the job line, the remote-intake and transfer state, the registry file, opening a catalog, the shutdown hold and the person's-work guard |
 | `psf-guard-calibration` (new) | `calibration_*`, `flat_*`, `master_cleanup`, `wbpp_queue`, `wbpp_run`, `wbpp_storage` | 20,000 | the calibration catalog, the job line, previews of masters, the registry file |
-| `psf-guard-catalog` (new; Guard) | `organization`, `handlers`, `previews`, `preview_queue`, `preview_pregeneration`, `quality_scans`, `quality_scan_work`, `sky_coverage`, `target_position(s)`, `frame_files`, `frame_sites`, `frame_shapes`, `reject_removal`, `project_removal`, `catalog_install`, `catalog_upkeep`, `catalog_files`, `import_run`, `autoimport`, `cache_budget` | 24,000 | most of the server's state |
+| `psf-guard-catalog` (new; Guard) | `organization`, `handlers`, `previews`, `preview_queue`, `preview_pregeneration`, `quality_scans`, `quality_scan_work`, `sky_coverage`, `target_position(s)`, `frame_files`, `frame_sites`, `frame_shapes`, `reject_removal`, `project_removal`, `catalog_upkeep`, `catalog_files`, `import_run`, `autoimport`, `cache_budget` | 24,000 | most of the server's state |
 
 The root crate keeps the server's startup and state, sign-in, the route
 list, the job rows, the API type export, MCP, alerts and the director
@@ -723,6 +723,51 @@ of `CalibrationHost`, and a light's file comes from
 `StackCatalog::find_frame_file`. The calibration crate cannot reach the
 stack line, so a duplicate repair cannot wait for a stack build. Next:
 the catalog crate.
+
+#### The catalog crate (design, 2026-12-19)
+
+Every module of the catalog group reads `DatabaseContext`. The type stays
+in the server: it implements the director's `Catalog`, stack previews'
+`StackCatalog` and sync's `SyncCatalog`, and Rust allows those impls only
+in the crate that defines the type. The catalog crate holds the parts
+`DatabaseContext` is built from, and the catalog modules read them. Four
+steps:
+
+1. **The catalog's files** (done 2026-12-19). `CatalogFiles` moved to
+   `psf_guard_catalog::files` with its own logic: the directory tree
+   cache, which projects and targets have files, refresh progress, the
+   delayed probes for frames that arrive after their rows, and the checks
+   on remote uploads. The server's refresh runs and `frame_files` call it
+   through `ctx.files`. A Target Scheduler pull reports its changed rows
+   as `RemoteArrival`, with `i32` ids. The frame sizes for thumbnails
+   (`frame_shapes`) and finding a frame's file (`frame_files`) moved with
+   it. `frame_files` reads a catalog through the crate's `FileCatalog`
+   trait (the catalog, its files and its directory tree), which the
+   server implements for `DatabaseContext`. It reads remote-upload
+   mappings through the sync crate, so the catalog crate depends on sync
+   for now; moving those reads to the frames crate is a follow-up. Still
+   in the server: building and publishing the directory tree, and the
+   file-cache refresh, which start jobs.
+2. **Work with no server state** (done 2026-12-19): the sky coverage map
+   (`sky_coverage`) and fixing a target's position from its frames'
+   solves (`target_position`). Both read a catalog through stack
+   previews' `StackCatalog`; the catalog crate depends on stack-preview,
+   which does not depend back. `catalog_install` installs the star
+   catalogs for astrometry, not a database's catalog, so it is not part
+   of this crate. It stays in the server for now: it needs core's
+   interactive-work guard, and the quality crate, which holds the
+   astrometry settings, sits below core. The frame-sites job
+   (`frame_sites`) reads the site of each calibration frame and hands on
+   to flat measuring, so it moved to the calibration crate instead, and
+   `CalibrationHost` lost `queue_frame_sites`.
+3. **Work through a `CatalogHost`:** the target position check and
+   move for every target (`target_positions`, done 2026-12-19; its job
+   is the first in `psf_guard_catalog::host::CatalogJobs`),
+   `reject_removal`, `project_removal`, `catalog_upkeep`, `catalog_files`,
+   `cache_budget`, the preview queue and pre-generation, quality scans,
+   and imports. `CatalogHost` takes core's small traits as supertraits and
+   adds only what no other crate needs.
+4. **Routes:** `handlers` and `organization`.
 
 ### Split `crates/core` into domain crates
 

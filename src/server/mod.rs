@@ -26,9 +26,6 @@ pub mod extract;
 mod flat_history_tests;
 #[cfg(test)]
 mod flat_measure_tests;
-pub mod frame_files;
-pub mod frame_shapes;
-pub mod frame_sites;
 pub mod handlers;
 pub mod image_artifacts;
 pub mod import_job;
@@ -61,7 +58,6 @@ mod routes;
 mod schedule;
 pub mod scheduler;
 pub mod scoring_defaults;
-pub mod sky_coverage;
 pub mod sky_map_admin;
 mod stack_host;
 pub mod stack_settings;
@@ -74,8 +70,6 @@ mod studio_documents_tests;
 #[cfg(test)]
 mod studio_home_tests;
 pub mod sync_sequence;
-pub mod target_position;
-pub mod target_positions;
 #[cfg(test)]
 mod ts_sync_tests;
 pub mod update_notice;
@@ -567,7 +561,7 @@ async fn run_server_internal(
             // Frames imported before the catalog kept their sites: a rig
             // whose sites it reads is graded again and its flats planned
             // again as each chunk commits.
-            crate::server::frame_sites::queue(
+            psf_guard_calibration::frame_sites::queue(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
             );
@@ -589,14 +583,14 @@ async fn run_server_internal(
     for ctx in state.all_databases() {
         let status = ctx.ensure_cache_available();
         match status {
-            crate::server::state::RefreshStatus::InProgressWait
-            | crate::server::state::RefreshStatus::InProgressServeStale => {
+            psf_guard_catalog::files::RefreshStatus::InProgressWait
+            | psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {
                 tracing::info!("Cache refresh started at server startup (db={})", ctx.id);
             }
-            crate::server::state::RefreshStatus::NotNeeded => {
+            psf_guard_catalog::files::RefreshStatus::NotNeeded => {
                 tracing::info!("Cache is already available at startup (db={})", ctx.id);
             }
-            crate::server::state::RefreshStatus::NeedsRefresh => {
+            psf_guard_catalog::files::RefreshStatus::NeedsRefresh => {
                 tracing::warn!(
                     "Cache refresh needed but not started for db={} - this shouldn't happen",
                     ctx.id
@@ -612,7 +606,7 @@ async fn run_server_internal(
     // Scan newly arrived frames where a database asks for it.
     quality_arrival::note_start(&state);
     alerts::note_start(&state);
-    frame_sites::spawn_away_watch(&state);
+    psf_guard_calibration::frame_sites::spawn_away_watch(&state);
 
     // Start preview pre-generation when the server was started with it on.
     preview_pregeneration::spawn(&state);

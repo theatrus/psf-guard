@@ -4,7 +4,8 @@
 //! ([`scope`]), flat groups and their measurement ([`flat_groups`],
 //! [`flat_measure`], [`flat_group_use`], [`flat_choices`]), the library
 //! browser and its frame routes ([`browser`], [`library`]), duplicate
-//! frames ([`duplicates`]) and the calibration settings ([`settings`]). The
+//! frames ([`duplicates`]), the sites of frames imported before the catalog
+//! kept one ([`frame_sites`]) and the calibration settings ([`settings`]). The
 //! server supplies what the work needs through [`host::CalibrationHost`].
 
 pub mod browser;
@@ -13,6 +14,7 @@ pub mod flat_choices;
 pub mod flat_group_use;
 pub mod flat_groups;
 pub mod flat_measure;
+pub mod frame_sites;
 pub mod health;
 pub mod host;
 pub mod library;
