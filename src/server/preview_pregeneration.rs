@@ -444,7 +444,7 @@ fn previews_to_write(
     // Warm whichever rendition this server serves by default.
     let color = state.image_previews.color_default();
     let revision =
-        match crate::server::image_artifacts::rendered_artifact_mapping_revision(ctx, image) {
+        match psf_guard_catalog::image_artifacts::rendered_artifact_mapping_revision(ctx, image) {
             Ok(revision) => revision,
             Err(error) => {
                 tracing::debug!(
@@ -466,10 +466,10 @@ fn previews_to_write(
     ];
     let mut previews = Vec::new();
     for (size, _) in sizes.iter().filter(|(_, enabled)| *enabled) {
-        let key = crate::server::image_artifacts::preview_cache_key(
+        let key = psf_guard_catalog::image_artifacts::preview_cache_key(
             image,
             file_only,
-            crate::server::image_artifacts::PreviewLook {
+            psf_guard_catalog::image_artifacts::PreviewLook {
                 size,
                 stretch: true,
                 midtone: MIDTONE,
@@ -492,7 +492,7 @@ fn previews_to_write(
         }
     }
     if config.annotated_enabled {
-        let key = crate::server::image_artifacts::annotated_cache_key(
+        let key = psf_guard_catalog::image_artifacts::annotated_cache_key(
             image,
             file_only,
             ANNOTATED_SIZE,

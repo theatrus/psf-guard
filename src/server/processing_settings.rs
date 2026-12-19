@@ -137,7 +137,7 @@ pub(crate) async fn save(
                 .scan_calibrated_copies
                 .set(entry.scan_calibrated_copies);
             if start {
-                super::quality_arrival::note_arrival(state, &entry.id);
+                psf_guard_catalog::quality_arrival::note_arrival(state, &entry.id);
             }
         }
     }

@@ -1,5 +1,5 @@
 //! Quality scan and database-wide analysis routes. The scan itself is in
-//! `server::quality_scan_work`.
+//! `psf_guard_catalog::quality_scan_work`.
 
 use super::*;
 
@@ -14,7 +14,7 @@ use super::*;
 pub async fn start_spatial_scan(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-    Json(req): Json<SpatialScanRequest>,
+    Json(req): Json<psf_guard_catalog::quality_scans::SpatialScanRequest>,
 ) -> Result<Json<ApiResponse<SpatialScanStatusResponse>>, AppError> {
     // One indexed lookup, so a request for a target that is not there fails
     // at once; the runner reads the target's frames later.
@@ -31,7 +31,7 @@ pub async fn start_spatial_scan(
             )));
         }
     }
-    let started = crate::server::quality_scans::queue_scan(&state, &ctx.0, req);
+    let started = psf_guard_catalog::quality_scans::queue_scan(&state, ctx.0.clone(), req);
     let (progress, cached_count) =
         psf_guard_quality::spatial_scan::progress_snapshot(&ctx.spatial_metrics);
     Ok(Json(ApiResponse::success(SpatialScanStatusResponse {
@@ -95,7 +95,7 @@ pub async fn get_spatial_scan_progress(
     let (mut progress, cached_count) = scan::progress_snapshot(&ctx.spatial_metrics);
     // Between one scan's end and the next's start, a queued scan still runs
     // as far as a page following it is concerned.
-    if !progress.running && crate::server::quality_scans::scan_queued(&state, &ctx) {
+    if !progress.running && psf_guard_catalog::quality_scans::scan_queued(&*state, &*ctx.0) {
         progress.running = true;
     }
     Ok(Json(ApiResponse::success(SpatialScanStatusResponse {

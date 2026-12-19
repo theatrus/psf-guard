@@ -18,7 +18,7 @@ pub async fn get_annotated_image(
     let max_stars = options.max_stars.unwrap_or(1000) as usize;
 
     let (image, file_only, target_name) = resolve_image_meta(&ctx, image_id)?;
-    let mapping_revision = rendered_artifact_mapping_revision(&ctx, &image)?;
+    let mapping_revision = rendered_artifact_mapping_revision(&*ctx.0, &image)?;
     let copy = resolve_copy_async(&ctx.0, &image, options.copy.as_deref()).await?;
     let cache_key = with_copy(
         annotated_cache_key(
@@ -80,7 +80,11 @@ pub async fn get_annotated_image(
         return Ok(generating_response());
     }
     if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe
-        && tracked_cache_matches_source(&state, &cache_path, &fits_path)?
+        && crate::server::preview_queue::tracked_cache_matches_source(
+            &state,
+            &cache_path,
+            &fits_path,
+        )?
     {
         if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
             return serve_cached_png(&cache_path, &headers).await;
@@ -395,7 +399,11 @@ pub(super) fn status_for_item(
                 return generating();
             }
             if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
-                match tracked_cache_matches_source(state, &cache_path, &fits_path) {
+                match crate::server::preview_queue::tracked_cache_matches_source(
+                    state,
+                    &cache_path,
+                    &fits_path,
+                ) {
                     Ok(true) => {
                         if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
                             return state

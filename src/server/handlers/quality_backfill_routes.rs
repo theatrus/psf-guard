@@ -17,7 +17,7 @@ pub async fn start_quality_backfill_route(
             .map(|target| target.target.id)
             .collect::<Vec<_>>()
     };
-    let started = spawn_quality_backfill(
+    let started = psf_guard_catalog::quality_scans::queue_analysis(
         &state,
         ctx.0.clone(),
         target_ids,
@@ -26,7 +26,7 @@ pub async fn start_quality_backfill_route(
     );
     Ok(Json(ApiResponse::success(QualityBackfillStatusResponse {
         started,
-        progress: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
+        progress: psf_guard_catalog::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
         analyze_new_frames: ctx.settings.analyze_new_frames.is_on(),
         paused: state
             .jobs
@@ -64,7 +64,7 @@ pub async fn get_quality_backfill_progress(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<QualityBackfillStatusResponse>>, AppError> {
-    let progress = crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill);
+    let progress = psf_guard_catalog::quality_backfill::snapshot(&ctx.jobs.quality_backfill);
     Ok(Json(ApiResponse::success(QualityBackfillStatusResponse {
         started: progress.running,
         progress,

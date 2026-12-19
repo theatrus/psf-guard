@@ -18,10 +18,8 @@ use psf_guard_core::job_line::catalog::{CatalogJobs, CatalogWork};
 pub struct CatalogJobRegistry {
     pub(crate) wbpp_storage:
         CatalogJobs<psf_guard_stack_preview::wbpp_storage::Cleanup<crate::server::state::AppState>>,
-    pub(crate) quality_scans: CatalogJobs<crate::server::quality_scans::QualityScans>,
     pub(crate) calibration: psf_guard_calibration::host::CalibrationJobs<AppState>,
     pub(crate) catalog: psf_guard_catalog::host::CatalogJobs<AppState>,
-    pub(crate) arrivals: CatalogJobs<crate::server::quality_arrival::Arrivals>,
     pub(crate) alerts: CatalogJobs<crate::server::alerts::Alerts>,
     pub(crate) backups: CatalogJobs<crate::server::backup_job::Backups>,
     pub(crate) ts_sync:
@@ -61,7 +59,7 @@ impl CatalogJobRegistry {
         }
         let catalog = ctx.key();
         match job {
-            PausableJob::Quality => pause(&self.quality_scans, &catalog),
+            PausableJob::Quality => pause(&self.catalog.quality_scans, &catalog),
             PausableJob::Pregeneration => pause(&self.pregeneration, &catalog),
             PausableJob::Flats => pause(&self.calibration.flat_measure, &catalog),
             PausableJob::Sites => pause(&self.calibration.frame_sites, &catalog),
@@ -78,7 +76,7 @@ impl CatalogJobRegistry {
     ) -> bool {
         let catalog = ctx.key();
         match job {
-            PausableJob::Quality => self.quality_scans.resume(state, &catalog),
+            PausableJob::Quality => self.catalog.quality_scans.resume(state, &catalog),
             PausableJob::Pregeneration => self.pregeneration.resume(state, &catalog),
             PausableJob::Flats => self.calibration.flat_measure.resume(state, &catalog),
             PausableJob::Sites => self.calibration.frame_sites.resume(state, &catalog),
@@ -92,7 +90,7 @@ impl CatalogJobRegistry {
         }
         let catalog = ctx.key();
         match job {
-            PausableJob::Quality => paused(&self.quality_scans, &catalog),
+            PausableJob::Quality => paused(&self.catalog.quality_scans, &catalog),
             PausableJob::Pregeneration => paused(&self.pregeneration, &catalog),
             PausableJob::Flats => paused(&self.calibration.flat_measure, &catalog),
             PausableJob::Sites => paused(&self.calibration.frame_sites, &catalog),

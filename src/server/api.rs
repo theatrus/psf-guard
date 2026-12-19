@@ -1134,31 +1134,6 @@ pub struct SequenceAnalysisResponse {
     pub target_filter_rollups: Vec<TargetFilterRollupResponse>,
 }
 
-/// Request body for starting a spatial (occlusion) metrics scan.
-#[derive(Debug, Deserialize, ts_rs::TS)]
-#[ts(optional_fields)]
-pub struct SpatialScanRequest {
-    pub target_id: i32,
-    pub filter_name: Option<String>,
-    /// Recompute all cached quality evidence, including satellite predictions.
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub force: bool,
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub force_spatial: bool,
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub force_astrometry: bool,
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub force_satellites: bool,
-    /// Write measured star count and HFR into imported images' metadata
-    /// (missing keys only; default true).
-    #[serde(default)]
-    pub fill_metadata: Option<bool>,
-}
-
 impl SequenceAnalysisQuery {
     /// The query's scoring overrides as the shared application type, so a
     /// field added to one struct without the other fails to compile here.
@@ -1230,7 +1205,7 @@ pub struct QualityBackfillRequest {
 #[ts(rename = "QualityBackfillStatus")]
 pub struct QualityBackfillStatusResponse {
     pub started: bool,
-    pub progress: crate::server::quality_backfill::QualityBackfillProgress,
+    pub progress: psf_guard_catalog::quality_backfill::QualityBackfillProgress,
     /// Frames arriving by sync, upload or auto-import are analyzed too.
     pub analyze_new_frames: bool,
     /// A person paused the analysis: it resumes at Resume or the next

@@ -26,7 +26,6 @@ mod flat_history_tests;
 #[cfg(test)]
 mod flat_measure_tests;
 pub mod handlers;
-pub mod image_artifacts;
 pub mod import_job;
 pub mod import_run;
 pub mod imported_copies;
@@ -44,10 +43,8 @@ pub mod preview_queue;
 pub mod previews;
 pub mod processing_settings;
 pub mod processing_setups;
-pub mod quality_arrival;
-pub mod quality_backfill;
-pub mod quality_scan_work;
-pub mod quality_scans;
+#[cfg(test)]
+mod quality_scans_tests;
 pub mod registry_edits;
 pub mod renamed_lights;
 mod routes;
@@ -602,7 +599,7 @@ async fn run_server_internal(
     // Remove superseded stacks in every database, not only those building.
     psf_guard_stack_preview::spawn_janitor(&state);
     // Scan newly arrived frames where a database asks for it.
-    quality_arrival::note_start(&state);
+    psf_guard_catalog::quality_arrival::note_start(&state);
     alerts::note_start(&state);
     psf_guard_calibration::frame_sites::spawn_away_watch(&state);
 

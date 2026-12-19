@@ -7,19 +7,18 @@ use std::fmt::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
+use crate::files::FileCatalog;
 use psf_guard_api::error::AppError;
 
 /// How a preview is drawn: its size, whether and how it is stretched, and
 /// whether a mosaic is shown in colour.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct PreviewLook<'a> {
-    pub(crate) size: &'a str,
-    pub(crate) stretch: bool,
-    pub(crate) midtone: f64,
-    pub(crate) shadow: f64,
-    pub(crate) color: bool,
+pub struct PreviewLook<'a> {
+    pub size: &'a str,
+    pub stretch: bool,
+    pub midtone: f64,
+    pub shadow: f64,
+    pub color: bool,
 }
 
 /// Cache key for a preview PNG. The preview route, the status route and
@@ -28,7 +27,7 @@ pub(crate) struct PreviewLook<'a> {
 /// Shared with background pre-generation rather than reimplemented there:
 /// two constructions of one key drift, and when they do the mismatch is
 /// silent — the wrong artifact is served, or a warmed one is never found.
-pub(crate) fn preview_cache_key(
+pub fn preview_cache_key(
     image: &psf_stacking::models::AcquiredImage,
     file_only: &str,
     look: PreviewLook<'_>,
@@ -64,9 +63,7 @@ pub(crate) fn preview_cache_key(
     key
 }
 
-pub(crate) fn image_file_identity_cache_token(
-    image: &psf_stacking::models::AcquiredImage,
-) -> String {
+pub fn image_file_identity_cache_token(image: &psf_stacking::models::AcquiredImage) -> String {
     let mut hasher = Sha256::new();
     hasher.update(image.metadata.as_bytes());
     hasher.update([0]);
@@ -76,7 +73,7 @@ pub(crate) fn image_file_identity_cache_token(
     finish_cache_token(hasher)
 }
 
-pub(crate) fn star_detection_cache_key(
+pub fn star_detection_cache_key(
     image: &psf_stacking::models::AcquiredImage,
     file_only: &str,
     source_token: &str,
@@ -95,15 +92,15 @@ pub(crate) fn star_detection_cache_key(
 
 /// Which stars a PSF grid shows and how it lays them out.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct PsfGridLook<'a> {
-    pub(crate) num_stars: usize,
-    pub(crate) psf_type: &'a str,
-    pub(crate) sort_by: &'a str,
-    pub(crate) selection: &'a str,
-    pub(crate) grid_cols: Option<usize>,
+pub struct PsfGridLook<'a> {
+    pub num_stars: usize,
+    pub psf_type: &'a str,
+    pub sort_by: &'a str,
+    pub selection: &'a str,
+    pub grid_cols: Option<usize>,
 }
 
-pub(crate) fn psf_multi_cache_key(
+pub fn psf_multi_cache_key(
     image: &psf_stacking::models::AcquiredImage,
     file_only: &str,
     look: PsfGridLook<'_>,
@@ -134,7 +131,7 @@ pub(crate) fn psf_multi_cache_key(
 }
 
 /// Cache key for an annotated (star-marked) PNG. Same stability requirement.
-pub(crate) fn annotated_cache_key(
+pub fn annotated_cache_key(
     image: &psf_stacking::models::AcquiredImage,
     file_only: &str,
     size: &str,
@@ -161,7 +158,7 @@ pub(crate) fn annotated_cache_key(
 }
 
 /// A light's calibrated or registered copy, found on disk for a view.
-pub(crate) struct ResolvedCopy {
+pub struct ResolvedCopy {
     pub record: psf_guard_frames::frame_derivatives::DerivativeRecord,
     pub path: PathBuf,
     /// The file's fingerprint, so a rewritten copy renders anew.
@@ -171,21 +168,22 @@ pub(crate) struct ResolvedCopy {
 /// Find copy `uuid` of this light. Not found when the copy belongs to
 /// another light, when the light has no guid, or when no file of its name
 /// and size is under the image roots.
-pub(crate) fn resolve_copy(
-    ctx: &DatabaseContext,
+pub fn resolve_copy<C: FileCatalog + ?Sized>(
+    ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
     uuid: &str,
 ) -> Result<ResolvedCopy, AppError> {
     let guid = image.guid.as_deref().ok_or(AppError::NotFound)?;
     let record = {
-        let connection = ctx.db();
+        let connection = ctx.catalog().db();
         let connection = connection.lock().map_err(AppError::db)?;
         psf_guard_frames::frame_derivatives::record_by_uuid(&connection, uuid)
             .map_err(|error| AppError::InternalError(format!("reading copy: {error:#}")))?
     }
     .filter(|record| record.acquired_image_guid == guid)
     .ok_or(AppError::NotFound)?;
-    let tree = psf_guard_catalog::refresh::directory_tree(ctx)
+    let tree = ctx
+        .directory_tree()
         .map_err(|error| AppError::InternalError(format!("listing image folders: {error:#}")))?;
     let path = tree
         .find_file(&record.file_name)
@@ -202,8 +200,8 @@ pub(crate) fn resolve_copy(
     })
 }
 
-pub(crate) async fn resolve_copy_async(
-    ctx: &Arc<DatabaseContext>,
+pub async fn resolve_copy_async<C: FileCatalog + ?Sized + 'static>(
+    ctx: &Arc<C>,
     image: &psf_stacking::models::AcquiredImage,
     uuid: Option<&str>,
 ) -> Result<Option<ResolvedCopy>, AppError> {
@@ -221,7 +219,7 @@ pub(crate) async fn resolve_copy_async(
 /// A rendered artifact of a copy lives beside the light's own under a key
 /// that names the copy and its file fingerprint, so the light's keys stay
 /// where they are and a rewritten copy renders anew.
-pub(crate) fn with_copy(key: String, copy: Option<&ResolvedCopy>) -> String {
+pub fn with_copy(key: String, copy: Option<&ResolvedCopy>) -> String {
     match copy {
         Some(copy) => format!("{key}_copy_{}_{}", copy.record.derivative_uuid, copy.token),
         None => key,
@@ -231,16 +229,16 @@ pub(crate) fn with_copy(key: String, copy: Option<&ResolvedCopy>) -> String {
 /// The durable upload mapping is part of rendered-artifact identity. A worker
 /// that started before a remap keeps writing its old key, while new requests
 /// immediately address the new mapping's key.
-pub(crate) fn rendered_artifact_mapping_revision(
-    ctx: &DatabaseContext,
+pub fn rendered_artifact_mapping_revision<C: FileCatalog + ?Sized>(
+    ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
 ) -> Result<Option<String>, AppError> {
     use psf_guard_sync::remote_upload::{resolve_mapped_light_file, MappedLightFile};
 
     let mapping = {
-        let connection = ctx.db();
+        let connection = ctx.catalog().db();
         let connection = connection.lock().map_err(AppError::db)?;
-        resolve_mapped_light_file(&connection, &ctx.image_dir_paths, image)?
+        resolve_mapped_light_file(&connection, &ctx.catalog().image_dir_paths, image)?
     };
     match mapping {
         MappedLightFile::Absent => Ok(None),
@@ -254,7 +252,7 @@ pub(crate) fn rendered_artifact_mapping_revision(
     }
 }
 
-pub(crate) async fn write_cache_atomic(path: &FsPath, contents: &[u8]) -> std::io::Result<()> {
+pub async fn write_cache_atomic(path: &FsPath, contents: &[u8]) -> std::io::Result<()> {
     let extension = path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -272,35 +270,4 @@ pub(crate) async fn write_cache_atomic(path: &FsPath, contents: &[u8]) -> std::i
         }
     }
     Ok(())
-}
-
-pub(crate) fn tracked_cache_matches_source(
-    state: &AppState,
-    cache_path: &FsPath,
-    source_path: &FsPath,
-) -> Result<bool, AppError> {
-    if !cache_path.is_file() {
-        return Ok(false);
-    }
-    if state
-        .image_previews
-        .queue
-        .cached_source_matches(cache_path, source_path)
-    {
-        return Ok(true);
-    }
-    if let Err(error) = std::fs::remove_file(cache_path) {
-        tracing::warn!(
-            "Could not invalidate a preview whose delayed source changed: {}",
-            error
-        );
-        return Err(AppError::InternalError(
-            "Cached preview could not be refreshed".to_string(),
-        ));
-    }
-    state
-        .image_previews
-        .queue
-        .forget_completed_source(cache_path);
-    Ok(false)
 }

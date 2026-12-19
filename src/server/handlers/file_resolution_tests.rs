@@ -1,10 +1,10 @@
 use super::{
-    canonical_image_roots, fill_missing_star_metadata, find_fits_file, find_fits_file_cached,
-    mapped_file_sha256, metadata_suffix_candidates, preview_cache_key, resolve_copy,
-    resolve_mapped_remote_image_with, with_copy, AppError, DatabaseContext, PreviewLook,
+    canonical_image_roots, find_fits_file, find_fits_file_cached, mapped_file_sha256,
+    metadata_suffix_candidates, preview_cache_key, resolve_copy, resolve_mapped_remote_image_with,
+    with_copy, AppError, DatabaseContext, PreviewLook,
 };
-use crate::server::quality_scan_work::quality_scan_source;
 use psf_guard_catalog::files::RemoteArrival;
+use psf_guard_catalog::quality_scan_work::quality_scan_source;
 use psf_stacking::models::AcquiredImage;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -340,7 +340,10 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
         Some(old_revision),
     )];
 
-    assert_eq!(fill_missing_star_metadata(&ctx, &pending), 1);
+    assert_eq!(
+        psf_guard_catalog::quality_scan_work::fill_missing_star_metadata(&ctx, &pending),
+        1
+    );
     {
         let connection = ctx.db();
         let connection = connection.lock().unwrap();
@@ -360,7 +363,10 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
             .unwrap();
     }
 
-    assert_eq!(fill_missing_star_metadata(&ctx, &pending), 0);
+    assert_eq!(
+        psf_guard_catalog::quality_scan_work::fill_missing_star_metadata(&ctx, &pending),
+        0
+    );
     let stored: String = {
         let connection = ctx.db();
         let connection = connection.lock().unwrap();

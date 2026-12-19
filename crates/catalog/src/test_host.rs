@@ -29,6 +29,14 @@ pub struct TestHost {
     /// Whether the server lets callers manage databases; off, as on a new
     /// server, until a test turns it on.
     pub database_management: std::sync::atomic::AtomicBool,
+    /// Catalogs with file caches, for the work that reorganizes rows or
+    /// measures frames; see [`TestHost::add_file_catalog`].
+    pub file_catalogs: RwLock<HashMap<String, Arc<TestFileCatalog>>>,
+    /// The catalogs whose automatic stacks were asked to refresh, in order.
+    pub stack_refreshes: Mutex<Vec<String>>,
+    /// The catalogs whose alerts were asked to be checked, in order.
+    pub changes: Mutex<Vec<String>>,
+    pub satellites: Arc<psf_guard_quality::satellites::SatelliteContext>,
 }
 
 impl TestHost {
@@ -44,7 +52,133 @@ impl TestHost {
             astrometry: Arc::default(),
             registry_lock: Default::default(),
             database_management: Default::default(),
+            file_catalogs: RwLock::default(),
+            stack_refreshes: Mutex::default(),
+            changes: Mutex::default(),
+            satellites: Arc::new(
+                psf_guard_quality::satellites::SatelliteContext::new(
+                    std::env::temp_dir().join("psf-guard-test-satellites"),
+                    None,
+                )
+                .expect("a satellite cache in the temporary folder"),
+            ),
         }
+    }
+
+    /// List `catalog` as a catalog with file caches.
+    pub fn add_file_catalog(&self, catalog: Arc<TestFileCatalog>) {
+        self.file_catalogs
+            .write()
+            .unwrap()
+            .insert(catalog.catalog.id.clone(), catalog);
+    }
+
+    /// The catalog with file caches listed as `id`.
+    pub fn file_catalog(&self, id: &str) -> Option<Arc<TestFileCatalog>> {
+        self.file_catalogs.read().unwrap().get(id).cloned()
+    }
+}
+
+/// A test catalog with file caches, spatial metrics, an organization lock,
+/// a quality analysis record and the scan Settings. No server runs its
+/// refreshes, so they run on threads of their own.
+pub struct TestFileCatalog {
+    pub catalog: psf_guard_core::catalog::Catalog,
+    pub files: crate::files::CatalogFiles,
+    pub organization: Arc<Mutex<()>>,
+    pub spatial_metrics: psf_guard_quality::spatial_scan::SharedSpatialStore,
+    pub quality_backfill: crate::quality_backfill::SharedQualityBackfill,
+    pub analyze_new_frames: psf_stacking::concurrency::LiveSetting,
+    pub scan_calibrated_copies: psf_stacking::concurrency::LiveSetting,
+}
+
+impl TestFileCatalog {
+    /// A catalog `test` on the database file at `database_path`, its cache,
+    /// stacks and masters in `storage`, and no image folders.
+    pub fn open(database_path: &std::path::Path, storage: &std::path::Path) -> Self {
+        let conn = Connection::open(database_path).unwrap();
+        let path = database_path.to_string_lossy().into_owned();
+        Self {
+            catalog: psf_guard_core::catalog::Catalog {
+                id: "test".into(),
+                name: "Test".into(),
+                database_path: path.clone(),
+                image_dirs: vec![],
+                image_dir_paths: vec![],
+                cache_dir_path: storage.to_path_buf(),
+                stack_root: storage.to_path_buf(),
+                calibration_root: storage.to_path_buf(),
+                studio_home: Default::default(),
+                connection: psf_guard_core::catalog::CatalogConnection::new(conn, &path),
+            },
+            files: crate::files::CatalogFiles::new(),
+            organization: Arc::default(),
+            spatial_metrics: Arc::default(),
+            quality_backfill: Arc::default(),
+            analyze_new_frames: psf_stacking::concurrency::LiveSetting::new(false),
+            scan_calibrated_copies: psf_stacking::concurrency::LiveSetting::new(false),
+        }
+    }
+}
+
+impl crate::files::FileCatalog for TestFileCatalog {
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
+        &self.catalog
+    }
+    fn files(&self) -> &crate::files::CatalogFiles {
+        &self.files
+    }
+    fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
+        crate::refresh::directory_tree(self)
+    }
+}
+
+impl crate::refresh::CatalogRefresh for TestFileCatalog {
+    fn queue_refresh(&self, _: crate::refresh::Refresh) -> bool {
+        false
+    }
+    fn tree_published(
+        &self,
+        _: &Arc<psf_stacking::directory_tree::DirectoryTree>,
+        _: crate::refresh::TreeBuild,
+    ) {
+    }
+}
+
+impl crate::organized::OrganizedCatalog for TestFileCatalog {
+    fn organization_lock(&self) -> &Arc<Mutex<()>> {
+        &self.organization
+    }
+    fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
+        &self.spatial_metrics
+    }
+    fn sync_source(&self) -> Option<String> {
+        None
+    }
+}
+
+impl crate::quality_catalog::QualityCatalog for TestFileCatalog {
+    fn quality_backfill(&self) -> &crate::quality_backfill::SharedQualityBackfill {
+        &self.quality_backfill
+    }
+    fn analyze_new_frames(&self) -> &psf_stacking::concurrency::LiveSetting {
+        &self.analyze_new_frames
+    }
+    fn scan_calibrated_copies(&self) -> &psf_stacking::concurrency::LiveSetting {
+        &self.scan_calibrated_copies
+    }
+}
+
+impl psf_guard_core::host::ComputeBudget for TestHost {
+    fn worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
+        self.work.worker_policy()
+    }
+    fn lease_workers(
+        &self,
+        priority: psf_stacking::concurrency::Priority,
+        wanted: usize,
+    ) -> psf_stacking::concurrency::WorkerLease {
+        self.work.lease_workers(priority, wanted)
     }
 }
 
@@ -160,10 +294,38 @@ impl CatalogHost for TestHost {
         &self.catalog_jobs
     }
 
-    /// The test catalogs keep no file caches, so none can be reorganized.
-    fn organized_catalog(&self, _: &str) -> Option<Arc<dyn crate::organized::OrganizedCatalog>> {
-        None
+    fn organized_catalog(&self, id: &str) -> Option<Arc<dyn crate::organized::OrganizedCatalog>> {
+        self.file_catalog(id)
+            .map(|catalog| catalog as Arc<dyn crate::organized::OrganizedCatalog>)
     }
 
-    fn catalog_rows_changed(&self, _: &str) {}
+    fn refresh_automatic_stacks(
+        &self,
+        id: &str,
+        _: psf_guard_stack_preview::automatic::RefreshReason,
+    ) {
+        self.stack_refreshes.lock().unwrap().push(id.to_string());
+    }
+
+    fn quality_catalog(&self, id: &str) -> Option<Arc<dyn crate::quality_catalog::QualityCatalog>> {
+        self.file_catalog(id)
+            .map(|catalog| catalog as Arc<dyn crate::quality_catalog::QualityCatalog>)
+    }
+
+    fn quality_catalogs(&self) -> Vec<Arc<dyn crate::quality_catalog::QualityCatalog>> {
+        self.file_catalogs
+            .read()
+            .unwrap()
+            .values()
+            .map(|catalog| Arc::clone(catalog) as Arc<dyn crate::quality_catalog::QualityCatalog>)
+            .collect()
+    }
+
+    fn satellites(&self) -> &Arc<psf_guard_quality::satellites::SatelliteContext> {
+        &self.satellites
+    }
+
+    fn note_catalog_change(self: &Arc<Self>, id: &str) {
+        self.changes.lock().unwrap().push(id.to_string());
+    }
 }
