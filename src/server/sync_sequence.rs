@@ -14,9 +14,9 @@ use serde::Serialize;
 use crate::server::{remote_sync::authenticated_catalog, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_frames::remote_audit::AuditAction;
+use psf_guard_sync::remote_audit::AuditAction;
 
-use psf_guard_frames::sync_sequence::*;
+use psf_guard_sync::sync_sequence::*;
 
 /// What the Live page shows about the Sync plugin on `catalog`'s rig;
 /// `None` for a database the Sync plugin has never reached and that takes
@@ -29,7 +29,7 @@ pub fn sync_live(
     // Another PSF Guard syncing with this database is not the rig's
     // Sync plugin calling: neither a paired server, nor a caller with
     // the remote API key that reports no plugin version.
-    let from_plugin = |holder: &str, contact: &psf_guard_frames::sync_plugin::SyncContact| {
+    let from_plugin = |holder: &str, contact: &psf_guard_sync::sync_plugin::SyncContact| {
         use psf_guard_core::db_registry::RemoteClientKind;
         match catalog
             .settings
@@ -95,7 +95,7 @@ pub async fn history(
     State(state): State<Arc<AppState>>,
     ctx: crate::server::extract::DbContext,
     axum::extract::Query(query): axum::extract::Query<HistoryQuery>,
-) -> Result<Json<ApiResponse<Vec<psf_guard_frames::remote_audit::LatestAction>>>, AppError> {
+) -> Result<Json<ApiResponse<Vec<psf_guard_sync::remote_audit::LatestAction>>>, AppError> {
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let catalog = ctx.0.id.clone();
     let entries = tokio::task::spawn_blocking(move || state.remote.audit.history(&catalog, limit))
@@ -220,7 +220,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_paired_plugin_reports_its_sequence_and_the_live_view_shows_it() {
-        use psf_guard_frames::remote_audit::{AuditOutcome, AuditRecord};
+        use psf_guard_sync::remote_audit::{AuditOutcome, AuditRecord};
         let (_dir, state, router) = served();
         let (status, capabilities) = send(
             &router,

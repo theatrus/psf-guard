@@ -465,7 +465,7 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
     use psf_guard_frames::commands::import::{
         collect_image_files, import_frames, print_outcome, scan_frames, ImportOptions,
     };
-    use psf_guard_frames::commands::sync::require_pull_capable;
+    use psf_guard_sync::commands::sync::require_pull_capable;
     use rusqlite::OpenFlags;
     use std::path::PathBuf;
 

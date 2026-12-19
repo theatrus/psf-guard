@@ -18,6 +18,7 @@
 use super::fingerprint::{canonical_text, hex_digest};
 use super::CalibrationKind;
 use crate::frame_headers::FrameMeta;
+use crate::ts_schema::table_exists;
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
@@ -493,18 +494,6 @@ pub fn recorded_copy(
         moved.get_or_insert(id);
     }
     Ok(moved.map(|id| RecordedCopy::Moved { id }))
-}
-
-fn table_exists(conn: &Connection, table: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-        [table],
-        |_| Ok(()),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .is_some()
 }
 
 fn twin_table_exists(conn: &Connection) -> bool {

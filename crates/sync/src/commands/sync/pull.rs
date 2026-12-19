@@ -43,7 +43,7 @@ pub struct TableCounts {
     /// Destination rows deleted because the source catalog deleted their
     /// project and nothing was captured for it in the destination. For
     /// exposure templates: the destination's repeated templates merged
-    /// into another ([`crate::template_repeats`]).
+    /// into another ([`psf_guard_frames::template_repeats`]).
     pub deleted: usize,
 }
 
@@ -368,11 +368,11 @@ struct TemplateTwin {
 }
 
 /// Destination templates by
-/// [`crate::template_repeats::identical_template_key`], lowest Id first.
+/// [`psf_guard_frames::template_repeats::identical_template_key`], lowest Id first.
 type TemplateTwins = HashMap<String, Vec<TemplateTwin>>;
 
 /// The destination's exposure templates by
-/// [`crate::template_repeats::identical_template_key`], lowest Id first.
+/// [`psf_guard_frames::template_repeats::identical_template_key`], lowest Id first.
 /// One whose GUID a source row sent in this sync has is claimed by that
 /// row. Rows with an ambiguous GUID are left out.
 fn dest_template_twins(
@@ -404,7 +404,7 @@ fn dest_template_twins(
         }
         let claimed = guid.is_some_and(|guid| source_guids.contains(guid));
         twins
-            .entry(crate::template_repeats::identical_template_key(
+            .entry(psf_guard_frames::template_repeats::identical_template_key(
                 write_cols, &vals,
             ))
             .or_default()
@@ -608,7 +608,7 @@ fn upsert_guid_table(
         // setting is never rewritten: this row is inserted instead.
         let twin = match template_twins.as_mut() {
             Some(twins) if !dest_map.contains_key(&guid) => twins
-                .get_mut(&crate::template_repeats::identical_template_key(
+                .get_mut(&psf_guard_frames::template_repeats::identical_template_key(
                     &write_cols,
                     &write_values,
                 ))
@@ -689,7 +689,7 @@ fn upsert_guid_table(
                 // A second source template identical to this one takes it.
                 if let Some(twins) = template_twins.as_mut() {
                     twins
-                        .entry(crate::template_repeats::identical_template_key(
+                        .entry(psf_guard_frames::template_repeats::identical_template_key(
                             &write_cols,
                             &write_values,
                         ))
@@ -875,7 +875,7 @@ type AdoptableRow = (i64, Option<i64>, Vec<Value>);
 type MintedRow = (
     i64,
     Option<i64>,
-    crate::frame_derivatives::FrameIdentity,
+    psf_guard_frames::frame_derivatives::FrameIdentity,
     String,
 );
 
@@ -888,8 +888,14 @@ struct AdoptableRows {
     /// Rows PSF Guard catalogued from a calibrated copy because it had no
     /// raw frame, by target. Their file name is the copy's, so the raw's
     /// name never finds them; the capture fields do.
-    calibrated_by_target:
-        HashMap<i64, Vec<(i64, crate::frame_derivatives::FrameIdentity, Vec<Value>)>>,
+    calibrated_by_target: HashMap<
+        i64,
+        Vec<(
+            i64,
+            psf_guard_frames::frame_derivatives::FrameIdentity,
+            Vec<Value>,
+        )>,
+    >,
 }
 
 impl AdoptableRows {
@@ -922,8 +928,9 @@ impl AdoptableRows {
                 && let Value::Text(metadata) = &values[metadata_w]
             {
                 let acquired = acquired_date_w.and_then(|position| as_i64(&values[position]));
-                let identity =
-                    crate::frame_derivatives::light_identity(metadata, acquired, None, None);
+                let identity = psf_guard_frames::frame_derivatives::light_identity(
+                    metadata, acquired, None, None,
+                );
                 calibrated_by_target.entry(target).or_default().push((
                     *dest_id,
                     identity,
@@ -938,9 +945,9 @@ impl AdoptableRows {
             };
             let acquired = acquired_date_w.and_then(|position| as_i64(&values[position]));
             if let Value::Text(metadata) = &values[metadata_w]
-                && !crate::renamed_lights::metadata_recorded_by_nina(metadata)
+                && !psf_guard_frames::renamed_lights::metadata_recorded_by_nina(metadata)
             {
-                let identity = crate::frame_derivatives::light_identity(
+                let identity = psf_guard_frames::frame_derivatives::light_identity(
                     metadata,
                     acquired,
                     filter_w.and_then(|position| text_of(&values[position])),
@@ -971,7 +978,7 @@ impl AdoptableRows {
     fn take_calibrated(
         &mut self,
         target: i64,
-        incoming: &crate::frame_derivatives::FrameIdentity,
+        incoming: &psf_guard_frames::frame_derivatives::FrameIdentity,
     ) -> Option<(i64, Vec<Value>)> {
         let candidates = self.calibrated_by_target.get_mut(&target)?;
         let matches: Vec<usize> = candidates
@@ -979,7 +986,7 @@ impl AdoptableRows {
             .enumerate()
             .filter(|(_, (dest_id, identity, _))| {
                 !self.taken.contains(dest_id)
-                    && crate::frame_derivatives::identities_match(identity, incoming)
+                    && psf_guard_frames::frame_derivatives::identities_match(identity, incoming)
             })
             .map(|(index, _)| index)
             .collect();
@@ -1018,7 +1025,7 @@ impl AdoptableRows {
         dest_map: &HashMap<String, (i64, Vec<Value>)>,
         basename: &str,
         acquired: Option<i64>,
-        incoming: &crate::frame_derivatives::FrameIdentity,
+        incoming: &psf_guard_frames::frame_derivatives::FrameIdentity,
     ) -> Option<(i64, Vec<Value>)> {
         let candidates = self.minted_by_name.get(basename)?;
         let matches: Vec<&MintedRow> = candidates
@@ -1026,7 +1033,7 @@ impl AdoptableRows {
             .filter(|(dest_id, dest_acquired, identity, _)| {
                 !self.taken.contains(dest_id)
                     && close_in_time(acquired, *dest_acquired)
-                    && crate::frame_derivatives::same_capture_fields(identity, incoming)
+                    && psf_guard_frames::frame_derivatives::same_capture_fields(identity, incoming)
             })
             .collect();
         let [(dest_id, _, _, guid)] = matches.as_slice() else {
@@ -1095,9 +1102,9 @@ fn upsert_acquired_images(
     let (dest_map, dest_dups) = dest_guid_map(tx, table, &write_cols, guid_w)?;
     let src_dups = source_dup_guids(src, table)?;
     // Rejects removed here stay removed: a pull does not bring them back.
-    let removed = crate::commands::reject_removal::removed_guids(tx)?;
+    let removed = psf_guard_frames::commands::reject_removal::removed_guids(tx)?;
     // Lights moved to a renamed file here, whose source sends the old name.
-    let renamed = crate::renamed_lights::renamed(tx)?;
+    let renamed = psf_guard_frames::renamed_lights::renamed(tx)?;
     let source_guids: HashSet<String> = {
         let mut statement =
             src.prepare(&format!("SELECT guid FROM {table} WHERE guid IS NOT NULL"))?;
@@ -1107,7 +1114,7 @@ fn upsert_acquired_images(
         guids.into_iter().collect()
     };
     let metadata_w = wpos("metadata");
-    let primary_guids = crate::frame_derivatives::primary_light_guids(tx)?;
+    let primary_guids = psf_guard_frames::frame_derivatives::primary_light_guids(tx)?;
     // Plans the source sent: their counts came with them.
     let source_plans: HashSet<i64> = plan_map.values().copied().collect();
     // A catalog PSF Guard keeps records in, rather than a rig's plain
@@ -1205,7 +1212,7 @@ fn upsert_acquired_images(
         if let (Some(index), Some(renamed)) = (metadata_w, renamed.get(&guid))
             && let Value::Text(incoming) = &write_values[index]
             && let Some(metadata) =
-                crate::renamed_lights::synced_metadata(tx, &guid, renamed, incoming)?
+                psf_guard_frames::renamed_lights::synced_metadata(tx, &guid, renamed, incoming)?
         {
             write_values[index] = Value::Text(metadata);
         }
@@ -1299,7 +1306,7 @@ fn upsert_acquired_images(
                     let Value::Text(metadata) = &write_values[metadata_w?] else {
                         return None;
                     };
-                    let identity = crate::frame_derivatives::light_identity(
+                    let identity = psf_guard_frames::frame_derivatives::light_identity(
                         metadata,
                         acquired_date,
                         None,
@@ -1314,7 +1321,7 @@ fn upsert_acquired_images(
                     let Value::Text(metadata) = &write_values[metadata_w?] else {
                         return None;
                     };
-                    let identity = crate::frame_derivatives::light_identity(
+                    let identity = psf_guard_frames::frame_derivatives::light_identity(
                         metadata,
                         acquired_date,
                         wpos("filtername").and_then(|position| text_of(&write_values[position])),
@@ -1394,19 +1401,19 @@ fn upsert_acquired_images(
                             .and_then(|position| metadata_file_identity(&cur_vals[position]))
                             .map(|(file_name, _, _)| file_name)
                             .unwrap_or_default();
-                        crate::renamed_lights::record_merged(
+                        psf_guard_frames::renamed_lights::record_merged(
                             tx,
                             &old_guid,
                             dest_id,
                             &guid,
                             &file_name,
                             old_target,
-                            crate::renamed_lights::now(),
+                            psf_guard_frames::renamed_lights::now(),
                         )?;
                     }
-                    crate::frame_derivatives::rename_light_guid(tx, &old_guid, &guid)?;
+                    psf_guard_frames::frame_derivatives::rename_light_guid(tx, &old_guid, &guid)?;
                     if took_raw {
-                        crate::frame_derivatives::release_primary(tx, &guid)?;
+                        psf_guard_frames::frame_derivatives::release_primary(tx, &guid)?;
                     }
                     summary.acquiredimage.updated += 1;
                     summary.adopted += 1;
@@ -1646,7 +1653,7 @@ fn leave_out_removed_templates(
     quiet: bool,
     changes: &mut Vec<String>,
 ) -> Result<Option<HashSet<i64>>> {
-    use crate::commands::template_removal::{
+    use psf_guard_frames::commands::template_removal::{
         adopt, forget, removed_templates, select_list, settings_key, sync_guid, template_columns,
     };
     let removed = removed_templates(tx)?;
@@ -1799,7 +1806,7 @@ pub(super) fn sync_structure(
         templates,
     } = scope;
     let destination = deletions.destination;
-    let now = crate::commands::project_removal::unix_now();
+    let now = psf_guard_frames::commands::project_removal::unix_now();
     // Deletions the source allowed back, allowed back here too. First, so a
     // project allowed back here comes back in this same sync.
     apply_source_deletions(
@@ -1825,7 +1832,7 @@ pub(super) fn sync_structure(
     // filter leaves projects out, with their targets, plans and frames,
     // without a skip line for each row. A pull a person runs says once
     // which projects it left out; the automatic one does not.
-    let removed = crate::commands::project_removal::removed_project_guids(tx)?;
+    let removed = psf_guard_frames::commands::project_removal::removed_project_guids(tx)?;
     let mut left_out: Vec<(String, i64)> = Vec::new();
     let included_projects = if removed.is_empty() {
         included_projects
@@ -1883,13 +1890,13 @@ pub(super) fn sync_structure(
     live_targets.extend(included_targets.iter().flatten().copied());
     for (guid, source_project) in &left_out {
         // Deleted projects lists a deletion once a sync has left it out.
-        crate::commands::project_removal::mark_left_out(tx, guid, now)?;
+        psf_guard_frames::commands::project_removal::mark_left_out(tx, guid, now)?;
         // The frames of a deleted project that still arrive from a rig:
         // an upload or import of their files is skipped as removed. They
         // are read again only when the source's frames for it changed.
         if destination == SyncDestination::Catalog {
             let signature = left_out_signature(src, *source_project, &live_targets)?;
-            crate::commands::project_removal::add_left_out_frames(
+            psf_guard_frames::commands::project_removal::add_left_out_frames(
                 tx,
                 guid,
                 &signature,
@@ -1925,7 +1932,7 @@ pub(super) fn sync_structure(
     // template finds the one kept.
     // The copy kept is the one with a GUID this sync sends, so it keeps
     // matching by GUID.
-    let merged_templates = crate::template_repeats::merge_repeated(
+    let merged_templates = psf_guard_frames::template_repeats::merge_repeated(
         tx,
         &source_guids(src, "exposuretemplate", used_templates.as_ref())?,
     )?;
@@ -2050,7 +2057,7 @@ pub(super) fn sync_structure(
     // template no longer counts against this one. Templates belong to no
     // project, so a sync limited to some projects deletes none.
     let deleted_templates = if project_filter.is_none() {
-        crate::commands::template_removal::apply_source_deletions(
+        psf_guard_frames::commands::template_removal::apply_source_deletions(
             src,
             tx,
             destination == SyncDestination::Catalog,
@@ -2127,7 +2134,7 @@ fn apply_source_deletions(
     now: i64,
     changes: &mut Vec<String>,
 ) -> Result<SourceDeletions> {
-    use crate::commands::project_removal::{self, SourceDeletionState};
+    use psf_guard_frames::commands::project_removal::{self, SourceDeletionState};
 
     let mut deleted = SourceDeletions::default();
     let deletions = project_removal::source_deletions(src)?;
@@ -2435,7 +2442,7 @@ fn left_out_frames(
     tx: &Transaction,
     source_project: i64,
     live_targets: &HashSet<i64>,
-) -> Result<Vec<crate::commands::project_removal::LeftOutFrame>> {
+) -> Result<Vec<psf_guard_frames::commands::project_removal::LeftOutFrame>> {
     if !psf_stacking::ts_schema::has_column(src, "acquiredimage", "metadata") {
         return Ok(Vec::new());
     }
@@ -2486,10 +2493,10 @@ fn left_out_frames(
         .filter_map(|(guid, metadata, acquired_at)| {
             let file_name = metadata
                 .as_deref()
-                .and_then(crate::commands::reject_archive::parse_filename_from_metadata)
+                .and_then(psf_guard_frames::commands::reject_archive::parse_filename_from_metadata)
                 .filter(|name| !name.is_empty())?
                 .to_lowercase();
-            Some(crate::commands::project_removal::LeftOutFrame {
+            Some(psf_guard_frames::commands::project_removal::LeftOutFrame {
                 guid: guid.filter(|guid| !guid.is_empty()),
                 file_name,
                 acquired_at,
@@ -2650,7 +2657,7 @@ pub fn sync_pull_in_transaction(
     }
 
     // Pairings follow their lights, which match across catalogs by guid.
-    let derivatives = crate::frame_derivatives::sync_records(src, tx)?;
+    let derivatives = psf_guard_frames::frame_derivatives::sync_records(src, tx)?;
     summary.frame_derivatives = TableCounts {
         inserted: derivatives.inserted,
         updated: derivatives.updated,
@@ -2904,8 +2911,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!((kept.as_str(), left.as_str()), ("img1", "import-tg"));
-        let plan = crate::imported_copies::plan(&dest, &crate::imported_copies::Keepers::default())
-            .unwrap();
+        let plan = psf_guard_frames::imported_copies::plan(
+            &dest,
+            &psf_guard_frames::imported_copies::Keepers::default(),
+        )
+        .unwrap();
         assert_eq!(
             plan.projects
                 .iter()
@@ -2963,8 +2973,8 @@ mod tests {
         kind: psf_studio_core::image_io::FrameKind,
         file: &str,
         primary: bool,
-    ) -> crate::frame_derivatives::DerivativeRecord {
-        crate::frame_derivatives::DerivativeRecord {
+    ) -> psf_guard_frames::frame_derivatives::DerivativeRecord {
+        psf_guard_frames::frame_derivatives::DerivativeRecord {
             derivative_uuid: format!("{guid}-{}", kind.as_str()),
             acquired_image_guid: guid.into(),
             kind,
@@ -2989,7 +2999,9 @@ mod tests {
 
     #[test]
     fn pairing_records_follow_their_lights() {
-        use crate::frame_derivatives::{derivatives_for_light, ensure_schema, record_pairing};
+        use psf_guard_frames::frame_derivatives::{
+            derivatives_for_light, ensure_schema, record_pairing,
+        };
         use psf_studio_core::image_io::FrameKind;
         let src = telescope();
         ensure_schema(&src).unwrap();
@@ -3022,7 +3034,9 @@ mod tests {
         // The destination had only a WBPP-calibrated copy of a frame, so it
         // catalogued the copy as the light. The telescope's row for the raw
         // frame then arrives under its own guid and file name.
-        use crate::frame_derivatives::{derivatives_for_light, ensure_schema, record_pairing};
+        use psf_guard_frames::frame_derivatives::{
+            derivatives_for_light, ensure_schema, record_pairing,
+        };
         use psf_studio_core::image_io::FrameKind;
         let src = telescope();
         src.execute(

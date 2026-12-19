@@ -15,6 +15,7 @@ use anyhow::{bail, Context, Result};
 use base64::Engine;
 use psf_stacking::directory_tree::DirectoryTree;
 use psf_stacking::ts_schema::has_column;
+use psf_stacking::ts_schema::table_exists;
 use rusqlite::{
     params, types::Value as SqlValue, Connection, OptionalExtension, Transaction,
     TransactionBehavior,
@@ -188,15 +189,6 @@ fn backfill_capture_times(conn: &Connection, filter: &str, batch_id: Option<&str
         }
     }
     Ok(())
-}
-
-fn table_exists(conn: &Connection, table: &str) -> bool {
-    conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-        [table],
-        |row| row.get::<_, bool>(0),
-    )
-    .unwrap_or(false)
 }
 
 /// GUIDs of every removed frame, including frames removed with their
@@ -1713,32 +1705,35 @@ pub fn empty_trash_with(conn: &Connection, now: i64, work: &Work<'_>) -> Result<
     Ok(report)
 }
 
-#[cfg(test)]
-mod tests {
+// The sync crate's tests use some of these helpers; the rest serve this
+// module's own tests.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(not(test), allow(dead_code))]
+pub mod tests {
     use super::*;
     use crate::frame_derivatives::{self, DerivativeRecord};
     use psf_studio_core::image_io::{FrameKind, KindEvidence, ProcessingSteps, Producer};
 
-    const NOW: i64 = 2_000_000_000;
+    pub const NOW: i64 = 2_000_000_000;
 
-    struct Catalog {
+    pub struct Catalog {
         _dir: tempfile::TempDir,
-        root: PathBuf,
-        conn: Connection,
+        pub root: PathBuf,
+        pub conn: Connection,
     }
 
     impl Catalog {
-        fn images(&self) -> Vec<String> {
+        pub fn images(&self) -> Vec<String> {
             vec![self.root.join("images").display().to_string()]
         }
-        fn count(&self, sql: &str) -> i64 {
+        pub fn count(&self, sql: &str) -> i64 {
             self.conn.query_row(sql, [], |row| row.get(0)).unwrap()
         }
     }
 
     /// One target with three frames on disk: two rejected (one with a
     /// thumbnail and a calibrated copy), one accepted.
-    fn catalog() -> Catalog {
+    pub fn catalog() -> Catalog {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
         let light = root.join("images/M31/2026-10-01/LIGHT");
@@ -1796,7 +1791,7 @@ mod tests {
         }
     }
 
-    fn options(protected: &BTreeSet<String>, min_age_days: u32) -> PlanOptions<'_> {
+    pub fn options(protected: &BTreeSet<String>, min_age_days: u32) -> PlanOptions<'_> {
         PlanOptions {
             scope: Scope::default(),
             min_age_days,
@@ -2244,39 +2239,6 @@ mod tests {
         let shared = plan(&c.conn, &c.images(), &options(&BTreeSet::new(), 0)).unwrap();
         assert_eq!(shared.frames.len(), 1);
         assert!(shared.skipped[0].reason.contains("also backs frame 4"));
-    }
-
-    #[test]
-    fn a_pull_from_a_copy_that_still_has_them_leaves_removed_frames_out() {
-        let c = catalog();
-        // The rig's copy keeps every frame.
-        let rig = c.root.join("rig.sqlite");
-        std::fs::copy(c.root.join("catalog.sqlite"), &rig).unwrap();
-        let none = BTreeSet::new();
-        let plan = plan(&c.conn, &c.images(), &options(&none, 7)).unwrap();
-        apply(&c.conn, &c.images(), &options(&none, 7), &plan.digest, 14).unwrap();
-        let source = Connection::open(&rig).unwrap();
-        let summary = crate::commands::sync::sync_pull(
-            &source,
-            &c.conn,
-            &crate::commands::sync::PullOptions {
-                dry_run: false,
-                with_image_data: true,
-                project_filter: None,
-                deletions: Default::default(),
-            },
-        )
-        .unwrap();
-        assert_eq!(c.count("SELECT COUNT(*) FROM acquiredimage"), 1);
-        assert_eq!(c.count("SELECT COUNT(*) FROM imagedata"), 0);
-        assert!(
-            summary
-                .changes
-                .iter()
-                .any(|change| change.contains("g1 (removed here)")),
-            "{:?}",
-            summary.changes
-        );
     }
 
     #[test]

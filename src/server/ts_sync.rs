@@ -47,7 +47,7 @@ pub struct Job {
     pub pages_done: u64,
     pub pages_total: u64,
     pub error: Option<String>,
-    pub report: Option<psf_guard_frames::ts_sync::Report>,
+    pub report: Option<psf_guard_sync::ts_sync::Report>,
 }
 
 #[derive(Default)]
@@ -331,7 +331,7 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
     if request.connect_source {
         let mut conn = Connection::open(&copied)?;
         let tx = conn.transaction()?;
-        psf_guard_frames::ts_sync::initialize(&tx)?;
+        psf_guard_sync::ts_sync::initialize(&tx)?;
         tx.commit()?;
     }
     let _guard = state.registry.write.blocking_lock();
@@ -783,18 +783,18 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
             .block_on(super::project_removal::sync_deletion_rules(state, Some(job)))
             .unwrap_or_else(|error| {
                 tracing::warn!(db = %job, "TS sync could not read Planning; holding project deletions: {}", error.message());
-                psf_guard_frames::commands::sync::SourceDeletionRules {
+                psf_guard_sync::commands::sync::SourceDeletionRules {
                     held: Some("Planning could not be read to check for collaborations; a later sync tries again".into()),
                     ..Default::default()
                 }
             }),
-        (None, true) => psf_guard_frames::commands::sync::SourceDeletionRules {
+        (None, true) => psf_guard_sync::commands::sync::SourceDeletionRules {
             held: Some("Planning could not be read to check for collaborations; a later sync tries again".into()),
             ..Default::default()
         },
         (_, false) => Default::default(),
     };
-    let report = psf_guard_frames::ts_sync::synchronize_with(
+    let report = psf_guard_sync::ts_sync::synchronize_with(
         &mut local,
         &snapshot,
         destination.as_mut(),

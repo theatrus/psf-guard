@@ -1,10 +1,10 @@
 use crate::server::state::RefreshStatus;
-use psf_guard_frames::scheduler_sync::SchedulerSyncResponse;
 use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
 use psf_guard_quality::sequence_analysis::{
     ImageQualityResult, NormalizedMetrics, ReferenceValues, ScoredSequence, SequenceSummary,
     TargetFilterRollup,
 };
+use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
 use serde::{Deserialize, Serialize};
 
 use psf_guard_api::response::ApiRefreshStatus;
@@ -547,8 +547,8 @@ pub struct SyncContactSummary {
     pub places_new_projects: bool,
 }
 
-impl From<psf_guard_frames::sync_plugin::SyncContact> for SyncContactSummary {
-    fn from(contact: psf_guard_frames::sync_plugin::SyncContact) -> Self {
+impl From<psf_guard_sync::sync_plugin::SyncContact> for SyncContactSummary {
+    fn from(contact: psf_guard_sync::sync_plugin::SyncContact) -> Self {
         Self {
             places_new_projects: contact.places_new_projects(),
             at: contact.at,

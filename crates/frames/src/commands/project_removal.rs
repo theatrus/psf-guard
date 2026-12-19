@@ -13,6 +13,7 @@
 use crate::commands::reject_archive;
 use anyhow::{Context, Result};
 use psf_stacking::ts_schema::has_column;
+use psf_stacking::ts_schema::table_exists;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -83,15 +84,6 @@ pub fn unix_now() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs() as i64)
         .unwrap_or_default()
-}
-
-fn table_exists(conn: &Connection, table: &str) -> bool {
-    conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-        [table],
-        |row| row.get::<_, bool>(0),
-    )
-    .unwrap_or(false)
 }
 
 /// GUIDs of deleted projects not allowed back, lower case, so a catalog
@@ -1067,5 +1059,8 @@ pub fn delete_project_rows(tx: &Connection, plan: &RemovalPlan) -> Result<Vec<Re
     Ok(frames)
 }
 
-#[cfg(test)]
-mod tests;
+// The sync crate's tests use some of these helpers; the rest serve this
+// module's own tests.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(not(test), allow(dead_code))]
+pub mod tests;

@@ -25,7 +25,7 @@ use crate::server::{registry_edits::require_registry_path, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::RemoteClientKind;
-use psf_guard_frames::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
 
 /// Pairing codes die after an hour, matching chatstronomy's TTL: long
 /// enough to walk to the telescope machine, short enough that a leaked
@@ -226,7 +226,7 @@ pub async fn pair_route(
     // code's kind, as plugins older than this did.
     let caller = request.client_kind.or_else(|| {
         headers
-            .contains_key(psf_guard_frames::sync_plugin::PLUGIN_VERSION_HEADER)
+            .contains_key(psf_guard_sync::sync_plugin::PLUGIN_VERSION_HEADER)
             .then_some(RemoteClientKind::Plugin)
     });
     if let (Some(caller), Some(issued_for)) = (

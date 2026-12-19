@@ -11,6 +11,7 @@
 //! `docs/design/reject-archive.md`.
 
 use anyhow::{Context, Result};
+use psf_stacking::ts_schema::table_exists;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Component, Path, PathBuf};
 
@@ -31,18 +32,6 @@ const TABLE_SQL: &str = "
 pub fn ensure_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(TABLE_SQL)
         .context("creating psf_guard_calibration_archive")
-}
-
-fn table_exists(conn: &Connection, name: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-        [name],
-        |_| Ok(()),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .is_some()
 }
 
 /// What a move run is asked to do.

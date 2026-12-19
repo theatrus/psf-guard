@@ -47,11 +47,11 @@ use crate::server::{
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::{ApiRefreshStatus, ApiResponse};
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_frames::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
-use psf_guard_frames::scheduler_sync::{
+use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use psf_guard_sync::scheduler_sync::{
     SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse, SchedulerSyncTableCounts,
 };
-use psf_guard_frames::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
+use psf_guard_sync::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
 
 pub const MAX_SYNC_BODY_BYTES: usize = 512 * 1024 * 1024;
 const MAX_BUNDLE_ROWS: usize = 1_000_000;
@@ -541,7 +541,7 @@ pub async fn capabilities(
         PLUGIN_WAITING_PROFILE_CAPABILITY,
         // POST /sync/v1/sequence-status takes what N.I.N.A.'s sequence is
         // doing, for the Live page.
-        psf_guard_frames::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
+        psf_guard_sync::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
     ];
     if catalog
         .settings
@@ -2522,13 +2522,13 @@ mod tests {
         drop(scheduler(&rig_path));
         let source = Connection::open(&staged).unwrap();
         let rig = Connection::open(&rig_path).unwrap();
-        let summary = psf_guard_frames::commands::sync::sync_planning(
+        let summary = psf_guard_sync::commands::sync::sync_planning(
             &source,
             &rig,
-            &psf_guard_frames::commands::sync::PlanningOptions {
+            &psf_guard_sync::commands::sync::PlanningOptions {
                 dry_run: false,
                 project_filter: None,
-                destination: psf_guard_frames::commands::sync::SyncDestination::Scheduler,
+                destination: psf_guard_sync::commands::sync::SyncDestination::Scheduler,
                 deletions: Default::default(),
             },
         )

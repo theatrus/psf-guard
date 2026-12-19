@@ -12,6 +12,7 @@ psf-guard-api = { path = "../api" }
 psf-guard-quality = { path = "../quality" }
 psf-guard-studio-pictures = { path = "../studio-pictures" }
 psf-guard-frames = { path = "../frames" }
+psf-guard-sync = { path = "../sync" }
 psf-guard-core = { path = "../core" }
 psf-guard-director-core = { path = "../director-core", features = ["ts"] }
 psf-guard-director-meta = { path = "../director-meta", features = ["ts"] }

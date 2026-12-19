@@ -14,7 +14,7 @@
 use super::lights::FAMILY_EVIDENCE_VERSION;
 use super::measure::rows::{FamilyEvidenceRow, FamilyPairRow};
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -42,19 +42,8 @@ pub const TABLE_SQL: &str = r#"
     );
 "#;
 
-fn has_table(conn: &Connection, name: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-        [name],
-        |_| Ok(()),
-    )
-    .optional()
-    .map(|row| row.is_some())
-    .unwrap_or(false)
-}
-
 pub fn table_exists(conn: &Connection) -> bool {
-    has_table(conn, "psf_guard_flat_family_evidence")
+    crate::ts_schema::table_exists(conn, "psf_guard_flat_family_evidence")
 }
 
 /// Create the tables in a writable catalog. Safe to run twice. A family
@@ -71,7 +60,7 @@ pub fn add_table(conn: &Connection) -> Result<()> {
     {
         conn.execute_batch("DROP TABLE psf_guard_flat_family_evidence")?;
     }
-    if table_exists(conn) && has_table(conn, "psf_guard_flat_light_angle") {
+    if table_exists(conn) && crate::ts_schema::table_exists(conn, "psf_guard_flat_light_angle") {
         return Ok(());
     }
     conn.execute_batch(TABLE_SQL)
@@ -256,7 +245,7 @@ pub struct LightAngle {
 }
 
 pub fn load_angles(conn: &Connection) -> Result<Vec<LightAngle>> {
-    if !has_table(conn, "psf_guard_flat_light_angle") {
+    if !crate::ts_schema::table_exists(conn, "psf_guard_flat_light_angle") {
         return Ok(Vec::new());
     }
     let mut statement = conn.prepare(
@@ -337,7 +326,7 @@ pub fn digest(conn: &Connection, hasher: &mut impl sha2::Digest) -> Result<()> {
              FROM psf_guard_flat_light_angle",
         ),
     ] {
-        if !has_table(conn, table) {
+        if !crate::ts_schema::table_exists(conn, table) {
             continue;
         }
         let Ok(mut statement) = conn.prepare(sql) else {

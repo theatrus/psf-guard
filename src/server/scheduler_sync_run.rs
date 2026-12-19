@@ -10,7 +10,7 @@ use crate::server::registry_edits::require_registry_path;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_frames::scheduler_sync::*;
+use psf_guard_sync::scheduler_sync::*;
 use psf_stacking::concurrency::Stop;
 
 pub(crate) async fn execute_scheduler_sync(
@@ -205,7 +205,7 @@ struct SyncRun {
     /// The destination fingerprint a preview recorded.
     fingerprint: Option<String>,
     /// Frames the sync inserted or updated, whose files may arrive later.
-    changed_images: Vec<psf_guard_frames::commands::sync::ChangedAcquiredImage>,
+    changed_images: Vec<psf_guard_sync::commands::sync::ChangedAcquiredImage>,
     /// GUIDs of the destination projects the sync deleted because the
     /// source catalog deleted them.
     deleted_projects: Vec<String>,
@@ -220,7 +220,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
     req: SchedulerSyncRequest,
     guard_mode: SyncGuardMode,
 ) -> Result<(SchedulerSyncResponse, Option<String>), AppError> {
-    use psf_guard_frames::commands::sync::{
+    use psf_guard_sync::commands::sync::{
         parse_status, sync_grades, sync_grades_in_transaction, sync_planning,
         sync_planning_in_transaction, sync_pull, sync_pull_in_transaction, PlanningOptions,
         PullOptions, SyncGradesOptions,
@@ -236,21 +236,21 @@ pub(crate) async fn execute_scheduler_sync_paths(
             "A planning guard requires a planning transfer.".into(),
         ));
     }
-    let fingerprint_queries = psf_guard_frames::scheduler_sync::fingerprint_queries(&req);
+    let fingerprint_queries = psf_guard_sync::scheduler_sync::fingerprint_queries(&req);
     // A planning push into a registered catalog writes a PSF Guard catalog,
     // which records a project it deletes as a tombstone. A push into a
     // Target Scheduler file (a `ts:` connection, Director file delivery)
     // writes no PSF Guard table there.
     let destination_is_catalog = state.get_database(&destination_id).is_some();
     let planning_destination = if destination_is_catalog && !scoped_planning {
-        psf_guard_frames::commands::sync::SyncDestination::Catalog
+        psf_guard_sync::commands::sync::SyncDestination::Catalog
     } else {
-        psf_guard_frames::commands::sync::SyncDestination::Scheduler
+        psf_guard_sync::commands::sync::SyncDestination::Scheduler
     };
     // What keeps the sync from deleting a project its source deleted. A
     // grade push deletes nothing.
     let deletions = if matches!(req.kind, SchedulerSyncKind::PushGrades) {
-        psf_guard_frames::commands::sync::SourceDeletionRules::default()
+        psf_guard_sync::commands::sync::SourceDeletionRules::default()
     } else {
         // A `ts:<slug>` connection is the rig file of catalog `<slug>`,
         // whose projects Planning links: its collaborations protect them.
@@ -321,7 +321,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
 
         let run = |transaction: Option<&Transaction<'_>>| -> anyhow::Result<(
             SchedulerSyncResponse,
-            Vec<psf_guard_frames::commands::sync::ChangedAcquiredImage>,
+            Vec<psf_guard_sync::commands::sync::ChangedAcquiredImage>,
             Vec<String>,
         )> {
             let (response, changed_image_ids, deleted_projects) = match kind {
@@ -494,12 +494,12 @@ pub(crate) async fn execute_scheduler_sync_paths(
 
         let fingerprint = |destination: &Connection| {
             if scoped_planning {
-                psf_guard_frames::scheduler_sync::planning_destination_fingerprint(
+                psf_guard_sync::scheduler_sync::planning_destination_fingerprint(
                     &source,
                     destination,
                 )
             } else {
-                psf_guard_frames::scheduler_sync::connection_fingerprint(
+                psf_guard_sync::scheduler_sync::connection_fingerprint(
                     destination,
                     &fingerprint_queries,
                 )

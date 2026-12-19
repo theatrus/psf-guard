@@ -63,7 +63,7 @@ pub(super) fn summary_of(
 
 pub(super) fn remote_image_upload_summary(
     ctx: &crate::server::database_context::DatabaseContext,
-    contacts: &psf_guard_frames::sync_plugin::SyncContacts,
+    contacts: &psf_guard_sync::sync_plugin::SyncContacts,
 ) -> RemoteImageUploadSummary {
     let config = ctx.settings.remote_image_upload.as_ref();
     let mut contacts = contacts.for_catalog(&ctx.id);

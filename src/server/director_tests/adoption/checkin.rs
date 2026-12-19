@@ -402,7 +402,7 @@ async fn check_in_stores_receipts_once_acknowledges_cursors_and_status_feeds_the
 
 #[tokio::test]
 async fn the_live_list_shows_what_the_sync_plugin_last_did_and_its_sequence() {
-    use psf_guard_frames::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let a = activated().await;
     let (_, listed) = call(&a.f.app, "GET", "/rigs/status", Value::Null, None).await;
     let row = |listed: &Value| {
@@ -430,7 +430,7 @@ async fn the_live_list_shows_what_the_sync_plugin_last_did_and_its_sequence() {
             ..Default::default()
         },
     );
-    let report: psf_guard_frames::sync_sequence::SequenceReport = serde_json::from_value(json!({
+    let report: psf_guard_sync::sync_sequence::SequenceReport = serde_json::from_value(json!({
         "session_id": Uuid::new_v4(), "reported_at_ms": 1, "running": true,
         "activity": {"kind": "autofocus", "name": "Run Autofocus"},
     }))

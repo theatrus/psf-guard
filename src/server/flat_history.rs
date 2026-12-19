@@ -26,7 +26,7 @@ use super::{
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_frames::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
 
 fn bad(message: &str) -> AppError {
     AppError::BadRequest(message.into())

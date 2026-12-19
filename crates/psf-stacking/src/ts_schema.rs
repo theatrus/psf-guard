@@ -64,6 +64,14 @@ pub fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the catalog has a table with this name. PSF Guard creates its
+/// own tables when it first needs them, so a reader checks before a query.
+pub fn table_exists(conn: &Connection, table: &str) -> bool {
+    conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")
+        .and_then(|mut statement| statement.exists([table]))
+        .unwrap_or(false)
+}
+
 pub fn new_guid() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -189,6 +197,13 @@ mod tests {
         assert!(has_column(&conn, "Project", "GUID"));
         assert!(!has_column(&conn, "project", "no_such_column"));
         assert!(!has_column(&conn, "no_such_table", "guid"));
+    }
+
+    #[test]
+    fn table_exists_finds_only_tables() {
+        let conn = fresh_conn();
+        assert!(table_exists(&conn, "project"));
+        assert!(!table_exists(&conn, "no_such_table"));
     }
 
     fn table_columns(conn: &Connection, table: &str) -> Vec<String> {

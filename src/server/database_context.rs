@@ -1062,7 +1062,7 @@ impl DatabaseContext {
     /// fresh project or target is visible before the file cache refreshes.
     pub(crate) fn register_remote_image_arrivals(
         &self,
-        changed_images: &[psf_guard_frames::commands::sync::ChangedAcquiredImage],
+        changed_images: &[psf_guard_sync::commands::sync::ChangedAcquiredImage],
     ) {
         if changed_images.is_empty() {
             return;
@@ -2199,7 +2199,7 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [psf_guard_frames::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_sync::commands::sync::ChangedAcquiredImage {
             id: 500,
             project_id: 42,
             target_id: 84,
@@ -2238,7 +2238,7 @@ mod tests {
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
         ctx.register_remote_image_arrivals(&[
-            psf_guard_frames::commands::sync::ChangedAcquiredImage {
+            psf_guard_sync::commands::sync::ChangedAcquiredImage {
                 id: 500,
                 project_id: 42,
                 target_id: 84,
@@ -2281,14 +2281,12 @@ mod tests {
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
         let changed: Vec<_> = (1..=10)
-            .map(
-                |id| psf_guard_frames::commands::sync::ChangedAcquiredImage {
-                    id,
-                    project_id: 42,
-                    target_id: 84,
-                    acquired_date: Some(12_345 + id),
-                },
-            )
+            .map(|id| psf_guard_sync::commands::sync::ChangedAcquiredImage {
+                id,
+                project_id: 42,
+                target_id: 84,
+                acquired_date: Some(12_345 + id),
+            })
             .collect();
         ctx.register_remote_image_arrivals(&changed);
         let ids: Vec<i32> = (1..=10).collect();
@@ -2315,7 +2313,7 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [psf_guard_frames::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_sync::commands::sync::ChangedAcquiredImage {
             id: 500,
             project_id: 42,
             target_id: 84,
@@ -2338,7 +2336,7 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [psf_guard_frames::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_sync::commands::sync::ChangedAcquiredImage {
             id: 500,
             project_id: 42,
             target_id: 84,

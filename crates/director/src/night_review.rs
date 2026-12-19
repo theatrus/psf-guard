@@ -222,7 +222,7 @@ async fn review<S: Host>(
             let slug = catalog.catalog().id.clone();
             let path = catalog.catalog().database_path.clone();
             tokio::task::spawn_blocking(move || {
-                let reported = psf_guard_frames::sync_plugin::reported_profile(&slug);
+                let reported = psf_guard_sync::sync_plugin::reported_profile(&slug);
                 read_frames(&path, reported.as_deref(), span)
             })
             .await

@@ -63,7 +63,7 @@ pub async fn upload_image(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use psf_guard_frames::remote_audit::AuditAction;
+    use psf_guard_sync::remote_audit::AuditAction;
     let catalog_id = ctx.id.clone();
     // Only a request with a valid key is the client's action; anything else
     // must not show up as what the rig last did.
@@ -99,7 +99,7 @@ pub(crate) async fn receive_director_image(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use psf_guard_frames::remote_audit::AuditAction;
+    use psf_guard_sync::remote_audit::AuditAction;
     let catalog_id = ctx.id.clone();
     let result = receive_image(
         state.clone(),
@@ -131,10 +131,10 @@ enum Caller {
 fn record_upload(
     state: &crate::server::state::AppState,
     catalog_id: &str,
-    action: psf_guard_frames::remote_audit::AuditAction,
+    action: psf_guard_sync::remote_audit::AuditAction,
     result: &Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError>,
 ) {
-    use psf_guard_frames::remote_audit::{AuditOutcome, AuditRecord};
+    use psf_guard_sync::remote_audit::{AuditOutcome, AuditRecord};
     // Busy is neither the client's action failing nor a refusal: it retries.
     if matches!(result, Err(AppError::Busy(_))) {
         return;

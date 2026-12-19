@@ -4,7 +4,7 @@ use super::{
     resolve_mapped_remote_image_with, with_copy, AppError, DatabaseContext, PreviewLook,
 };
 use crate::server::quality_scan_work::quality_scan_source;
-use psf_guard_frames::commands::sync::ChangedAcquiredImage;
+use psf_guard_sync::commands::sync::ChangedAcquiredImage;
 use psf_stacking::models::AcquiredImage;
 use std::io::Write;
 use std::path::{Path, PathBuf};

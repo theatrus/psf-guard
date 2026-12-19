@@ -19,7 +19,7 @@ use psf_guard_director_meta::{
     preferences::{ResolvedScheduling, SchedulingValues},
     CatalogIdentity, SYNC_PLACED_PROFILE,
 };
-use psf_guard_frames::sync_plugin;
+use psf_guard_sync::sync_plugin;
 use psf_stacking::ts_schema::new_guid;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{

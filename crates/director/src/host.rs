@@ -6,10 +6,10 @@
 //! catalogs; the server implements both traits.
 use super::Service;
 use psf_guard_api::error::AppError;
-use psf_guard_frames::scheduler_sync::SchedulerSyncResponse;
 use psf_guard_quality::star_detection::plugin_snapshot::{
     PluginProfileRequest, PluginProfileResponse,
 };
+use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
 use psf_stacking::concurrency::Stop;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -201,19 +201,16 @@ pub trait Host:
     /// Held while a transfer writes a database, so two never overlap.
     fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()>;
     /// What remote clients last sent and received, by database.
-    fn remote_audit(&self) -> &psf_guard_frames::remote_audit::RemoteAuditLog;
+    fn remote_audit(&self) -> &psf_guard_sync::remote_audit::RemoteAuditLog;
     /// The Sync plugins that last reached a database, by rig.
     fn sync_contacts_for(
         &self,
         catalog_id: &str,
-    ) -> std::collections::BTreeMap<String, psf_guard_frames::sync_plugin::SyncContact>;
+    ) -> std::collections::BTreeMap<String, psf_guard_sync::sync_plugin::SyncContact>;
     /// The live Target Scheduler sync of database `slug`, when one is
     /// running.
-    fn sync_live(
-        &self,
-        slug: &str,
-        now_ms: u64,
-    ) -> Option<psf_guard_frames::sync_sequence::SyncLive>;
+    fn sync_live(&self, slug: &str, now_ms: u64)
+        -> Option<psf_guard_sync::sync_sequence::SyncLive>;
     /// Whether the person stopped the Target Scheduler sync of database
     /// `slug`.
     fn ts_sync_stopped(&self, slug: &str) -> bool;
@@ -321,20 +318,20 @@ impl<H: Host> Host for Arc<H> {
     fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
         (**self).transfer_apply_lock()
     }
-    fn remote_audit(&self) -> &psf_guard_frames::remote_audit::RemoteAuditLog {
+    fn remote_audit(&self) -> &psf_guard_sync::remote_audit::RemoteAuditLog {
         (**self).remote_audit()
     }
     fn sync_contacts_for(
         &self,
         catalog_id: &str,
-    ) -> std::collections::BTreeMap<String, psf_guard_frames::sync_plugin::SyncContact> {
+    ) -> std::collections::BTreeMap<String, psf_guard_sync::sync_plugin::SyncContact> {
         (**self).sync_contacts_for(catalog_id)
     }
     fn sync_live(
         &self,
         slug: &str,
         now_ms: u64,
-    ) -> Option<psf_guard_frames::sync_sequence::SyncLive> {
+    ) -> Option<psf_guard_sync::sync_sequence::SyncLive> {
         (**self).sync_live(slug, now_ms)
     }
     fn ts_sync_stopped(&self, slug: &str) -> bool {

@@ -146,8 +146,8 @@ fn planning_guid(plan: &project_removal::RemovalPlan) -> Option<Uuid> {
 pub(crate) async fn sync_deletion_rules(
     state: &AppState,
     db_slug: Option<&str>,
-) -> Result<psf_guard_frames::commands::sync::SourceDeletionRules, AppError> {
-    let mut rules = psf_guard_frames::commands::sync::SourceDeletionRules {
+) -> Result<psf_guard_sync::commands::sync::SourceDeletionRules, AppError> {
+    let mut rules = psf_guard_sync::commands::sync::SourceDeletionRules {
         protected_frames: protected(state).await?,
         ..Default::default()
     };

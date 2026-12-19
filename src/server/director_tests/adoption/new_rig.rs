@@ -391,12 +391,12 @@ async fn exported_profiles(
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TOKEN}"))
         .header(
-            psf_guard_frames::sync_plugin::PLUGIN_VERSION_HEADER,
+            psf_guard_sync::sync_plugin::PLUGIN_VERSION_HEADER,
             "0.4.0.99",
         );
     if let Some(capabilities) = plugin_capabilities {
         request = request.header(
-            psf_guard_frames::sync_plugin::PLUGIN_CAPABILITIES_HEADER,
+            psf_guard_sync::sync_plugin::PLUGIN_CAPABILITIES_HEADER,
             capabilities,
         );
     }
@@ -602,7 +602,7 @@ async fn activation_warns_when_a_template_filter_is_not_on_the_typed_list() {
 
 #[tokio::test]
 async fn live_reports_a_sync_rig_that_sends_captures_but_pulls_no_planning() {
-    use psf_guard_frames::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let a = activated().await;
     pair_sync_plugin(&a);
     preview_and_apply(&a).await;

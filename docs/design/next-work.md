@@ -93,7 +93,7 @@ this order after item 10's last step.
 
 | # | Item | Status |
 |---|---|---|
-| 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames, sync, imports and exports `crates/frames` |
+| 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames, imports and exports `crates/frames`, sync `crates/sync` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Proposed (2026-12-19); extends item 16 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Proposed (2026-12-19) |
@@ -566,7 +566,8 @@ depends on the server:
 | Crate | Modules | Lines | State |
 |---|---|---|---|
 | `psf-guard-quality` | `sequence_analysis`, `star_detection`, `spatial_analysis`, `spatial_scan`, `quality_merge`, `photometry`, `astrometry`, `satellites`, `grading`, `frame_stars`, `image_analysis`, `acquisition_context`, `zero_point`, `nina_metadata` | 22,500 | Done (2026-12-19) |
-| `psf-guard-frames` | `commands/import`, `commands/export`, `commands/sync`, the removals, the reject and calibration archives, `frame_derivatives`, `imported_copies`, `renamed_lights`, `template_repeats`, `ts_guids`, `scheduler_sync`, `sync_plugin`, `sync_sequence`, `ts_sync`, `remote_audit`, `astrobin`, `wbpp_output`, `pixinsight`, `comet_targets`, `remote_mappings` | 36,400 | Done (2026-12-19) as one crate; sync and imports split out of it next |
+| `psf-guard-frames` | `commands/import`, `commands/export`, the removals, the reject and calibration archives, `frame_derivatives`, `known_files`, `imported_copies`, `renamed_lights`, `template_repeats`, `ts_guids`, `astrobin`, `wbpp_output`, `pixinsight`, `comet_targets`, `remote_mappings` | 27,400 | Done (2026-12-19); imports split out of it next |
+| `psf-guard-sync` | `scheduler_sync`, `sync_plugin`, `sync_sequence`, `ts_sync`, `remote_audit`, `commands/sync` | 8,900 | Done (2026-12-19); the base of item 34's sync crate |
 | `psf-guard-workers` | `workers`, `remote_work`, `seiza_install`, and the `noise-model` and `rc-astro` commands | 8,900 | Done (2026-12-19) |
 | `psf-guard-backup` | `backup` and the `backup` command; the settings and scope stay in core as `backup_settings` | 3,600 | Done (2026-12-19) |
 | `psf-guard-studio-pictures` | `studio_documents`, `studio_home`, `processing_setups`, `web_step_defaults` | 3,600 | Done (2026-12-19); it depends on `psf-stacking` and `psf-studio-core` only. Item 39 moves the server's Studio routes beside it |
@@ -580,18 +581,19 @@ moved, the registry's settings types became core modules of their own
 (`scan_rules`, `import_settings`, `wbpp_options`, `ts_sync_settings`),
 so nothing left in core uses the frames crate.
 
-`psf-guard-frames` holds three domains that share frame identity. In
+`psf-guard-frames` held three domains that share frame identity. In
 production code they depend one way: import uses frame identity, sync
-uses both, and export uses import. Only tests call the other way. Split
-the crate in this order:
+uses both, and export uses import. Only tests called the other way.
 
-1. **Sync** (`psf-guard-sync`): `scheduler_sync`, `sync_plugin`,
-   `sync_sequence`, `ts_sync`, `remote_audit` and `commands/sync`. First
-   move the frame-identity and removal tests that call sync's pull into
-   the sync crate.
+1. **Sync** (`psf-guard-sync`): done. One column check and one table
+   check in `psf_stacking::ts_schema` replaced seventeen copies, so frame
+   identity no longer calls sync. The tests of removals that run a pull
+   moved to `crates/sync/src/frame_tests`, and the frames crate shares
+   their fixtures under its `test-support` feature.
 2. **Imports and exports** (`psf-guard-import`): `commands/import`,
-   `commands/export`, `astrobin`, `wbpp_output` and `pixinsight`. First
-   move the frame-identity tests that run an import.
+   `commands/export`, `astrobin`, `wbpp_output`, `pixinsight` and
+   `remote_upload_response`. First move the frame-identity tests that run
+   an import, as the sync tests moved.
 
 Core now holds the catalog, the registry and its settings types, the
 job line and host traits, scheduling, the analysis commands and the

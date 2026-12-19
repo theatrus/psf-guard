@@ -82,7 +82,7 @@ pub struct PeerCheck {
 pub struct RemoteSyncRequest {
     pub peer_id: String,
     /// `pull`, `push_planning`, or `push_grades`.
-    #[ts(as = "psf_guard_frames::scheduler_sync::SchedulerSyncKind")]
+    #[ts(as = "psf_guard_sync::scheduler_sync::SchedulerSyncKind")]
     pub direction: String,
     #[serde(default = "default_true")]
     #[ts(optional, as = "Option<_>")]

@@ -15,11 +15,11 @@ use psf_guard_director::host::{
     Catalog, FlatExchange, Host, PlanningPush, StackOutput, UploadAnswer,
 };
 use psf_guard_director::Service;
-use psf_guard_frames::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use psf_guard_quality::star_detection::plugin_snapshot::{
     PluginProfileRequest, PluginProfileResponse,
 };
 use psf_guard_quality::star_detection::RecordSource;
+use psf_guard_sync::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 
 impl Catalog for DatabaseContext {
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
@@ -123,20 +123,20 @@ impl Host for AppState {
     fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
         &self.transfers.apply_lock
     }
-    fn remote_audit(&self) -> &psf_guard_frames::remote_audit::RemoteAuditLog {
+    fn remote_audit(&self) -> &psf_guard_sync::remote_audit::RemoteAuditLog {
         &self.remote.audit
     }
     fn sync_contacts_for(
         &self,
         catalog_id: &str,
-    ) -> std::collections::BTreeMap<String, psf_guard_frames::sync_plugin::SyncContact> {
+    ) -> std::collections::BTreeMap<String, psf_guard_sync::sync_plugin::SyncContact> {
         self.remote.sync_contacts.for_catalog(catalog_id)
     }
     fn sync_live(
         &self,
         slug: &str,
         now_ms: u64,
-    ) -> Option<psf_guard_frames::sync_sequence::SyncLive> {
+    ) -> Option<psf_guard_sync::sync_sequence::SyncLive> {
         let catalog = AppState::get_database(self, slug)?;
         crate::server::sync_sequence::sync_live(self, &catalog, now_ms)
     }
@@ -244,7 +244,7 @@ impl Host for AppState {
             copy.backup("main", &path, None::<fn(rusqlite::backup::Progress)>)?;
             let record = previews.store_activation(
                 slug.into(),
-                psf_guard_frames::scheduler_sync::ts_planning_request(slug),
+                psf_guard_sync::scheduler_sync::ts_planning_request(slug),
                 snapshot.clone(),
                 fingerprint,
                 result,

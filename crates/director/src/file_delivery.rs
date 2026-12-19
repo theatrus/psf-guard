@@ -9,9 +9,9 @@ use super::{
 use crate::Host;
 use anyhow::Context;
 use psf_guard_director_meta::activation::{RemotePush, TsSyncDelivery, MAX_PUSH_ERROR_CHARS};
-use psf_guard_frames::commands::sync::{sync_planning, PlanningOptions};
-use psf_guard_frames::scheduler_sync::SchedulerSyncResponse;
-use psf_guard_frames::scheduler_sync::{
+use psf_guard_sync::commands::sync::{sync_planning, PlanningOptions};
+use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
+use psf_guard_sync::scheduler_sync::{
     connection_fingerprint, fingerprint_queries, planning_destination_fingerprint,
     ts_planning_request, SchedulerSyncKind,
 };
@@ -353,7 +353,7 @@ pub fn prepare(
             &PlanningOptions {
                 dry_run: true,
                 project_filter: None,
-                destination: psf_guard_frames::commands::sync::SyncDestination::Scheduler,
+                destination: psf_guard_sync::commands::sync::SyncDestination::Scheduler,
                 deletions: Default::default(),
             },
         )?;

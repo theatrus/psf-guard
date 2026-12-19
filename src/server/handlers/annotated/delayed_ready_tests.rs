@@ -1,7 +1,7 @@
 use super::*;
 use psf_guard_core::db_registry::DbEntry;
 use psf_guard_core::preview_generation::GenerationState;
-use psf_guard_frames::commands::sync::ChangedAcquiredImage;
+use psf_guard_sync::commands::sync::ChangedAcquiredImage;
 use rusqlite::Connection;
 use std::io::Write;
 use std::path::Path as FsPath;

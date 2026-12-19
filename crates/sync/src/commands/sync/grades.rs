@@ -9,8 +9,8 @@
 //! Pure DB logic: the CLI glue (argument resolution, connection opening,
 //! reporting) lives in `cli_main.rs`; shared helpers live in the module root.
 
-use crate::commands::reject_archive::require_target_scheduler_guid;
 use anyhow::{anyhow, Context, Result};
+use psf_guard_frames::commands::reject_archive::require_target_scheduler_guid;
 use psf_stacking::db::Database;
 use psf_stacking::models::GradingStatus;
 use rusqlite::{Connection, Transaction, TransactionBehavior};

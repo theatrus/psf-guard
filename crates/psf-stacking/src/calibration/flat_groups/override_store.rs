@@ -18,6 +18,7 @@
 use super::overrides::{
     GroupChoice, GroupOverrideRow, LightChoice, LightChoiceEntry, LightChoiceRow,
 };
+use crate::ts_schema::table_exists;
 use anyhow::{Context, Result};
 use rusqlite::types::Value;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -86,17 +87,6 @@ const LIGHT_COLUMNS: [&str; 10] = [
     "label",
     "chosen_at",
 ];
-
-fn table_exists(conn: &Connection, table: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-        [table],
-        |_| Ok(()),
-    )
-    .optional()
-    .map(|row| row.is_some())
-    .unwrap_or(false)
-}
 
 /// Whether this catalog keeps a person's flat group choices.
 pub fn tables_exist(conn: &Connection) -> bool {

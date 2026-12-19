@@ -109,7 +109,7 @@ fn run_sync_grades(args: SyncGradesArgs) -> Result<()> {
         registry,
         verbose,
     } = args;
-    use psf_guard_frames::commands::sync::{parse_status, sync_grades, SyncGradesOptions};
+    use psf_guard_sync::commands::sync::{parse_status, sync_grades, SyncGradesOptions};
 
     let status_filter = match status.as_deref() {
         Some(s) => Some(parse_status(s)?),
@@ -190,7 +190,7 @@ fn run_sync_pull(args: SyncPullArgs) -> Result<()> {
         registry,
         verbose,
     } = args;
-    use psf_guard_frames::commands::sync::{sync_pull, PullOptions, TableCounts};
+    use psf_guard_sync::commands::sync::{sync_pull, PullOptions, TableCounts};
     let pair = open_sync_pair(&from, &to, registry.as_deref())?;
 
     let options = PullOptions {
@@ -251,7 +251,7 @@ fn run_sync_pull(args: SyncPullArgs) -> Result<()> {
     tc("calibration FITS", &summary.calibration_frames);
     tc("calibration grades", &summary.calibration_grades);
     if let Some(line) =
-        psf_guard_frames::commands::sync::calibration_choice_line(&summary.calibration_choices)
+        psf_guard_sync::commands::sync::calibration_choice_line(&summary.calibration_choices)
     {
         println!("    {line}");
     }
@@ -299,7 +299,7 @@ fn run_sync_planning(args: SyncPlanningArgs) -> Result<()> {
         registry,
         verbose,
     } = args;
-    use psf_guard_frames::commands::sync::{sync_planning, PlanningOptions, TableCounts};
+    use psf_guard_sync::commands::sync::{sync_planning, PlanningOptions, TableCounts};
 
     let pair = open_sync_pair(&from, &to, registry.as_deref())?;
     let summary = sync_planning(
@@ -310,7 +310,7 @@ fn run_sync_planning(args: SyncPlanningArgs) -> Result<()> {
             project_filter: project,
             // `--to` names a Target Scheduler file: a project the
             // source deleted only loses its rows there.
-            destination: psf_guard_frames::commands::sync::SyncDestination::Scheduler,
+            destination: psf_guard_sync::commands::sync::SyncDestination::Scheduler,
             deletions: Default::default(),
         },
     )?;
