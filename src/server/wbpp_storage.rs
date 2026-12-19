@@ -548,7 +548,7 @@ impl CatalogWork for Cleanup {
 }
 
 fn cleanup(state: &Arc<AppState>, job: &CatalogJob<Cleanup>, stop: &Stop) -> anyhow::Result<()> {
-    cleanup_with_usage(state, job, stop, &super::cache_budget::usage_for_path)
+    cleanup_with_usage(state, job, stop, &psf_guard_core::volumes::usage_for_path)
 }
 
 fn effective_limit(state: &AppState, path: &Path, configured: u8) -> u8 {
@@ -591,7 +591,7 @@ fn cleanup_with_usage(
                 continue;
             }
             let limit = effective_limit(state, &run.path, policy.max_volume_percent);
-            let key = super::cache_budget::device_of(&run.path)
+            let key = psf_guard_core::volumes::device_of(&run.path)
                 .map(|device| format!("device:{device}"))
                 .unwrap_or_else(|| run.path.parent().unwrap_or(&run.path).display().to_string());
             let usage = usage_for_path(&run.path, limit);

@@ -44,6 +44,7 @@ pub mod slug;
 pub mod storage;
 pub mod ts_sync_settings;
 pub mod user_preferences;
+pub mod volumes;
 pub mod wbpp_options;
 
 /// The PSF Guard release this crate is built for: the `psf-guard`
