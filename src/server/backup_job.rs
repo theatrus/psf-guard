@@ -859,7 +859,7 @@ pub fn spawn(state: Arc<AppState>) {
     tokio::task::spawn_blocking(move || {
         tidy_downloads(&downloads_folder(&sweeping), None, Utc::now().timestamp())
     });
-    crate::server::schedule::every(
+    crate::schedule::every(
         &state,
         "backup",
         crate::schedule::Every::period(TICK),

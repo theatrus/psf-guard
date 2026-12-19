@@ -208,7 +208,7 @@ pub use psf_stacking::hosted::note_served;
 /// Read every cache volume every few minutes and cull when one is over,
 /// once startup has settled.
 pub fn spawn(state: &Arc<AppState>) {
-    crate::server::schedule::every(
+    crate::schedule::every(
         state,
         "cache budget",
         crate::schedule::Every::after(Duration::from_secs(60), PASS_INTERVAL),

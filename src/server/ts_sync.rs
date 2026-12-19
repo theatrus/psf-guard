@@ -444,7 +444,7 @@ pub fn spawn(state: Arc<AppState>) {
     // When each database's files were last seen, and when a sync was last
     // tried, across runs.
     let observed: Arc<Mutex<HashMap<String, (Stamp, Instant)>>> = Arc::default();
-    crate::server::schedule::every(
+    crate::schedule::every(
         &state,
         "Target Scheduler sync",
         crate::schedule::Every::after(Duration::ZERO, Duration::from_secs(10)),

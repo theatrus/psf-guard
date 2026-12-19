@@ -404,7 +404,7 @@ pub const AWAY_WATCH: Duration = Duration::from_secs(60 * 60);
 /// away a week or more ago, so they are read again without waiting for an
 /// import or a restart.
 pub fn spawn_away_watch(state: &Arc<AppState>) {
-    crate::server::schedule::every(
+    crate::schedule::every(
         state,
         "away-frame watch",
         crate::schedule::Every::period(AWAY_WATCH),

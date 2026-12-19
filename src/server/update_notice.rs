@@ -95,7 +95,7 @@ impl UpdateNoticeManager {
     /// runs.
     pub fn start_refresh_loop(&self, state: &std::sync::Arc<crate::server::state::AppState>) {
         self.refresh_in_background_if_stale();
-        crate::server::schedule::every(
+        crate::schedule::every(
             state,
             "update notice",
             crate::schedule::Every::period(CACHE_TTL),

@@ -522,7 +522,7 @@ impl AutomaticStackRefresh {
 
 /// Run the scheduler until the server stops.
 pub fn spawn<S: StackHost>(state: Arc<S>) -> tokio::task::JoinHandle<()> {
-    crate::server::schedule::every(
+    crate::schedule::every(
         &state,
         "stack refresh scheduler",
         crate::schedule::Every::period(TICK),

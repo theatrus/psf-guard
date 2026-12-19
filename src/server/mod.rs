@@ -72,7 +72,8 @@ pub mod remote_upload_layout;
 pub mod renamed_lights;
 pub mod rig_plugins;
 mod routes;
-pub mod schedule;
+#[cfg(test)]
+mod schedule;
 pub mod scheduler;
 pub mod scheduler_sync_run;
 pub mod scoring_defaults;

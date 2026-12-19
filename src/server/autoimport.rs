@@ -229,7 +229,7 @@ pub(crate) fn remember_left_out(
 
 /// Run the scheduler until the server stops.
 pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
-    crate::server::schedule::every(
+    crate::schedule::every(
         &state,
         "automatic import",
         crate::schedule::Every::period(TICK),

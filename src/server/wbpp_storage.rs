@@ -748,7 +748,7 @@ pub fn status(state: &AppState) -> Status {
         .unwrap_or_default()
 }
 pub fn spawn(state: &Arc<AppState>) {
-    super::schedule::every(
+    crate::schedule::every(
         state,
         "WBPP storage",
         crate::schedule::Every::after(Duration::from_secs(60), Duration::from_secs(300)),

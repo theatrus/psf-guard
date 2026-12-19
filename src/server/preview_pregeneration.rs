@@ -114,7 +114,7 @@ pub fn spawn(state: &Arc<AppState>) {
         return;
     }
     tracing::info!("Preview pre-generation is on");
-    crate::server::schedule::every(
+    crate::schedule::every(
         state,
         "preview pre-generation",
         crate::schedule::Every::after(Duration::ZERO, PASS_EVERY),

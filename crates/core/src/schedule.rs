@@ -31,6 +31,21 @@ impl Every {
     }
 }
 
+/// Run `run` on the `when` timer until the server stops or its state is
+/// dropped. `name` identifies the timer in the log, as "automatic import".
+pub fn every<H: crate::host::ServerRuntime, F, Fut>(
+    state: &Arc<H>,
+    name: &'static str,
+    when: Every,
+    run: F,
+) -> tokio::task::JoinHandle<()>
+where
+    F: FnMut(Arc<H>) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    every_until(state, state.shutdown(), name, when, run)
+}
+
 /// Run `run` on the `when` timer until `shutdown` stops or `state` is
 /// dropped. Any shared state works, such as the server's or the planner's
 /// host. `name` identifies the timer in the log, as "automatic import".

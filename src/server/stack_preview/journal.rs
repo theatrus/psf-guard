@@ -495,7 +495,7 @@ pub fn spawn_writer<S: StackHost>(state: Arc<S>) {
     };
     // The journal last written, which a run compares the current one with.
     let last = Arc::new(Mutex::new(read(&path).unwrap_or_default()));
-    crate::server::schedule::every(
+    crate::schedule::every(
         &state,
         "job journal",
         crate::schedule::Every::period(WRITE_INTERVAL),

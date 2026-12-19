@@ -2929,7 +2929,7 @@ fn manifest_path(stack_root: &FsPath, job_id: &str) -> PathBuf {
 /// minutes, past the journal restore. Holds the state weakly, so a server
 /// the desktop app restarted stops its janitor with it.
 pub fn spawn_janitor<S: StackHost>(state: &Arc<S>) {
-    crate::server::schedule::every(
+    crate::schedule::every(
         state,
         "stack folder sweep",
         crate::schedule::Every::after(
