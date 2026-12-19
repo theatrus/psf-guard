@@ -549,7 +549,7 @@ fn http_fixture() -> (tempfile::TempDir, Arc<AppState>, Router) {
     let router = Router::new()
         .route(
             "/api/sync/v1/capabilities",
-            get(super::super::remote_sync::capabilities),
+            get(psf_guard_sync::remote_sync::capabilities),
         )
         .route("/api/sync/v1/flat-history/snapshot", post(snapshot))
         .route("/api/sync/v1/flat-history/pending", post(pending))

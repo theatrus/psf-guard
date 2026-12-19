@@ -83,7 +83,7 @@ pub async fn upload_image(
         return receive_image(state, ctx, headers, multipart, Caller::SyncKey).await;
     };
     // An upload is contact too, so the rig stays online between syncs.
-    crate::server::remote_sync::note_sync_contact(&state, &catalog_id, &holder, &headers);
+    psf_guard_sync::remote_sync::note_sync_contact(&*state, &catalog_id, &holder, &headers);
     let result = receive_image(state.clone(), ctx, headers, multipart, Caller::SyncKey).await;
     record_upload(&state, &catalog_id, AuditAction::ImageUpload, &result);
     result
@@ -153,13 +153,13 @@ fn record_upload(
             None => return,
         },
         Err(error) => {
-            let outcome = crate::server::remote_sync::outcome_of(error);
+            let outcome = psf_guard_sync::remote_sync::outcome_of(error);
             (
                 outcome,
                 // A refusal says what was wrong with the request. A failure
                 // can name server folders, which the log never holds.
                 if outcome == AuditOutcome::Refused {
-                    crate::server::remote_sync::detail_of(error)
+                    psf_guard_sync::remote_sync::detail_of(error)
                 } else {
                     "server error; see the PSF Guard log".to_owned()
                 },

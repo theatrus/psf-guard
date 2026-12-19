@@ -40,6 +40,11 @@ pub trait SyncCatalog: Send + Sync + 'static {
     fn ensure_cache_available(&self);
     /// Forgets the folder index, so the next read scans the image folders.
     fn clear_directory_tree_cache(&self);
+    /// Remote image upload and sync settings: the tokens, clients and
+    /// grants. `None` when remote access is not set up.
+    fn remote_image_upload(&self) -> Option<&psf_guard_core::db_registry::RemoteImageUploadConfig>;
+    /// The folder uploaded images are saved in, when uploads are on.
+    fn remote_image_upload_dir(&self) -> Option<&std::path::Path>;
 }
 
 /// What a Target Scheduler sync needs from the server: its open catalogs,
@@ -128,4 +133,23 @@ pub trait PeerSyncHost:
     /// Tells the director that peer `peer_id` answered, so an activation
     /// that missed it is sent again.
     fn peer_reached(self: &Arc<Self>, peer_id: &str);
+}
+
+/// What the remote sync routes need beyond a sync: every open catalog, to
+/// find the one a token belongs to, and the stores of remote previews,
+/// exports, Sync plugin contacts and transfer previews.
+pub trait RemoteSyncHost: SchedulerSyncHost + SyncHost {
+    /// Every open catalog.
+    fn all_sync_catalogs(&self) -> Vec<Arc<Self::Catalog>>;
+    /// Remote previews that run in the background, for their status route.
+    fn remote_preview_jobs(&self) -> &crate::remote_sync::PreviewJobStore;
+    /// Exports a remote client asked for, until it reads them.
+    fn remote_exports(&self) -> &crate::remote_sync::ExportStore;
+    /// When each Sync plugin last called, by catalog.
+    fn sync_contacts(&self) -> &crate::sync_plugin::SyncContacts;
+    /// Previewed transfers, until they are applied or discarded.
+    fn transfer_previews(&self) -> &crate::previews::SyncPreviewManager;
+    /// Syncs pushed here, by catalog and source: a newer push replaces the
+    /// older preview.
+    fn incoming_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String>;
 }

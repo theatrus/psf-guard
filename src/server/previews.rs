@@ -41,7 +41,7 @@ const KINDS: [PreviewKind; 6] = [
 ];
 
 /// The previews under way, by kind. Each is keyed by the database whose
-/// page asked for it, except an incoming sync: see [`incoming_key`].
+/// page asked for it, except an incoming sync: see [`psf_guard_sync::remote_sync::incoming_key`].
 #[derive(Default)]
 pub struct Previews {
     /// Database syncs, by the local database.
@@ -57,13 +57,6 @@ pub struct Previews {
     /// Night plans being computed, by what they plan. They span every
     /// database, so their runs work on none.
     pub night_plans: LatestRequests<String>,
-}
-
-/// The key of an incoming sync: a newer push from the same source replaces
-/// the older preview, and pushes from other sources run beside it. No
-/// catalog id contains a colon.
-pub fn incoming_key(catalog_id: &str, source_id: &str) -> String {
-    format!("{catalog_id}:{source_id}")
 }
 
 /// A preview under way, for the jobs route.
@@ -151,13 +144,13 @@ mod tests {
     fn an_incoming_preview_works_on_its_catalog_and_stops_by_its_key() {
         let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
         let previews = Previews::default();
-        let key = incoming_key("home", "rig");
+        let key = psf_guard_sync::remote_sync::incoming_key("home", "rig");
         let run = previews
             .incoming
             .start(&state, key.clone(), "Previewing a sync from rig");
         let other = previews.incoming.start(
             &state,
-            incoming_key("home", "away"),
+            psf_guard_sync::remote_sync::incoming_key("home", "away"),
             "Previewing a sync from away",
         );
         let running = previews.running();

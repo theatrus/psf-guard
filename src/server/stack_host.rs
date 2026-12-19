@@ -407,6 +407,12 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
     fn clear_directory_tree_cache(&self) {
         crate::server::database_context::DatabaseContext::clear_directory_tree_cache(self);
     }
+    fn remote_image_upload(&self) -> Option<&psf_guard_core::db_registry::RemoteImageUploadConfig> {
+        self.settings.remote_image_upload.as_ref()
+    }
+    fn remote_image_upload_dir(&self) -> Option<&std::path::Path> {
+        self.settings.remote_image_upload_dir.as_deref()
+    }
 }
 
 impl psf_guard_sync::host::SchedulerSyncHost for AppState {
@@ -494,5 +500,26 @@ impl psf_guard_sync::host::PeerSyncHost for AppState {
     }
     fn peer_reached(self: &Arc<Self>, peer_id: &str) {
         psf_guard_director::peer_reached(self, peer_id);
+    }
+}
+
+impl psf_guard_sync::host::RemoteSyncHost for AppState {
+    fn all_sync_catalogs(&self) -> Vec<Arc<Self::Catalog>> {
+        self.all_databases()
+    }
+    fn remote_preview_jobs(&self) -> &psf_guard_sync::remote_sync::PreviewJobStore {
+        &self.remote.preview_jobs
+    }
+    fn remote_exports(&self) -> &psf_guard_sync::remote_sync::ExportStore {
+        &self.remote.exports
+    }
+    fn sync_contacts(&self) -> &psf_guard_sync::sync_plugin::SyncContacts {
+        &self.remote.sync_contacts
+    }
+    fn transfer_previews(&self) -> &psf_guard_sync::previews::SyncPreviewManager {
+        &self.transfers.previews
+    }
+    fn incoming_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String> {
+        &self.jobs.previews.incoming
     }
 }

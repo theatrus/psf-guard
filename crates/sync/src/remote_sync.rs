@@ -12,6 +12,7 @@
 //! would mean pinning a canonical JSON encoding, so reordering one struct
 //! field would reject every plugin already in the field.
 
+use crate::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 use axum::{
     extract::{Path, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
@@ -22,7 +23,6 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use psf_guard_core::scheduler_connection::{
     error_has_sqlite_failure, error_is_sqlite_contention, error_is_sqlite_operational_failure,
 };
-use psf_guard_sync::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -31,20 +31,28 @@ use std::{
 };
 use uuid::Uuid;
 
-use crate::server::{database_context::DatabaseContext, rig_plugins::WaitingRows, state::AppState};
-use psf_guard_api::error::AppError;
-use psf_guard_api::response::{ApiRefreshStatus, ApiResponse};
-use psf_guard_sync::bundle::{
+use crate::bundle::{
     digest_hex, error_has_live_destination_catalog_access, export_bundle, materialize_bundle,
     require_protocol, validate_bundle, CatalogBundle, OptionalTables, SyncOperation,
     FRAME_DERIVATIVES_CAPABILITY, PROJECT_TOMBSTONES_CAPABILITY, PROTOCOL_VERSION,
     TEMPLATE_TOMBSTONES_CAPABILITY,
 };
-use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
-use psf_guard_sync::scheduler_sync::{
+use crate::host::{RemoteSyncHost, SyncCatalog as _};
+use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use crate::rig_plugins::WaitingRows;
+use crate::scheduler_sync::{
     SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse, SchedulerSyncTableCounts,
 };
-use psf_guard_sync::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
+use crate::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::{ApiRefreshStatus, ApiResponse};
+
+/// The key of an incoming sync: a newer push from the same source replaces
+/// the older preview, and pushes from other sources run beside it. No
+/// catalog id contains a colon.
+pub fn incoming_key(catalog_id: &str, source_id: &str) -> String {
+    format!("{catalog_id}:{source_id}")
+}
 
 pub const MAX_SYNC_BODY_BYTES: usize = 512 * 1024 * 1024;
 /// How long a built export stays fetchable, matching the preview lifetime.
@@ -347,11 +355,11 @@ impl ExportStore {
     }
 }
 
-pub async fn capabilities(
-    State(state): State<Arc<AppState>>,
+pub async fn capabilities<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<SyncCapabilities>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Capabilities)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Capabilities)?;
     let mut capabilities = vec![
         "merge",
         "push_planning",
@@ -374,37 +382,36 @@ pub async fn capabilities(
         PLUGIN_WAITING_PROFILE_CAPABILITY,
         // POST /sync/v1/sequence-status takes what N.I.N.A.'s sequence is
         // doing, for the Live page.
-        psf_guard_sync::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
+        crate::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
     ];
     if catalog
-        .settings
-        .remote_image_upload
+        .remote_image_upload()
         .as_ref()
         .is_some_and(|config| config.enabled)
-        && catalog.settings.remote_image_upload_dir.is_some()
+        && catalog.remote_image_upload_dir().is_some()
     {
         capabilities.push("image_upload");
     }
     Ok(Json(ApiResponse::success(SyncCapabilities {
         protocol_version: PROTOCOL_VERSION,
         product: "PSF Guard",
-        product_version: env!("CARGO_PKG_VERSION"),
+        product_version: psf_guard_core::VERSION,
         capabilities,
         catalogs: vec![SyncCatalogCapability {
-            id: catalog.id.clone(),
-            name: catalog.name.clone(),
+            id: catalog.catalog().id.clone(),
+            name: catalog.catalog().name.clone(),
             readable: true,
             writable: true,
         }],
     })))
 }
 
-pub async fn create_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn create_preview<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Json(request): Json<CreatePreviewRequest>,
 ) -> Result<Response, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Preview)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Preview)?;
     let respond_async = headers
         .get("prefer")
         .and_then(|value| value.to_str().ok())
@@ -419,11 +426,10 @@ pub async fn create_preview(
             .and_then(|value| value.to_str().ok())
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(|value| digest_hex(format!("{}:{value}", catalog.id).as_bytes()));
+            .map(|value| digest_hex(format!("{}:{value}", catalog.catalog().id).as_bytes()));
         let (job, started) = state
-            .remote
-            .preview_jobs
-            .start(catalog.id.clone(), idempotency_key)?;
+            .remote_preview_jobs()
+            .start(catalog.catalog().id.clone(), idempotency_key)?;
         if !started {
             return Ok((
                 StatusCode::ACCEPTED,
@@ -444,7 +450,9 @@ pub async fn create_preview(
                 Some(job_id.clone()),
             )
             .await;
-            background_state.remote.preview_jobs.finish(&job_id, result);
+            background_state
+                .remote_preview_jobs()
+                .finish(&job_id, result);
         });
         return Ok((
             StatusCode::ACCEPTED,
@@ -460,9 +468,9 @@ pub async fn create_preview(
     Ok(Json(ApiResponse::success(preview)).into_response())
 }
 
-async fn create_preview_inner(
-    state: Arc<AppState>,
-    catalog: Arc<DatabaseContext>,
+async fn create_preview_inner<S: RemoteSyncHost>(
+    state: Arc<S>,
+    catalog: Arc<S::Catalog>,
     request: CreatePreviewRequest,
     job_id: Option<String>,
 ) -> Result<SyncPreview, AppError> {
@@ -482,8 +490,8 @@ async fn create_preview_inner(
                  detail: Option<&str>,
                  preview_id: Option<&str>,
                  summary: BTreeMap<String, i64>| {
-        state.remote.audit.record(
-            &catalog.id,
+        state.remote_audit().record(
+            &catalog.catalog().id,
             AuditAction::Preview,
             outcome,
             AuditRecord {
@@ -501,7 +509,7 @@ async fn create_preview_inner(
         AppError::BadRequest(message)
     };
     require_protocol(request.protocol_version)?;
-    require_catalog(&catalog, &request.catalog_id)?;
+    require_catalog(&*catalog, &request.catalog_id)?;
     if operation != request.bundle.operation {
         return Err(refuse(
             "request operation does not match bundle operation".into(),
@@ -516,8 +524,8 @@ async fn create_preview_inner(
 
     // A newer push from the same source replaces this preview.
     // Another server asked for it: work here does not wait for it.
-    let run = state.jobs.previews.incoming.start_unattended(
-        crate::server::previews::incoming_key(&catalog.id, &source_id),
+    let run = state.incoming_previews().start_unattended(
+        incoming_key(&catalog.catalog().id, &source_id),
         format!("Previewing a sync from {source_id}"),
     );
     let replaced = || {
@@ -525,15 +533,13 @@ async fn create_preview_inner(
             "A newer sync from {source_id} replaced this preview."
         ))
     };
-    let destination_path = PathBuf::from(&catalog.database_path);
+    let destination_path = PathBuf::from(&catalog.catalog().database_path);
     let snapshot_file = state
-        .transfers
-        .previews
+        .transfer_previews()
         .create_empty_source_snapshot()
         .map_err(internal)?;
     let snapshot_path = state
-        .transfers
-        .previews
+        .transfer_previews()
         .source_snapshot_path_for_file(&snapshot_file)
         .map_err(internal)?;
     let materialize_path = snapshot_path.clone();
@@ -546,8 +552,7 @@ async fn create_preview_inner(
     .map_err(|error| AppError::InternalError(format!("bundle task failed: {error}")))?
     {
         state
-            .transfers
-            .previews
+            .transfer_previews()
             .remove_source_snapshot(&snapshot_file);
         let (outcome, app_error) = classify_materialize_failure(&error);
         let detail = detail_of(&app_error);
@@ -557,18 +562,17 @@ async fn create_preview_inner(
     let materialize_duration = started.elapsed();
     tracing::info!(
         "remote sync preview materialized catalog={} bundle={bundle_id}          operation={} rows={row_count} in {materialize_duration:.2?}",
-        catalog.id,
+        catalog.catalog().id,
         operation_label(operation),
     );
     if !run.is_latest() {
         state
-            .transfers
-            .previews
+            .transfer_previews()
             .remove_source_snapshot(&snapshot_file);
         return Err(replaced());
     }
     if let Some(job_id) = job_id.as_deref() {
-        state.remote.preview_jobs.set_phase(job_id, "comparing");
+        state.remote_preview_jobs().set_phase(job_id, "comparing");
     }
 
     let sync_request = scheduler_request(operation, source_id.clone(), true);
@@ -577,7 +581,7 @@ async fn create_preview_inner(
         snapshot_path,
         destination_path,
         source_id.clone(),
-        catalog.id.clone(),
+        catalog.catalog().id.clone(),
         sync_request.clone(),
         SyncGuardMode::Preview {
             stop: run.stop().clone(),
@@ -595,8 +599,7 @@ async fn create_preview_inner(
         Ok(_) => unreachable!("preview execution returns a fingerprint"),
         Err(error) => {
             state
-                .transfers
-                .previews
+                .transfer_previews()
                 .remove_source_snapshot(&snapshot_file);
             audit(
                 outcome_of(&error),
@@ -608,10 +611,9 @@ async fn create_preview_inner(
         }
     };
     let record = state
-        .transfers
-        .previews
+        .transfer_previews()
         .store(
-            catalog.id.clone(),
+            catalog.catalog().id.clone(),
             sync_request,
             snapshot_file.clone(),
             fingerprint,
@@ -619,8 +621,7 @@ async fn create_preview_inner(
         )
         .map_err(|error| {
             state
-                .transfers
-                .previews
+                .transfer_previews()
                 .remove_source_snapshot(&snapshot_file);
             internal(error)
         })?;
@@ -628,7 +629,7 @@ async fn create_preview_inner(
     audit(AuditOutcome::Ok, None, Some(&record.id), summary.clone());
     tracing::info!(
         "remote sync preview ready catalog={} bundle={bundle_id} operation={}          rows={row_count} compare={:.2?} total={:.2?} preview={}",
-        catalog.id,
+        catalog.catalog().id,
         operation_label(operation),
         started.elapsed().saturating_sub(materialize_duration),
         started.elapsed(),
@@ -642,32 +643,30 @@ async fn create_preview_inner(
     })
 }
 
-pub async fn get_preview_job(
-    State(state): State<Arc<AppState>>,
+pub async fn get_preview_job<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(job_id): Path<String>,
 ) -> Result<Json<ApiResponse<PreviewJob>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Preview)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Preview)?;
     let job = state
-        .remote
-        .preview_jobs
-        .get(&job_id, &catalog.id)?
+        .remote_preview_jobs()
+        .get(&job_id, &catalog.catalog().id)?
         .ok_or(AppError::NotFound)?;
     Ok(Json(ApiResponse::success(job)))
 }
 
-pub async fn get_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn get_preview<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(preview_id): Path<String>,
 ) -> Result<Json<ApiResponse<SyncPreview>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Preview)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Preview)?;
     let record = state
-        .transfers
-        .previews
+        .transfer_previews()
         .get(&preview_id)
         .map_err(internal)?
-        .filter(|record| record.local_db_id == catalog.id && !record.activation)
+        .filter(|record| record.local_db_id == catalog.catalog().id && !record.activation)
         .ok_or(AppError::NotFound)?;
     Ok(Json(ApiResponse::success(SyncPreview {
         preview_id: record.id,
@@ -677,15 +676,15 @@ pub async fn get_preview(
     })))
 }
 
-pub async fn apply_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn apply_preview<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(preview_id): Path<String>,
 ) -> Result<Json<ApiResponse<SyncApplyResult>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Apply)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Apply)?;
     let audit = |outcome, operation, detail: Option<&str>, summary| {
-        state.remote.audit.record(
-            &catalog.id,
+        state.remote_audit().record(
+            &catalog.catalog().id,
             AuditAction::Apply,
             outcome,
             AuditRecord {
@@ -697,11 +696,10 @@ pub async fn apply_preview(
             },
         );
     };
-    let _apply_guard = state.transfers.apply_lock.lock().await;
+    let _apply_guard = state.transfer_apply_lock().lock().await;
     let Some(record) = state
-        .transfers
-        .previews
-        .claim(&preview_id, &catalog.id)
+        .transfer_previews()
+        .claim(&preview_id, &catalog.catalog().id)
         .map_err(internal)?
     else {
         audit(
@@ -714,8 +712,7 @@ pub async fn apply_preview(
     };
     let operation = Some(kind_label(record.request.kind));
     let source_path = state
-        .transfers
-        .previews
+        .transfer_previews()
         .source_snapshot_path(&record)
         .map_err(internal)?;
     let mut request = record.request.clone();
@@ -723,9 +720,9 @@ pub async fn apply_preview(
     let result = execute_scheduler_sync_paths(
         &state,
         source_path,
-        PathBuf::from(&catalog.database_path),
+        PathBuf::from(&catalog.catalog().database_path),
         request.peer_db_id.clone(),
-        catalog.id.clone(),
+        catalog.catalog().id.clone(),
         request,
         SyncGuardMode::Apply {
             destination_fingerprint: record.destination_fingerprint.clone(),
@@ -741,7 +738,7 @@ pub async fn apply_preview(
             // data. Keep it: for a remote client, discarding it here means
             // re-uploading the whole bundle to get back to this point. A stale
             // destination is fixed by refreshing this same preview.
-            if let Err(restore_error) = state.transfers.previews.restore(&record) {
+            if let Err(restore_error) = state.transfer_previews().restore(&record) {
                 tracing::warn!("could not restore sync preview {preview_id}: {restore_error:#}");
             }
             audit(
@@ -754,8 +751,7 @@ pub async fn apply_preview(
         }
     };
     state
-        .transfers
-        .previews
+        .transfer_previews()
         .remove_source_snapshot(&record.source_snapshot_file);
     let summary = result_summary(&result);
     audit(AuditOutcome::Ok, operation, None, summary.clone());
@@ -771,15 +767,15 @@ pub async fn apply_preview(
 /// destination moved under a preview, and the client must review the merge
 /// again — but the source data is already on the server, so make it re-review
 /// that, not re-upload it.
-pub async fn refresh_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn refresh_preview<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(preview_id): Path<String>,
 ) -> Result<Json<ApiResponse<SyncPreview>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::PreviewRefresh)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::PreviewRefresh)?;
     let audit = |outcome, operation, detail: Option<&str>, summary| {
-        state.remote.audit.record(
-            &catalog.id,
+        state.remote_audit().record(
+            &catalog.catalog().id,
             AuditAction::PreviewRefresh,
             outcome,
             AuditRecord {
@@ -794,13 +790,12 @@ pub async fn refresh_preview(
     // Refresh rewrites a record an apply may be claiming, so it takes the same
     // lock, and takes it before reading. Creating a preview needs none of this
     // — that record is new and nothing else can be holding it.
-    let _apply_guard = state.transfers.apply_lock.lock().await;
+    let _apply_guard = state.transfer_apply_lock().lock().await;
     let Some(record) = state
-        .transfers
-        .previews
+        .transfer_previews()
         .get(&preview_id)
         .map_err(internal)?
-        .filter(|record| record.local_db_id == catalog.id && !record.activation)
+        .filter(|record| record.local_db_id == catalog.catalog().id && !record.activation)
     else {
         audit(
             AuditOutcome::Refused,
@@ -812,8 +807,7 @@ pub async fn refresh_preview(
     };
     let operation = Some(kind_label(record.request.kind));
     let source_path = state
-        .transfers
-        .previews
+        .transfer_previews()
         .source_snapshot_path(&record)
         .map_err(internal)?;
     let mut request = record.request.clone();
@@ -821,9 +815,9 @@ pub async fn refresh_preview(
     let execution = execute_scheduler_sync_paths(
         &state,
         source_path,
-        PathBuf::from(&catalog.database_path),
+        PathBuf::from(&catalog.catalog().database_path),
         request.peer_db_id.clone(),
-        catalog.id.clone(),
+        catalog.catalog().id.clone(),
         request,
         SyncGuardMode::Preview {
             stop: psf_stacking::concurrency::Stop::new(),
@@ -844,8 +838,7 @@ pub async fn refresh_preview(
         }
     };
     let refreshed = state
-        .transfers
-        .previews
+        .transfer_previews()
         .refresh(&record, fingerprint, result.clone())
         .map_err(internal)?;
     let summary = result_summary(&result);
@@ -880,17 +873,17 @@ fn export_response(export: SyncExport) -> Result<Response, AppError> {
         .map_err(|error| AppError::InternalError(format!("building export response: {error}")))
 }
 
-pub async fn create_export(
-    State(state): State<Arc<AppState>>,
+pub async fn create_export<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Json(request): Json<CreateExportRequest>,
 ) -> Result<Response, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Export)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Export)?;
     require_protocol(request.protocol_version)?;
-    require_catalog(&catalog, &request.catalog_id)?;
-    let database_path = PathBuf::from(&catalog.database_path);
+    require_catalog(&*catalog, &request.catalog_id)?;
+    let database_path = PathBuf::from(&catalog.catalog().database_path);
     let database_path_for_error = database_path.clone();
-    let catalog_id = catalog.id.clone();
+    let catalog_id = catalog.catalog().id.clone();
     let operation = request.operation;
     let reviewed_only = request.reviewed_only;
     let include_thumbnails = request.include_thumbnails;
@@ -899,10 +892,10 @@ pub async fn create_export(
         project_tombstones: request.include_project_tombstones,
         template_tombstones: request.include_template_tombstones,
     };
-    let waiting = WaitingRows::for_export(&headers, operation, &catalog.id);
+    let waiting = WaitingRows::for_export(&headers, operation, &catalog.catalog().id);
     let audit = |outcome, detail: Option<&str>, summary| {
-        state.remote.audit.record(
-            &catalog.id,
+        state.remote_audit().record(
+            &catalog.catalog().id,
             AuditAction::Export,
             outcome,
             AuditRecord {
@@ -950,23 +943,21 @@ pub async fn create_export(
         error: None,
     };
     state
-        .remote
-        .exports
-        .insert(catalog.id.clone(), export.clone())?;
+        .remote_exports()
+        .insert(catalog.catalog().id.clone(), export.clone())?;
     audit(AuditOutcome::Ok, Some(&export.export_id), summary);
     export_response(export)
 }
 
-pub async fn get_export(
-    State(state): State<Arc<AppState>>,
+pub async fn get_export<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(export_id): Path<String>,
 ) -> Result<Response, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Export)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Export)?;
     let export = state
-        .remote
-        .exports
-        .get(&export_id, &catalog.id)?
+        .remote_exports()
+        .get(&export_id, &catalog.catalog().id)?
         .ok_or_else(|| {
             AppError::NotFoundMessage(
                 "no such export. Exports are kept for 30 minutes and capped, so \
@@ -979,20 +970,18 @@ pub async fn get_export(
 
 /// Record a call from `holder` as the Sync plugin's contact with
 /// `catalog_id`.
-pub(crate) fn note_sync_contact(
-    state: &AppState,
+pub fn note_sync_contact<S: RemoteSyncHost + ?Sized>(
+    state: &S,
     catalog_id: &str,
     holder: &str,
     headers: &HeaderMap,
 ) {
     state
-        .remote
-        .sync_contacts
+        .sync_contacts()
         .note(catalog_id, holder, headers, |catalog_id, holder| {
-            state.get_database(catalog_id).is_some_and(|catalog| {
+            state.sync_catalog(catalog_id).is_some_and(|catalog| {
                 catalog
-                    .settings
-                    .remote_image_upload
+                    .remote_image_upload()
                     .as_ref()
                     .is_some_and(|config| {
                         config
@@ -1006,16 +995,19 @@ pub(crate) fn note_sync_contact(
         });
 }
 
-pub(super) fn authenticated_catalog(
-    state: &AppState,
+/// The catalog whose remote API token the request carries, once its sync
+/// grant allows remote sync. Every refusal is recorded in the remote audit
+/// log.
+pub fn authenticated_catalog<S: RemoteSyncHost + ?Sized>(
+    state: &S,
     headers: &HeaderMap,
     action: AuditAction,
-) -> Result<Arc<DatabaseContext>, AppError> {
+) -> Result<Arc<S::Catalog>, AppError> {
     // A caller who fails here has no catalog to attribute the attempt to, but
     // the attempt is exactly what an operator wants to see: a run of these is
     // what a guessed or stolen token looks like from the server side.
     let refuse = |catalog_id: &str, message: &str| {
-        state.remote.audit.record(
+        state.remote_audit().record(
             catalog_id,
             action,
             AuditOutcome::Refused,
@@ -1033,10 +1025,9 @@ pub(super) fn authenticated_catalog(
         .map(str::trim)
         .filter(|token| !token.is_empty())
         .ok_or_else(|| refuse(UNKNOWN_CATALOG, "Bearer token required"))?;
-    let mut matches = state.all_databases().into_iter().filter_map(|catalog| {
+    let mut matches = state.all_sync_catalogs().into_iter().filter_map(|catalog| {
         let holder = catalog
-            .settings
-            .remote_image_upload
+            .remote_image_upload()
             .as_ref()
             .filter(|config| config.token_is_configured())
             .and_then(|config| config.token_holder(token))?
@@ -1048,7 +1039,7 @@ pub(super) fn authenticated_catalog(
         .ok_or_else(|| refuse(UNKNOWN_CATALOG, "Invalid API token"))?;
     if matches.next().is_some() {
         return Err(refuse(
-            &catalog.id,
+            &catalog.catalog().id,
             "API token is configured for more than one database",
         ));
     }
@@ -1057,22 +1048,25 @@ pub(super) fn authenticated_catalog(
     // operator opts the database in. A paired Sync plugin has one grant;
     // a paired PSF Guard and the remote API key share another.
     if !catalog
-        .settings
-        .remote_image_upload
+        .remote_image_upload()
         .as_ref()
         .is_some_and(|config| config.sync_allowed_for(&holder))
     {
         return Err(refuse(
-            &catalog.id,
+            &catalog.catalog().id,
             "remote scheduler sync is disabled for this database",
         ));
     }
-    note_sync_contact(state, &catalog.id, &holder, headers);
+    note_sync_contact(state, &catalog.catalog().id, &holder, headers);
     Ok(catalog)
 }
 
-pub(super) fn require_catalog(catalog: &DatabaseContext, requested: &str) -> Result<(), AppError> {
-    if catalog.id == requested {
+/// A 403 unless `catalog` is the one the request names.
+pub fn require_catalog<C: crate::host::SyncCatalog + ?Sized>(
+    catalog: &C,
+    requested: &str,
+) -> Result<(), AppError> {
+    if catalog.catalog().id == requested {
         Ok(())
     } else {
         Err(AppError::Forbidden(
@@ -1137,7 +1131,7 @@ fn classify_export_failure(
     }
 }
 
-pub(crate) fn scheduler_request(
+pub fn scheduler_request(
     operation: SyncOperation,
     source_id: String,
     dry_run: bool,
@@ -1158,7 +1152,7 @@ pub(crate) fn scheduler_request(
     }
 }
 
-pub(crate) fn result_summary(result: &SchedulerSyncResponse) -> BTreeMap<String, i64> {
+pub fn result_summary(result: &SchedulerSyncResponse) -> BTreeMap<String, i64> {
     let mut summary = BTreeMap::from([
         ("total_inserted".into(), result.total_inserted as i64),
         ("total_updated".into(), result.total_updated as i64),
@@ -1216,7 +1210,7 @@ fn add_table_summary(
     }
 }
 
-pub(crate) fn operation_label(operation: SyncOperation) -> &'static str {
+pub fn operation_label(operation: SyncOperation) -> &'static str {
     match operation {
         SyncOperation::Merge => "merge",
         SyncOperation::PushPlanning => "push_planning",
@@ -1226,7 +1220,7 @@ pub(crate) fn operation_label(operation: SyncOperation) -> &'static str {
 
 /// The stored preview keeps the engine's own `SchedulerSyncKind`, so map back
 /// to the protocol name the client used.
-pub(crate) fn kind_label(kind: SchedulerSyncKind) -> &'static str {
+pub fn kind_label(kind: SchedulerSyncKind) -> &'static str {
     match kind {
         SchedulerSyncKind::Pull => "merge",
         SchedulerSyncKind::PushPlanning => "push_planning",
@@ -1245,7 +1239,7 @@ fn unknown_preview() -> AppError {
 }
 
 /// Whether the server turned this request away on purpose, or broke.
-pub(crate) fn outcome_of(error: &AppError) -> AuditOutcome {
+pub fn outcome_of(error: &AppError) -> AuditOutcome {
     match error {
         AppError::BadRequest(_)
         | AppError::Conflict(_)
@@ -1257,7 +1251,7 @@ pub(crate) fn outcome_of(error: &AppError) -> AuditOutcome {
     }
 }
 
-pub(crate) fn detail_of(error: &AppError) -> String {
+pub fn detail_of(error: &AppError) -> String {
     match error {
         AppError::NotFound => "not found".into(),
         AppError::NotFoundMessage(message)
@@ -1292,7 +1286,7 @@ fn internal(error: impl std::fmt::Display) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use psf_guard_sync::bundle::*;
+    use crate::bundle::*;
     use rusqlite::Connection;
 
     fn wire_int(value: i64) -> WireValue {
@@ -1757,13 +1751,13 @@ mod tests {
         drop(scheduler(&rig_path));
         let source = Connection::open(&staged).unwrap();
         let rig = Connection::open(&rig_path).unwrap();
-        let summary = psf_guard_sync::commands::sync::sync_planning(
+        let summary = crate::commands::sync::sync_planning(
             &source,
             &rig,
-            &psf_guard_sync::commands::sync::PlanningOptions {
+            &crate::commands::sync::PlanningOptions {
                 dry_run: false,
                 project_filter: None,
-                destination: psf_guard_sync::commands::sync::SyncDestination::Scheduler,
+                destination: crate::commands::sync::SyncDestination::Scheduler,
                 deletions: Default::default(),
             },
         )

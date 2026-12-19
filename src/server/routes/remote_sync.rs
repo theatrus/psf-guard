@@ -1,6 +1,7 @@
 //! The `/sync/v1` API that another PSF Guard server or the N.I.N.A. plugin calls.
 
 use crate::server::*;
+use psf_guard_sync::remote_sync;
 
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {

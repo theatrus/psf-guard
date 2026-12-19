@@ -17,16 +17,12 @@ use uuid::Uuid;
 
 use psf_guard_core::flat_history::*;
 
-use super::{
-    database_context::DatabaseContext,
-    extract::DbContext,
-    remote_sync::{authenticated_catalog, require_catalog},
-    state::AppState,
-};
+use super::{database_context::DatabaseContext, extract::DbContext, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use psf_guard_sync::remote_sync::{authenticated_catalog, require_catalog};
 
 fn bad(message: &str) -> AppError {
     AppError::BadRequest(message.into())
@@ -540,7 +536,7 @@ pub async fn snapshot(
     headers: HeaderMap,
     Json(request): Json<SnapshotRequest>,
 ) -> Result<Json<ApiResponse<SnapshotResponse>>, AppError> {
-    let ctx = authenticated_catalog(&state, &headers, AuditAction::FlatHistorySnapshot)?;
+    let ctx = authenticated_catalog(&*state, &headers, AuditAction::FlatHistorySnapshot)?;
     let catalog_id = ctx.id.clone();
     let scope = request.scope.clone();
     let result = async {
@@ -572,7 +568,7 @@ pub async fn pending(
     headers: HeaderMap,
     Json(request): Json<PendingRequest>,
 ) -> Result<Json<ApiResponse<PendingResponse>>, AppError> {
-    let ctx = authenticated_catalog(&state, &headers, AuditAction::FlatHistoryPending)?;
+    let ctx = authenticated_catalog(&*state, &headers, AuditAction::FlatHistoryPending)?;
     let catalog_id = ctx.id.clone();
     let scope = request.scope.clone();
     let result = async {
@@ -602,7 +598,7 @@ pub async fn acknowledge(
     headers: HeaderMap,
     Json(request): Json<AcknowledgeRequest>,
 ) -> Result<Json<ApiResponse<AcknowledgeResponse>>, AppError> {
-    let ctx = authenticated_catalog(&state, &headers, AuditAction::FlatHistoryAcknowledge)?;
+    let ctx = authenticated_catalog(&*state, &headers, AuditAction::FlatHistoryAcknowledge)?;
     let catalog_id = ctx.id.clone();
     let scope = request.scope.clone();
     let result = async {

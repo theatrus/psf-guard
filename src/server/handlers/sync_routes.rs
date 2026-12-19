@@ -184,7 +184,7 @@ pub async fn list_sync_database_previews_route(
         .into_iter()
         .map(|record| SchedulerSyncPreviewListEntry {
             preview_id: record.id,
-            kind: crate::server::remote_sync::kind_label(record.request.kind).to_string(),
+            kind: psf_guard_sync::remote_sync::kind_label(record.request.kind).to_string(),
             source: record.request.peer_db_id,
             created_at: record.created_at,
             expires_at: record.expires_at,

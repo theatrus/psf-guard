@@ -64,11 +64,9 @@ pub mod quality_scan_work;
 pub mod quality_scans;
 pub mod registry_edits;
 pub mod reject_removal;
-pub mod remote_sync;
 pub mod remote_upload;
 pub mod remote_upload_layout;
 pub mod renamed_lights;
-pub mod rig_plugins;
 mod routes;
 #[cfg(test)]
 mod schedule;

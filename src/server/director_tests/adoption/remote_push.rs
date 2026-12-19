@@ -3,9 +3,9 @@
 
 use super::activation::activated;
 use super::*;
-use crate::server::remote_sync;
 use axum::routing::{get, post};
 use psf_guard_core::db_registry::{DbEntry, DbRegistry, PeerEntry, RemoteImageUploadConfig};
+use psf_guard_sync::remote_sync;
 
 const TOKEN: &str = "observatory-key-long-enough-to-pass";
 

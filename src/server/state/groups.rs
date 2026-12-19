@@ -150,9 +150,9 @@ pub struct RemoteClients {
     /// Outstanding one-time pairing codes (see `server::pairing`).
     pub pairing: psf_guard_sync::pairing::PairingStore,
     /// Export bundles built for remote sync clients, capacity- and time-bound.
-    pub exports: crate::server::remote_sync::ExportStore,
+    pub exports: psf_guard_sync::remote_sync::ExportStore,
     /// Long-running remote preview builds requested with `Prefer: respond-async`.
-    pub preview_jobs: crate::server::remote_sync::PreviewJobStore,
+    pub preview_jobs: psf_guard_sync::remote_sync::PreviewJobStore,
     /// Append-only record of remote sync actions, so an operator can tell
     /// afterwards which token-holder changed the scheduler database and when.
     pub audit: psf_guard_sync::remote_audit::RemoteAuditLog,
@@ -168,8 +168,8 @@ impl RemoteClients {
         let cache_dir = cache_dir.as_ref();
         Self {
             pairing: psf_guard_sync::pairing::PairingStore::new(),
-            exports: crate::server::remote_sync::ExportStore::new(),
-            preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
+            exports: psf_guard_sync::remote_sync::ExportStore::new(),
+            preview_jobs: psf_guard_sync::remote_sync::PreviewJobStore::new(),
             audit: psf_guard_sync::remote_audit::RemoteAuditLog::new(cache_dir),
             sync_sequences: Default::default(),
             sync_contacts: psf_guard_sync::sync_plugin::SyncContacts::new(cache_dir),
@@ -181,8 +181,8 @@ impl RemoteClients {
     pub fn new_for_test(cache_dir: impl AsRef<std::path::Path>) -> Self {
         Self {
             pairing: psf_guard_sync::pairing::PairingStore::new(),
-            exports: crate::server::remote_sync::ExportStore::new(),
-            preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
+            exports: psf_guard_sync::remote_sync::ExportStore::new(),
+            preview_jobs: psf_guard_sync::remote_sync::PreviewJobStore::new(),
             audit: psf_guard_sync::remote_audit::RemoteAuditLog::new(cache_dir.as_ref()),
             sync_sequences: Default::default(),
             sync_contacts: psf_guard_sync::sync_plugin::SyncContacts::in_memory(),

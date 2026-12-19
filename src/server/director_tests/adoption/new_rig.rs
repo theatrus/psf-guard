@@ -317,9 +317,10 @@ async fn the_profile_the_plugin_reports_beats_the_larger_profile() {
 async fn exported_profiles(
     plugin_capabilities: Option<&str>,
 ) -> (std::collections::BTreeMap<String, Vec<String>>, Value) {
-    use crate::server::{handlers, remote_sync};
+    use crate::server::handlers;
     use axum::routing::{get, post};
     use psf_guard_core::db_registry::DbEntry;
+    use psf_guard_sync::remote_sync;
     use tower::ServiceExt;
     const TOKEN: &str = "rig-sync-key-long-enough-to-pass";
     let dir = tempfile::tempdir().unwrap();

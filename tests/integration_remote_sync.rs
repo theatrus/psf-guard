@@ -12,9 +12,10 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::{
     cli::PregenerationConfig,
-    server::{handlers, remote_sync, state::AppState},
+    server::{handlers, state::AppState},
 };
 use psf_guard_core::db_registry::{DbEntry, RemoteImageUploadConfig};
+use psf_guard_sync::remote_sync;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tempfile::tempdir;

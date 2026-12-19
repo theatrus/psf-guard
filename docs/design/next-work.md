@@ -86,7 +86,7 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs and peer sync are in the sync crate |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync and the remote sync routes are in the sync crate |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
@@ -654,8 +654,12 @@ database-management check is `ServerSettings::require_database_management`.
 Peer sync (`psf_guard_sync::peers`) reaches the server through
 `PeerSyncHost`: the page's previews and the director's notice that a
 peer answered. The transfer lock is `SchedulerSyncHost::transfer_apply_lock`,
-shared by every sync that writes. Still in the server: the remote sync
-routes (`remote_sync`) and remote upload.
+shared by every sync that writes. The `/sync/v1` routes that remote
+clients call (`psf_guard_sync::remote_sync`, with `rig_plugins`) reach
+the server through `RemoteSyncHost`: every open catalog, and the stores
+of remote previews, exports, Sync plugin contacts and transfer previews.
+`SyncCatalog` gives a catalog's remote access settings. Still in the
+server: remote upload (`remote_upload`, `remote_upload_layout`).
 
 ### Split `crates/core` into domain crates
 
