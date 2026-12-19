@@ -7,12 +7,12 @@ use super::{
     *,
 };
 use crate::commands::sync::{sync_planning, PlanningOptions};
+use crate::scheduler_sync::{
+    connection_fingerprint, fingerprint_queries, planning_destination_fingerprint,
+};
 use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse};
 use crate::server::director::Host;
-use crate::server::{
-    handlers::{execute_scheduler_sync_paths, SyncGuardMode},
-    sync_preview::{connection_fingerprint, fingerprint_queries, planning_destination_fingerprint},
-};
+use crate::server::handlers::{execute_scheduler_sync_paths, SyncGuardMode};
 use anyhow::Context;
 use psf_guard_director_meta::activation::{RemotePush, TsSyncDelivery, MAX_PUSH_ERROR_CHARS};
 use rusqlite::{params_from_iter, types::Value, Connection, OptionalExtension};

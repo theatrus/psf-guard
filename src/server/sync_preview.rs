@@ -6,19 +6,15 @@
 //! data the user reviewed or refuses a stale destination.
 
 use crate::concurrency::Stop;
-use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse};
+use crate::scheduler_sync::{SchedulerSyncRequest, SchedulerSyncResponse};
 use crate::server::database_context::{
     open_scheduler_connection_with_flags, SCHEDULER_BUSY_TIMEOUT,
 };
 use anyhow::{Context, Result};
 use rusqlite::backup::{Backup, StepResult};
-use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::borrow::Cow;
 use std::collections::HashMap;
-use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -469,225 +465,6 @@ fn record_snapshot_progress(lowest_remaining: &mut Option<i32>, remaining: i32) 
     }
 }
 
-#[derive(Clone)]
-pub struct FingerprintQuery {
-    label: &'static str,
-    sql: Cow<'static, str>,
-    ignored_columns: &'static [&'static str],
-}
-
-pub fn fingerprint_queries(request: &SchedulerSyncRequest) -> Vec<FingerprintQuery> {
-    const EXPOSURE_TEMPLATE: FingerprintQuery = FingerprintQuery {
-        label: "exposuretemplate",
-        ignored_columns: &[],
-        sql: Cow::Borrowed("SELECT * FROM exposuretemplate ORDER BY rowid"),
-    };
-    const PROJECT: FingerprintQuery = FingerprintQuery {
-        label: "project",
-        ignored_columns: &[],
-        sql: Cow::Borrowed("SELECT * FROM project ORDER BY rowid"),
-    };
-    const RULE_WEIGHT: FingerprintQuery = FingerprintQuery {
-        label: "ruleweight",
-        ignored_columns: &[],
-        sql: Cow::Borrowed("SELECT * FROM ruleweight ORDER BY rowid"),
-    };
-    const TARGET: FingerprintQuery = FingerprintQuery {
-        label: "target",
-        ignored_columns: &[],
-        sql: Cow::Borrowed("SELECT * FROM target ORDER BY rowid"),
-    };
-    const EXPOSURE_PLAN: FingerprintQuery = FingerprintQuery {
-        label: "exposureplan",
-        ignored_columns: &[],
-        sql: Cow::Borrowed("SELECT * FROM exposureplan ORDER BY rowid"),
-    };
-    const ACQUIRED_IMAGE: FingerprintQuery = FingerprintQuery {
-        label: "acquiredimage",
-        ignored_columns: &[],
-        sql: Cow::Borrowed("SELECT * FROM acquiredimage ORDER BY rowid"),
-    };
-    const IMAGE_DATA_KEYS: FingerprintQuery = FingerprintQuery {
-        label: "imagedata-keys",
-        ignored_columns: &[],
-        sql: Cow::Borrowed(
-            "SELECT acquiredimageid, tag FROM imagedata \
-              ORDER BY acquiredimageid, tag, Id",
-        ),
-    };
-    const GRADES: FingerprintQuery = FingerprintQuery {
-        label: "grades",
-        ignored_columns: &[],
-        sql: Cow::Borrowed(
-            "SELECT guid, gradingStatus, rejectreason FROM acquiredimage ORDER BY guid, Id",
-        ),
-    };
-
-    match request.kind {
-        SchedulerSyncKind::Pull => {
-            let mut queries = vec![
-                EXPOSURE_TEMPLATE,
-                PROJECT,
-                RULE_WEIGHT,
-                TARGET,
-                EXPOSURE_PLAN,
-                ACQUIRED_IMAGE,
-            ];
-            if request.with_image_data.unwrap_or(true) {
-                queries.push(IMAGE_DATA_KEYS);
-            }
-            queries
-        }
-        SchedulerSyncKind::PushPlanning => vec![
-            EXPOSURE_TEMPLATE,
-            PROJECT,
-            RULE_WEIGHT,
-            TARGET,
-            FingerprintQuery {
-                ignored_columns: &["acquired", "accepted"],
-                ..EXPOSURE_PLAN
-            },
-        ],
-        SchedulerSyncKind::PushGrades => vec![GRADES],
-    }
-}
-
-/// Guard only rows this frozen planning source can affect, including GUID
-/// collisions outside its projects and shared templates. Unrelated projects
-/// may change without invalidating an independently approved activation.
-pub(crate) fn planning_destination_fingerprint(
-    source: &Connection,
-    destination: &Connection,
-) -> Result<String> {
-    fn guids(source: &Connection, table: &str) -> Result<String> {
-        let values = source
-            .prepare(&format!(
-                "SELECT guid FROM {table} WHERE guid IS NOT NULL ORDER BY guid"
-            ))?
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        // SQL text literals, never identifiers. An empty set matches no GUID.
-        Ok(if values.is_empty() {
-            "NULL".into()
-        } else {
-            values
-                .iter()
-                .map(|v| format!("'{}'", v.replace('\'', "''")))
-                .collect::<Vec<_>>()
-                .join(",")
-        })
-    }
-    let projects = format!("guid IN ({})", guids(source, "project")?);
-    let targets = format!(
-        "guid IN ({}) OR projectid IN (SELECT Id FROM project WHERE {projects})",
-        guids(source, "target")?
-    );
-    let plans = format!(
-        "guid IN ({}) OR targetid IN (SELECT Id FROM target WHERE {targets})",
-        guids(source, "exposureplan")?
-    );
-    let templates = format!(
-        "guid IN ({}) OR Id IN (SELECT exposureTemplateId FROM exposureplan WHERE {plans})",
-        guids(source, "exposuretemplate")?
-    );
-    let request = SchedulerSyncRequest {
-        peer_db_id: String::new(),
-        kind: SchedulerSyncKind::PushPlanning,
-        dry_run: true,
-        with_image_data: Some(false),
-        project: None,
-        target: None,
-        status: None,
-        reviewed_only: true,
-    };
-    let mut queries = fingerprint_queries(&request);
-    for query in &mut queries {
-        let filter = match query.label {
-            "project" => projects.clone(),
-            "target" => targets.clone(),
-            "exposureplan" => plans.clone(),
-            "exposuretemplate" => templates.clone(),
-            "ruleweight" => format!("projectid IN (SELECT Id FROM project WHERE {projects})"),
-            _ => unreachable!("planning tables only"),
-        };
-        query.sql = Cow::Owned(format!(
-            "SELECT * FROM {} WHERE {filter} ORDER BY rowid",
-            query.label
-        ));
-    }
-    connection_fingerprint(destination, &queries)
-}
-
-pub fn database_fingerprint(path: &Path, queries: &[FingerprintQuery]) -> Result<String> {
-    let connection = open_scheduler_connection_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .with_context(|| format!("opening {} for sync fingerprint", path.display()))?;
-    connection_fingerprint(&connection, queries)
-}
-
-pub fn connection_fingerprint(
-    connection: &Connection,
-    queries: &[FingerprintQuery],
-) -> Result<String> {
-    let mut hasher = Sha256::new();
-
-    for query in queries {
-        hash_part(&mut hasher, query.label.as_bytes());
-        let mut statement = connection
-            .prepare(query.sql.as_ref())
-            .with_context(|| format!("reading {} for sync fingerprint", query.label))?;
-        let columns: Vec<usize> = statement
-            .column_names()
-            .enumerate()
-            .filter(|(_, column)| {
-                !query
-                    .ignored_columns
-                    .iter()
-                    .any(|ignored| column.eq_ignore_ascii_case(ignored))
-            })
-            .map(|(index, column)| {
-                hash_part(&mut hasher, column.as_bytes());
-                index
-            })
-            .collect();
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            hasher.update([0xff]);
-            for &index in &columns {
-                match row.get_ref(index)? {
-                    ValueRef::Null => hasher.update([0]),
-                    ValueRef::Integer(value) => {
-                        hasher.update([1]);
-                        hasher.update(value.to_le_bytes());
-                    }
-                    ValueRef::Real(value) => {
-                        hasher.update([2]);
-                        hasher.update(value.to_bits().to_le_bytes());
-                    }
-                    ValueRef::Text(value) => {
-                        hasher.update([3]);
-                        hash_part(&mut hasher, value);
-                    }
-                    ValueRef::Blob(value) => {
-                        hasher.update([4]);
-                        hash_part(&mut hasher, value);
-                    }
-                }
-            }
-        }
-    }
-
-    let mut fingerprint = String::with_capacity(64);
-    for byte in hasher.finalize() {
-        write!(&mut fingerprint, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    Ok(fingerprint)
-}
-
-fn hash_part(hasher: &mut Sha256, value: &[u8]) {
-    hasher.update((value.len() as u64).to_le_bytes());
-    hasher.update(value);
-}
-
 fn unix_seconds() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -752,8 +529,12 @@ fn snapshot_path(directory: &Path, filename: &str) -> Result<PathBuf> {
 mod tests {
     use super::*;
     use crate::scheduler_sync::{
+        database_fingerprint, planning_destination_fingerprint, FingerprintQuery,
+    };
+    use crate::scheduler_sync::{
         SchedulerSyncGradeCounts, SchedulerSyncKind, SchedulerSyncTableCounts,
     };
+    use std::borrow::Cow;
     use tempfile::tempdir;
 
     fn response() -> SchedulerSyncResponse {

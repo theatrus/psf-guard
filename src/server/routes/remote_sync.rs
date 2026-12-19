@@ -25,7 +25,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route(
             "/sync/v1/star-detection/profile",
             post(star_detection_settings::plugin_profile).layer(DefaultBodyLimit::max(
-                star_detection_settings::MAX_PLUGIN_BODY_BYTES,
+                crate::star_detection::plugin_snapshot::MAX_PLUGIN_BODY_BYTES,
             )),
         )
         .route(

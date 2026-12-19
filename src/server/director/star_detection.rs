@@ -5,8 +5,9 @@
 //! rig's pairing rather than the body.
 use super::*;
 use crate::server::director::Host;
-use crate::server::star_detection_settings::{
-    plugin_body, store_plugin_snapshot, PluginProfileRequest, PluginProfileResponse,
+use crate::server::star_detection_settings::store_plugin_snapshot;
+use crate::star_detection::plugin_snapshot::{
+    plugin_body, PluginProfileRequest, PluginProfileResponse,
 };
 use crate::star_detection::RecordSource;
 use axum::http::HeaderMap;

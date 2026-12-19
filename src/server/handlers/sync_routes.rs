@@ -245,7 +245,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
             "A planning guard requires a planning transfer.".into(),
         ));
     }
-    let fingerprint_queries = crate::server::sync_preview::fingerprint_queries(&req);
+    let fingerprint_queries = crate::scheduler_sync::fingerprint_queries(&req);
     // A planning push into a registered catalog writes a PSF Guard catalog,
     // which records a project it deletes as a tombstone. A push into a
     // Target Scheduler file (a `ts:` connection, Director file delivery)
@@ -499,12 +499,9 @@ pub(crate) async fn execute_scheduler_sync_paths(
 
         let fingerprint = |destination: &Connection| {
             if scoped_planning {
-                crate::server::sync_preview::planning_destination_fingerprint(&source, destination)
+                crate::scheduler_sync::planning_destination_fingerprint(&source, destination)
             } else {
-                crate::server::sync_preview::connection_fingerprint(
-                    destination,
-                    &fingerprint_queries,
-                )
+                crate::scheduler_sync::connection_fingerprint(destination, &fingerprint_queries)
             }
         };
         match guard_mode {
