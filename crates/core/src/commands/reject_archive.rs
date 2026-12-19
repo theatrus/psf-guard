@@ -897,13 +897,10 @@ pub fn move_rejects(
     Ok(summary)
 }
 
+/// The FITS basename from an acquiredimage metadata JSON blob; `FileName`
+/// can be a full path from N.I.N.A.
 pub fn parse_filename_from_metadata(metadata_json: &str) -> Option<String> {
-    let v = serde_json::from_str::<serde_json::Value>(metadata_json).ok()?;
-    let raw = v.get("FileName")?.as_str()?;
-    // FileName values can be full paths from NINA; we only want the basename
-    // (matches what `filter_rejected` does today).
-    let basename = raw.split(&['\\', '/'][..]).next_back().unwrap_or(raw);
-    Some(basename.to_string())
+    crate::nina_metadata::filename_from_metadata(metadata_json)
 }
 
 /// Per-image move context — kept as a struct rather than positional args so

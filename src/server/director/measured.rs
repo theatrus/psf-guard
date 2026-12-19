@@ -261,7 +261,7 @@ pub(super) fn measure_target(
         .iter()
         .flat_map(|tree| {
             frames.iter().filter_map(move |frame| {
-                let name = crate::server::handlers::filename_from_metadata(&frame.metadata)?;
+                let name = crate::nina_metadata::filename_from_metadata(&frame.metadata)?;
                 let path = tree.find_file_first(&name)?.clone();
                 Some((path, frame))
             })
@@ -271,7 +271,7 @@ pub(super) fn measure_target(
             header_sample(&path).map(|sample| {
                 (
                     sample,
-                    crate::server::handlers::rotator_position_from_metadata(&frame.metadata),
+                    crate::nina_metadata::rotator_position_from_metadata(&frame.metadata),
                 )
             })
         })

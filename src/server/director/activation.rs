@@ -9,8 +9,8 @@ use super::*;
 use crate::server::director::Host;
 use crate::{
     db_registry::PeerEntry,
-    server::rig_plugins,
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
+    sync_plugin,
     ts_schema::new_guid,
 };
 use psf_guard_director_core::{bandpass::frames_for_hours, framing::Panel};
@@ -897,7 +897,7 @@ async fn execute_guarded<S: Host>(
                         scheduling: &scheduling,
                         collaboration: assignment,
                         sync_plugin_paired: sync_plugin_paired(&catalog.context),
-                        reported_profile: rig_plugins::reported_profile(catalog.context.id()),
+                        reported_profile: sync_plugin::reported_profile(catalog.context.id()),
                     },
                 );
                 match outcome {
