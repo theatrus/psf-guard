@@ -18,7 +18,7 @@ keywords = ["astronomy", "telescope", "imaging", "analysis", "nina"]
 categories = ["command-line-utilities", "science"]
 
 [workspace]
-members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/psf-video-encoder", "crates/psf-stacking", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner", "crates/api"]
+members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/psf-video-encoder", "crates/psf-stacking", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner", "crates/api", "crates/core"]
 default-members = ["."]
 resolver = "3"
 
@@ -123,6 +123,8 @@ nalgebra = "0.35"
 # Web server dependencies
 axum = { version = "0.8", features = ["multipart", "macros"] }
 psf-guard-api = { path = "crates/api" }
+# Everything below the server; see the crate.
+psf-guard-core = { path = "crates/core" }
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["io"] }
 # HTTP clients for sync, downloads, and collaboration. Share reqwest 0.13
@@ -189,6 +191,7 @@ windows-sys = { version = "0.101", features = [
 
 [dev-dependencies]
 psf-stacking = { path = "crates/psf-stacking", features = ["test-support"] }
+psf-guard-core = { path = "crates/core", features = ["test-support"] }
 
 [features]
 default = []

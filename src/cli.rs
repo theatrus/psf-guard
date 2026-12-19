@@ -9,6 +9,9 @@ mod server;
 mod studio;
 mod sync;
 
+pub use crate::commands::noise_model::NoiseModelAction;
+pub use crate::commands::rc_astro::RcAstroAction;
+pub use crate::commands::sky_maps::SkyMapsCommand;
 pub use analysis::*;
 pub use catalog::*;
 pub use rejects::*;
@@ -26,56 +29,6 @@ pub struct Cli {
 
     #[command(subcommand)]
     pub command: Commands,
-}
-
-/// What `psf-guard noise-model` does.
-#[derive(Subcommand, Debug)]
-pub enum NoiseModelAction {
-    /// Download ONNX Runtime and the latest noise model to this computer,
-    /// and with `--sharpen-model` the latest sharpen model.
-    Download {
-        /// Leave out ONNX Runtime, such as when you installed one yourself
-        /// and gave the worker its path.
-        #[arg(long)]
-        skip_runtime: bool,
-        /// Leave out the noise model.
-        #[arg(long)]
-        skip_model: bool,
-        /// Download the latest sharpen model too: about 1 GB.
-        #[arg(long)]
-        sharpen_model: bool,
-        /// Download ONNX Runtime again when this release is installed
-        /// already.
-        #[arg(long)]
-        force: bool,
-    },
-    /// Show what is installed on this computer and which models it runs.
-    Status {
-        /// The library of an ONNX Runtime you installed, or the folder
-        /// that contains it, in place of the downloaded one.
-        #[arg(long, value_name = "PATH")]
-        onnxruntime: Option<String>,
-    },
-}
-
-/// What `psf-guard rc-astro` does.
-#[derive(Subcommand, Debug)]
-pub enum RcAstroAction {
-    /// Show RC-Astro's account and license state on this computer. This
-    /// makes one online check with RC-Astro, as the account you run it as.
-    ///
-    /// Exits 0 when RC-Astro gave a report with no error, 77 when RC-Astro
-    /// reported an error such as a refusal or no connection, and 1 when
-    /// rc-astro could not be started, took too long or printed no report.
-    License {
-        /// Print the report as JSON.
-        #[arg(long)]
-        json: bool,
-        /// The rc-astro executable (defaults to PSF_GUARD_RC_ASTRO, then
-        /// rc-astro on PATH, then the folder RC-Astro's installer uses).
-        #[arg(long, value_name = "PATH")]
-        rc_astro: Option<String>,
-    },
 }
 
 /// CLI spelling of [`psf_stacking::stacking::snr::StackFrameOrder`].
@@ -532,38 +485,6 @@ pub enum CalibrationCommand {
         /// (`/mnt/share=/Volumes/share`).
         #[arg(long, value_name = "FROM=TO", requires = "dry_run")]
         map_prefix: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
-pub enum SkyMapsCommand {
-    /// Download a set, check it, and install it in the offline sky maps
-    /// folder, as Settings › Offline sky maps does. `full` is the whole-sky
-    /// DSS set (3.3 GB), `nsns-ohs` is the Northern Sky Narrowband Survey in
-    /// SHO color (1.4 GB), and `nsns-ohs-starless` is its starless version
-    /// (0.5 GB). A published set is checked against its recorded size and
-    /// SHA-256; any other value is read as a zip URL and is not checked.
-    Install {
-        /// `full`, `nsns-ohs`, `nsns-ohs-starless`, or a URL to a zip.
-        source: String,
-
-        /// The offline sky maps folder. Without it: PSF_GUARD_SKY_MAPS_DIR,
-        /// else `sky-maps` in PSF Guard's data folder. Give the folder
-        /// chosen in Settings when one is set there.
-        #[arg(long, value_name = "DIR")]
-        dir: Option<String>,
-    },
-
-    /// List the installed sets: those in the offline sky maps folder, and
-    /// any left under a server's cache folder by an earlier version.
-    List {
-        /// The offline sky maps folder, as for `install`.
-        #[arg(long, value_name = "DIR")]
-        dir: Option<String>,
-
-        /// The server's cache root (the `--cache-dir` the server runs with).
-        #[arg(long, default_value = "./cache")]
-        cache_dir: String,
     },
 }
 

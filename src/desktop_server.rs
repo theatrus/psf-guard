@@ -76,6 +76,19 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_desktop_settings_file_is_where_the_desktop_app_keeps_it() {
+        let registry = std::path::Path::new("/x/config.json");
+        let locations = crate::backup::Locations::beside_registry(registry);
+        let desktop = locations
+            .meta_files()
+            .into_iter()
+            .find(|(role, _, _)| *role == crate::backup::FileRole::DesktopSettings)
+            .unwrap()
+            .2;
+        assert_eq!(desktop, Settings::path(registry));
+    }
+
     use super::*;
 
     #[test]

@@ -263,12 +263,12 @@ Databases & rigs → Overview**, then choose **Database & files → Edit databas
 
 ## Engineering notes
 
-- Core: `src/backup/` (plan, archive, manifest, listing, pruning, schedule,
+- Core: `crates/core/src/backup/` (plan, archive, manifest, listing, pruning, schedule,
   secrets, online copy).
-- PSF Studio pictures: `src/backup/studio.rs`. The backup takes no lock. It
+- PSF Studio pictures: `crates/core/src/backup/studio.rs`. The backup takes no lock. It
   copies a picture's revisions and history before its record, then writes
   the record cut down to the revisions it copied.
-  `FileUse::is_project_data` in `src/studio_documents.rs` is the one place
+  `FileUse::is_project_data` in `crates/core/src/studio_documents.rs` is the one place
   that decides which of a revision's files are project data: the history
   file is, and every other role is an image file.
 - Server job and routes: `src/server/backup_job.rs`, under `/api/backups`.
@@ -279,6 +279,6 @@ Databases & rigs → Overview**, then choose **Database & files → Edit databas
   `AppState::wait_for_interactive_work_unless`, so Stop also ends a wait,
   holds one background worker lease
   while it compresses, and holds the server's stop until it has cleaned up.
-- CLI: `src/commands/backup.rs`.
+- CLI: `crates/core/src/commands/backup.rs`.
 - UI: `static/src/components/settings/BackupSettings.tsx`, and the job line row in
   `static/src/components/header/activityItems.ts`.

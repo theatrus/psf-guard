@@ -538,7 +538,7 @@ The body carries `protocol_version: 1`, the paired `catalog_id`, `profile_id`
 `settings`: the star detector selection, star sensitivity, noise reduction,
 autostretch, autofocus crop ratios and brightest-star count, focal length,
 pixel size, and Hocus Focus's stored options by their own names
-(`ProfileSettings` in `src/star_detection/nina_profile.rs`). Unknown fields
+(`ProfileSettings` in `crates/core/src/star_detection/nina_profile.rs`). Unknown fields
 and Hocus Focus options PSF Guard does not read are refused with 400.
 
 The server stores the snapshot as the profile's record from `captured_at` on,

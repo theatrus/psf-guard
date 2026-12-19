@@ -45,7 +45,7 @@ discoverable per-project, configurable per-rig, and reversible.
 ## 2. Current state (survey, single-DB)
 
 - **CLI**: `psf-guard filter-rejected <db> <base_dir> [--dry-run] [--project] [--target]` (`src/cli.rs:47-72`, `src/cli_main.rs:36-58`). Pre-multi-DB; takes a `&Connection` directly.
-- **Core**: `src/commands/filter_rejected.rs` — queries DB for `gradingStatus = 2`, generates ~28 candidate paths per image via `get_possible_paths` (date ±1 day, several reject-folder naming conventions), falls back to `DirectoryTree::find_file_first`.
+- **Core**: `crates/core/src/commands/filter_rejected.rs` — queries DB for `gradingStatus = 2`, generates ~28 candidate paths per image via `get_possible_paths` (date ±1 day, several reject-folder naming conventions), falls back to `DirectoryTree::find_file_first`.
 - **Move action**: `process_file_movement:258-266` — string-substitutes `/LIGHT/` → `/LIGHT_REJECT/` in the source path, `fs::rename` to that. Sibling folder, same tree.
 - **No state tracking**: `gradingStatus = 2` means "user rejected"; no flag for "file has been physically moved." Re-runs hit not-found errors silently.
 - **No sidecar handling**: only the primary frame moves. Plate-solve `.json`, mask files stay.
@@ -307,7 +307,7 @@ mergeable commit.
 - Unit tests against an in-memory SQLite.
 
 ### Phase A2 — Per-DB registry field
-- Extend `DbEntry` in `src/db_registry.rs` with optional `reject_archive`
+- Extend `DbEntry` in `crates/core/src/db_registry.rs` with optional `reject_archive`
   block. Default-construct when absent. Backwards-compatible: existing
   v2 configs load unchanged.
 - Round-trip test (load → save → load).
@@ -316,7 +316,7 @@ mergeable commit.
 
 ### Phase A3 — Destination computation
 - Pure function `archive_path_for(image_dir, source_path, depth, segment)`
-  in a new `src/commands/reject_archive.rs`. No I/O.
+  in a new `crates/core/src/commands/reject_archive.rs`. No I/O.
 - Property tests over realistic NINA path shapes; explicit unit tests
   for the depth-0 edge case and multi-`image_dir` independence.
 

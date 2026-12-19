@@ -1,6 +1,6 @@
 # Reject removal
 
-Status: **Implemented.** `src/commands/reject_removal.rs` holds the core;
+Status: **Implemented.** `crates/core/src/commands/reject_removal.rs` holds the core;
 the CLI commands and the server routes (`src/server/reject_removal.rs`) call
 it, and each database’s **Database & files** page in Settings has a **Purge Rejects**
 button (the eraser icon) beside **Import**.
