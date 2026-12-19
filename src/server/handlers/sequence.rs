@@ -7,8 +7,8 @@ use super::*;
 #[axum::debug_handler(state = Arc<AppState>)]
 pub async fn analyze_sequence(
     ctx: DbContext,
-    Query(params): Query<crate::server::api::SequenceAnalysisQuery>,
-) -> Result<Json<ApiResponse<crate::server::api::SequenceAnalysisResponse>>, AppError> {
+    Query(params): Query<psf_guard_catalog::api::SequenceAnalysisQuery>,
+) -> Result<Json<ApiResponse<psf_guard_catalog::api::SequenceAnalysisResponse>>, AppError> {
     use psf_guard_quality::sequence_analysis::{
         extract_light_metrics, QualityWeights, SequenceAnalyzer, SequenceAnalyzerConfig,
     };
@@ -106,7 +106,7 @@ pub async fn analyze_sequence(
 
     if images_data.is_empty() {
         return Ok(Json(ApiResponse::success(
-            crate::server::api::SequenceAnalysisResponse {
+            psf_guard_catalog::api::SequenceAnalysisResponse {
                 sequences: vec![],
                 target_filter_rollups: vec![],
             },
@@ -234,9 +234,9 @@ pub async fn analyze_sequence(
     .await
     .map_err(|e| AppError::InternalError(format!("Analysis task failed: {}", e)))?;
 
-    let mut sequences: Vec<crate::server::api::ScoredSequenceResponse> =
+    let mut sequences: Vec<psf_guard_catalog::api::ScoredSequenceResponse> =
         result.0.into_iter().map(Into::into).collect();
-    let mut target_filter_rollups: Vec<crate::server::api::TargetFilterRollupResponse> =
+    let mut target_filter_rollups: Vec<psf_guard_catalog::api::TargetFilterRollupResponse> =
         result.1.into_iter().map(Into::into).collect();
     sequences.sort_by(|a, b| match (a.session_start, b.session_start) {
         (Some(left), Some(right)) => left
@@ -257,7 +257,7 @@ pub async fn analyze_sequence(
     });
 
     Ok(Json(ApiResponse::success(
-        crate::server::api::SequenceAnalysisResponse {
+        psf_guard_catalog::api::SequenceAnalysisResponse {
             sequences,
             target_filter_rollups,
         },
@@ -269,7 +269,7 @@ pub async fn get_image_quality(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(overrides): Query<psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery>,
-) -> Result<Json<ApiResponse<crate::server::api::ImageQualityContextResponse>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_catalog::api::ImageQualityContextResponse>>, AppError> {
     use psf_guard_quality::sequence_analysis::{
         extract_light_metrics, SequenceAnalyzer, SequenceAnalyzerConfig,
     };
@@ -351,7 +351,7 @@ pub async fn get_image_quality(
 
     if all_filter_images.is_empty() {
         return Ok(Json(ApiResponse::success(
-            crate::server::api::ImageQualityContextResponse {
+            psf_guard_catalog::api::ImageQualityContextResponse {
                 image_id,
                 quality: None,
                 sequence_target_id: None,
@@ -427,7 +427,7 @@ pub async fn get_image_quality(
     for seq in &result {
         if let Some(quality) = seq.images.iter().find(|r| r.image_id == image_id) {
             return Ok(Json(ApiResponse::success(
-                crate::server::api::ImageQualityContextResponse {
+                psf_guard_catalog::api::ImageQualityContextResponse {
                     image_id,
                     quality: Some(quality.clone()),
                     sequence_target_id: Some(seq.target_id),
@@ -441,7 +441,7 @@ pub async fn get_image_quality(
 
     // Image was not in any scored sequence (too short, etc.)
     Ok(Json(ApiResponse::success(
-        crate::server::api::ImageQualityContextResponse {
+        psf_guard_catalog::api::ImageQualityContextResponse {
             image_id,
             quality: None,
             sequence_target_id: Some(seq_target_id),

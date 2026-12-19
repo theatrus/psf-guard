@@ -29,6 +29,7 @@ psf-studio-core = { path = "../psf-studio-core" }
 rayon = "1"
 humantime = "2.3"
 seiza-image-io.workspace = true
+seiza-stars.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 axum = { version = "0.8", features = ["multipart", "macros"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }

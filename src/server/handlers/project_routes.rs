@@ -224,7 +224,7 @@ pub async fn merge_project_route(
 
 pub async fn list_projects(
     ctx: DbContext,
-    Query(query): Query<crate::server::api::ProjectListQuery>,
+    Query(query): Query<psf_guard_catalog::api::ProjectListQuery>,
 ) -> Result<Json<ApiResponse<Vec<ProjectResponse>>>, AppError> {
     tracing::debug!("Listing projects");
 

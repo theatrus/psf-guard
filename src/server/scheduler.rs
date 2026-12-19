@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::server::api::{UpdateProjectRequest, UpdateTargetRequest};
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_catalog::api::{UpdateProjectRequest, UpdateTargetRequest};
 use psf_stacking::db::Database;
 
 #[derive(Debug, Serialize, ts_rs::TS)]

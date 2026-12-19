@@ -10,6 +10,7 @@
 //! [`host::CatalogHost`].
 
 pub mod alerts;
+pub mod api;
 pub mod autoimport;
 pub mod catalog_upkeep;
 pub mod files;

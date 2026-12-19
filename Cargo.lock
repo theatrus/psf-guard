@@ -4694,6 +4694,7 @@ dependencies = [
  "seiza-fits",
  "seiza-image-io",
  "seiza-stacking",
+ "seiza-stars",
  "serde",
  "serde_json",
  "sha2 0.11.3",
