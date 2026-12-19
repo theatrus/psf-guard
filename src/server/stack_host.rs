@@ -11,7 +11,8 @@ use crate::server::stack_preview::automatic::AutomaticStackRefresh;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use crate::server::stack_preview::StackPreviewManager;
-use crate::server::state::{AppState, InteractiveJobGuard};
+use crate::server::state::AppState;
+use psf_guard_core::compute::InteractiveJobGuard;
 use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
 use rusqlite::Connection;
 

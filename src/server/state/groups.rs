@@ -2,7 +2,7 @@
 //! the methods that read and change them.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Mutex, RwLock};
 
 /// The database registry file and the files that sit beside it, with the
 /// locks that keep their read-modify-write cycles one at a time.
@@ -211,32 +211,6 @@ impl RemoteClients {
             sync_contacts: psf_guard_sync::sync_plugin::SyncContacts::in_memory(),
         }
     }
-}
-
-/// What every CPU-heavy job shares: the worker policy, the worker budgets it
-/// leases from, and the interactive jobs that background work yields to.
-/// `AppState`'s methods (`lease_workers`, `begin_named_interactive_job`,
-/// `wait_for_interactive_work` and the rest) read and change it.
-#[derive(Default)]
-pub(crate) struct Work {
-    /// Tuning policy for the parallel scans and background pre-generation (see
-    /// `concurrency::WorkerPolicy`). Process-global; sourced from the TOML
-    /// `[server]` ratios, otherwise the compiled-in defaults.
-    pub(super) policy: RwLock<psf_stacking::concurrency::WorkerPolicy>,
-    /// The policy the server config file gave, before any shares chosen in
-    /// Settings; what "use the default" goes back to.
-    pub(super) configured_policy: RwLock<psf_stacking::concurrency::WorkerPolicy>,
-    /// Interactive (user-triggered) CPU-heavy jobs currently running,
-    /// process-wide, each with a name a person reads. Background work reads
-    /// this to yield: while any runs, pre-generation pauses so it doesn't
-    /// compete for cores or memory with a scan the user is waiting on, and
-    /// work that waits can say what it waits for. An `Arc` so an
-    /// [`super::InteractiveJobGuard`] can remove its job on drop from a
-    /// `spawn_blocking` task.
-    pub(super) interactive_jobs: Arc<super::InteractiveJobs>,
-    /// The interactive and background worker budgets every CPU-heavy job
-    /// leases its workers from (see [`psf_stacking::concurrency::WorkerBudgets`]).
-    pub(super) budgets: Arc<psf_stacking::concurrency::WorkerBudgets>,
 }
 
 /// How the server encodes and warms image previews, and the queue that

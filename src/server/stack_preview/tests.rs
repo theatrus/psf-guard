@@ -3136,7 +3136,7 @@ async fn waiting_reapply(
 ) -> (
     Arc<AppState>,
     String,
-    crate::server::state::InteractiveJobGuard,
+    psf_guard_core::compute::InteractiveJobGuard,
 ) {
     let (state, applied) = processed_card(cache).await;
     let person = state.begin_interactive_job();

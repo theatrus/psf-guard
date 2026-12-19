@@ -4,11 +4,9 @@ use anyhow::Result;
 use psf_guard_core::db_registry::DbEntry;
 use psf_guard_core::slug::compute_default_slug;
 use rusqlite::Connection;
-use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 pub mod groups;
@@ -53,7 +51,7 @@ pub struct AppState {
     forecast_client: RwLock<psf_guard_core::forecast::ForecastClient>,
     /// The worker policy, the worker budgets jobs lease from, and the
     /// interactive jobs running now (see [`groups::Work`]).
-    pub(crate) work: groups::Work,
+    pub(crate) work: psf_guard_core::compute::Compute,
     /// How previews are encoded and warmed, and the queue that makes them
     /// on request (see [`groups::ImagePreviews`]).
     pub image_previews: groups::ImagePreviews,
@@ -84,46 +82,7 @@ pub struct AppState {
     pub shutdown: Arc<psf_guard_core::shutdown::Shutdown>,
 }
 
-/// The interactive jobs running now, oldest first, by the order they began.
-#[derive(Default)]
-pub struct InteractiveJobs {
-    next: AtomicU64,
-    running: Mutex<BTreeMap<u64, String>>,
-    /// When the last interactive job ended, so background work can wait for
-    /// a quiet moment rather than slip in between a person's jobs.
-    last_ended: Mutex<Option<Instant>>,
-}
-
-/// What background work waits for when nothing more specific is known.
-pub const INTERACTIVE_WORK: &str = "interactive work";
-
-/// How long background work waits before it says it is waiting. A preview
-/// takes a moment; a job that stepped aside for it is not worth listing as
-/// waiting and then as running again.
-pub const WAIT_NOTE_AFTER: Duration = Duration::from_secs(1);
-
-/// RAII marker that an interactive CPU-heavy job is running. Registers the
-/// job on creation and removes it on drop, so background work yields for
-/// exactly the job's lifetime even if it panics.
-pub struct InteractiveJobGuard {
-    jobs: Arc<InteractiveJobs>,
-    id: u64,
-}
-
-impl Drop for InteractiveJobGuard {
-    fn drop(&mut self) {
-        self.jobs
-            .running
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&self.id);
-        *self
-            .jobs
-            .last_ended
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
-    }
-}
+use psf_guard_core::compute::InteractiveJobGuard;
 
 #[derive(Clone)]
 pub struct FileCheckCache {
@@ -475,7 +434,7 @@ impl AppState {
             director: None,
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
-            work: groups::Work::default(),
+            work: psf_guard_core::compute::Compute::default(),
             image_previews: groups::ImagePreviews::new(pregeneration_config),
             jobs: groups::Jobs::default(),
             registry: groups::RegistryFiles::default(),
@@ -503,13 +462,12 @@ impl AppState {
     /// Set the worker tuning policy (from the TOML `[server]` config). It
     /// is also the base that shares chosen in Settings apply over.
     pub fn set_worker_policy(&self, policy: psf_stacking::concurrency::WorkerPolicy) {
-        *self.work.configured_policy.write().unwrap() = policy;
-        *self.work.policy.write().unwrap() = policy;
+        self.work.set_worker_policy(policy);
     }
 
     /// The policy from the server config file, before Settings.
     pub fn configured_worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
-        *self.work.configured_policy.read().unwrap()
+        self.work.configured_worker_policy()
     }
 
     /// Put the shares chosen in Settings over the config file's policy, for
@@ -518,22 +476,18 @@ impl AppState {
         &self,
         settings: Option<&psf_guard_core::db_registry::WorkerSettings>,
     ) {
-        let base = self.configured_worker_policy();
-        *self.work.policy.write().unwrap() = settings.map_or(base, |settings| settings.apply(base));
+        self.work.apply_worker_settings(settings);
     }
 
     /// The worker tuning policy in effect.
     pub fn worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
-        *self.work.policy.read().unwrap()
+        self.work.worker_policy()
     }
 
     pub fn set_storage_status(&self, status: StorageStatus) {
         *self.storage_status.write().unwrap() = status;
     }
 
-    /// Mark the start of an interactive CPU-heavy job (e.g. an occlusion
-    /// scan). Hold the returned guard for the job's lifetime; background work
-    /// yields while any guard is alive.
     /// Lease up to `wanted` workers from the shared budget for `priority`.
     /// Hold the lease for as long as the job runs that many workers.
     pub fn lease_workers(
@@ -541,88 +495,55 @@ impl AppState {
         priority: psf_stacking::concurrency::Priority,
         wanted: usize,
     ) -> psf_stacking::concurrency::WorkerLease {
-        self.work
-            .budgets
-            .lease(&self.worker_policy(), priority, wanted)
+        self.work.lease_workers(priority, wanted)
     }
 
     /// Workers leased at `priority` now.
     pub fn leased_workers(&self, priority: psf_stacking::concurrency::Priority) -> usize {
-        self.work.budgets.in_use(priority)
+        self.work.leased_workers(priority)
     }
 
+    /// Mark the start of an interactive CPU-heavy job (e.g. an occlusion
+    /// scan). Hold the returned guard for the job's lifetime; background
+    /// work yields while any guard is alive.
     pub fn begin_interactive_job(&self) -> InteractiveJobGuard {
-        self.begin_named_interactive_job(INTERACTIVE_WORK)
+        self.work.begin_interactive_job()
     }
 
     /// [`Self::begin_interactive_job`], named for the background work that
     /// waits on it: `a stack build` reads as "Waiting for a stack build".
     pub fn begin_named_interactive_job(&self, name: impl Into<String>) -> InteractiveJobGuard {
-        let jobs = &self.work.interactive_jobs;
-        let id = jobs.next.fetch_add(1, Ordering::SeqCst);
-        jobs.running
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, name.into());
-        InteractiveJobGuard {
-            jobs: Arc::clone(jobs),
-            id,
-        }
+        self.work.begin_named_interactive_job(name)
     }
 
     /// Whether any interactive CPU-heavy job is currently running. Background
     /// work checks this and pauses so it doesn't compete for cores or memory.
     pub fn interactive_job_active(&self) -> bool {
-        !self
-            .work
-            .interactive_jobs
-            .running
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .is_empty()
+        self.work.interactive_job_active()
     }
 
     /// The name of the oldest interactive job running, which background
     /// work reports it waits for; `None` when none runs.
     pub fn interactive_job_name(&self) -> Option<String> {
-        self.work
-            .interactive_jobs
-            .running
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .values()
-            .next()
-            .cloned()
+        self.work.interactive_job_name()
     }
 
     /// How long no interactive work has run: `None` while some runs, and
     /// `Duration::MAX` when none has run since the server started.
     pub fn interactive_quiet_for(&self) -> Option<Duration> {
-        if self.interactive_job_active() {
-            return None;
-        }
-        let ended = *self
-            .work
-            .interactive_jobs
-            .last_ended
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        Some(ended.map_or(Duration::MAX, |ended| ended.elapsed()))
+        self.work.interactive_quiet_for()
     }
 
     /// Pretend the last interactive job ended `ago`, for a test of what
     /// waits for a quiet moment.
     #[cfg(test)]
     pub fn interactive_ended_ago(&self, ago: Duration) {
-        *self.work.interactive_jobs.last_ended.lock().unwrap() = Some(Instant::now() - ago);
+        self.work.pretend_interactive_ended_ago(ago);
     }
 
     /// Block a background thread while interactive work runs, checking
-    /// every `nap`. `note` hears what it waits for once the wait has lasted
-    /// [`WAIT_NOTE_AFTER`] or the job it waits for changes, and `None` when
-    /// it may go on, so a job's status can list it as waiting rather than
-    /// running, but not for every passing preview. Returns false once the
-    /// server is stopping.
+    /// every `nap` (see [`psf_guard_core::compute::Compute`]). Returns
+    /// false once the server is stopping.
     pub fn wait_for_interactive_work(&self, nap: Duration, note: impl FnMut(Option<&str>)) -> bool {
         self.wait_for_interactive_work_unless(nap, || false, note)
     }
@@ -633,23 +554,13 @@ impl AppState {
         &self,
         nap: Duration,
         stop: impl Fn() -> bool,
-        mut note: impl FnMut(Option<&str>),
+        note: impl FnMut(Option<&str>),
     ) -> bool {
-        let began = Instant::now();
-        let mut noted: Option<String> = None;
-        while let Some(name) = self.interactive_job_name() {
-            if self.shutdown.is_stopping() || stop() {
-                break;
-            }
-            if began.elapsed() >= WAIT_NOTE_AFTER && noted.as_deref() != Some(name.as_str()) {
-                note(Some(&name));
-                noted = Some(name);
-            }
-            std::thread::sleep(nap);
-        }
-        if noted.is_some() {
-            note(None);
-        }
+        self.work.wait_for_interactive_work_unless(
+            nap,
+            || self.shutdown.is_stopping() || stop(),
+            note,
+        );
         !self.shutdown.is_stopping()
     }
 
@@ -753,7 +664,7 @@ impl AppState {
             director: None,
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
-            work: groups::Work::default(),
+            work: psf_guard_core::compute::Compute::default(),
             image_previews: groups::ImagePreviews::new(crate::cli::PregenerationConfig::default()),
             jobs: groups::Jobs::default(),
             registry: groups::RegistryFiles::default(),
@@ -784,21 +695,6 @@ mod tests {
     }
 
     #[test]
-    fn interactive_job_gauge_tracks_guard_lifetime() {
-        let state = test_state();
-        // No interactive work initially — background may run.
-        assert!(!state.interactive_job_active());
-
-        {
-            let _guard = state.begin_interactive_job();
-            // A live guard means background work should yield.
-            assert!(state.interactive_job_active());
-        }
-        // Guard dropped -> gauge clears -> background may resume.
-        assert!(!state.interactive_job_active());
-    }
-
-    #[test]
     fn site_banner_round_trips_through_state() {
         let state = test_state();
         assert!(state.access.site_banner().is_none());
@@ -814,116 +710,16 @@ mod tests {
     }
 
     #[test]
-    fn interactive_job_gauge_nests() {
-        // Concurrent scans (e.g. across databases) must both have to finish
-        // before background work resumes; the gauge is a count, not a flag.
-        let state = test_state();
-        let g1 = state.begin_interactive_job();
-        let g2 = state.begin_interactive_job();
-        assert!(state.interactive_job_active());
-        drop(g1);
-        assert!(
-            state.interactive_job_active(),
-            "still active while one job remains"
-        );
-        drop(g2);
-        assert!(!state.interactive_job_active());
-    }
-
-    #[test]
-    fn interactive_jobs_are_named_oldest_first() {
-        let state = test_state();
-        assert_eq!(state.interactive_job_name(), None);
-        let build = state.begin_named_interactive_job("a stack build");
-        let preview = state.begin_named_interactive_job("a preview");
-        assert_eq!(
-            state.interactive_job_name().as_deref(),
-            Some("a stack build")
-        );
-        drop(build);
-        assert_eq!(state.interactive_job_name().as_deref(), Some("a preview"));
-        drop(preview);
-        assert_eq!(state.interactive_job_name(), None);
-        let unnamed = state.begin_interactive_job();
-        assert_eq!(
-            state.interactive_job_name().as_deref(),
-            Some(INTERACTIVE_WORK)
-        );
-        drop(unnamed);
-    }
-
-    #[test]
-    fn background_work_hears_what_it_waits_for_and_when_it_may_go_on() {
+    fn a_wait_for_interactive_work_ends_when_the_server_stops() {
         let state = std::sync::Arc::new(test_state());
-        let person = state.begin_named_interactive_job("a stack build");
-        let heard = std::sync::Arc::new(Mutex::new(Vec::<Option<String>>::new()));
-        let waiter = {
-            let state = std::sync::Arc::clone(&state);
-            let heard = std::sync::Arc::clone(&heard);
-            std::thread::spawn(move || {
-                state.wait_for_interactive_work(Duration::from_millis(5), |name| {
-                    heard.lock().unwrap().push(name.map(str::to_string));
-                })
-            })
-        };
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while heard.lock().unwrap().is_empty() {
-            assert!(Instant::now() < deadline, "the wait never began");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(
-            !waiter.is_finished(),
-            "it waits while the person's job runs"
-        );
-        drop(person);
-        assert!(waiter.join().unwrap(), "it goes on once the job ends");
-        assert_eq!(
-            *heard.lock().unwrap(),
-            vec![Some("a stack build".to_string()), None]
-        );
-        // With nothing running, it neither waits nor says anything.
-        assert!(
-            state.wait_for_interactive_work(Duration::from_millis(5), |_| {
-                panic!("nothing to wait for")
-            })
-        );
-    }
-
-    #[test]
-    fn a_moment_of_interactive_work_is_waited_out_without_a_word() {
-        let state = std::sync::Arc::new(test_state());
-        assert_eq!(state.interactive_quiet_for(), Some(Duration::MAX));
-        let preview = state.begin_named_interactive_job("a preview");
-        assert_eq!(state.interactive_quiet_for(), None);
+        let _person = state.begin_named_interactive_job("a stack build");
         let waiter = {
             let state = std::sync::Arc::clone(&state);
             std::thread::spawn(move || {
-                state.wait_for_interactive_work(Duration::from_millis(5), |name| {
-                    panic!("a passing preview was reported: {name:?}")
-                })
+                state.wait_for_interactive_work(Duration::from_millis(5), |_| {})
             })
         };
-        std::thread::sleep(WAIT_NOTE_AFTER / 4);
-        drop(preview);
-        assert!(waiter.join().unwrap());
-        assert!(state.interactive_quiet_for().unwrap() < Duration::from_secs(5));
-    }
-
-    #[test]
-    fn interactive_guard_decrements_even_on_panic() {
-        // The whole point of the RAII guard: a panicking scan must not leave
-        // the gauge stuck > 0 and permanently starve background pre-generation.
-        let state = std::sync::Arc::new(test_state());
-        let state2 = std::sync::Arc::clone(&state);
-        let handle = std::thread::spawn(move || {
-            let _guard = state2.begin_interactive_job();
-            assert!(state2.interactive_job_active());
-            panic!("scan blew up");
-        });
-        assert!(handle.join().is_err(), "thread should have panicked");
-        assert!(
-            !state.interactive_job_active(),
-            "guard must decrement while unwinding"
-        );
+        state.shutdown.begin();
+        assert!(!waiter.join().unwrap(), "a stopping server ends the wait");
     }
 }
