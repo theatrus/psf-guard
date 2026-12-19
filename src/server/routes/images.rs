@@ -83,11 +83,15 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/analysis/spatial-scan",
-            post(handlers::start_spatial_scan).get(handlers::get_spatial_scan_progress),
+            post(psf_guard_catalog::routes::quality_scans::start_spatial_scan::<AppState>).get(
+                psf_guard_catalog::routes::quality_scans::get_spatial_scan_progress::<AppState>,
+            ),
         )
         .route(
             "/analysis/quality-scan",
-            post(handlers::start_spatial_scan).get(handlers::get_spatial_scan_progress),
+            post(psf_guard_catalog::routes::quality_scans::start_spatial_scan::<AppState>).get(
+                psf_guard_catalog::routes::quality_scans::get_spatial_scan_progress::<AppState>,
+            ),
         )
         .route(
             "/analysis/quality-backfill",

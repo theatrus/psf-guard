@@ -10,6 +10,7 @@ pub mod images;
 pub mod newest_lights;
 pub mod overview;
 pub mod projects;
+pub mod quality_scans;
 pub mod scheduler;
 pub mod sequence;
 

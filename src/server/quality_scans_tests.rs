@@ -72,9 +72,9 @@ async fn until(what: &str, done: impl Fn() -> bool) {
 async fn the_scan_route_queues_and_answers_at_once() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(directory.path());
-    let axum::Json(response) = crate::server::handlers::start_spatial_scan(
+    let axum::Json(response) = psf_guard_catalog::routes::quality_scans::start_spatial_scan(
         axum::extract::State(Arc::clone(&state)),
-        crate::server::extract::DbContext(Arc::clone(&ctx)),
+        psf_guard_catalog::organized::RouteCatalog(Arc::clone(&ctx) as _),
         axum::Json(request(2)),
     )
     .await
@@ -93,9 +93,9 @@ async fn the_scan_route_queues_and_answers_at_once() {
     until("the runner never exited", || !job.queue().has_runner()).await;
     // While the server shuts down, nothing is queued.
     state.shutdown().begin();
-    let axum::Json(response) = crate::server::handlers::start_spatial_scan(
+    let axum::Json(response) = psf_guard_catalog::routes::quality_scans::start_spatial_scan(
         axum::extract::State(Arc::clone(&state)),
-        crate::server::extract::DbContext(Arc::clone(&ctx)),
+        psf_guard_catalog::organized::RouteCatalog(Arc::clone(&ctx) as _),
         axum::Json(request(2)),
     )
     .await

@@ -13,9 +13,7 @@ pub use import_routes::{
 };
 use import_routes::{sanitize_file_stem, unique_db_file};
 use psf_guard_catalog::import_run::*;
-use psf_guard_quality::quality_merge::*;
 use psf_guard_sync::scheduler_sync_run::*;
-pub use quality_scan_routes::{get_spatial_scan_progress, start_spatial_scan};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,7 +47,6 @@ pub use quality_backfill_routes::*;
 pub mod alert_routes;
 mod export_routes;
 mod import_routes;
-mod quality_scan_routes;
 mod sync_routes;
 
 pub async fn get_server_info(
