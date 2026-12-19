@@ -26,7 +26,7 @@ impl LocalWorker {
             Registration {
                 protocol: PROTOCOL_VERSION,
                 name: "This server".into(),
-                version: env!("CARGO_PKG_VERSION").into(),
+                version: psf_guard_core::VERSION.into(),
                 offers,
                 files: FileAccess {
                     mode: FileMode::Shared,
