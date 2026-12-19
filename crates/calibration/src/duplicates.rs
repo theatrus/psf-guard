@@ -39,17 +39,16 @@ use axum::{
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
-use crate::server::registry_edits::require_database_management_allowed;
-use crate::server::state::AppState;
+use crate::browser::ReadableRoots;
+use crate::host::CalibrationHost;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_calibration::browser::ReadableRoots;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::{
     self, CheckStage, Checking, DuplicateReport, FileAccess, RepairError, RepairLockError,
     RepairOutcome, TwinGroup,
@@ -147,15 +146,15 @@ pub struct PlanChange {
 }
 
 /// The duplicate check and repair, run on one thread per catalog.
-pub(crate) struct Duplicates;
+pub struct Duplicates<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<Duplicates>;
+type Job<H> = CatalogJob<Duplicates<H>>;
 
 /// The catalog's duplicate run. Only one run per catalog is active at a time.
 #[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     /// The requested run, until the runner thread starts it.
-    pending: Option<(Action, Arc<DatabaseContext>)>,
+    pending: Option<(Action, Arc<dyn StackCatalog>)>,
     /// Whether a run is pending or running. A second request fails with a
     /// conflict until the run ends.
     run_active: bool,
@@ -168,21 +167,21 @@ pub(crate) struct Queue {
     hold: bool,
 }
 
-impl CatalogWork for Duplicates {
-    type Host = AppState;
+impl<H: CalibrationHost> CatalogWork for Duplicates<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = DuplicateJobStatus;
-    type Item = (Action, Arc<DatabaseContext>);
+    type Item = (Action, Arc<dyn StackCatalog>);
     const RUNNER: &'static str = "calibration-duplicates";
     /// Shutdown does not wait for a check, which stops at once. A repair
     /// registers its own shutdown hold around its write.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<Self::Item> {
+    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<Self::Item> {
         queue.pending.take().map_or(Step::Exit, Step::Run)
     }
 
-    fn run(state: &Arc<AppState>, _: &str, job: &Job, (action, ctx): Self::Item, stop: &Stop) {
+    fn run(state: &Arc<H>, _: &str, job: &Job<H>, (action, ctx): Self::Item, stop: &Stop) {
         run(state, &ctx, &CurrentRun { job, stop }, &action);
     }
 
@@ -197,17 +196,17 @@ impl CatalogWork for Duplicates {
     }
 }
 
-fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
-    state.jobs.catalogs.duplicates.job(path)
+fn job<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job<H>> {
+    state.calibration_jobs().duplicates.job(path)
 }
 
 /// The running check or repair, and its stop flag.
-struct CurrentRun<'a> {
-    job: &'a Job,
+struct CurrentRun<'a, H: CalibrationHost> {
+    job: &'a Job<H>,
     stop: &'a Stop,
 }
 
-impl CurrentRun<'_> {
+impl<H: CalibrationHost> CurrentRun<'_, H> {
     fn status(&self) -> DuplicateJobStatus {
         self.job.status()
     }
@@ -243,7 +242,10 @@ fn now() -> i64 {
 }
 
 /// Where the duplicate check or repair stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> DuplicateJobStatus {
+pub fn status<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> DuplicateJobStatus {
     let mut status = job(state, path).status();
     if status.state.is_empty() {
         status.state = "idle".into();
@@ -275,7 +277,10 @@ pub fn label(stage: Option<&str>, done: usize, total: usize) -> String {
 
 /// Stop: a check ends at its next file, a repair at its next exposure,
 /// rolled back whole.
-pub fn stop(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> DuplicateJobStatus {
+pub fn stop<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> DuplicateJobStatus {
     let job = job(state, path);
     job.stop(|queue| {
         // A run that is pending, and not started by the runner thread, is
@@ -295,7 +300,7 @@ pub fn stop(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Dup
 }
 
 #[derive(Debug, Clone)]
-pub(crate) enum Action {
+pub enum Action {
     /// `automatic` when a page starts it on its own.
     Check {
         automatic: bool,
@@ -358,17 +363,16 @@ fn open_read_only(path: &psf_guard_core::catalog::CatalogKey) -> rusqlite::Resul
 /// Start a run on the catalog's runner thread. A check requested while a
 /// check runs joins that check. Any other request while a run is active
 /// fails with a conflict.
-fn start(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
+fn start<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &Arc<dyn StackCatalog>,
     action: Action,
 ) -> Result<DuplicateJobStatus, AppError> {
-    let job = job(state, &ctx.key());
+    let job = job(&**state, &ctx.catalog().key());
     state
-        .jobs
-        .catalogs
+        .calibration_jobs()
         .duplicates
-        .request(state, &ctx.key(), |queue| {
+        .request(state, &ctx.catalog().key(), |queue| {
             if queue.run_active {
                 let running = job.status();
                 if matches!(action, Action::Check { .. })
@@ -412,7 +416,7 @@ fn start(
             queue.pending = Some((action, Arc::clone(ctx)));
             Ok(())
         })?;
-    Ok(status(state, &ctx.key()))
+    Ok(status(&**state, &ctx.catalog().key()))
 }
 
 /// How a run ended short of its result.
@@ -433,11 +437,16 @@ impl From<anyhow::Error> for Ended {
     }
 }
 
-fn run(state: &Arc<AppState>, ctx: &DatabaseContext, job: &CurrentRun, action: &Action) {
+fn run<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &dyn StackCatalog,
+    job: &CurrentRun<'_, H>,
+    action: &Action,
+) {
     let began = std::time::Instant::now();
     // Let go of any guard before the status says the run is done.
     let ended = match action {
-        Action::Check { .. } => check(state, ctx, job),
+        Action::Check { .. } => check(&**state, ctx, job),
         Action::Repair { token } => {
             // A person started this: background work waits for it, and
             // says so.
@@ -469,7 +478,7 @@ fn run(state: &Arc<AppState>, ctx: &DatabaseContext, job: &CurrentRun, action: &
     tracing::info!(
         "calibration duplicates: {} of {} {} in {:.2}s{}",
         action.name(),
-        ctx.database_path,
+        ctx.catalog().database_path,
         status.state,
         elapsed.as_secs_f64(),
         status
@@ -486,12 +495,12 @@ const WAIT_NAP: Duration = Duration::from_millis(250);
 /// A background check waits while a person's work runs, saying what for,
 /// until it may go on, a person asks for it (it turns interactive), Stop,
 /// or the server stops.
-fn wait_for_people(state: &AppState, job: &CurrentRun) -> Result<(), Ended> {
+fn wait_for_people<H: CalibrationHost>(state: &H, job: &CurrentRun<'_, H>) -> Result<(), Ended> {
     while let Some(name) = state.interactive_job_name() {
         if job.interactive() {
             break;
         }
-        if job.stop.requested() || state.shutdown.is_stopping() {
+        if job.stop.requested() || state.shutdown().is_stopping() {
             return Err(Ended::Stopped);
         }
         job.update(|status| {
@@ -508,10 +517,10 @@ fn wait_for_people(state: &AppState, job: &CurrentRun) -> Result<(), Ended> {
 /// Plan from the catalog as it is now: the rows on a connection of the
 /// job's own, then the files on the threads of its priority's share.
 /// Returns the plan and the catalog's revision it was made from.
-fn plan(
-    state: &AppState,
-    ctx: &DatabaseContext,
-    job: &CurrentRun,
+fn plan<H: CalibrationHost>(
+    state: &H,
+    ctx: &dyn StackCatalog,
+    job: &CurrentRun<'_, H>,
 ) -> Result<(DuplicateReport, String), Ended> {
     if !job.interactive() {
         wait_for_people(state, job)?;
@@ -527,7 +536,7 @@ fn plan(
     let _person = (priority == Priority::Interactive)
         .then(|| state.begin_named_interactive_job(waited_for("check")));
     let (snapshot, revision) = {
-        let conn = open_read_only(&ctx.key())?;
+        let conn = open_read_only(&ctx.catalog().key())?;
         let revision = catalog_revision(&conn)?;
         (calibration::duplicate_snapshot(&conn)?, revision)
     };
@@ -553,7 +562,11 @@ fn plan(
 }
 
 /// Keep `report` as the latest plan, made from `revision`.
-fn keep_plan(job: &CurrentRun, report: DuplicateReport, revision: String) {
+fn keep_plan<H: CalibrationHost>(
+    job: &CurrentRun<'_, H>,
+    report: DuplicateReport,
+    revision: String,
+) {
     job.update(|status| {
         status.report = Some(report);
         status.revision = Some(revision);
@@ -561,19 +574,23 @@ fn keep_plan(job: &CurrentRun, report: DuplicateReport, revision: String) {
     });
 }
 
-fn check(state: &AppState, ctx: &DatabaseContext, job: &CurrentRun) -> Result<(), Ended> {
+fn check<H: CalibrationHost>(
+    state: &H,
+    ctx: &dyn StackCatalog,
+    job: &CurrentRun<'_, H>,
+) -> Result<(), Ended> {
     let (report, revision) = plan(state, ctx, job)?;
     keep_plan(job, report, revision);
     Ok(())
 }
 
-fn repair(
-    state: &Arc<AppState>,
-    ctx: &DatabaseContext,
-    job: &CurrentRun,
+fn repair<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &dyn StackCatalog,
+    job: &CurrentRun<'_, H>,
     token: &str,
 ) -> Result<(), Ended> {
-    let _lock = calibration::repair_lock(std::path::Path::new(&ctx.database_path)).map_err(
+    let _lock = calibration::repair_lock(std::path::Path::new(&ctx.catalog().database_path)).map_err(
         |error| match error {
             RepairLockError::Busy => Ended::Failed(
                 "Another repair of this catalog is running, from the command line or another server. Try again when it has finished."
@@ -583,7 +600,7 @@ fn repair(
         },
     )?;
     let previewed = job.status().report;
-    let (report, revision) = plan(state, ctx, job)?;
+    let (report, revision) = plan(&**state, ctx, job)?;
     if report.token != token {
         let change = plan_change(previewed.as_ref(), &report);
         job.update(|status| status.changed = Some(change));
@@ -591,14 +608,14 @@ fn repair(
         return Ok(());
     }
     let mut conn = Connection::open_with_flags(
-        &ctx.database_path,
+        &ctx.catalog().database_path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     job.progress(STAGE_MERGING, 0, report.groups.len());
     let outcome = {
         // A server stop waits for the commit or the rollback.
-        let _hold = state.shutdown.hold("a duplicate repair");
+        let _hold = state.shutdown().hold("a duplicate repair");
         calibration::apply_duplicate_repair_with(
             &mut conn,
             &report,
@@ -612,7 +629,7 @@ fn repair(
         Err(RepairError::Stale) => {
             // The rows changed between this run's check and its write:
             // check again, and say what changed.
-            let (fresh, revision) = plan(state, ctx, job)?;
+            let (fresh, revision) = plan(&**state, ctx, job)?;
             let change = plan_change(Some(&report), &fresh);
             job.update(|status| status.changed = Some(change));
             keep_plan(job, fresh, revision);
@@ -725,30 +742,30 @@ fn plan_change(before: Option<&DuplicateReport>, after: &DuplicateReport) -> Pla
 /// measured in are measured again from the rows kept, for the rigs the plan
 /// named; and the merged rows were peers the others were graded by, and
 /// what each project's lights get may have changed.
-fn after_repair(state: &Arc<AppState>, ctx: &DatabaseContext, rigs: Vec<String>) {
+fn after_repair<H: CalibrationHost>(state: &Arc<H>, ctx: &dyn StackCatalog, rigs: Vec<String>) {
     let rigs = psf_stacking::calibration::flat_groups::job::Rigs::of(rigs);
-    psf_guard_calibration::flat_measure::queue(
+    crate::flat_measure::queue(
         state,
-        &ctx.key(),
+        &ctx.catalog().key(),
         psf_stacking::calibration::flat_groups::job::Scope::flats(rigs),
     );
-    psf_guard_calibration::quality::request(state, &ctx.key());
-    psf_guard_calibration::health::request(state, &ctx.key());
+    crate::quality::request(state, &ctx.catalog().key());
+    crate::health::request(state, &ctx.catalog().key());
 }
 
 /// GET /api/db/{db}/calibrations/duplicates — where the check or repair
 /// stands, with the latest plan. Never does the work itself.
-pub async fn get_duplicates(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_duplicates<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Json<ApiResponse<DuplicateJobStatus>> {
-    let mut status = status(&state, &ctx.key());
+    let mut status = status(&*state, &ctx.catalog().key());
     // Whether the plan still describes the catalog: one aggregate query on
     // a connection of its own, and none while a run is going.
     if status.state != "running"
         && let Some(made_from) = status.revision.clone()
     {
-        let path = ctx.key();
+        let path = ctx.catalog().key();
         let now = tokio::task::spawn_blocking(move || {
             open_read_only(&path).and_then(|conn| catalog_revision(&conn))
         })
@@ -769,9 +786,9 @@ pub struct CheckQuery {
 /// POST /api/db/{db}/calibrations/duplicates/check — check the library
 /// for duplicates: `202` and the status, which the page polls. It writes
 /// nothing, so any account that may read the catalog may run it.
-pub async fn check_duplicates(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn check_duplicates<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<CheckQuery>,
 ) -> Result<(StatusCode, Json<ApiResponse<DuplicateJobStatus>>), AppError> {
     let status = start(
@@ -793,12 +810,12 @@ pub struct RepairRequest {
 /// POST /api/db/{db}/calibrations/duplicates/repair — apply the previewed
 /// plan: `202` and the status. The run applies nothing when the plan has
 /// changed, and says what changed.
-pub async fn repair_duplicates(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn repair_duplicates<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(request): Json<RepairRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<DuplicateJobStatus>>), AppError> {
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let status = start(
         &state,
         &ctx.0,
@@ -811,11 +828,11 @@ pub async fn repair_duplicates(
 
 /// POST /api/db/{db}/calibrations/duplicates/stop — stop the check or
 /// repair running.
-pub async fn stop_duplicates(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn stop_duplicates<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Json<ApiResponse<DuplicateJobStatus>> {
-    Json(ApiResponse::success(stop(&state, &ctx.key())))
+    Json(ApiResponse::success(stop(&*state, &ctx.catalog().key())))
 }
 
 #[cfg(test)]

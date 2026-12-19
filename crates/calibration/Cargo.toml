@@ -34,6 +34,7 @@ tempfile = "3.27"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 ts-rs = { workspace = true }
+uuid = { version = "1", features = ["v4", "v5"] }
 
 [dev-dependencies]
 psf-stacking = { path = "../psf-stacking", features = ["test-support"] }

@@ -298,7 +298,7 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
   fails, Pause and Resume (a note on Calibration while paused), a row in
   the job line, a wait for interactive work before each chunk, and what it
   placed handed on at most every 45 s.
-- The duplicate check and repair (`calibration_duplicates.rs`) follow it.
+- The duplicate check and repair (`psf_guard_calibration::duplicates`) follow it.
   - A check or repair a person asks for runs at `Interactive`: it holds the
     guard and leases the interactive share for its file checks.
   - The check the page starts on its own, when it has no plan or a stale

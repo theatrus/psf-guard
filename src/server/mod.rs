@@ -7,8 +7,6 @@ pub mod auth;
 pub mod autoimport;
 pub mod backup_job;
 pub mod cache_budget;
-pub mod calibration_duplicates;
-pub mod calibration_settings;
 pub mod catalog_files;
 pub mod catalog_install;
 pub mod catalog_jobs;
@@ -24,7 +22,6 @@ pub mod export_job;
 pub mod export_settings;
 pub mod exposure_groups;
 pub mod extract;
-pub mod flat_choices;
 #[cfg(test)]
 mod flat_history_tests;
 #[cfg(test)]

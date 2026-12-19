@@ -20,7 +20,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/images/{image_id}/rig",
-            get(calibration_settings::get_image_rig),
+            get(psf_guard_calibration::settings::get_image_rig),
         )
         .route(
             "/images/{image_id}/satellites",

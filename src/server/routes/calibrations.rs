@@ -33,19 +33,19 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/calibrations/duplicates",
-            get(calibration_duplicates::get_duplicates),
+            get(psf_guard_calibration::duplicates::get_duplicates::<AppState>),
         )
         .route(
             "/calibrations/duplicates/check",
-            post(calibration_duplicates::check_duplicates),
+            post(psf_guard_calibration::duplicates::check_duplicates::<AppState>),
         )
         .route(
             "/calibrations/duplicates/repair",
-            post(calibration_duplicates::repair_duplicates),
+            post(psf_guard_calibration::duplicates::repair_duplicates::<AppState>),
         )
         .route(
             "/calibrations/duplicates/stop",
-            post(calibration_duplicates::stop_duplicates),
+            post(psf_guard_calibration::duplicates::stop_duplicates::<AppState>),
         )
         .route(
             "/calibrations/generation-status",
@@ -98,15 +98,15 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/calibrations/flat-groups/overrides",
-            put(flat_choices::put_group_override),
+            put(psf_guard_calibration::flat_choices::put_group_override::<AppState>),
         )
         .route(
             "/calibrations/flat-choices",
-            put(flat_choices::put_light_choices),
+            put(psf_guard_calibration::flat_choices::put_light_choices::<AppState>),
         )
         .route(
             "/calibrations/flat-choices/options",
-            post(flat_choices::post_light_choice_options),
+            post(psf_guard_calibration::flat_choices::post_light_choice_options),
         )
         .route(
             "/calibrations/frames",

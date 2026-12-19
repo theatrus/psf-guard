@@ -3,12 +3,15 @@
 //! catalogs from the stack-preview crate's test catalog.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use psf_guard_core::catalog::CatalogKey;
 use psf_guard_core::compute::{Compute, InteractiveJobGuard};
-use psf_guard_core::host::{ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime};
+use psf_guard_core::host::{
+    ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime, ServerSettings,
+};
 use psf_guard_core::preview_generation::MasterPreview;
 use psf_guard_core::shutdown::Shutdown;
 use psf_guard_stack_preview::catalog::StackCatalog;
@@ -35,6 +38,11 @@ pub struct TestHost {
     pub previews: Mutex<Vec<CalibrationPreview>>,
     /// The master previews asked for, in order. None is drawn.
     pub master_previews: Mutex<Vec<MasterPreview>>,
+    pub astrometry: Arc<psf_guard_quality::astrometry::AstrometryContext>,
+    pub registry_lock: psf_guard_core::db_registry::RegistryLock,
+    /// Whether the server lets callers manage databases; off, as on a new
+    /// server, until a test turns it on.
+    database_management: AtomicBool,
 }
 
 impl TestHost {
@@ -50,6 +58,9 @@ impl TestHost {
             frame_sites_queued: Mutex::default(),
             previews: Mutex::default(),
             master_previews: Mutex::default(),
+            astrometry: Arc::default(),
+            registry_lock: Default::default(),
+            database_management: AtomicBool::new(false),
         }
     }
 
@@ -76,11 +87,19 @@ impl TestHost {
             frame_sites_queued: Mutex::default(),
             previews: Mutex::default(),
             master_previews: Mutex::default(),
+            astrometry: Arc::default(),
+            registry_lock: Default::default(),
+            database_management: AtomicBool::new(false),
         })
     }
 }
 
 impl TestHost {
+    /// Let callers manage databases, or stop them.
+    pub fn set_database_management(&self, allowed: bool) {
+        self.database_management.store(allowed, Ordering::Relaxed);
+    }
+
     /// The workers leased at `priority` now.
     pub fn leased_workers(&self, priority: Priority) -> usize {
         self.work.leased_workers(priority)
@@ -134,6 +153,30 @@ impl ServerRuntime for TestHost {
     }
     fn runtime(&self) -> Option<tokio::runtime::Handle> {
         tokio::runtime::Handle::try_current().ok()
+    }
+}
+
+impl ServerSettings for TestHost {
+    fn astrometry(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryContext> {
+        &self.astrometry
+    }
+    fn database_management_allowed(&self) -> bool {
+        self.database_management.load(Ordering::Relaxed)
+    }
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
+        if self.database_management_allowed() {
+            Ok(())
+        } else {
+            Err(psf_guard_api::error::AppError::Forbidden(
+                "database management is disabled".into(),
+            ))
+        }
+    }
+    fn registry_path(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn registry_lock(&self) -> &psf_guard_core::db_registry::RegistryLock {
+        &self.registry_lock
     }
 }
 

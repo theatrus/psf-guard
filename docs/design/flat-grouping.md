@@ -869,7 +869,7 @@ with the PR's working notes; the Rust metric reproduced them.
 
 The measurements group by default; a person's choice wins where one is
 set. The rows and their resolution are pure (`measure::overrides`); the
-store (`override_store.rs`) and the routes (`src/server/flat_choices.rs`)
+store (`override_store.rs`) and the routes (`crates/calibration/src/flat_choices.rs`)
 read and write them.
 
 ### 8.1 Splits and joins

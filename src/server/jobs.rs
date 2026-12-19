@@ -26,7 +26,6 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::server::backup_job::{JobStatus as BackupJob, Location};
-use crate::server::calibration_duplicates::DuplicateJobStatus;
 use crate::server::catalog_install::{CatalogInstallPreset, CatalogInstallProgress};
 use crate::server::catalog_jobs::PausableJob;
 use crate::server::frame_sites::FrameSitesStatus;
@@ -36,6 +35,7 @@ use crate::server::reject_removal::RemovalJobStatus;
 use crate::server::state::{AppState, RefreshProgress, RefreshStage};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_calibration::duplicates::DuplicateJobStatus;
 use psf_guard_calibration::flat_measure::FlatMeasureStatus;
 use psf_guard_quality::spatial_scan::SpatialScanProgress;
 use psf_guard_stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
@@ -1088,14 +1088,13 @@ fn flat_use_row(db: &DatabaseState) -> JobRow {
 /// its own, which runs as background work and is listed as waiting while it
 /// pauses for a person's work.
 fn duplicates_row(db: &DatabaseState, duplicates: &DuplicateJobStatus) -> JobRow {
-    use crate::server::calibration_duplicates as duplicate_job;
-    let label = duplicate_job::label(
+    let label = psf_guard_calibration::duplicates::label(
         duplicates.stage.as_deref(),
         duplicates.done,
         duplicates.total,
     );
     let background = duplicates.priority.as_deref() == Some("background");
-    let title = duplicate_job::title(duplicates.action.as_deref());
+    let title = psf_guard_calibration::duplicates::title(duplicates.action.as_deref());
     JobRow {
         detail: match &duplicates.waiting_for {
             Some(what) => waiting_detail(Some(what.as_str()), &label),
@@ -2193,7 +2192,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             backfill: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
             flats: psf_guard_calibration::flat_measure::status(&**state, &ctx.key()),
             sites: crate::server::frame_sites::status(state, &ctx.key()),
-            duplicates: crate::server::calibration_duplicates::status(state, &ctx.key()),
+            duplicates: psf_guard_calibration::duplicates::status(&**state, &ctx.key()),
             rejects: crate::server::reject_removal::status(state, &ctx.key()),
             target_positions: crate::server::target_positions::status(state, &ctx.key()),
             grading: psf_guard_calibration::quality::progress(&**state, &ctx.key()),

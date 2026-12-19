@@ -1,11 +1,13 @@
 //! Flat group choices through the server: the gate, and what a write does.
 
 use super::*;
+use crate::test_host::TestHost;
+use psf_guard_stack_preview::test_host::TestCatalog;
 use psf_stacking::calibration::flat_groups::overrides::{GroupChoice, GroupOverrideRow};
 
 /// A catalog on disk with one light and one recorded split, and a state
 /// whose database points at it.
-fn fixture(dir: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
+fn fixture(dir: &std::path::Path) -> (Arc<TestHost>, Arc<TestCatalog>) {
     let path = dir.join("catalog.sqlite");
     let conn = Connection::open(&path).unwrap();
     psf_stacking::ts_schema::apply_schema(&conn).unwrap();
@@ -37,10 +39,10 @@ fn fixture(dir: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
         },
     )
     .unwrap();
-    let state = Arc::new(AppState::new_for_test(
+    let state = Arc::new(TestHost::new_for_test(
         Connection::open_in_memory().unwrap(),
     ));
-    let mut context = (*state.all_databases().remove(0)).clone();
+    let mut context = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
     context.database_path = path.to_string_lossy().into_owned();
     (state, Arc::new(context))
 }
@@ -49,7 +51,7 @@ fn fixture(dir: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
 async fn every_choice_waits_for_the_database_management_gate() {
     let temp = tempfile::tempdir().unwrap();
     let (state, context) = fixture(temp.path());
-    let ctx = || DbContext(Arc::clone(&context));
+    let ctx = || RouteCatalog(Arc::clone(&context) as Arc<dyn StackCatalog>);
     let reset_split = || GroupOverrideRequest {
         choice: "reset".into(),
         after_response: None,
@@ -86,7 +88,7 @@ async fn every_choice_waits_for_the_database_management_gate() {
         "a refused write changes nothing"
     );
 
-    state.access.set_database_management(true);
+    state.set_database_management(true);
     let Json(reset) = put_group_override(State(Arc::clone(&state)), ctx(), Json(reset_split()))
         .await
         .unwrap();
@@ -97,16 +99,10 @@ async fn every_choice_waits_for_the_database_management_gate() {
     // The rig's lights are asked again; no flat is measured again.
     let path = &context.database_path;
     assert_eq!(
-        psf_guard_calibration::flat_measure::status(
-            &*state,
-            &psf_guard_core::catalog::CatalogKey::of(path)
-        )
-        .rigs,
+        crate::flat_measure::status(&*state, &psf_guard_core::catalog::CatalogKey::of(path)).rigs,
         ["rig"]
     );
     state
-        .jobs
-        .catalogs
         .calibration
         .flat_measure
         .job(&psf_guard_core::catalog::CatalogKey::of(path))

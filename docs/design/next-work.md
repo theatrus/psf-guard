@@ -86,7 +86,7 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; calibration and catalog crates next |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; the calibration modules are in the calibration crate; the catalog crate next |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
@@ -713,8 +713,16 @@ through core's `PreviewQueue`, now a supertrait of `CalibrationHost`,
 with `calibration_masters::generation_status`. Clearing generated
 masters, a project's calibration report and calibrated copies stay in
 the server: they need the stack line, the exposure groups or the
-processing settings. `flat_choices`, `calibration_duplicates` and
-`calibration_settings` come next.
+processing settings.
+
+Flat group choices (`flat_choices`), the duplicate check and repair
+(`duplicates`) and the calibration settings (`settings`) finished the
+group on 2026-12-19, with 14,600 lines in the crate. Their
+database-management check is core's `ServerSettings`, now a supertrait
+of `CalibrationHost`, and a light's file comes from
+`StackCatalog::find_frame_file`. The calibration crate cannot reach the
+stack line, so a duplicate repair cannot wait for a stack build. Next:
+the catalog crate.
 
 ### Split `crates/core` into domain crates
 

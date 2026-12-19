@@ -26,11 +26,12 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::server::{extract::DbContext, state::AppState};
+use crate::host::CalibrationHost;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};
 use psf_guard_core::host::update_registry;
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::overscan::{OverscanLevel, RigOverscan, SensorRegion};
 use psf_stacking::calibration::rig_filters::RigFilters;
 use psf_stacking::calibration::rules::{self, FieldSpec, RuleValues, SettingKey};
@@ -255,7 +256,7 @@ where
 }
 
 /// The longest rig name kept.
-pub(crate) const MAX_RIG_NAME: usize = 200;
+pub const MAX_RIG_NAME: usize = 200;
 
 /// A stored value as the panel should see it: only what this build can read
 /// and would apply.
@@ -394,7 +395,7 @@ fn tidy(settings: CalibrationSettings) -> Option<CalibrationSettings> {
 }
 
 /// The registry's calibration block as it stands, or none.
-fn load_settings(state: &AppState) -> Result<Option<CalibrationSettings>, AppError> {
+fn load_settings<H: CalibrationHost>(state: &H) -> Result<Option<CalibrationSettings>, AppError> {
     // A server without a persistent registry still has a current value: the
     // default. The panel shows it read-only rather than erroring.
     match require_registry_path(state) {
@@ -407,8 +408,8 @@ fn load_settings(state: &AppState) -> Result<Option<CalibrationSettings>, AppErr
 
 /// Every rig the open catalogs record, merged by UUID, with every rig that
 /// has values of its own; rigs with values first, then by name.
-async fn rig_views(
-    state: &Arc<AppState>,
+async fn rig_views<H: CalibrationHost>(
+    state: &Arc<H>,
     settings: Option<&CalibrationSettings>,
 ) -> Vec<RigSettingsView> {
     merge_rig_views(catalog_rigs(state).await, settings)
@@ -416,13 +417,19 @@ async fn rig_views(
 
 /// The rigs each open catalog records, as (database id, database name,
 /// rigs). A catalog that cannot be read lists none.
-pub(crate) async fn catalog_rigs(
-    state: &Arc<AppState>,
+pub async fn catalog_rigs<H: CalibrationHost>(
+    state: &Arc<H>,
 ) -> Vec<(String, String, Vec<psf_stacking::calibration::RigListing>)> {
     let catalogs: Vec<(String, String, String)> = state
         .all_databases()
         .iter()
-        .map(|ctx| (ctx.id.clone(), ctx.name.clone(), ctx.database_path.clone()))
+        .map(|ctx| {
+            (
+                ctx.catalog().id.clone(),
+                ctx.catalog().name.clone(),
+                ctx.catalog().database_path.clone(),
+            )
+        })
         .collect();
     tokio::task::spawn_blocking(move || {
         catalogs
@@ -581,7 +588,7 @@ fn rig_sensor(rig: &psf_stacking::calibration::RigListing) -> Option<RigSensor> 
     })
 }
 
-pub(crate) fn rig_detail(rig: &psf_stacking::calibration::RigListing) -> Option<String> {
+pub fn rig_detail(rig: &psf_stacking::calibration::RigListing) -> Option<String> {
     let size = rig
         .width
         .zip(rig.height)
@@ -594,8 +601,8 @@ pub(crate) fn rig_detail(rig: &psf_stacking::calibration::RigListing) -> Option<
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-async fn respond(
-    state: &Arc<AppState>,
+async fn respond<H: CalibrationHost>(
+    state: &Arc<H>,
     settings: Option<CalibrationSettings>,
 ) -> Json<ApiResponse<CalibrationSettingsResponse>> {
     let rigs = rig_views(state, settings.as_ref()).await;
@@ -620,8 +627,8 @@ static APPLIED: Mutex<u64> = Mutex::new(0);
 /// saved put the settings in force. A save that fails changes nothing in
 /// force. Writes go into force in the order they were saved: a write that
 /// lost the race to a newer one is already part of it, so it is skipped.
-async fn save_and_apply(
-    state: &Arc<AppState>,
+async fn save_and_apply<H: CalibrationHost>(
+    state: &Arc<H>,
     edit: impl FnOnce(&mut CalibrationSettings) -> Result<(), AppError>,
 ) -> Result<Option<CalibrationSettings>, AppError> {
     let (written, calibration) = update_registry(state, |registry| {
@@ -647,32 +654,32 @@ async fn save_and_apply(
 /// Put the saved settings in force and judge what they decide again: grades
 /// when a setting grading reads changed (the health pass follows the
 /// grading), else only the lights' health. No pixels are read for either.
-fn apply(state: &Arc<AppState>, settings: Option<&CalibrationSettings>) {
+fn apply<H: CalibrationHost>(state: &Arc<H>, settings: Option<&CalibrationSettings>) {
     let before = psf_stacking::calibration::rule_book();
     psf_stacking::calibration::configure(settings);
     let after = psf_stacking::calibration::rule_book();
     if before.grades_differ(&after) {
-        psf_guard_calibration::quality::request_all(state);
+        crate::quality::request_all(state);
     } else {
-        psf_guard_calibration::health::request_all(state);
+        crate::health::request_all(state);
     }
     // Grouping regroups from the stored measurements as soon as it is read;
     // only a rig whose new grouping asks for something not measured yet
     // (switched from time to measured) has pixels read, by the flat job.
-    psf_guard_calibration::flat_measure::settings_changed(state, &before, &after);
+    crate::flat_measure::settings_changed(state, &before, &after);
 }
 
 /// GET /api/settings/calibration
-pub async fn get_calibration_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn get_calibration_settings<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
-    let settings = load_settings(&state)?;
+    let settings = load_settings(&*state)?;
     Ok(respond(&state, settings).await)
 }
 
 /// PUT /api/settings/calibration
-pub async fn update_calibration_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_calibration_settings<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<UpdateCalibrationSettingsRequest>,
 ) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
     let edits = global_edits(&request)?;
@@ -691,15 +698,15 @@ pub async fn update_calibration_settings(
 }
 
 /// The registry's key for a rig: its UUID, as the library writes it.
-pub(crate) fn rig_key(rig_uuid: &str) -> Result<String, AppError> {
+pub fn rig_key(rig_uuid: &str) -> Result<String, AppError> {
     uuid::Uuid::parse_str(rig_uuid.trim())
         .map(|uuid| uuid.hyphenated().to_string())
         .map_err(|_| AppError::BadRequest(format!("`{rig_uuid}` is not a rig's UUID")))
 }
 
 /// PUT /api/settings/calibration/rigs/{rig_uuid}
-pub async fn update_rig_calibration_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_rig_calibration_settings<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
     Path(rig_uuid): Path<String>,
     Json(request): Json<UpdateRigSettingsRequest>,
 ) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
@@ -751,8 +758,8 @@ pub async fn update_rig_calibration_settings(
 
 /// DELETE /api/settings/calibration/rigs/{rig_uuid}: the rig inherits every
 /// value again.
-pub async fn delete_rig_calibration_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn delete_rig_calibration_settings<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
     Path(rig_uuid): Path<String>,
 ) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
     let key = rig_key(&rig_uuid)?;
@@ -805,13 +812,13 @@ fn overscan_setting(
 
 /// PUT /api/settings/calibration/rigs/{rig_uuid}/overscan: trim the rig's
 /// frames to an optical area and subtract the level of its overscan.
-pub async fn update_rig_overscan(
-    State(state): State<Arc<AppState>>,
+pub async fn update_rig_overscan<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
     Path(rig_uuid): Path<String>,
     Json(request): Json<UpdateRigOverscanRequest>,
 ) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
     let key = rig_key(&rig_uuid)?;
-    let saved = load_settings(&state)?;
+    let saved = load_settings(&*state)?;
     let listed = catalog_rigs(&state)
         .await
         .into_iter()
@@ -889,8 +896,8 @@ fn requested_filters(request: &UpdateRigFiltersRequest) -> Result<FilterSets, Ap
 
 /// PUT /api/settings/calibration/rigs/{rig_uuid}/filters: the filters the
 /// rig's images are taken through. A request with neither set removes them.
-pub async fn update_rig_filters(
-    State(state): State<Arc<AppState>>,
+pub async fn update_rig_filters<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
     Path(rig_uuid): Path<String>,
     Json(request): Json<UpdateRigFiltersRequest>,
 ) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
@@ -925,11 +932,11 @@ pub async fn update_rig_filters(
 /// with, and the filters set for it. PSF Studio asks for a stack's reference
 /// frame, so a stack built before its rig's filters were set has them too.
 pub async fn get_image_rig(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<ImageRig>>, AppError> {
     let (path, _) =
-        crate::server::frame_files::resolve_astrometry_input(&ctx.stack_catalog(), image_id)
+        psf_guard_stack_preview::catalog::resolve_astrometry_input(&ctx.stack_catalog(), image_id)
             .await?;
     let rig = tokio::task::spawn_blocking(move || image_rig(&path))
         .await
@@ -955,8 +962,8 @@ fn image_rig(path: &std::path::Path) -> Result<ImageRig, AppError> {
 
 /// DELETE /api/settings/calibration/rigs/{rig_uuid}/overscan: calibrate the
 /// rig's frames whole again.
-pub async fn delete_rig_overscan(
-    State(state): State<Arc<AppState>>,
+pub async fn delete_rig_overscan<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
     Path(rig_uuid): Path<String>,
 ) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
     let key = rig_key(&rig_uuid)?;

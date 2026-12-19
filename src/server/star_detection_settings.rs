@@ -26,12 +26,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::server::{
-    calibration_settings::{catalog_rigs, rig_detail, rig_key, MAX_RIG_NAME},
-    state::AppState,
-};
+use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_calibration::settings::{catalog_rigs, rig_detail, rig_key, MAX_RIG_NAME};
 use psf_guard_core::db_registry::DbRegistry;
 use psf_guard_core::host::update_registry;
 use psf_guard_quality::star_detection::nina_profile;

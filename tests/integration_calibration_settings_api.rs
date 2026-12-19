@@ -15,7 +15,6 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::server::{
     auth::{self, ServerAuth},
-    calibration_settings,
     database_context::DatabaseContext,
     state::AppState,
 };
@@ -143,17 +142,19 @@ fn server() -> Server {
         .route("/auth/login", post(auth::login))
         .route(
             "/settings/calibration",
-            get(calibration_settings::get_calibration_settings)
-                .put(calibration_settings::update_calibration_settings),
+            get(psf_guard_calibration::settings::get_calibration_settings::<AppState>)
+                .put(psf_guard_calibration::settings::update_calibration_settings::<AppState>),
         )
         .route(
             "/settings/calibration/rigs/{rig_uuid}",
-            put(calibration_settings::update_rig_calibration_settings)
-                .delete(calibration_settings::delete_rig_calibration_settings),
+            put(psf_guard_calibration::settings::update_rig_calibration_settings::<AppState>)
+                .delete(
+                    psf_guard_calibration::settings::delete_rig_calibration_settings::<AppState>,
+                ),
         )
         .route(
             "/settings/calibration/rigs/{rig_uuid}/filters",
-            put(calibration_settings::update_rig_filters),
+            put(psf_guard_calibration::settings::update_rig_filters::<AppState>),
         )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
