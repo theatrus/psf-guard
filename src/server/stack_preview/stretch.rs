@@ -2234,13 +2234,14 @@ enum Processed {
 struct ProcessingWork<S>(std::marker::PhantomData<fn() -> S>);
 
 impl<S: StackHost> super::LineWork for ProcessingWork<S> {
+    type Host = S;
     type Spec = ProcessingSpec;
     type Output = Result<Processed, String>;
     /// It renders through this server's processing caches and writes the
     /// channel's selection.
     const NEEDS: super::Needs = super::Needs::ThisServer;
 
-    fn execute(spec: ProcessingSpec, worker: &super::Worker<'_>) -> Result<Processed, String> {
+    fn execute(spec: ProcessingSpec, worker: &super::Worker<'_, S>) -> Result<Processed, String> {
         let ProcessingSpec {
             database_id,
             stack_root,
@@ -2256,7 +2257,7 @@ impl<S: StackHost> super::LineWork for ProcessingWork<S> {
             complete_selection(&identity.selection_path, &identity.stretch_id)?;
             return Ok(Processed::Cached(cached));
         }
-        let state = &worker.server::<S>();
+        let state = &worker.server();
         let stop = RunStop {
             cancel: worker.stop_flag().clone(),
             shutdown: Arc::clone(state.shutdown()),

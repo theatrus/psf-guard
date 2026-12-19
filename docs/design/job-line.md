@@ -71,10 +71,11 @@ The stack line:
   like a build.
 - **One dispatcher per lane, for every line.** A line's `DispatchRules`
   implementation names the line, its lanes and how each entry runs (its
-  priority, and whether background work pauses for it). A task gets the
-  server as a `LineServer` and asks it for the host type it was written
-  for, so stack previews and the server can share one line type. `JobLine::ensure_dispatching` starts the
-  lanes' dispatchers when work first joins.
+  priority, and whether background work pauses for it).
+  `JobLine::ensure_dispatching` starts the lanes' dispatchers when work
+  first joins. A line, its entries and its tasks take the type of the
+  server they run on (`JobLine<H>`, `Task<H>`), so stack previews can run
+  on any server that implements their host trait.
 - **The line tracks each job.** From its request until it ends, a job has
   a stop flag and, when the journal keeps it, a journal record stored as
   JSON (`track`, `set_journal`, `journals`). A build is tracked while it is

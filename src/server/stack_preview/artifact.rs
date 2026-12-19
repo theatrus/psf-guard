@@ -643,17 +643,12 @@ struct SearchTask<S> {
     stop: crate::concurrency::Stop,
 }
 
-impl<S: StackHost> super::Task for SearchTask<S> {
+impl<S: StackHost> super::Task<S> for SearchTask<S> {
     fn what(&self) -> &'static str {
         "an artifact search"
     }
 
-    fn run(
-        self: Box<Self>,
-        server: &crate::server::job_line::LineServer,
-        worker: &super::Worker<'_>,
-    ) {
-        let state = &server.get::<S>();
+    fn run(self: Box<Self>, state: &Arc<S>, worker: &super::Worker<'_, S>) {
         let SearchTask {
             host: _,
             prepared,
@@ -678,8 +673,7 @@ impl<S: StackHost> super::Task for SearchTask<S> {
         }
     }
 
-    fn stopped(self: Box<Self>, server: &crate::server::job_line::LineServer) {
-        let state = &server.get::<S>();
+    fn stopped(self: Box<Self>, state: &Arc<S>) {
         let search_id = &self.prepared.public.search_id;
         state
             .stack_previews()

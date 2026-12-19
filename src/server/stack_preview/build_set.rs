@@ -511,24 +511,18 @@ fn wait_for_channels<S: StackHost>(
 /// stacks. A stopped composition goes back too, and preparation ends it.
 struct ChannelWait<S>(Preparation, std::marker::PhantomData<fn() -> S>);
 
-impl<S: StackHost> super::Task for ChannelWait<S> {
+impl<S: StackHost> super::Task<S> for ChannelWait<S> {
     fn what(&self) -> &'static str {
         "a color composition"
     }
 
-    fn run(
-        self: Box<Self>,
-        server: &crate::server::job_line::LineServer,
-        _worker: &super::Worker<'_>,
-    ) {
-        let state = &server.get::<S>();
+    fn run(self: Box<Self>, state: &Arc<S>, _worker: &super::Worker<'_, S>) {
         let mut preparation = self.0;
         preparation.waited = true;
         line_up(state, preparation);
     }
 
-    fn stopped(self: Box<Self>, server: &crate::server::job_line::LineServer) {
-        let state = &server.get::<S>();
+    fn stopped(self: Box<Self>, state: &Arc<S>) {
         line_up(state, self.0);
     }
 }

@@ -181,7 +181,7 @@ pub(super) fn tier_of(automatic: bool) -> Tier {
 
 /// Put `entry` in the line: on its lane in the place `before` held, or at
 /// the back. The lane's dispatcher runs it in its turn.
-pub(super) fn submit_entry<S: StackHost>(state: &Arc<S>, entry: Entry, before: Option<&str>) {
+pub(super) fn submit_entry<S: StackHost>(state: &Arc<S>, entry: Entry<S>, before: Option<&str>) {
     ensure_dispatching(state);
     let job_id = entry.id().to_string();
     if let Err(entry) = state.stack_previews().line.submit(entry, before) {
@@ -201,7 +201,7 @@ pub(super) struct StackLine;
 impl<S: StackHost> DispatchRules<S> for StackLine {
     const NAME: &'static str = "stack";
     const LANES: &'static [Lane] = &[Lane::Main, Lane::Quick];
-    fn line(state: &S) -> &crate::server::job_line::JobLine {
+    fn line(state: &S) -> &crate::server::job_line::JobLine<S> {
         &state.stack_previews().line
     }
     fn turn(state: &S, id: &str) -> Turn {
@@ -225,13 +225,14 @@ pub(super) fn ensure_dispatching<S: StackHost>(state: &Arc<S>) {
     state
         .stack_previews()
         .line
-        .ensure_dispatching::<S, StackLine>(state);
+        .ensure_dispatching::<StackLine>(state);
 }
 
 /// A stack build on the line.
 pub(super) struct BuildWork<S>(std::marker::PhantomData<fn() -> S>);
 
 impl<S: StackHost> LineWork for BuildWork<S> {
+    type Host = S;
     type Spec = BuildRequest;
     /// `None` when the build was prepared at its turn into another build,
     /// or could not be prepared.
@@ -241,8 +242,8 @@ impl<S: StackHost> LineWork for BuildWork<S> {
     /// reads its WCS and score caches.
     const NEEDS: Needs = Needs::ThisServer;
 
-    fn execute(spec: BuildRequest, worker: &Worker<'_>) -> Option<BuildOutput> {
-        let prepared = prepare_at_turn(&spec, &worker.server::<S>(), worker.stop_flag())?;
+    fn execute(spec: BuildRequest, worker: &Worker<'_, S>) -> Option<BuildOutput> {
+        let prepared = prepare_at_turn(&spec, &worker.server(), worker.stop_flag())?;
         Some(execute_build::<S>(prepared, worker))
     }
 }

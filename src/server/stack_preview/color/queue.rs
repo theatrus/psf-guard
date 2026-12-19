@@ -344,6 +344,7 @@ fn requeue_stopped_color<S: StackHost>(state: &S, job_id: &str) -> bool {
 struct ColorWork<S>(std::marker::PhantomData<fn() -> S>);
 
 impl<S: StackHost> super::super::LineWork for ColorWork<S> {
+    type Host = S;
     type Spec = ColorRequest;
     type Output = ();
     /// It reads this server's catalog to prepare the composition at its
@@ -351,8 +352,8 @@ impl<S: StackHost> super::super::LineWork for ColorWork<S> {
     /// progress on the composition, and writes the color index itself.
     const NEEDS: super::super::Needs = super::super::Needs::ThisServer;
 
-    fn execute(spec: ColorRequest, worker: &super::super::Worker<'_>) {
-        let state = &worker.server::<S>();
+    fn execute(spec: ColorRequest, worker: &super::super::Worker<'_, S>) {
+        let state = &worker.server();
         if let Some(prepared) = prepare_color_at_turn(&spec, state, worker.stop_flag()) {
             run_color_job(state, prepared, worker.stop_flag().clone());
         }

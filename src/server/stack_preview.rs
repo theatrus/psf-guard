@@ -983,7 +983,7 @@ pub struct StackPreviewManager<S: StackHost> {
     /// worker they share. A color composition a person asked for that
     /// prepares nothing at length runs in its quick lane, beside the worker
     /// rather than behind it.
-    line: crate::server::job_line::JobLine,
+    line: crate::server::job_line::JobLine<S>,
     /// What a server stop interrupted, for the journal's last write.
     stop_record: journal::StopRecord,
     /// One look at a time for a re-apply to start.

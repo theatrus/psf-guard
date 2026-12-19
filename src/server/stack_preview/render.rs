@@ -138,14 +138,15 @@ pub(super) struct RenderSpec {
 }
 
 impl<S: StackHost> LineWork for RenderWork<S> {
+    type Host = S;
     type Spec = RenderSpec;
     type Output = ();
     /// It reads the build's FITS from this server's stack cache and records
     /// each channel's progress on the build.
     const NEEDS: Needs = Needs::ThisServer;
 
-    fn execute(spec: RenderSpec, worker: &Worker<'_>) {
-        let state = &worker.server::<S>();
+    fn execute(spec: RenderSpec, worker: &Worker<'_, S>) {
+        let state = &worker.server();
         let Some(ctx) = state.get_database(&spec.database_id) else {
             return;
         };

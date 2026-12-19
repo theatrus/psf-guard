@@ -207,9 +207,9 @@ pub(super) fn job_priority(automatic: bool) -> crate::concurrency::Priority {
 /// Stack each channel of a prepared build, recording how each one went.
 pub(super) fn execute_build<S: StackHost>(
     prepared: PreparedJob,
-    worker: &Worker<'_>,
+    worker: &Worker<'_, S>,
 ) -> BuildOutput {
-    let state = &worker.server::<S>();
+    let state = &worker.server();
     let cancel = worker.stop_flag();
     let job_id = prepared.public.job_id.clone();
     let database_id = prepared.public.database_id.clone();

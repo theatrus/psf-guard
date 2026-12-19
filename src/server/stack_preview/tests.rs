@@ -2348,7 +2348,7 @@ fn publish(
 }
 
 /// Put a test entry in the line, dispatched like any other.
-fn submit_test_entry(state: &Arc<AppState>, entry: crate::server::job_line::Entry) {
+fn submit_test_entry(state: &Arc<AppState>, entry: crate::server::job_line::Entry<AppState>) {
     ensure_dispatching(state);
     assert!(state.jobs.stack_previews.line.submit(entry, None).is_ok());
 }

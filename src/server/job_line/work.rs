@@ -31,10 +31,10 @@ pub enum Needs {
 }
 
 /// What a worker offers the work it runs.
-pub struct Worker<'a> {
+pub struct Worker<'a, H> {
     stop: &'a Stop,
     priority: Priority,
-    server: Option<&'a LineServer>,
+    server: Option<&'a Arc<H>>,
 }
 
 /// What a line's work reads from the server it runs on: the server's stop,
@@ -50,33 +50,9 @@ pub trait LineHost: Send + Sync + 'static {
     fn runtime(&self) -> Option<tokio::runtime::Handle>;
 }
 
-/// The server a line's dispatcher runs its work on, as each task receives
-/// it. The line takes no host type: each task reads the host its line was
-/// started with through [`LineServer::get`].
-#[derive(Clone)]
-pub struct LineServer(Arc<dyn std::any::Any + Send + Sync>);
-
-impl LineServer {
-    pub fn new<H: Send + Sync + 'static>(host: Arc<H>) -> Self {
-        Self(host)
-    }
-
-    /// The host.
-    ///
-    /// # Panics
-    ///
-    /// When the line was started with another host type. A line's entries
-    /// are written for the host its dispatcher is started with.
-    pub fn get<H: Send + Sync + 'static>(&self) -> Arc<H> {
-        Arc::clone(&self.0)
-            .downcast::<H>()
-            .unwrap_or_else(|_| panic!("a line's work reads the host its line was started with"))
-    }
-}
-
-impl<'a> Worker<'a> {
+impl<'a, H> Worker<'a, H> {
     /// This server's own worker.
-    pub fn this_server(server: &'a LineServer, stop: &'a Stop, priority: Priority) -> Self {
+    pub fn this_server(server: &'a Arc<H>, stop: &'a Stop, priority: Priority) -> Self {
         Self {
             stop,
             priority,
@@ -100,15 +76,18 @@ impl<'a> Worker<'a> {
     ///
     /// On a worker that is not this server. Only work whose
     /// [`LineWork::NEEDS`] is [`Needs::ThisServer`] calls it.
-    pub fn server<H: Send + Sync + 'static>(&self) -> Arc<H> {
-        self.server
-            .expect("work that reads this server's state runs on this server")
-            .get()
+    pub fn server(&self) -> Arc<H> {
+        Arc::clone(
+            self.server
+                .expect("work that reads this server's state runs on this server"),
+        )
     }
 }
 
 /// One kind of work on the line.
 pub trait LineWork {
+    /// The server the work's coordinator runs on.
+    type Host;
     /// Everything the work needs, prepared by the coordinator.
     type Spec: Serialize + DeserializeOwned + Send + 'static;
     /// What the work made, for the coordinator to publish.
@@ -118,24 +97,24 @@ pub trait LineWork {
 
     /// Run the work from its spec, on the worker, with its lane's lease
     /// held. Blocking.
-    fn execute(spec: Self::Spec, worker: &Worker<'_>) -> Self::Output;
+    fn execute(spec: Self::Spec, worker: &Worker<'_, Self::Host>) -> Self::Output;
 }
 
 /// Work in the line, as its dispatcher sees it: something to run, or to
 /// settle unrun once it was stopped while it waited.
-pub trait Task: Send + 'static {
+pub trait Task<H>: Send + 'static {
     /// What a person is waiting on while it runs, as "a stack build".
     fn what(&self) -> &'static str;
     /// Run the work on `worker`, then publish what it made on this server.
-    fn run(self: Box<Self>, server: &LineServer, worker: &Worker<'_>);
+    fn run(self: Box<Self>, server: &Arc<H>, worker: &Worker<'_, H>);
     /// It was stopped before it ran.
-    fn stopped(self: Box<Self>, server: &LineServer);
+    fn stopped(self: Box<Self>, server: &Arc<H>);
     /// The work as a future, for work that spends its time waiting on
     /// async I/O, such as a WBPP run that watches PixInsight for hours.
     /// When this returns a future, the dispatcher awaits it on the runtime
     /// with the lane's lease held, and does not call [`Task::run`]. `stop`
     /// is the entry's: Stop on the entry reaches the work through it.
-    fn take_future(&mut self, _server: &LineServer, _stop: &Stop) -> Option<TaskFuture> {
+    fn take_future(&mut self, _server: &Arc<H>, _stop: &Stop) -> Option<TaskFuture> {
         None
     }
 }
@@ -228,13 +207,12 @@ fn guarded(step: impl FnOnce(), on_success: Ending) -> Ending {
     }
 }
 
-impl<W: LineWork + 'static, H: Send + Sync + 'static> Task for Submission<W, H> {
+impl<W: LineWork<Host = H> + 'static, H: Send + Sync + 'static> Task<H> for Submission<W, H> {
     fn what(&self) -> &'static str {
         self.what
     }
 
-    fn run(self: Box<Self>, server: &LineServer, worker: &Worker<'_>) {
-        let state = &server.get::<H>();
+    fn run(self: Box<Self>, state: &Arc<H>, worker: &Worker<'_, H>) {
         let Self {
             spec,
             starts,
@@ -263,8 +241,7 @@ impl<W: LineWork + 'static, H: Send + Sync + 'static> Task for Submission<W, H> 
         }
     }
 
-    fn stopped(self: Box<Self>, server: &LineServer) {
-        let state = &server.get::<H>();
+    fn stopped(self: Box<Self>, state: &Arc<H>) {
         let Self {
             stopped, finally, ..
         } = *self;

@@ -43,9 +43,7 @@ pub mod latest;
 mod tracked;
 mod work;
 pub use dispatch::{DispatchRules, Turn};
-pub use work::{
-    Ending, LineHost, LineServer, LineWork, Needs, Submission, Task, TaskFuture, Worker,
-};
+pub use work::{Ending, LineHost, LineWork, Needs, Submission, Task, TaskFuture, Worker};
 
 /// Where an entry runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -71,19 +69,19 @@ pub enum Tier {
 }
 
 /// Work in the line.
-pub struct Entry {
+pub struct Entry<H> {
     id: String,
     lane: Lane,
     stop: Stop,
-    task: Box<dyn Task>,
+    task: Box<dyn Task<H>>,
     holds: Vec<String>,
     blocked_by: Vec<String>,
     tier: Tier,
 }
 
-impl Entry {
+impl<H> Entry<H> {
     /// `task` to run on `lane`, stopped by `stop`, followed by `id`.
-    pub fn new(id: impl Into<String>, lane: Lane, stop: Stop, task: Box<dyn Task>) -> Self {
+    pub fn new(id: impl Into<String>, lane: Lane, stop: Stop, task: Box<dyn Task<H>>) -> Self {
         Self {
             id: id.into(),
             lane,
@@ -122,7 +120,7 @@ impl Entry {
 }
 
 /// A place in the main lane's line.
-enum Place {
+enum Place<H> {
     /// For work still being prepared, holding `holds` meanwhile.
     Held {
         id: String,
@@ -136,10 +134,10 @@ enum Place {
         hold_for: Duration,
         since: Option<Instant>,
     },
-    Work(Entry),
+    Work(Entry<H>),
 }
 
-impl Place {
+impl<H> Place<H> {
     fn id(&self) -> &str {
         match self {
             Self::Held { id, .. } | Self::Reserved { id, .. } => id,
@@ -184,12 +182,11 @@ struct RunningEntry {
     stop: Stop,
 }
 
-#[derive(Default)]
-struct LineState {
+struct LineState<H> {
     /// The main lane's line, in the order it runs. A person can change it.
-    order: Vec<Place>,
+    order: Vec<Place<H>>,
     /// The quick lane's line, in the order entries joined.
-    quick: VecDeque<Entry>,
+    quick: VecDeque<Entry<H>>,
     main_busy: bool,
     quick_busy: bool,
     /// The keys the work running on each lane holds.
@@ -208,7 +205,25 @@ struct LineState {
     outside: HashMap<String, usize>,
 }
 
-impl LineState {
+impl<H> Default for LineState<H> {
+    fn default() -> Self {
+        Self {
+            order: Vec::new(),
+            quick: VecDeque::new(),
+            main_busy: false,
+            quick_busy: false,
+            main_holds: Vec::new(),
+            quick_holds: Vec::new(),
+            main_running: None,
+            quick_running: None,
+            preempted: Default::default(),
+            reservations: 0,
+            outside: HashMap::new(),
+        }
+    }
+}
+
+impl<H> LineState<H> {
     fn busy(&mut self, lane: Lane) -> &mut bool {
         match lane {
             Lane::Main => &mut self.main_busy,
@@ -280,7 +295,7 @@ impl LineState {
 
     /// Whether `entry` is blocked: whether anything other than the entry
     /// itself has one of the keys it is [`Entry::blocked_by`].
-    fn is_blocked(&self, entry: &Entry) -> bool {
+    fn is_blocked(&self, entry: &Entry<H>) -> bool {
         !entry.blocked_by.is_empty() && self.holds_any_except(&entry.blocked_by, Some(&entry.id))
     }
 
@@ -289,7 +304,7 @@ impl LineState {
     }
 
     /// Take out the first entry of `lane` that was asked to stop.
-    fn take_stopped(&mut self, lane: Lane) -> Option<Entry> {
+    fn take_stopped(&mut self, lane: Lane) -> Option<Entry<H>> {
         match lane {
             Lane::Main => {
                 let index = self.order.iter().position(
@@ -323,11 +338,11 @@ impl LineState {
         &mut self,
         lane: Lane,
         automatic_may_start: bool,
-    ) -> Result<Entry, Option<Instant>> {
+    ) -> Result<Entry<H>, Option<Instant>> {
         // An automatic entry passed over only because a person's work runs
         // elsewhere is looked at again shortly.
         let mut gated = false;
-        let mut may_run = |entry: &Entry, state: &Self| {
+        let mut may_run = |entry: &Entry<H>, state: &Self| {
             if state.is_blocked(entry) {
                 return false;
             }
@@ -392,9 +407,8 @@ impl LineState {
 pub const AUTOMATIC_GATE_POLL: Duration = Duration::from_millis(250);
 
 /// One line of work and its lanes.
-#[derive(Default)]
-pub struct JobLine {
-    state: Arc<Mutex<LineState>>,
+pub struct JobLine<H> {
+    state: Arc<Mutex<LineState<H>>>,
     /// Wakes the dispatchers when the line or a lane changes. Private:
     /// callers report a change through [`JobLine::changed`] and the other
     /// methods, which wake the dispatchers.
@@ -408,24 +422,14 @@ pub struct JobLine {
 /// A key held from outside the line, until it is dropped.
 #[must_use = "the key is let go as soon as the hold is dropped"]
 pub struct KeyHold {
-    state: Arc<Mutex<LineState>>,
+    state: Arc<dyn Release>,
     wakeup: Arc<Notify>,
     key: String,
 }
 
 impl Drop for KeyHold {
     fn drop(&mut self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(count) = state.outside.get_mut(&self.key) {
-            *count -= 1;
-            if *count == 0 {
-                state.outside.remove(&self.key);
-            }
-        }
-        drop(state);
+        self.state.let_go(&self.key);
         self.wakeup.notify_waiters();
     }
 }
@@ -434,26 +438,47 @@ impl Drop for KeyHold {
 /// when it is dropped.
 #[must_use = "the lane is free again as soon as the lease is dropped"]
 pub struct Lease {
-    state: Arc<Mutex<LineState>>,
+    state: Arc<dyn Release>,
     wakeup: Arc<Notify>,
     lane: Lane,
 }
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *state.busy(self.lane) = false;
-        state.running_holds(self.lane).clear();
+        self.state.end_turn(self.lane);
+        self.wakeup.notify_waiters();
+    }
+}
+
+/// What a [`Lease`] or a [`KeyHold`] changes in its line when it is
+/// dropped. Neither depends on the line's host type.
+trait Release: Send + Sync {
+    /// The lane is free again.
+    fn end_turn(&self, lane: Lane);
+    /// One hold on `key` from outside the line ends.
+    fn let_go(&self, key: &str);
+}
+
+impl<H: 'static> Release for Mutex<LineState<H>> {
+    fn end_turn(&self, lane: Lane) {
+        let mut state = self.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        *state.busy(lane) = false;
+        state.running_holds(lane).clear();
         // A person's entry that joined after the work's kind asked whether
         // it was preempted leaves no mark for a later job under the id.
-        if let Some(ran) = state.running(self.lane).take() {
+        if let Some(ran) = state.running(lane).take() {
             state.preempted.remove(&ran.id);
         }
-        drop(state);
-        self.wakeup.notify_waiters();
+    }
+
+    fn let_go(&self, key: &str) {
+        let mut state = self.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(count) = state.outside.get_mut(key) {
+            *count -= 1;
+            if *count == 0 {
+                state.outside.remove(key);
+            }
+        }
     }
 }
 
@@ -514,16 +539,16 @@ impl<T> Reply<T> {
 
 /// A reservation waiting for the main lane, counted until it is granted
 /// or its caller gives up.
-struct Reserving<'a>(&'a JobLine);
+struct Reserving<'a, H: 'static>(&'a JobLine<H>);
 
-impl<'a> Reserving<'a> {
-    fn new(line: &'a JobLine) -> Self {
+impl<'a, H: 'static> Reserving<'a, H> {
+    fn new(line: &'a JobLine<H>) -> Self {
         line.lock().reservations += 1;
         Self(line)
     }
 }
 
-impl Drop for Reserving<'_> {
+impl<H: 'static> Drop for Reserving<'_, H> {
     fn drop(&mut self) {
         self.0.lock().reservations -= 1;
         self.0.wake();
@@ -531,24 +556,35 @@ impl Drop for Reserving<'_> {
 }
 
 /// What a dispatcher does next.
-pub enum Dispatch {
+pub enum Dispatch<H> {
     /// Run this entry's work, holding the lease while it runs.
     Run {
         id: String,
         stop: Stop,
-        task: Box<dyn Task>,
+        task: Box<dyn Task<H>>,
         lease: Lease,
     },
     /// The entry was stopped while it waited: settle it without running it.
-    Stopped { id: String, task: Box<dyn Task> },
+    Stopped { id: String, task: Box<dyn Task<H>> },
 }
 
-impl JobLine {
+impl<H> Default for JobLine<H> {
+    fn default() -> Self {
+        Self {
+            state: Arc::default(),
+            wakeup: Arc::default(),
+            tracked: tracked::Tracked::default(),
+            dispatchers: Mutex::default(),
+        }
+    }
+}
+
+impl<H: 'static> JobLine<H> {
     pub fn new() -> Self {
         Self::default()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, LineState> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, LineState<H>> {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -556,7 +592,7 @@ impl JobLine {
 
     fn lease(&self, lane: Lane) -> Lease {
         Lease {
-            state: Arc::clone(&self.state),
+            state: Arc::clone(&self.state) as Arc<dyn Release>,
             wakeup: Arc::clone(&self.wakeup),
             lane,
         }
@@ -661,7 +697,7 @@ impl JobLine {
         let key = key.into();
         *self.lock().outside.entry(key.clone()).or_default() += 1;
         KeyHold {
-            state: Arc::clone(&self.state),
+            state: Arc::clone(&self.state) as Arc<dyn Release>,
             wakeup: Arc::clone(&self.wakeup),
             key,
         }
@@ -684,7 +720,7 @@ impl JobLine {
     /// under the same id stays as it is, and this entry is handed back; the
     /// tracked stop flag of that id is set back to the queued work's, so a
     /// stop still reaches it.
-    pub fn submit(&self, entry: Entry, before: Option<&str>) -> Result<(), Entry> {
+    pub fn submit(&self, entry: Entry<H>, before: Option<&str>) -> Result<(), Entry<H>> {
         {
             let mut state = self.lock();
             // A person's work stops automatic work running on its lane,
@@ -1031,7 +1067,11 @@ impl JobLine {
 
     /// What `lane`'s dispatcher does next, now: settle an entry stopped
     /// while it waited, or run the next entry while the lane is free.
-    fn try_next(&self, lane: Lane, automatic_may_start: bool) -> Result<Dispatch, Option<Instant>> {
+    fn try_next(
+        &self,
+        lane: Lane,
+        automatic_may_start: bool,
+    ) -> Result<Dispatch<H>, Option<Instant>> {
         let mut state = self.lock();
         if let Some(entry) = state.take_stopped(lane) {
             // The keys it held are free now: entries blocked by them, in
@@ -1065,7 +1105,7 @@ impl JobLine {
 
     /// Wait for what `lane`'s dispatcher does next. A reserved turn that
     /// holds the lane is looked at again when it runs out.
-    pub async fn next(&self, lane: Lane) -> Dispatch {
+    pub async fn next(&self, lane: Lane) -> Dispatch<H> {
         self.next_when(lane, || true).await
     }
 
@@ -1073,7 +1113,11 @@ impl JobLine {
     /// `automatic_may_start` returns false, such as while a person's work
     /// runs elsewhere on the server. Automatic entries passed over are
     /// looked at again every [`AUTOMATIC_GATE_POLL`].
-    pub async fn next_when(&self, lane: Lane, automatic_may_start: impl Fn() -> bool) -> Dispatch {
+    pub async fn next_when(
+        &self,
+        lane: Lane,
+        automatic_may_start: impl Fn() -> bool,
+    ) -> Dispatch<H> {
         loop {
             let notified = self.wakeup.notified();
             tokio::pin!(notified);
@@ -1094,7 +1138,7 @@ impl JobLine {
     }
 }
 
-impl JobLine {
+impl<H: 'static> JobLine<H> {
     /// Take a place out of the line, whatever is in it, for tests that stand
     /// in for the work's own end.
     #[cfg(test)]
@@ -1115,30 +1159,30 @@ pub(crate) mod testing {
 
     struct Run(Option<Box<dyn FnOnce() + Send>>);
 
-    impl Task for Run {
+    impl<H> Task<H> for Run {
         fn what(&self) -> &'static str {
             "a test entry"
         }
-        fn run(self: Box<Self>, _server: &LineServer, _worker: &Worker<'_>) {
+        fn run(self: Box<Self>, _server: &Arc<H>, _worker: &Worker<'_, H>) {
             if let Some(run) = self.0 {
                 run();
             }
         }
-        fn stopped(self: Box<Self>, _server: &LineServer) {}
+        fn stopped(self: Box<Self>, _server: &Arc<H>) {}
     }
 
     /// An entry that does nothing when it runs.
-    pub(crate) fn entry(id: &str, lane: Lane, stop: Stop) -> Entry {
+    pub(crate) fn entry<H>(id: &str, lane: Lane, stop: Stop) -> Entry<H> {
         Entry::new(id, lane, stop, Box::new(Run(None)))
     }
 
     /// An entry that runs `run` on the worker.
-    pub(crate) fn entry_running(
+    pub(crate) fn entry_running<H>(
         id: &str,
         lane: Lane,
         stop: Stop,
         run: impl FnOnce() + Send + 'static,
-    ) -> Entry {
+    ) -> Entry<H> {
         Entry::new(id, lane, stop, Box::new(Run(Some(Box::new(run)))))
     }
 }
@@ -1151,14 +1195,14 @@ mod tests {
     /// A task that reports whether it ran or was stopped.
     struct Probe(std::sync::mpsc::Sender<(&'static str, String)>, String);
 
-    impl Task for Probe {
+    impl<H> Task<H> for Probe {
         fn what(&self) -> &'static str {
             "a probe"
         }
-        fn run(self: Box<Self>, _server: &LineServer, _worker: &Worker<'_>) {
+        fn run(self: Box<Self>, _server: &Arc<H>, _worker: &Worker<'_, H>) {
             self.0.send(("ran", self.1)).unwrap();
         }
-        fn stopped(self: Box<Self>, _server: &LineServer) {
+        fn stopped(self: Box<Self>, _server: &Arc<H>) {
             self.0.send(("stopped", self.1)).unwrap();
         }
     }
@@ -1167,13 +1211,13 @@ mod tests {
         id: &str,
         lane: Lane,
         sender: &std::sync::mpsc::Sender<(&'static str, String)>,
-    ) -> (Entry, Stop) {
+    ) -> (Entry<()>, Stop) {
         let stop = Stop::new();
         let task = Box::new(Probe(sender.clone(), id.to_string()));
         (Entry::new(id, lane, stop.clone(), task), stop)
     }
 
-    fn id_of(dispatch: &Dispatch) -> (&'static str, &str) {
+    fn id_of(dispatch: &Dispatch<()>) -> (&'static str, &str) {
         match dispatch {
             Dispatch::Run { id, .. } => ("run", id),
             Dispatch::Stopped { id, .. } => ("stopped", id),
@@ -1285,7 +1329,7 @@ mod tests {
     #[test]
     fn a_tracked_job_keeps_its_stop_flag_and_journal_record() {
         let (sender, _) = std::sync::mpsc::channel();
-        let line = JobLine::new();
+        let line = JobLine::<()>::new();
         let queued = line.track("build");
         line.set_journal("build", &serde_json::json!({"project": 1}));
         line.submit(

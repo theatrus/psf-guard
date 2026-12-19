@@ -408,11 +408,12 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
    (`server/stack_preview/host.rs`) holds every read above, and the
    module's work types, line holders, `StackPreviewManager` and helpers
    are generic over it. `AppState` is the one host
-   (`server/stack_host.rs`). The job line (`job_line`) stays one type for
-   every kind of work: a task gets the server as a `LineServer` and asks
-   for its own host type from it, a line's dispatch rules are a trait
-   (`DispatchRules`), and each kind of catalog work names its host
-   (`CatalogWork::Host`). The route handlers still take `AppState`.
+   (`server/stack_host.rs`). The job line takes the server's type: a
+   line, its entries and its tasks are generic over it (`JobLine<H>`,
+   `Task<H>`, `Worker<'_, H>`), a line's dispatch rules are a trait
+   (`DispatchRules<H>`), and each kind of work names its server
+   (`LineWork::Host`, `CatalogWork::Host`). Leases and key holds stay one
+   type for every line. The route handlers still take `AppState`.
 2. Open: `job_line`, `storage`, `database_context` and the other server
    modules `stack_preview` uses move below the server or behind the
    trait, as they did for `director`; then the route handlers become

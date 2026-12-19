@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use super::{Dispatch, JobLine, Lane, LineHost, LineServer, Worker};
+use super::{Dispatch, JobLine, Lane, LineHost, Worker};
 use crate::concurrency::Priority;
 
 /// How an entry runs, decided when it starts: a person can adopt
@@ -24,7 +24,7 @@ pub trait DispatchRules<H>: 'static {
     /// The lanes that get a dispatcher.
     const LANES: &'static [Lane];
     /// The line, read from the server.
-    fn line(state: &H) -> &JobLine;
+    fn line(state: &H) -> &JobLine<H>;
     /// How the entry with the given id runs.
     fn turn(state: &H, id: &str) -> Turn;
     /// Whether an automatic entry may start now. While this returns false,
@@ -33,9 +33,9 @@ pub trait DispatchRules<H>: 'static {
     fn automatic_may_start(state: &H) -> bool;
 }
 
-impl JobLine {
+impl<H: LineHost> JobLine<H> {
     /// Start the dispatcher of each lane in `rules` that has none running.
-    pub fn ensure_dispatching<H: LineHost, R: DispatchRules<H>>(&self, state: &Arc<H>) {
+    pub fn ensure_dispatching<R: DispatchRules<H>>(&self, state: &Arc<H>) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             tracing::warn!("No runtime to dispatch the {} line on", R::NAME);
             return;
@@ -62,12 +62,11 @@ impl JobLine {
 /// A lane's dispatcher: runs each entry in order on this server, and settles
 /// each entry that was stopped while queued.
 async fn dispatch<H: LineHost, R: DispatchRules<H>>(state: Arc<H>, lane: Lane) {
-    let server = LineServer::new(Arc::clone(&state));
     loop {
         let next = R::line(&state)
             .next_when(lane, || R::automatic_may_start(&state))
             .await;
-        let (state, server) = (Arc::clone(&state), server.clone());
+        let state = Arc::clone(&state);
         match next {
             Dispatch::Run {
                 id,
@@ -75,7 +74,7 @@ async fn dispatch<H: LineHost, R: DispatchRules<H>>(state: Arc<H>, lane: Lane) {
                 mut task,
                 lease,
             } => {
-                if let Some(work) = task.take_future(&server, &stop) {
+                if let Some(work) = task.take_future(&state, &stop) {
                     // Awaited on the runtime, which drops it when the
                     // server stops, as it drops other async work.
                     tokio::spawn(async move {
@@ -89,14 +88,14 @@ async fn dispatch<H: LineHost, R: DispatchRules<H>>(state: Arc<H>, lane: Lane) {
                     .pauses_background_work
                     .then(|| state.begin_named_interactive_job(task.what()));
                 tokio::task::spawn_blocking(move || {
-                    let worker = Worker::this_server(&server, &stop, turn.priority);
-                    task.run(&server, &worker);
+                    let worker = Worker::this_server(&state, &stop, turn.priority);
+                    task.run(&state, &worker);
                     drop(person);
                     drop(lease);
                 });
             }
             Dispatch::Stopped { task, .. } => {
-                tokio::task::spawn_blocking(move || task.stopped(&server));
+                tokio::task::spawn_blocking(move || task.stopped(&state));
             }
         }
     }
