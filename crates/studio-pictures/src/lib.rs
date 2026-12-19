@@ -5,6 +5,7 @@
 //! of the server's routes or state; what writing a picture needs from the
 //! server is the `host::StudioHost` trait.
 
+pub mod connect_routes;
 pub mod connects;
 pub mod document_routes;
 pub mod home_moves;

@@ -20,7 +20,7 @@ use std::{
 use crate::server::state::AppState;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::{
-    auth_registry::{AuthRegistry, AuthTokenRecord, AuthUserRecord, TokenScope, TOKEN_PREFIX},
+    auth_registry::{AuthRegistry, AuthTokenRecord, AuthUserRecord, TokenScope},
     config::ServerAuthConfig,
 };
 
@@ -798,7 +798,7 @@ pub async fn authorize_api(
     // A bearer token wins over any cookie the client also sent: a script that
     // presents one wants to be judged by it.
     let (username, role, api_token, scope, studio_writes) =
-        if let Some(secret) = bearer_token(request.headers()) {
+        if let Some(secret) = psf_guard_core::auth_registry::bearer_token(request.headers()) {
             let Some(grant) = auth.token_access(secret) else {
                 return (
                     StatusCode::UNAUTHORIZED,
@@ -951,23 +951,6 @@ fn same_origin_request_is_https(headers: &HeaderMap) -> Option<bool> {
         return None;
     }
     Some(scheme_is_https)
-}
-
-/// The secret from `Authorization: Bearer psfg_…`. Other bearer values are
-/// not ours (remote sync keys live on routes this middleware skips) and read
-/// as no token, so the cookie still gets its turn.
-pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
-    let value = headers
-        .get(axum::http::header::AUTHORIZATION)?
-        .to_str()
-        .ok()?
-        .trim();
-    let (scheme, rest) = value.split_once(' ')?;
-    if !scheme.eq_ignore_ascii_case("bearer") {
-        return None;
-    }
-    let secret = rest.trim();
-    secret.starts_with(TOKEN_PREFIX).then_some(secret)
 }
 
 fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -1760,7 +1743,7 @@ mod tests {
             axum::http::header::AUTHORIZATION,
             HeaderValue::from_static("Bearer psfw_0123"),
         );
-        assert_eq!(bearer_token(&headers), None);
+        assert_eq!(psf_guard_core::auth_registry::bearer_token(&headers), None);
     }
 
     #[test]

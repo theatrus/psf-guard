@@ -86,7 +86,6 @@ pub mod state;
 pub mod static_file_service;
 pub mod storage;
 pub mod storage_settings;
-pub mod studio_connect;
 #[cfg(test)]
 mod studio_documents_tests;
 pub mod studio_home;

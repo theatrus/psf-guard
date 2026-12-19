@@ -22,3 +22,38 @@ pub trait StudioHost: Send + Sync + 'static {
     /// Runs on a blocking thread.
     fn forget_studio_renders(&self, database: &str, document_id: &str);
 }
+
+/// A Studio token minted when a person approves a PSF Studio connect.
+#[derive(Debug, Clone)]
+pub struct StudioToken {
+    /// The secret, which PSF Studio keeps.
+    pub token: String,
+    pub username: String,
+    /// The role of the account the token belongs to.
+    pub role: psf_guard_core::auth_registry::AccessRole,
+    pub expires_at: Option<i64>,
+}
+
+/// The server's sign-in, as connecting PSF Studio uses it.
+pub trait StudioSignIn: Send + Sync + 'static {
+    /// The connects waiting for approval, and link tickets.
+    fn studio_connects(&self) -> &crate::connects::StudioConnects;
+    /// Whether the server has user accounts. Without them PSF Studio
+    /// connects without a code.
+    fn has_sign_in(&self) -> bool;
+    /// Spends one sign-in attempt. False when too many were spent lately;
+    /// true on a server without user accounts.
+    fn claim_sign_in_attempt(&self) -> bool;
+    /// Mints a Studio token for `username`, named `label`, lasting `days`.
+    /// Writes the account file, so it runs on a blocking thread.
+    fn mint_studio_token(
+        &self,
+        username: &str,
+        label: &str,
+        days: u32,
+    ) -> Result<StudioToken, psf_guard_api::error::AppError>;
+    /// Revokes the Studio token whose secret is `secret`: 404 when no
+    /// token has it. Writes the account file, so it runs on a blocking
+    /// thread.
+    fn revoke_studio_token(&self, secret: &str) -> Result<(), psf_guard_api::error::AppError>;
+}

@@ -17,7 +17,7 @@ use psf_guard_stack_preview::automatic::AutomaticStackRefresh;
 use psf_guard_stack_preview::catalog::StackCatalog;
 use psf_guard_stack_preview::host::{StackCatalogs, StackHost, StackUpkeep};
 use psf_guard_stack_preview::StackPreviewManager;
-use psf_guard_studio_pictures::host::StudioHost;
+use psf_guard_studio_pictures::host::{StudioHost, StudioSignIn, StudioToken};
 use rusqlite::Connection;
 
 impl InteractiveWork for AppState {
@@ -170,6 +170,68 @@ impl StudioHost for AppState {
         if let Some(ctx) = self.get_database(database) {
             psf_guard_stack_preview::studio_render::sweep::forget(&ctx.cache_dir_path, document_id);
         }
+    }
+}
+
+impl StudioSignIn for AppState {
+    fn studio_connects(&self) -> &psf_guard_studio_pictures::connects::StudioConnects {
+        &self.studio.connects
+    }
+    fn has_sign_in(&self) -> bool {
+        self.access.server_auth().is_some()
+    }
+    fn claim_sign_in_attempt(&self) -> bool {
+        self.access
+            .server_auth()
+            .is_none_or(|auth| auth.claim_login_slot())
+    }
+    fn mint_studio_token(
+        &self,
+        username: &str,
+        label: &str,
+        days: u32,
+    ) -> Result<StudioToken, psf_guard_api::error::AppError> {
+        use psf_guard_api::error::AppError;
+        use psf_guard_core::auth_registry::{AccessRole, AuthRegistry, TokenScope};
+        let auth = self.access.server_auth().ok_or_else(|| {
+            AppError::BadRequest(
+                "This server has no sign-in, so PSF Studio connects without a token".to_string(),
+            )
+        })?;
+        let registry = AuthRegistry::path_for_database_registry(
+            &crate::server::registry_edits::require_registry_path(self)?,
+        );
+        let minted = auth
+            .create_token(
+                &registry,
+                username,
+                label,
+                true,
+                Some(days),
+                TokenScope::Studio,
+            )
+            .map_err(|error| AppError::BadRequest(error.to_string()))?;
+        let role = auth
+            .token_access(&minted.token)
+            .map_or(AccessRole::ReadOnly, |grant| grant.user_role);
+        Ok(StudioToken {
+            token: minted.token,
+            username: minted.summary.username,
+            role,
+            expires_at: minted.summary.expires_at,
+        })
+    }
+    fn revoke_studio_token(&self, secret: &str) -> Result<(), psf_guard_api::error::AppError> {
+        use psf_guard_api::error::AppError;
+        let auth = self.access.server_auth().ok_or_else(|| {
+            AppError::BadRequest("Send the PSF Studio token to revoke".to_string())
+        })?;
+        let id = auth.token_id_of(secret).ok_or(AppError::NotFound)?;
+        let registry = psf_guard_core::auth_registry::AuthRegistry::path_for_database_registry(
+            &crate::server::registry_edits::require_registry_path(self)?,
+        );
+        auth.revoke_token(&registry, &id, None)
+            .map_err(|error| AppError::BadRequest(error.to_string()))
     }
 }
 

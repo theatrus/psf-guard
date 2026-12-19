@@ -826,7 +826,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::server::user_admin::CreateUserRequest>(),
             declaration::<crate::server::user_admin::UpdateUserRequest>(),
             declaration::<crate::server::auth::AuthTokenSummary>(),
-            declaration::<crate::server::studio_connect::WaitingConnect>(),
+            declaration::<psf_guard_studio_pictures::connect_routes::WaitingConnect>(),
             declaration::<crate::server::user_admin::CreateTokenRequest>(),
             declaration::<crate::server::auth::MintedToken>(),
         ]],

@@ -8,16 +8,26 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/auth/status", get(auth::status))
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
-        .route("/auth/studio/connect", post(studio_connect::connect_route))
+        .route(
+            "/auth/studio/connect",
+            post(psf_guard_studio_pictures::connect_routes::connect_route),
+        )
         .route(
             "/auth/studio/approve",
-            get(studio_connect::waiting_route).post(studio_connect::approve_route),
+            get(psf_guard_studio_pictures::connect_routes::waiting_route)
+                .post(psf_guard_studio_pictures::connect_routes::approve_route),
         )
-        .route("/auth/studio/ticket", post(studio_connect::ticket_route))
-        .route("/auth/studio/token", post(studio_connect::token_route))
+        .route(
+            "/auth/studio/ticket",
+            post(psf_guard_studio_pictures::connect_routes::ticket_route),
+        )
+        .route(
+            "/auth/studio/token",
+            post(psf_guard_studio_pictures::connect_routes::token_route),
+        )
         .route(
             "/auth/studio/disconnect",
-            post(studio_connect::disconnect_route),
+            post(psf_guard_studio_pictures::connect_routes::disconnect_route),
         )
         .route(
             "/auth/users",

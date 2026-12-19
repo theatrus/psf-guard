@@ -1,4 +1,4 @@
-//! Connecting PSF Studio to this server: a short code approved in the
+//! Connecting PSF Studio to a server: a short code approved in the
 //! browser, or a one-time ticket from **Open in PSF-Studio**, traded for a
 //! Studio token.
 //!
@@ -17,6 +17,10 @@
 //! token's secret. Pending connects and tickets live in memory: a restart
 //! means starting the connect again.
 
+//!
+//! A server mounts these routes for its own state; [`StudioSignIn`] is
+//! what they need from it.
+
 use std::sync::Arc;
 
 use axum::{
@@ -27,21 +31,16 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use psf_guard_api::response::ApiResponse;
-use psf_guard_core::auth_registry::{unix_now, AuthRegistry, TokenScope};
-
-use crate::server::registry_edits::require_registry_path;
-use crate::server::state::AppState;
+use crate::connects::{client_name, normal_code, Decision, Trade, POLL_SECONDS, STUDIO_TOKEN_DAYS};
+use crate::host::StudioSignIn;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
-use psf_guard_core::auth_registry::AccessRole;
-use psf_guard_studio_pictures::connects::{
-    client_name, normal_code, Decision, Trade, POLL_SECONDS, STUDIO_TOKEN_DAYS,
-};
+use psf_guard_api::response::ApiResponse;
+use psf_guard_core::auth_registry::{unix_now, AccessRole, TokenScope};
 
 /// The signed-in browser user a request comes from, or why it is refused.
-fn session_user(state: &AppState, access: &RequestAccess) -> Result<String, AppError> {
-    if state.access.server_auth().is_none() {
+fn session_user<S: StudioSignIn>(state: &S, access: &RequestAccess) -> Result<String, AppError> {
+    if !state.has_sign_in() {
         return Err(AppError::BadRequest(
             "This server has no sign-in, so PSF Studio connects without a code".to_string(),
         ));
@@ -87,19 +86,19 @@ pub struct ConnectStarted {
 }
 
 /// `POST /api/auth/studio/connect`, open without sign-in.
-pub async fn connect_route(
-    State(state): State<Arc<AppState>>,
+pub async fn connect_route<S: StudioSignIn>(
+    State(state): State<Arc<S>>,
     Json(request): Json<ConnectRequest>,
 ) -> Response {
-    if state.access.server_auth().is_none() {
+    if !state.has_sign_in() {
         return AppError::BadRequest(
             "This server has no sign-in, so PSF Studio connects without a code".to_string(),
         )
         .into_response();
     }
     let name = client_name(request.client_name.as_deref());
-    let started = if state.studio.connects.claim_start() {
-        state.studio.connects.start(name.clone(), unix_now())
+    let started = if state.studio_connects().claim_start() {
+        state.studio_connects().start(name.clone(), unix_now())
     } else {
         None
     };
@@ -134,15 +133,15 @@ pub struct WaitingConnect {
 
 /// `GET /api/auth/studio/approve?code=…`: the approval page's details for
 /// a waiting code, for a signed-in person.
-pub async fn waiting_route(
-    State(state): State<Arc<AppState>>,
+pub async fn waiting_route<S: StudioSignIn>(
+    State(state): State<Arc<S>>,
     Extension(access): Extension<RequestAccess>,
     Query(query): Query<CodeQuery>,
 ) -> Response {
-    if let Err(error) = session_user(&state, &access) {
+    if let Err(error) = session_user(&*state, &access) {
         return error.into_response();
     }
-    match state.studio.connects.waiting(&query.code, unix_now()) {
+    match state.studio_connects().waiting(&query.code, unix_now()) {
         Some((client_name, expires_at)) => Json(ApiResponse::success(WaitingConnect {
             user_code: normal_code(&query.code),
             client_name,
@@ -173,12 +172,12 @@ pub struct Approved {
 
 /// `POST /api/auth/studio/approve`: allow or deny a waiting code, for a
 /// signed-in person.
-pub async fn approve_route(
-    State(state): State<Arc<AppState>>,
+pub async fn approve_route<S: StudioSignIn>(
+    State(state): State<Arc<S>>,
     Extension(access): Extension<RequestAccess>,
     Json(request): Json<ApproveRequest>,
 ) -> Response {
-    let username = match session_user(&state, &access) {
+    let username = match session_user(&*state, &access) {
         Ok(username) => username,
         Err(error) => return error.into_response(),
     };
@@ -188,8 +187,7 @@ pub async fn approve_route(
         Decision::Denied
     };
     match state
-        .studio
-        .connects
+        .studio_connects()
         .decide(&request.code, decision, unix_now())
     {
         Some(client_name) => {
@@ -206,9 +204,7 @@ pub async fn approve_route(
         None => {
             // A wrong code spends a sign-in attempt, so codes cannot be
             // guessed quickly.
-            if let Some(auth) = state.access.server_auth()
-                && !auth.claim_login_slot()
-            {
+            if !state.claim_sign_in_attempt() {
                 return too_many();
             }
             AppError::NotFoundMessage(
@@ -228,15 +224,15 @@ pub struct TicketIssued {
 
 /// `POST /api/auth/studio/ticket`: a one-time ticket for the link a
 /// signed-in person's **Open in PSF-Studio** click opens.
-pub async fn ticket_route(
-    State(state): State<Arc<AppState>>,
+pub async fn ticket_route<S: StudioSignIn>(
+    State(state): State<Arc<S>>,
     Extension(access): Extension<RequestAccess>,
 ) -> Response {
-    let username = match session_user(&state, &access) {
+    let username = match session_user(&*state, &access) {
         Ok(username) => username,
         Err(error) => return error.into_response(),
     };
-    let (ticket, expires_at) = state.studio.connects.issue_ticket(&username, unix_now());
+    let (ticket, expires_at) = state.studio_connects().issue_ticket(&username, unix_now());
     Json(ApiResponse::success(TicketIssued { ticket, expires_at })).into_response()
 }
 
@@ -292,24 +288,24 @@ impl TokenAnswer {
 
 /// `POST /api/auth/studio/token`, open without sign-in: trade a connect id
 /// or a ticket.
-pub async fn token_route(
-    State(state): State<Arc<AppState>>,
+pub async fn token_route<S: StudioSignIn>(
+    State(state): State<Arc<S>>,
     Json(request): Json<TokenRequest>,
 ) -> Response {
-    let Some(auth) = state.access.server_auth() else {
+    if !state.has_sign_in() {
         return AppError::BadRequest(
             "This server has no sign-in, so PSF Studio connects without a token".to_string(),
         )
         .into_response();
-    };
+    }
     let now = unix_now();
     let trade = match (&request.connect_id, &request.ticket) {
-        (Some(connect_id), None) => state.studio.connects.trade_connect(connect_id, now),
+        (Some(connect_id), None) => state.studio_connects().trade_connect(connect_id, now),
         (None, Some(ticket)) => {
-            if !auth.claim_login_slot() {
+            if !state.claim_sign_in_attempt() {
                 return too_many();
             }
-            state.studio.connects.trade_ticket(
+            state.studio_connects().trade_ticket(
                 ticket,
                 client_name(request.client_name.as_deref()),
                 now,
@@ -342,43 +338,26 @@ pub async fn token_route(
             client_name,
         } => (username, client_name),
     };
-    let registry_path = match require_registry_path(&state) {
-        Ok(path) => AuthRegistry::path_for_database_registry(&path),
-        Err(error) => return error.into_response(),
-    };
     let label = format!("PSF Studio on {client_name}");
-    let worker = auth.clone();
+    let worker = state.clone();
     let minted = tokio::task::spawn_blocking(move || {
-        worker.create_token(
-            &registry_path,
-            &username,
-            &label,
-            true,
-            Some(STUDIO_TOKEN_DAYS),
-            TokenScope::Studio,
-        )
+        worker.mint_studio_token(&username, &label, STUDIO_TOKEN_DAYS)
     })
     .await;
     let minted = match minted {
         Ok(Ok(minted)) => minted,
-        Ok(Err(error)) => return AppError::BadRequest(error.to_string()).into_response(),
+        Ok(Err(error)) => return error.into_response(),
         Err(error) => {
             return AppError::InternalError(format!("Token task failed: {error}")).into_response();
         }
     };
-    let user_role = auth
-        .token_access(&minted.token)
-        .map_or(AccessRole::ReadOnly, |grant| grant.user_role);
-    tracing::info!(
-        "{} connected PSF Studio on {client_name}",
-        minted.summary.username
-    );
+    tracing::info!("{} connected PSF Studio on {client_name}", minted.username);
     Json(ApiResponse::success(TokenAnswer {
         status: TokenStatus::Approved,
-        username: Some(minted.summary.username.clone()),
-        role: Some(user_role),
-        saves_documents: Some(user_role == AccessRole::ReadWrite),
-        expires_at: minted.summary.expires_at,
+        username: Some(minted.username),
+        role: Some(minted.role),
+        saves_documents: Some(minted.role == AccessRole::ReadWrite),
+        expires_at: minted.expires_at,
         token: Some(minted.token),
     }))
     .into_response()
@@ -386,18 +365,19 @@ pub async fn token_route(
 
 /// `POST /api/auth/studio/disconnect`: a Studio token revokes itself, when
 /// PSF Studio signs out.
-pub async fn disconnect_route(
-    State(state): State<Arc<AppState>>,
+pub async fn disconnect_route<S: StudioSignIn>(
+    State(state): State<Arc<S>>,
     Extension(access): Extension<RequestAccess>,
     headers: axum::http::HeaderMap,
 ) -> Response {
-    let (Some(auth), Some(secret)) = (
-        state.access.server_auth(),
-        crate::server::auth::bearer_token(&headers),
-    ) else {
+    let Some(secret) = psf_guard_core::auth_registry::bearer_token(&headers) else {
         return AppError::BadRequest("Send the PSF Studio token to revoke".to_string())
             .into_response();
     };
+    if !state.has_sign_in() {
+        return AppError::BadRequest("Send the PSF Studio token to revoke".to_string())
+            .into_response();
+    }
     if access.scope != TokenScope::Studio {
         return AppError::Forbidden(
             "Only a PSF Studio token revokes itself here; revoke other tokens in Settings"
@@ -405,16 +385,9 @@ pub async fn disconnect_route(
         )
         .into_response();
     }
-    let Some(id) = auth.token_id_of(secret) else {
-        return AppError::NotFound.into_response();
-    };
-    let registry_path = match require_registry_path(&state) {
-        Ok(path) => AuthRegistry::path_for_database_registry(&path),
-        Err(error) => return error.into_response(),
-    };
-    let worker = auth.clone();
-    match tokio::task::spawn_blocking(move || worker.revoke_token(&registry_path, &id, None)).await
-    {
+    let secret = secret.to_string();
+    let worker = state.clone();
+    match tokio::task::spawn_blocking(move || worker.revoke_studio_token(&secret)).await {
         Ok(Ok(())) => {
             tracing::info!(
                 "PSF Studio signed out: {:?} revoked its token",
@@ -422,7 +395,7 @@ pub async fn disconnect_route(
             );
             Json(ApiResponse::success(())).into_response()
         }
-        Ok(Err(error)) => AppError::BadRequest(error.to_string()).into_response(),
+        Ok(Err(error)) => error.into_response(),
         Err(error) => {
             AppError::InternalError(format!("Token task failed: {error}")).into_response()
         }
