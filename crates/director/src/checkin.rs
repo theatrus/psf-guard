@@ -341,7 +341,7 @@ pub struct RigStatusView {
     recent_operations: Vec<psf_guard_director_meta::operation_inbox::OperationReceipt>,
     /// The Sync plugin on this rig's database: its last contact and action,
     /// and what N.I.N.A.'s sequence is doing. `None` without Sync.
-    sync: Option<psf_guard_core::sync_sequence::SyncLive>,
+    sync: Option<psf_guard_frames::sync_sequence::SyncLive>,
     /// Projects in the rig's database that Target Scheduler has Active,
     /// including those a Director activation wrote. `None` when the
     /// database could not be read.
@@ -483,7 +483,7 @@ fn plugin_contacts<S: Host>(
     catalogs: &[Arc<dyn Catalog>],
     now: u64,
 ) -> (
-    HashMap<String, psf_guard_core::sync_sequence::SyncLive>,
+    HashMap<String, psf_guard_frames::sync_sequence::SyncLive>,
     HashMap<String, u64>,
 ) {
     let sync = catalogs
@@ -529,7 +529,7 @@ const EXPOSING_PHASES: [&str; 3] = ["exposing", "imaging", "capturing"];
 fn rig_now(
     status: Option<&RigStatus>,
     status_stale: bool,
-    sync: Option<&psf_guard_core::sync_sequence::SyncLive>,
+    sync: Option<&psf_guard_frames::sync_sequence::SyncLive>,
 ) -> (Option<&'static str>, bool) {
     let sequence = sync.and_then(|sync| sync.sequence.as_ref().map(|s| (s, sync.sequence_stale)));
     let report = match (status, sequence) {
@@ -560,7 +560,7 @@ fn rig_now(
 /// A rig's link state, counting a Sync call or a Director upload as contact.
 fn rig_connectivity(
     entry: &super::live_rigs::LiveRig,
-    sync: Option<&psf_guard_core::sync_sequence::SyncLive>,
+    sync: Option<&psf_guard_frames::sync_sequence::SyncLive>,
     uploads: &HashMap<String, u64>,
     now: u64,
 ) -> (Contacts, Connectivity) {
@@ -779,7 +779,7 @@ fn rig_reach<S: Host>(
     entry: &super::live_rigs::LiveRig,
     extra: &RigExtras,
     contacts: &Contacts,
-    sync: Option<&psf_guard_core::sync_sequence::SyncLive>,
+    sync: Option<&psf_guard_frames::sync_sequence::SyncLive>,
     uploads: &HashMap<String, u64>,
     now: u64,
 ) -> super::rig_reach::RigReach {
@@ -836,7 +836,7 @@ pub struct RigSummaryView {
     status_age_ms: Option<u64>,
     status_stale: bool,
     connectivity: Connectivity,
-    sync: Option<psf_guard_core::sync_sequence::SyncLive>,
+    sync: Option<psf_guard_frames::sync_sequence::SyncLive>,
     /// `director` or `sync`: the plugin whose report says what the rig is
     /// doing now; `None` before either reports.
     report: Option<&'static str>,
@@ -929,7 +929,9 @@ mod active_project_tests {
 #[cfg(test)]
 mod rig_now_tests {
     use super::*;
-    use psf_guard_core::sync_sequence::{RecentEvents, SequenceActivity, SequenceStatus, SyncLive};
+    use psf_guard_frames::sync_sequence::{
+        RecentEvents, SequenceActivity, SequenceStatus, SyncLive,
+    };
 
     fn status(phase: &str) -> RigStatus {
         RigStatus {

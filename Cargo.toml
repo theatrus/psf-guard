@@ -18,7 +18,7 @@ keywords = ["astronomy", "telescope", "imaging", "analysis", "nina"]
 categories = ["command-line-utilities", "science"]
 
 [workspace]
-members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/psf-video-encoder", "crates/psf-stacking", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner", "crates/api", "crates/quality", "crates/core", "crates/workers", "crates/backup", "crates/studio-pictures", "crates/director"]
+members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/psf-video-encoder", "crates/psf-stacking", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner", "crates/api", "crates/quality", "crates/core", "crates/workers", "crates/backup", "crates/studio-pictures", "crates/frames", "crates/director"]
 default-members = ["."]
 resolver = "3"
 
@@ -129,6 +129,7 @@ psf-guard-quality = { path = "crates/quality" }
 psf-guard-workers = { path = "crates/workers" }
 psf-guard-backup = { path = "crates/backup" }
 psf-guard-studio-pictures = { path = "crates/studio-pictures" }
+psf-guard-frames = { path = "crates/frames" }
 # Everything below the server; see the crate.
 psf-guard-core = { path = "crates/core" }
 tokio = { version = "1", features = ["full"] }
@@ -200,6 +201,7 @@ psf-stacking = { path = "crates/psf-stacking", features = ["test-support"] }
 psf-guard-core = { path = "crates/core", features = ["test-support"] }
 psf-guard-quality = { path = "crates/quality", features = ["test-support"] }
 psf-guard-workers = { path = "crates/workers", features = ["test-support"] }
+psf-guard-frames = { path = "crates/frames", features = ["test-support"] }
 psf-guard-director = { path = "crates/director", features = ["test-support"] }
 
 [features]

@@ -168,7 +168,7 @@ pub(crate) fn annotated_cache_key(
 
 /// A light's calibrated or registered copy, found on disk for a view.
 pub(crate) struct ResolvedCopy {
-    pub record: psf_guard_core::frame_derivatives::DerivativeRecord,
+    pub record: psf_guard_frames::frame_derivatives::DerivativeRecord,
     pub path: PathBuf,
     /// The file's fingerprint, so a rewritten copy renders anew.
     pub token: String,
@@ -186,7 +186,7 @@ pub(crate) fn resolve_copy(
     let record = {
         let connection = ctx.db();
         let connection = connection.lock().map_err(AppError::db)?;
-        psf_guard_core::frame_derivatives::record_by_uuid(&connection, uuid)
+        psf_guard_frames::frame_derivatives::record_by_uuid(&connection, uuid)
             .map_err(|error| AppError::InternalError(format!("reading copy: {error:#}")))?
     }
     .filter(|record| record.acquired_image_guid == guid)
@@ -197,7 +197,7 @@ pub(crate) fn resolve_copy(
     let path = tree
         .find_file(&record.file_name)
         .and_then(|candidates| {
-            psf_guard_core::frame_derivatives::resolve_record_path(&record, candidates)
+            psf_guard_frames::frame_derivatives::resolve_record_path(&record, candidates)
         })
         .ok_or(AppError::NotFound)?;
     let token = source_file_cache_token(&path)

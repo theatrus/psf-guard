@@ -1115,7 +1115,7 @@ fn target_comets(
     let mut comets = HashMap::new();
     for target_id in target_ids {
         let Some(name) =
-            psf_guard_core::comet_targets::target_comet(conn, Ok(catalog), target_id)?.comet
+            psf_guard_frames::comet_targets::target_comet(conn, Ok(catalog), target_id)?.comet
         else {
             continue;
         };
@@ -1234,7 +1234,7 @@ pub(super) fn prepare_whole(
             })
             .collect::<rusqlite::Result<HashMap<_, _>>>()
             .map_err(AppError::db)?;
-        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
+        let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
             ctx.catalog().image_dir_paths.as_slice(),
             relevant.iter().map(|(image, _, _)| image),
@@ -1850,7 +1850,7 @@ pub(crate) fn score_with_defaults(
         })
         .collect::<rusqlite::Result<HashMap<_, _>>>()
         .map_err(AppError::db)?;
-    let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
+    let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
         conn,
         ctx.catalog().image_dir_paths.as_slice(),
         images.iter().map(|(image, _, _)| image),
@@ -1868,7 +1868,7 @@ pub(super) fn quality_results(
     ctx: &dyn StackCatalog,
     images: &[(AcquiredImage, String, String)],
     framing_by_image: &HashMap<i32, GradingFraming>,
-    mapped_sources: &psf_guard_core::remote_mappings::MappedLightSources,
+    mapped_sources: &psf_guard_frames::remote_mappings::MappedLightSources,
     scoring: &StackScoringSettings,
 ) -> Vec<ImageQualityResult> {
     psf_guard_quality::spatial_scan::ensure_loaded(

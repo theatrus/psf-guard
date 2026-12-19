@@ -21,11 +21,13 @@
 pub mod grouping;
 pub mod wbpp_masters;
 
-use crate::import_settings::{ImportScope, NewTargets};
-use crate::scan_rules::{LeftOutReason, LightFilter, PathFilter, ScanRuleReport, WalkRootSkip};
 use anyhow::{bail, Context, Result};
 use chrono::TimeZone;
 use grouping::{build_plan, ImportPlan, TemplateKey, DEFAULT_TIME_GAP_DAYS};
+use psf_guard_core::import_settings::{ImportScope, NewTargets};
+use psf_guard_core::scan_rules::{
+    LeftOutReason, LightFilter, PathFilter, ScanRuleReport, WalkRootSkip,
+};
 use psf_stacking::frame_headers::FrameMeta;
 use psf_stacking::ts_schema::new_guid;
 use rayon::prelude::*;
@@ -487,7 +489,7 @@ pub fn collect_image_files(dirs: &[PathBuf], filter: &PathFilter) -> Result<Coll
                 .with_context(|| format!("reading directory {}", d.display()))?;
             if entries.iter().any(|path| {
                 path.file_name()
-                    .is_some_and(|name| name == crate::scan_rules::IGNORE_FILE)
+                    .is_some_and(|name| name == psf_guard_core::scan_rules::IGNORE_FILE)
             }) {
                 collected.skipped.ignored_folders += 1;
                 continue;
@@ -2137,7 +2139,7 @@ pub fn print_outcome(outcome: &ImportOutcome) {
     if rules.ignored_folders > 0 {
         println!(
             "  Skipped for {}: {} folder(s)",
-            crate::scan_rules::IGNORE_FILE,
+            psf_guard_core::scan_rules::IGNORE_FILE,
             rules.ignored_folders
         );
     }
@@ -3836,7 +3838,7 @@ mod tests {
         touch("PierCam/2026-10-01/timelapse_001.fits");
         touch("PierCam/.psfguardignore");
         touch("M31/LIGHT/m31_002_snapshot.fits");
-        let rules = crate::scan_rules::ScanRules {
+        let rules = psf_guard_core::scan_rules::ScanRules {
             exclude: vec!["Images\\Hocus Focus".into(), "*_snapshot*".into()],
             ..Default::default()
         };

@@ -561,7 +561,7 @@ async fn a_peer_pull_deletes_only_what_its_preview_listed() {
         )
         .unwrap();
     }
-    psf_guard_core::commands::project_removal::ensure_schema(&peer_db).unwrap();
+    psf_guard_frames::commands::project_removal::ensure_schema(&peer_db).unwrap();
     let delete_on_peer = |guid: &str| {
         peer_db
             .execute(

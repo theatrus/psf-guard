@@ -412,7 +412,7 @@ pub struct CalibratedCopiesResponse {
     pub pair: bool,
     /// Measure quality on calibrated copies instead of raw files.
     pub scan_calibrated: bool,
-    pub counts: psf_guard_core::frame_derivatives::PairingCounts,
+    pub counts: psf_guard_frames::frame_derivatives::PairingCounts,
 }
 
 #[derive(Debug, Deserialize)]
@@ -434,7 +434,7 @@ pub async fn get_calibrated_copies(
             &path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )?;
-        psf_guard_core::frame_derivatives::pairing_counts(&conn)
+        psf_guard_frames::frame_derivatives::pairing_counts(&conn)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("counting pairings: {error}")))?

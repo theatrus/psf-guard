@@ -1,5 +1,5 @@
 use crate::server::state::RefreshStatus;
-use psf_guard_core::scheduler_sync::SchedulerSyncResponse;
+use psf_guard_frames::scheduler_sync::SchedulerSyncResponse;
 use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
 use psf_guard_quality::sequence_analysis::{
     ImageQualityResult, NormalizedMetrics, ReferenceValues, ScoredSequence, SequenceSummary,
@@ -209,8 +209,8 @@ pub struct ImageCopy {
     pub available: Option<bool>,
 }
 
-impl From<&psf_guard_core::frame_derivatives::DerivativeRecord> for ImageCopy {
-    fn from(record: &psf_guard_core::frame_derivatives::DerivativeRecord) -> Self {
+impl From<&psf_guard_frames::frame_derivatives::DerivativeRecord> for ImageCopy {
+    fn from(record: &psf_guard_frames::frame_derivatives::DerivativeRecord) -> Self {
         Self {
             uuid: record.derivative_uuid.clone(),
             kind: record.kind,
@@ -547,8 +547,8 @@ pub struct SyncContactSummary {
     pub places_new_projects: bool,
 }
 
-impl From<psf_guard_core::sync_plugin::SyncContact> for SyncContactSummary {
-    fn from(contact: psf_guard_core::sync_plugin::SyncContact) -> Self {
+impl From<psf_guard_frames::sync_plugin::SyncContact> for SyncContactSummary {
+    fn from(contact: psf_guard_frames::sync_plugin::SyncContact) -> Self {
         Self {
             places_new_projects: contact.places_new_projects(),
             at: contact.at,
@@ -762,7 +762,7 @@ pub struct ExportQuery {
     /// frames where they are, instead of the frames; anything else streams
     /// the frames. Needs the WBPP layout.
     #[serde(default)]
-    pub placement: Option<psf_guard_core::commands::export::Placement>,
+    pub placement: Option<psf_guard_frames::commands::export::Placement>,
     /// For a referenced export: the folder the runner names frames below,
     /// as the server sees it. Absent, the frames' common parent.
     #[serde(default)]
@@ -831,7 +831,7 @@ pub struct LocalExportRequest {
     /// How the frames land: copy, hardlink, reflink, symlink, or reference
     /// (place nothing; the WBPP runner names the originals).
     #[serde(default)]
-    pub placement: Option<psf_guard_core::commands::export::Placement>,
+    pub placement: Option<psf_guard_frames::commands::export::Placement>,
     /// The WBPP settings the runner passes. Absent means the defaults.
     #[serde(default)]
     pub wbpp: Option<psf_guard_core::wbpp_options::WbppOptions>,
@@ -879,7 +879,7 @@ pub struct ServerExportRequest {
     /// can, a copy elsewhere. Symlink points the tree at the originals;
     /// reference places nothing and names them in the WBPP runner.
     #[serde(default)]
-    pub placement: Option<psf_guard_core::commands::export::Placement>,
+    pub placement: Option<psf_guard_frames::commands::export::Placement>,
     /// For a referenced export: the folder the runner names frames below,
     /// as the server sees it. Absent, the frames' common parent.
     #[serde(default)]

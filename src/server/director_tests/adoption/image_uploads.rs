@@ -79,7 +79,7 @@ async fn a_paired_rig_uploads_through_the_databases_image_upload_setting() {
     let refused = a.f.state.remote.audit.problems("rig");
     assert_eq!(
         refused[0].action,
-        psf_guard_core::remote_audit::AuditAction::DirectorImageUpload
+        psf_guard_frames::remote_audit::AuditAction::DirectorImageUpload
     );
     // Not the Sync plugin's action.
     assert!(a.f.state.remote.audit.latest("rig").is_none());

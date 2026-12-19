@@ -94,7 +94,7 @@ impl SyncContact {
 }
 
 /// Catalog ID, then credential holder (a client ID or
-/// [`crate::db_registry::LEGACY_KEY_HOLDER`]), to its last contact.
+/// [`psf_guard_core::db_registry::LEGACY_KEY_HOLDER`]), to its last contact.
 type Contacts = BTreeMap<String, BTreeMap<String, SyncContact>>;
 
 /// Rewrite the file at most this often when only the time changed.

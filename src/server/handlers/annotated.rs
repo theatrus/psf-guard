@@ -142,7 +142,7 @@ pub(super) const MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH: usize = 8;
 pub(super) struct GenerationStatusLookup<'a> {
     images: &'a HashMap<i32, psf_stacking::models::AcquiredImage>,
     target_names: &'a HashMap<i32, String>,
-    mapped_sources: &'a psf_guard_core::remote_mappings::MappedLightSources,
+    mapped_sources: &'a psf_guard_frames::remote_mappings::MappedLightSources,
 }
 
 pub(super) fn consume_delayed_batch_probe(
@@ -184,7 +184,7 @@ pub async fn post_generation_status(
     let (images_by_id, target_names, mapped_sources): (
         HashMap<i32, psf_stacking::models::AcquiredImage>,
         HashMap<i32, String>,
-        psf_guard_core::remote_mappings::MappedLightSources,
+        psf_guard_frames::remote_mappings::MappedLightSources,
     ) = {
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
@@ -192,7 +192,7 @@ pub async fn post_generation_status(
         let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
         let target_ids: Vec<i32> = images.iter().map(|i| i.target_id).collect();
         let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
-        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
+        let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             images.iter(),

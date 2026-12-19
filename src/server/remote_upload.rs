@@ -12,7 +12,7 @@ use axum::{
     http::{header::AUTHORIZATION, HeaderMap},
     Json,
 };
-use psf_guard_core::remote_mappings::*;
+use psf_guard_frames::remote_mappings::*;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -21,13 +21,13 @@ use tokio::io::AsyncWriteExt;
 use crate::server::extract::DbContext;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::commands::import::{self, ImportOptions, ImportOutcome};
 use psf_guard_core::db_registry::RemoteImageUploadPlacement;
-use psf_guard_core::remote_upload_response::MAX_IMAGE_BYTES;
-use psf_guard_core::remote_upload_response::{
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_guard_frames::commands::import::{self, ImportOptions, ImportOutcome};
+use psf_guard_frames::remote_upload_response::MAX_IMAGE_BYTES;
+use psf_guard_frames::remote_upload_response::{
     RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
 };
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_stacking::calibration::{self, CalibrationKind};
 
 /// How long an upload waits for another import into the same database.
@@ -63,7 +63,7 @@ pub async fn upload_image(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use psf_guard_core::remote_audit::AuditAction;
+    use psf_guard_frames::remote_audit::AuditAction;
     let catalog_id = ctx.id.clone();
     // Only a request with a valid key is the client's action; anything else
     // must not show up as what the rig last did.
@@ -99,7 +99,7 @@ pub(crate) async fn receive_director_image(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use psf_guard_core::remote_audit::AuditAction;
+    use psf_guard_frames::remote_audit::AuditAction;
     let catalog_id = ctx.id.clone();
     let result = receive_image(
         state.clone(),
@@ -131,10 +131,10 @@ enum Caller {
 fn record_upload(
     state: &crate::server::state::AppState,
     catalog_id: &str,
-    action: psf_guard_core::remote_audit::AuditAction,
+    action: psf_guard_frames::remote_audit::AuditAction,
     result: &Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError>,
 ) {
-    use psf_guard_core::remote_audit::{AuditOutcome, AuditRecord};
+    use psf_guard_frames::remote_audit::{AuditOutcome, AuditRecord};
     // Busy is neither the client's action failing nor a refusal: it retries.
     if matches!(result, Err(AppError::Busy(_))) {
         return;
@@ -785,7 +785,7 @@ fn removed_light(
         }
         _ => false,
     };
-    let deleted = psf_guard_core::commands::project_removal::deleted_project_frames_named(
+    let deleted = psf_guard_frames::commands::project_removal::deleted_project_frames_named(
         connection, filename,
     )
     .map_err(AppError::db)?;
@@ -794,7 +794,7 @@ fn removed_light(
             filename, project,
         )));
     }
-    let rejects = psf_guard_core::commands::reject_removal::removed_reject_capture_times(
+    let rejects = psf_guard_frames::commands::reject_removal::removed_reject_capture_times(
         connection, filename,
     )
     .map_err(AppError::db)?;
@@ -1311,7 +1311,7 @@ pub(super) fn upload_directory_component(value: &str, fallback: &str) -> String 
     } else {
         value
     };
-    let mut cleaned = psf_guard_core::commands::export::sanitize_component(value);
+    let mut cleaned = psf_guard_frames::commands::export::sanitize_component(value);
     if cleaned.len() > MAX_UPLOAD_DIRECTORY_COMPONENT_BYTES {
         let mut end = MAX_UPLOAD_DIRECTORY_COMPONENT_BYTES;
         while !cleaned.is_char_boundary(end) {

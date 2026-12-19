@@ -14,7 +14,7 @@
 //! targets mixes them, and its masters are not taken in.
 //!
 //! A folder import finds masters too, and the lights the run's log lists
-//! tell it their target (see `psf_guard_core::commands::import::wbpp_masters`).
+//! tell it their target (see `psf_guard_frames::commands::import::wbpp_masters`).
 //! Either way the run's log is copied beside the stacks, so the stack keeps
 //! a record of how WBPP made it after the output folder is gone.
 
@@ -50,7 +50,7 @@ pub struct WbppStackSource {
     pub log_name: Option<String>,
 }
 
-use psf_guard_core::wbpp_output::{choose_masters, parse_master_name, MasterName};
+use psf_guard_frames::wbpp_output::{choose_masters, parse_master_name, MasterName};
 
 pub(super) fn wbpp_index_path(stack_root: &Path, project_id: i32) -> PathBuf {
     psf_stacking::hosted::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
@@ -273,7 +273,7 @@ pub fn import_masters(
     target: (i32, String),
     output_dir: &Path,
 ) -> Result<WbppImport, String> {
-    let files = psf_guard_core::pixinsight::list_outputs(output_dir)
+    let files = psf_guard_frames::pixinsight::list_outputs(output_dir)
         .into_iter()
         .filter(|file| file.kind == "master")
         .map(|file| output_dir.join(&file.path))
@@ -295,7 +295,7 @@ pub fn import_masters(
 /// target's WBPP stacks, and record on each plan what happened to it.
 pub fn import_planned(
     store: StackStore<'_>,
-    plans: &mut [psf_guard_core::commands::import::wbpp_masters::WbppMasterPlan],
+    plans: &mut [psf_guard_frames::commands::import::wbpp_masters::WbppMasterPlan],
 ) {
     let mut groups: std::collections::BTreeMap<(i32, i32, String, String), Vec<usize>> =
         std::collections::BTreeMap::new();
@@ -367,7 +367,7 @@ pub fn import_master_files(
 ) -> Result<WbppImport, String> {
     let mut outcome = WbppImport::default();
     let stack_root = store.stack_root;
-    let log = psf_guard_core::wbpp_output::read_log(output_dir);
+    let log = psf_guard_frames::wbpp_output::read_log(output_dir);
     let log_text = log.as_ref().and_then(|(path, _)| {
         let name = path.file_name()?.to_string_lossy().into_owned();
         Some((name, std::fs::read(path).ok()?))
@@ -750,7 +750,7 @@ mod tests {
              [2026-01-01 00:00:00] * End integration of Light frames\n",
         )
         .unwrap();
-        let plan = psf_guard_core::commands::import::wbpp_masters::WbppMasterPlan {
+        let plan = psf_guard_frames::commands::import::wbpp_masters::WbppMasterPlan {
             path: run.join("master").join(master).display().to_string(),
             file: master.into(),
             filter: "R".into(),
@@ -761,11 +761,11 @@ mod tests {
             target: Some("M31".into()),
             ..Default::default()
         };
-        let unmatched = psf_guard_core::commands::import::wbpp_masters::WbppMasterPlan {
+        let unmatched = psf_guard_frames::commands::import::wbpp_masters::WbppMasterPlan {
             reason: Some("no target".into()),
             ..plan.clone()
         };
-        let unmatched = psf_guard_core::commands::import::wbpp_masters::WbppMasterPlan {
+        let unmatched = psf_guard_frames::commands::import::wbpp_masters::WbppMasterPlan {
             project_id: None,
             target_id: None,
             ..unmatched

@@ -6,10 +6,10 @@
 
 use super::*;
 use crate::host::Catalog;
-use psf_guard_core::frame_derivatives::CaptureInstant;
 use psf_guard_director_core::{night::NightDate, preparation::Operation, windows::Interval};
 use psf_guard_director_meta::night_forecast::NightForecast;
 use psf_guard_director_meta::operation_inbox::EventKind;
+use psf_guard_frames::frame_derivatives::CaptureInstant;
 use std::collections::BTreeMap;
 
 pub fn routes<S: Host>() -> Router<Arc<S>> {
@@ -222,7 +222,7 @@ async fn review<S: Host>(
             let slug = catalog.catalog().id.clone();
             let path = catalog.catalog().database_path.clone();
             tokio::task::spawn_blocking(move || {
-                let reported = psf_guard_core::sync_plugin::reported_profile(&slug);
+                let reported = psf_guard_frames::sync_plugin::reported_profile(&slug);
                 read_frames(&path, reported.as_deref(), span)
             })
             .await

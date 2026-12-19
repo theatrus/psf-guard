@@ -91,7 +91,7 @@ pub async fn analyze_sequence(
             images_data.push(image);
         }
 
-        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
+        let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             images_data.iter().map(|(image, _, _)| image),
@@ -331,7 +331,7 @@ pub async fn get_image_quality(
             .collect::<Result<std::collections::HashMap<_, _>, _>>()
             .map_err(AppError::db)?;
 
-        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
+        let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             filter_images.iter().map(|(image, _, _)| image),

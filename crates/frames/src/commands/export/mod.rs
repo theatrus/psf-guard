@@ -1057,7 +1057,7 @@ pub fn write_wbpp_scripts(
     // Frames an earlier export left under the scanned roots, which WBPP
     // would take along with this one's: the scripts warn about them.
     let mut placed;
-    let spec = if matches!(spec.files, crate::wbpp_options::WbppFiles::Placed) {
+    let spec = if matches!(spec.files, psf_guard_core::wbpp_options::WbppFiles::Placed) {
         placed = spec.clone();
         placed.stale_frames = wbpp::stale_frames(plan, dest_root);
         &placed

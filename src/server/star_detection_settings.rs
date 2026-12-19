@@ -775,7 +775,7 @@ pub async fn plugin_profile(
     headers: axum::http::HeaderMap,
     body: Result<Json<PluginProfileRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<ApiResponse<PluginProfileResponse>>, AppError> {
-    use psf_guard_core::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use psf_guard_frames::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let ctx = crate::server::remote_sync::authenticated_catalog(
         &state,
         &headers,

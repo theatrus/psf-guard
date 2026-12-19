@@ -91,7 +91,7 @@ pub(super) fn run_screen_fits(args: ScreenFitsArgs) -> Result<()> {
         verbose,
     } = args;
     psf_guard_core::debug::init_debug(verbose);
-    let options = psf_guard_core::commands::screen_fits::ScreenOptions {
+    let options = psf_guard_frames::commands::screen_fits::ScreenOptions {
         detector,
         format,
         min_score,

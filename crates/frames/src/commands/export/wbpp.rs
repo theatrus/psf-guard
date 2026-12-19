@@ -14,7 +14,7 @@
 //! Checked against PixInsight 1.9.5 with WBPP 3.1.0.
 
 use super::{ExportPlan, DARKSET_KEYWORD, SESSION_KEYWORD};
-use crate::wbpp_options::*;
+use psf_guard_core::wbpp_options::*;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 

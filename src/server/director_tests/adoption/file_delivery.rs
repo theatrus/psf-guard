@@ -619,7 +619,7 @@ async fn grade_conflict_must_not_block_approved_planning_retry() {
     for db in [&a.db, &ts] {
         db.execute_batch("INSERT INTO acquiredimage(Id,projectId,targetId,exposureId,acquireddate,filtername,gradingStatus,metadata,guid,profileId) SELECT 99,t.projectid,t.Id,e.Id,1000,'Ha',0,'{}','review-grade-conflict','profile-a' FROM target t JOIN exposureplan e ON e.targetid=t.Id ORDER BY e.Id LIMIT 1;").unwrap();
     }
-    psf_guard_core::ts_sync::initialize(&a.db).unwrap();
+    psf_guard_frames::ts_sync::initialize(&a.db).unwrap();
     a.db.execute_batch("UPDATE acquiredimage SET gradingStatus=1 WHERE Id=99")
         .unwrap();
     ts.execute_batch("UPDATE acquiredimage SET gradingStatus=2,rejectreason='cloud' WHERE Id=99")

@@ -207,7 +207,7 @@ fn annotate_flagged(
     signals: &HashMap<usize, psf_guard_quality::photometry::FrameSignals>,
     dir: &str,
 ) -> Result<()> {
-    use crate::commands::screen_annotate::{render_annotated_frame, AnnotationData};
+    use psf_guard_core::commands::screen_annotate::{render_annotated_frame, AnnotationData};
 
     let out_dir = Path::new(dir);
     std::fs::create_dir_all(out_dir)?;
@@ -317,7 +317,7 @@ fn enrich_astrometry_for_regrade(
     options: &ScreenOptions,
 ) -> Result<()> {
     use crate::commands::sync::resolve_db_path;
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
     use psf_stacking::db::Database;
     use rusqlite::Connection;
 
@@ -379,7 +379,7 @@ fn enrich_astrometry_for_regrade(
                 .or_else(|| registry.find_by_path(&db_path.to_string_lossy()))
         })
         .map(|entry| entry.id.clone())
-        .unwrap_or_else(|| crate::slug::compute_default_slug(&db_path.to_string_lossy()));
+        .unwrap_or_else(|| psf_guard_core::slug::compute_default_slug(&db_path.to_string_lossy()));
     let prediction_cache = Path::new(&options.cache_dir).join(database_slug);
     // Match first so the progress denominator reflects real solve work, then
     // solve the unambiguous matches serially (solving is memory-heavy).
@@ -461,7 +461,7 @@ fn enrich_astrometry_for_regrade(
 /// is exactly the case this screening exists for.
 fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions) -> Result<()> {
     use crate::commands::sync::resolve_db_path;
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
     use psf_stacking::db::Database;
     use psf_stacking::models::GradingStatus;
     use rusqlite::Connection;

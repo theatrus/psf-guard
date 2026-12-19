@@ -126,7 +126,7 @@ pub(crate) fn find_fits_file_inner(
     allow_tree_build: bool,
     shared_canonical_roots: Option<&[PathBuf]>,
 ) -> Result<std::path::PathBuf, AppError> {
-    use psf_guard_core::commands::filter_rejected::get_possible_paths;
+    use psf_guard_frames::commands::filter_rejected::get_possible_paths;
 
     tracing::debug!(
         "find_fits_file called for image_id={}, filename={}, target={}, base_dirs={:?}",

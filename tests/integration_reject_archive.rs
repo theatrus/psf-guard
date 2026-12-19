@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use psf_guard_core::commands::reject_archive::{
+use psf_guard_frames::commands::reject_archive::{
     ensure_archive_schema, move_rejects, require_target_scheduler_guid, resolve_config,
     restore_rejects, MoveRejectsOptions, RestoreRejectsOptions, RestoreRejectsSummary,
 };
@@ -172,7 +172,7 @@ fn open_conn(path: &std::path::Path) -> Connection {
 fn run_archive(
     fixture: &Fixture,
     dry_run: bool,
-) -> psf_guard_core::commands::reject_archive::MoveRejectsSummary {
+) -> psf_guard_frames::commands::reject_archive::MoveRejectsSummary {
     let conn = open_conn(&fixture.db_path);
     require_target_scheduler_guid(&conn).unwrap();
     ensure_archive_schema(&conn).unwrap();
@@ -494,7 +494,7 @@ fn restore_targeted_by_guid_ignores_grade() {
 
 // ── Paired calibrated / registered copies ───────────────────────────────────
 
-use psf_guard_core::frame_derivatives::{
+use psf_guard_frames::frame_derivatives::{
     derivatives_for_light, ensure_schema as ensure_derivative_schema, record_pairing,
     DerivativeRecord,
 };
@@ -522,7 +522,7 @@ fn pair_copy(fixture: &Fixture, uuid: &str, path: &std::path::Path, primary: boo
             },
             primary_source: primary,
             file_name: path.file_name().unwrap().to_string_lossy().into_owned(),
-            source_tail: psf_guard_core::frame_derivatives::source_tail(path),
+            source_tail: psf_guard_frames::frame_derivatives::source_tail(path),
             size: fs::metadata(path).ok().map(|meta| meta.len() as i64),
             mtime: None,
             width: None,
@@ -587,10 +587,12 @@ fn copies_move_into_the_archive_of_their_own_folders_and_back() {
         "the record follows its file"
     );
     let conn = open_conn(&fixture.db_path);
-    let record =
-        psf_guard_core::commands::reject_archive::get_archive_record_by_guid(&conn, "guid-img-28")
-            .unwrap()
-            .unwrap();
+    let record = psf_guard_frames::commands::reject_archive::get_archive_record_by_guid(
+        &conn,
+        "guid-img-28",
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(record.copy_files.len(), 2);
     drop(conn);
 

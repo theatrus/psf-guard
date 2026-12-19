@@ -5,9 +5,9 @@
 
 use super::night_plans::Runtime;
 use psf_guard_core::db_registry::{RemoteClientKind, RemoteImageUploadConfig};
-use psf_guard_core::remote_audit::{AuditAction, AuditOutcome, RemoteAuditLog};
-use psf_guard_core::sync_plugin::SyncContact;
 use psf_guard_director_meta::client::Client;
+use psf_guard_frames::remote_audit::{AuditAction, AuditOutcome, RemoteAuditLog};
+use psf_guard_frames::sync_plugin::SyncContact;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};

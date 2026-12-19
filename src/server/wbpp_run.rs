@@ -34,17 +34,17 @@ use crate::server::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::commands::export::wbpp::{WbppScriptSpec, OUTPUT_DIRECTORY};
-use psf_guard_core::commands::export::{
-    plan_export, sanitize_component, ExportLayout, ExportOptions,
-};
 use psf_guard_core::db_registry::{DbRegistry, PixInsightSettings};
-use psf_guard_core::pixinsight::{
-    self, detect, display_plan, Detection, DisplayPlan, OutputFile, PixInsightInstall,
-};
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_core::wbpp_options::QueuedRun;
 use psf_guard_core::wbpp_options::{WbppFiles, WbppOptions, WbppRun};
+use psf_guard_frames::commands::export::wbpp::{WbppScriptSpec, OUTPUT_DIRECTORY};
+use psf_guard_frames::commands::export::{
+    plan_export, sanitize_component, ExportLayout, ExportOptions,
+};
+use psf_guard_frames::pixinsight::{
+    self, detect, display_plan, Detection, DisplayPlan, OutputFile, PixInsightInstall,
+};
 use psf_stacking::concurrency::Stop;
 
 /// How many log lines the status carries.
@@ -85,7 +85,7 @@ pub struct WbppRunProgress {
     #[serde(default)]
     pub uncalibrated_lights: usize,
     /// Lights in the run with no flats, which WBPP calibrates without
-    /// flats ([`psf_guard_core::commands::export::ExportPlan::without_flats`]).
+    /// flats ([`psf_guard_frames::commands::export::ExportPlan::without_flats`]).
     #[serde(default)]
     pub lights_without_flats: usize,
     /// The calibration settings that chose the frames and differ from the
@@ -1306,7 +1306,7 @@ async fn run(
         let lights = plan
             .items
             .iter()
-            .filter(|item| item.kind == psf_guard_core::commands::export::FrameKind::Light)
+            .filter(|item| item.kind == psf_guard_frames::commands::export::FrameKind::Light)
             .count();
         if lights == 0 {
             anyhow::bail!(
@@ -1328,8 +1328,8 @@ async fn run(
             bpp_main: Some(bpp_main),
             stale_frames: Vec::new(),
         };
-        psf_guard_core::commands::export::write_wbpp_scripts(&plan, &plan_work_dir, &spec)?;
-        let runner = plan_work_dir.join(psf_guard_core::commands::export::wbpp::JS_RUNNER);
+        psf_guard_frames::commands::export::write_wbpp_scripts(&plan, &plan_work_dir, &spec)?;
+        let runner = plan_work_dir.join(psf_guard_frames::commands::export::wbpp::JS_RUNNER);
         let summary = PlanSummary {
             frames: plan.items.len(),
             lights,
@@ -1958,7 +1958,7 @@ mod tests {
         std::fs::write(&binary, b"unused").unwrap();
         let script = dir
             .path()
-            .join(psf_guard_core::commands::export::wbpp::BPP_MAIN_BELOW_INSTALL);
+            .join(psf_guard_frames::commands::export::wbpp::BPP_MAIN_BELOW_INSTALL);
         std::fs::create_dir_all(script.parent().unwrap()).unwrap();
         std::fs::write(script, b"// fixture").unwrap();
         let path = dir.path().join("registry.json");

@@ -11,11 +11,11 @@ use crate::server::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardM
 use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::AppState;
 use psf_guard_core::job_line::latest::LatestRun;
-use psf_guard_core::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use psf_guard_director::host::{
     Catalog, FlatExchange, Host, PlanningPush, StackOutput, UploadAnswer,
 };
 use psf_guard_director::Service;
+use psf_guard_frames::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use psf_guard_quality::star_detection::plugin_snapshot::{
     PluginProfileRequest, PluginProfileResponse,
 };
@@ -82,7 +82,7 @@ impl Catalog for DatabaseContext {
         &self,
         connection: &rusqlite::Connection,
         project_id: i64,
-        frames: &[psf_guard_core::commands::project_removal::RemovedFrame],
+        frames: &[psf_guard_frames::commands::project_removal::RemovedFrame],
     ) {
         crate::server::project_removal::after_removal(self, connection, project_id, frames)
     }
@@ -123,20 +123,20 @@ impl Host for AppState {
     fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
         &self.transfers.apply_lock
     }
-    fn remote_audit(&self) -> &psf_guard_core::remote_audit::RemoteAuditLog {
+    fn remote_audit(&self) -> &psf_guard_frames::remote_audit::RemoteAuditLog {
         &self.remote.audit
     }
     fn sync_contacts_for(
         &self,
         catalog_id: &str,
-    ) -> std::collections::BTreeMap<String, psf_guard_core::sync_plugin::SyncContact> {
+    ) -> std::collections::BTreeMap<String, psf_guard_frames::sync_plugin::SyncContact> {
         self.remote.sync_contacts.for_catalog(catalog_id)
     }
     fn sync_live(
         &self,
         slug: &str,
         now_ms: u64,
-    ) -> Option<psf_guard_core::sync_sequence::SyncLive> {
+    ) -> Option<psf_guard_frames::sync_sequence::SyncLive> {
         let catalog = AppState::get_database(self, slug)?;
         crate::server::sync_sequence::sync_live(self, &catalog, now_ms)
     }
@@ -244,7 +244,7 @@ impl Host for AppState {
             copy.backup("main", &path, None::<fn(rusqlite::backup::Progress)>)?;
             let record = previews.store_activation(
                 slug.into(),
-                psf_guard_core::scheduler_sync::ts_planning_request(slug),
+                psf_guard_frames::scheduler_sync::ts_planning_request(slug),
                 snapshot.clone(),
                 fingerprint,
                 result,

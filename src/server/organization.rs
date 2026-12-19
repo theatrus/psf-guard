@@ -2554,7 +2554,7 @@ mod tests {
     }
 
     fn removed_reject(conn: &Connection, guid: &str, target_id: i32, project_id: i32) {
-        psf_guard_core::commands::reject_removal::ensure_schema(conn).unwrap();
+        psf_guard_frames::commands::reject_removal::ensure_schema(conn).unwrap();
         conn.execute(
             "INSERT INTO psf_guard_removed_image (acquired_image_guid, acquired_image_id, project_id, target_id,
                 batch_id, removed_at, trash_until, rows_json, files_json)

@@ -237,7 +237,7 @@ async fn a_sync_that_deletes_an_activated_project_takes_it_out_of_its_plan() {
     // Another catalog that deleted the project.
     let source_path = a.f._dir.path().join("deleted-there.sqlite");
     let source = psf_stacking::ts_schema::create_fresh_db(&source_path).unwrap();
-    psf_guard_core::commands::project_removal::ensure_schema(&source).unwrap();
+    psf_guard_frames::commands::project_removal::ensure_schema(&source).unwrap();
     source
         .execute(
             "INSERT INTO psf_guard_removed_project (project_id, project_guid, name, removed_at, frames)
@@ -255,9 +255,9 @@ async fn a_sync_that_deletes_an_activated_project_takes_it_out_of_its_plan() {
         rig_path.into(),
         "deleted-there".into(),
         "rig".into(),
-        psf_guard_core::scheduler_sync::SchedulerSyncRequest {
+        psf_guard_frames::scheduler_sync::SchedulerSyncRequest {
             peer_db_id: "deleted-there".into(),
-            kind: psf_guard_core::scheduler_sync::SchedulerSyncKind::Pull,
+            kind: psf_guard_frames::scheduler_sync::SchedulerSyncKind::Pull,
             dry_run: false,
             with_image_data: Some(false),
             project: None,
@@ -286,7 +286,7 @@ async fn a_planning_push_into_a_ts_file_deletes_without_a_tombstone() {
     let a = activated().await;
     let source_path = a.f._dir.path().join("planning-source.sqlite");
     let source = psf_stacking::ts_schema::create_fresh_db(&source_path).unwrap();
-    psf_guard_core::commands::project_removal::ensure_schema(&source).unwrap();
+    psf_guard_frames::commands::project_removal::ensure_schema(&source).unwrap();
     source
         .execute(
             "INSERT INTO psf_guard_removed_project (project_id, project_guid, name, removed_at, frames)
@@ -308,9 +308,9 @@ async fn a_planning_push_into_a_ts_file_deletes_without_a_tombstone() {
         ts_path,
         "rig".into(),
         "ts:rig".into(),
-        psf_guard_core::scheduler_sync::SchedulerSyncRequest {
+        psf_guard_frames::scheduler_sync::SchedulerSyncRequest {
             peer_db_id: "ts:rig".into(),
-            kind: psf_guard_core::scheduler_sync::SchedulerSyncKind::PushPlanning,
+            kind: psf_guard_frames::scheduler_sync::SchedulerSyncKind::PushPlanning,
             dry_run: false,
             with_image_data: None,
             project: None,
@@ -372,7 +372,7 @@ async fn a_planning_push_into_a_ts_file_keeps_a_collaborations_project() {
 
     let source_path = a.f._dir.path().join("planning-source.sqlite");
     let source = psf_stacking::ts_schema::create_fresh_db(&source_path).unwrap();
-    psf_guard_core::commands::project_removal::ensure_schema(&source).unwrap();
+    psf_guard_frames::commands::project_removal::ensure_schema(&source).unwrap();
     source
         .execute(
             "INSERT INTO psf_guard_removed_project (project_id, project_guid, name, removed_at, frames)
@@ -394,9 +394,9 @@ async fn a_planning_push_into_a_ts_file_keeps_a_collaborations_project() {
         ts_path,
         "rig".into(),
         "ts:rig".into(),
-        psf_guard_core::scheduler_sync::SchedulerSyncRequest {
+        psf_guard_frames::scheduler_sync::SchedulerSyncRequest {
             peer_db_id: "ts:rig".into(),
-            kind: psf_guard_core::scheduler_sync::SchedulerSyncKind::PushPlanning,
+            kind: psf_guard_frames::scheduler_sync::SchedulerSyncKind::PushPlanning,
             dry_run: false,
             with_image_data: None,
             project: None,

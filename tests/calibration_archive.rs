@@ -2,10 +2,10 @@
 //! by hand move into the image folder's archive and back, and each frame's
 //! record follows its file, so a rescan adds nothing.
 
-use psf_guard_core::commands::calibration_archive::{
+use psf_guard_frames::commands::calibration_archive::{
     ensure_schema, move_kept_out, restore, MoveOptions, RestoreOptions,
 };
-use psf_guard_core::commands::reject_archive::RejectArchiveConfig;
+use psf_guard_frames::commands::reject_archive::RejectArchiveConfig;
 use rusqlite::Connection;
 use std::io::Write as _;
 use std::path::Path;

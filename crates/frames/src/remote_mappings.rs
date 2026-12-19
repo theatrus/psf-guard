@@ -7,7 +7,6 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-
 pub fn metadata_text<'a>(metadata: &'a serde_json::Value, name: &str) -> Option<&'a str> {
     metadata.as_object()?.iter().find_map(|(key, value)| {
         key.eq_ignore_ascii_case(name)

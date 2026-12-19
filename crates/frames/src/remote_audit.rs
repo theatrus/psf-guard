@@ -190,7 +190,7 @@ pub struct RemoteAuditLog {
 impl RemoteAuditLog {
     /// Where the log sits below a cache folder.
     pub fn path_in(cache_root: impl AsRef<Path>) -> PathBuf {
-        crate::server_files::remote_audit_path(cache_root.as_ref())
+        psf_guard_core::server_files::remote_audit_path(cache_root.as_ref())
     }
 
     /// Where the latest actions are saved below a cache folder.

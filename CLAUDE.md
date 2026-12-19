@@ -197,7 +197,7 @@ catalog unless the task grants that access.
 
 | Path | Purpose |
 |---|---|
-| `src/cli_main.rs`, `crates/core/src/commands/` | CLI commands and batch workflows |
+| `src/cli_main.rs`, `crates/core/src/commands/`, `crates/frames/src/commands/` | CLI commands and batch workflows |
 | `crates/psf-stacking/src/db.rs`, `crates/core/src/db_registry.rs` | Target Scheduler access and multi-database registry |
 | `src/server/` | Axum API, jobs, caches, import, sync, previews, and remote intake |
 | `crates/quality/src/sequence_analysis.rs`, `crates/quality/src/sequence_analysis/` | Sequence scoring and issue classification |
@@ -206,8 +206,9 @@ catalog unless the task grants that access.
 | `crates/quality/src/satellites.rs` | Cached satellite prediction and trail alignment |
 | `crates/psf-stacking/` | Calibration and stacking, shared by PSF Guard and PSF Studio: the calibration catalog, matching and master provenance (`calibration`), channel integration (`stacking`), frame headers, and the Target Scheduler access they read. Import them from the crate (`psf_stacking::calibration`) |
 | `crates/api/` | What the server and the planner share: `AppError`, the `ApiResponse` envelope, `RequestAccess`, and the functions that write the browser's generated API types. Import them from the crate (`psf_guard_api::error::AppError`) |
-| `crates/core/` | Everything below the server, which the server, the command line and the planner build on: catalogs and the registry, imports and CLI commands, and the registry's settings types. Quality evidence is in `crates/quality` and remote workers in `crates/workers`. Import them from the crate (`psf_guard_core::catalog`), not through a server module. It must not import from the server |
+| `crates/core/` | Everything below the server, which the server, the command line and the planner build on: catalogs and the registry, the job line, the registry's settings types and the analysis commands. Frames are in `crates/frames`, quality evidence in `crates/quality` and remote workers in `crates/workers`. Import them from the crate (`psf_guard_core::catalog`), not through a server module. It must not import from the server |
 | `crates/director/` | The planner (`psf-guard-director`): rigs, plans, activations, night plans, check-ins and collaboration. It reaches the server only through its `Host` and `Catalog` traits, which the server implements in `src/server/director_host.rs`; its tests that need a running server are in `src/server/director_tests/` |
+| `crates/frames/` | A catalog's frames: imports, frame identity (renamed lights, imported copies, repeated templates), Target Scheduler sync and remote upload, project, template and reject removal, the reject archive, and exports including the outside stacking run. It must not import from the server |
 | `crates/quality/` | The evidence PSF Guard grades by: star detection and PSF fits, photometry, spatial screening, astrometry, satellites and sequence scoring. It knows nothing of catalogs, servers or jobs |
 | `crates/workers/` | Remote workers: the worker protocol, the board that places tasks, the tools workers run (RC-Astro and Seiza's models), their installs, and the commands that manage them |
 | `crates/backup/` | Backups of PSF Guard's settings, its catalogs and their PSF Studio pictures, and the `backup` command. The backup settings the registry stores are in core (`backup_settings`) |

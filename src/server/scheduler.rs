@@ -387,7 +387,7 @@ fn read_templates(
             dither_every: row.get(18)?,
             minutes_offset: row.get(19)?,
             plan_count: row.get(20)?,
-            syncable: psf_guard_core::commands::template_removal::sync_guid(
+            syncable: psf_guard_frames::commands::template_removal::sync_guid(
                 row.get::<_, Option<String>>(21)?.as_deref(),
             )
             .is_some(),
@@ -996,12 +996,12 @@ pub struct DeleteExposureTemplateResponse {
 
 /// Delete an exposure template no exposure plan uses. Syncs carry the
 /// deletion to other catalogs and to the rig, which delete their copy when
-/// no plan there uses it; see `psf_guard_core::commands::template_removal`.
+/// no plan there uses it; see `psf_guard_frames::commands::template_removal`.
 pub async fn delete_exposure_template(
     ctx: DbContext,
     Path((_db_id, template_id)): Path<(String, i64)>,
 ) -> Result<Json<ApiResponse<DeleteExposureTemplateResponse>>, AppError> {
-    use psf_guard_core::commands::template_removal::{remove, Refusal};
+    use psf_guard_frames::commands::template_removal::{remove, Refusal};
     let conn = ctx.db();
     let mut conn = conn.lock().map_err(AppError::db)?;
     match remove(&mut conn, template_id).map_err(|error| AppError::db(format!("{error:#}")))? {

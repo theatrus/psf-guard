@@ -17,7 +17,7 @@ pub(crate) fn spawn_import_job(
     state: &Arc<AppState>,
     ctx: Arc<DatabaseContext>,
     dirs: Vec<String>,
-    options: psf_guard_core::commands::import::ImportOptions,
+    options: psf_guard_frames::commands::import::ImportOptions,
     backfill: bool,
     fill_metadata: bool,
 ) -> bool {
@@ -28,7 +28,7 @@ pub(crate) fn spawn_import_job_with_trigger(
     state: &Arc<AppState>,
     ctx: Arc<DatabaseContext>,
     dirs: Vec<String>,
-    options: psf_guard_core::commands::import::ImportOptions,
+    options: psf_guard_frames::commands::import::ImportOptions,
     backfill: bool,
     fill_metadata: bool,
     trigger: &str,
@@ -79,7 +79,7 @@ fn start_import_preview(
     state: &Arc<AppState>,
     ctx: Arc<DatabaseContext>,
     dirs: Vec<String>,
-    options: psf_guard_core::commands::import::ImportOptions,
+    options: psf_guard_frames::commands::import::ImportOptions,
 ) -> bool {
     use crate::server::import_job as job;
 
@@ -267,13 +267,13 @@ pub(crate) fn run_import_blocking(
     autoimport: &crate::server::autoimport::AutoImportScheduler,
     ctx: &DatabaseContext,
     dirs: &[std::path::PathBuf],
-    options: &psf_guard_core::commands::import::ImportOptions,
+    options: &psf_guard_frames::commands::import::ImportOptions,
     claim: crate::server::import_job::Claim,
     stop: &psf_stacking::concurrency::Stop,
     stopping: &(dyn Fn() -> bool + Sync),
-) -> anyhow::Result<psf_guard_core::commands::import::ImportOutcome> {
+) -> anyhow::Result<psf_guard_frames::commands::import::ImportOutcome> {
     use crate::server::import_job as job;
-    use psf_guard_core::commands::import as imp;
+    use psf_guard_frames::commands::import as imp;
     use rayon::prelude::*;
 
     // The database's scan rules apply to every import from its folders:
@@ -375,7 +375,7 @@ pub(crate) fn run_import_blocking(
     options.light_filter = light_filter;
     options.match_by_position = ctx.settings.scan_rules.match_by_position;
     options.find_files = walked_names.map(|walked| {
-        psf_guard_core::renamed_lights::FileFinder::in_folders(
+        psf_guard_frames::renamed_lights::FileFinder::in_folders(
             ctx.files.directory_tree_cache.read().unwrap().clone(),
             ctx.image_dir_paths.clone(),
             Some(walked),
@@ -479,7 +479,7 @@ pub(crate) fn fill_missing_star_metadata(
             return 0;
         }
     };
-    let mapped_sources = match psf_guard_core::remote_mappings::mapped_light_sources(
+    let mapped_sources = match psf_guard_frames::remote_mappings::mapped_light_sources(
         &transaction,
         &ctx.image_dir_paths,
         images.iter(),

@@ -5,14 +5,12 @@
 
 pub mod alert_message;
 pub mod alert_settings;
-pub mod astrobin;
 pub mod auth_registry;
 pub mod backup_settings;
 pub mod cache;
 pub mod catalog;
 pub mod catalog_identity;
 pub mod catalog_journal;
-pub mod comet_targets;
 pub mod commands;
 pub mod config;
 pub mod db_registry;
@@ -22,25 +20,17 @@ pub mod exposure_groups;
 pub mod file_body;
 pub mod flat_history;
 pub mod forecast;
-pub mod frame_derivatives;
 pub mod host;
 pub mod image_artifacts;
 pub mod import_settings;
-pub mod imported_copies;
 pub mod job_line;
 pub mod pixel_window;
-pub mod pixinsight;
 pub mod preview_format;
 pub mod preview_generation;
-pub mod remote_audit;
-pub mod remote_mappings;
-pub mod remote_upload_response;
 pub mod remote_upload_template;
-pub mod renamed_lights;
 pub mod scan_rules;
 pub mod schedule;
 pub mod scheduler_connection;
-pub mod scheduler_sync;
 pub mod scoring_defaults;
 pub mod server_files;
 pub mod shutdown;
@@ -48,15 +38,9 @@ pub mod sky_map_install;
 pub mod sky_maps;
 pub mod sky_preview;
 pub mod slug;
-pub mod sync_plugin;
-pub mod sync_sequence;
-pub mod template_repeats;
-pub mod ts_guids;
-pub mod ts_sync;
 pub mod ts_sync_settings;
 pub mod user_preferences;
 pub mod wbpp_options;
-pub mod wbpp_output;
 
 /// The PSF Guard release this crate is built for: the `psf-guard`
 /// package's version, which backups, workers and uploads report.

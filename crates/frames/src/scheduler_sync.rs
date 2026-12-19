@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 use std::fmt::Write as _;
 
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 
 /// Database-to-database operations exposed by the management UI.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, ts_rs::TS)]

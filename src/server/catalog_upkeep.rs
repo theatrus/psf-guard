@@ -25,9 +25,9 @@ use tokio::sync::Mutex as TokioMutex;
 
 use crate::server::database_context::INDEX_BUILD_BUSY_TIMEOUT;
 use crate::server::state::AppState;
-use psf_guard_core::frame_derivatives::FileStamp;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::scheduler_connection::db_open_flags;
+use psf_guard_frames::frame_derivatives::FileStamp;
 use psf_stacking::concurrency::{LiveSetting, Stop};
 use psf_stacking::directory_tree::DirectoryTree;
 
@@ -307,7 +307,7 @@ fn pair_copies(
     let outcome = match pairing.import_lock.try_lock() {
         Err(_) => Ok(None),
         Ok(_guard) => open(path).and_then(|mut conn| {
-            psf_guard_core::frame_derivatives::pair_files_on_disk(
+            psf_guard_frames::frame_derivatives::pair_files_on_disk(
                 &mut conn, &files, checked, keep_going,
             )
             .map(Some)

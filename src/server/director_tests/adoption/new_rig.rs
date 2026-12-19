@@ -391,12 +391,12 @@ async fn exported_profiles(
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TOKEN}"))
         .header(
-            psf_guard_core::sync_plugin::PLUGIN_VERSION_HEADER,
+            psf_guard_frames::sync_plugin::PLUGIN_VERSION_HEADER,
             "0.4.0.99",
         );
     if let Some(capabilities) = plugin_capabilities {
         request = request.header(
-            psf_guard_core::sync_plugin::PLUGIN_CAPABILITIES_HEADER,
+            psf_guard_frames::sync_plugin::PLUGIN_CAPABILITIES_HEADER,
             capabilities,
         );
     }
@@ -478,9 +478,9 @@ async fn an_older_sync_plugin_gets_waiting_rows_under_the_rigs_profile() {
 async fn the_real_profiles_preferences_beat_the_waiting_profiles() {
     let a = activated().await;
     // Activation on a blank rig left a waiting preference row first.
-    psf_guard_core::commands::import::ensure_profile_preference(&a.db, SYNC_PLACED_PROFILE)
+    psf_guard_frames::commands::import::ensure_profile_preference(&a.db, SYNC_PLACED_PROFILE)
         .unwrap();
-    psf_guard_core::commands::import::ensure_profile_preference(&a.db, "profile-a").unwrap();
+    psf_guard_frames::commands::import::ensure_profile_preference(&a.db, "profile-a").unwrap();
     a.db.execute(
         "UPDATE profilepreference SET parkonwait = 1 WHERE profileId = 'profile-a'",
         [],
@@ -602,7 +602,7 @@ async fn activation_warns_when_a_template_filter_is_not_on_the_typed_list() {
 
 #[tokio::test]
 async fn live_reports_a_sync_rig_that_sends_captures_but_pulls_no_planning() {
-    use psf_guard_core::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use psf_guard_frames::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let a = activated().await;
     pair_sync_plugin(&a);
     preview_and_apply(&a).await;

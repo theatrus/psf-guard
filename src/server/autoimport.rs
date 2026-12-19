@@ -17,9 +17,9 @@
 
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
-use psf_guard_core::commands::import::ImportOptions;
 use psf_guard_core::db_registry::AutoImportSettings;
 use psf_guard_core::scan_rules::{LeftOutReason, LightFilter};
+use psf_guard_frames::commands::import::ImportOptions;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

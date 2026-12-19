@@ -7,7 +7,7 @@
 //! - [`sync_planning`] pushes project, target, template, plan, and rule settings
 //!   back to the telescope without changing capture history or grades.
 //!
-//! `crate::server::sync_client::remote` runs these against a remote PSF
+//! The server's `sync_client::remote` runs these against a remote PSF
 //! Guard over HTTP instead of a second local file, so the two catalogs can
 //! live on different machines.
 //!
@@ -30,8 +30,8 @@ pub use pull::{
 };
 pub use pull::{sync_arrivals, sync_pull_in_transaction, ChangedAcquiredImage};
 
-use crate::db_registry::DbRegistry;
 use anyhow::{anyhow, Result};
+use psf_guard_core::db_registry::DbRegistry;
 use psf_stacking::models::GradingStatus;
 use rusqlite::{Connection, OptionalExtension};
 use std::path::PathBuf;

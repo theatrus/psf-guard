@@ -113,9 +113,11 @@ async fn deleting_a_plan_deletes_its_rig_projects_and_the_plan() {
         (tombstone, origin.as_str(), allowed_back),
         (guid.to_lowercase(), "local", None)
     );
-    assert!(psf_guard_core::commands::project_removal::deletions(&a.db)
-        .unwrap()
-        .is_empty());
+    assert!(
+        psf_guard_frames::commands::project_removal::deletions(&a.db)
+            .unwrap()
+            .is_empty()
+    );
     let (status, _) = call(
         &a.f.app,
         "GET",

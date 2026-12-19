@@ -22,7 +22,7 @@ impl From<ExportLayoutArg> for psf_stacking::hosted::ExportLayout {
     }
 }
 
-/// CLI spelling of [`psf_guard_core::commands::export::Placement`].
+/// CLI spelling of [`psf_guard_frames::commands::export::Placement`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum ExportPlacementArg {
     /// Copy every frame.
@@ -38,7 +38,7 @@ pub enum ExportPlacementArg {
     Reference,
 }
 
-impl From<ExportPlacementArg> for psf_guard_core::commands::export::Placement {
+impl From<ExportPlacementArg> for psf_guard_frames::commands::export::Placement {
     fn from(value: ExportPlacementArg) -> Self {
         match value {
             ExportPlacementArg::Copy => Self::Copy,
@@ -50,7 +50,7 @@ impl From<ExportPlacementArg> for psf_guard_core::commands::export::Placement {
     }
 }
 
-/// Mirror of [`psf_guard_core::astrobin::AstroBinDetail`] for the command line.
+/// Mirror of [`psf_guard_frames::astrobin::AstroBinDetail`] for the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum AstroBinDetailArg {
     /// Date, filter, number and duration.
@@ -59,7 +59,7 @@ pub enum AstroBinDetailArg {
     Full,
 }
 
-impl From<AstroBinDetailArg> for psf_guard_core::astrobin::AstroBinDetail {
+impl From<AstroBinDetailArg> for psf_guard_frames::astrobin::AstroBinDetail {
     fn from(value: AstroBinDetailArg) -> Self {
         match value {
             AstroBinDetailArg::Essentials => Self::Essentials,
@@ -323,7 +323,7 @@ pub struct CreateDbArgs {
 
     /// Time gap (days) between frames of the same rig that starts a new
     /// project.
-    #[arg(long, default_value_t = psf_guard_core::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
+    #[arg(long, default_value_t = psf_guard_frames::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
     pub time_gap_days: f64,
 
     /// Profile ID to attach imported rows to (defaults to a fresh one).
@@ -363,7 +363,7 @@ pub struct ImportArgs {
 
     /// Time gap (days) between frames of the same rig that starts a new
     /// project.
-    #[arg(long, default_value_t = psf_guard_core::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
+    #[arg(long, default_value_t = psf_guard_frames::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
     pub time_gap_days: f64,
 
     /// Profile ID to attach imported rows to (defaults to the database's
@@ -382,7 +382,7 @@ pub struct ImportArgs {
 
     /// Coordinate-match radius (degrees) for attaching to an existing
     /// target.
-    #[arg(long, default_value_t = psf_guard_core::commands::import::DEFAULT_MATCH_RADIUS_DEG)]
+    #[arg(long, default_value_t = psf_guard_frames::commands::import::DEFAULT_MATCH_RADIUS_DEG)]
     pub match_radius_deg: f64,
 
     /// Import only light frames; calibration files are counted and

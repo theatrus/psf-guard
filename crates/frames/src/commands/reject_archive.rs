@@ -14,7 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 
 use crate::commands::filter_rejected::get_possible_paths;
-use crate::db_registry::RejectArchiveOverrides;
+use psf_guard_core::db_registry::RejectArchiveOverrides;
 use psf_stacking::db::{Database, SchemaCapabilities};
 use psf_stacking::directory_tree::DirectoryTree;
 use psf_stacking::models::GradingStatus;

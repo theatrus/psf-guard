@@ -63,7 +63,7 @@ pub(super) fn summary_of(
 
 pub(super) fn remote_image_upload_summary(
     ctx: &crate::server::database_context::DatabaseContext,
-    contacts: &psf_guard_core::sync_plugin::SyncContacts,
+    contacts: &psf_guard_frames::sync_plugin::SyncContacts,
 ) -> RemoteImageUploadSummary {
     let config = ctx.settings.remote_image_upload.as_ref();
     let mut contacts = contacts.for_catalog(&ctx.id);
@@ -1023,10 +1023,10 @@ pub async fn create_database_route(
 
     state.add_database(ctx.clone());
 
-    let options = psf_guard_core::commands::import::ImportOptions {
+    let options = psf_guard_frames::commands::import::ImportOptions {
         time_gap_days: req
             .time_gap_days
-            .unwrap_or(psf_guard_core::commands::import::grouping::DEFAULT_TIME_GAP_DAYS),
+            .unwrap_or(psf_guard_frames::commands::import::grouping::DEFAULT_TIME_GAP_DAYS),
         profile_id: req.profile_id.clone(),
         dry_run: false,
         ..Default::default()

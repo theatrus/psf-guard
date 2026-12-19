@@ -163,7 +163,7 @@ pub(crate) fn own_file_is_calibrated(
     let Ok(connection) = connection.lock() else {
         return false;
     };
-    psf_guard_core::frame_derivatives::derivatives_for_light(&connection, guid)
+    psf_guard_frames::frame_derivatives::derivatives_for_light(&connection, guid)
         .is_ok_and(|records| records.iter().any(|record| record.primary_source))
 }
 
@@ -176,7 +176,7 @@ pub(crate) fn calibrated_copy_for_scan(
     let mut records = {
         let connection = ctx.db();
         let connection = connection.lock().ok()?;
-        psf_guard_core::frame_derivatives::derivatives_for_light(&connection, guid).ok()?
+        psf_guard_frames::frame_derivatives::derivatives_for_light(&connection, guid).ok()?
     };
     records.retain(|record| {
         record.kind == psf_studio_core::image_io::FrameKind::Calibrated && !record.primary_source
@@ -247,7 +247,7 @@ pub(crate) fn scan_target(
                     .map_err(AppError::db)?;
                 candidates.push((img, target_name.clone(), expected));
             }
-            let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
+            let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
                 &conn,
                 &ctx.image_dir_paths,
                 candidates.iter().map(|(image, _, _)| image),

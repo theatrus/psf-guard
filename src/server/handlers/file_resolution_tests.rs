@@ -4,7 +4,7 @@ use super::{
     resolve_mapped_remote_image_with, with_copy, AppError, DatabaseContext, PreviewLook,
 };
 use crate::server::quality_scan_work::quality_scan_source;
-use psf_guard_core::commands::sync::ChangedAcquiredImage;
+use psf_guard_frames::commands::sync::ChangedAcquiredImage;
 use psf_stacking::models::AcquiredImage;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -93,7 +93,7 @@ fn write_fits(path: &Path, filter: &str, date_obs: &str) {
 fn light_with_copies(
     temp: &tempfile::TempDir,
 ) -> (DatabaseContext, AcquiredImage, PathBuf, PathBuf, PathBuf) {
-    use psf_guard_core::frame_derivatives::{ensure_schema, record_pairing, DerivativeRecord};
+    use psf_guard_frames::frame_derivatives::{ensure_schema, record_pairing, DerivativeRecord};
     use psf_studio_core::image_io::{FrameKind, KindEvidence, ProcessingSteps, Producer};
     let (ctx, root) = context(temp);
     let raw = root.join("LIGHT/frame_0115.fits");
@@ -288,7 +288,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
         let images = psf_stacking::db::Database::new(&connection)
             .get_images_by_ids(&[42])
             .unwrap();
-        psf_guard_core::remote_mappings::mapped_light_sources(
+        psf_guard_frames::remote_mappings::mapped_light_sources(
             &connection,
             &ctx.image_dir_paths,
             images.iter(),
