@@ -30,7 +30,7 @@ use super::{
 };
 use crate::db::Database;
 use crate::models::AcquiredImage;
-use crate::server::api::ScoringOverrideQuery;
+use crate::sequence_analysis::overrides::ScoringOverrideQuery;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use psf_guard_api::error::AppError;

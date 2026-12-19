@@ -13,6 +13,7 @@ mod issues;
 mod limits;
 mod metadata;
 mod overlay;
+pub mod overrides;
 mod pointing;
 mod scoring;
 mod stars;

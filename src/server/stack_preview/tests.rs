@@ -6,7 +6,9 @@
 fn default_scoring_matches_the_sequence_analyzer_defaults() {
     assert_eq!(
         super::StackScoringSettings::default(),
-        super::scoring_from_overrides(&crate::server::api::ScoringOverrideQuery::default())
+        super::scoring_from_overrides(
+            &crate::sequence_analysis::overrides::ScoringOverrideQuery::default()
+        )
     );
 }
 
@@ -1579,7 +1581,7 @@ fn noise_weighting_asks_seiza_for_inverse_noise_variance() {
 
 #[test]
 fn scoring_snapshot_normalizes_request_overrides() {
-    let overrides = crate::server::api::ScoringOverrideQuery {
+    let overrides = crate::sequence_analysis::overrides::ScoringOverrideQuery {
         penalty_satellite: Some(3.0),
         penalty_pointing: Some(-0.0),
         penalty_temporal: Some(f64::NAN),

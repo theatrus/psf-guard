@@ -192,7 +192,7 @@ pub struct StackPreviewRequest {
     /// trailed frames. The job records and hashes the normalized settings so
     /// callers can tell whether a remembered result matches their policy.
     #[serde(default)]
-    pub scoring: crate::server::api::ScoringOverrideQuery,
+    pub scoring: crate::sequence_analysis::overrides::ScoringOverrideQuery,
     /// How the frames integrate. Omitted uses the server's stacking
     /// method, set on the Stacking settings page.
     #[serde(default)]
@@ -506,7 +506,7 @@ pub struct StackPreviewJob {
 
 /// The scoring snapshot a request's overrides make.
 fn scoring_from_overrides(
-    overrides: &crate::server::api::ScoringOverrideQuery,
+    overrides: &crate::sequence_analysis::overrides::ScoringOverrideQuery,
 ) -> StackScoringSettings {
     let mut config = SequenceAnalyzerConfig::default();
     overrides.apply_to(&mut config);
