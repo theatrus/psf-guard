@@ -27,7 +27,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{AstroBinSettings, DbRegistry};
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_frames::astrobin::{
+use psf_guard_import::astrobin::{
     AstroBinDetail, AstroBinExport, AstroBinExportRequest, AstroBinFilterEntry, SeenFilter,
 };
 
@@ -106,7 +106,7 @@ pub struct AstroBinFilterMapResponse {
 fn seen_filters(ctx: &DbContext, conn: &rusqlite::Connection) -> Result<Vec<SeenFilter>, AppError> {
     let boundary =
         psf_guard_core::exposure_groups::cached_night_boundary(&ctx.exposure_groups_cache, conn)?;
-    psf_guard_frames::astrobin::seen_filters(conn, boundary)
+    psf_guard_import::astrobin::seen_filters(conn, boundary)
         .map_err(|error| AppError::InternalError(format!("reading filter names: {error:#}")))
 }
 
@@ -123,7 +123,7 @@ pub async fn get_astrobin_filters(
 ) -> Result<Json<ApiResponse<AstroBinFilterMapResponse>>, AppError> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let entries = psf_guard_frames::astrobin::load_filter_entries(&conn)
+    let entries = psf_guard_import::astrobin::load_filter_entries(&conn)
         .map_err(|error| AppError::InternalError(format!("reading the filter map: {error:#}")))?;
     let seen = seen_filters(&ctx, &conn)?;
     Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
@@ -141,7 +141,7 @@ pub async fn update_astrobin_filters(
 ) -> Result<Json<ApiResponse<AstroBinFilterMapResponse>>, AppError> {
     let conn = ctx.db();
     let mut conn = conn.lock().map_err(AppError::db)?;
-    let entries = psf_guard_frames::astrobin::save_filter_entries(&mut conn, &request.entries)
+    let entries = psf_guard_import::astrobin::save_filter_entries(&mut conn, &request.entries)
         .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
     let seen = seen_filters(&ctx, &conn)?;
     Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
@@ -198,7 +198,7 @@ async fn build(
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
-        psf_guard_frames::astrobin::export(&conn, directory_tree.as_deref(), &filter_ids, &request)
+        psf_guard_import::astrobin::export(&conn, directory_tree.as_deref(), &filter_ids, &request)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("export task: {error}")))?

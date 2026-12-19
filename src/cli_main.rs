@@ -10,7 +10,7 @@ use psf_guard_core::commands::{
     update_grade,
 };
 use psf_guard_frames::commands::filter_rejected::filter_rejected_files;
-use psf_guard_frames::commands::screen_fits::screen_fits;
+use psf_guard_import::commands::screen_fits::screen_fits;
 
 mod analysis;
 mod catalog;

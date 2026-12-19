@@ -2807,7 +2807,7 @@ mod tests {
     /// took its copy gets the name its own copy has.
     #[test]
     fn a_renamed_light_goes_to_a_peer_under_the_name_its_copy_has() {
-        use psf_guard_frames::renamed_lights::tests::{relinked_with_source, OLD_NAME};
+        use psf_guard_import::frame_tests::renamed_lights::{relinked_with_source, OLD_NAME};
         let (catalog, _source, _) = relinked_with_source();
         let bundle = export_bundle(
             &catalog.db,

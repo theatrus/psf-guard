@@ -762,7 +762,7 @@ pub struct ExportQuery {
     /// frames where they are, instead of the frames; anything else streams
     /// the frames. Needs the WBPP layout.
     #[serde(default)]
-    pub placement: Option<psf_guard_frames::commands::export::Placement>,
+    pub placement: Option<psf_guard_import::commands::export::Placement>,
     /// For a referenced export: the folder the runner names frames below,
     /// as the server sees it. Absent, the frames' common parent.
     #[serde(default)]
@@ -831,7 +831,7 @@ pub struct LocalExportRequest {
     /// How the frames land: copy, hardlink, reflink, symlink, or reference
     /// (place nothing; the WBPP runner names the originals).
     #[serde(default)]
-    pub placement: Option<psf_guard_frames::commands::export::Placement>,
+    pub placement: Option<psf_guard_import::commands::export::Placement>,
     /// The WBPP settings the runner passes. Absent means the defaults.
     #[serde(default)]
     pub wbpp: Option<psf_guard_core::wbpp_options::WbppOptions>,
@@ -879,7 +879,7 @@ pub struct ServerExportRequest {
     /// can, a copy elsewhere. Symlink points the tree at the originals;
     /// reference places nothing and names them in the WBPP runner.
     #[serde(default)]
-    pub placement: Option<psf_guard_frames::commands::export::Placement>,
+    pub placement: Option<psf_guard_import::commands::export::Placement>,
     /// For a referenced export: the folder the runner names frames below,
     /// as the server sees it. Absent, the frames' common parent.
     #[serde(default)]

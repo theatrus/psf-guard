@@ -197,7 +197,7 @@ catalog unless the task grants that access.
 
 | Path | Purpose |
 |---|---|
-| `src/cli_main.rs`, `crates/core/src/commands/`, `crates/frames/src/commands/` | CLI commands and batch workflows |
+| `src/cli_main.rs`, `crates/core/src/commands/`, `crates/frames/src/commands/`, `crates/import/src/commands/`, `crates/sync/src/commands/` | CLI commands and batch workflows |
 | `crates/psf-stacking/src/db.rs`, `crates/core/src/db_registry.rs` | Target Scheduler access and multi-database registry |
 | `src/server/` | Axum API, jobs, caches, import, sync, previews, and remote intake |
 | `crates/quality/src/sequence_analysis.rs`, `crates/quality/src/sequence_analysis/` | Sequence scoring and issue classification |
@@ -206,9 +206,10 @@ catalog unless the task grants that access.
 | `crates/quality/src/satellites.rs` | Cached satellite prediction and trail alignment |
 | `crates/psf-stacking/` | Calibration and stacking, shared by PSF Guard and PSF Studio: the calibration catalog, matching and master provenance (`calibration`), channel integration (`stacking`), frame headers, and the Target Scheduler access they read. Import them from the crate (`psf_stacking::calibration`) |
 | `crates/api/` | What the server and the planner share: `AppError`, the `ApiResponse` envelope, `RequestAccess`, and the functions that write the browser's generated API types. Import them from the crate (`psf_guard_api::error::AppError`) |
-| `crates/core/` | Everything below the server, which the server, the command line and the planner build on: catalogs and the registry, the job line, the registry's settings types and the analysis commands. Frames are in `crates/frames`, sync in `crates/sync`, quality evidence in `crates/quality` and remote workers in `crates/workers`. Import them from the crate (`psf_guard_core::catalog`), not through a server module. It must not import from the server |
+| `crates/core/` | Everything below the server, which the server, the command line and the planner build on: catalogs and the registry, the job line, the registry's settings types and the analysis commands. Frames are in `crates/frames`, imports and exports in `crates/import`, sync in `crates/sync`, quality evidence in `crates/quality` and remote workers in `crates/workers`. Import them from the crate (`psf_guard_core::catalog`), not through a server module. It must not import from the server |
 | `crates/director/` | The planner (`psf-guard-director`): rigs, plans, activations, night plans, check-ins and collaboration. It reaches the server only through its `Host` and `Catalog` traits, which the server implements in `src/server/director_host.rs`; its tests that need a running server are in `src/server/director_tests/` |
-| `crates/frames/` | A catalog's frames: imports and remote uploads, frame identity (renamed lights, imported copies, repeated templates, files the catalog knows), project, template and reject removal, the reject archive, and exports including the outside stacking run. It must not import from the server |
+| `crates/frames/` | A catalog's frames: frame identity (renamed lights, imported copies, repeated templates, files the catalog knows), project, template and reject removal, and the reject and calibration archives. It must not import from the server |
+| `crates/import/` | Frames in and out of a catalog: header-first imports, remote uploads, exports including the outside stacking run, and AstroBin lists, on top of the frames crate. Tests of frame identity that run an import are here (`frame_tests`) |
 | `crates/sync/` | Sync between catalogs: Target Scheduler sync, the plugin's sync records, the planning push, remote audits and the `sync` command, on top of the frames crate. Tests of removals that run a sync are here (`frame_tests`) |
 | `crates/quality/` | The evidence PSF Guard grades by: star detection and PSF fits, photometry, spatial screening, astrometry, satellites and sequence scoring. It knows nothing of catalogs, servers or jobs |
 | `crates/workers/` | Remote workers: the worker protocol, the board that places tasks, the tools workers run (RC-Astro and Seiza's models), their installs, and the commands that manage them |

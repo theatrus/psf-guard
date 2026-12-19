@@ -21,7 +21,6 @@
 pub mod grouping;
 pub mod wbpp_masters;
 
-use crate::known_files::existing_basenames;
 use anyhow::{bail, Context, Result};
 use chrono::TimeZone;
 use grouping::{build_plan, ImportPlan, TemplateKey, DEFAULT_TIME_GAP_DAYS};
@@ -30,6 +29,7 @@ use psf_guard_core::import_settings::{ImportScope, NewTargets};
 use psf_guard_core::scan_rules::{
     LeftOutReason, LightFilter, PathFilter, ScanRuleReport, WalkRootSkip,
 };
+use psf_guard_frames::known_files::existing_basenames;
 use psf_stacking::frame_headers::FrameMeta;
 use psf_stacking::ts_schema::new_guid;
 use rayon::prelude::*;
@@ -101,10 +101,10 @@ pub struct ImportOptions {
     /// Tells whether a catalogued light's file can be found. With it, a new
     /// light that is a renamed copy of a light whose file is gone takes
     /// that light's row instead of becoming a second one (see
-    /// [`crate::renamed_lights::relink_renamed`]). Only a run that walked
+    /// [`psf_guard_frames::renamed_lights::relink_renamed`]). Only a run that walked
     /// every image folder of the database sets it: a folder it did not walk
     /// would make files there look gone.
-    pub find_files: Option<crate::renamed_lights::FileFinder>,
+    pub find_files: Option<psf_guard_frames::renamed_lights::FileFinder>,
 }
 
 pub const DEFAULT_MATCH_RADIUS_DEG: f64 = 0.5;
@@ -227,7 +227,7 @@ pub struct ImportOutcome {
     pub wbpp_other_versions: usize,
     /// Calibrated and registered copies paired with their lights.
     #[serde(default)]
-    pub derivatives: crate::frame_derivatives::PairingReport,
+    pub derivatives: psf_guard_frames::frame_derivatives::PairingReport,
     /// Calibrated copies with no raw light, catalogued as the light itself.
     /// They are counted in `imported` or `attached` too.
     #[serde(default)]
@@ -460,9 +460,9 @@ pub fn collect_image_files(dirs: &[PathBuf], filter: &PathFilter) -> Result<Coll
             for p in entries {
                 if p.is_dir() {
                     // Removed rejects wait in the trash; they are not frames to import.
-                    if p.file_name()
-                        .is_some_and(|name| name == crate::commands::reject_removal::TRASH_DIR)
-                    {
+                    if p.file_name().is_some_and(|name| {
+                        name == psf_guard_frames::commands::reject_removal::TRASH_DIR
+                    }) {
                         continue;
                     }
                     if filter.skips_folder(&p, dir) {
@@ -528,7 +528,7 @@ pub fn import_frames(
         .context("starting import transaction")?;
     // Templates the catalog repeats are merged first, so new plans find the
     // one kept.
-    let merged = crate::template_repeats::merge_repeated(&tx, &HashSet::new())?;
+    let merged = psf_guard_frames::template_repeats::merge_repeated(&tx, &HashSet::new())?;
     if !merged.is_empty() {
         tracing::info!(
             templates = merged.len(),
@@ -539,7 +539,7 @@ pub fn import_frames(
     // imports copies as it always has.
     let options = &ImportOptions {
         pair_derivatives: options.pair_derivatives
-            && crate::frame_derivatives::catalog_has_guids(&tx),
+            && psf_guard_frames::frame_derivatives::catalog_has_guids(&tx),
         ..options.clone()
     };
 
@@ -614,9 +614,10 @@ pub fn import_frames(
     // A raw frame whose light the catalog first took from a calibrated copy
     // takes that row over instead of becoming a second one.
     if options.pair_derivatives {
-        let adopted: HashSet<usize> = crate::frame_derivatives::adopt_raw_frames(&tx, &lights)?
-            .into_iter()
-            .collect();
+        let adopted: HashSet<usize> =
+            psf_guard_frames::frame_derivatives::adopt_raw_frames(&tx, &lights)?
+                .into_iter()
+                .collect();
         outcome.raw_adopted = adopted.len();
         if !adopted.is_empty() {
             lights = lights
@@ -630,9 +631,10 @@ pub fn import_frames(
     // A renamed file takes over the light its old name made, when that
     // light's file is gone.
     if let Some(finder) = &options.find_files {
-        let relinked: HashSet<usize> = crate::renamed_lights::relink_renamed(&tx, &lights, finder)?
-            .into_iter()
-            .collect();
+        let relinked: HashSet<usize> =
+            psf_guard_frames::renamed_lights::relink_renamed(&tx, &lights, finder)?
+                .into_iter()
+                .collect();
         outcome.renamed = relinked.len();
         if !relinked.is_empty() {
             lights = lights
@@ -647,28 +649,30 @@ pub fn import_frames(
     // calibrated copy per acquisition becomes the light.
     let mut primaries: Vec<FrameMeta> = Vec::new();
     if !derivatives.is_empty() {
-        let mut candidates = crate::frame_derivatives::catalog_lights(&tx)?;
-        candidates.extend(
-            lights
-                .iter()
-                .map(|frame| crate::frame_derivatives::LightCandidate {
-                    key: crate::frame_derivatives::CatalogLight {
-                        id: -1,
-                        guid: String::new(),
-                    },
-                    identity: crate::frame_derivatives::identity_of(frame),
-                }),
-        );
-        let unmatched = crate::frame_derivatives::derivative_candidates(&derivatives)
+        let mut candidates = psf_guard_frames::frame_derivatives::catalog_lights(&tx)?;
+        candidates.extend(lights.iter().map(|frame| {
+            psf_guard_frames::frame_derivatives::LightCandidate {
+                key: psf_guard_frames::frame_derivatives::CatalogLight {
+                    id: -1,
+                    guid: String::new(),
+                },
+                identity: psf_guard_frames::frame_derivatives::identity_of(frame),
+            }
+        }));
+        let unmatched = psf_guard_frames::frame_derivatives::derivative_candidates(&derivatives)
             .into_iter()
             .filter(|candidate| {
                 !candidates.iter().any(|light| {
-                    crate::frame_derivatives::identities_match(&light.identity, &candidate.identity)
+                    psf_guard_frames::frame_derivatives::identities_match(
+                        &light.identity,
+                        &candidate.identity,
+                    )
                 })
             })
             .map(|candidate| candidate.key)
             .collect::<Vec<_>>();
-        for index in crate::frame_derivatives::choose_primaries(&derivatives, &unmatched) {
+        for index in psf_guard_frames::frame_derivatives::choose_primaries(&derivatives, &unmatched)
+        {
             let frame = derivatives[index].clone();
             if let Some(reason) = options.light_filter.refuses(&frame) {
                 note_left_out(&mut left_out, reason, &frame);
@@ -811,7 +815,7 @@ pub fn import_frames(
     // listed by target with its folders, and writes nothing for it.
     outcome.new_targets = options.new_targets;
     let mut held_paths: HashSet<PathBuf> = HashSet::new();
-    let mut held_identities: Vec<crate::frame_derivatives::FrameIdentity> = Vec::new();
+    let mut held_identities: Vec<psf_guard_frames::frame_derivatives::FrameIdentity> = Vec::new();
     let lights = if creates_targets {
         fresh
     } else {
@@ -821,7 +825,10 @@ pub fn import_frames(
         let held = fresh.into_iter().chain(unplanned_frames);
         let held: Vec<FrameMeta> = held.collect();
         if !derivatives.is_empty() {
-            held_identities.extend(held.iter().map(crate::frame_derivatives::identity_of));
+            held_identities.extend(
+                held.iter()
+                    .map(psf_guard_frames::frame_derivatives::identity_of),
+            );
         }
         held_paths.extend(held.into_iter().map(|frame| frame.path));
         primaries.retain(|frame| !held_paths.contains(&frame.path));
@@ -927,7 +934,7 @@ pub fn import_frames(
     // Every light is in now. Record the calibrated lights, then pair the
     // remaining copies against the whole catalog.
     if !derivatives.is_empty() {
-        crate::frame_derivatives::record_primaries(&tx, &primaries)?;
+        psf_guard_frames::frame_derivatives::record_primaries(&tx, &primaries)?;
         let primary_paths: HashSet<&PathBuf> = primaries.iter().map(|frame| &frame.path).collect();
         // A held light's copies wait with it; they are not processing output.
         let rest: Vec<FrameMeta> = derivatives
@@ -936,15 +943,16 @@ pub fn import_frames(
                 !primary_paths.contains(&frame.path) && !held_paths.contains(&frame.path)
             })
             .filter(|frame| {
-                let identity = crate::frame_derivatives::identity_of(frame);
-                !held_identities
-                    .iter()
-                    .any(|held| crate::frame_derivatives::identities_match(held, &identity))
+                let identity = psf_guard_frames::frame_derivatives::identity_of(frame);
+                !held_identities.iter().any(|held| {
+                    psf_guard_frames::frame_derivatives::identities_match(held, &identity)
+                })
             })
             .cloned()
             .collect();
-        let lights = crate::frame_derivatives::catalog_lights(&tx)?;
-        let (report, unmatched) = crate::frame_derivatives::pair_into_catalog(&tx, &rest, &lights)?;
+        let lights = psf_guard_frames::frame_derivatives::catalog_lights(&tx)?;
+        let (report, unmatched) =
+            psf_guard_frames::frame_derivatives::pair_into_catalog(&tx, &rest, &lights)?;
         outcome.derivatives = report;
         // A copy pairing could not place is processing output, not a light.
         outcome.skipped_processed += unmatched.len();
@@ -2498,7 +2506,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(again.derivatives.already_recorded, 1);
-        let known = crate::known_files::known_files(
+        let known = psf_guard_frames::known_files::known_files(
             &conn,
             &[copy_of(&raw, "_c", FrameKind::Calibrated).path],
         )
@@ -2526,10 +2534,11 @@ mod tests {
             .query_row("SELECT Id FROM project", [], |row| row.get(0))
             .unwrap();
         let none = std::collections::BTreeSet::new();
-        let plan = crate::commands::project_removal::plan(&conn, project, &none)
+        let plan = psf_guard_frames::commands::project_removal::plan(&conn, project, &none)
             .unwrap()
             .unwrap();
-        crate::commands::project_removal::remove(&conn, project, &plan.digest, &none, 1).unwrap();
+        psf_guard_frames::commands::project_removal::remove(&conn, project, &plan.digest, &none, 1)
+            .unwrap();
 
         let again = import_frames(&mut conn, files(), &ImportOptions::default()).unwrap();
         assert_eq!(again.imported, 0, "{again:?}");
@@ -2544,16 +2553,18 @@ mod tests {
         assert_eq!(rows, 0);
         let paths: Vec<PathBuf> = files().into_iter().map(|frame| frame.path).collect();
         assert_eq!(
-            crate::known_files::known_files(&conn, &paths)
+            psf_guard_frames::known_files::known_files(&conn, &paths)
                 .unwrap()
                 .len(),
             3
         );
 
         // Allowed back, the next import adds the light again with its copies.
-        let deletion = crate::commands::project_removal::deletions(&conn).unwrap()[0].id;
-        assert!(crate::commands::project_removal::allow_back(&conn, deletion, 2).unwrap());
-        assert!(crate::known_files::known_files(&conn, &paths)
+        let deletion = psf_guard_frames::commands::project_removal::deletions(&conn).unwrap()[0].id;
+        assert!(
+            psf_guard_frames::commands::project_removal::allow_back(&conn, deletion, 2).unwrap()
+        );
+        assert!(psf_guard_frames::known_files::known_files(&conn, &paths)
             .unwrap()
             .is_empty());
         let back = import_frames(&mut conn, files(), &ImportOptions::default()).unwrap();
@@ -2667,7 +2678,9 @@ mod tests {
         }
         conn.execute_batch("ALTER TABLE acquiredimage DROP COLUMN guid")
             .unwrap();
-        assert!(!crate::frame_derivatives::catalog_has_guids(&conn));
+        assert!(!psf_guard_frames::frame_derivatives::catalog_has_guids(
+            &conn
+        ));
         let raw = timed("M31", "Ha", 1_000_000);
         let outcome = import_frames(
             &mut conn,
@@ -2700,7 +2713,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(outcome.imported, 2);
-        assert!(!crate::frame_derivatives::schema_exists(&conn));
+        assert!(!psf_guard_frames::frame_derivatives::schema_exists(&conn));
     }
 
     #[test]

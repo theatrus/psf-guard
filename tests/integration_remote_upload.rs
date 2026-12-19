@@ -171,7 +171,7 @@ fn build_app(state: Arc<AppState>) -> Router {
         .route(
             "/api/db/{db_id}/images/upload",
             post(remote_upload::upload_image).layer(DefaultBodyLimit::max(
-                psf_guard_frames::remote_upload_response::MAX_MULTIPART_BYTES,
+                psf_guard_import::remote_upload_response::MAX_MULTIPART_BYTES,
             )),
         )
         .with_state(state)
@@ -1584,7 +1584,7 @@ async fn upload_accepts_an_xisf_frame_and_imports_it_like_a_fits_one() {
     // The receive directory is one of this database's scanned image roots, so
     // the upload must leave nothing behind that a folder scan would read as a
     // frame.
-    let scannable = psf_guard_frames::commands::import::collect_fits_files(std::slice::from_ref(
+    let scannable = psf_guard_import::commands::import::collect_fits_files(std::slice::from_ref(
         &fixture.images_a,
     ))
     .expect("scanning the receive directory");

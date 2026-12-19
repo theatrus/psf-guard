@@ -864,7 +864,7 @@ pub fn routes<S: Host>() -> Router<Arc<S>> {
         .route(
             "/rigs/{rig}/images",
             axum::routing::post(image_uploads::upload::<S>).layer(DefaultBodyLimit::max(
-                psf_guard_frames::remote_upload_response::MAX_MULTIPART_BYTES,
+                psf_guard_import::remote_upload_response::MAX_MULTIPART_BYTES,
             )),
         )
         .route(

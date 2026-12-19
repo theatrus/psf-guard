@@ -3263,7 +3263,7 @@ fn new_row_profile(
     Ok(known.unwrap_or_else(|| {
         // Target Scheduler adds a preference row of its own when it needs one.
         if let Err(error) =
-            psf_guard_frames::commands::import::ensure_profile_preference(tx, SYNC_PLACED_PROFILE)
+            psf_guard_import::commands::import::ensure_profile_preference(tx, SYNC_PLACED_PROFILE)
         {
             tracing::debug!(%error, "No preference row for PSF Guard's profile");
         }
@@ -3542,7 +3542,7 @@ fn insert_project(
         ],
     )?;
     let project_id = tx.last_insert_rowid();
-    for (rule, weight) in psf_guard_frames::commands::import::DEFAULT_RULE_WEIGHTS {
+    for (rule, weight) in psf_guard_import::commands::import::DEFAULT_RULE_WEIGHTS {
         tx.execute(
             "INSERT INTO ruleweight (name, weight, projectid) VALUES (?1, ?2, ?3)",
             params![rule, weight, project_id],

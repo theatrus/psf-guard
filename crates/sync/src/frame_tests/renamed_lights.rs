@@ -1,6 +1,8 @@
-use psf_guard_frames::commands::import::{import_frames, ImportOptions};
-use psf_guard_frames::renamed_lights::tests::{frame, relinked_with_source, NEW_NAME, OLD_NAME};
 use psf_guard_frames::renamed_lights::*;
+use psf_guard_import::commands::import::{import_frames, ImportOptions};
+use psf_guard_import::frame_tests::renamed_lights::{
+    frame, relinked_with_source, NEW_NAME, OLD_NAME,
+};
 use rusqlite::Connection;
 use std::collections::{HashMap, HashSet};
 

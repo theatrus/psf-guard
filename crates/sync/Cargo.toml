@@ -38,6 +38,7 @@ ts-rs = { workspace = true }
 uuid = { version = "1", features = ["v4", "v5"] }
 
 [dev-dependencies]
+psf-guard-import = { path = "../import", features = ["test-support"] }
 psf-guard-frames = { path = "../frames", features = ["test-support"] }
 psf-stacking = { path = "../psf-stacking", features = ["test-support"] }
 psf-guard-core = { path = "../core", features = ["test-support"] }

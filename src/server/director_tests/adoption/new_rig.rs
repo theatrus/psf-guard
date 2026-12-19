@@ -478,9 +478,9 @@ async fn an_older_sync_plugin_gets_waiting_rows_under_the_rigs_profile() {
 async fn the_real_profiles_preferences_beat_the_waiting_profiles() {
     let a = activated().await;
     // Activation on a blank rig left a waiting preference row first.
-    psf_guard_frames::commands::import::ensure_profile_preference(&a.db, SYNC_PLACED_PROFILE)
+    psf_guard_import::commands::import::ensure_profile_preference(&a.db, SYNC_PLACED_PROFILE)
         .unwrap();
-    psf_guard_frames::commands::import::ensure_profile_preference(&a.db, "profile-a").unwrap();
+    psf_guard_import::commands::import::ensure_profile_preference(&a.db, "profile-a").unwrap();
     a.db.execute(
         "UPDATE profilepreference SET parkonwait = 1 WHERE profileId = 'profile-a'",
         [],

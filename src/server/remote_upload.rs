@@ -23,9 +23,9 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::RemoteImageUploadPlacement;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_frames::commands::import::{self, ImportOptions, ImportOutcome};
-use psf_guard_frames::remote_upload_response::MAX_IMAGE_BYTES;
-use psf_guard_frames::remote_upload_response::{
+use psf_guard_import::commands::import::{self, ImportOptions, ImportOutcome};
+use psf_guard_import::remote_upload_response::MAX_IMAGE_BYTES;
+use psf_guard_import::remote_upload_response::{
     RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
 };
 use psf_stacking::calibration::{self, CalibrationKind};
@@ -1311,7 +1311,7 @@ pub(super) fn upload_directory_component(value: &str, fallback: &str) -> String 
     } else {
         value
     };
-    let mut cleaned = psf_guard_frames::commands::export::sanitize_component(value);
+    let mut cleaned = psf_guard_import::commands::export::sanitize_component(value);
     if cleaned.len() > MAX_UPLOAD_DIRECTORY_COMPONENT_BYTES {
         let mut end = MAX_UPLOAD_DIRECTORY_COMPONENT_BYTES;
         while !cleaned.is_char_boundary(end) {

@@ -166,7 +166,7 @@ pub struct PlanningPush {
 /// The response to an image upload.
 pub type UploadAnswer = axum::Json<
     psf_guard_api::response::ApiResponse<
-        psf_guard_frames::remote_upload_response::RemoteImageUploadResponse,
+        psf_guard_import::remote_upload_response::RemoteImageUploadResponse,
     >,
 >;
 

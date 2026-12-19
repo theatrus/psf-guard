@@ -87,7 +87,7 @@ fn upload_state(database: Option<&dyn Catalog>) -> UploadState {
     UploadState {
         enabled: reason.is_none(),
         reason,
-        max_bytes: psf_guard_frames::remote_upload_response::MAX_IMAGE_BYTES,
+        max_bytes: psf_guard_import::remote_upload_response::MAX_IMAGE_BYTES,
     }
 }
 

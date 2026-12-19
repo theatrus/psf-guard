@@ -1023,10 +1023,10 @@ pub async fn create_database_route(
 
     state.add_database(ctx.clone());
 
-    let options = psf_guard_frames::commands::import::ImportOptions {
+    let options = psf_guard_import::commands::import::ImportOptions {
         time_gap_days: req
             .time_gap_days
-            .unwrap_or(psf_guard_frames::commands::import::grouping::DEFAULT_TIME_GAP_DAYS),
+            .unwrap_or(psf_guard_import::commands::import::grouping::DEFAULT_TIME_GAP_DAYS),
         profile_id: req.profile_id.clone(),
         dry_run: false,
         ..Default::default()

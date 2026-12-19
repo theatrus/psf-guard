@@ -22,7 +22,7 @@ pub(super) fn run_astrobin_csv(args: AstrobinCsvArgs) -> Result<()> {
         registry,
     } = args;
     use psf_guard_core::db_registry::DbRegistry;
-    use psf_guard_frames::astrobin::{AstroBinDetail, AstroBinExportRequest};
+    use psf_guard_import::astrobin::{AstroBinDetail, AstroBinExportRequest};
 
     if target_id.is_none() && project_id.is_none() {
         return Err(anyhow::anyhow!("name --target-id or --project-id"));
@@ -84,7 +84,7 @@ pub(super) fn run_astrobin_csv(args: AstrobinCsvArgs) -> Result<()> {
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
     )
     .with_context(|| format!("opening database at {}", db_path.display()))?;
-    let export = psf_guard_frames::astrobin::export(
+    let export = psf_guard_import::astrobin::export(
         &conn,
         tree.as_ref(),
         &ids,
@@ -141,7 +141,7 @@ pub(super) fn run_remove_imported(
     .with_context(|| format!("opening database at {}", db_path.display()))?;
 
     let (projects, targets, plans, images) =
-        psf_guard_frames::commands::import::remove_imported(&mut conn, dry_run)?;
+        psf_guard_import::commands::import::remove_imported(&mut conn, dry_run)?;
     println!(
         "Remove-imported {}: {} project(s), {} target(s), {} plan(s), {} image row(s)",
         if dry_run { "(dry-run)" } else { "(live)" },
@@ -174,7 +174,7 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
         registry,
     } = args;
     use psf_guard_core::db_registry::DbRegistry;
-    use psf_guard_frames::commands::export::{
+    use psf_guard_import::commands::export::{
         execute_plan_with, plan_export, wbpp, ExportLayout, ExportOptions, Placement,
     };
     use rusqlite::OpenFlags;
@@ -244,7 +244,7 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
     let dest_root = PathBuf::from(&dest);
     let summary = execute_plan_with(&plan, &dest_root, placement, dry_run, &mut |_, _| {});
     if options.layout == ExportLayout::Wbpp && !dry_run {
-        use psf_guard_frames::commands::export::write_wbpp_scripts;
+        use psf_guard_import::commands::export::write_wbpp_scripts;
         let spec = wbpp::WbppScriptSpec {
             run: psf_guard_core::wbpp_options::WbppRun::default(),
             files,
@@ -366,7 +366,7 @@ pub(super) fn run_create_db(args: CreateDbArgs) -> Result<()> {
     } = args;
     use psf_guard_core::db_registry::DbRegistry;
     use psf_guard_core::scan_rules::ScanRules;
-    use psf_guard_frames::commands::import::{
+    use psf_guard_import::commands::import::{
         collect_image_files, import_frames, print_outcome, scan_frames, ImportOptions,
     };
     use std::path::PathBuf;
@@ -462,7 +462,7 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
     } = args;
     use psf_guard_core::db_registry::resolve_db_path;
     use psf_guard_core::db_registry::DbRegistry;
-    use psf_guard_frames::commands::import::{
+    use psf_guard_import::commands::import::{
         collect_image_files, import_frames, print_outcome, scan_frames, ImportOptions,
     };
     use psf_guard_sync::commands::sync::require_pull_capable;

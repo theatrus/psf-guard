@@ -137,16 +137,16 @@ pub async fn start_import_route(
         }
     }
 
-    let options = psf_guard_frames::commands::import::ImportOptions {
+    let options = psf_guard_import::commands::import::ImportOptions {
         time_gap_days: req
             .time_gap_days
-            .unwrap_or(psf_guard_frames::commands::import::grouping::DEFAULT_TIME_GAP_DAYS),
+            .unwrap_or(psf_guard_import::commands::import::grouping::DEFAULT_TIME_GAP_DAYS),
         profile_id: req.profile_id,
         dry_run: req.dry_run,
         attach_existing: req.attach_existing.unwrap_or(true),
         match_radius_deg: req
             .match_radius_deg
-            .unwrap_or(psf_guard_frames::commands::import::DEFAULT_MATCH_RADIUS_DEG),
+            .unwrap_or(psf_guard_import::commands::import::DEFAULT_MATCH_RADIUS_DEG),
         // The import job applies the database's setting.
         match_by_position: true,
         scope: req.scope.unwrap_or_default(),
@@ -327,7 +327,7 @@ mod renamed_file_tests {
             temp.path().join("cache").to_string_lossy().into_owned(),
         )
         .unwrap();
-        let options = psf_guard_frames::commands::import::ImportOptions {
+        let options = psf_guard_import::commands::import::ImportOptions {
             only_new: true,
             ..Default::default()
         };
