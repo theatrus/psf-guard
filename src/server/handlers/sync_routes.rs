@@ -68,7 +68,7 @@ pub async fn preview_sync_database_route(
     .map_err(|error| AppError::InternalError(format!("sync snapshot task failed: {error}")))?
     .map_err(|error| {
         if error
-            .downcast_ref::<crate::server::sync_preview::SnapshotStopped>()
+            .downcast_ref::<psf_guard_sync::previews::SnapshotStopped>()
             .is_some()
         {
             replaced(&run).unwrap_or_else(|| {

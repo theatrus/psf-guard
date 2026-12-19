@@ -10,6 +10,7 @@ pub mod commands;
 mod frame_tests;
 pub mod host;
 pub mod pairing;
+pub mod previews;
 pub mod remote_audit;
 pub mod scheduler_sync;
 pub mod sync_plugin;

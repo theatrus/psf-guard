@@ -56,7 +56,7 @@ fn stale_sync_preview_remains_a_conflict() {
 
 #[test]
 fn exhausted_snapshot_wait_is_an_operational_database_failure() {
-    let error = anyhow::Error::new(crate::server::sync_preview::SyncSnapshotContention {
+    let error = anyhow::Error::new(psf_guard_sync::previews::SyncSnapshotContention {
         message: "source remained busy".into(),
     });
     match classify_sync_snapshot_failure(error, "source.sqlite") {

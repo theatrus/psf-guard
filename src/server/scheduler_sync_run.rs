@@ -184,7 +184,7 @@ pub(crate) fn classify_sync_snapshot_failure(error: anyhow::Error, source_path: 
     let message =
         format!("creating a scheduler sync snapshot from source database {source_path}: {error:#}");
     let contention = if error_is_sqlite_contention(&error)
-        || crate::server::sync_preview::error_is_sync_snapshot_contention(&error)
+        || psf_guard_sync::previews::error_is_sync_snapshot_contention(&error)
     {
         "; the source scheduler database remained busy or locked after the lock wait expired"
     } else {

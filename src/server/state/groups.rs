@@ -128,7 +128,7 @@ pub struct Installs {
 /// Transfers between databases, previewed before they apply.
 pub struct Transfers {
     /// Durable, preview-first database transfer state.
-    pub previews: crate::server::sync_preview::SyncPreviewManager,
+    pub previews: psf_guard_sync::previews::SyncPreviewManager,
     /// Serializes guarded transfer applies so one preview cannot invalidate
     /// another between its stale check and transaction.
     pub apply_lock: tokio::sync::Mutex<()>,
@@ -138,7 +138,7 @@ impl Transfers {
     /// Transfer state stored below `cache_dir`.
     pub fn new(cache_dir: impl AsRef<std::path::Path>) -> Self {
         Self {
-            previews: crate::server::sync_preview::SyncPreviewManager::new(cache_dir),
+            previews: psf_guard_sync::previews::SyncPreviewManager::new(cache_dir),
             apply_lock: tokio::sync::Mutex::new(()),
         }
     }
