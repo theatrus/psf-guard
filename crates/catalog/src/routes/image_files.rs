@@ -82,7 +82,7 @@ pub async fn get_image_preview<H: PreviewHost>(
         return Ok(generating_response());
     }
 
-    let delayed_probe = ctx.files().delayed_file_probe(image.id.get());
+    let delayed_probe = ctx.files().delayed_file_probe(image.id);
     if delayed_probe == crate::files::DelayedFileProbe::NotPending && cache_path.exists() {
         return serve_cached_png(&cache_path, &headers).await;
     }
@@ -106,7 +106,7 @@ pub async fn get_image_preview<H: PreviewHost>(
     };
     if !ctx
         .files()
-        .delayed_source_is_stable(image.id.get(), &fits_path)
+        .delayed_source_is_stable(image.id, &fits_path)
     {
         return Ok(generating_response());
     }
@@ -118,7 +118,7 @@ pub async fn get_image_preview<H: PreviewHost>(
     {
         if ctx
             .files()
-            .complete_delayed_file_probe(image.id.get(), &fits_path)
+            .complete_delayed_file_probe(image.id, &fits_path)
         {
             return serve_cached_png(&cache_path, &headers).await;
         }

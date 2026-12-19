@@ -18,7 +18,7 @@ pub fn find_fits_file<C: FileCatalog + ?Sized>(
     target_name: &str,
     filename: &str,
 ) -> Result<std::path::PathBuf, AppError> {
-    let policy = if ctx.files().requires_delayed_file_identity(image.id.get()) {
+    let policy = if ctx.files().requires_delayed_file_identity(image.id) {
         FileResolutionPolicy::DelayedRemote
     } else {
         FileResolutionPolicy::Ordinary
@@ -351,7 +351,7 @@ pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
     // lock keyed for different bytes.
     let before = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
     if before != observed_identity {
-        ctx.files().clear_remote_image_verification(image.id.get());
+        ctx.files().clear_remote_image_verification(image.id);
         return Err(AppError::Conflict(format!(
             "mapped remote image {} changed while its upload identity was being verified",
             path.display()
@@ -375,14 +375,14 @@ pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
     let actual_sha256 = hash_file(&path)?;
     let after = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
     if before != after {
-        ctx.files().clear_remote_image_verification(image.id.get());
+        ctx.files().clear_remote_image_verification(image.id);
         return Err(AppError::Conflict(format!(
             "mapped remote image {} changed while its upload identity was being verified",
             path.display()
         )));
     }
     if !actual_sha256.eq_ignore_ascii_case(&expected_sha256) {
-        ctx.files().clear_remote_image_verification(image.id.get());
+        ctx.files().clear_remote_image_verification(image.id);
         return Err(AppError::Conflict(format!(
             "mapped remote image {} no longer matches the content accepted during upload",
             path.display()

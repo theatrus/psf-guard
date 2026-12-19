@@ -1,6 +1,7 @@
 //! The file caches on their own, with no server.
 
 use super::*;
+use psf_stacking::ids::ImageId;
 
 #[test]
 fn delayed_arrival_probe_backs_off_expires_and_requires_stability() {
@@ -13,32 +14,32 @@ fn delayed_arrival_probe_backs_off_expires_and_requires_stability() {
         acquired_date: Some(12_345),
     }]);
 
-    assert_eq!(files.delayed_file_probe(500), DelayedFileProbe::Probe);
-    assert_eq!(files.delayed_file_probe(500), DelayedFileProbe::Wait);
+    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::Probe);
+    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::Wait);
     {
         let mut pending = files.delayed_remote_images.lock().unwrap();
-        pending.get_mut(&500).unwrap().next_probe_at = Instant::now();
+        pending.get_mut(&ImageId(500)).unwrap().next_probe_at = Instant::now();
     }
-    assert_eq!(files.delayed_file_probe(500), DelayedFileProbe::Probe);
+    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::Probe);
 
     let source = tmp.path().join("arriving.fits");
     std::fs::write(&source, b"first observation").unwrap();
-    assert!(!files.delayed_source_is_stable(500, &source));
-    assert!(files.delayed_source_is_stable(500, &source));
+    assert!(!files.delayed_source_is_stable(ImageId(500), &source));
+    assert!(files.delayed_source_is_stable(ImageId(500), &source));
     std::fs::write(&source, b"the source grew after a pause").unwrap();
-    assert!(!files.delayed_source_is_stable(500, &source));
+    assert!(!files.delayed_source_is_stable(ImageId(500), &source));
 
     files
         .delayed_remote_images
         .lock()
         .unwrap()
-        .get_mut(&500)
+        .get_mut(&ImageId(500))
         .unwrap()
         .expires_at = Instant::now();
-    assert_eq!(files.delayed_file_probe(500), DelayedFileProbe::NotPending);
-    assert!(files.requires_delayed_file_identity(500));
-    assert!(files.delayed_source_is_stable(500, &source));
-    assert!(files.requires_delayed_file_identity(500));
+    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::NotPending);
+    assert!(files.requires_delayed_file_identity(ImageId(500)));
+    assert!(files.delayed_source_is_stable(ImageId(500), &source));
+    assert!(files.requires_delayed_file_identity(ImageId(500)));
 }
 
 #[test]
@@ -84,12 +85,12 @@ fn delayed_completion_does_not_remove_a_concurrently_reregistered_arrival() {
     let source = tmp.path().join("arriving.fits");
     std::fs::write(&source, b"complete").unwrap();
     files.register_remote_image_arrivals(&changed);
-    assert!(!files.delayed_source_is_stable(500, &source));
-    assert!(files.delayed_source_is_stable(500, &source));
+    assert!(!files.delayed_source_is_stable(ImageId(500), &source));
+    assert!(files.delayed_source_is_stable(ImageId(500), &source));
 
     files.register_remote_image_arrivals(&changed);
-    assert!(!files.complete_delayed_file_probe(500, &source));
-    assert_eq!(files.delayed_file_probe(500), DelayedFileProbe::Probe);
+    assert!(!files.complete_delayed_file_probe(ImageId(500), &source));
+    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::Probe);
 }
 
 #[test]
@@ -105,12 +106,12 @@ fn delayed_completion_stops_polling_but_retains_identity_marker() {
     let source = tmp.path().join("arriving.fits");
     std::fs::write(&source, b"complete").unwrap();
     files.register_remote_image_arrivals(&changed);
-    assert!(!files.delayed_source_is_stable(500, &source));
-    assert!(files.delayed_source_is_stable(500, &source));
+    assert!(!files.delayed_source_is_stable(ImageId(500), &source));
+    assert!(files.delayed_source_is_stable(ImageId(500), &source));
 
-    assert!(files.complete_delayed_file_probe(500, &source));
-    assert_eq!(files.delayed_file_probe(500), DelayedFileProbe::NotPending);
-    assert!(files.requires_delayed_file_identity(500));
+    assert!(files.complete_delayed_file_probe(ImageId(500), &source));
+    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::NotPending);
+    assert!(files.requires_delayed_file_identity(ImageId(500)));
 }
 
 #[test]
@@ -250,7 +251,7 @@ fn remote_image_verifications_are_bounded() {
     let stale_key = {
         let verifications = lock_recover(&files.remote_image_verifications);
         assert_eq!(verifications.len(), MAX_REMOTE_IMAGE_VERIFICATIONS);
-        let newest = verifications.get(&newest_image_id).unwrap();
+        let newest = verifications.get(&ImageId(newest_image_id)).unwrap();
         let file_verifications = lock_recover(&files.remote_file_verifications);
         assert_eq!(file_verifications.len(), MAX_REMOTE_FILE_VERIFICATIONS);
         assert!(verifications.values().all(|verification| {

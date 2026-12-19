@@ -3,6 +3,7 @@
 //! a refresh, and the checks on frames that arrive from a remote upload or
 //! a Target Scheduler pull after their rows.
 
+use psf_stacking::ids::ImageId;
 use psf_guard_core::catalog::lock_recover;
 use psf_stacking::directory_tree::DirectoryTree;
 use std::cmp::Reverse;
@@ -586,11 +587,11 @@ pub struct CatalogFiles {
     /// shortly afterwards. Status polling advances each entry through a
     /// bounded, nonblocking probe schedule; expired entries remain as strict
     /// identity markers until displaced by the bounded-cap policy.
-    delayed_remote_images: Arc<Mutex<HashMap<i32, DelayedRemoteImage>>>,
+    delayed_remote_images: Arc<Mutex<HashMap<ImageId, DelayedRemoteImage>>>,
     /// Content checks for files accepted through remote-upload provenance.
     /// The first resolver call hashes the file; later calls only compare its
     /// canonical path, size, modification time, and expected upload digest.
-    remote_image_verifications: Arc<Mutex<HashMap<i32, RemoteImageVerification>>>,
+    remote_image_verifications: Arc<Mutex<HashMap<ImageId, RemoteImageVerification>>>,
     /// File-level index of the same completed checks. This lets two scheduler
     /// rows mapped to one file reuse the result without scanning every image.
     remote_file_verifications: Arc<Mutex<HashSet<RemoteImageVerificationKey>>>,
@@ -681,7 +682,7 @@ impl CatalogFiles {
         expected_sha256: &str,
     ) -> bool {
         lock_recover(&self.remote_image_verifications)
-            .get(&image_id)
+            .get(&ImageId(image_id))
             .is_some_and(|verification| {
                 verification.identity == *identity
                     && verification.expected_sha256 == expected_sha256
@@ -727,7 +728,7 @@ impl CatalogFiles {
     ) {
         let expected_sha256 = expected_sha256.to_ascii_lowercase();
         let mut image_verifications = lock_recover(&self.remote_image_verifications);
-        let evicted = if !image_verifications.contains_key(&image_id)
+        let evicted = if !image_verifications.contains_key(&ImageId(image_id))
             && image_verifications.len() >= MAX_REMOTE_IMAGE_VERIFICATIONS
             && let Some(image_to_evict) = image_verifications.keys().next().copied()
         {
@@ -736,7 +737,7 @@ impl CatalogFiles {
             None
         };
         let previous = image_verifications.insert(
-            image_id,
+            ImageId(image_id),
             RemoteImageVerification {
                 identity: identity.clone(),
                 expected_sha256: expected_sha256.clone(),
@@ -762,7 +763,7 @@ impl CatalogFiles {
         });
     }
 
-    pub fn clear_remote_image_verification(&self, image_id: i32) {
+    pub fn clear_remote_image_verification(&self, image_id: ImageId) {
         lock_recover(&self.remote_image_verifications).remove(&image_id);
     }
 
@@ -916,7 +917,7 @@ impl CatalogFiles {
         let mut pending = self.delayed_remote_images.lock().unwrap();
         for Reverse((_, image_id)) in newest {
             pending.insert(
-                image_id,
+                ImageId(image_id),
                 DelayedRemoteImage {
                     expires_at: now + DELAYED_REMOTE_IMAGE_GRACE,
                     next_probe_at: now,
@@ -926,12 +927,12 @@ impl CatalogFiles {
             );
         }
         if pending.len() > MAX_DELAYED_REMOTE_IMAGES {
-            let mut by_recency: Vec<(i32, Instant)> = pending
+            let mut by_recency: Vec<(ImageId, Instant)> = pending
                 .iter()
                 .map(|(&image_id, arrival)| (image_id, arrival.expires_at))
                 .collect();
             by_recency.sort_unstable_by_key(|entry| Reverse(entry.1));
-            let keep: HashSet<i32> = by_recency
+            let keep: HashSet<ImageId> = by_recency
                 .into_iter()
                 .take(MAX_DELAYED_REMOTE_IMAGES)
                 .map(|(image_id, _)| image_id)
@@ -942,7 +943,7 @@ impl CatalogFiles {
 
     /// Advance one delayed source through its 1s, 2s, then 5s capped probe
     /// schedule. Callers do no filesystem work for `Wait`.
-    pub fn delayed_file_probe(&self, image_id: i32) -> DelayedFileProbe {
+    pub fn delayed_file_probe(&self, image_id: ImageId) -> DelayedFileProbe {
         let now = Instant::now();
         let mut pending = self.delayed_remote_images.lock().unwrap();
         let Some(arrival) = pending.get_mut(&image_id) else {
@@ -963,7 +964,7 @@ impl CatalogFiles {
     /// probe or advance its backoff; analysis, stacking, and pre-generation
     /// still need the strict resolver while previews control polling cadence.
     /// The identity requirement remains after polling expires.
-    pub fn requires_delayed_file_identity(&self, image_id: i32) -> bool {
+    pub fn requires_delayed_file_identity(&self, image_id: ImageId) -> bool {
         self.delayed_remote_images
             .lock()
             .unwrap()
@@ -971,7 +972,7 @@ impl CatalogFiles {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn expire_delayed_remote_image_for_test(&self, image_id: i32) {
+    pub fn expire_delayed_remote_image_for_test(&self, image_id: ImageId) {
         if let Some(arrival) = self
             .delayed_remote_images
             .lock()
@@ -997,7 +998,7 @@ impl CatalogFiles {
         let mut result = HashMap::with_capacity(requested.len());
         let mut due = Vec::new();
         for image_id in requested {
-            match pending.get(&image_id) {
+            match pending.get(&ImageId(image_id)) {
                 None => {
                     result.insert(image_id, DelayedFileProbe::NotPending);
                 }
@@ -1015,7 +1016,7 @@ impl CatalogFiles {
         }
         due.sort_unstable();
         for (_, image_id) in due.into_iter().take(limit) {
-            if let Some(arrival) = pending.get_mut(&image_id) {
+            if let Some(arrival) = pending.get_mut(&ImageId(image_id)) {
                 advance_delayed_probe(arrival, now);
                 result.insert(image_id, DelayedFileProbe::Probe);
             }
@@ -1027,7 +1028,7 @@ impl CatalogFiles {
     /// validated against the source's current fingerprint. The entry remains
     /// as a strict identity marker, so another consumer cannot later bind the
     /// row to a stale same-basename file if the validated source disappears.
-    pub fn complete_delayed_file_probe(&self, image_id: i32, source_path: &Path) -> bool {
+    pub fn complete_delayed_file_probe(&self, image_id: ImageId, source_path: &Path) -> bool {
         let fingerprint = arrival_source_fingerprint(source_path);
         let mut pending = self.delayed_remote_images.lock().unwrap();
         let Some(arrival) = pending.get_mut(&image_id) else {
@@ -1045,7 +1046,7 @@ impl CatalogFiles {
     /// observations before decoding. This narrows the window where a copy
     /// pauses at a decodable prefix and would otherwise produce a permanent
     /// preview before more pixels arrive.
-    pub fn delayed_source_is_stable(&self, image_id: i32, path: &Path) -> bool {
+    pub fn delayed_source_is_stable(&self, image_id: ImageId, path: &Path) -> bool {
         let fingerprint = arrival_source_fingerprint(path);
         let mut pending = self.delayed_remote_images.lock().unwrap();
         let Some(arrival) = pending.get_mut(&image_id) else {

@@ -137,7 +137,7 @@ pub async fn get_images(
                     .and_then(|name| name.split(&['\\', '/'][..]).next_back())
                     .filter(|name| !name.is_empty());
                 if let Some(file_name) = file_name
-                    && !ctx.files().requires_delayed_file_identity(img.id.get())
+                    && !ctx.files().requires_delayed_file_identity(img.id)
                 {
                     let frames = candidates.entry(setup.clone()).or_default();
                     if frames.len() < 3 {
@@ -285,7 +285,7 @@ pub async fn get_image(
     }; // Database connection is dropped here
 
     // Try to resolve the filesystem path for the FITS file
-    let delayed_probe = ctx.files().delayed_file_probe(image.id.get());
+    let delayed_probe = ctx.files().delayed_file_probe(image.id);
     let resolved_fits_path = if let Some(filename) = metadata["FileName"].as_str() {
         let file_only = filename.split(&['\\', '/'][..]).next_back();
         if delayed_probe == crate::files::DelayedFileProbe::Wait {
@@ -300,7 +300,7 @@ pub async fn get_image(
             // source; preview generation-status carries the terminal message.
             resolved.ok().filter(|path| {
                 delayed_probe != crate::files::DelayedFileProbe::Probe
-                    || ctx.files().delayed_source_is_stable(image.id.get(), path)
+                    || ctx.files().delayed_source_is_stable(image.id, path)
             })
         } else {
             None

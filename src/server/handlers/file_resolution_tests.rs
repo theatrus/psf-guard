@@ -673,18 +673,18 @@ fn expired_remote_arrival_stops_polling_but_keeps_strict_identity() {
         Err(AppError::NotFound)
     ));
     assert_eq!(
-        ctx.files.delayed_file_probe(image.id.get()),
+        ctx.files.delayed_file_probe(image.id),
         psf_guard_catalog::files::DelayedFileProbe::Probe,
         "strict resolution must not consume the preview probe"
     );
 
     ctx.files
-        .expire_delayed_remote_image_for_test(image.id.get());
+        .expire_delayed_remote_image_for_test(image.id);
     assert_eq!(
-        ctx.files.delayed_file_probe(image.id.get()),
+        ctx.files.delayed_file_probe(image.id),
         psf_guard_catalog::files::DelayedFileProbe::NotPending
     );
-    assert!(ctx.files.requires_delayed_file_identity(image.id.get()));
+    assert!(ctx.files.requires_delayed_file_identity(image.id));
     assert!(matches!(
         find_fits_file(&ctx, &image, "M 31", "remote.fits"),
         Err(AppError::NotFound)

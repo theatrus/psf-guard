@@ -136,7 +136,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
             .image_previews()
             .queue
             .remember_completed_source_for_test(cache_path, &source);
-        assert!(!ctx.files.delayed_source_is_stable(IMAGE_ID, &source));
+        assert!(!ctx.files.delayed_source_is_stable(psf_stacking::ids::ImageId(IMAGE_ID), &source));
 
         let delayed_probe = ctx
             .files
@@ -170,7 +170,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
         assert_eq!(status.state, GenerationState::Ready);
         assert!(canonical_roots.is_some());
         assert_eq!(
-            ctx.files.delayed_file_probe(IMAGE_ID),
+            ctx.files.delayed_file_probe(psf_stacking::ids::ImageId(IMAGE_ID)),
             crate::files::DelayedFileProbe::NotPending
         );
 

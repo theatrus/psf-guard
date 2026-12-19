@@ -441,7 +441,7 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
         self.settings.pair_calibrated_copies.is_on()
     }
     fn clear_remote_image_verification(&self, image_id: i32) {
-        self.files.clear_remote_image_verification(image_id);
+        self.files.clear_remote_image_verification(psf_stacking::ids::ImageId(image_id));
     }
     fn invalidate_pixel_evidence(&self, image_id: i32) -> bool {
         psf_guard_quality::spatial_scan::invalidate_image_source(
