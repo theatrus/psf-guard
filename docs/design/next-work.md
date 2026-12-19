@@ -82,6 +82,12 @@ The sixth round, proposed on 2026-12-18: an issue filed that day. See
 |---|---|---|
 | 33 | [Act on many calibration frames at once](#act-on-many-calibration-frames-at-once) ([#1335](https://github.com/theatrus/psf-guard/issues/1335)) | Done (2026-12-18, [#1347](https://github.com/theatrus/psf-guard/pull/1347)): all three steps, no file deletion |
 
+The seventh round, asked for on 2026-12-18.
+
+| # | Item | Status |
+|---|---|---|
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Proposed (2026-12-18); follows item 10 |
+
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
 
@@ -508,6 +514,28 @@ optimized. It is not a setting to turn on as it is: the unit tests then
 stop in `cli::tests::backup_parses_its_scope_and_dry_run`, where the
 command parser overflows the test thread's stack. How much slower the
 tests and the browser tests' server run that way is not measured.
+
+### Divide the server into Guard and sync crates
+
+Asked for on 2026-12-18. On that day the root crate held 203,000 lines of
+Rust, 189,000 of them in `src/server`, and `crates/` held 380,000. Most of
+the code should be in `crates/`, divided by what it is for, so that a
+change to one part rebuilds only that part:
+
+- **Guard**: the catalog, grading, quality scans, previews and their
+  routes.
+- **Sync**: Target Scheduler sync, data transfer between catalogs, remote
+  upload and the sync client, with their routes.
+- **Stack previews**: item 10's crate.
+
+The root crate would keep the binaries: the CLI, the server's startup,
+the desktop app and the worker. Each crate exposes a router that the
+server mounts, and reaches shared state through the small traits in
+`crates/core/src/host.rs`, as the planner and stack previews do.
+
+Item 10 comes first: it moves the shared pieces that every part uses
+into `crates/core`. The exact division and crate names need a design
+before code moves.
 
 ### Group the PSF Studio app's modules
 
