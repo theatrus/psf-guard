@@ -8,8 +8,9 @@ publish = false
 description = "Stack previews: channel stacks, color and narrowband previews, and the Studio pictures drawn from them"
 
 [features]
-# Helpers the server's tests use: a synthetic channel stacked here or on a
-# worker, and a stand-in rc-astro.
+# Helpers the server's and other crates' tests use: a synthetic channel
+# stacked here or on a worker, a stand-in rc-astro, and the test host and
+# catalog.
 test-support = []
 
 [dependencies]

@@ -375,8 +375,8 @@ pub struct DatabaseState {
     pub duplicates: DuplicateJobStatus,
     pub rejects: RemovalJobStatus,
     pub target_positions: crate::server::target_positions::TargetPositionsStatus,
-    pub grading: crate::server::calibration_quality::CalibrationQualityProgress,
-    pub health: crate::server::calibration_health::HealthProgress,
+    pub grading: psf_guard_calibration::quality::CalibrationQualityProgress,
+    pub health: psf_guard_calibration::health::HealthProgress,
     /// The Calibration page's light header reads: lights read, and lights
     /// to read. `None` when none runs.
     pub header_reads: Option<(usize, usize)>,
@@ -2192,9 +2192,9 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             duplicates: crate::server::calibration_duplicates::status(state, &ctx.key()),
             rejects: crate::server::reject_removal::status(state, &ctx.key()),
             target_positions: crate::server::target_positions::status(state, &ctx.key()),
-            grading: crate::server::calibration_quality::progress(state, &ctx.key()),
-            health: crate::server::calibration_health::progress(state, &ctx.key()),
-            header_reads: crate::server::calibration_scope::header_reads(state, &ctx.key()),
+            grading: psf_guard_calibration::quality::progress(&**state, &ctx.key()),
+            health: psf_guard_calibration::health::progress(&**state, &ctx.key()),
+            header_reads: psf_guard_calibration::scope::header_reads(&**state, &ctx.key()),
             flat_use: crate::server::flat_group_use::refreshing(state, &ctx.key()),
             upkeep: crate::server::catalog_upkeep::status(state, &ctx.key()),
             import: Some(crate::server::import_job::progress_snapshot(

@@ -788,7 +788,7 @@ impl DatabaseContext {
                 self.settings.pair_calibrated_copies.clone(),
                 Arc::clone(&self.jobs.image_import_mutex),
             );
-            crate::server::calibration_health::tree_published(&state, &self.key());
+            psf_guard_calibration::health::tree_published(&state, &self.key());
         }
         Ok(tree)
     }
@@ -1694,7 +1694,7 @@ impl DatabaseContext {
             cache.refresh_progress.complete_directory();
             drop(cache);
             if let Some(state) = self.server.server() {
-                crate::server::calibration_health::tree_published(&state, &self.key());
+                psf_guard_calibration::health::tree_published(&state, &self.key());
             }
         } else {
             tracing::debug!(

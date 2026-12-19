@@ -9,9 +9,6 @@ pub mod backup_job;
 pub mod cache_budget;
 pub mod calibration_browser;
 pub mod calibration_duplicates;
-pub mod calibration_health;
-pub mod calibration_quality;
-pub mod calibration_scope;
 pub mod calibration_settings;
 pub mod catalog_files;
 pub mod catalog_install;
@@ -579,7 +576,7 @@ async fn run_server_internal(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
             );
-            crate::server::calibration_quality::request(
+            psf_guard_calibration::quality::request(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
             );

@@ -116,7 +116,13 @@ impl ListQuery {
     ) -> Result<FrameFilter, AppError> {
         let mut filter = self.filter();
         if let Some(project) = self.project {
-            let scope = crate::server::calibration_scope::scope_for(state, &ctx.0, project).await?;
+            let scope = psf_guard_calibration::scope::scope_for(
+                state,
+                &(std::sync::Arc::clone(&ctx.0)
+                    as std::sync::Arc<dyn psf_guard_stack_preview::catalog::StackCatalog>),
+                project,
+            )
+            .await?;
             filter.within = Some(Arc::new(scope.sessions.clone()));
         }
         if let Some(group) = self.group.clone().filter(|group| !group.is_empty()) {
@@ -931,9 +937,15 @@ pub async fn list_masters(
     Query(query): Query<MastersQuery>,
 ) -> Result<Json<ApiResponse<LibraryMasterCatalog>>, AppError> {
     let scope = match query.project {
-        Some(project) => {
-            Some(crate::server::calibration_scope::scope_for(&state, &ctx.0, project).await?)
-        }
+        Some(project) => Some(
+            psf_guard_calibration::scope::scope_for(
+                &state,
+                &(std::sync::Arc::clone(&ctx.0)
+                    as std::sync::Arc<dyn psf_guard_stack_preview::catalog::StackCatalog>),
+                project,
+            )
+            .await?,
+        ),
         None => None,
     };
     let (masters, names) = {

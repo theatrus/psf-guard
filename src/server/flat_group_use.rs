@@ -300,7 +300,7 @@ fn revision(conn: &Connection, ctx: &DatabaseContext) -> anyhow::Result<String> 
         conn,
     )?);
     for project in project_ids(conn) {
-        let stamp = crate::server::calibration_health::headers_stamp(&ctx.cache_dir_path, project);
+        let stamp = psf_guard_calibration::health::headers_stamp(&ctx.cache_dir_path, project);
         hasher.update(format!("\x1e{project}\x1f{stamp}"));
     }
     Ok(hasher.finalize()[..12]
@@ -333,7 +333,7 @@ fn work_out(state: &AppState, ctx: &DatabaseContext) -> anyhow::Result<FlatGroup
         let (lights, missing) =
             psf_stacking::calibration::project_lights(&conn, project, &tree, &nights)?;
         unread += missing;
-        let headers = crate::server::calibration_health::kept_headers(&ctx.cache_dir_path, project);
+        let headers = psf_guard_calibration::health::kept_headers(&ctx.cache_dir_path, project);
         for light in lights {
             match headers.get(&light.image_id) {
                 Some(header) if header.path == light.path && header.meta.readable => {
@@ -940,8 +940,7 @@ mod tests {
             meta: FrameMeta::default(),
         };
         let pass = |headers: BTreeMap<i32, psf_stacking::calibration::KeptHeader>| {
-            crate::server::calibration_health::write_headers(&ctx.cache_dir_path, 1, headers)
-                .unwrap();
+            psf_guard_calibration::health::write_headers(&ctx.cache_dir_path, 1, headers).unwrap();
         };
         pass(BTreeMap::from([(1, header("l.fits"))]));
         let keys = psf_stacking::calibration::health_keys(&conn).unwrap();

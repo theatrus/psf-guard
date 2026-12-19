@@ -61,11 +61,11 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/calibrations/quality",
-            get(calibration_quality::get_progress),
+            get(psf_guard_calibration::quality::get_progress::<AppState>),
         )
         .route(
             "/calibrations/project-scope",
-            get(calibration_scope::get_project_scope),
+            get(psf_guard_calibration::scope::get_project_scope::<AppState>),
         )
         .route(
             "/calibrations/flat-groups",
@@ -127,12 +127,15 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/projects/{project_id}/calibration-health",
-            get(calibration_health::get_project_health),
+            get(psf_guard_calibration::health::get_project_health::<AppState>),
         )
-        .route("/calibration-health", get(calibration_health::get_health))
+        .route(
+            "/calibration-health",
+            get(psf_guard_calibration::health::get_health::<AppState>),
+        )
         .route(
             "/calibration-health/lights",
-            get(calibration_health::get_light_marks),
+            get(psf_guard_calibration::health::get_light_marks::<AppState>),
         )
         .route(
             "/projects/{project_id}/calibration-report/rejects",

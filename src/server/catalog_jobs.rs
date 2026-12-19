@@ -24,11 +24,7 @@ pub struct CatalogJobRegistry {
     pub(crate) reject_removal: CatalogJobs<crate::server::reject_removal::RejectRemoval>,
     pub(crate) target_positions: CatalogJobs<crate::server::target_positions::TargetPositions>,
     pub(crate) quality_scans: CatalogJobs<crate::server::quality_scans::QualityScans>,
-    pub(crate) calibration_quality:
-        CatalogJobs<crate::server::calibration_quality::CalibrationQuality>,
-    pub(crate) calibration_health:
-        CatalogJobs<crate::server::calibration_health::CalibrationHealth>,
-    pub(crate) calibration_scope: CatalogJobs<crate::server::calibration_scope::ScopeWork>,
+    pub(crate) calibration: psf_guard_calibration::host::CalibrationJobs<AppState>,
     pub(crate) flat_group_use: CatalogJobs<crate::server::flat_group_use::FlatGroupUse>,
     pub(crate) arrivals: CatalogJobs<crate::server::quality_arrival::Arrivals>,
     pub(crate) alerts: CatalogJobs<crate::server::alerts::Alerts>,
@@ -200,17 +196,19 @@ mod tests {
     fn each_server_state_has_its_own_catalog_jobs() {
         let first = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
         let second = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
-        first.jobs.catalogs.calibration_health.job("catalog.sqlite");
+        first.jobs.catalogs.calibration.health.job("catalog.sqlite");
         assert!(first
             .jobs
             .catalogs
-            .calibration_health
+            .calibration
+            .health
             .existing("catalog.sqlite")
             .is_some());
         assert!(second
             .jobs
             .catalogs
-            .calibration_health
+            .calibration
+            .health
             .existing("catalog.sqlite")
             .is_none());
     }

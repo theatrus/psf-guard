@@ -37,8 +37,8 @@ pub mod stretch;
 pub mod studio_flow;
 pub mod studio_render;
 pub mod studio_sources;
-#[cfg(test)]
-mod test_host;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_host;
 pub mod wbpp_queue;
 pub mod wbpp_run;
 pub mod wbpp_stacks;

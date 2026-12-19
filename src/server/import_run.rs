@@ -237,7 +237,7 @@ pub(crate) fn run_import(
     // on them; with none to measure this regrades the library. The flat
     // sessions it touched are measured once grading is done, and new
     // lights shot during a change are asked which side they are on.
-    crate::server::calibration_quality::request(state, &ctx.key());
+    psf_guard_calibration::quality::request(state, &ctx.key());
     crate::server::flat_measure::queue_change(
         state,
         &ctx.key(),

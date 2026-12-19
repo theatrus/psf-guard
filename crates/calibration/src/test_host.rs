@@ -1,0 +1,122 @@
+//! A server for this crate's tests and other crates' tests:
+//! [`TestHost`] implements [`CalibrationHost`] with in-memory state and
+//! catalogs from the stack-preview crate's test catalog.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use psf_guard_core::catalog::CatalogKey;
+use psf_guard_core::compute::{Compute, InteractiveJobGuard};
+use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime};
+use psf_guard_core::shutdown::Shutdown;
+use psf_guard_stack_preview::catalog::StackCatalog;
+use psf_guard_stack_preview::host::StackCatalogs;
+use psf_guard_stack_preview::test_host::TestCatalog;
+use psf_stacking::concurrency::{Priority, WorkerLease, WorkerPolicy};
+use rusqlite::Connection;
+
+use crate::host::{CalibrationHost, CalibrationJobs};
+
+/// A test server with catalogs by id.
+pub struct TestHost {
+    pub databases: RwLock<HashMap<String, Arc<TestCatalog>>>,
+    pub calibration: CalibrationJobs<TestHost>,
+    pub work: Compute,
+    pub shutdown: Arc<Shutdown>,
+    /// The catalogs asked to report their directory refreshes, in order.
+    pub watched: Mutex<Vec<CatalogKey>>,
+}
+
+impl TestHost {
+    /// A server with one in-memory catalog, `test`, on `conn`.
+    pub fn new_for_test(conn: Connection) -> Self {
+        let catalog = Arc::new(TestCatalog::new_for_test(conn));
+        Self {
+            databases: RwLock::new(HashMap::from([(catalog.id.clone(), catalog)])),
+            calibration: CalibrationJobs::default(),
+            work: Compute::default(),
+            shutdown: Arc::default(),
+            watched: Mutex::default(),
+        }
+    }
+}
+
+impl InteractiveWork for TestHost {
+    type Guard = InteractiveJobGuard;
+    fn begin_named_interactive_job(&self, name: impl Into<String>) -> InteractiveJobGuard {
+        self.work.begin_named_interactive_job(name)
+    }
+    fn interactive_job_active(&self) -> bool {
+        self.work.interactive_job_active()
+    }
+    fn interactive_job_name(&self) -> Option<String> {
+        self.work.interactive_job_name()
+    }
+    fn interactive_quiet_for(&self) -> Option<Duration> {
+        self.work.interactive_quiet_for()
+    }
+    fn wait_for_interactive_work(&self, nap: Duration, note: impl FnMut(Option<&str>)) -> bool {
+        self.wait_for_interactive_work_unless(nap, || false, note)
+    }
+    fn wait_for_interactive_work_unless(
+        &self,
+        nap: Duration,
+        stop: impl Fn() -> bool,
+        note: impl FnMut(Option<&str>),
+    ) -> bool {
+        self.work.wait_for_interactive_work_unless(
+            nap,
+            || self.shutdown.is_stopping() || stop(),
+            note,
+        );
+        !self.shutdown.is_stopping()
+    }
+}
+
+impl ComputeBudget for TestHost {
+    fn worker_policy(&self) -> WorkerPolicy {
+        self.work.worker_policy()
+    }
+    fn lease_workers(&self, priority: Priority, wanted: usize) -> WorkerLease {
+        self.work.lease_workers(priority, wanted)
+    }
+}
+
+impl ServerRuntime for TestHost {
+    fn shutdown(&self) -> &Arc<Shutdown> {
+        &self.shutdown
+    }
+    fn runtime(&self) -> Option<tokio::runtime::Handle> {
+        tokio::runtime::Handle::try_current().ok()
+    }
+}
+
+impl StackCatalogs for TestHost {
+    fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>> {
+        self.databases
+            .read()
+            .unwrap()
+            .values()
+            .map(|catalog| Arc::clone(catalog) as Arc<dyn StackCatalog>)
+            .collect()
+    }
+
+    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
+        self.databases
+            .read()
+            .unwrap()
+            .get(id)
+            .map(|catalog| Arc::clone(catalog) as Arc<dyn StackCatalog>)
+    }
+}
+
+impl CalibrationHost for TestHost {
+    fn calibration_jobs(&self) -> &CalibrationJobs<Self> {
+        &self.calibration
+    }
+
+    fn watch_catalog(self: &Arc<Self>, key: &CatalogKey) {
+        self.watched.lock().unwrap().push(key.clone());
+    }
+}

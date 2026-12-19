@@ -278,7 +278,7 @@ impl CatalogWork for FlatMeasure {
     /// A pass waits while grading runs, because grades decide which flats
     /// are in use.
     fn next(state: &AppState, path: &str, queue: &mut Queue, now: Instant) -> Step<Scope> {
-        let grading = crate::server::calibration_quality::busy(
+        let grading = psf_guard_calibration::quality::busy(
             state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
         );
@@ -530,7 +530,7 @@ fn run_logged(
     });
     if changed {
         // What each project's lights take may have changed.
-        crate::server::calibration_health::request(state, path);
+        psf_guard_calibration::health::request(state, path);
     }
 }
 
@@ -1046,7 +1046,7 @@ pub fn sites_found(
     if rigs.is_empty() {
         return;
     }
-    crate::server::calibration_quality::request(state, path);
+    psf_guard_calibration::quality::request(state, path);
     queue(state, path, Scope::flats(rigs));
 }
 

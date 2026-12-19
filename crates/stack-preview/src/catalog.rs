@@ -193,7 +193,7 @@ impl std::ops::Deref for RouteCatalog {
 
 impl<S> axum::extract::FromRequestParts<Arc<S>> for RouteCatalog
 where
-    S: super::host::StackHost + Send + Sync,
+    S: super::host::StackCatalogs,
 {
     type Rejection = (axum::http::StatusCode, String);
 

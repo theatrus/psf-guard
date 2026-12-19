@@ -4530,6 +4530,7 @@ dependencies = [
  "nalgebra",
  "psf-guard-api",
  "psf-guard-backup",
+ "psf-guard-calibration",
  "psf-guard-core",
  "psf-guard-director",
  "psf-guard-director-core",
@@ -4634,6 +4635,28 @@ dependencies = [
  "tracing",
  "ts-rs",
  "zip",
+]
+
+[[package]]
+name = "psf-guard-calibration"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-guard-quality",
+ "psf-guard-stack-preview",
+ "psf-stacking",
+ "rayon",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ts-rs",
 ]
 
 [[package]]

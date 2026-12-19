@@ -18,13 +18,13 @@
 //! The Library reads the kept results only. One whose key no longer matches
 //! is stale and is not shown until the next pass replaces it.
 
-use crate::server::extract::DbContext;
-use crate::server::state::AppState;
+use crate::host::CalibrationHost;
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::{
     HealthCode, HealthLevel, HealthLibrary, JudgedLight, KeptHeader, ProjectHealth, ProjectLight,
 };
@@ -33,6 +33,7 @@ use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::marker::PhantomData;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -101,14 +102,14 @@ fn read_headers(cache_dir: &FsPath, project: i32) -> BTreeMap<i32, KeptHeader> {
 }
 
 /// One project's kept headers, for the Calibration page's project scope.
-pub(crate) fn kept_headers(cache_dir: &FsPath, project: i32) -> BTreeMap<i32, KeptHeader> {
+pub fn kept_headers(cache_dir: &FsPath, project: i32) -> BTreeMap<i32, KeptHeader> {
     read_headers(cache_dir, project)
 }
 
 /// When a project's kept headers were last written, so a scope worked out
 /// from them is worked out again once a pass reads more.
-pub(crate) fn headers_stamp(cache_dir: &FsPath, project: i32) -> u128 {
-    crate::server::calibration_scope::file_stamp(&headers_path(cache_dir, project))
+pub fn headers_stamp(cache_dir: &FsPath, project: i32) -> u128 {
+    crate::scope::file_stamp(&headers_path(cache_dir, project))
 }
 
 /// Remove the kept headers of projects the catalog no longer holds,
@@ -129,7 +130,7 @@ fn remove_gone_headers(cache_dir: &FsPath, keys: &BTreeMap<i32, String>) {
     }
 }
 
-pub(crate) fn write_headers(
+pub fn write_headers(
     cache_dir: &FsPath,
     project: i32,
     lights: BTreeMap<i32, KeptHeader>,
@@ -190,12 +191,12 @@ fn write_bytes(path: &FsPath, bytes: &[u8]) -> anyhow::Result<()> {
 }
 
 /// Calibration health passes, run on one thread per catalog.
-pub(crate) struct CalibrationHealth;
+pub struct CalibrationHealth<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<CalibrationHealth>;
+type Job<H> = CatalogJob<CalibrationHealth<H>>;
 
 #[derive(Debug, Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     /// Whether a pass was requested after the last pass started.
     pass_requested: bool,
     views: ViewAsks,
@@ -203,14 +204,14 @@ pub(crate) struct Queue {
 
 /// The progress of the current pass, and totals since the server started.
 #[derive(Debug, Default, Clone)]
-pub(crate) struct HealthStatus {
+pub struct HealthStatus {
     /// Projects judged so far in this pass, and the number it will judge.
     progress: (usize, usize),
     work: WorkDone,
 }
 
-impl CatalogWork for CalibrationHealth {
-    type Host = AppState;
+impl<H: CalibrationHost> CatalogWork for CalibrationHealth<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = HealthStatus;
     type Item = ();
@@ -220,7 +221,7 @@ impl CatalogWork for CalibrationHealth {
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("calibration health");
 
     /// A request during a pass starts one more pass after it ends.
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<()> {
+    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<()> {
         if std::mem::take(&mut queue.pass_requested) {
             Step::Run(())
         } else {
@@ -228,12 +229,12 @@ impl CatalogWork for CalibrationHealth {
         }
     }
 
-    fn run(state: &Arc<AppState>, path: &str, job: &Job, (): (), _: &Stop) {
+    fn run(state: &Arc<H>, path: &str, job: &Job<H>, (): (), _: &Stop) {
         // The count is the new pass's from its start: a pass with nothing
         // to judge shows no progress from an earlier one.
         job.update(|status| status.progress = (0, 0));
         let failed = run_pass(
-            state,
+            &**state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
             job,
         )
@@ -289,7 +290,10 @@ pub struct WorkDone {
 
 /// What the passes over the catalog at `path` have done since the server
 /// started: the work a pass skipped shows here.
-pub fn work_done(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> WorkDone {
+pub fn work_done<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> WorkDone {
     job(state, path).status().work
 }
 
@@ -306,7 +310,10 @@ pub struct HealthProgress {
 }
 
 /// How far the pass over the catalog at `path` has got.
-pub fn progress(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> HealthProgress {
+pub fn progress<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> HealthProgress {
     let (judged, total) = job(state, path).status().progress;
     HealthProgress {
         running: running(state, path),
@@ -316,45 +323,41 @@ pub fn progress(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) ->
 }
 
 /// The job of the catalog file at `path`, whichever database context asks.
-fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
-    state.jobs.catalogs.calibration_health.job(path)
+fn job<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job<H>> {
+    state.calibration_jobs().health.job(path)
 }
 
-fn running(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> bool {
+fn running<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> bool {
     job(state, path).queue().has_runner()
 }
 
 /// Work out the health of every project in the catalog at `path` whose key
 /// changed, on a thread of its own. A request while a pass runs makes it
 /// run once more when it ends.
-pub fn request(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
+pub fn request<H: CalibrationHost>(state: &Arc<H>, path: &psf_guard_core::catalog::CatalogKey) {
     // A directory refresh of the catalog then asks this server again.
-    state.link_contexts(path);
+    state.watch_catalog(path);
     state
-        .jobs
-        .catalogs
-        .calibration_health
+        .calibration_jobs()
+        .health
         .request(state, path, |queue| queue.pass_requested = true);
 }
 
 /// Every database's projects, after the calibration settings changed.
-pub fn request_all(state: &Arc<AppState>) {
+pub fn request_all<H: CalibrationHost>(state: &Arc<H>) {
     for ctx in state.all_databases() {
-        request(state, &ctx.key());
+        request(state, &ctx.catalog().key());
     }
 }
 
 /// A directory refresh of the catalog at `path` finished: a light's file
 /// may have turned up, gone or moved. Only a catalog a server has asked
 /// about is looked at again; the server start asks about each anyway.
-pub fn tree_published(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
-    if state
-        .jobs
-        .catalogs
-        .calibration_health
-        .existing(path)
-        .is_some()
-    {
+pub fn tree_published<H: CalibrationHost>(
+    state: &Arc<H>,
+    path: &psf_guard_core::catalog::CatalogKey,
+) {
+    if state.calibration_jobs().health.existing(path).is_some() {
         request(state, path);
     }
 }
@@ -370,28 +373,29 @@ fn read_only(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Conne
 
 /// One pass: judge each project whose key or lights' files changed,
 /// writing the results after each so the Library sees them as they come.
-fn run_pass(
-    state: &AppState,
+fn run_pass<H: CalibrationHost>(
+    state: &H,
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
 ) -> anyhow::Result<()> {
     let Some(ctx) = state
         .all_databases()
         .into_iter()
-        .find(|ctx| ctx.key() == *path)
+        .find(|ctx| ctx.catalog().key() == *path)
     else {
         return Ok(());
     };
     let conn = read_only(path)?;
     let keys = psf_stacking::calibration::health_keys(&conn)?;
-    let tree = ctx.get_directory_tree()?;
-    let mut files = psf_stacking::calibration::health_file_digests(&conn, &ctx.image_dirs, &tree)?;
-    let mut cache = read_cache(&ctx.cache_dir_path);
+    let tree = ctx.directory_tree()?;
+    let mut files =
+        psf_stacking::calibration::health_file_digests(&conn, &ctx.catalog().image_dirs, &tree)?;
+    let mut cache = read_cache(&ctx.catalog().cache_dir_path);
     let known = cache.projects.len();
     cache
         .projects
         .retain(|project, _| keys.contains_key(project));
-    remove_gone_headers(&ctx.cache_dir_path, &keys);
+    remove_gone_headers(&ctx.catalog().cache_dir_path, &keys);
     let stale: Vec<(i32, String, String)> = keys
         .into_iter()
         .filter_map(|(project, key)| {
@@ -406,7 +410,7 @@ fn run_pass(
     cache.version = psf_stacking::calibration::HEALTH_ALGORITHM_VERSION;
     if stale.is_empty() {
         if cache.projects.len() != known {
-            write_cache(&ctx.cache_dir_path, &cache)?;
+            write_cache(&ctx.catalog().cache_dir_path, &cache)?;
         }
         return Ok(());
     }
@@ -428,7 +432,7 @@ fn run_pass(
     );
     let mut poor = 0;
     for (index, (project, key, files)) in stale.into_iter().enumerate() {
-        if state.shutdown.is_stopping() {
+        if state.shutdown().is_stopping() {
             break;
         }
         let (lights, missing) = psf_stacking::calibration::project_lights(
@@ -441,8 +445,8 @@ fn run_pass(
             &pool,
             &library,
             &lights,
-            &read_headers(&ctx.cache_dir_path, project),
-            &|| state.shutdown.is_stopping(),
+            &read_headers(&ctx.catalog().cache_dir_path, project),
+            &|| state.shutdown().is_stopping(),
             &|| state.interactive_job_active(),
         )?;
         let headers_read = judged.iter().filter(|light| light.read).count();
@@ -467,9 +471,9 @@ fn run_pass(
                 health,
             },
         );
-        write_cache(&ctx.cache_dir_path, &cache)?;
+        write_cache(&ctx.catalog().cache_dir_path, &cache)?;
         // Losing the headers costs only reading them again.
-        if let Err(error) = write_headers(&ctx.cache_dir_path, project, headers) {
+        if let Err(error) = write_headers(&ctx.catalog().cache_dir_path, project, headers) {
             tracing::warn!("Could not keep the light headers of project {project}: {error:#}");
         }
         job.update(|status| {
@@ -537,14 +541,14 @@ fn fresh(
 /// else asks when N.I.N.A. writes new lights or the CLI regrades some; a
 /// pass that runs already just runs once more. See [`ViewAsks::may_ask`]
 /// for when a view holds back.
-fn catch_up(state: &Arc<AppState>, ctx: &DbContext, behind: bool) {
+fn catch_up<H: CalibrationHost>(state: &Arc<H>, ctx: &RouteCatalog, behind: bool) {
     if !behind {
         return;
     }
-    let path = &ctx.key();
-    let grading = crate::server::calibration_quality::running(state, path);
+    let path = &ctx.catalog().key();
+    let grading = crate::quality::running(&**state, path);
     {
-        let job = job(state, path);
+        let job = job(&**state, path);
         let mut queue = job.queue();
         let now = Instant::now();
         if !queue.views.may_ask(grading, now) {
@@ -555,12 +559,12 @@ fn catch_up(state: &Arc<AppState>, ctx: &DbContext, behind: bool) {
     request(state, path);
 }
 
-async fn fresh_for(
-    state: &Arc<AppState>,
-    ctx: &DbContext,
+async fn fresh_for<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &RouteCatalog,
 ) -> Result<BTreeMap<i32, CachedHealth>, AppError> {
-    let path = ctx.key();
-    let cache_dir = ctx.cache_dir_path.clone();
+    let path = ctx.catalog().key();
+    let cache_dir = ctx.catalog().cache_dir_path.clone();
     let (fresh, behind) = tokio::task::spawn_blocking(move || fresh(&path, &cache_dir))
         .await
         .map_err(|error| AppError::InternalError(format!("reading calibration health: {error}")))?
@@ -594,9 +598,9 @@ pub struct CalibrationHealthResponse {
 
 /// `GET /api/db/{db}/calibration-health` — each project's level and counts,
 /// from the kept results.
-pub async fn get_health(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_health<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<CalibrationHealthResponse>>, AppError> {
     let projects = fresh_for(&state, &ctx)
         .await?
@@ -612,7 +616,7 @@ pub async fn get_health(
         .collect();
     Ok(Json(ApiResponse::success(CalibrationHealthResponse {
         projects,
-        running: running(&state, &ctx.key()),
+        running: running(&*state, &ctx.catalog().key()),
     })))
 }
 
@@ -627,16 +631,16 @@ pub struct ProjectHealthResponse {
 
 /// `GET /api/db/{db}/projects/{project_id}/calibration-health` — one
 /// project's findings, by night and filter.
-pub async fn get_project_health(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_project_health<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db_id, project_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<ProjectHealthResponse>>, AppError> {
     let kept = fresh_for(&state, &ctx).await?.remove(&project_id);
     Ok(Json(ApiResponse::success(ProjectHealthResponse {
         computed_at: kept.as_ref().map(|kept| kept.computed_at),
         health: kept.map(|kept| kept.health),
-        running: running(&state, &ctx.key()),
+        running: running(&*state, &ctx.catalog().key()),
     })))
 }
 
@@ -697,13 +701,13 @@ pub struct LightMarksResponse {
 /// Unlike the Library, it serves a result a change has made stale, and says
 /// so: rejecting lights would otherwise blank every mark in their project
 /// until the next pass.
-pub async fn get_light_marks(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_light_marks<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<LightMarksQuery>,
 ) -> Result<Json<ApiResponse<LightMarksResponse>>, AppError> {
-    let path = ctx.key();
-    let cache_dir = ctx.cache_dir_path.clone();
+    let path = ctx.catalog().key();
+    let cache_dir = ctx.catalog().cache_dir_path.clone();
     let (lights, stale_projects, behind) = tokio::task::spawn_blocking(move || {
         let conn = read_only(&path)?;
         let keys = psf_stacking::calibration::health_keys(&conn)?;
@@ -733,13 +737,14 @@ pub async fn get_light_marks(
     Ok(Json(ApiResponse::success(LightMarksResponse {
         lights,
         stale_projects,
-        running: running(&state, &ctx.key()),
+        running: running(&*state, &ctx.catalog().key()),
     })))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_host::TestHost;
 
     #[test]
     fn a_light_takes_its_worst_level_and_every_code() {
@@ -866,12 +871,14 @@ mod tests {
 
     #[test]
     fn a_request_during_a_pass_runs_one_more() {
-        let state = AppState::new_for_test(Connection::open_in_memory().unwrap());
+        let state = TestHost::new_for_test(Connection::open_in_memory().unwrap());
         let mut queue = Queue {
             pass_requested: true,
             ..Queue::default()
         };
-        let next = |queue: &mut Queue| CalibrationHealth::next(&state, "c", queue, Instant::now());
+        let next = |queue: &mut Queue| {
+            CalibrationHealth::<TestHost>::next(&state, "c", queue, Instant::now())
+        };
         assert_eq!(next(&mut queue), Step::Run(()));
         queue.pass_requested = true;
         assert_eq!(next(&mut queue), Step::Run(()), "one more pass");

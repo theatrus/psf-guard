@@ -1,0 +1,35 @@
+[package]
+name = "psf-guard-calibration"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "The calibration catalog's server work: health of each project's calibration, grading of calibration frames, and the frames each project's lights use"
+
+[features]
+# The test host other crates' tests use.
+test-support = []
+
+[dependencies]
+psf-guard-api = { path = "../api" }
+psf-guard-core = { path = "../core" }
+psf-guard-quality = { path = "../quality" }
+psf-guard-stack-preview = { path = "../stack-preview" }
+psf-stacking = { path = "../psf-stacking", features = ["ts"] }
+anyhow = "1.0"
+axum = { version = "0.8", features = ["multipart", "macros"] }
+chrono = { version = "0.4", features = ["serde"] }
+rayon = "1"
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+tempfile = "3.27"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+psf-stacking = { path = "../psf-stacking", features = ["test-support"] }
+psf-guard-core = { path = "../core", features = ["test-support"] }
+psf-guard-stack-preview = { path = "../stack-preview", features = ["test-support"] }

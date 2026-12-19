@@ -750,7 +750,7 @@ opens the rig's own value or the global one.
   - **Debounce**: requests merge, and a pass starts
     `FLAT_MEASURE_SETTLE` (5 s) after the last one, and only once the
     catalog's grading is not running or waiting for uploads to settle
-    (`calibration_quality::busy`), since grades decide the flats in use.
+    (`psf_guard_calibration::quality::busy`), since grades decide the flats in use.
   - **Retries**: a rig left with flats away, lights the folders do not show
     yet, or a pass that ended in an error (as a busy catalog), is tried
     again after `RETRY_FIRST` (1 min), doubling to `RETRY_MAX` (30 min), at

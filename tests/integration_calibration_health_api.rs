@@ -16,7 +16,8 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{calibration_health, database_context::DatabaseContext, state::AppState};
+use psf_guard::server::{database_context::DatabaseContext, state::AppState};
+use psf_guard_calibration::health;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -138,15 +139,15 @@ fn server() -> Server {
     let app = Router::new()
         .route(
             "/api/db/{db_id}/calibration-health",
-            get(calibration_health::get_health),
+            get(health::get_health::<AppState>),
         )
         .route(
             "/api/db/{db_id}/projects/{project_id}/calibration-health",
-            get(calibration_health::get_project_health),
+            get(health::get_project_health::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibration-health/lights",
-            get(calibration_health::get_light_marks),
+            get(health::get_light_marks::<AppState>),
         )
         .with_state(Arc::clone(&state));
     Server {
@@ -263,19 +264,19 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
 
     // A pass with nothing changed judges nothing again.
     wait_for_quiet(&server).await;
-    let work = calibration_health::work_done(
-        &server.state,
+    let work = health::work_done(
+        &*server.state,
         &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );
     assert_eq!((work.projects, work.headers_read), (1, 2));
-    calibration_health::request(
+    health::request(
         &server.state,
         &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );
     wait_for_quiet(&server).await;
     assert_eq!(
-        calibration_health::work_done(
-            &server.state,
+        health::work_done(
+            &*server.state,
             &psf_guard_core::catalog::CatalogKey::of(&server.database)
         ),
         work
@@ -297,7 +298,7 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
     assert_eq!(body["data"]["running"], false, "views ask at most so often");
     // A reject in the app asks for a pass itself.
     let busy = server.state.begin_interactive_job();
-    calibration_health::request(
+    health::request(
         &server.state,
         &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );
@@ -315,8 +316,8 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
     assert_eq!(body["data"]["stale_projects"], json!([]));
     // The light still judged kept its header: nothing was read again.
     wait_for_quiet(&server).await;
-    let after = calibration_health::work_done(
-        &server.state,
+    let after = health::work_done(
+        &*server.state,
         &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );
     assert_eq!(after.projects, work.projects + 1);
@@ -327,7 +328,7 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
 async fn a_light_found_again_is_judged_again() {
     let server = server();
     let context = server.state.databases.read().unwrap()["rig"].clone();
-    calibration_health::request(
+    health::request(
         &server.state,
         &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );

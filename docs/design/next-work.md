@@ -684,6 +684,17 @@ manager, the cleanup job and `volume_limit`. To make this possible,
 `update_registry` moved to `psf_guard_core::host` and the disk-volume
 helpers to `psf_guard_core::volumes`.
 
+The `psf-guard-calibration` crate began with calibration health, grading
+and project scope (`health`, `quality`, `scope`), which call each other.
+Its `CalibrationHost` trait adds only the calibration jobs and
+`watch_catalog`, which asks a catalog to report its directory refreshes, to
+core's `InteractiveWork`, `ComputeBudget` and `ServerRuntime` and the
+stack-preview crate's `StackCatalogs`. Its routes find their catalog with
+the stack-preview crate's `RouteCatalog`, and its tests run on a
+`TestHost` of its own with the stack-preview crate's `TestCatalog`. The
+`flat_*` modules, `calibration_duplicates`, `calibration_browser` and
+`calibration_settings` come next.
+
 ### Split `crates/core` into domain crates
 
 Item 10 moves shared pieces into `crates/core`, so it grew from 94,900

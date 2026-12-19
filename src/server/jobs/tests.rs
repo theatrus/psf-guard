@@ -1637,7 +1637,7 @@ fn a_queued_scan_says_it_finds_its_frames_first() {
 
 #[test]
 fn calibration_grading_is_listed_once_it_measures_frames() {
-    use crate::server::calibration_quality::CalibrationQualityProgress;
+    use psf_guard_calibration::quality::CalibrationQualityProgress;
     let grading = |stage: &str, done: usize, to_measure: usize| CalibrationQualityProgress {
         running: true,
         stage: Some(stage.into()),
@@ -1691,7 +1691,7 @@ fn calibration_grading_is_listed_once_it_measures_frames() {
 
 #[test]
 fn calibration_health_is_listed_once_its_pass_has_projects_to_judge() {
-    use crate::server::calibration_health::HealthProgress;
+    use psf_guard_calibration::health::HealthProgress;
     let health = |judged: usize, total: usize| HealthProgress {
         running: true,
         judged,

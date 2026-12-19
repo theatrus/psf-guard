@@ -732,8 +732,8 @@ fn after_repair(state: &Arc<AppState>, ctx: &DatabaseContext, rigs: Vec<String>)
         &ctx.key(),
         psf_stacking::calibration::flat_groups::job::Scope::flats(rigs),
     );
-    crate::server::calibration_quality::request(state, &ctx.key());
-    crate::server::calibration_health::request(state, &ctx.key());
+    psf_guard_calibration::quality::request(state, &ctx.key());
+    psf_guard_calibration::health::request(state, &ctx.key());
 }
 
 /// GET /api/db/{db}/calibrations/duplicates — where the check or repair

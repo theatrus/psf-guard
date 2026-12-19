@@ -652,9 +652,9 @@ fn apply(state: &Arc<AppState>, settings: Option<&CalibrationSettings>) {
     psf_stacking::calibration::configure(settings);
     let after = psf_stacking::calibration::rule_book();
     if before.grades_differ(&after) {
-        crate::server::calibration_quality::request_all(state);
+        psf_guard_calibration::quality::request_all(state);
     } else {
-        crate::server::calibration_health::request_all(state);
+        psf_guard_calibration::health::request_all(state);
     }
     // Grouping regroups from the stored measurements as soon as it is read;
     // only a rig whose new grouping asks for something not measured yet

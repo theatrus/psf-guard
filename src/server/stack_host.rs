@@ -465,7 +465,7 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
         crate::server::quality_arrival::note_arrival(self, database);
     }
     fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
-        crate::server::calibration_quality::request(self, catalog);
+        psf_guard_calibration::quality::request(self, catalog);
     }
     fn queue_flat_measuring(
         self: &Arc<Self>,
@@ -544,6 +544,16 @@ impl psf_guard_sync::host::RemoteUploadHost for AppState {
         );
     }
     fn note_calibration_upload(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
-        crate::server::calibration_quality::note_upload(self, catalog);
+        psf_guard_calibration::quality::note_upload(self, catalog);
+    }
+}
+
+impl psf_guard_calibration::host::CalibrationHost for AppState {
+    fn calibration_jobs(&self) -> &psf_guard_calibration::host::CalibrationJobs<Self> {
+        &self.jobs.catalogs.calibration
+    }
+
+    fn watch_catalog(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
+        self.link_contexts(key);
     }
 }

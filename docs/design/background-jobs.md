@@ -400,10 +400,10 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
 - The director's planning resends (`director/remote_push.rs`) run once per
   peer when a site answers. They hold the server stop's wait, and the
   header lists them as automatic work.
-- Calibration grading (`calibration_quality.rs`) is a Background runner per
+- Calibration grading (`psf_guard_calibration::quality`) is a Background runner per
   catalog. Its row in the job line appears once a pass has frames to
   measure; a pass that only regrades the library is quick and gets none.
-- Calibration health (`calibration_health.rs`) runs on `CatalogJobs` like
+- Calibration health (`psf_guard_calibration::health`) runs on `CatalogJobs` like
   grading. Its row appears once a pass has projects to judge.
 - Quality scans and the database-wide analysis (`quality_scans.rs`) share
   one runner per catalog, since they share the database's scanner. A
@@ -423,7 +423,7 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
   database already scanning, or a catalog it cannot read, is looked at
   again after 30 s. The frames it queued stay out of the next scans for a
   day, in the job's own state.
-- The Calibration page's project scope (`calibration_scope.rs`) is one
+- The Calibration page's project scope (`psf_guard_calibration::scope`) is one
   runner per catalog. It refreshes scopes first and reads the light
   headers the health pass has not kept in chunks of 32 between them, so a
   scope grows as headers arrive. A project's read stops once no view has

@@ -52,7 +52,7 @@ pub async fn forget_calibration_frame(
     let outcome =
         psf_stacking::calibration::forget_frame(&mut conn, &frame_uuid).map_err(AppError::db)?;
     // A forgotten frame may have been a peer the others were judged by.
-    crate::server::calibration_quality::request(&state, &ctx.key());
+    psf_guard_calibration::quality::request(&state, &ctx.key());
     crate::server::flat_measure::queue(
         &state,
         &ctx.key(),
@@ -87,7 +87,7 @@ pub async fn forget_calibration_frames(
     let outcome = psf_stacking::calibration::forget_frames(&mut conn, &request.frame_uuids)
         .map_err(AppError::db)?;
     // A forgotten frame may have been a peer the others were judged by.
-    crate::server::calibration_quality::request(&state, &ctx.key());
+    psf_guard_calibration::quality::request(&state, &ctx.key());
     crate::server::flat_measure::queue(
         &state,
         &ctx.key(),
@@ -140,7 +140,7 @@ pub async fn set_calibration_validity(
         return Err(AppError::NotFound);
     }
     // What each project's lights get has changed.
-    crate::server::calibration_health::request(&state, &ctx.key());
+    psf_guard_calibration::health::request(&state, &ctx.key());
     Ok(Json(ApiResponse::success(SetCalibrationValidityResponse {
         updated,
     })))
@@ -202,7 +202,7 @@ pub(crate) fn apply_quality_choice(
         return Err(AppError::NotFound);
     }
     // What each project's lights get has changed.
-    crate::server::calibration_health::request(state, &ctx.key());
+    psf_guard_calibration::health::request(state, &ctx.key());
     // A flat kept out or let back in changes its session's response.
     crate::server::flat_measure::queue(
         state,

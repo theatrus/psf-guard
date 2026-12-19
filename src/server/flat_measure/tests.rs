@@ -723,8 +723,8 @@ fn rigs_that_find_their_sites_are_graded_and_planned_again() {
         .pending
         .is_empty());
     assert!(
-        !crate::server::calibration_quality::progress(
-            &state,
+        !psf_guard_calibration::quality::progress(
+            &*state,
             &psf_guard_core::catalog::CatalogKey::of(path)
         )
         .running
@@ -742,8 +742,8 @@ fn rigs_that_find_their_sites_are_graded_and_planned_again() {
     );
     // Grading ran, or is running, for the catalog.
     let started = std::time::Instant::now();
-    while crate::server::calibration_quality::progress(
-        &state,
+    while psf_guard_calibration::quality::progress(
+        &*state,
         &psf_guard_core::catalog::CatalogKey::of(path),
     )
     .finished_at
