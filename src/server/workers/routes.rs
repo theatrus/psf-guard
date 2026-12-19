@@ -24,7 +24,7 @@ use super::board::{QueuedSummary, Refusal, SessionSummary, POLL};
 use super::license;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::WorkPlacement;
-use psf_guard_core::remote_work::protocol::{
+use psf_guard_workers::remote_work::protocol::{
     valid_file_name, Completion, Failure, ProbeAnswer, Progress, Registered, Registration,
     TaskKind, DIGEST_HEADER, FRAMES_HEADER, LEASE_HEADER, PROTOCOL_VERSION,
 };
@@ -340,7 +340,7 @@ async fn side_answer(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Path((session, id)): Path<(String, String)>,
-    Json(answer): Json<psf_guard_core::remote_work::protocol::SideAnswer>,
+    Json(answer): Json<psf_guard_workers::remote_work::protocol::SideAnswer>,
 ) -> Response {
     if let Err(response) = session_of_token(&state, &headers, &session) {
         return response;
@@ -529,7 +529,7 @@ async fn upload_output(
     let random: [u8; 8] = rand::random();
     let temporary = path.with_file_name(format!(
         ".{name}.{}.upload",
-        psf_guard_core::remote_work::hex(&random)
+        psf_guard_workers::remote_work::hex(&random)
     ));
     match receive(body, &temporary).await {
         Ok(digest) if digest == expected => {}
@@ -586,7 +586,7 @@ async fn receive(mut body: Body, path: &std::path::Path) -> Result<String, Strin
     file.flush()
         .await
         .map_err(|error| format!("The output could not be stored: {error}"))?;
-    Ok(psf_guard_core::remote_work::hex(&hasher.finalize()))
+    Ok(psf_guard_workers::remote_work::hex(&hasher.finalize()))
 }
 
 /// POST …/tasks/{task}/complete
@@ -632,7 +632,7 @@ async fn fail(
         &session,
         &task,
         &lease,
-        psf_guard_core::remote_work::TaskError {
+        psf_guard_workers::remote_work::TaskError {
             message: failure.error,
             cause: failure.cause,
         },

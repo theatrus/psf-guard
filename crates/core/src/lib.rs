@@ -1,6 +1,7 @@
-//! What PSF Guard's server, command line and planner build on: catalogs,
-//! imports, grading, image analysis, astrometry and the other work below the
-//! server. The `psf-guard` crate re-exports each module at its old path.
+//! What PSF Guard's server, command line and planner build on: catalogs and
+//! the registry, imports, exports, sync, backups, the job line and the host
+//! traits. Quality evidence is in `psf-guard-quality` and remote workers in
+//! `psf-guard-workers`.
 
 pub mod alert_message;
 pub mod alert_settings;
@@ -35,13 +36,11 @@ pub mod remote_audit;
 pub mod remote_mappings;
 pub mod remote_upload_response;
 pub mod remote_upload_template;
-pub mod remote_work;
 pub mod renamed_lights;
 pub mod schedule;
 pub mod scheduler_connection;
 pub mod scheduler_sync;
 pub mod scoring_defaults;
-pub mod seiza_install;
 pub mod server_files;
 pub mod shutdown;
 pub mod sky_map_install;
@@ -58,7 +57,6 @@ pub mod ts_sync;
 pub mod user_preferences;
 pub mod wbpp_output;
 pub mod web_step_defaults;
-pub mod workers;
 
 /// The PSF Guard release this crate is built for: the `psf-guard`
 /// package's version, which backups, workers and uploads report.

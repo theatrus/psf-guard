@@ -19,7 +19,7 @@ pub trait StackHost:
     /// The scheduled stack refreshes.
     fn auto_stacks(&self) -> &super::automatic::AutomaticStackRefresh;
     /// The remote workers and the tools on this computer.
-    fn workers(&self) -> &psf_guard_core::workers::Workers;
+    fn workers(&self) -> &psf_guard_workers::workers::Workers;
     /// How the server encodes image previews.
     fn preview_encoding(&self) -> psf_guard_core::preview_format::PreviewEncoding;
     /// Whether the preview at `cache_path` of the frame at `source_path` is
@@ -65,7 +65,7 @@ pub trait StackHost:
     /// The WBPP runs waiting in line, for the job journal.
     fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::commands::export::wbpp::QueuedRun>;
     /// Whether the Seiza noise model is installed, and its state.
-    fn noise_model_install(&self) -> psf_guard_core::seiza_install::SeizaInstall;
+    fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall;
     /// Removes calibration master files left by interrupted builds.
     fn sweep_masters(&self, ctx: &dyn StackCatalog, now: std::time::SystemTime) -> usize;
     /// Every open catalog.

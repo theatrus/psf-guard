@@ -736,7 +736,7 @@ pub(super) fn run_group<S: StackHost>(
                 ) if state
                     .workers()
                     .board
-                    .placement(psf_guard_core::remote_work::protocol::TaskKind::StackChannel)
+                    .placement(psf_guard_workers::remote_work::protocol::TaskKind::StackChannel)
                     .allows(true) =>
                 {
                     tracing::warn!(job_id, "{message}; this server stacks the channel");

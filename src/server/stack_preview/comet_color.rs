@@ -173,7 +173,7 @@ pub(super) fn comet_stacks(
 /// moment the comets move to (the reference role's), and the star removals.
 pub(super) fn plan(
     database_id: &str,
-    workers: &psf_guard_core::workers::Workers,
+    workers: &psf_guard_workers::workers::Workers,
     target: &TargetSources,
     sources: &[StackColorSource],
     reference_role: StackColorRole,
@@ -281,7 +281,7 @@ pub(super) fn join_channel<S: StackHost>(
             star.height
         ));
     }
-    let runner = psf_guard_core::workers::rc_astro::RcAstroRunner {
+    let runner = psf_guard_workers::workers::rc_astro::RcAstroRunner {
         workers: state.workers(),
         person: !job.automatic,
     };

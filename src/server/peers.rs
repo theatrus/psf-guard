@@ -475,7 +475,7 @@ async fn pair(
     code: &str,
 ) -> Result<crate::server::sync_client::RemotePairing, AppError> {
     let client_name =
-        psf_guard_core::remote_work::machine_name().unwrap_or_else(|| "PSF Guard".into());
+        psf_guard_workers::remote_work::machine_name().unwrap_or_else(|| "PSF Guard".into());
     crate::server::sync_client::SyncClient::new(base_url, "")
         .map_err(|error| AppError::BadRequest(error.to_string()))?
         .pair(code, &client_name)

@@ -149,7 +149,7 @@ struct Server {
     ctx: Arc<DatabaseContext>,
     cards: Vec<LatestStackPreviewGroup>,
     /// The stand-in for Seiza's noise model, which counts its runs.
-    engine: Option<Arc<psf_guard_core::remote_work::noise_model::testing::FixedEngine>>,
+    engine: Option<Arc<psf_guard_workers::remote_work::noise_model::testing::FixedEngine>>,
 }
 
 impl Server {
@@ -165,14 +165,14 @@ impl Server {
         let engine = match tools {
             Tools::None => None,
             Tools::NoiseModel => Some(
-                psf_guard_core::remote_work::noise_model::testing::FixedEngine::new("noise-v1"),
+                psf_guard_workers::remote_work::noise_model::testing::FixedEngine::new("noise-v1"),
             ),
         };
         let for_workers = engine.clone();
         state.jobs.workers.set_tool_source(Arc::new(move || {
-            psf_guard_core::remote_work::LocalTools {
+            psf_guard_workers::remote_work::LocalTools {
                 seiza_models: for_workers.clone().map(|engine| {
-                    engine as Arc<dyn psf_guard_core::remote_work::noise_model::Engine>
+                    engine as Arc<dyn psf_guard_workers::remote_work::noise_model::Engine>
                 }),
                 this_server: true,
                 slots: 1,

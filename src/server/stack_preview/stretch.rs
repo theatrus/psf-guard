@@ -1014,7 +1014,7 @@ impl PreparedRun {
 #[derive(Debug)]
 enum PrepareError {
     /// A step's tool is not on this server or a connected worker now.
-    Unavailable(psf_guard_core::workers::rc_astro::StepUnavailable),
+    Unavailable(psf_guard_workers::workers::rc_astro::StepUnavailable),
     Refused(AppError),
 }
 
@@ -1090,9 +1090,10 @@ async fn prepare_run<S: StackHost>(
         _ => None,
     };
     let rc_astro_id = rc_astro_chain.as_ref().and_then(|chain| chain.last());
-    let encoded = psf_guard_core::remote_work::steps::identity_json(&config).map_err(|error| {
-        AppError::InternalError(format!("Failed to encode stretch request: {error}"))
-    })?;
+    let encoded =
+        psf_guard_workers::remote_work::steps::identity_json(&config).map_err(|error| {
+            AppError::InternalError(format!("Failed to encode stretch request: {error}"))
+        })?;
     let mut hasher = Sha256::new();
     hasher.update(database_id.as_bytes());
     hasher.update(source_key.as_bytes());
@@ -1112,7 +1113,7 @@ async fn prepare_run<S: StackHost>(
     if let Some(settings) = &color_calibration_settings {
         hasher.update(b"color-calibration");
         hasher.update(
-            psf_guard_core::remote_work::steps::identity_json(&(
+            psf_guard_workers::remote_work::steps::identity_json(&(
                 settings,
                 color_calibration.as_ref().map(|plan| &plan.basis),
             ))
@@ -2441,7 +2442,7 @@ fn render_fits_variant<S: StackHost>(
     let pool = psf_stacking::concurrency::ComputePool::take("stack-stretch", lease.workers)
         .map_err(|error| error.to_string())?;
     // A processing step this job waits on runs on these workers.
-    let _held = psf_guard_core::remote_work::steps::hold_threads(lease.workers);
+    let _held = psf_guard_workers::remote_work::steps::hold_threads(lease.workers);
     tracing::info!(
         "Stack stretch {stretch_id}: {} worker(s) — {}; {}",
         lease.workers,
@@ -2516,7 +2517,7 @@ fn render_fits_variant<S: StackHost>(
         let cancel = stop.signal();
         rc_astro_outcome = Some(pool.install(|| {
             super::rc_astro::apply_rc_astro(
-                psf_guard_core::workers::rc_astro::RcAstroRunner {
+                psf_guard_workers::workers::rc_astro::RcAstroRunner {
                     workers: state.workers(),
                     person: priority == psf_stacking::concurrency::Priority::Interactive,
                 },

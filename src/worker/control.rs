@@ -196,7 +196,7 @@ pub async fn serve_control(
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .context("opening the worker's control port")?;
-    let secret = psf_guard_core::remote_work::hex(&rand_bytes());
+    let secret = psf_guard_workers::remote_work::hex(&rand_bytes());
     ControlFile {
         port: listener.local_addr()?.port(),
         secret: secret.clone(),

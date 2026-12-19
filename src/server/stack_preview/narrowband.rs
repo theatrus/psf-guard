@@ -186,7 +186,7 @@ pub(super) fn available_sources(target: &TargetSources) -> String {
         .collect();
     values.sort();
     Sha256::digest(
-        psf_guard_core::remote_work::steps::identity_json(&values)
+        psf_guard_workers::remote_work::steps::identity_json(&values)
             .expect("source identities serialize"),
     )
     .iter()
@@ -208,7 +208,7 @@ type ResolvedSources = (
 );
 
 pub(super) fn resolve(
-    workers: &psf_guard_core::workers::Workers,
+    workers: &psf_guard_workers::workers::Workers,
     target: &TargetSources,
     request: &mut StackColorRequest,
 ) -> Result<ResolvedSources, AppError> {
@@ -432,7 +432,7 @@ fn validate_separation(config: &super::super::rc_astro::RcAstroProcessing) -> Re
     config.validate()?;
     if config.steps.len() != 1
         || config.steps[0].category()
-            != Some(psf_guard_core::remote_work::steps::Category::StarRemoval)
+            != Some(psf_guard_workers::remote_work::steps::Category::StarRemoval)
     {
         return Err("Managed star separation supports only StarXTerminator".into());
     }
@@ -572,7 +572,7 @@ fn same_exposure_band(selected: &[&StackColorSource], candidate: &StackColorSour
 pub(super) fn defer_channel_star_removal(processing: &mut StackColorProcessing) {
     for config in processing.input_rc_astro.values_mut() {
         config.steps.retain(|step| {
-            step.category() != Some(psf_guard_core::remote_work::steps::Category::StarRemoval)
+            step.category() != Some(psf_guard_workers::remote_work::steps::Category::StarRemoval)
         });
     }
     processing
@@ -580,7 +580,7 @@ pub(super) fn defer_channel_star_removal(processing: &mut StackColorProcessing) 
         .retain(|_, config| !config.steps.is_empty());
     if let Some(config) = &mut processing.color_rc_astro {
         config.steps.retain(|step| {
-            step.category() != Some(psf_guard_core::remote_work::steps::Category::StarRemoval)
+            step.category() != Some(psf_guard_workers::remote_work::steps::Category::StarRemoval)
         });
         if config.steps.is_empty() {
             processing.color_rc_astro = None;
@@ -667,7 +667,7 @@ pub(super) fn separate_stars<S: StackHost>(
         None,
         None,
     );
-    let runner = psf_guard_core::workers::rc_astro::RcAstroRunner {
+    let runner = psf_guard_workers::workers::rc_astro::RcAstroRunner {
         workers: state.workers(),
         person: !job.automatic,
     };
@@ -986,7 +986,7 @@ mod tests {
     use crate::server::stack_preview::color_calibration;
     #[cfg(unix)]
     use crate::server::state::AppState;
-    use psf_guard_core::workers::Workers;
+    use psf_guard_workers::workers::Workers;
     #[cfg(unix)]
     use psf_stacking::concurrency::Stop;
 

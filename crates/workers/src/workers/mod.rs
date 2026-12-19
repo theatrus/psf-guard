@@ -16,9 +16,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
-use crate::db_registry::WorkerTokenRecord;
 use crate::remote_work::protocol::Offers;
 use crate::remote_work::LocalTools;
+use psf_guard_core::db_registry::WorkerTokenRecord;
 
 pub use board::{Board, Finished, NewTask, TaskNeeds, TaskPreview, Ticket, WaitError, Waiting};
 
@@ -80,7 +80,7 @@ impl Workers {
     /// runs from the registry.
     pub fn configure(
         &self,
-        settings: crate::db_registry::RemoteWorkerSettings,
+        settings: psf_guard_core::db_registry::RemoteWorkerSettings,
         default_exchange: PathBuf,
     ) {
         self.board.set_exchange(
@@ -133,7 +133,7 @@ impl Workers {
         if !secret.starts_with(crate::remote_work::protocol::TOKEN_PREFIX) {
             return None;
         }
-        let hash = crate::auth_registry::hash_token(secret);
+        let hash = psf_guard_core::auth_registry::hash_token(secret);
         self.tokens
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

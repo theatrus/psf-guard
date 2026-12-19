@@ -692,7 +692,7 @@ mod tests {
 
     #[test]
     fn every_provider_has_the_tool_step_studio_gives_it() {
-        use psf_guard_core::remote_work::steps::{Category, PROVIDERS};
+        use psf_guard_workers::remote_work::steps::{Category, PROVIDERS};
         use psf_studio_core::studio::flow_operations as op;
         assert_eq!(
             psf_studio_core::studio::TOOL_PROVIDERS.len(),

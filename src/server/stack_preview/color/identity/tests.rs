@@ -153,7 +153,7 @@ fn a_color_build_with_its_own_steps_keeps_the_job_id_it_had_before_providers() {
     // The bytes the id hashes for the processing are the ones the
     // release before providers hashed: each step as {tool, parameters}.
     let hashed = String::from_utf8(
-        psf_guard_core::remote_work::steps::identity_json(&request.processing).unwrap(),
+        psf_guard_workers::remote_work::steps::identity_json(&request.processing).unwrap(),
     )
     .unwrap();
     assert!(

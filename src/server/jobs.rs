@@ -438,7 +438,7 @@ pub struct Snapshot {
     pub backup: Option<BackupJob>,
     pub wbpp_cleanup: crate::server::wbpp_storage::Status,
     pub catalog_install: Option<CatalogInstallProgress>,
-    pub noise_model_download: Option<psf_guard_core::seiza_install::DownloadProgress>,
+    pub noise_model_download: Option<psf_guard_workers::seiza_install::DownloadProgress>,
     pub sky_map_install: Option<crate::server::sky_map_admin::InstallProgress>,
     /// RC-Astro license checks under way: which computer, never the result.
     pub license_checks: Vec<crate::server::workers::license::RunningCheck>,
@@ -1812,8 +1812,10 @@ fn license_check_row(check: &crate::server::workers::license::RunningCheck) -> J
 /// A download of ONNX Runtime, the noise model or the sharpen model a
 /// person started in Settings › Processing › Processing tools. Settings is
 /// a dialog, not a view, so the row has no link.
-fn noise_model_download_row(progress: &psf_guard_core::seiza_install::DownloadProgress) -> JobRow {
-    use psf_guard_core::seiza_install::DownloadPart;
+fn noise_model_download_row(
+    progress: &psf_guard_workers::seiza_install::DownloadProgress,
+) -> JobRow {
+    use psf_guard_workers::seiza_install::DownloadPart;
     let (title, subject) = match progress.part {
         Some(DownloadPart::Runtime) => ("Downloading ONNX Runtime", "Noise model"),
         Some(DownloadPart::SharpenModel) => ("Downloading the sharpen model", "Sharpen model"),

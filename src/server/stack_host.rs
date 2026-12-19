@@ -150,7 +150,7 @@ impl StackHost for AppState {
     fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::commands::export::wbpp::QueuedRun> {
         self.jobs.wbpp_queue.journal_entries()
     }
-    fn noise_model_install(&self) -> psf_guard_core::seiza_install::SeizaInstall {
+    fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
         crate::server::noise_model::install_state(self)
     }
     fn sweep_masters(&self, catalog: &dyn StackCatalog, now: std::time::SystemTime) -> usize {

@@ -801,16 +801,6 @@ impl WorkPlacement {
         WorkPlacement::ThisServer
     }
 
-    /// Where a kind of work runs before anyone chooses: stack builds on
-    /// this server, everything else on workers first.
-    pub fn default_for(kind: crate::remote_work::protocol::TaskKind) -> Self {
-        match kind {
-            crate::remote_work::protocol::TaskKind::StackChannel => Self::this_server(),
-            crate::remote_work::protocol::TaskKind::RcAstroStep
-            | crate::remote_work::protocol::TaskKind::ProcessingStep => Self::default(),
-        }
-    }
-
     /// Whether a worker may run the work: this server's own, or another
     /// machine's.
     pub fn allows(self, this_server: bool) -> bool {

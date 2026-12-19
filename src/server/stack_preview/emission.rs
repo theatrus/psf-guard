@@ -400,7 +400,7 @@ pub(super) fn apply<S: StackHost>(
             narrowband: source_for(role),
             references: references.iter().map(|r| source_for(*r)).collect(),
         };
-        let payload = psf_guard_core::remote_work::steps::identity_json(&(
+        let payload = psf_guard_workers::remote_work::steps::identity_json(&(
             SEIZA_STACKING_OUTPUT_VERSION,
             &sources,
             config.mode,
@@ -559,7 +559,7 @@ pub(super) fn apply<S: StackHost>(
             .map(|i| results[*i].plan.clone().unwrap())
             .collect();
         let flux_id = fingerprint(
-            &psf_guard_core::remote_work::steps::identity_json(&(
+            &psf_guard_workers::remote_work::steps::identity_json(&(
                 SEIZA_STACKING_OUTPUT_VERSION,
                 &plans,
                 calibration,

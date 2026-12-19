@@ -284,7 +284,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: S
 pub(in crate::server::stack_preview) fn prepare_color_job(
     ctx: &dyn StackCatalog,
     astrometry: &psf_guard_quality::astrometry::AstrometryContext,
-    workers: &psf_guard_core::workers::Workers,
+    workers: &psf_guard_workers::workers::Workers,
     project_id: i32,
     request: &StackColorRequest,
 ) -> Result<PreparedColorJob, AppError> {
@@ -631,7 +631,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
         let mut hash = Sha256::new();
         hash.update(base_job_id.as_bytes());
         hash.update(
-            psf_guard_core::remote_work::steps::identity_json(
+            psf_guard_workers::remote_work::steps::identity_json(
                 &stars_plan
                     .as_ref()
                     .map(|plan| (&plan.nebula_chain, &plan.rgb_chain)),

@@ -68,7 +68,7 @@ pub(super) fn color_job_id(identity: &ColorJobIdentity<'_>) -> Result<String, Ap
     if let Some(combination) = request.combination {
         hasher.update(b"combined-color-v1");
         hasher.update(
-            psf_guard_core::remote_work::steps::identity_json(&combination)
+            psf_guard_workers::remote_work::steps::identity_json(&combination)
                 .map_err(|e| AppError::InternalError(e.to_string()))?,
         );
     }
@@ -79,7 +79,7 @@ pub(super) fn color_job_id(identity: &ColorJobIdentity<'_>) -> Result<String, Ap
     if request.automatic_palette || request.stars.is_some() {
         hasher.update(b"narrowband-stars-v1");
         hasher.update(
-            psf_guard_core::remote_work::steps::identity_json(&(
+            psf_guard_workers::remote_work::steps::identity_json(&(
                 request.automatic_palette,
                 request.stars,
             ))
@@ -117,7 +117,7 @@ pub(super) fn color_job_id(identity: &ColorJobIdentity<'_>) -> Result<String, Ap
         hasher.update(super::super::stretch::deconvolution_version().as_bytes());
     }
     hasher.update(
-        psf_guard_core::remote_work::steps::identity_json(&request.crop).map_err(|error| {
+        psf_guard_workers::remote_work::steps::identity_json(&request.crop).map_err(|error| {
             AppError::InternalError(format!("Failed to encode color crop mode: {error}"))
         })?,
     );
@@ -127,7 +127,7 @@ pub(super) fn color_job_id(identity: &ColorJobIdentity<'_>) -> Result<String, Ap
     // RC-Astro chains key on the tools alone, so switching only composes
     // again.
     hasher.update(
-        psf_guard_core::remote_work::steps::identity_json(&request.processing).map_err(
+        psf_guard_workers::remote_work::steps::identity_json(&request.processing).map_err(
             |error| {
                 AppError::InternalError(format!(
                     "Failed to encode color processing options: {error}"
@@ -136,14 +136,13 @@ pub(super) fn color_job_id(identity: &ColorJobIdentity<'_>) -> Result<String, Ap
         )?,
     );
     hasher.update(
-        psf_guard_core::remote_work::steps::identity_json(identity.background_protection).map_err(
-            |error| {
+        psf_guard_workers::remote_work::steps::identity_json(identity.background_protection)
+            .map_err(|error| {
                 AppError::InternalError(format!("Failed to encode background protection: {error}"))
-            },
-        )?,
+            })?,
     );
     hasher.update(
-        psf_guard_core::remote_work::steps::identity_json(&identity.color_calibration_basis)
+        psf_guard_workers::remote_work::steps::identity_json(&identity.color_calibration_basis)
             .map_err(|error| {
                 AppError::InternalError(format!(
                     "Failed to encode color calibration basis: {error}"
@@ -200,9 +199,9 @@ pub(super) fn source_family_key(sources: &[StackColorSource]) -> String {
             .iter()
             .map(|source| (source.role, source.wbpp))
             .collect::<BTreeMap<_, _>>();
-        psf_guard_core::remote_work::steps::identity_json(&("wbpp-origin", &families, &origins))
+        psf_guard_workers::remote_work::steps::identity_json(&("wbpp-origin", &families, &origins))
     } else {
-        psf_guard_core::remote_work::steps::identity_json(&families)
+        psf_guard_workers::remote_work::steps::identity_json(&families)
     }
     .expect("color source families are serializable");
     let mut key = String::with_capacity(64);
@@ -311,7 +310,7 @@ pub(super) fn color_input_cache_id(
         hasher.update(seiza_deconvolution::ALGORITHM_VERSION.to_le_bytes());
     }
     hasher.update(
-        psf_guard_core::remote_work::steps::identity_json(&(
+        psf_guard_workers::remote_work::steps::identity_json(&(
             &processing.background_extraction,
             &processing.input_deconvolutions,
             resolved_background_protection,
@@ -331,7 +330,7 @@ pub(super) fn color_input_cache_id(
         hasher.update(b"channel-tools");
         hasher.update(COLOR_CHANNEL_TOOLS_VERSION.to_le_bytes());
         hasher.update(
-            psf_guard_core::remote_work::steps::identity_json(processed_channels).map_err(
+            psf_guard_workers::remote_work::steps::identity_json(processed_channels).map_err(
                 |error| AppError::InternalError(format!("Failed to encode channel tools: {error}")),
             )?,
         );

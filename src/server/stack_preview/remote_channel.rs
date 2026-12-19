@@ -24,9 +24,9 @@ use std::collections::BTreeMap;
 
 use super::integrate::{self, ChannelEvents, RestoredFrames};
 use super::*;
-use psf_guard_core::remote_work::protocol::TaskKind;
-use psf_guard_core::remote_work::{TaskError, TaskReport};
-use psf_guard_core::workers::{NewTask, TaskNeeds, WaitError, Waiting};
+use psf_guard_workers::remote_work::protocol::TaskKind;
+use psf_guard_workers::remote_work::{TaskError, TaskReport};
+use psf_guard_workers::workers::{NewTask, TaskNeeds, WaitError, Waiting};
 
 const STACK: &str = "stack.fits";
 const CLIPPED: &str = "clipped.fits";

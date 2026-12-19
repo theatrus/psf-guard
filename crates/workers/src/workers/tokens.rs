@@ -1,8 +1,8 @@
 //! Worker tokens: one per worker, minted in Settings › Workers. The secret
 //! is shown once and stored only as its SHA-256.
 
-use crate::db_registry::WorkerTokenRecord;
 use crate::remote_work::protocol::TOKEN_PREFIX;
+use psf_guard_core::db_registry::WorkerTokenRecord;
 
 /// The longest worker name.
 pub const MAX_NAME_LENGTH: usize = 64;
@@ -19,8 +19,8 @@ pub fn mint(name: &str) -> Result<(String, WorkerTokenRecord), String> {
         WorkerTokenRecord {
             id: crate::remote_work::hex(&id_bytes),
             name,
-            token_hash: crate::auth_registry::hash_token(&secret),
-            created_at: crate::auth_registry::unix_now(),
+            token_hash: psf_guard_core::auth_registry::hash_token(&secret),
+            created_at: psf_guard_core::auth_registry::unix_now(),
         },
     ))
 }
@@ -64,12 +64,12 @@ mod tests {
         assert_eq!(record.name, "studio pc");
         assert!(same_hash(
             &record.token_hash,
-            &crate::auth_registry::hash_token(&secret)
+            &psf_guard_core::auth_registry::hash_token(&secret)
         ));
         let (other, _) = mint("other").unwrap();
         assert!(!same_hash(
             &record.token_hash,
-            &crate::auth_registry::hash_token(&other)
+            &psf_guard_core::auth_registry::hash_token(&other)
         ));
         assert!(!record.token_hash.contains(&secret[TOKEN_PREFIX.len()..]));
     }

@@ -290,7 +290,7 @@ const TOO_OLD: &str =
 
 /// How PSF Guard identifies itself to rc-astro, on every run.
 pub fn host_identity() -> String {
-    format!("psf-guard-{}", crate::VERSION)
+    format!("psf-guard-{}", psf_guard_core::VERSION)
 }
 
 /// A process for `executable` that opens no console window on Windows, as a

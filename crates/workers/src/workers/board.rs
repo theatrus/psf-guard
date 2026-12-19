@@ -17,13 +17,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::db_registry::WorkPlacement;
 use crate::remote_work::protocol::{
     Assignment, Completion, ExchangeProbe, FailureCause, FileAccess, FileMode, InputFile, Offers,
     OutputFile, ProbeAnswer, ProbeResult, Progress, ProgressReply, Registration, TaskKind,
     MAX_SLOTS,
 };
 use crate::remote_work::TaskError;
+use psf_guard_core::db_registry::WorkPlacement;
 
 /// How long a lease lasts without a progress report. A worker reports six
 /// times a lease while a task runs.
@@ -375,7 +375,7 @@ impl Inner {
         self.placements
             .get(&kind)
             .copied()
-            .unwrap_or_else(|| WorkPlacement::default_for(kind))
+            .unwrap_or_else(|| default_placement(kind))
     }
 
     /// A person's task with `needs` was queued. When this server's worker
@@ -774,7 +774,7 @@ impl Board {
                 exchange_problem: None,
                 files: registration.files,
                 probe,
-                connected_at: crate::auth_registry::unix_now(),
+                connected_at: psf_guard_core::auth_registry::unix_now(),
                 last_seen: now,
                 tasks: Vec::new(),
                 local,
@@ -1961,6 +1961,15 @@ impl Drop for Ticket {
     fn drop(&mut self) {
         self.board.forget(&self.id);
         let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Where a kind of work runs before anyone chooses: stack builds on this
+/// server, everything else on workers first.
+fn default_placement(kind: TaskKind) -> WorkPlacement {
+    match kind {
+        TaskKind::StackChannel => WorkPlacement::this_server(),
+        TaskKind::RcAstroStep | TaskKind::ProcessingStep => WorkPlacement::default(),
     }
 }
 

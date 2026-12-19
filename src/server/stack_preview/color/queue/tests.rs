@@ -9,10 +9,10 @@ use crate::server::stack_preview::color::storage::{color_input_manifest_path, wr
 use crate::server::stack_preview::color::tests::*;
 use crate::server::stack_preview::color::*;
 #[cfg(unix)]
-use psf_guard_core::workers::Workers;
+use psf_guard_workers::workers::Workers;
 // Only the tests that run the stand-in rc-astro use it.
 #[cfg(unix)]
-use psf_guard_core::workers::rc_astro::RcAstroRunner;
+use psf_guard_workers::workers::rc_astro::RcAstroRunner;
 
 #[test]
 fn a_stopped_color_composition_stops_at_its_next_check() {

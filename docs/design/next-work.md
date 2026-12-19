@@ -93,7 +93,7 @@ this order after item 10's last step.
 
 | # | Item | Status |
 |---|---|---|
-| 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality` |
+| 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Proposed (2026-12-19); extends item 16 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Proposed (2026-12-19) |
@@ -567,8 +567,8 @@ depends on the server:
 |---|---|---|---|
 | `psf-guard-quality` | `sequence_analysis`, `star_detection`, `spatial_analysis`, `spatial_scan`, `quality_merge`, `photometry`, `astrometry`, `satellites`, `grading`, `frame_stars`, `image_analysis`, `acquisition_context`, `zero_point`, `nina_metadata` | 22,500 | Done (2026-12-19) |
 | Imports and exports | `commands/import`, `commands/export`, `frame_derivatives`, `imported_copies`, `renamed_lights`, `astrobin`, `wbpp_output` | about 18,000 | Proposed |
-| Sync | `scheduler_sync`, `sync_plugin`, `sync_sequence`, `ts_sync`, `scheduler_connection`, `commands/sync` | 8,700 | Proposed; the base of item 34's sync crate |
-| Workers | `workers`, `remote_work`, `remote_audit`, `seiza_install` | 9,500 | Proposed |
+| Sync | `scheduler_sync`, `sync_plugin`, `sync_sequence`, `ts_sync`, `scheduler_connection`, `remote_audit`, `commands/sync` | 8,700 | Proposed; the base of item 34's sync crate |
+| `psf-guard-workers` | `workers`, `remote_work`, `seiza_install`, and the `noise-model` and `rc-astro` commands | 8,900 | Done (2026-12-19) |
 | Studio pictures | `studio_documents`, `studio_home`, `processing_setups`, `web_step_defaults` | 3,500 | Proposed; see item 39 |
 
 What stays in core is what every part needs: the catalog and its key,

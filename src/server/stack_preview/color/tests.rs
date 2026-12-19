@@ -9,7 +9,7 @@ use crate::server::stack_preview::{
     LatestStackPreviewGroup, StackGroupState, StackGroupStatus, SEIZA_COMPOSE_OUTPUT_VERSION,
 };
 use crate::server::state::AppState;
-use psf_guard_core::workers::Workers;
+use psf_guard_workers::workers::Workers;
 use psf_stacking::concurrency::Stop;
 use psf_stacking::stacking::StackSkyOrientation;
 use psf_studio_core::color::classify_filter;

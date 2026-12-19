@@ -8,7 +8,7 @@
 //! Runtime they installed, the model's step is not offered and a request
 //! for it fails with what to click.
 
-use psf_guard_core::seiza_install::{DownloadPart, DownloadProgress, SeizaInstall};
+use psf_guard_workers::seiza_install::{DownloadPart, DownloadProgress, SeizaInstall};
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -21,7 +21,7 @@ use crate::server::registry_edits::{require_database_management_allowed, update_
 use crate::server::state::{AppState, InteractiveJobGuard};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::remote_work::noise_model::{self, install, Config};
+use psf_guard_workers::remote_work::noise_model::{self, install, Config};
 
 use psf_guard_core::db_registry::NoiseModelSettings;
 
@@ -50,7 +50,7 @@ impl NoiseModelSettingsRequest {
     }
 }
 
-pub use psf_guard_core::remote_work::noise_model::{
+pub use psf_guard_workers::remote_work::noise_model::{
     configure_local as configure, local_config as config,
 };
 
@@ -343,7 +343,7 @@ fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use psf_guard_core::remote_work::noise_model::{Installed, Model};
+    use psf_guard_workers::remote_work::noise_model::{Installed, Model};
     use std::sync::Mutex;
 
     async fn finished(downloads: &NoiseModelDownloads) -> DownloadProgress {

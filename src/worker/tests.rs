@@ -129,7 +129,7 @@ fn start_controlled_worker(
         files,
         work_dir: work_dir.to_path_buf(),
         tools: LocalTools {
-            rc_astro: psf_guard_core::remote_work::rc_astro::locate(None),
+            rc_astro: psf_guard_workers::remote_work::rc_astro::locate(None),
             slots: 1,
             stack_channel: Some(crate::server::stack_preview::remote_channel::execute),
             ..Default::default()
@@ -168,8 +168,8 @@ fn connected(server: &Server) -> Option<crate::server::workers::board::SessionSu
 
 #[cfg(unix)]
 fn noise_x() -> seiza_stacking::ExternalToolSchema {
-    let cli = psf_guard_core::remote_work::rc_astro::locate(None).unwrap();
-    psf_guard_core::remote_work::rc_astro::probe(&cli)
+    let cli = psf_guard_workers::remote_work::rc_astro::locate(None).unwrap();
+    psf_guard_workers::remote_work::rc_astro::probe(&cli)
         .0
         .into_iter()
         .find(|schema| schema.key == "nxt")
@@ -529,7 +529,7 @@ fn upload_assignment() -> Assignment {
     Assignment {
         task: "task".into(),
         lease: "lease".into(),
-        kind: psf_guard_core::remote_work::protocol::TaskKind::RcAstroStep,
+        kind: psf_guard_workers::remote_work::protocol::TaskKind::RcAstroStep,
         label: String::new(),
         spec: serde_json::Value::Null,
         inputs: vec![],
@@ -799,8 +799,9 @@ fn maps_imply_shared_files_and_must_name_both_sides() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a licensed rc-astro"]
 async fn real_rc_astro_runs_on_a_remote_worker() {
-    let cli = psf_guard_core::remote_work::rc_astro::locate(None).expect("rc-astro is installed");
-    let schema = psf_guard_core::remote_work::rc_astro::probe(&cli)
+    let cli =
+        psf_guard_workers::remote_work::rc_astro::locate(None).expect("rc-astro is installed");
+    let schema = psf_guard_workers::remote_work::rc_astro::probe(&cli)
         .0
         .into_iter()
         .find(|schema| schema.key == "nxt" && schema.licensed)
@@ -959,7 +960,7 @@ async fn revoking_the_token_stops_the_running_tool() {
 
 #[test]
 fn a_task_id_or_file_name_that_leaves_the_work_folder_is_refused() {
-    use psf_guard_core::remote_work::protocol::{InputFile, OutputFile, TaskKind};
+    use psf_guard_workers::remote_work::protocol::{InputFile, OutputFile, TaskKind};
     let assignment = |task: &str, input: &str, output: &str| Assignment {
         task: task.into(),
         lease: "l".into(),
@@ -1024,7 +1025,7 @@ async fn a_worker_stacks_a_channel_to_the_same_pixels_as_this_server() {
         // Stack builds stay on the server unless Settings › Workers sends
         // them out.
         server.state.jobs.workers.board.set_placement(
-            psf_guard_core::remote_work::protocol::TaskKind::StackChannel,
+            psf_guard_workers::remote_work::protocol::TaskKind::StackChannel,
             psf_guard_core::db_registry::WorkPlacement::WorkersOnly,
         );
         let work = tempfile::tempdir().unwrap();
@@ -1091,13 +1092,13 @@ async fn a_worker_stacks_a_channel_to_the_same_pixels_as_this_server() {
 async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a_png() {
     let server = server().await;
     server.state.jobs.workers.board.set_placement(
-        psf_guard_core::remote_work::protocol::TaskKind::StackChannel,
+        psf_guard_workers::remote_work::protocol::TaskKind::StackChannel,
         psf_guard_core::db_registry::WorkPlacement::WorkersOnly,
     );
     let ticket = server.state.jobs.workers.board.ticket().unwrap();
     ticket
         .submit(crate::server::workers::NewTask {
-            kind: psf_guard_core::remote_work::protocol::TaskKind::StackChannel,
+            kind: psf_guard_workers::remote_work::protocol::TaskKind::StackChannel,
             label: "Stack".into(),
             person: true,
             needs: crate::server::workers::TaskNeeds::Stack {
@@ -1217,7 +1218,7 @@ async fn a_worker_stacks_a_mosaic_to_the_same_pixels_as_this_server() {
         let shared = files.mode == FileMode::Shared;
         let server = server().await;
         server.state.jobs.workers.board.set_placement(
-            psf_guard_core::remote_work::protocol::TaskKind::StackChannel,
+            psf_guard_workers::remote_work::protocol::TaskKind::StackChannel,
             psf_guard_core::db_registry::WorkPlacement::WorkersOnly,
         );
         let work = tempfile::tempdir().unwrap();
@@ -1272,7 +1273,7 @@ async fn a_paused_worker_takes_no_new_task_until_it_resumes_and_lists_the_one_it
     let group = testing::synthetic_group(frames.path());
     let server = server().await;
     server.state.jobs.workers.board.set_placement(
-        psf_guard_core::remote_work::protocol::TaskKind::StackChannel,
+        psf_guard_workers::remote_work::protocol::TaskKind::StackChannel,
         psf_guard_core::db_registry::WorkPlacement::WorkersOnly,
     );
     let control = WorkerControl::default();

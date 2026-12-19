@@ -16,9 +16,9 @@ use crate::server::stack_preview::color::progress::color_progress;
 #[cfg(unix)]
 use crate::server::stack_preview::color::storage::persist_latest_color;
 #[cfg(unix)]
-use psf_guard_core::workers::rc_astro::RcAstroRunner;
+use psf_guard_workers::workers::rc_astro::RcAstroRunner;
 #[cfg(unix)]
-use psf_guard_core::workers::Workers;
+use psf_guard_workers::workers::Workers;
 #[cfg(unix)]
 use psf_stacking::concurrency::Stop;
 

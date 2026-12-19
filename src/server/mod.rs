@@ -228,7 +228,7 @@ fn lease_noise_model_threads(state: &Arc<AppState>) {
     let state = Arc::downgrade(state);
     workers::set_local_compute(Arc::new(move |person| {
         let Some(state) = state.upgrade() else {
-            return psf_guard_core::remote_work::Compute {
+            return psf_guard_workers::remote_work::Compute {
                 threads: 1,
                 hold: None,
             };
@@ -241,7 +241,7 @@ fn lease_noise_model_threads(state: &Arc<AppState>) {
         let budget =
             psf_stacking::concurrency::plan_workers(None, &state.worker_policy(), priority, None);
         let lease = state.lease_workers(priority, budget.workers);
-        psf_guard_core::remote_work::Compute {
+        psf_guard_workers::remote_work::Compute {
             threads: lease.workers,
             hold: Some(Box::new(lease)),
         }

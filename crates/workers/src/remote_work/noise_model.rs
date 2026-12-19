@@ -206,7 +206,7 @@ static LOCAL_BOTH_ENGINES: std::sync::atomic::AtomicBool =
 /// Use `settings` for every run and probe on this server from now on. ONNX
 /// Runtime opens once per process, so a path changed after a run needs a
 /// restart; the capabilities say so.
-pub fn configure_local(settings: Option<&crate::db_registry::NoiseModelSettings>) {
+pub fn configure_local(settings: Option<&psf_guard_core::db_registry::NoiseModelSettings>) {
     *LOCAL_ONNXRUNTIME
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = settings

@@ -7,7 +7,7 @@
 
 use crate::server::stack_preview::color::StackColorSource;
 use anyhow::{anyhow, bail, Context, Result};
-use psf_guard_core::workers::Workers;
+use psf_guard_workers::workers::Workers;
 use serde::de::DeserializeOwned;
 use std::path::Path;
 

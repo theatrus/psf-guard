@@ -160,7 +160,7 @@ impl LocalTools {
                 rc_astro,
                 stacking_version: stacks
                     .then(|| psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION.into()),
-                stacking_release: stacks.then(|| crate::VERSION.into()),
+                stacking_release: stacks.then(|| psf_guard_core::VERSION.into()),
                 steps,
                 rc_astro_path: self
                     .rc_astro

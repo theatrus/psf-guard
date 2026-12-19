@@ -228,7 +228,7 @@ pub(super) fn compose_color<S: StackHost>(
     let pool = psf_stacking::concurrency::ComputePool::take("stack-color", lease.workers)
         .map_err(|error| error.to_string())?;
     // A processing step this job waits on runs on these workers.
-    let _held = psf_guard_core::remote_work::steps::hold_threads(lease.workers);
+    let _held = psf_guard_workers::remote_work::steps::hold_threads(lease.workers);
     tracing::info!(
         "Stack color {}: {} worker(s) — {}; {}",
         job.job_id,
