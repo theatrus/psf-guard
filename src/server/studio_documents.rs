@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::{
     body::Body,
     extract::{Path, Query, State},
-    http::{header, StatusCode},
+    http::header,
     response::{IntoResponse, Response},
     Extension, Json,
 };
@@ -127,20 +127,9 @@ pub async fn create_route(
 pub(crate) fn saved_response(saved: Saved) -> Response {
     match saved {
         Saved::Saved(record) => Json(ApiResponse::success(record)).into_response(),
-        Saved::Conflict(record) => (
-            StatusCode::CONFLICT,
-            Json(ApiResponse {
-                success: false,
-                error: Some(format!(
-                    "Revision {} was saved after the one this save started from",
-                    record.current().revision
-                )),
-                data: Some(record),
-                status: None,
-                code: Some(psf_guard_api::response::ApiErrorCode::Changed),
-            }),
-        )
-            .into_response(),
+        Saved::Conflict(record) => {
+            psf_guard_api::response::changed_response(record.saved_since_message(), record)
+        }
     }
 }
 
@@ -411,6 +400,7 @@ async fn write_upload(body: Body, path: &std::path::Path) -> Result<String, AppE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::StatusCode;
 
     fn new_document() -> NewDocument {
         serde_json::from_value(serde_json::json!({

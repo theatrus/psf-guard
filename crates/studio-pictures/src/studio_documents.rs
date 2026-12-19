@@ -181,6 +181,14 @@ impl DocumentRecord {
         self.revisions.last().expect("a document has a revision")
     }
 
+    /// Why a save that started from an older revision was refused.
+    pub fn saved_since_message(&self) -> String {
+        format!(
+            "Revision {} was saved after the one this save started from",
+            self.current().revision
+        )
+    }
+
     /// Every file the record uses.
     fn files(&self) -> impl Iterator<Item = &str> {
         self.revisions

@@ -30,7 +30,7 @@ use std::fmt::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use crate::server::extract::DbContext;
+use crate::server::stack_preview::catalog::RouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 // Shared with PSF Studio.
@@ -2654,7 +2654,7 @@ fn render_fits_variant<S: StackHost>(
 }
 
 pub async fn get_stack_stretch_image(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, stretch_id)): Path<(String, String)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
@@ -2715,7 +2715,7 @@ fn processed_fits_path(
 }
 
 pub async fn download_stack_stretch_fits(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, stretch_id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
     let (path, label) = processed_fits_path(ctx.catalog().stack_root.as_path(), &stretch_id)?;
@@ -2748,7 +2748,7 @@ pub async fn download_stack_stretch_fits(
 /// GET /api/db/{db}/stack-previews/stretch/{id}/fits/window: a rectangle of
 /// the file that route downloads, for the inspector's pointer readout.
 pub async fn read_stack_stretch_window(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, stretch_id)): Path<(String, String)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
@@ -2758,7 +2758,7 @@ pub async fn read_stack_stretch_window(
 
 /// GET /api/db/{db}/stack-previews/stretch/{id}/stars
 pub async fn get_stack_stretch_stars_image(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, stretch_id)): Path<(String, String)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
@@ -2792,7 +2792,7 @@ pub async fn get_stack_stretch_stars_image(
 
 /// GET /api/db/{db}/stack-previews/stretch/{id}/stars-fits
 pub async fn download_stack_stretch_stars_fits(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, stretch_id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&stretch_id)?;

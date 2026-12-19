@@ -70,6 +70,41 @@ pub struct GenJob {
     pub encoding: psf_guard_core::preview_format::PreviewEncoding,
 }
 
+impl From<crate::server::stack_preview::host::MasterPreview> for GenJob {
+    fn from(preview: crate::server::stack_preview::host::MasterPreview) -> Self {
+        GenJob {
+            fits_path: preview.fits_path,
+            cache_path: preview.cache_path,
+            kind: GenKind::CalibrationMaster {
+                midtone: preview.midtone,
+                shadow: preview.shadow,
+                max_dimensions: preview.max_dimensions,
+            },
+            encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
+        }
+    }
+}
+
+/// The preview's status, queueing it when it is neither drawn nor queued.
+pub(crate) fn generation_status(
+    state: &Arc<AppState>,
+    job: GenJob,
+) -> psf_guard_core::preview_generation::GenerationStatus {
+    use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
+    if let Some(status) = state
+        .image_previews
+        .queue
+        .status_for_source(&job.cache_path, &job.fits_path)
+    {
+        return status;
+    }
+    state.enqueue_preview(job);
+    GenerationStatus {
+        state: GenerationState::Generating,
+        error: None,
+    }
+}
+
 /// Recent-error map cap, so a run of unresolvable frames can't grow it forever.
 const MAX_RECENT_ERRORS: usize = 512;
 const GENERATION_ERROR_MESSAGE: &str =

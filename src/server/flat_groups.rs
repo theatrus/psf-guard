@@ -1277,7 +1277,7 @@ pub async fn get_ratio_picture(
         let job = ratio_job(&ctx, &query)?;
         let cache_path = job.cache_path.clone();
         Ok::<_, AppError>((
-            crate::server::stack_preview::calibration_masters::generation_status(&state, job),
+            crate::server::preview_queue::generation_status(&state, job),
             cache_path,
         ))
     })

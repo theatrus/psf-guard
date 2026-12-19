@@ -165,8 +165,11 @@ impl StackHost for AppState {
     fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
         AppState::get_database(self, id).map(|ctx| ctx as Arc<dyn StackCatalog>)
     }
-    fn enqueue_preview(self: &Arc<Self>, job: crate::server::preview_queue::GenJob) {
-        AppState::enqueue_preview(self, job)
+    fn queue_master_preview(
+        self: &Arc<Self>,
+        preview: crate::server::stack_preview::host::MasterPreview,
+    ) {
+        AppState::enqueue_preview(self, preview.into())
     }
 }
 

@@ -1263,7 +1263,9 @@ async fn a_saved_mosaic_snr_download_is_corrected_after_a_restart() {
     job.database_id = ctx.id.clone();
     stretch::write_json_atomic(&manifest_path(&ctx.stack_root, &job_id), &job).unwrap();
     let response = get_stack_preview_snr(
-        crate::server::extract::DbContext(ctx.clone()),
+        crate::server::stack_preview::catalog::RouteCatalog(
+            ctx.clone() as Arc<dyn crate::server::stack_preview::catalog::StackCatalog>
+        ),
         Path((ctx.id.clone(), job_id, 0)),
     )
     .await
@@ -1291,7 +1293,9 @@ async fn a_stack_s_maps_are_served_and_a_stack_without_them_has_none() {
         let (ctx, job_id) = (ctx.clone(), job_id.clone());
         async move {
             get_stack_preview_maps(
-                crate::server::extract::DbContext(ctx.clone()),
+                crate::server::stack_preview::catalog::RouteCatalog(
+                    ctx.clone() as Arc<dyn crate::server::stack_preview::catalog::StackCatalog>
+                ),
                 Path((ctx.id.clone(), job_id, group)),
             )
             .await
@@ -2209,7 +2213,7 @@ async fn live_preview_requests_are_not_cached_or_served_from_the_finished_previe
     std::fs::write(preview_path(cache.path(), &job, 0), b"finished image").unwrap();
     for is_live in [true, false] {
         let response = get_stack_preview_image(
-            DbContext(state.get_database("test").unwrap()),
+            RouteCatalog(state.get_database("test").unwrap()),
             Path(("test".into(), job.clone(), 0)),
             Query(StackPreviewImageQuery {
                 live: is_live,

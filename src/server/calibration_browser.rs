@@ -26,7 +26,6 @@ use std::sync::Arc;
 
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::GenerationStatusBatch;
 use crate::server::image_artifacts::generating_response;
 use crate::server::preview_queue::{GenJob, GenKind};
 use crate::server::stack_preview::calibration_masters::{
@@ -37,6 +36,7 @@ use crate::server::storage::CALIBRATION_PREVIEWS;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::serve_cached_png;
+use psf_guard_core::preview_generation::GenerationStatusBatch;
 use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
 use psf_stacking::calibration::browse::{
     self, BrowsedFrame, FrameDetail, FrameFilter, FramePage, FrameSort, GradeFilter,
@@ -610,7 +610,10 @@ pub async fn get_frame_preview(
     let (status, cache_path) = tokio::task::spawn_blocking(move || {
         let job = frame_job(&ctx, &drawn, picture)?;
         let cache_path = job.cache_path.clone();
-        Ok::<_, AppError>((stack_masters::generation_status(&state, job), cache_path))
+        Ok::<_, AppError>((
+            crate::server::preview_queue::generation_status(&state, job),
+            cache_path,
+        ))
     })
     .await
     .map_err(joined)??;
@@ -747,7 +750,7 @@ pub async fn post_generation_status(
                     }
                 };
                 match job {
-                    Ok(job) => stack_masters::generation_status(&state, job),
+                    Ok(job) => crate::server::preview_queue::generation_status(&state, job),
                     Err(error) => GenerationStatus {
                         state: GenerationState::Error,
                         error: Some(match error {
@@ -1002,6 +1005,7 @@ fn master_job(
         path,
         display,
     )
+    .map(GenJob::from)
 }
 
 /// GET /api/db/{db}/calibrations/masters/{master_uuid}/preview — a master
@@ -1018,7 +1022,10 @@ pub async fn get_master_preview(
     let (status, cache_path) = tokio::task::spawn_blocking(move || {
         let job = master_job(&ctx, &master, &display)?;
         let cache_path = job.cache_path.clone();
-        Ok::<_, AppError>((stack_masters::generation_status(&state, job), cache_path))
+        Ok::<_, AppError>((
+            crate::server::preview_queue::generation_status(&state, job),
+            cache_path,
+        ))
     })
     .await
     .map_err(joined)??;

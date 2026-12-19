@@ -19,7 +19,7 @@ use super::picture::{self, ExportFormat, Output, PreviewSize, Wanted};
 use super::routes::{self, DraftRender, ExportRequest, RenderQuery};
 use super::{sweep, Asked, Request, Stage, StatusQuery, StudioRenderLine};
 use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
+use crate::server::stack_preview::catalog::RouteCatalog;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_core::preview_generation::GenerationState;
@@ -562,7 +562,7 @@ impl Server {
     async fn get_render(&self, id: &str, query: RenderQuery) -> Result<Response, AppError> {
         routes::render_route(
             State(self.state.clone()),
-            DbContext(self.ctx.clone()),
+            RouteCatalog(self.ctx.clone()),
             None,
             RoutePath(("test".to_string(), id.to_string())),
             Query(query),
@@ -577,7 +577,7 @@ impl Server {
     ) -> Result<serde_json::Value, AppError> {
         let Json(answer) = routes::render_status_route(
             State(self.state.clone()),
-            DbContext(self.ctx.clone()),
+            RouteCatalog(self.ctx.clone()),
             None,
             RoutePath(("test".to_string(), id.to_string())),
             Query(query),
@@ -666,7 +666,7 @@ async fn a_draft_is_rendered_and_named_by_its_hash() {
     let post = |document: &Document| {
         routes::render_draft_route(
             State(server.state.clone()),
-            DbContext(server.ctx.clone()),
+            RouteCatalog(server.ctx.clone()),
             None,
             RoutePath(("test".to_string(), id.clone())),
             Json(DraftRender {
@@ -843,7 +843,7 @@ async fn requests_the_server_cannot_answer_are_refused() {
     let export = |request: ExportRequest| {
         routes::export_route(
             State(server.state.clone()),
-            DbContext(server.ctx.clone()),
+            RouteCatalog(server.ctx.clone()),
             None,
             RoutePath(("test".to_string(), id.clone())),
             Json(request),
@@ -868,7 +868,7 @@ async fn requests_the_server_cannot_answer_are_refused() {
     // An export nobody asked for has no file.
     let file = routes::export_file_route(
         State(server.state.clone()),
-        DbContext(server.ctx.clone()),
+        RouteCatalog(server.ctx.clone()),
         RoutePath(("test".to_string(), id.clone())),
         Query(ExportRequest {
             format: ExportFormat::Fits,
@@ -900,7 +900,7 @@ async fn an_export_is_kept_in_the_project_with_its_revision() {
     let export = || {
         routes::export_route(
             State(server.state.clone()),
-            DbContext(server.ctx.clone()),
+            RouteCatalog(server.ctx.clone()),
             None,
             RoutePath(("test".to_string(), id.clone())),
             Json(request()),
@@ -932,7 +932,7 @@ async fn an_export_is_kept_in_the_project_with_its_revision() {
     // The file is served for download, and the status route answers.
     let file = routes::export_file_route(
         State(server.state.clone()),
-        DbContext(server.ctx.clone()),
+        RouteCatalog(server.ctx.clone()),
         RoutePath(("test".to_string(), id.clone())),
         Query(request()),
     )
@@ -946,7 +946,7 @@ async fn an_export_is_kept_in_the_project_with_its_revision() {
         .contains("M 27.tif"));
     let status = routes::export_status_route(
         State(server.state.clone()),
-        DbContext(server.ctx.clone()),
+        RouteCatalog(server.ctx.clone()),
         None,
         RoutePath(("test".to_string(), id.clone())),
         Query(request()),
@@ -2085,7 +2085,7 @@ async fn deleting_a_document_removes_what_the_server_made_of_it() {
 
     crate::server::studio_documents::delete_route(
         State(server.state.clone()),
-        DbContext(server.ctx.clone()),
+        crate::server::extract::DbContext(server.ctx.clone()),
         RoutePath(("test".to_string(), id.clone())),
     )
     .await

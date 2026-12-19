@@ -5,7 +5,7 @@ use crate::server::registry_edits::*;
 use crate::server::scheduler_sync_run::*;
 pub use annotated::{
     get_annotated_image, get_psf_visualization, post_generation_status, GenStatusItem,
-    GenerationStatusBatch, GenerationStatusRequest, PsfMultiOptions,
+    GenerationStatusRequest, PsfMultiOptions,
 };
 use axum::{
     extract::{Extension, Path, Query, State},

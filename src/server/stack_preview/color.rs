@@ -76,7 +76,7 @@ use std::collections::BTreeMap;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use crate::server::extract::DbContext;
+use crate::server::stack_preview::catalog::RouteCatalog;
 use psf_guard_api::error::AppError;
 // Shared with PSF Studio.
 use calibrate::RGB_ROLES;

@@ -518,7 +518,6 @@ fn preview_identity_tracks_source_display_size_and_database_cache() {
     let options = DisplayOptions::default();
     let original = preview_job(&fixture.ctx, &master, path.clone(), &options).unwrap();
     assert_eq!(original.cache_path.extension().unwrap(), "png");
-    assert!(matches!(original.kind, GenKind::CalibrationMaster { .. }));
     let equivalent = preview_job(
         &fixture.ctx,
         &master,
@@ -728,7 +727,7 @@ fn request_query(source: &MasterSource) -> MasterQuery {
     }
 }
 
-async fn wait_for_generation(state: &Arc<AppState>, job: &GenJob) -> GenerationStatus {
+async fn wait_for_generation(state: &Arc<AppState>, job: &MasterPreview) -> GenerationStatus {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             if let Some(status) = state
@@ -758,7 +757,7 @@ async fn preview_queues_then_serves_png_and_download_preserves_original_fits() {
     });
     let response = get_preview(
         State(fixture.state.clone()),
-        DbContext(fixture.ctx.clone()),
+        RouteCatalog(fixture.ctx.clone()),
         Path(request_path(&source, &master)),
         Query(request_query(&source)),
     )
@@ -779,7 +778,7 @@ async fn preview_queues_then_serves_png_and_download_preserves_original_fits() {
     );
     let response = get_preview(
         State(fixture.state.clone()),
-        DbContext(fixture.ctx.clone()),
+        RouteCatalog(fixture.ctx.clone()),
         Path(request_path(&source, &master)),
         Query(request_query(&source)),
     )
@@ -796,7 +795,7 @@ async fn preview_queues_then_serves_png_and_download_preserves_original_fits() {
     );
     let response = download_fits(
         State(fixture.state.clone()),
-        DbContext(fixture.ctx.clone()),
+        RouteCatalog(fixture.ctx.clone()),
         Path(request_path(&source, &master)),
         Query(request_query(&source)),
     )
@@ -826,7 +825,7 @@ async fn generation_failure_is_terminal_and_status_batches_preserve_request_orde
     });
     let response = get_preview(
         State(fixture.state.clone()),
-        DbContext(fixture.ctx.clone()),
+        RouteCatalog(fixture.ctx.clone()),
         Path(request_path(&source, &master)),
         Query(request_query(&source)),
     )
@@ -849,7 +848,7 @@ async fn generation_failure_is_terminal_and_status_batches_preserve_request_orde
         .contains(fixture.ctx.cache_dir_path.to_string_lossy().as_ref()));
     let response = get_preview(
         State(fixture.state.clone()),
-        DbContext(fixture.ctx.clone()),
+        RouteCatalog(fixture.ctx.clone()),
         Path(request_path(&source, &master)),
         Query(request_query(&source)),
     )
@@ -872,7 +871,7 @@ async fn generation_failure_is_terminal_and_status_batches_preserve_request_orde
     };
     let Json(response) = post_generation_status(
         State(fixture.state.clone()),
-        DbContext(fixture.ctx.clone()),
+        RouteCatalog(fixture.ctx.clone()),
         Json(MasterStatusRequest {
             requests: vec![item.clone(), missing, stale],
         }),
@@ -902,7 +901,7 @@ async fn generation_failure_is_terminal_and_status_batches_preserve_request_orde
     assert!(matches!(
         post_generation_status(
             State(fixture.state.clone()),
-            DbContext(fixture.ctx.clone()),
+            RouteCatalog(fixture.ctx.clone()),
             Json(MasterStatusRequest {
                 requests: vec![item; MAX_STATUS_BATCH + 1]
             })

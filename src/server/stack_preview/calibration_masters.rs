@@ -25,13 +25,11 @@ use std::{
     sync::Arc,
 };
 
-use crate::server::{
-    extract::DbContext,
-    handlers::GenerationStatusBatch,
-    preview_queue::{GenJob, GenKind},
-};
+use super::host::MasterPreview;
+use crate::server::stack_preview::catalog::RouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::preview_generation::GenerationStatusBatch;
 use psf_stacking::calibration::{AppliedCalibration, CalibrationKind};
 
 const PREVIEW_VERSION: u32 = 1;
@@ -709,7 +707,7 @@ fn preview_job(
     master: &RecordedMaster,
     path: PathBuf,
     options: &DisplayOptions,
-) -> Result<GenJob, AppError> {
+) -> Result<MasterPreview, AppError> {
     master_preview_job(ctx, &master.id, path, options)
 }
 
@@ -720,7 +718,7 @@ pub(crate) fn master_preview_job(
     id: &str,
     path: PathBuf,
     options: &DisplayOptions,
-) -> Result<GenJob, AppError> {
+) -> Result<MasterPreview, AppError> {
     let (size, midtone, shadow) = options.normalized()?;
     let fingerprint = super::source_fingerprint(&path);
     let key = digest_hex(
@@ -761,23 +759,23 @@ pub(crate) fn master_preview_job(
     {
         return Err(AppError::NotFound);
     }
-    Ok(GenJob {
+    Ok(MasterPreview {
         fits_path: path,
         cache_path,
-        kind: GenKind::CalibrationMaster {
-            midtone,
-            shadow,
-            max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
-        },
-        encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
+        midtone,
+        shadow,
+        max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
     })
 }
 
-pub(crate) fn generation_status<S: StackHost>(state: &Arc<S>, job: GenJob) -> GenerationStatus {
+pub(crate) fn generation_status<S: StackHost>(
+    state: &Arc<S>,
+    job: MasterPreview,
+) -> GenerationStatus {
     if let Some(status) = state.preview_status(&job.cache_path, &job.fits_path) {
         return status;
     }
-    state.enqueue_preview(job);
+    state.queue_master_preview(job);
     GenerationStatus {
         state: GenerationState::Generating,
         error: None,
@@ -786,7 +784,7 @@ pub(crate) fn generation_status<S: StackHost>(state: &Arc<S>, job: GenJob) -> Ge
 
 pub async fn get_catalog<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
 ) -> Result<Json<ApiResponse<MasterCatalog>>, AppError> {
@@ -799,7 +797,7 @@ pub async fn get_catalog<S: StackHost>(
 
 pub async fn get_preview<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
 ) -> Result<Response, AppError> {
@@ -832,7 +830,7 @@ pub async fn get_preview<S: StackHost>(
 
 pub async fn download_fits<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
 ) -> Result<Response, AppError> {
@@ -849,7 +847,7 @@ pub async fn download_fits<S: StackHost>(
 /// file that route downloads, for the inspector's pointer readout.
 pub async fn read_window<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
@@ -894,7 +892,7 @@ pub(crate) async fn serve_file(
 
 pub async fn post_generation_status<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Json(request): Json<MasterStatusRequest>,
 ) -> Result<Json<ApiResponse<GenerationStatusBatch>>, AppError> {
     if request.requests.len() > MAX_STATUS_BATCH {
