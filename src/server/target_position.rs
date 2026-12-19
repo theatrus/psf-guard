@@ -368,7 +368,7 @@ pub(crate) fn measure(
             rows.mapped
                 .get(&image.id)
                 .map(|source| source.path.as_path()),
-            rows.mapped.is_invalid(image.id),
+            rows.mapped.is_invalid(psf_stacking::ids::ImageId(image.id)),
         ) else {
             continue;
         };

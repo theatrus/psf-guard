@@ -151,7 +151,7 @@ fn solution_lookup(
             .or_insert_with(|| {
                 psf_guard_quality::astrometry::persisted_pixel_analysis(
                     context.catalog().cache_dir_path.as_path(),
-                    image_id,
+                    psf_stacking::ids::ImageId(image_id),
                 )
                 .and_then(|analysis| analysis.solution)
             })

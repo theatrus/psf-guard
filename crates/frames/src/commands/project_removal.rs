@@ -107,7 +107,11 @@ pub fn removed_project_guids(conn: &Connection) -> Result<BTreeSet<String>> {
 /// seconds), or its row is gone. Target Scheduler may give a deleted
 /// project's Id to a new project, so a deletion before `since` belongs to
 /// an earlier project and does not count.
-pub fn project_removed_since(conn: &Connection, project_id: i64, since: i64) -> Result<bool> {
+pub fn project_removed_since(
+    conn: &Connection,
+    project_id: psf_stacking::ids::ProjectId,
+    since: i64,
+) -> Result<bool> {
     let present: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM project WHERE Id = ?1)",
         [project_id],
@@ -464,7 +468,10 @@ pub fn source_deletions(src: &Connection) -> Result<Vec<SourceDeletion>> {
 /// Rejects removed from the project, or from its targets, that Restore can
 /// still bring back: their saved rows were not purged and their files are
 /// not deleted.
-pub fn restorable_rejects(conn: &Connection, project_id: i64) -> Result<usize> {
+pub fn restorable_rejects(
+    conn: &Connection,
+    project_id: psf_stacking::ids::ProjectId,
+) -> Result<usize> {
     if !table_exists(conn, "psf_guard_removed_image") {
         return Ok(0);
     }

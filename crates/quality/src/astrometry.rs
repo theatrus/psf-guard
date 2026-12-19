@@ -1276,7 +1276,7 @@ impl AstrometryContext {
         image_id: i32,
         expected_target: Option<(f64, f64)>,
     ) -> Option<AstrometryAnalysis> {
-        let cached = persisted_pixel_analysis(cache_dir, image_id)?;
+        let cached = persisted_pixel_analysis(cache_dir, psf_stacking::ids::ImageId(image_id))?;
         if !source_still_matches(&cached) {
             return None;
         }
@@ -2055,8 +2055,11 @@ fn astrometry_cache_path(cache_dir: &Path, image_id: i32) -> PathBuf {
 /// Read the last durable pixel-derived attempt for sequence analysis. Cache
 /// validity is established by the quality scan before persistence; callers
 /// still verify the acquired-image filename against the source fingerprint.
-pub fn persisted_pixel_analysis(cache_dir: &Path, image_id: i32) -> Option<AstrometryAnalysis> {
-    let bytes = std::fs::read(astrometry_cache_path(cache_dir, image_id)).ok()?;
+pub fn persisted_pixel_analysis(
+    cache_dir: &Path,
+    image_id: psf_stacking::ids::ImageId,
+) -> Option<AstrometryAnalysis> {
+    let bytes = std::fs::read(astrometry_cache_path(cache_dir, image_id.get())).ok()?;
     let analysis: AstrometryAnalysis = serde_json::from_slice(&bytes).ok()?;
     analysis
         .solve_attempt
@@ -2072,11 +2075,13 @@ pub fn persisted_current_pixel_analysis(
     cache_dir: &Path,
     image_id: i32,
 ) -> Option<AstrometryAnalysis> {
-    persisted_pixel_analysis(cache_dir, image_id).filter(source_still_matches)
+    persisted_pixel_analysis(cache_dir, psf_stacking::ids::ImageId(image_id))
+        .filter(source_still_matches)
 }
 
 /// The path the astrometry cache keeps a light's analysis at.
-pub fn persisted_analysis_path(cache_dir: &Path, image_id: i32) -> PathBuf {
+pub fn persisted_analysis_path(cache_dir: &Path, image_id: psf_stacking::ids::ImageId) -> PathBuf {
+    let image_id = image_id.get();
     astrometry_cache_path(cache_dir, image_id)
 }
 
@@ -2085,7 +2090,7 @@ pub struct CachedPixelSolves;
 
 impl psf_stacking::calibration::flat_groups::epochs::PixelSolves for CachedPixelSolves {
     fn path(&self, cache: &Path, light: i32) -> PathBuf {
-        persisted_analysis_path(cache, light)
+        persisted_analysis_path(cache, psf_stacking::ids::ImageId(light))
     }
 
     fn cd(&self, cache: &Path, light: i32) -> Option<[[f64; 2]; 2]> {
@@ -2173,7 +2178,8 @@ impl AstrometryEvidenceCache {
         let mut analysis = match cached {
             Some(analysis) => analysis,
             None => {
-                let analysis = persisted_pixel_analysis(cache_dir, image_id);
+                let analysis =
+                    persisted_pixel_analysis(cache_dir, psf_stacking::ids::ImageId(image_id));
                 self.entries.write().unwrap().insert(
                     image_id,
                     EvidenceEntry {
@@ -2194,7 +2200,7 @@ impl AstrometryEvidenceCache {
                 .as_ref()
                 .is_none_or(|cached| !source_still_matches(cached))
         {
-            analysis = persisted_pixel_analysis(cache_dir, image_id);
+            analysis = persisted_pixel_analysis(cache_dir, psf_stacking::ids::ImageId(image_id));
             self.entries.write().unwrap().insert(
                 image_id,
                 EvidenceEntry {

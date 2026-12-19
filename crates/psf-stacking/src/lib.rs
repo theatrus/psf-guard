@@ -31,6 +31,7 @@ pub mod directory_tree;
 pub mod frame_headers;
 pub mod fuse;
 pub mod hosted;
+pub mod ids;
 pub mod models;
 pub mod stacking;
 #[cfg(any(test, feature = "test-support"))]

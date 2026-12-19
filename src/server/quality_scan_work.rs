@@ -276,7 +276,11 @@ pub(crate) fn scan_target(
     } else {
         let checks: Vec<_> = candidates
             .iter()
-            .filter(|(img, _, _)| mapped_sources.quality_revision(img.id).is_none())
+            .filter(|(img, _, _)| {
+                mapped_sources
+                    .quality_revision(psf_stacking::ids::ImageId(img.id))
+                    .is_none()
+            })
             .filter_map(|(img, target_name, _)| {
                 let file_only = filename_from_metadata(&img.metadata)?;
                 let measured_from =
@@ -317,7 +321,9 @@ pub(crate) fn scan_target(
                 img.id,
                 file_only.clone(),
                 img.metadata.clone(),
-                mapped_sources.quality_revision(img.id).map(str::to_owned),
+                mapped_sources
+                    .quality_revision(psf_stacking::ids::ImageId(img.id))
+                    .map(str::to_owned),
             ));
         }
         let spatial_cached = !force_spatial
@@ -326,7 +332,7 @@ pub(crate) fn scan_target(
                 &ctx.spatial_metrics,
                 img.id,
                 &file_only,
-                mapped_sources.quality_revision(img.id),
+                mapped_sources.quality_revision(psf_stacking::ids::ImageId(img.id)),
                 fwhm,
             )
             .is_some();
@@ -343,7 +349,7 @@ pub(crate) fn scan_target(
             })
             .flatten()
             .filter(|analysis| {
-                !mapped_sources.is_invalid(img.id)
+                !mapped_sources.is_invalid(psf_stacking::ids::ImageId(img.id))
                     && cached_pixel_source_matches(
                         &analysis.source_fingerprint.canonical_path,
                         &file_only,
@@ -446,14 +452,14 @@ pub(crate) fn scan_target(
             {
                 let source_generation = psf_guard_quality::spatial_scan::source_generation(
                     &ctx_arc.spatial_metrics,
-                    img.id,
+                    psf_stacking::ids::ImageId(img.id),
                 );
                 let resolved = quality_scan_source(&ctx_arc, img, target_name, file_only).and_then(
                     |(path, source_revision)| {
                         if source_generation
                             != psf_guard_quality::spatial_scan::source_generation(
                                 &ctx_arc.spatial_metrics,
-                                img.id,
+                                psf_stacking::ids::ImageId(img.id),
                             )
                         {
                             return Err(AppError::Conflict(

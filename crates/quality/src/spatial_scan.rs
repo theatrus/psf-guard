@@ -363,7 +363,11 @@ fn persist(store: &RwLock<SpatialMetricsStore>, cache_dir: &Path) {
     }
 }
 
-pub fn source_generation(store: &RwLock<SpatialMetricsStore>, image_id: i32) -> u64 {
+pub fn source_generation(
+    store: &RwLock<SpatialMetricsStore>,
+    image_id: psf_stacking::ids::ImageId,
+) -> u64 {
+    let image_id = image_id.get();
     store
         .read()
         .unwrap()
@@ -2020,7 +2024,7 @@ mod tests {
             image_id: 7,
             filename: "old.fits".into(),
             fits_path: directory.path().join("old.fits"),
-            source_generation: source_generation(&store, 7),
+            source_generation: source_generation(&store, psf_stacking::ids::ImageId(7)),
             source_revision: Some("mapping-old".into()),
             light_path: None,
             profile_id: None,
@@ -2035,7 +2039,7 @@ mod tests {
             &item,
             old_entry.clone()
         ));
-        assert_eq!(source_generation(&store, 7), 1);
+        assert_eq!(source_generation(&store, psf_stacking::ids::ImageId(7)), 1);
         persist(&store_with(vec![old_entry]), directory.path());
         let restarted = RwLock::new(SpatialMetricsStore::default());
         ensure_loaded(&restarted, directory.path());
@@ -2051,7 +2055,7 @@ mod tests {
         let mut current_entry = entry(7, "old.fits");
         current_entry.source_revision = Some("mapping-new".into());
         let current_item = ScanWorkItem {
-            source_generation: source_generation(&store, 7),
+            source_generation: source_generation(&store, psf_stacking::ids::ImageId(7)),
             source_revision: Some("mapping-new".into()),
             ..item
         };

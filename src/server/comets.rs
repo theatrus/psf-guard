@@ -14,6 +14,7 @@ use axum::{
     extract::{Path, Query, State},
     Json,
 };
+use psf_stacking::ids::TargetId;
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -31,7 +32,7 @@ fn catalog(state: &AppState) -> Result<Arc<seiza::minor_bodies::MinorBodyCatalog
 pub async fn get_target_comet(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-    Path((_db, target_id)): Path<(String, i32)>,
+    Path((_db, target_id)): Path<(String, TargetId)>,
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
         let catalog = catalog(&state);
@@ -63,7 +64,7 @@ pub struct CometMark {
 pub async fn set_target_comet(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-    Path((_db, target_id)): Path<(String, i32)>,
+    Path((_db, target_id)): Path<(String, TargetId)>,
     Json(mark): Json<CometMark>,
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
@@ -108,7 +109,7 @@ pub async fn set_target_comet(
 pub async fn forget_target_comet(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-    Path((_db, target_id)): Path<(String, i32)>,
+    Path((_db, target_id)): Path<(String, TargetId)>,
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
         let catalog = catalog(&state);
@@ -206,19 +207,21 @@ mod tests {
     fn a_target_named_for_a_comet_is_one_until_marked_otherwise() {
         let conn = fixture();
         let catalog = catalog();
-        let comet = target_comet(&conn, Ok(&catalog), 1).unwrap();
+        let comet = target_comet(&conn, Ok(&catalog), TargetId(1)).unwrap();
         assert_eq!(comet.comet.as_deref(), Some("C/2025 A6 (Lemmon)"));
         assert_eq!(comet.source, Some(CometSource::Name));
 
-        store_mark(&conn, 1, None).unwrap();
-        let comet = target_comet(&conn, Ok(&catalog), 1).unwrap();
+        store_mark(&conn, TargetId(1), None).unwrap();
+        let comet = target_comet(&conn, Ok(&catalog), TargetId(1)).unwrap();
         assert_eq!(comet.comet, None);
         assert_eq!(comet.source, Some(CometSource::NotAComet));
         assert_eq!(comet.named_comet.as_deref(), Some("C/2025 A6 (Lemmon)"));
 
-        forget_mark(&conn, 1).unwrap();
+        forget_mark(&conn, TargetId(1)).unwrap();
         assert_eq!(
-            target_comet(&conn, Ok(&catalog), 1).unwrap().source,
+            target_comet(&conn, Ok(&catalog), TargetId(1))
+                .unwrap()
+                .source,
             Some(CometSource::Name)
         );
     }
@@ -227,9 +230,14 @@ mod tests {
     fn a_mark_makes_any_target_a_comet_and_is_kept_by_guid_or_id() {
         let conn = fixture();
         let catalog = catalog();
-        assert_eq!(target_comet(&conn, Ok(&catalog), 2).unwrap().source, None);
-        store_mark(&conn, 2, Some("C/2025 A6 (Lemmon)")).unwrap();
-        store_mark(&conn, 3, Some("C/2025 A6 (Lemmon)")).unwrap();
+        assert_eq!(
+            target_comet(&conn, Ok(&catalog), TargetId(2))
+                .unwrap()
+                .source,
+            None
+        );
+        store_mark(&conn, TargetId(2), Some("C/2025 A6 (Lemmon)")).unwrap();
+        store_mark(&conn, TargetId(3), Some("C/2025 A6 (Lemmon)")).unwrap();
         let keys: Vec<String> = conn
             .prepare("SELECT target_key FROM psf_guard_comet_target ORDER BY target_key")
             .unwrap()
@@ -238,7 +246,7 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(keys, ["guid:bbb-2", "id:3"]);
-        let comet = target_comet(&conn, Ok(&catalog), 2).unwrap();
+        let comet = target_comet(&conn, Ok(&catalog), TargetId(2)).unwrap();
         assert_eq!(comet.comet.as_deref(), Some("C/2025 A6 (Lemmon)"));
         assert_eq!(comet.source, Some(CometSource::Chosen));
         assert_eq!(comet.named_comet, None);
@@ -247,17 +255,19 @@ mod tests {
     #[test]
     fn without_the_catalog_a_mark_still_reads_and_the_reason_is_given() {
         let conn = fixture();
-        store_mark(&conn, 2, Some("C/2025 A6 (Lemmon)")).unwrap();
-        let comet = target_comet(&conn, Err("not installed"), 2).unwrap();
+        store_mark(&conn, TargetId(2), Some("C/2025 A6 (Lemmon)")).unwrap();
+        let comet = target_comet(&conn, Err("not installed"), TargetId(2)).unwrap();
         assert_eq!(comet.comet.as_deref(), Some("C/2025 A6 (Lemmon)"));
         assert_eq!(comet.catalog_error.as_deref(), Some("not installed"));
         assert_eq!(
-            target_comet(&conn, Err("not installed"), 1).unwrap().source,
+            target_comet(&conn, Err("not installed"), TargetId(1))
+                .unwrap()
+                .source,
             None
         );
         assert!(matches!(
-            target_comet(&conn, Ok(&catalog()), 99),
-            Err(psf_guard_frames::error::Error::TargetNotFound(99))
+            target_comet(&conn, Ok(&catalog()), TargetId(99)),
+            Err(psf_guard_frames::error::Error::TargetNotFound(TargetId(99)))
         ));
     }
 }

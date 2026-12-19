@@ -294,7 +294,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
             images.iter(),
         )
         .unwrap()
-        .quality_revision(42)
+        .quality_revision(psf_stacking::ids::ImageId(42))
         .unwrap()
         .to_string()
     };
