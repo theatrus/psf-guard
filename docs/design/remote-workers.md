@@ -22,7 +22,7 @@ work on this server ──submit──► task board ◄──claim / report / c
   under. It lives on `AppState.jobs.workers`.
 - **A task** is a kind, a JSON spec, named input files, named output files
   and what a worker must offer to run it (`TaskNeeds`). The shared types are
-  in `src/remote_work/`.
+  in `crates/core/src/remote_work/`.
 - **A worker advertises its work**: the task kinds it accepts
   (`Offers.work`) and the provider of each processing step it runs
   (`Offers.steps`; `Offers.rc_astro` for a server from before providers). `psf-guard worker

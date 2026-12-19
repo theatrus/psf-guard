@@ -79,8 +79,8 @@ pub(super) async fn templates<S: Host>(
     let list = service
         .clone()
         .with_reader(move |store| {
-            let connection = super::super::database_context::open_scheduler_connection_with_flags(
-                FilePath::new(&catalog.database_path),
+            let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+                FilePath::new(&catalog.database_path()),
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
             )
             .map_err(StoreError::from)
@@ -90,13 +90,13 @@ pub(super) async fn templates<S: Host>(
                 .map_err(StoreError::from)
                 .map_err(Error::from)?;
             let identity = crate::catalog_identity::read(&connection)?.unwrap_or_else(|| {
-                super::derived_identity(service.instance_id, &catalog.database_path)
+                super::derived_identity(service.instance_id, catalog.database_path())
             });
             let rig = store.catalog_rig(identity.id)?.map(|binding| binding.rig);
-            let (templates, other_profile_templates) = rig_templates(&connection, &catalog.id)?;
+            let (templates, other_profile_templates) = rig_templates(&connection, catalog.id())?;
             Ok::<_, Error>(TemplateList {
-                catalog_slug: catalog.id.clone(),
-                catalog_name: catalog.name.clone(),
+                catalog_slug: catalog.id().to_string(),
+                catalog_name: catalog.name().to_string(),
                 rig,
                 templates: templates.usable,
                 warnings: templates.unusable.iter().map(Unusable::warning).collect(),

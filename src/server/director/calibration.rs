@@ -84,19 +84,20 @@ async fn exchange<S: Host>(
         protocol_version: 1,
         // The paired catalog UUID selected this exact context above. The shared
         // flat-history store uses its registry slug, not the Director UUID.
-        catalog_id: ctx.id.clone(),
+        catalog_id: ctx.id().to_string(),
         origin_id: profile.to_string(),
     };
-    let result = flat_history::director_exchange(
-        ctx,
-        SnapshotRequest {
-            scope,
-            source_name: "Director".into(),
-            records: input.records,
-        },
-        input.acknowledgements,
-    )
-    .await;
+    let result = state
+        .flat_history_exchange(
+            ctx.id(),
+            SnapshotRequest {
+                scope,
+                source_name: "Director".into(),
+                records: input.records,
+            },
+            input.acknowledgements,
+        )
+        .await;
     let (received, acknowledged, decisions, retired) = match result {
         Ok(result) => result,
         Err(error) => return Ok(pairing::no_store(error.into_response())),

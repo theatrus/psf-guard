@@ -46,7 +46,7 @@ async fn paired_database<S: Host>(
     state: &S,
     service: &Service,
     client: &Client,
-) -> Result<Option<Arc<DatabaseContext>>, AppError> {
+) -> Result<Option<Arc<dyn Catalog>>, AppError> {
     let catalogs: Vec<_> = state.all_databases();
     let (instance, catalog) = (service.instance_id, client.catalog_id);
     blocking(move || {
@@ -73,13 +73,13 @@ pub(super) struct UploadState {
     max_bytes: u64,
 }
 
-fn upload_state(database: Option<&DatabaseContext>) -> UploadState {
-    let config = database.and_then(|database| database.remote_image_upload.as_ref());
+fn upload_state(database: Option<&dyn Catalog>) -> UploadState {
+    let config = database.and_then(|database| database.remote_image_upload());
     let reason = if database.is_none() {
         Some(NOT_REGISTERED)
     } else if !config.is_some_and(|config| config.enabled) {
         Some("Image uploads are off for this database. Turn them on under Rig setup › Plugins.")
-    } else if database.is_some_and(|database| database.remote_image_upload_dir.is_none()) {
+    } else if database.is_some_and(|database| database.remote_image_upload_dir().is_none()) {
         Some("The database's receive folder is not available on the server.")
     } else {
         None
@@ -122,12 +122,8 @@ pub(super) async fn upload<S: Host>(
     let database = paired_database(&state, &service, &client)
         .await?
         .ok_or_else(|| AppError::Forbidden(NOT_REGISTERED.into()))?;
-    let answer = crate::server::remote_upload::receive_director_image(
-        state.shared_server(),
-        database,
-        headers,
-        multipart,
-    )
-    .await?;
+    let answer = state
+        .receive_director_image(database.id(), headers, multipart)
+        .await?;
     Ok(super::pairing::no_store(answer))
 }

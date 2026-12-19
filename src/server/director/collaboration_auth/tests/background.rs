@@ -36,7 +36,7 @@ async fn catalog(
     for exposure in [120, 300] {
         db.execute("INSERT INTO exposuretemplate (profileId,name,filtername,gain,offset,bin,readoutmode,twilightlevel,moonavoidanceenabled,moonavoidanceseparation,moonavoidancewidth,maximumhumidity,defaultexposure,moonrelaxscale,moonrelaxmaxaltitude,moonrelaxminaltitude,moondownenabled,ditherevery,minutesOffset,guid) VALUES ('profile',?1,'OIII',100,30,1,-1,0,1,60,7,0,?2,0,5,-15,0,3,0,?3)", rusqlite::params![format!("O {exposure}"), exposure, Uuid::new_v4().to_string()]).unwrap();
     }
-    let context = DatabaseContext::new(
+    let context = crate::server::database_context::DatabaseContext::new(
         "rig-db".into(),
         "Rig database".into(),
         path.to_string_lossy().into(),

@@ -13,7 +13,7 @@ use super::import_drafts::{self, Drafts, Missing};
 use super::rig_profile;
 use super::*;
 use crate::catalog_identity;
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 use crate::server::director::Host;
 use psf_guard_director_core::{
     framing::{Layout, PanelSize},
@@ -458,7 +458,7 @@ pub(super) struct Contents {
 
 /// One registered database as this listing sees it.
 struct Source {
-    catalog: Arc<DatabaseContext>,
+    catalog: Arc<dyn Catalog>,
     identity: CatalogIdentity,
     /// Read now and carrying no identity table: `identity` is the derived
     /// one, written into the file once a managing server binds it.
@@ -492,10 +492,10 @@ enum Read {
 
 /// Read one file's identity and contents in one snapshot, so the rows, their
 /// targets and their frames agree.
-fn read_contents(instance: Uuid, catalog: &DatabaseContext, notes: &mut Vec<String>) -> Read {
+fn read_contents(instance: Uuid, catalog: &dyn Catalog, notes: &mut Vec<String>) -> Read {
     let failed = |identity, cause| Read::Failed { identity, cause };
-    let Ok(mut connection) = super::super::database_context::open_scheduler_connection_with_flags(
-        FilePath::new(&catalog.database_path),
+    let Ok(mut connection) = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        FilePath::new(&catalog.database_path()),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     ) else {
         return failed(None, "could not be opened");
@@ -515,7 +515,7 @@ fn read_contents(instance: Uuid, catalog: &DatabaseContext, notes: &mut Vec<Stri
         Err(_) => return failed(None, "has an identity table PSF Guard cannot read"),
     };
     let identity =
-        saved.unwrap_or_else(|| super::derived_identity(instance, &catalog.database_path));
+        saved.unwrap_or_else(|| super::derived_identity(instance, catalog.database_path()));
     let evidence = match catalog_discovery::read_evidence(&tx) {
         Ok(evidence) => evidence,
         Err(DiscoveryError::UnsupportedSchema) => {
@@ -545,10 +545,10 @@ fn read_contents(instance: Uuid, catalog: &DatabaseContext, notes: &mut Vec<Stri
     let (targets, facts) = match (target_progress(&tx), project_facts(&tx)) {
         (Ok(targets), Ok(facts)) => (targets, facts),
         (Err(error), _) | (_, Err(error)) => {
-            tracing::warn!(%error, catalog = %catalog.name, "Plan list could not count frames");
+            tracing::warn!(%error, catalog = %catalog.name(), "Plan list could not count frames");
             notes.push(format!(
                 "{}: its targets and frames could not be read, so its plans show no progress",
-                catalog.name
+                catalog.name()
             ));
             Default::default()
         }
@@ -564,7 +564,7 @@ fn read_contents(instance: Uuid, catalog: &DatabaseContext, notes: &mut Vec<Stri
         // Every listing reads it again, so a schema it cannot read is not
         // worth a warning each time.
         .inspect_err(|error| {
-            tracing::debug!(%error, catalog = %catalog.name, "Plan list could not read planning rows")
+            tracing::debug!(%error, catalog = %catalog.name(), "Plan list could not read planning rows")
         })
         .ok();
     Read::Done {
@@ -584,22 +584,22 @@ fn read_contents(instance: Uuid, catalog: &DatabaseContext, notes: &mut Vec<Stri
 /// read it, and a hand-made copy of another file is named and left out.
 fn read_sources(
     service: &Service,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     warnings: &mut Vec<String>,
 ) -> Vec<Source> {
-    let mut sorted: Vec<&Arc<DatabaseContext>> = catalogs.iter().collect();
-    sorted.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut sorted: Vec<&Arc<dyn Catalog>> = catalogs.iter().collect();
+    sorted.sort_by(|a, b| a.id().cmp(b.id()));
     let mut sources: Vec<Source> = Vec::new();
     for catalog in sorted {
-        let derived = || super::derived_identity(service.instance_id, &catalog.database_path);
-        let path = &catalog.database_path;
+        let derived = || super::derived_identity(service.instance_id, catalog.database_path());
+        let path = catalog.database_path();
         let source = match read_contents(service.instance_id, catalog, warnings) {
             Read::Done { saved, contents } => {
                 let identity = saved.unwrap_or_else(derived);
                 let contents = Arc::new(contents);
                 if let Ok(mut memo) = service.plans_memo.lock() {
                     memo.reads
-                        .insert(path.clone(), (identity, contents.clone()));
+                        .insert(path.to_string(), (identity, contents.clone()));
                 }
                 Source {
                     catalog: catalog.clone(),
@@ -610,7 +610,7 @@ fn read_sources(
                 }
             }
             Read::Unusable { saved, cause } => {
-                warnings.push(format!("{}: {cause}", catalog.name));
+                warnings.push(format!("{}: {cause}", catalog.name()));
                 Source {
                     catalog: catalog.clone(),
                     identity: saved.unwrap_or_else(derived),
@@ -630,11 +630,11 @@ fn read_sources(
                 warnings.push(match &last {
                     Some(_) => format!(
                         "{}: {cause}, so the list shows it as last read",
-                        catalog.name
+                        catalog.name()
                     ),
                     None => format!(
                         "{}: {cause}, so its plans show no rows or progress until it can be read",
-                        catalog.name
+                        catalog.name()
                     ),
                 });
                 let (identity, contents) = match last {
@@ -654,7 +654,7 @@ fn read_sources(
             .iter()
             .find(|seen| seen.identity.id == source.identity.id)
         {
-            warnings.push(super::copy_warning(&catalog.name, &first.catalog.name));
+            warnings.push(super::copy_warning(catalog.name(), first.catalog.name()));
             continue;
         }
         sources.push(source);
@@ -664,7 +664,7 @@ fn read_sources(
         memo.reads.retain(|path, _| {
             catalogs
                 .iter()
-                .any(|catalog| &catalog.database_path == path)
+                .any(|catalog| catalog.database_path() == path)
         });
     }
     sources
@@ -736,7 +736,7 @@ fn find_work(store: &MetaStore, sources: &[Source], management: bool) -> Work {
         let Some(contents) = source.contents.as_ref().filter(|_| source.fresh) else {
             continue;
         };
-        let name = &source.catalog.name;
+        let name = &source.catalog.name();
         let catalog = source.identity.id;
         let binding = match store.catalog_rig(catalog) {
             Ok(Some(binding)) => binding,
@@ -891,10 +891,7 @@ async fn bind(
     warnings: &mut Vec<String>,
 ) -> Result<(), Error> {
     let later = |indices: &[usize]| {
-        let names: Vec<&str> = indices
-            .iter()
-            .map(|i| sources[*i].catalog.name.as_str())
-            .collect();
+        let names: Vec<&str> = indices.iter().map(|i| sources[*i].catalog.name()).collect();
         format!(
             "{}: busy, so {} added to planning on a later listing",
             names.join(", "),
@@ -929,14 +926,14 @@ async fn bind(
                         || store
                             .bind_catalog_rig_after(
                                 source.identity,
-                                &source.catalog.name,
+                                source.catalog.name(),
                                 source.unwritten,
                                 || Ok(()),
                             )
                             .map_err(|error| {
                                 warnings.push(format!(
                                     "{}: could not be bound to a rig ({error})",
-                                    source.catalog.name
+                                    source.catalog.name()
                                 ))
                             })
                             .is_ok();
@@ -979,19 +976,19 @@ async fn bind(
 
 /// Write the identity a database is planned under into its file, in one
 /// short transaction committed at once, so N.I.N.A. never waits behind it.
-fn write_identity(catalog: &DatabaseContext, identity: CatalogIdentity) -> Result<(), String> {
+fn write_identity(catalog: &dyn Catalog, identity: CatalogIdentity) -> Result<(), String> {
     let failed = |busy: bool| {
         if busy {
             format!(
                 "{}: busy, so its identity is written on a later listing",
-                catalog.name
+                catalog.name()
             )
         } else {
-            format!("{}: its identity could not be written", catalog.name)
+            format!("{}: its identity could not be written", catalog.name())
         }
     };
-    let mut connection = super::super::database_context::open_scheduler_connection_with_flags(
-        FilePath::new(&catalog.database_path),
+    let mut connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        FilePath::new(&catalog.database_path()),
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(|_| failed(false))?;
@@ -1065,8 +1062,8 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
     for index in indices {
         let source = &sources[index];
         let catalog = &source.catalog;
-        let connection = super::super::database_context::open_scheduler_connection_with_flags(
-            FilePath::new(&catalog.database_path),
+        let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+            FilePath::new(&catalog.database_path()),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .and_then(|connection| {
@@ -1076,7 +1073,7 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
         let Ok(connection) = connection else {
             prepared.warnings.push(format!(
                 "{}: could not be opened, so its new plans are drafted on a later listing",
-                catalog.name
+                catalog.name()
             ));
             imports.retain(|import| import.source != index);
             continue;
@@ -1120,10 +1117,10 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
         {
             Some(Ok(templates)) => Some(templates),
             Some(Err(error)) => {
-                tracing::warn!(?error, catalog = %catalog.name, "Plan list could not read templates");
+                tracing::warn!(?error, catalog = %catalog.name(), "Plan list could not read templates");
                 prepared.warnings.push(format!(
                     "{}: its exposure templates could not be read, so its new plans are drafted on a later listing",
-                    catalog.name
+                    catalog.name()
                 ));
                 None
             }
@@ -1150,7 +1147,7 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
                         prepared.warnings.extend(
                             warnings
                                 .into_iter()
-                                .map(|warning| format!("{}: {warning}", catalog.name)),
+                                .map(|warning| format!("{}: {warning}", catalog.name())),
                         );
                     }
                     if drafts.framing.is_some() || drafts.plan.is_some() {
@@ -1159,7 +1156,8 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
                 }
                 Err(error) => prepared.warnings.push(format!(
                     "{}: {} could not be imported into Director ({error})",
-                    catalog.name, import.label
+                    catalog.name(),
+                    import.label
                 )),
             }
         }
@@ -1213,13 +1211,13 @@ fn record(
                 }
                 Err(error) => warnings.push(format!(
                     "{}: its projects could not be added to planning ({error})",
-                    source.catalog.name
+                    source.catalog.name()
                 )),
             }
         }
     }
     for (mut import, drafts) in prepared.drafts {
-        let name = &sources[import.source].catalog.name;
+        let name = &sources[import.source].catalog.name();
         if let Some(follow) = import.follow.take() {
             if let Err(error) = import_drafts::refresh_drafts(store, follow, drafts) {
                 warnings.push(format!(
@@ -1307,7 +1305,7 @@ fn assemble(
         .collect();
     let mut total = 0;
     'sources: for source in sources {
-        let name = &source.catalog.name;
+        let name = &source.catalog.name();
         let binding = match store.catalog_rig(source.identity.id) {
             Ok(Some(binding)) => binding,
             Ok(None) => continue,
@@ -1357,8 +1355,8 @@ fn assemble(
                     .zip(row)
                     .and_then(|(contents, row)| contents.facts.get(&row.row));
                 links.entry(mapping.project_id).or_default().push(PlanLink {
-                    catalog_slug: source.catalog.id.clone(),
-                    catalog_name: name.clone(),
+                    catalog_slug: source.catalog.id().to_string(),
+                    catalog_name: name.to_string(),
                     rig: rig.clone(),
                     source_project_guid: mapping.source_project_guid,
                     source_row_id: row.map(|row| row.row),

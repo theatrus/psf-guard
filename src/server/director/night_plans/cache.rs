@@ -132,8 +132,8 @@ impl Inputs {
             .all_databases()
             .iter()
             .map(|catalog| {
-                let path = &catalog.database_path;
-                let files = [format!("{path}-wal"), path.clone()]
+                let path = catalog.database_path();
+                let files = [format!("{path}-wal"), path.to_string()]
                     .into_iter()
                     .map(|file| {
                         // A reader opening the database creates an
@@ -147,11 +147,11 @@ impl Inputs {
                     })
                     .collect();
                 (
-                    catalog.id.clone(),
+                    catalog.id().to_string(),
                     Catalog {
-                        name: catalog.name.clone(),
+                        name: catalog.name().to_string(),
                         ts_source: catalog
-                            .ts_sync
+                            .ts_sync()
                             .as_ref()
                             .map(|sync| sync.source_path.clone()),
                         files,

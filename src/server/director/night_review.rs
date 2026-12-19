@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::frame_derivatives::CaptureInstant;
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 use psf_guard_director_core::{night::NightDate, preparation::Operation, windows::Interval};
 use psf_guard_director_meta::night_forecast::NightForecast;
 use psf_guard_director_meta::operation_inbox::EventKind;
@@ -155,7 +155,7 @@ async fn review<S: Host>(
     Path((rig, date)): Path<(Uuid, NightDate)>,
 ) -> Result<Json<ApiResponse<Review>>, Error> {
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let instance = service.instance_id;
     let read = service
         .with_reader(move |store| {
@@ -219,8 +219,8 @@ async fn review<S: Host>(
     };
     let frames = match catalog {
         Some(catalog) => {
-            let slug = catalog.id.clone();
-            let path = catalog.database_path.clone();
+            let slug = catalog.id().to_string();
+            let path = catalog.database_path().to_string();
             tokio::task::spawn_blocking(move || {
                 let reported = crate::server::rig_plugins::reported_profile(&slug);
                 read_frames(&path, reported.as_deref(), span)
@@ -256,7 +256,7 @@ fn read_frames(
     reported: Option<&str>,
     span: Interval,
 ) -> rusqlite::Result<Option<Vec<Frame>>> {
-    let connection = crate::server::database_context::open_scheduler_connection_with_flags(
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         std::path::Path::new(path),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;

@@ -63,8 +63,8 @@ pub(super) async fn mappings<S: Host>(
     let permit = admit(&service.discovery_admission).await?;
     let identity = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let connection = super::super::database_context::open_scheduler_connection_with_flags(
-            FilePath::new(&catalog.database_path),
+        let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+            FilePath::new(&catalog.database_path()),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(StoreError::from)
@@ -178,13 +178,12 @@ async fn execute<S: Host>(
             } else {
                 OpenFlags::SQLITE_OPEN_READ_ONLY
             };
-            let mut connection =
-                super::super::database_context::open_scheduler_connection_with_flags(
-                    FilePath::new(&catalog.database_path),
-                    flags | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-                )
-                .map_err(StoreError::from)
-                .map_err(Error::from)?;
+            let mut connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+                FilePath::new(&catalog.database_path()),
+                flags | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(StoreError::from)
+            .map_err(Error::from)?;
             connection
                 .busy_timeout(Duration::from_secs(2))
                 .map_err(StoreError::from)
@@ -204,7 +203,7 @@ async fn execute<S: Host>(
                 store,
                 saved_identity,
                 service.instance_id,
-                &catalog.database_path,
+                catalog.database_path(),
                 plan.catalog_id,
             )?;
             if identity.id != plan.catalog_id {
@@ -242,9 +241,9 @@ async fn execute<S: Host>(
                 &evidence,
                 &mappings,
                 service.instance_id,
-                &catalog.id,
-                &catalog.name,
-                &catalog.database_path,
+                &catalog.id(),
+                &catalog.name(),
+                &catalog.database_path(),
             ))
             .map_err(|_| Error::Internal)?;
             let digest = catalog_discovery::digest(&bytes);

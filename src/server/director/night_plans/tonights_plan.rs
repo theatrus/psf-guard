@@ -82,7 +82,7 @@ fn memory_path<S: Host>(state: &S, catalog_slug: &str) -> Option<PathBuf> {
     Some(
         state
             .get_database(catalog_slug)?
-            .cache_dir_path
+            .cache_dir_path()
             .join(MEMORY_FILE),
     )
 }

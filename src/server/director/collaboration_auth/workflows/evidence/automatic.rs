@@ -182,7 +182,7 @@ fn observing_date(timestamp: i64, longitude: f64) -> Result<String, Failure> {
 }
 
 pub(in crate::server::director::collaboration_auth) fn selections(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     import: Uuid,
     longitude: f64,
 ) -> Result<Vec<(String, Selection)>, Failure> {
@@ -190,7 +190,7 @@ pub(in crate::server::director::collaboration_auth) fn selections(
 }
 
 pub(in crate::server::director::collaboration_auth) fn transfer_selections(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     import: Uuid,
     longitude: f64,
 ) -> Result<Vec<(String, Selection)>, Failure> {
@@ -200,13 +200,13 @@ pub(in crate::server::director::collaboration_auth) fn transfer_selections(
 }
 
 fn selections_with_limit(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     import: Uuid,
     longitude: f64,
     max_frames: usize,
 ) -> Result<Vec<(String, Selection)>, Failure> {
-    let conn = crate::server::database_context::open_scheduler_connection_with_flags(
-        &catalog.database_path,
+    let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        catalog.database_path(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| held())?;
@@ -279,7 +279,7 @@ fn selections_with_limit(
                 filter,
                 Selection {
                     import_id: import,
-                    catalog: catalog.id.clone(),
+                    catalog: catalog.id().to_string(),
                     panel,
                     image_guids,
                     source_digest: Some(source_digest),
@@ -330,7 +330,7 @@ mod tests {
         // Selection only verifies path presence; scientific review must still
         // refuse this placeholder because it has no saved pixels or solve.
         std::fs::write(dir.path().join("saved.fits"), b"selection-only fixture").unwrap();
-        let catalog = DatabaseContext::new(
+        let catalog = crate::server::database_context::DatabaseContext::new(
             "catalog".into(),
             "Catalog".into(),
             path.to_string_lossy().into(),

@@ -125,7 +125,7 @@ async fn run<S: Host>(
     } else {
         enabled(&state)?
     };
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     // Apply holds the rig-database gate, as activation does, so the two
     // never write one database at once.
     let _permit = match expected {
@@ -221,7 +221,7 @@ async fn run<S: Host>(
         .filter(|limit| !defaults.sources.contains_key(limit.field))
         .map(|limit| limit.label)
         .collect();
-    let path = context.database_path.clone();
+    let path = context.database_path().to_string();
     let applying = expected.clone();
     // The rig database is read, and written, with nothing of the store held.
     let outcome = tokio::task::spawn_blocking(
@@ -300,15 +300,15 @@ async fn run<S: Host>(
     }
     Ok(Json(ApiResponse::success(Report {
         rig: identity,
-        catalog_slug: context.id.clone(),
-        catalog_name: context.name.clone(),
+        catalog_slug: context.id().to_string(),
+        catalog_name: context.name().to_string(),
         projects: planned.projects,
         matching: planned.matching,
         unset,
         digest: planned.digest,
         applied,
         last_applied_ms: service.scheduling_applied.get(rig),
-        planning_pulled_ms: super::rig_reach::SyncPulls::read(state.remote_audit(), &context.id)
+        planning_pulled_ms: super::rig_reach::SyncPulls::read(state.remote_audit(), context.id())
             .planning_pulled_ms,
         push,
         warnings,
@@ -316,7 +316,7 @@ async fn run<S: Host>(
 }
 
 fn read_only(path: &str) -> Result<Connection, String> {
-    let connection = crate::server::database_context::open_scheduler_connection_with_flags(
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         std::path::Path::new(path),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )

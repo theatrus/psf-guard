@@ -2,7 +2,7 @@
 //! The outer API middleware owns browser authentication and write-role checks.
 
 use super::state::AppState;
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{header::RETRY_AFTER, StatusCode},
@@ -389,7 +389,7 @@ impl Service {
     /// identity stands for the catalog in Planning.
     pub(crate) async fn source_project_plan(
         self: Arc<Self>,
-        catalogs: Vec<Arc<DatabaseContext>>,
+        catalogs: Vec<Arc<dyn Catalog>>,
         slug: String,
         source_project_guid: Uuid,
     ) -> Result<Option<psf_guard_director_meta::merge::SourcePlan>, String> {
@@ -409,7 +409,7 @@ impl Service {
     /// catalog in Planning.
     pub(crate) async fn collaboration_source_projects(
         self: Arc<Self>,
-        catalogs: Vec<Arc<DatabaseContext>>,
+        catalogs: Vec<Arc<dyn Catalog>>,
         slug: String,
     ) -> Result<std::collections::BTreeSet<String>, String> {
         let instance = self.instance_id;
@@ -428,7 +428,7 @@ impl Service {
     /// A copy of a catalog that another file stands for changes nothing.
     pub(crate) async fn forget_source_project(
         self: Arc<Self>,
-        catalogs: Vec<Arc<DatabaseContext>>,
+        catalogs: Vec<Arc<dyn Catalog>>,
         slug: String,
         source_project_guid: Uuid,
     ) -> Result<Option<Uuid>, String> {
@@ -657,17 +657,17 @@ impl IntoResponse for Error {
 /// the first by slug stands for it and the rest are named, never merged, so a
 /// copy can not receive a plan meant for the original.
 pub(super) struct IdentifiedCatalogs {
-    by_id: BTreeMap<Uuid, (CatalogIdentity, Arc<DatabaseContext>)>,
+    by_id: BTreeMap<Uuid, (CatalogIdentity, Arc<dyn Catalog>)>,
     /// One line per file left out, for the operator.
     pub(super) duplicates: Vec<String>,
 }
 
 impl IdentifiedCatalogs {
-    pub(super) fn get(&self, id: Uuid) -> Option<&Arc<DatabaseContext>> {
+    pub(super) fn get(&self, id: Uuid) -> Option<&Arc<dyn Catalog>> {
         self.by_id.get(&id).map(|(_, context)| context)
     }
 
-    pub(super) fn iter(&self) -> impl Iterator<Item = (&CatalogIdentity, &Arc<DatabaseContext>)> {
+    pub(super) fn iter(&self) -> impl Iterator<Item = (&CatalogIdentity, &Arc<dyn Catalog>)> {
         self.by_id
             .values()
             .map(|(identity, context)| (identity, context))
@@ -717,16 +717,12 @@ fn reviewed_identity(
 
 /// The identity Planning knows the catalog `slug` by, or `None` when an
 /// earlier file with the same identity stands for it.
-fn planning_identity(
-    instance: Uuid,
-    catalogs: &[Arc<DatabaseContext>],
-    slug: &str,
-) -> Option<Uuid> {
-    let catalog = catalogs.iter().find(|catalog| catalog.id == slug)?;
-    let identity = identity_of(instance, &catalog.database_path).id;
+fn planning_identity(instance: Uuid, catalogs: &[Arc<dyn Catalog>], slug: &str) -> Option<Uuid> {
+    let catalog = catalogs.iter().find(|catalog| catalog.id() == slug)?;
+    let identity = identity_of(instance, catalog.database_path()).id;
     identified_catalogs(catalogs, instance)
         .get(identity)
-        .is_some_and(|chosen| chosen.id == slug)
+        .is_some_and(|chosen| chosen.id() == slug)
         .then_some(identity)
 }
 
@@ -739,7 +735,7 @@ pub(super) fn identity_of(instance: Uuid, path: &str) -> CatalogIdentity {
 /// unadopted file counts under its derived identity, so a read-only server
 /// still plans over it.
 pub(super) fn identified_catalogs(
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     instance: Uuid,
 ) -> IdentifiedCatalogs {
     identified_catalogs_read(catalogs, instance).0
@@ -750,30 +746,30 @@ pub(super) fn identified_catalogs(
 /// be the one it carries, so a caller that keeps the answer should not keep
 /// that one.
 pub(super) fn identified_catalogs_read(
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     instance: Uuid,
 ) -> (IdentifiedCatalogs, bool) {
-    let mut sorted: Vec<&Arc<DatabaseContext>> = catalogs.iter().collect();
-    sorted.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut sorted: Vec<&Arc<dyn Catalog>> = catalogs.iter().collect();
+    sorted.sort_by(|a, b| a.id().cmp(b.id()));
     let mut found = IdentifiedCatalogs {
         by_id: BTreeMap::new(),
         duplicates: Vec::new(),
     };
     let mut all_read = true;
     for context in sorted {
-        let identity = match read_identity_checked(&context.database_path) {
+        let identity = match read_identity_checked(context.database_path()) {
             Ok(Some(identity)) => identity,
-            Ok(None) => derived_identity(instance, &context.database_path),
+            Ok(None) => derived_identity(instance, context.database_path()),
             Err(()) => {
                 all_read = false;
-                derived_identity(instance, &context.database_path)
+                derived_identity(instance, context.database_path())
             }
         };
         match found.by_id.get(&identity.id) {
             Some((_, first)) => {
                 found
                     .duplicates
-                    .push(copy_warning(&context.name, &first.name));
+                    .push(copy_warning(context.name(), first.name()));
             }
             None => {
                 found.by_id.insert(identity.id, (identity, context.clone()));
@@ -800,7 +796,7 @@ pub(super) fn read_identity(path: &str) -> Option<CatalogIdentity> {
 /// [`read_identity`], telling an unadopted file (`Ok(None)`) from one that
 /// could not be read (`Err`).
 fn read_identity_checked(path: &str) -> Result<Option<CatalogIdentity>, ()> {
-    let connection = super::database_context::open_scheduler_connection_with_flags(
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         FilePath::new(path),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
@@ -1251,7 +1247,7 @@ async fn detach_project<S: Host>(
         .get_database(&request.catalog_slug)
         .ok_or(Error::Missing)?;
     let instance = service.instance_id;
-    let path = catalog.database_path.clone();
+    let path = catalog.database_path().to_string();
     let identity = blocking(move || identity_of(instance, &path)).await?;
     let name = request.name.trim().to_owned();
     if name.is_empty() || name.len() > 256 {

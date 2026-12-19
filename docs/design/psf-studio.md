@@ -2267,7 +2267,7 @@ saved with settings left out keeps its records.
 
 PSF Guard's web UI reads the same values. It draws a control before it
 can ask the server, so it reads them from a file in the frontend,
-`static/src/generated/stepDefaults.json`, which `src/web_step_defaults.rs`
+`static/src/generated/stepDefaults.json`, which `crates/core/src/web_step_defaults.rs`
 writes from the core: the kind a new stretch starts as
 (`stretch.starting_kind`), each stretch kind's starting model, deconvolution,
 the Star stretch amount, continuum subtraction, background extraction and
@@ -2342,7 +2342,7 @@ operation of `STEP_OPERATIONS` has neither controls nor a reason, and
 outside its slider.
 
 The web reads the schema from `static/src/generated/stepControls.json`,
-which `src/web_step_defaults.rs` writes from `control_schema()` with the
+which `crates/core/src/web_step_defaults.rs` writes from `control_schema()` with the
 step defaults file. `the_committed_step_controls_match_the_core` fails
 when the committed file differs, and the same command rewrites both:
 

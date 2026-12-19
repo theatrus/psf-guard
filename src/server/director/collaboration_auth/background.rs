@@ -189,7 +189,7 @@ pub(super) async fn catalogs<S: Host>(
     state: &S,
     service: Arc<Service>,
     rig: Uuid,
-) -> Result<Vec<(CatalogIdentity, Arc<DatabaseContext>)>, Failure> {
+) -> Result<Vec<(CatalogIdentity, Arc<dyn Catalog>)>, Failure> {
     let contexts = state.all_databases();
     service
         .clone()
@@ -265,8 +265,8 @@ pub(super) async fn status<S: Host>(
         .into_iter()
         .map(|(id, c)| BackgroundCatalog {
             id: id.id,
-            slug: c.id.clone(),
-            name: c.name.clone(),
+            slug: c.id().to_string(),
+            name: c.name().to_string(),
         })
         .collect::<Vec<_>>();
     let id = b.id;
@@ -401,13 +401,7 @@ async fn resolve<S: Host>(
     service: Arc<Service>,
     b: &ConnectionBinding,
     policy: &BackgroundPolicy,
-) -> Result<
-    (
-        psf_guard_director_core::visibility::Site,
-        Arc<DatabaseContext>,
-    ),
-    Failure,
-> {
+) -> Result<(psf_guard_director_core::visibility::Site, Arc<dyn Catalog>), Failure> {
     let catalogs = catalogs(state, service.clone(), b.rig_id).await?;
     if catalogs.len() != 1 {
         return Err(Failure(
@@ -596,7 +590,7 @@ async fn apply_night<S: Host>(
     state: &Arc<S>,
     service: Arc<Service>,
     b: &ConnectionBinding,
-    catalog: Arc<DatabaseContext>,
+    catalog: Arc<dyn Catalog>,
     night: &psf_guard_director_interop::workflow::Night,
     bytes: &[u8],
     now: u64,
@@ -695,7 +689,7 @@ async fn seed_recipes(
     service: Arc<Service>,
     b: &ConnectionBinding,
     imported: &psf_guard_director_interop::collaboration::PreparedImport,
-    catalog: Arc<DatabaseContext>,
+    catalog: Arc<dyn Catalog>,
     now: u64,
 ) -> Result<(), Failure> {
     use psf_guard_director_meta::plan::{Contribution, TemplateChoice};
@@ -709,10 +703,10 @@ async fn seed_recipes(
     if draft.revision != 1 || !draft.contributions.is_empty() {
         return Ok(());
     }
-    let catalog_id = catalog.id.clone();
+    let catalog_id = catalog.id().to_string();
     let templates = blocking(move || {
-        let conn = crate::server::database_context::open_scheduler_connection_with_flags(
-            &catalog.database_path,
+        let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
+            catalog.database_path(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
         .map_err(StoreError::from)

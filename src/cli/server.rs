@@ -2,6 +2,7 @@
 //! and token commands.
 
 use super::*;
+pub use crate::commands::users::{TokenCommand, UserCommand, UserRoleArg};
 
 /// What `psf-guard worker-service` does.
 #[derive(Subcommand, Debug)]
@@ -240,130 +241,6 @@ pub struct ServerArgs {
     /// `psf-guard users add`.
     #[arg(long)]
     pub allow_anonymous_access: bool,
-}
-
-#[derive(Subcommand)]
-pub enum UserCommand {
-    /// List configured browser users.
-    List {
-        /// Path to the database registry JSON file. The auth registry sits
-        /// beside it. Defaults to the platform config directory.
-        #[arg(long)]
-        registry: Option<String>,
-    },
-
-    /// Add a browser user.
-    Add {
-        /// Login name.
-        username: String,
-
-        /// Access granted to the user.
-        #[arg(long, value_enum)]
-        role: UserRoleArg,
-
-        /// Optional contact email.
-        #[arg(long)]
-        email: Option<String>,
-
-        /// Read the password from this file. If omitted, prompt twice.
-        #[arg(long)]
-        password_file: Option<String>,
-
-        /// Replace an existing user with the same name.
-        #[arg(long)]
-        replace: bool,
-
-        /// Path to the database registry JSON file. The auth registry sits
-        /// beside it. Defaults to the platform config directory.
-        #[arg(long)]
-        registry: Option<String>,
-    },
-
-    /// Manage personal API tokens for scripts and MCP clients.
-    Token {
-        #[command(subcommand)]
-        action: TokenCommand,
-    },
-
-    /// Remove a browser user.
-    Remove {
-        /// Login name.
-        username: String,
-
-        /// Permit removal of the last user. This disables browser
-        /// authentication after restart.
-        #[arg(long)]
-        allow_empty: bool,
-
-        /// Path to the database registry JSON file. The auth registry sits
-        /// beside it. Defaults to the platform config directory.
-        #[arg(long)]
-        registry: Option<String>,
-    },
-}
-
-#[derive(Debug, Clone, Subcommand)]
-pub enum TokenCommand {
-    /// List tokens. The secret is never shown again.
-    List {
-        /// Show one user's tokens.
-        #[arg(long)]
-        user: Option<String>,
-
-        /// Path to the database registry JSON file. The auth registry sits
-        /// beside it. Defaults to the platform config directory.
-        #[arg(long)]
-        registry: Option<String>,
-    },
-
-    /// Mint a token for a user and print it once.
-    Create {
-        /// The user the token acts as.
-        username: String,
-
-        /// What the token is for, such as "claude on laptop".
-        #[arg(long)]
-        label: String,
-
-        /// Grant read access only, whatever the user's role.
-        #[arg(long)]
-        read_only: bool,
-
-        /// Expire after this many days. Omit for no expiry.
-        #[arg(long)]
-        expires_days: Option<u32>,
-
-        /// Path to the database registry JSON file. The auth registry sits
-        /// beside it. Defaults to the platform config directory.
-        #[arg(long)]
-        registry: Option<String>,
-    },
-
-    /// Revoke a token by id.
-    Revoke {
-        /// The token id from `users token list`.
-        id: String,
-
-        /// Path to the database registry JSON file. The auth registry sits
-        /// beside it. Defaults to the platform config directory.
-        #[arg(long)]
-        registry: Option<String>,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum UserRoleArg {
-    ReadOnly,
-    ReadWrite,
-}
-
-impl From<UserRoleArg> for crate::auth_registry::AccessRole {
-    fn from(value: UserRoleArg) -> Self {
-        match value {
-            UserRoleArg::ReadOnly => Self::ReadOnly,
-            UserRoleArg::ReadWrite => Self::ReadWrite,
-        }
-    }
 }
 
 /// The options of `psf-guard backup`.

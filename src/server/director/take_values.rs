@@ -55,7 +55,7 @@ pub(super) async fn take<S: Host>(
     Json(request): Json<Request>,
 ) -> Result<Json<ApiResponse<Response>>, ActivationError> {
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let instance = service.instance_id;
     let rig = request.rig_id;
     let found = service
@@ -102,10 +102,10 @@ pub(super) async fn take<S: Host>(
                     height_degrees: fov.height_degrees,
                 });
             let path = context
-                .ts_sync
+                .ts_sync()
                 .as_ref()
                 .map(|s| s.source_path.clone())
-                .unwrap_or_else(|| context.database_path.clone());
+                .unwrap_or_else(|| context.database_path().to_string());
             Ok((plan, framing, path, source, panel))
         })
         .await?;
@@ -175,7 +175,7 @@ fn read_rig(
 ) -> Result<Read, ActivationError> {
     let unreadable =
         |_| ActivationError::NotReady("This rig's database could not be read just now; try again.");
-    let connection = crate::server::database_context::open_scheduler_connection_with_flags(
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         FilePath::new(path),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )

@@ -92,7 +92,7 @@ pub(super) async fn progress<S: Host>(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Progress>>, Error> {
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let instance = service.instance_id;
     let reads = service
         .with_reader(move |store| -> Result<Vec<RigRead>, Error> {
@@ -119,7 +119,7 @@ pub(super) async fn progress<S: Host>(
                     {
                         continue;
                     }
-                    path = Some(context.database_path.clone());
+                    path = Some(context.database_path().to_string());
                     let mut after = None;
                     while project_guid.is_none() {
                         let page = store.catalog_project_mappings(identity.id, after, 256)?;
@@ -240,7 +240,7 @@ struct Counted {
 }
 
 fn frames_of(path: &str, project: Uuid, read: &RigRead) -> rusqlite::Result<Counted> {
-    let connection = crate::server::database_context::open_scheduler_connection_with_flags(
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         std::path::Path::new(path),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;

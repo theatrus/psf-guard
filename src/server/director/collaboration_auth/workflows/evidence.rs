@@ -142,7 +142,7 @@ fn image_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::models::Acquire
 }
 
 pub(in crate::server::director::collaboration_auth) fn saved_path(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     image: &crate::models::AcquiredImage,
     target: &str,
 ) -> Result<std::path::PathBuf, Failure> {
@@ -152,7 +152,9 @@ pub(in crate::server::director::collaboration_auth) fn saved_path(
         .and_then(|file| file.rsplit(['/', '\\']).next())
         .filter(|file| !file.is_empty())
         .ok_or_else(held)?;
-    crate::server::handlers::find_fits_file(catalog, image, target, filename).map_err(|_| held())
+    catalog
+        .find_fits_file(image, target, filename)
+        .map_err(|_| held())
 }
 
 #[derive(Clone, Serialize, Deserialize, ts_rs::TS)]
@@ -204,8 +206,8 @@ pub(super) async fn inputs<S: Host>(
     let catalogs = catalogs
         .into_iter()
         .map(|(_, c)| ReportCatalog {
-            id: c.id.clone(),
-            name: c.name.clone(),
+            id: c.id().to_string(),
+            name: c.name().to_string(),
         })
         .collect::<Vec<_>>();
     let id = b.id;
@@ -236,7 +238,7 @@ pub(super) async fn candidates<S: Host>(
     observing_night: Option<&str>,
 ) -> Result<Value, Failure> {
     let catalog = state.get_database(slug).ok_or(Error::Missing)?;
-    let path = catalog.database_path.clone();
+    let path = catalog.database_path().to_string();
     let instance = service.instance_id;
     let identity = blocking(move || identity_of(instance, &path)).await?;
     let source = b.source().map_err(Error::from)?;
@@ -257,7 +259,7 @@ pub(super) async fn candidates<S: Host>(
         .await?;
     let (start, end) = night_bounds(observing_night.unwrap_or(import.night()))?;
     blocking(move||{
-        let conn=crate::server::database_context::open_scheduler_connection_with_flags(&catalog.database_path,rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_|held())?;
+        let conn=crate::scheduler_connection::open_scheduler_connection_with_flags(catalog.database_path(),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_|held())?;
         conn.busy_timeout(Duration::from_secs(2)).map_err(|_|held())?;
         let links=associations(&conn,import_id).map_err(|_|held())?;
         let tail=if links.is_empty() { "JOIN target t ON t.Id=ai.targetId WHERE ai.gradingStatus=1 AND ai.guid IS NOT NULL AND ai.acquireddate>=?1 AND ai.acquireddate<?2 ORDER BY ai.acquireddate,ai.Id LIMIT 4097" }
@@ -323,7 +325,7 @@ pub(super) async fn review<S: Host>(
         .get_database(&selection.catalog)
         .ok_or(Error::Missing)?;
     let instance = service.instance_id;
-    let path = catalog.database_path.clone();
+    let path = catalog.database_path().to_string();
     let identity = blocking(move || identity_of(instance, &path)).await?;
     let import_id = selection.import_id;
     let rig = b.rig_id;
@@ -409,12 +411,12 @@ pub(super) async fn review<S: Host>(
     })
 }
 fn frames(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     import: &PreparedImport,
     selection: &Selection,
 ) -> Result<CatalogFrames, Failure> {
-    let conn = crate::server::database_context::open_scheduler_connection_with_flags(
-        &catalog.database_path,
+    let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        catalog.database_path(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| held())?;
@@ -438,8 +440,8 @@ fn frames(
         let captured = image.acquired_date;
         let filter = image.filter_name;
         let analysis = catalog
-            .astrometry_evidence
-            .evidence_for_source(&catalog.cache_dir_path, id, None)
+            .astrometry_evidence()
+            .evidence_for_source(catalog.cache_dir_path(), id, None)
             .ok_or_else(held)?;
         if dunce::canonicalize(&analysis.source_fingerprint.canonical_path).map_err(|_| held())?
             != path
@@ -467,8 +469,8 @@ fn frames(
         // Describe the saved pixels, not the rig's current camera configuration.
         let frame_colour = frame_is_colour(&frame_header);
         if catalog
-            .astrometry_evidence
-            .evidence_for_source(&catalog.cache_dir_path, id, None)
+            .astrometry_evidence()
+            .evidence_for_source(catalog.cache_dir_path(), id, None)
             .is_none_or(|current| current.source_fingerprint != analysis.source_fingerprint)
         {
             return Err(held());
@@ -877,7 +879,7 @@ mod tests {
         .unwrap();
         let empty = dir.path().join("empty");
         std::fs::create_dir(&empty).unwrap();
-        let catalog = DatabaseContext::new(
+        let catalog = crate::server::database_context::DatabaseContext::new(
             "catalog".into(),
             "Catalog".into(),
             db_path.to_string_lossy().into(),

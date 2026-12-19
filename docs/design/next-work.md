@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait of single reads and calls, and imports errors, sign-in and API types from `crates/api` (2026-12-18), one more step to its own crate; `stack_preview` still uses `AppState` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait of single reads and calls, and imports errors, sign-in and API types from `crates/api` (2026-12-18); the modules below the server are `crates/core` and catalogs are a trait (2026-12-18); the smaller server modules remain before its own crate; `stack_preview` still uses `AppState` |
 | 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -126,8 +126,8 @@ module's shared types and re-exports, and its parts are files under
 `<part>/tests.rs`, and the helpers that several parts' tests share are in
 `calibration/tests.rs`.
 
-`src/sequence_analysis.rs` was 8,349 lines. It now holds the types its parts
-share and the re-exports. Its parts are files under `src/sequence_analysis/`:
+`crates/core/src/sequence_analysis.rs` was 8,349 lines. It now holds the types its parts
+share and the re-exports. Its parts are files under `crates/core/src/sequence_analysis/`:
 `analyzer`, `astrometry`, `config`, `issues`, `limits`, `metadata`, `overlay`,
 `pointing`, `scoring`, `stars`, `target_context` and `temporal`. Each part's
 tests are in `<part>/tests.rs`, and the helpers that several parts' tests
@@ -332,7 +332,37 @@ to do it, in this order, a pull request each:
    management in place of the whole state. The list of generated files
    stays in `server::api_types`, since it names types from every module.
 4. The remaining server modules, one at a time, behind the trait; then
-   `director` moves to its own crate.
+   `director` moves to its own crate. A crate of its own cannot import
+   from the root crate either, so first:
+   - Done on 2026-12-18: the 43 modules below the server (89,000 lines)
+     moved to `crates/core` (`psf-guard-core`), and `psf-guard` re-exports
+     each at its old path. Four uses of the server and the command line
+     came down with them: the clap enums of `noise-model`, `rc-astro`,
+     `sky-maps` and `user` moved beside their commands, and
+     `StorageRoots`, `FolderSource` and `StorageConfig::resolve`, which
+     `backup` uses, moved to `config`. The server's tests reach core's
+     test helpers through its `test-support` feature.
+     Measured after the move on the same Mac, in the development profile
+     with a warm cache: one line in `src/server/director.rs` costs 43 s of
+     `cargo build --lib` (68 s on 2026-12-15, before the move), and one
+     line in a module of `crates/core` costs 12 s.
+   - Done on 2026-12-18: catalogs. `director` holds `Arc<dyn Catalog>`
+     (`server/director/host.rs`) in place of `DatabaseContext`, which is
+     the one catalog. The trait reads a catalog's slug, name, database
+     path, cache folder, sync settings, upload folder, plate solves and
+     connection, and calls the four server operations director makes on
+     one catalog: finding a frame's file, a target's latest stacks, the
+     stacks drawn on the sky, and cleaning up after a project is removed.
+     Flat history exchange and image uploads became `Host` methods that
+     take the catalog's slug, so image uploads no longer need the whole
+     server. Opening a catalog's database (flags, lock wait, page cache,
+     table upgrade) moved to `crates/core` (`scheduler_connection`).
+   - Next, the smaller modules the traits still name: `sync_sequence`,
+     `schedule`, `rig_plugins`, `remote_audit`, `stack_preview`'s
+     refresh reasons and stack groups, `sky_coverage`, `flat_history`,
+     `shutdown`, `storage`, `job_line` and `forecast`, and the two server
+     functions behind `shared_server()`: the plugin snapshot store and
+     file delivery.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left
@@ -392,7 +422,7 @@ fewer and were only removed.
 
 The largest files that date from August and September 2025 and still
 change every week are `crates/psf-stacking/src/db.rs`, `src/cli.rs`,
-`src/cli_main.rs`, `src/config.rs`, `src/grading.rs`, and the server's
+`src/cli_main.rs`, `crates/core/src/config.rs`, `crates/core/src/grading.rs`, and the server's
 `handlers.rs`, `api.rs`, `state.rs`, `database_context.rs` and `mod.rs`.
 
 ### Remove leftovers
@@ -402,10 +432,10 @@ Done on 2026-12-15:
 - Five modules in `src/` each only re-exported a module that had moved to
   `seiza-stars`. Callers now use the `seiza_stars::` paths, and the five
   modules are deleted. `params_for_frame_path`, which chooses Hocus Focus
-  settings from a frame's headers, is in `src/star_detection/`.
+  settings from a frame's headers, is in `crates/core/src/star_detection/`.
 - `src/test_star_detection.rs` had seven tests on synthetic frames. The
   five that had been ignored since 2025 are deleted. The two that run are
-  in `src/star_detection/synthetic_tests.rs`, with the same noise on every
+  in `crates/core/src/star_detection/synthetic_tests.rs`, with the same noise on every
   run.
 - Log lines no longer start with emoji.
 - `grading.rs` and `image_analysis.rs` each defined an `ImageStatistics`.
@@ -445,14 +475,14 @@ The argument structs moved out of `src/cli.rs` into `src/cli/`, in a file
 for each group of `src/cli_main/`. `src/cli.rs` keeps the command list,
 the options several commands share and the tests: 1,175 lines, from
 2,693. The `run_` functions and the argument structs stay out of
-`src/commands/`, because the server calls the code there too, and the
+`crates/core/src/commands/`, because the server calls the code there too, and the
 command line's parsing does not belong beside it.
 
 Done on 2026-12-16: the 24 short commands moved out of `main` the same
 way. Eleven of them have four or more options and now take an argument
 struct. `main` matches each command to one call, either a `run_` function
 or, for a command that only passes its options on, the function in
-`src/commands/`. The helpers `main` kept moved to the group that uses them.
+`crates/core/src/commands/`. The helpers `main` kept moved to the group that uses them.
 `src/cli_main.rs` is 126 lines and `src/cli.rs` 866. Every command's `--help` text is the same as before.
 
 ### A router and handlers for each part of the API

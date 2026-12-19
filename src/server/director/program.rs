@@ -239,7 +239,7 @@ pub(super) async fn pull<S: Host>(
     if query.coordinator_instance_id != service.instance_id {
         return Err(Error::WrongRig.into());
     }
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let if_none_match = headers
         .get(IF_NONE_MATCH)
@@ -290,7 +290,7 @@ pub(super) async fn pull<S: Host>(
     Ok(response)
 }
 
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 
 /// What a rig's program is built from: everything the pull reads, and
 /// nothing it writes. The pull and the night plans' Director preview share
@@ -463,7 +463,7 @@ pub(super) struct NightEdit<'a> {
 /// check; otherwise why it does not.
 pub(super) fn check_overrides(
     store: &MetaStore,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     instance: Uuid,
     night: NightEdit<'_>,
     now: u64,
@@ -625,7 +625,7 @@ pub(super) struct GoalLink<'a> {
 /// the pull never takes that path.
 pub(super) fn gather(
     store: &MetaStore,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     instance: Uuid,
     rig: Uuid,
     catalog_id: Uuid,
@@ -654,8 +654,8 @@ pub(super) fn gather(
         .get(catalog_id)
         .cloned()
         .ok_or(Error::Missing)?;
-    let mut connection = super::super::database_context::open_scheduler_connection_with_flags(
-        FilePath::new(&context.database_path),
+    let mut connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        FilePath::new(&context.database_path()),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(StoreError::from)?;
@@ -876,7 +876,7 @@ fn made_up_configuration(
 /// plugin should pull again.
 pub(super) fn assemble(
     store: &mut MetaStore,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     instance: Uuid,
     rig: Uuid,
     catalog_id: Uuid,
@@ -1026,7 +1026,7 @@ pub(super) fn assemble(
 /// The current revision only, or `None` when no program can be built yet.
 pub(super) fn current_revision(
     store: &mut MetaStore,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     instance: Uuid,
     rig: Uuid,
     catalog_id: Uuid,

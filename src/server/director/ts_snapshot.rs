@@ -28,7 +28,7 @@ pub(super) struct ReadSnapshot {
 /// database uses it, else the profile that owns most projects. `None` when
 /// the database has no profile at all.
 pub(super) fn read(path: &str, reported: Option<&str>) -> rusqlite::Result<Option<ReadSnapshot>> {
-    let mut connection = crate::server::database_context::open_scheduler_connection_with_flags(
+    let mut connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         Path::new(path),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;

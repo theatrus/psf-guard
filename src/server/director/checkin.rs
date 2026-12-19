@@ -4,7 +4,7 @@
 //! a rig database or the program; both tell the plugin whether to pull again.
 
 use super::*;
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 use crate::server::director::Host;
 use psf_guard_director_meta::inbox::{Contact, ContactKind, Receipt, RigStatus, Stored, MAX_PAGE};
 use std::collections::HashMap;
@@ -415,7 +415,7 @@ async fn active_projects(
 }
 
 fn count_active(path: &str) -> Option<u32> {
-    let connection = crate::server::database_context::open_scheduler_connection_with_flags(
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
@@ -472,7 +472,7 @@ fn connectivity(contacts: &Contacts, sync_contact_ms: Option<u64>, now: u64) -> 
 }
 
 /// The registered databases, as one list.
-fn registered<S: Host>(state: &S) -> Result<Vec<Arc<DatabaseContext>>, Error> {
+fn registered<S: Host>(state: &S) -> Result<Vec<Arc<dyn Catalog>>, Error> {
     Ok(state.all_databases())
 }
 
@@ -480,7 +480,7 @@ fn registered<S: Host>(state: &S) -> Result<Vec<Arc<DatabaseContext>>, Error> {
 /// received a Director upload. Both are kept in memory.
 fn plugin_contacts<S: Host>(
     state: &S,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     now: u64,
 ) -> (
     HashMap<String, crate::server::sync_sequence::SyncLive>,
@@ -490,15 +490,15 @@ fn plugin_contacts<S: Host>(
         .iter()
         .filter_map(|catalog| {
             state
-                .sync_live(catalog, now)
-                .map(|view| (catalog.id.clone(), view))
+                .sync_live(catalog.id(), now)
+                .map(|view| (catalog.id().to_string(), view))
         })
         .collect();
     let uploads = catalogs
         .iter()
         .filter_map(|catalog| {
-            let at = state.remote_audit().director_upload_at(&catalog.id)?;
-            Some((catalog.id.clone(), at.max(0) as u64))
+            let at = state.remote_audit().director_upload_at(catalog.id())?;
+            Some((catalog.id().to_string(), at.max(0) as u64))
         })
         .collect();
     (sync, uploads)
@@ -698,7 +698,12 @@ pub(super) async fn statuses<S: Host>(
     let service = enabled(&state)?;
     let paths = catalogs
         .iter()
-        .map(|catalog| (catalog.id.clone(), catalog.database_path.clone()))
+        .map(|catalog| {
+            (
+                catalog.id().to_string(),
+                catalog.database_path().to_string(),
+            )
+        })
         .collect();
     let rigs_and_extras = async {
         let rigs = service.clone().live_rigs(catalogs.clone()).await?;
@@ -768,7 +773,7 @@ pub(super) async fn statuses<S: Host>(
 fn rig_reach<S: Host>(
     state: &S,
     service: &Service,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     entry: &super::live_rigs::LiveRig,
     extra: &RigExtras,
     contacts: &Contacts,
@@ -780,17 +785,17 @@ fn rig_reach<S: Host>(
     let catalog = entry
         .catalog_slug
         .as_ref()
-        .and_then(|slug| catalogs.iter().find(|catalog| &catalog.id == slug));
+        .and_then(|slug| catalogs.iter().find(|catalog| catalog.id() == slug));
     let sync_contacts = catalog
-        .map(|catalog| state.sync_contacts_for(&catalog.id))
+        .map(|catalog| state.sync_contacts_for(catalog.id()))
         .unwrap_or_default();
     let pulls = catalog
-        .map(|catalog| SyncPulls::read(state.remote_audit(), &catalog.id))
+        .map(|catalog| SyncPulls::read(state.remote_audit(), catalog.id()))
         .unwrap_or_default();
     let at = |contact: &Option<ContactView>| contact.as_ref().map(|contact| contact.at_ms);
     let director_active_ms = at(&contacts.status)
         .max(at(&contacts.check_in))
-        .max(catalog.and_then(|catalog| uploads.get(&catalog.id).copied()));
+        .max(catalog.and_then(|catalog| uploads.get(catalog.id()).copied()));
     let scheduling_applied_ms = service.scheduling_applied.get(entry.rig.id);
     let planning_changed_ms = extra
         .assignments
@@ -801,7 +806,7 @@ fn rig_reach<S: Host>(
     reach(ReachInputs {
         runtime: extra.runtime,
         on_peer: extra.on_peer,
-        upload: catalog.and_then(|catalog| catalog.remote_image_upload.as_ref()),
+        upload: catalog.and_then(|catalog| catalog.remote_image_upload()),
         sync_contacts: &sync_contacts,
         director_clients: &extra.director_clients,
         pulls,

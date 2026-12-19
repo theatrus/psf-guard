@@ -6,7 +6,7 @@
 //! database.
 
 use super::*;
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 use crate::server::director::Host;
 use psf_guard_director_core::night::NightDate;
 use psf_guard_director_meta::night_override::{
@@ -142,7 +142,7 @@ async fn write<S: Host>(
     expected_revision: u64,
 ) -> Result<Json<ApiResponse<Night>>, Error> {
     let service = enabled(state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let instance = service.instance_id;
     let orbits = super::comet_track::CometOrbits::load(state.astrometry());
     let night = service

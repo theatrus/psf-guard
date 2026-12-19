@@ -119,7 +119,11 @@ async fn linked_plan(
         return Ok(None);
     };
     service
-        .source_project_plan(state.all_databases(), ctx.id.clone(), guid)
+        .source_project_plan(
+            crate::server::director::Host::all_databases(state),
+            ctx.id.clone(),
+            guid,
+        )
         .await
         .map(|link| link.map(LinkedPlan::from))
         .map_err(|error| AppError::InternalError(format!("reading the project's plan: {error}")))
@@ -147,7 +151,10 @@ pub(crate) async fn sync_deletion_rules(
     };
     if let (Some(service), Some(slug)) = (state.director.clone(), db_slug) {
         rules.protected_projects = service
-            .collaboration_source_projects(state.all_databases(), slug.to_string())
+            .collaboration_source_projects(
+                crate::server::director::Host::all_databases(state),
+                slug.to_string(),
+            )
             .await
             .map_err(|error| {
                 AppError::InternalError(format!("reading collaboration plans: {error}"))
@@ -173,7 +180,11 @@ pub(crate) async fn forget_synced_deletions(state: &Arc<AppState>, db_id: &str, 
         };
         if let Err(error) = service
             .clone()
-            .forget_source_project(state.all_databases(), db_id.to_string(), guid)
+            .forget_source_project(
+                crate::server::director::Host::all_databases(state),
+                db_id.to_string(),
+                guid,
+            )
             .await
         {
             tracing::warn!(db = %db_id, %guid, "A sync deleted a project but its plan still links it: {error}");
@@ -299,7 +310,11 @@ pub async fn remove(
     let named = linked.map(|plan| plan.name);
     let (linked, plan_error) = match (state.director.clone(), planning_guid(&plan)) {
         (Some(service), Some(guid)) => match service
-            .forget_source_project(state.all_databases(), ctx.id.clone(), guid)
+            .forget_source_project(
+                crate::server::director::Host::all_databases(&*state),
+                ctx.id.clone(),
+                guid,
+            )
             .await
         {
             Ok(Some(_)) => (named, None),

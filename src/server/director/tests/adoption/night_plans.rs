@@ -1589,7 +1589,7 @@ async fn a_rig_near_dusk_gets_its_plan_for_tonight_once() {
     let memory = state
         .get_database("rig")
         .unwrap()
-        .cache_dir_path
+        .cache_dir_path()
         .join("alerts-tonights-plan.json");
     let kept: Value = serde_json::from_slice(&std::fs::read(&memory).unwrap()).unwrap();
     assert!(kept["sent"][a.rig.to_string()].is_string(), "{kept}");
