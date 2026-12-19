@@ -335,7 +335,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
         &[&[
             declaration::<psf_guard_core::ts_sync_settings::Settings>(),
             declaration::<psf_guard_sync::ts_sync::Report>(),
-            declaration::<crate::server::ts_sync::Job>(),
+            declaration::<psf_guard_sync::ts_sync_run::Job>(),
             declaration::<psf_guard_core::scan_rules::ScanRules>(),
             declaration::<psf_guard_core::db_registry::RemoteImageUploadPlacement>(),
             declaration::<psf_guard_core::db_registry::RemoteImageUploadTemplateSource>(),

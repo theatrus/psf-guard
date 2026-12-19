@@ -8,9 +8,10 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::{
     cli::PregenerationConfig,
-    server::{handlers, state::AppState, ts_sync},
+    server::{handlers, state::AppState},
 };
 use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_sync::ts_sync_run;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -60,8 +61,8 @@ async fn import_owns_a_complete_snapshot_and_retains_a_writeback_connection() {
     state.registry.set_path(Some(registry.clone()));
     state.access.set_database_management(true);
     let app = Router::new()
-        .route("/import", post(ts_sync::import_route))
-        .route("/jobs", get(ts_sync::status_route))
+        .route("/import", post(ts_sync_run::import_route))
+        .route("/jobs", get(ts_sync_run::status_route))
         .route(
             "/databases/{db_id}",
             axum::routing::put(handlers::update_database_route),
@@ -136,7 +137,7 @@ async fn import_owns_a_complete_snapshot_and_retains_a_writeback_connection() {
         .unwrap();
     original.execute_batch("INSERT INTO acquiredimage(Id,projectId,targetId,acquireddate,filtername,gradingStatus,metadata,guid)
         VALUES(8,1,1,2000,'Ha',0,'{}','arrival-guid')").unwrap();
-    ts_sync::spawn(state.clone());
+    ts_sync_run::spawn(state.clone());
     let mut synced = false;
     for _ in 0..200 {
         let (_, jobs) = call(app.clone(), "GET", "/jobs", json!(null)).await;
@@ -288,7 +289,7 @@ async fn importing_a_file_requires_database_management() {
         .unwrap(),
     );
     let app = Router::new()
-        .route("/import", post(ts_sync::import_route))
+        .route("/import", post(ts_sync_run::import_route))
         .with_state(state);
     let (status, _) = call(
         app,
@@ -312,8 +313,8 @@ async fn run_import_in_fixture(dir: &std::path::Path, body: Value) -> Value {
     state.registry.set_path(Some(registry));
     state.access.set_database_management(true);
     let app = Router::new()
-        .route("/import", post(ts_sync::import_route))
-        .route("/jobs", get(ts_sync::status_route))
+        .route("/import", post(ts_sync_run::import_route))
+        .route("/jobs", get(ts_sync_run::status_route))
         .with_state(state);
     let (status, response) = call(app.clone(), "POST", "/import", body).await;
     assert_eq!(status, 202, "{response}");

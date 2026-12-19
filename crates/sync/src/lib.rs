@@ -17,3 +17,4 @@ pub mod scheduler_sync_run;
 pub mod sync_plugin;
 pub mod sync_sequence;
 pub mod ts_sync;
+pub mod ts_sync_run;

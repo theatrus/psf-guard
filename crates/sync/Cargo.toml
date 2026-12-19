@@ -9,6 +9,7 @@ description = "Sync between catalogs: Target Scheduler sync, the planning push a
 
 [dependencies]
 psf-guard-api = { path = "../api" }
+psf-guard-backup = { path = "../backup" }
 psf-guard-core = { path = "../core" }
 psf-guard-frames = { path = "../frames" }
 psf-guard-quality = { path = "../quality" }

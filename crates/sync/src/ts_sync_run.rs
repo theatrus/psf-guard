@@ -3,7 +3,7 @@
 //! HTTP handlers only enqueue imports. File copies use SQLite's online
 //! backup API.
 
-use super::{registry_edits::require_database_management_allowed, state::AppState};
+use crate::host::{SyncCatalog as _, TsSyncHost};
 use anyhow::{Context, Result};
 use axum::{
     extract::{Path as UrlPath, State},
@@ -12,7 +12,9 @@ use axum::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::host::require_registry_path;
+use psf_guard_core::host::{
+    require_registry_path, InteractiveWork as _, ServerRuntime as _, ServerSettings as _,
+};
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::{
     db_registry::{DbEntry, DbRegistry},
@@ -45,7 +47,7 @@ pub struct Job {
     pub pages_done: u64,
     pub pages_total: u64,
     pub error: Option<String>,
-    pub report: Option<psf_guard_sync::ts_sync::Report>,
+    pub report: Option<crate::ts_sync::Report>,
 }
 
 #[derive(Default)]
@@ -54,12 +56,15 @@ pub struct Manager {
 }
 
 impl Manager {
-    fn update(&self, id: &str, change: impl FnOnce(&mut Job)) {
+    /// Changes job `id`, if the manager has it.
+    pub fn update(&self, id: &str, change: impl FnOnce(&mut Job)) {
         if let Some(job) = self.jobs.lock().unwrap().get_mut(id) {
             change(job);
         }
     }
-    fn begin(
+    /// Starts job `key`: `None` when it already runs, or when `key` is an
+    /// import and another import runs.
+    pub fn begin(
         &self,
         key: String,
         catalog_id: Option<String>,
@@ -102,7 +107,8 @@ impl Manager {
         jobs.insert(key, job.clone());
         Some(job)
     }
-    fn finish(&self, id: &str, result: Result<()>) {
+    /// Records how job `id` ended.
+    pub fn finish(&self, id: &str, result: Result<()>) {
         self.update(id, |job| {
             job.running = false;
             job.waiting_for = None;
@@ -125,7 +131,8 @@ impl Manager {
         });
     }
 
-    pub(super) fn stopped(&self, id: &str) -> bool {
+    /// Whether a person asked job `id` to stop.
+    pub fn stopped(&self, id: &str) -> bool {
         self.jobs
             .lock()
             .unwrap()
@@ -134,28 +141,27 @@ impl Manager {
     }
 }
 
-pub async fn stop_route(
-    State(state): State<Arc<AppState>>,
+pub async fn stop_route<S: TsSyncHost>(
+    State(state): State<Arc<S>>,
     UrlPath(id): UrlPath<String>,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
-    require_database_management_allowed(&state)?;
-    state.jobs.ts_sync.update(&id, |job| job.stopping = true);
+    state.require_database_management()?;
+    state.ts_sync_jobs().update(&id, |job| job.stopping = true);
     Ok(Json(ApiResponse::success(())))
 }
 
-pub async fn status_route(
-    State(state): State<Arc<AppState>>,
+pub async fn status_route<S: TsSyncHost>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Vec<Job>>>, AppError> {
-    require_database_management_allowed(&state)?;
-    Ok(Json(ApiResponse::success(listed_jobs(&state))))
+    state.require_database_management()?;
+    Ok(Json(ApiResponse::success(listed_jobs(&*state))))
 }
 
 /// The sync and import jobs the status route lists, by id: every running
 /// job, and finished jobs whose catalog is still registered.
-pub(crate) fn listed_jobs(state: &AppState) -> Vec<Job> {
+pub fn listed_jobs<S: TsSyncHost>(state: &S) -> Vec<Job> {
     let mut jobs: Vec<_> = state
-        .jobs
-        .ts_sync
+        .ts_sync_jobs()
         .jobs
         .lock()
         .unwrap()
@@ -165,7 +171,7 @@ pub(crate) fn listed_jobs(state: &AppState) -> Vec<Job> {
                 || job
                     .catalog_id
                     .as_ref()
-                    .is_none_or(|id| state.get_database(id).is_some())
+                    .is_none_or(|id| state.sync_catalog(id).is_some())
         })
         .cloned()
         .collect();
@@ -193,12 +199,12 @@ fn connected_by_default() -> bool {
     true
 }
 
-pub async fn import_route(
-    State(state): State<Arc<AppState>>,
+pub async fn import_route<S: TsSyncHost>(
+    State(state): State<Arc<S>>,
     Json(request): Json<ImportRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<Job>>), AppError> {
-    require_database_management_allowed(&state)?;
-    require_registry_path(&state)?;
+    state.require_database_management()?;
+    require_registry_path(&*state)?;
     if request.image_dirs.is_empty() {
         return Err(AppError::BadRequest(
             "Add at least one image folder before importing Target Scheduler.".into(),
@@ -214,11 +220,11 @@ pub async fn import_route(
     }
     let key = format!("import:{}", uuid::Uuid::new_v4());
     let mut job = state
-        .jobs.ts_sync
+        .ts_sync_jobs()
         .begin(key.clone(), None, request.name.clone(), false)
         .ok_or_else(||AppError::BadRequest("A Target Scheduler import is already running. Wait for it to finish or stop it from the job list.".into()))?;
     job.source_connected = request.connect_source;
-    state.jobs.ts_sync.update(&key, |stored| {
+    state.ts_sync_jobs().update(&key, |stored| {
         stored.source_connected = request.connect_source
     });
     let returned = job.clone();
@@ -233,17 +239,16 @@ pub async fn import_route(
     Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(returned))))
 }
 
-fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> Result<()> {
+fn snapshot<S: TsSyncHost>(state: &S, job: &str, source: &Path, destination: &Path) -> Result<()> {
     psf_guard_backup::sqlite_copy::copy_online(
         source,
         destination,
         &psf_guard_backup::sqlite_copy::StepHooks {
             pause: Duration::ZERO,
-            cancelled: &|| state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job),
+            cancelled: &|| state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job),
             before_step: &|| {
                 let automatic = state
-                    .jobs
-                    .ts_sync
+                    .ts_sync_jobs()
                     .jobs
                     .lock()
                     .unwrap()
@@ -254,18 +259,17 @@ fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> R
                 if automatic {
                     state.wait_for_interactive_work_unless(
                         Duration::from_millis(250),
-                        || state.jobs.ts_sync.stopped(job),
+                        || state.ts_sync_jobs().stopped(job),
                         |waiting| {
                             state
-                                .jobs
-                                .ts_sync
+                                .ts_sync_jobs()
                                 .update(job, |j| j.waiting_for = waiting.map(str::to_owned))
                         },
                     );
                 }
             },
             progress: &|done, total| {
-                state.jobs.ts_sync.update(job, |j| {
+                state.ts_sync_jobs().update(job, |j| {
                     j.pages_done = done;
                     j.pages_total = total;
                 })
@@ -275,13 +279,9 @@ fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> R
     Ok(())
 }
 
-fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()> {
+fn import<S: TsSyncHost>(state: &Arc<S>, job: &str, request: ImportRequest) -> Result<()> {
     let registry_path = state
-        .registry
-        .path
-        .read()
-        .unwrap()
-        .clone()
+        .registry_path()
         .context("The database registry is unavailable.")?;
     for directory in &request.image_dirs {
         anyhow::ensure!(
@@ -321,19 +321,18 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
     );
     let temporary_directory = tempfile::tempdir_in(destination.parent().unwrap())?;
     let copied = temporary_directory.path().join("catalog.sqlite");
-    snapshot(state, job, &source, &copied)?;
+    snapshot(&**state, job, &source, &copied)?;
     state
-        .jobs
-        .ts_sync
+        .ts_sync_jobs()
         .update(job, |j| j.stage = "initializing".into());
     if request.connect_source {
         let mut conn = Connection::open(&copied)?;
         let tx = conn.transaction()?;
-        psf_guard_sync::ts_sync::initialize(&tx)?;
+        crate::ts_sync::initialize(&tx)?;
         tx.commit()?;
     }
-    let _guard = state.registry.write.blocking_lock();
-    if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
+    let _guard = state.registry_lock().blocking_lock();
+    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job) {
         return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
     }
     let mut registry = DbRegistry::load_or_init(&registry_path)?;
@@ -378,33 +377,31 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
         .map_err(|e| e.error)
         .context("Publishing the imported catalog without overwriting another file")?;
     let result = (|| -> Result<_> {
-        let context = Arc::new(super::database_context::DatabaseContext::from_entry(
-            &entry,
-            state.storage_roots.clone(),
-        )?);
+        let opened = state
+            .open_database(&entry)
+            .map_err(|error| anyhow::anyhow!(error.message()))?;
         registry.save(&registry_path)?;
-        Ok(context)
+        Ok(opened)
     })();
-    let context = match result {
+    let opened = match result {
         Ok(c) => c,
         Err(e) => {
             let _ = std::fs::remove_file(&destination);
             return Err(e);
         }
     };
-    state.add_database(context.clone());
-    state.jobs.ts_sync.update(job, |j| {
+    state.use_database(opened);
+    state.ts_sync_jobs().update(job, |j| {
         j.catalog_id = Some(entry.id.clone());
         j.name = entry.name.clone();
         j.source_connected = entry.ts_sync.is_some();
     });
-    let _ = context.ensure_cache_available();
-    super::calibration_quality::request(state, &context.key());
-    super::flat_measure::queue(
-        state,
-        &context.key(),
-        psf_stacking::calibration::flat_groups::job::Scope::everything(),
-    );
+    if let Some(context) = state.sync_catalog(&entry.id) {
+        context.ensure_cache_available();
+        let key = context.catalog().key();
+        state.grade_synced_calibration(&key);
+        state.queue_all_flat_measuring(&key);
+    }
     Ok(())
 }
 
@@ -427,7 +424,11 @@ fn stamp(path: &str) -> Stamp {
     .collect()
 }
 
-fn due(settings: &Settings, previous: Option<(&Stamp, Duration)>, current: &Stamp) -> bool {
+pub(crate) fn due(
+    settings: &Settings,
+    previous: Option<(&Stamp, Duration)>,
+    current: &Stamp,
+) -> bool {
     match previous {
         None => settings.on_open,
         Some((stamp, elapsed)) => {
@@ -440,7 +441,9 @@ fn due(settings: &Settings, previous: Option<(&Stamp, Duration)>, current: &Stam
     }
 }
 
-pub fn spawn(state: Arc<AppState>) {
+/// Checks every 10 seconds for catalogs whose Target Scheduler sync is due,
+/// and queues their syncs.
+pub fn spawn<S: TsSyncHost>(state: Arc<S>) {
     // When each database's files were last seen, and when a sync was last
     // tried, across runs.
     let observed: Arc<Mutex<HashMap<String, (Stamp, Instant)>>> = Arc::default();
@@ -462,8 +465,11 @@ pub fn spawn(state: Arc<AppState>) {
 }
 
 /// Queue a sync for each database whose Target Scheduler connection is due.
-fn queue_due_syncs(state: &Arc<AppState>, observed: &mut HashMap<String, (Stamp, Instant)>) {
-    let Some(path) = state.registry.path.read().unwrap().clone() else {
+fn queue_due_syncs<S: TsSyncHost>(
+    state: &Arc<S>,
+    observed: &mut HashMap<String, (Stamp, Instant)>,
+) {
+    let Some(path) = state.registry_path() else {
         return;
     };
     let Ok(registry) = DbRegistry::load_or_init(&path) else {
@@ -491,7 +497,7 @@ fn queue_due_syncs(state: &Arc<AppState>, observed: &mut HashMap<String, (Stamp,
         if !run {
             continue;
         }
-        if let Some(job) = state.jobs.ts_sync.begin(
+        if let Some(job) = state.ts_sync_jobs().begin(
             entry.id.clone(),
             Some(entry.id.clone()),
             entry.name.clone(),
@@ -514,15 +520,14 @@ fn queue_due_syncs(state: &Arc<AppState>, observed: &mut HashMap<String, (Stamp,
 
 /// Target Scheduler imports and syncs as a job: one runner per catalog for
 /// its sync, and [`IMPORT_RUNNER`] for imports, which run one at a time.
-pub(crate) struct TsSyncWork;
+pub struct TsSyncWork<S>(std::marker::PhantomData<fn() -> S>);
 
 /// The runner of every import. No catalog id contains a colon, so it never
 /// shares a runner with a sync.
 const IMPORT_RUNNER: &str = "import:";
 
 /// The work asked for, until the runner takes it.
-#[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue<S> {
     pending: Option<Work>,
     /// The runtime the pending work's async steps run on.
     runtime: Option<tokio::runtime::Handle>,
@@ -530,11 +535,44 @@ pub(crate) struct Queue {
     current: Option<String>,
     /// The server that asked, so a failed runner can record how the job
     /// ended.
-    server: std::sync::Weak<AppState>,
+    server: std::sync::Weak<S>,
+}
+
+impl<S> Default for Queue<S> {
+    fn default() -> Self {
+        Self {
+            pending: None,
+            runtime: None,
+            current: None,
+            server: std::sync::Weak::new(),
+        }
+    }
+}
+
+impl<S> Queue<S> {
+    /// The job the runner held and the one it had not taken yet, removed
+    /// from the queue.
+    fn take_lost(&mut self) -> Vec<String> {
+        self.current
+            .take()
+            .into_iter()
+            .chain(self.pending.take().map(|work| work.job_id().to_string()))
+            .collect()
+    }
+}
+
+/// What a job lost by a failed runner ends with.
+const RUNNER_FAILED: &str = "Target Scheduler sync stopped unexpectedly.";
+
+/// Records each lost job as failed.
+fn finish_lost(jobs: &Manager, lost: Vec<String>) {
+    for job_id in lost {
+        jobs.finish(&job_id, Err(anyhow::anyhow!(RUNNER_FAILED)));
+    }
 }
 
 /// An import or a sync to run.
-pub(crate) enum Work {
+pub enum Work {
     Import {
         job_id: String,
         request: ImportRequest,
@@ -555,14 +593,14 @@ impl Work {
 }
 
 /// A queued item, with the runtime its async steps run on.
-pub(crate) struct Item {
+pub struct Item {
     work: Work,
     runtime: tokio::runtime::Handle,
 }
 
-impl CatalogWork for TsSyncWork {
-    type Host = AppState;
-    type Queue = Queue;
+impl<S: TsSyncHost> CatalogWork for TsSyncWork<S> {
+    type Host = S;
+    type Queue = Queue<S>;
     type Status = ();
     type Item = Item;
     const RUNNER: &'static str = "ts-sync";
@@ -570,7 +608,7 @@ impl CatalogWork for TsSyncWork {
     /// what it is.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<Item> {
+    fn next(_: &S, _: &str, queue: &mut Queue<S>, _: Instant) -> Step<Item> {
         queue.current = None;
         match (queue.pending.take(), queue.runtime.clone()) {
             (Some(work), Some(runtime)) => {
@@ -582,7 +620,7 @@ impl CatalogWork for TsSyncWork {
     }
 
     fn run(
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         _: &str,
         _: &CatalogJob<Self>,
         item: Item,
@@ -598,49 +636,38 @@ impl CatalogWork for TsSyncWork {
                 settings,
             } => run_sync(state, &job_id, &entry, &settings, &item.runtime),
         };
-        state.jobs.ts_sync.finish(&job_id, result);
+        state.ts_sync_jobs().finish(&job_id, result);
     }
 
-    fn has_work(queue: &Queue) -> bool {
+    fn has_work(queue: &Queue<S>) -> bool {
         queue.pending.is_some()
     }
 
     /// Record the job the runner held, and the one it had not taken yet,
     /// as failed.
-    fn runner_failed(queue: &mut Queue, _: &mut ()) {
-        let lost = queue
-            .current
-            .take()
-            .into_iter()
-            .chain(queue.pending.take().map(|work| work.job_id().to_string()));
+    fn runner_failed(queue: &mut Queue<S>, _: &mut ()) {
+        let lost = queue.take_lost();
         if let Some(state) = queue.server.upgrade() {
-            for job_id in lost {
-                state.jobs.ts_sync.finish(
-                    &job_id,
-                    Err(anyhow::anyhow!(
-                        "Target Scheduler sync stopped unexpectedly."
-                    )),
-                );
-            }
+            finish_lost(state.ts_sync_jobs(), lost);
         }
     }
 }
 
 /// Queue `work` on `runner`. Call from the async runtime: the work's async
 /// steps run on it.
-fn queue_work(state: &Arc<AppState>, runner: &str, work: Work) {
+fn queue_work<S: TsSyncHost>(state: &Arc<S>, runner: &str, work: Work) {
     let runtime = tokio::runtime::Handle::current();
     let job_id = work.job_id().to_string();
     // Each server state has its own runners, so two servers in one
     // process keep apart.
-    state.jobs.catalogs.ts_sync.request(state, runner, |queue| {
+    state.ts_sync_runners().request(state, runner, |queue| {
         queue.server = Arc::downgrade(state);
         queue.pending = Some(work);
         queue.runtime = Some(runtime);
     });
     // A stopping server starts no runner: the job ends as stopped.
-    if state.shutdown.is_stopping() {
-        state.jobs.ts_sync.finish(
+    if state.shutdown().is_stopping() {
+        state.ts_sync_jobs().finish(
             &job_id,
             Err(psf_guard_backup::sqlite_copy::Cancelled.into()),
         );
@@ -648,13 +675,13 @@ fn queue_work(state: &Arc<AppState>, runner: &str, work: Work) {
 }
 
 /// An import on its runner: a person's, so background work waits for it.
-fn run_import(state: &Arc<AppState>, job_id: &str, request: ImportRequest) -> Result<()> {
+fn run_import<S: TsSyncHost>(state: &Arc<S>, job_id: &str, request: ImportRequest) -> Result<()> {
     let label = if request.connect_source {
         "Target Scheduler import"
     } else {
         "Catalog import"
     };
-    let _hold = state.shutdown.hold(label);
+    let _hold = state.shutdown().hold(label);
     let _interactive = state.begin_named_interactive_job(label);
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         import(state, job_id, request)
@@ -668,21 +695,20 @@ fn run_import(state: &Arc<AppState>, job_id: &str, request: ImportRequest) -> Re
 
 /// A catalog's automatic sync on its runner: it waits while a person's
 /// work runs, then copies the captures and delivers pending planning.
-fn run_sync(
-    state: &Arc<AppState>,
+fn run_sync<S: TsSyncHost>(
+    state: &Arc<S>,
     job_id: &str,
     entry: &DbEntry,
     settings: &Settings,
     runtime: &tokio::runtime::Handle,
 ) -> Result<()> {
-    let _hold = state.shutdown.hold(format!("TS sync ({})", entry.name));
+    let _hold = state.shutdown().hold(format!("TS sync ({})", entry.name));
     state.wait_for_interactive_work_unless(
         Duration::from_millis(250),
-        || state.jobs.ts_sync.stopped(job_id),
+        || state.ts_sync_jobs().stopped(job_id),
         |waiting| {
             state
-                .jobs
-                .ts_sync
+                .ts_sync_jobs()
                 .update(job_id, |j| j.waiting_for = waiting.map(str::to_owned))
         },
     );
@@ -696,9 +722,9 @@ fn run_sync(
         }
         // Grade conflicts and capture errors do not revoke a separate,
         // already reviewed planning delivery.
-        current_settings(state, job_id, &entry.db_path, settings)?;
-        let planning = runtime.block_on(psf_guard_director::retry_ts_planning(state, &entry.id));
-        if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job_id) {
+        current_settings(&**state, job_id, &entry.db_path, settings)?;
+        let planning = runtime.block_on(state.retry_ts_planning(&entry.id));
+        if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job_id) {
             return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
         }
         match (captures, planning) {
@@ -711,21 +737,20 @@ fn run_sync(
 
 /// Validate again between independent sync phases: a stopped job or a
 /// removed/replaced connection must never send pending planning afterward.
-fn current_settings(
-    state: &AppState,
+/// The connection's settings as the registry has them now: an error when
+/// the job was stopped, the server is stopping, or the connection was
+/// removed or now joins another file or catalog.
+pub fn current_settings<S: TsSyncHost>(
+    state: &S,
     job: &str,
     catalog: &str,
     settings: &Settings,
 ) -> Result<Settings> {
-    if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
+    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job) {
         return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
     }
     let entry = state
-        .registry
-        .path
-        .read()
-        .unwrap()
-        .clone()
+        .registry_path()
         .and_then(|p| DbRegistry::load_or_init(&p).ok())
         .and_then(|r| r.find(job).cloned())
         .context("The TS sync connection was removed while the job was running.")?;
@@ -737,24 +762,28 @@ fn current_settings(
     Ok(current)
 }
 
-fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Settings) -> Result<()> {
+fn synchronize<S: TsSyncHost>(
+    state: &Arc<S>,
+    job: &str,
+    catalog: &str,
+    settings: &Settings,
+) -> Result<()> {
     let temporary = tempfile::tempdir()?;
     let copied = temporary.path().join("source.sqlite");
-    snapshot(state, job, Path::new(&settings.source_path), &copied)?;
+    snapshot(&**state, job, Path::new(&settings.source_path), &copied)?;
     state
-        .jobs
-        .ts_sync
+        .ts_sync_jobs()
         .update(job, |j| j.stage = "syncing".into());
     let snapshot = Connection::open_with_flags(copied, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut local = psf_guard_core::scheduler_connection::open_scheduler_connection(catalog)?;
-    if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
+    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job) {
         return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
     }
-    let _sync_guard = state.transfers.apply_lock.blocking_lock();
-    if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
+    let _sync_guard = state.transfer_apply_lock().blocking_lock();
+    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job) {
         return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
     }
-    let current = current_settings(state, job, catalog, settings)?;
+    let current = current_settings(&**state, job, catalog, settings)?;
     let writer = if current.writeback {
         Some(
             psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
@@ -778,55 +807,42 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
     let runtime = state.runtime();
     let deletions = match (&runtime, carries_deletions) {
         (Some(runtime), true) => runtime
-            .block_on(super::project_removal::sync_deletion_rules(state, Some(job)))
+            .block_on(state.deletion_rules(Some(job)))
             .unwrap_or_else(|error| {
                 tracing::warn!(db = %job, "TS sync could not read Planning; holding project deletions: {}", error.message());
-                psf_guard_sync::commands::sync::SourceDeletionRules {
+                crate::commands::sync::SourceDeletionRules {
                     held: Some("Planning could not be read to check for collaborations; a later sync tries again".into()),
                     ..Default::default()
                 }
             }),
-        (None, true) => psf_guard_sync::commands::sync::SourceDeletionRules {
+        (None, true) => crate::commands::sync::SourceDeletionRules {
             held: Some("Planning could not be read to check for collaborations; a later sync tries again".into()),
             ..Default::default()
         },
         (_, false) => Default::default(),
     };
-    let report = psf_guard_sync::ts_sync::synchronize_with(
-        &mut local,
-        &snapshot,
-        destination.as_mut(),
-        &deletions,
-    )?;
+    let report =
+        crate::ts_sync::synchronize_with(&mut local, &snapshot, destination.as_mut(), &deletions)?;
     // Planning forgets each project the sync deleted, as after Delete
     // project in the Library. This runner thread waits for it.
     if !report.deleted_project_guids.is_empty()
         && let Some(runtime) = &runtime
     {
-        runtime.block_on(super::project_removal::forget_synced_deletions(
-            state,
-            job,
-            &report.deleted_project_guids,
-        ));
+        runtime.block_on(state.forget_synced_deletions(job, &report.deleted_project_guids));
     }
-    if let Some(context) = state.get_database(job) {
+    if let Some(context) = state.sync_catalog(job) {
         context.register_remote_image_arrivals(&report.arrivals);
-        let _ = context.ensure_cache_available();
+        context.ensure_cache_available();
         if report.inserted > 0 || report.updated > 0 {
-            super::quality_arrival::note_arrival(state, job);
-            state
-                .jobs
-                .auto_stacks
-                .touch_database(job, psf_guard_stack_preview::automatic::RefreshReason::Sync);
-            super::flat_measure::queue(
-                state,
-                &context.key(),
-                psf_stacking::calibration::flat_groups::job::Scope::everything(),
-            );
+            state.note_synced_arrival(job);
+            state.refresh_stacks_after_sync(job);
+            state.queue_all_flat_measuring(&context.catalog().key());
         }
     }
     let conflicts = report.conflicts;
-    state.jobs.ts_sync.update(job, |j| j.report = Some(report));
+    state
+        .ts_sync_jobs()
+        .update(job, |j| j.report = Some(report));
     if let Some(error) = write_error {
         anyhow::bail!("Captures were imported, but the TS file could not be opened for grade writeback: {error}");
     }
@@ -840,33 +856,24 @@ mod tests {
 
     #[test]
     fn a_failed_runner_records_only_the_job_it_held_as_failed() {
-        let state = Arc::new(AppState::new_for_test(
-            Connection::open_in_memory().unwrap(),
-        ));
-        let held = state
-            .jobs
-            .ts_sync
+        let jobs = Manager::default();
+        let held = jobs
             .begin("db-a".into(), Some("db-a".into()), "A".into(), true)
             .unwrap();
-        let other = state
-            .jobs
-            .ts_sync
+        let other = jobs
             .begin("db-b".into(), Some("db-b".into()), "B".into(), true)
             .unwrap();
-        let mut queue = Queue {
+        let mut queue = Queue::<()> {
             current: Some(held.id.clone()),
-            server: Arc::downgrade(&state),
             ..Queue::default()
         };
-        TsSyncWork::runner_failed(&mut queue, &mut ());
-        let jobs = state.jobs.ts_sync.jobs.lock().unwrap();
+        finish_lost(&jobs, queue.take_lost());
+        assert!(queue.take_lost().is_empty(), "a lost job is recorded once");
+        let jobs = jobs.jobs.lock().unwrap();
         let held = &jobs[&held.id];
         assert!(!held.running);
         assert_eq!(held.stage, "error");
-        assert_eq!(
-            held.error.as_deref(),
-            Some("Target Scheduler sync stopped unexpectedly.")
-        );
+        assert_eq!(held.error.as_deref(), Some(RUNNER_FAILED));
         assert!(jobs[&other.id].running, "another catalog's sync goes on");
     }
 
@@ -911,127 +918,5 @@ mod tests {
             Some((&unchanged, Duration::from_secs(30))),
             &changed
         ));
-    }
-
-    #[tokio::test]
-    async fn phase_boundary_refuses_stopped_removed_or_replaced_connections() {
-        let temporary = tempfile::tempdir().unwrap();
-        let state = Arc::new(
-            AppState::from_databases(
-                vec![],
-                temporary
-                    .path()
-                    .join("cache")
-                    .to_string_lossy()
-                    .into_owned(),
-                crate::cli::PregenerationConfig::default(),
-            )
-            .unwrap(),
-        );
-        state.access.set_database_management(true);
-        let catalog = temporary
-            .path()
-            .join("owned.sqlite")
-            .to_string_lossy()
-            .into_owned();
-        let settings = Settings {
-            source_path: temporary
-                .path()
-                .join("ts.sqlite")
-                .to_string_lossy()
-                .into_owned(),
-            ..Default::default()
-        };
-        let mut registry = DbRegistry::default();
-        registry
-            .add("Rig".into(), catalog.clone(), vec![], Some("rig".into()))
-            .unwrap();
-        registry.databases[0].ts_sync = Some(settings.clone());
-        let path = temporary.path().join("registry.json");
-        registry.save(&path).unwrap();
-        *state.registry.path.write().unwrap() = Some(path.clone());
-        assert!(current_settings(&state, "rig", &catalog, &settings).is_ok());
-        state
-            .jobs
-            .ts_sync
-            .begin("rig".into(), Some("rig".into()), "Rig".into(), true)
-            .unwrap();
-        let _ = stop_route(State(state.clone()), UrlPath("rig".into()))
-            .await
-            .unwrap();
-        assert!(current_settings(&state, "rig", &catalog, &settings)
-            .unwrap_err()
-            .is::<psf_guard_backup::sqlite_copy::Cancelled>());
-        state
-            .jobs
-            .ts_sync
-            .finish("rig", Err(psf_guard_backup::sqlite_copy::Cancelled.into()));
-        state
-            .jobs
-            .ts_sync
-            .begin("rig".into(), Some("rig".into()), "Rig".into(), true)
-            .unwrap();
-        registry.databases[0].ts_sync = None;
-        registry.save(&path).unwrap();
-        assert!(current_settings(&state, "rig", &catalog, &settings).is_err());
-        let mut changed = settings.clone();
-        changed.source_path.push_str(".replacement");
-        registry.databases[0].ts_sync = Some(changed);
-        registry.save(&path).unwrap();
-        assert!(current_settings(&state, "rig", &catalog, &settings).is_err());
-        registry.databases[0].ts_sync = Some(settings.clone());
-        registry.databases[0].db_path.push_str(".replacement");
-        registry.save(&path).unwrap();
-        assert!(current_settings(&state, "rig", &catalog, &settings).is_err());
-        state.shutdown.begin();
-        assert!(current_settings(&state, "rig", &catalog, &settings)
-            .unwrap_err()
-            .is::<psf_guard_backup::sqlite_copy::Cancelled>());
-    }
-
-    #[tokio::test]
-    async fn removing_a_catalog_keeps_its_running_job_visible_until_it_stops() {
-        let temporary = tempfile::tempdir().unwrap();
-        let state = Arc::new(
-            AppState::from_databases(
-                vec![],
-                temporary
-                    .path()
-                    .join("cache")
-                    .to_string_lossy()
-                    .into_owned(),
-                crate::cli::PregenerationConfig::default(),
-            )
-            .unwrap(),
-        );
-        state.access.set_database_management(true);
-        state
-            .jobs
-            .ts_sync
-            .begin("removed".into(), Some("removed".into()), "Rig".into(), true)
-            .unwrap();
-        let jobs = status_route(State(state.clone()))
-            .await
-            .unwrap()
-            .0
-            .data
-            .unwrap();
-        assert_eq!(jobs.len(), 1);
-        let _ = stop_route(State(state.clone()), UrlPath("removed".into()))
-            .await
-            .unwrap();
-        assert!(state.jobs.ts_sync.stopped("removed"));
-        state.jobs.ts_sync.finish(
-            "removed",
-            Err(psf_guard_backup::sqlite_copy::Cancelled.into()),
-        );
-        let jobs = status_route(State(state.clone()))
-            .await
-            .unwrap()
-            .0
-            .data
-            .unwrap();
-        assert!(jobs.is_empty());
-        state.shutdown.begin();
     }
 }

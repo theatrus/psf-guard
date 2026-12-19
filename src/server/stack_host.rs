@@ -201,7 +201,7 @@ impl psf_guard_sync::host::SyncHost for AppState {
         )
         .map(Arc::new)
         .map_err(|error| {
-            psf_guard_api::error::AppError::InternalError(format!("reopening database: {error}"))
+            psf_guard_api::error::AppError::InternalError(format!("opening database: {error}"))
         })
     }
     fn use_database(self: &Arc<Self>, opened: Self::Opened) {
@@ -453,5 +453,34 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
         new_lights: bool,
     ) {
         crate::server::flat_measure::queue_change(self, catalog, before, new_lights);
+    }
+}
+
+impl psf_guard_sync::host::TsSyncHost for AppState {
+    fn ts_sync_jobs(&self) -> &psf_guard_sync::ts_sync_run::Manager {
+        &self.jobs.ts_sync
+    }
+    fn ts_sync_runners(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<
+        psf_guard_sync::ts_sync_run::TsSyncWork<Self>,
+    > {
+        &self.jobs.catalogs.ts_sync
+    }
+    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.transfers.apply_lock
+    }
+    fn retry_ts_planning(
+        self: &Arc<Self>,
+        slug: &str,
+    ) -> impl std::future::Future<Output = anyhow::Result<()>> + Send {
+        psf_guard_director::retry_ts_planning(self, slug)
+    }
+    fn queue_all_flat_measuring(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
+        crate::server::flat_measure::queue(
+            self,
+            catalog,
+            psf_stacking::calibration::flat_groups::job::Scope::everything(),
+        );
     }
 }

@@ -636,15 +636,16 @@ async fn grade_conflict_must_not_block_approved_planning_retry() {
     assert_eq!(status, StatusCode::OK, "{response}");
     assert_eq!(response["data"]["rigs"][0]["push"]["applied"], false);
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
-    crate::server::ts_sync::spawn(a.f.state.clone());
+    psf_guard_sync::ts_sync_run::spawn(a.f.state.clone());
     let mut finished = None;
     for _ in 0..200 {
-        let jobs = crate::server::ts_sync::status_route(axum::extract::State(a.f.state.clone()))
-            .await
-            .unwrap()
-            .0
-            .data
-            .unwrap();
+        let jobs =
+            psf_guard_sync::ts_sync_run::status_route(axum::extract::State(a.f.state.clone()))
+                .await
+                .unwrap()
+                .0
+                .data
+                .unwrap();
         if let Some(job) = jobs.into_iter().find(|j| j.id == "rig" && !j.running) {
             finished = Some(job);
             break;

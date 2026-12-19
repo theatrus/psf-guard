@@ -87,3 +87,31 @@ pub trait SchedulerSyncHost: ServerSettings {
         new_lights: bool,
     );
 }
+
+/// What the scheduled Target Scheduler syncs and imports need beyond a
+/// sync: their job records and runners, the lock that keeps transfers
+/// apart, and the steps PSF Guard runs that a single sync does not.
+pub trait TsSyncHost:
+    SchedulerSyncHost
+    + SyncHost
+    + psf_guard_core::host::InteractiveWork
+    + psf_guard_core::host::ServerRuntime
+    + Sized
+{
+    /// The import and sync jobs, for the job list.
+    fn ts_sync_jobs(&self) -> &crate::ts_sync_run::Manager;
+    /// One runner per catalog for its sync, and one for imports.
+    fn ts_sync_runners(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<crate::ts_sync_run::TsSyncWork<Self>>;
+    /// Held while a sync writes a catalog, so transfers do not overlap.
+    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()>;
+    /// Sends the planning waiting for catalog `slug`'s Target Scheduler
+    /// file.
+    fn retry_ts_planning(
+        self: &Arc<Self>,
+        slug: &str,
+    ) -> impl std::future::Future<Output = anyhow::Result<()>> + Send;
+    /// Queues flat measuring for every rig of the catalog.
+    fn queue_all_flat_measuring(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey);
+}

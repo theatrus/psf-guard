@@ -14,9 +14,15 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         // be updated/deleted (only POST collides, and POST /databases/create
         // is exactly this route).
         .route("/databases/create", post(handlers::create_database_route))
-        .route("/databases/import-ts", post(ts_sync::import_route))
-        .route("/ts-sync", get(ts_sync::status_route))
-        .route("/ts-sync/{job_id}/stop", post(ts_sync::stop_route))
+        .route(
+            "/databases/import-ts",
+            post(psf_guard_sync::ts_sync_run::import_route),
+        )
+        .route("/ts-sync", get(psf_guard_sync::ts_sync_run::status_route))
+        .route(
+            "/ts-sync/{job_id}/stop",
+            post(psf_guard_sync::ts_sync_run::stop_route),
+        )
         .route(
             "/databases/{db_id}/sync",
             post(handlers::sync_database_route),

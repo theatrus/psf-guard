@@ -261,7 +261,7 @@ pub struct Jobs {
     pub backups: crate::server::backup_job::BackupManager,
     /// Target Scheduler imports and the automatic copies of a catalog's
     /// file.
-    pub ts_sync: crate::server::ts_sync::Manager,
+    pub ts_sync: psf_guard_sync::ts_sync_run::Manager,
     /// Runs waiting for their turn, across every database.
     pub wbpp_queue: crate::server::wbpp_queue::WbppQueue,
     /// The cleanup of old run folders when a volume fills.

@@ -33,7 +33,8 @@ pub struct CatalogJobRegistry {
     pub(crate) alerts: CatalogJobs<crate::server::alerts::Alerts>,
     pub(crate) catalog_upkeep: CatalogJobs<crate::server::catalog_upkeep::CatalogUpkeep>,
     pub(crate) backups: CatalogJobs<crate::server::backup_job::Backups>,
-    pub(crate) ts_sync: CatalogJobs<crate::server::ts_sync::TsSyncWork>,
+    pub(crate) ts_sync:
+        CatalogJobs<psf_guard_sync::ts_sync_run::TsSyncWork<crate::server::state::AppState>>,
     pub(crate) imports: CatalogJobs<crate::server::import_job::Imports>,
     pub(crate) exports: CatalogJobs<crate::server::export_job::Exports>,
     pub(crate) catalog_refresh: CatalogJobs<crate::server::catalog_refresh::CatalogRefresh>,

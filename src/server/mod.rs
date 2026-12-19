@@ -91,7 +91,8 @@ mod studio_home_tests;
 pub mod sync_sequence;
 pub mod target_position;
 pub mod target_positions;
-pub mod ts_sync;
+#[cfg(test)]
+mod ts_sync_tests;
 pub mod update_notice;
 pub mod user_admin;
 pub mod user_preferences;
@@ -549,7 +550,7 @@ async fn run_server_internal(
 
     // Databases that asked for it import new frames on open and on schedule.
     crate::server::autoimport::spawn(Arc::clone(&state));
-    crate::server::ts_sync::spawn(Arc::clone(&state));
+    psf_guard_sync::ts_sync_run::spawn(Arc::clone(&state));
     // Periodic backups, when Settings turned them on.
     crate::server::backup_job::spawn(Arc::clone(&state));
     psf_guard_director::spawn_collaboration(Arc::clone(&state));

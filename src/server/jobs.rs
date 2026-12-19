@@ -409,8 +409,8 @@ pub struct TsSyncJob {
     pub error: Option<String>,
 }
 
-impl From<crate::server::ts_sync::Job> for TsSyncJob {
-    fn from(job: crate::server::ts_sync::Job) -> Self {
+impl From<psf_guard_sync::ts_sync_run::Job> for TsSyncJob {
+    fn from(job: psf_guard_sync::ts_sync_run::Job) -> Self {
         Self {
             id: job.id,
             name: job.name,
@@ -2219,7 +2219,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         wbpp: crate::server::wbpp_run::wbpp_activity(state),
         transfers,
         ts_sync: if manages {
-            crate::server::ts_sync::listed_jobs(state)
+            psf_guard_sync::ts_sync_run::listed_jobs(&**state)
                 .into_iter()
                 .map(TsSyncJob::from)
                 .collect()

@@ -86,7 +86,7 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews and the Target Scheduler sync run are in the sync crate |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run and scheduled Target Scheduler syncs are in the sync crate |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
@@ -646,9 +646,13 @@ sync run (`psf_guard_sync::scheduler_sync_run`). The run reaches the
 server through `psf_guard_sync::host::SchedulerSyncHost`, a trait apart
 from `SyncHost` with one method per follow-up, and its catalogs through
 `SyncCatalog`. The SQLite error checks it shares with remote sync are in
-`psf_guard_core::scheduler_connection`. Still in the server: the remote
-sync routes (`remote_sync`), peer sync (`peers`), the scheduled
-Target Scheduler sync (`ts_sync`) and remote upload.
+`psf_guard_core::scheduler_connection`. The scheduled Target Scheduler
+syncs and imports (`psf_guard_sync::ts_sync_run`) reach the server
+through `TsSyncHost`: their job records and runners, the transfer lock,
+the director's planning retry, and flat measuring for every rig. The
+database-management check is `ServerSettings::require_database_management`.
+Still in the server: the remote sync routes (`remote_sync`), peer sync
+(`peers`) and remote upload.
 
 ### Split `crates/core` into domain crates
 
