@@ -128,7 +128,7 @@ pub struct OverallStatsResponse {
     pub date_range: DateRange,
     pub recent_activity: Vec<RecentActivity>,
     /// Where this catalog's nights split, in seconds after 00:00 UTC
-    /// ([`crate::server::sky_coverage::night_boundary`]). Images groups by
+    /// ([`psf_guard_catalog::sky_coverage::night_boundary`]). Images groups by
     /// night here, as calibration and the AstroBin export do.
     pub night_boundary_seconds: i64,
 }

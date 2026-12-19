@@ -41,7 +41,8 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         .route("/targets/{target_id}", put(handlers::update_target_route))
         .route(
             "/targets/{target_id}/position-from-frames",
-            get(target_position::get_preview).post(target_position::move_target),
+            get(psf_guard_catalog::target_position::get_preview)
+                .post(psf_guard_catalog::target_position::move_target),
         )
         .route(
             "/target-positions",
@@ -79,7 +80,10 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         .route("/targets", get(handlers::list_all_targets))
         .route("/targets/overview", get(handlers::get_targets_overview))
         .route("/stats/overall", get(handlers::get_overall_stats))
-        .route("/sky/coverage", get(sky_coverage::get_sky_coverage))
+        .route(
+            "/sky/coverage",
+            get(psf_guard_catalog::sky_coverage::get_sky_coverage),
+        )
         .route(
             "/projects/{project_id}/targets",
             get(handlers::list_targets),

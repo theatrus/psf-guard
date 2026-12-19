@@ -1,5 +1,5 @@
 use super::*;
-use crate::server::target_position::separation_arcsec;
+use psf_guard_catalog::target_position::separation_arcsec;
 use rusqlite::params;
 use std::path::{Path, PathBuf};
 

@@ -4671,12 +4671,21 @@ dependencies = [
 name = "psf-guard-catalog"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "chrono",
  "psf-guard-api",
  "psf-guard-core",
+ "psf-guard-frames",
+ "psf-guard-quality",
+ "psf-guard-stack-preview",
  "psf-stacking",
+ "rusqlite",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "ts-rs",
  "windows-sys 0.101.0",
 ]
 

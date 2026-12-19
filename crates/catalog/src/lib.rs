@@ -1,4 +1,10 @@
-//! One catalog's own state, which the server keeps for each database it
-//! opens: what the catalog knows about its files ([`files`]).
+//! One catalog's own state and the work that reads it. The server keeps a
+//! `DatabaseContext` for each database it opens, built from these parts:
+//! what the catalog knows about its files ([`files`]). The sky coverage map
+//! ([`sky_coverage`]) and fixing a target's position from its frames'
+//! solves ([`target_position`]) read a catalog through the stack-preview
+//! crate's `StackCatalog`.
 
 pub mod files;
+pub mod sky_coverage;
+pub mod target_position;

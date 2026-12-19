@@ -61,7 +61,6 @@ mod routes;
 mod schedule;
 pub mod scheduler;
 pub mod scoring_defaults;
-pub mod sky_coverage;
 pub mod sky_map_admin;
 mod stack_host;
 pub mod stack_settings;
@@ -74,7 +73,6 @@ mod studio_documents_tests;
 #[cfg(test)]
 mod studio_home_tests;
 pub mod sync_sequence;
-pub mod target_position;
 pub mod target_positions;
 #[cfg(test)]
 mod ts_sync_tests;

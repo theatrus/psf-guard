@@ -18,11 +18,11 @@ use std::time::{Duration, Instant};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
-use crate::server::target_position::{
-    self, MoveOutcome, MoveRequest, RepairStatus, SkyPosition, TargetPositionPreview,
-};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_catalog::target_position::{
+    MoveOutcome, MoveRequest, RepairStatus, SkyPosition, TargetPositionPreview,
+};
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_stacking::concurrency::Stop;
 
@@ -359,9 +359,15 @@ fn measure_one(
     target_id: i32,
 ) -> Result<Option<TargetPositionPreview>, AppError> {
     Ok(
-        target_position::read_rows(conn, &ctx.image_dir_paths, target_id)?.map(|rows| {
-            target_position::measure(rows, &ctx.cache_dir_path, &ctx.astrometry_evidence)
-        }),
+        psf_guard_catalog::target_position::read_rows(conn, &ctx.image_dir_paths, target_id)?.map(
+            |rows| {
+                psf_guard_catalog::target_position::measure(
+                    rows,
+                    &ctx.cache_dir_path,
+                    &ctx.astrometry_evidence,
+                )
+            },
+        ),
     )
 }
 
@@ -460,7 +466,7 @@ fn move_targets(
                     break;
                 }
             };
-            target_position::apply(&conn, current, &request)
+            psf_guard_catalog::target_position::apply(&conn, current, &request)
         };
         match applied {
             Ok(Some(MoveOutcome::Moved {
