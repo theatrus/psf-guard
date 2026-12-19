@@ -1,5 +1,45 @@
 [
   {
+    "version": "0.16.4",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Update remote workers too",
+        "body": "Seiza's stacking output changed. Update every remote worker to 0.16.4. Stacks, calibration masters and color previews made before this update are made again the next time they are needed."
+      },
+      {
+        "title": "Biases and darks are graded again",
+        "body": "The server measures every bias and dark once more with the new dark limits. A limit you set yourself in Settings › Processing › Calibration keeps its value."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "Small dark drift is no longer stray light",
+        "body": "Dark stray light limits are now Suspect 2 and Poor 4, and a rise of fewer than five sample steps is never flagged. Darks where light got in are still graded Poor."
+      },
+      {
+        "title": "Dither each filter at its own interval",
+        "body": "Set Dither every on an exposure template. Director uses it for that filter, and night forecasts count dithers per filter."
+      },
+      {
+        "title": "Forecasts use each rig's step times",
+        "body": "Set download, dither, filter change, target change and autofocus times under Rig setup › Limits and delivery › Forecast timings."
+      },
+      {
+        "title": "Rig cards on Rigs › Live",
+        "body": "Each rig shows its newest light, guiding, temperature, star count and HFR, and lists a problem when a rig stops pulling planning or is paired twice."
+      },
+      {
+        "title": "Flats handling for every project",
+        "body": "Set Target Scheduler's Flats handling once for a rig, a site or all rigs, then click Apply to write it into every project."
+      },
+      {
+        "title": "Seiza 0.73",
+        "body": "Faster star detection, less background drift across wide mosaics, and flats usable across a meridian flip."
+      }
+    ]
+  },
+  {
     "version": "0.16.3",
     "deprecations": [],
     "upgradeNotes": [],
