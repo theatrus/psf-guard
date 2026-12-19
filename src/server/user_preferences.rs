@@ -31,7 +31,7 @@ use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::user_preferences::{
-    sanitize_preference_changes, sanitize_preferences, update_file, DocumentTooLarge,
+    sanitize_preference_changes, sanitize_preferences, update_file, PreferencesError,
     UserPreferencesRegistry, CURRENT_SCHEMA_VERSION, MAX_REQUEST_BYTES,
 };
 
@@ -228,10 +228,13 @@ async fn save(
     })?
     .map_err(|error| {
         // A merge that would outgrow the cap is the caller's to fix.
-        if error.downcast_ref::<DocumentTooLarge>().is_some() {
-            AppError::BadRequest(error.to_string()).into_response()
-        } else {
-            AppError::InternalError(error.to_string()).into_response()
+        match error {
+            PreferencesError::TooLarge { .. } => {
+                AppError::BadRequest(error.to_string()).into_response()
+            }
+            PreferencesError::Other(error) => {
+                AppError::InternalError(error.to_string()).into_response()
+            }
         }
     })?
     .ok_or_else(|| {

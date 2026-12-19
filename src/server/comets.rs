@@ -37,7 +37,11 @@ pub async fn get_target_comet(
         let catalog = catalog(&state);
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
-        target_comet(&conn, catalog.as_deref().map_err(String::as_str), target_id)
+        Ok::<_, AppError>(target_comet(
+            &conn,
+            catalog.as_deref().map_err(String::as_str),
+            target_id,
+        )?)
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))??;
@@ -88,11 +92,11 @@ pub async fn set_target_comet(
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
         store_mark(&conn, target_id, comet.as_deref())?;
-        target_comet(
+        Ok::<_, AppError>(target_comet(
             &conn,
             catalog.as_deref().map_err(String::as_str),
             target_id,
-        )
+        )?)
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))??;
@@ -111,7 +115,11 @@ pub async fn forget_target_comet(
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
         forget_mark(&conn, target_id)?;
-        target_comet(&conn, catalog.as_deref().map_err(String::as_str), target_id)
+        Ok::<_, AppError>(target_comet(
+            &conn,
+            catalog.as_deref().map_err(String::as_str),
+            target_id,
+        )?)
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))??;
@@ -249,7 +257,7 @@ mod tests {
         );
         assert!(matches!(
             target_comet(&conn, Ok(&catalog()), 99),
-            Err(AppError::NotFound)
+            Err(psf_guard_frames::error::Error::TargetNotFound(99))
         ));
     }
 }

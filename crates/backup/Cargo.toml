@@ -13,6 +13,7 @@ psf-guard-studio-pictures = { path = "../studio-pictures" }
 psf-studio-core = { path = "../psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
 seiza-fits.workspace = true
 anyhow = "1.0"
+thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "7.0"
 dunce = "1"

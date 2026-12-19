@@ -95,7 +95,7 @@ this order after item 10's last step.
 |---|---|---|
 | 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
-| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Proposed (2026-12-19); extends item 16 |
+| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Started (2026-12-19): frames, backup and user preferences; extends item 16 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Proposed (2026-12-19) |
 | 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19) |
 
@@ -636,6 +636,25 @@ text. Each domain crate from item 35 gets one error enum for its public
 functions, with variants a caller can act on, and the API maps it to an
 `AppError` in one place. Functions inside a crate may keep `String` or
 `anyhow` errors where no caller chooses by them.
+
+Started on 2026-12-19:
+
+- `psf_guard_frames::error::Error` replaces the HTTP `AppError` in the
+  comet target and remote mapping functions, and the `Stopped` and
+  `StaleRemovalPlan` markers that the server found by downcasting a
+  reject removal's `anyhow` error. One `From<Error> for AppError` maps
+  it.
+- `psf_guard_backup::Error` tells a stopped backup (`Cancelled`) from a
+  failed one at `write`, so the backup job matches a variant.
+
+- `PreferencesError` in core's user preferences tells a document over
+  the size cap (`TooLarge`) from other failures, so the preferences
+  route matches a variant.
+
+Still to do: the sync and import crates, whose callers do not choose by
+their errors today. `sqlite_copy::Cancelled`
+stays a public marker because Target Scheduler sync uses it for its own
+stops.
 
 ### Small traits between the crates
 

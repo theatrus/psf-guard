@@ -281,7 +281,7 @@ fn a_stopped_backup_leaves_nothing_in_the_folder() {
         ..Hooks::quiet()
     };
     let error = write(&plan, &destination, Trigger::Manual, moment(0), &hooks).unwrap_err();
-    assert!(error.downcast_ref::<Cancelled>().is_some(), "{error:#}");
+    assert!(matches!(error, Error::Cancelled), "{error:#}");
     assert_eq!(std::fs::read_dir(&destination).unwrap().count(), 0);
 }
 

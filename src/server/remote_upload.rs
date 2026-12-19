@@ -1770,8 +1770,8 @@ fn light_capture_identity(
 fn ensure_remote_upload_provenance_schema(
     connection: &rusqlite::Connection,
 ) -> Result<(), AppError> {
-    if !table_exists(connection, "psf_guard_remote_image_file")?
-        || !table_exists(connection, "psf_guard_remote_calibration_file")?
+    if !psf_stacking::ts_schema::table_exists(connection, "psf_guard_remote_image_file")
+        || !psf_stacking::ts_schema::table_exists(connection, "psf_guard_remote_calibration_file")
     {
         connection
             .execute_batch(
@@ -1939,7 +1939,7 @@ pub(crate) fn resolve_mapped_light_file(
     registered_roots: &[PathBuf],
     image: &psf_stacking::models::AcquiredImage,
 ) -> Result<MappedLightFile, AppError> {
-    if !table_exists(connection, "psf_guard_remote_image_file")? {
+    if !psf_stacking::ts_schema::table_exists(connection, "psf_guard_remote_image_file") {
         return Ok(MappedLightFile::Absent);
     }
     let Some(mapping) = load_remote_image_file_mapping(connection, i64::from(image.id))? else {

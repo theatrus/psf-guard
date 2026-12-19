@@ -26,7 +26,28 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub use sqlite_copy::Cancelled;
+use sqlite_copy::Cancelled;
+
+/// Why [`write`] made no archive.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// Someone stopped the backup; it left no archive.
+    #[error("the backup was stopped")]
+    Cancelled,
+    /// Any other failure, in words.
+    #[error(transparent)]
+    Other(anyhow::Error),
+}
+
+impl From<anyhow::Error> for Error {
+    fn from(error: anyhow::Error) -> Self {
+        if error.downcast_ref::<Cancelled>().is_some() {
+            Error::Cancelled
+        } else {
+            Error::Other(error)
+        }
+    }
+}
 
 pub const FORMAT: &str = "psf-guard-backup";
 pub const FORMAT_VERSION: u32 = 1;
@@ -541,6 +562,16 @@ pub fn is_archive_name(name: &str) -> bool {
 
 /// Copy everything `plan` names into one archive in `destination`.
 pub fn write(
+    plan: &BackupPlan,
+    destination: &Path,
+    trigger: Trigger,
+    created: DateTime<Utc>,
+    hooks: &Hooks,
+) -> std::result::Result<Written, Error> {
+    write_archive(plan, destination, trigger, created, hooks).map_err(Error::from)
+}
+
+fn write_archive(
     plan: &BackupPlan,
     destination: &Path,
     trigger: Trigger,

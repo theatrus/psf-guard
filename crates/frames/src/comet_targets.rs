@@ -2,7 +2,7 @@
 //! Guard's own rows in the catalog and keyed by the target's GUID where it
 //! has one, and comets found by name in Seiza's minor-body catalog.
 
-use psf_guard_api::error::AppError;
+use crate::error::Error;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +47,7 @@ pub struct TargetComet {
 
 /// The key a target's mark is stored under: its GUID, or its row id in a
 /// catalog whose targets have none.
-pub fn target_key(conn: &Connection, target_id: i32) -> Result<String, AppError> {
+pub fn target_key(conn: &Connection, target_id: i32) -> Result<String, Error> {
     let has_guid = psf_stacking::ts_schema::has_column(conn, "target", "guid");
     let sql = if has_guid {
         "SELECT guid FROM target WHERE Id=?1"
@@ -56,9 +56,8 @@ pub fn target_key(conn: &Connection, target_id: i32) -> Result<String, AppError>
     };
     let guid: Option<String> = conn
         .query_row(sql, [target_id], |row| row.get(0))
-        .optional()
-        .map_err(AppError::db)?
-        .ok_or(AppError::NotFound)?;
+        .optional()?
+        .ok_or(Error::TargetNotFound(target_id))?;
     Ok(
         match guid
             .as_deref()
@@ -71,19 +70,14 @@ pub fn target_key(conn: &Connection, target_id: i32) -> Result<String, AppError>
     )
 }
 
-pub fn table_exists(conn: &Connection) -> Result<bool, AppError> {
-    conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-        [TABLE],
-        |row| row.get(0),
-    )
-    .map_err(AppError::db)
+fn table_exists(conn: &Connection) -> bool {
+    psf_stacking::ts_schema::table_exists(conn, TABLE)
 }
 
 /// The mark stored for a target: `Some(Some(name))` for a comet,
 /// `Some(None)` for "not a comet", `None` for no mark.
-pub fn stored_mark(conn: &Connection, target_id: i32) -> Result<Option<Option<String>>, AppError> {
-    if !table_exists(conn)? {
+pub fn stored_mark(conn: &Connection, target_id: i32) -> Result<Option<Option<String>>, Error> {
+    if !table_exists(conn) {
         return Ok(None);
     }
     let key = target_key(conn, target_id)?;
@@ -93,16 +87,15 @@ pub fn stored_mark(conn: &Connection, target_id: i32) -> Result<Option<Option<St
         |row| row.get::<_, Option<String>>(0),
     )
     .optional()
-    .map_err(AppError::db)
+    .map_err(Error::from)
 }
 
-pub fn target_name(conn: &Connection, target_id: i32) -> Result<String, AppError> {
+pub fn target_name(conn: &Connection, target_id: i32) -> Result<String, Error> {
     conn.query_row("SELECT name FROM target WHERE Id=?1", [target_id], |row| {
         row.get::<_, Option<String>>(0)
     })
-    .optional()
-    .map_err(AppError::db)?
-    .ok_or(AppError::NotFound)
+    .optional()?
+    .ok_or(Error::TargetNotFound(target_id))
     .map(Option::unwrap_or_default)
 }
 
@@ -111,7 +104,7 @@ pub fn target_comet(
     conn: &Connection,
     catalog: Result<&seiza::minor_bodies::MinorBodyCatalog, &str>,
     target_id: i32,
-) -> Result<TargetComet, AppError> {
+) -> Result<TargetComet, Error> {
     let name = target_name(conn, target_id)?;
     let mark = stored_mark(conn, target_id)?;
     let named_comet = catalog
@@ -136,7 +129,7 @@ pub fn target_comet(
 
 /// Store a target's mark: a comet's catalog name, or `None` for "not a
 /// comet".
-pub fn store_mark(conn: &Connection, target_id: i32, comet: Option<&str>) -> Result<(), AppError> {
+pub fn store_mark(conn: &Connection, target_id: i32, comet: Option<&str>) -> Result<(), Error> {
     let key = target_key(conn, target_id)?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS psf_guard_comet_target (
@@ -144,29 +137,26 @@ pub fn store_mark(conn: &Connection, target_id: i32, comet: Option<&str>) -> Res
             comet TEXT,
             marked_at INTEGER NOT NULL
         )",
-    )
-    .map_err(AppError::db)?;
+    )?;
     conn.execute(
         "INSERT INTO psf_guard_comet_target(target_key,comet,marked_at)
          VALUES (?1,?2,strftime('%s','now'))
          ON CONFLICT(target_key) DO UPDATE SET comet=excluded.comet, marked_at=excluded.marked_at",
         params![key, comet],
-    )
-    .map_err(AppError::db)?;
+    )?;
     Ok(())
 }
 
 /// Remove a target's mark, so its name decides again.
-pub fn forget_mark(conn: &Connection, target_id: i32) -> Result<(), AppError> {
-    if !table_exists(conn)? {
+pub fn forget_mark(conn: &Connection, target_id: i32) -> Result<(), Error> {
+    if !table_exists(conn) {
         return Ok(());
     }
     let key = target_key(conn, target_id)?;
     conn.execute(
         "DELETE FROM psf_guard_comet_target WHERE target_key=?1",
         [key],
-    )
-    .map_err(AppError::db)?;
+    )?;
     Ok(())
 }
 

@@ -264,11 +264,34 @@ fn sanitize(
     Ok((kept, ignored))
 }
 
-/// A document past [`MAX_DOCUMENT_BYTES`]: the request's fault, not the
-/// server's.
+/// Why a change to one user's preferences was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum PreferencesError {
+    /// The document would pass [`MAX_DOCUMENT_BYTES`]: the request's fault,
+    /// not the server's.
+    #[error("preferences are limited to {MAX_DOCUMENT_BYTES} bytes; these are {size}")]
+    TooLarge { size: usize },
+    /// Any other failure, in words.
+    #[error(transparent)]
+    Other(anyhow::Error),
+}
+
+impl From<anyhow::Error> for PreferencesError {
+    fn from(error: anyhow::Error) -> Self {
+        match error.downcast_ref::<DocumentTooLarge>() {
+            Some(too_large) => PreferencesError::TooLarge {
+                size: too_large.size,
+            },
+            None => PreferencesError::Other(error),
+        }
+    }
+}
+
+/// A document past [`MAX_DOCUMENT_BYTES`], inside this module's `anyhow`
+/// errors; [`PreferencesError::TooLarge`] outside it.
 #[derive(Debug)]
-pub struct DocumentTooLarge {
-    pub size: usize,
+struct DocumentTooLarge {
+    size: usize,
 }
 
 impl std::fmt::Display for DocumentTooLarge {
@@ -385,11 +408,11 @@ impl UserPreferencesRegistry {
         username: &str,
         preferences: Map<String, Value>,
         now_unix_seconds: i64,
-    ) -> Result<&StoredPreferences> {
+    ) -> Result<&StoredPreferences, PreferencesError> {
         validate_username(username)?;
         let (preferences, ignored) = sanitize_preferences(&preferences)?;
         if !ignored.is_empty() {
-            bail!("unknown preferences: {}", ignored.join(", "));
+            return Err(anyhow::anyhow!("unknown preferences: {}", ignored.join(", ")).into());
         }
         let extra = self
             .users
@@ -417,11 +440,11 @@ impl UserPreferencesRegistry {
         username: &str,
         changes: Map<String, Value>,
         now_unix_seconds: i64,
-    ) -> Result<&StoredPreferences> {
+    ) -> Result<&StoredPreferences, PreferencesError> {
         validate_username(username)?;
         let (changes, ignored) = sanitize_preference_changes(&changes)?;
         if !ignored.is_empty() {
-            bail!("unknown preferences: {}", ignored.join(", "));
+            return Err(anyhow::anyhow!("unknown preferences: {}", ignored.join(", ")).into());
         }
         let (mut preferences, extra) = match self.users.get(username) {
             Some(previous) => (previous.preferences.clone(), previous.extra.clone()),
@@ -497,10 +520,10 @@ impl UserPreferencesRegistry {
 /// The server also serializes its own writers with a mutex; the lock is for
 /// other processes. A process that ignores the lock still never sees a torn
 /// file, since every save is an atomic rename.
-pub fn update_file<T>(
+pub fn update_file<T, E: From<anyhow::Error>>(
     path: &Path,
-    change: impl FnOnce(&mut UserPreferencesRegistry) -> Result<T>,
-) -> Result<T> {
+    change: impl FnOnce(&mut UserPreferencesRegistry) -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
     let _lock = lock_file(path)?;
     let mut registry = UserPreferencesRegistry::load(path)?;
     let before = registry.clone();
@@ -743,6 +766,14 @@ mod tests {
     }
 
     #[test]
+    fn a_document_over_the_cap_is_refused_as_too_large() {
+        let error = PreferencesError::from(anyhow::Error::from(DocumentTooLarge { size: 5000 }));
+        assert!(matches!(error, PreferencesError::TooLarge { size: 5000 }));
+        let other = PreferencesError::from(anyhow::anyhow!("disk full"));
+        assert!(matches!(other, PreferencesError::Other(_)));
+    }
+
+    #[test]
     fn a_stored_document_over_the_cap_does_not_load() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("user-preferences.json");
@@ -954,7 +985,7 @@ mod tests {
         .unwrap();
         update_file(&path, |registry| {
             registry.patch("alice", map(json!({ "showNightChip": false })), 2)?;
-            Ok(())
+            Ok::<_, PreferencesError>(())
         })
         .unwrap();
         let written: Value =
@@ -1035,7 +1066,7 @@ mod tests {
                     scope.spawn(move || {
                         update_file(path, |registry| {
                             registry.patch(user, map(json!({ *key: value.clone() })), 1)?;
-                            Ok(())
+                            Ok::<_, PreferencesError>(())
                         })
                         .unwrap();
                     });
