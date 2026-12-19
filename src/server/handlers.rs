@@ -1,5 +1,6 @@
 use crate::nina_metadata::filename_from_metadata;
 use crate::server::frame_files::*;
+use crate::server::image_artifacts::*;
 pub use annotated::{
     get_annotated_image, get_psf_visualization, post_generation_status, GenStatusItem,
     GenerationStatusBatch, GenerationStatusRequest, PsfMultiOptions,
@@ -8,8 +9,8 @@ use anyhow::Context as _;
 use axum::{
     extract::{Extension, Path, Query, State},
     http::{
-        header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH},
-        HeaderMap, HeaderValue, StatusCode,
+        header::{CACHE_CONTROL, CONTENT_TYPE},
+        HeaderMap, StatusCode,
     },
     response::{IntoResponse, Response},
     Json,
@@ -20,17 +21,7 @@ pub use export_routes::{
     start_server_export_route, stop_server_export_route, CalibrationReportQuery, NightsQuery,
 };
 pub use image_files::{get_image_preview, get_image_stars, get_image_window};
-#[cfg(test)]
-use image_routes::image_file_identity_cache_token;
-pub(crate) use image_routes::{
-    annotated_cache_key, artifact_cache_path, generating_response, preview_cache_key,
-    rendered_artifact_mapping_revision, resolve_copy, resolve_image_meta, serve_cached_png,
-    source_file_cache_token, with_copy, PreviewLook, ResolvedCopy,
-};
-use image_routes::{
-    apply_grades, psf_multi_cache_key, resolve_copy_async, star_detection_cache_key,
-    tracked_cache_matches_source, write_cache_atomic, PsfGridLook,
-};
+use image_routes::apply_grades;
 pub use image_routes::{batch_update_image_grades, get_image, get_images, update_image_grade};
 use import_routes::{fill_missing_star_metadata, sanitize_file_stem, unique_db_file};
 pub use import_routes::{
@@ -51,9 +42,7 @@ pub(crate) use quality_scan_routes::{
 };
 pub use sequence::{analyze_sequence, get_image_quality};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 pub use sync_routes::{

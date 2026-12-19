@@ -31,7 +31,8 @@ use crate::calibration::browse::{
 use crate::calibration::{CalibrationFrameSummary, CalibrationKind, FrameSpan};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{generating_response, serve_cached_png, GenerationStatusBatch};
+use crate::server::handlers::GenerationStatusBatch;
+use crate::server::image_artifacts::{generating_response, serve_cached_png};
 use crate::server::preview_queue::{GenJob, GenKind, GenerationState, GenerationStatus};
 use crate::server::stack_preview::calibration_masters::{
     self as stack_masters, DisplayOptions, MasterUsage,
