@@ -239,7 +239,7 @@ fn start(
         .jobs
         .catalogs
         .target_positions
-        .request(state, &ctx.database_path, |queue| {
+        .request(state, &ctx.key(), |queue| {
             if queue.run_active {
                 let running = job.status();
                 if matches!(action, Action::Check) && running.action.as_deref() == Some("check") {

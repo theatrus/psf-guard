@@ -191,7 +191,7 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
         .jobs
         .catalogs
         .flat_measure
-        .job(fixture.path())
+        .job(&fixture.context.key())
         .pause();
     assert!(fixture.images.join("drop").join(NAME).is_file());
 
@@ -230,7 +230,7 @@ async fn a_changed_plan_says_what_changed() {
         .jobs
         .catalogs
         .flat_measure
-        .job(fixture.path())
+        .job(&fixture.context.key())
         .pause();
 }
 
@@ -324,7 +324,7 @@ async fn a_repair_waits_for_no_stack_build_but_not_for_another_repair() {
         .jobs
         .catalogs
         .flat_measure
-        .job(fixture.path())
+        .job(&fixture.context.key())
         .pause();
 }
 

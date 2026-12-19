@@ -399,7 +399,7 @@ fn work_out(
 /// Refresh a scope in the background, unless a refresh is queued or runs.
 fn start_refresh(state: &Arc<AppState>, ctx: &Arc<DatabaseContext>, project: i32) {
     let scopes = &state.jobs.catalogs.calibration_scope;
-    scopes.request(state, &ctx.database_path, |queue| {
+    scopes.request(state, &ctx.key(), |queue| {
         if queue.refreshing.insert(project) {
             queue.refreshes.push_back((project, Arc::clone(ctx)));
         }

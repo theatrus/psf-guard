@@ -326,7 +326,7 @@ fn start(
         .jobs
         .catalogs
         .reject_removal
-        .request(state, &ctx.database_path, |queue| {
+        .request(state, &ctx.key(), |queue| {
             if queue.run_active {
                 return Err(AppError::Conflict(
                     "Reject removal is already running on this catalog. Wait for it, or stop it."

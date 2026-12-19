@@ -528,7 +528,7 @@ fn start_refresh(
         return false;
     }
     let uses = &state.jobs.catalogs.flat_group_use;
-    uses.request(state, &ctx.database_path, |queue| {
+    uses.request(state, &ctx.key(), |queue| {
         if !queue.refreshing {
             queue.refreshing = true;
             queue.pending = Some(Refresh {

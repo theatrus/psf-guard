@@ -368,7 +368,7 @@ fn start(
         .jobs
         .catalogs
         .duplicates
-        .request(state, &ctx.database_path, |queue| {
+        .request(state, &ctx.key(), |queue| {
             if queue.run_active {
                 let running = job.status();
                 if matches!(action, Action::Check { .. })
