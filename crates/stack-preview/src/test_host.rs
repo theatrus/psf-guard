@@ -20,7 +20,6 @@ use psf_guard_core::host::{
 };
 use psf_guard_core::preview_generation::MasterPreview;
 use psf_guard_core::shutdown::Shutdown;
-use psf_guard_core::wbpp_options::{QueuedRun, StartWbppRunRequest, WbppRuns};
 use psf_guard_quality::astrometry::{AstrometryContext, AstrometryEvidenceCache};
 use psf_stacking::concurrency::{Priority, WorkerLease, WorkerPolicy};
 use psf_stacking::directory_tree::DirectoryTree;
@@ -39,6 +38,10 @@ pub struct TestJobs {
     pub stack_previews: StackPreviewManager<TestHost>,
     pub auto_stacks: AutomaticStackRefresh,
     pub workers: psf_guard_workers::workers::Workers,
+    pub wbpp_queue: crate::wbpp_queue::WbppQueue<TestHost>,
+    pub wbpp_storage: crate::wbpp_storage::Manager,
+    pub wbpp_cleanup:
+        psf_guard_core::job_line::catalog::CatalogJobs<crate::wbpp_storage::Cleanup<TestHost>>,
 }
 
 /// Where the test server's database registry is, when a test gives one.
@@ -63,6 +66,9 @@ pub struct TestHost {
     pub registry: TestRegistry,
     /// Whether quality analysis is paused in every catalog.
     pub quality_paused: AtomicBool,
+    /// Whether the server lets callers manage databases; on unless a test
+    /// turns it off.
+    database_management: AtomicBool,
     /// The master previews stack previews queued, in order, each drawn
     /// when it was queued, with how the drawing went.
     pub master_previews: Mutex<
@@ -87,6 +93,7 @@ impl TestHost {
             astrometry: Arc::default(),
             registry: TestRegistry::default(),
             quality_paused: AtomicBool::new(false),
+            database_management: AtomicBool::new(true),
             master_previews: Mutex::default(),
             studio_documents: Mutex::new(()),
         }
@@ -106,6 +113,12 @@ impl TestHost {
 
     pub fn begin_interactive_job(&self) -> InteractiveJobGuard {
         self.work.begin_interactive_job()
+    }
+
+    /// Turn database management on or off, as the server's
+    /// `--allow-database-management` does.
+    pub fn set_database_management(&self, allowed: bool) {
+        self.database_management.store(allowed, Ordering::Relaxed);
     }
 
     /// Make the last interactive job look as if it ended `ago`.
@@ -160,10 +173,16 @@ impl ServerSettings for TestHost {
         &self.astrometry
     }
     fn database_management_allowed(&self) -> bool {
-        true
+        self.database_management.load(Ordering::Relaxed)
     }
     fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
-        Ok(())
+        if self.database_management_allowed() {
+            Ok(())
+        } else {
+            Err(AppError::Forbidden(
+                "database management is disabled".into(),
+            ))
+        }
     }
     fn registry_path(&self) -> Option<PathBuf> {
         self.registry.path.read().unwrap().clone()
@@ -193,6 +212,25 @@ impl StackHost for TestHost {
 
     fn workers(&self) -> &psf_guard_workers::workers::Workers {
         &self.jobs.workers
+    }
+
+    fn wbpp_queue(&self) -> &crate::wbpp_queue::WbppQueue<TestHost> {
+        &self.jobs.wbpp_queue
+    }
+
+    fn wbpp_storage(&self) -> &crate::wbpp_storage::Manager {
+        &self.jobs.wbpp_storage
+    }
+
+    fn wbpp_cleanup_jobs(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<crate::wbpp_storage::Cleanup<TestHost>>
+    {
+        &self.jobs.wbpp_cleanup
+    }
+
+    fn volume_limit(&self, _path: &Path) -> Option<u8> {
+        None
     }
 }
 
@@ -234,22 +272,6 @@ impl PreviewQueue for TestHost {
             |()| GenerationStatus::ready(),
         );
         self.master_previews.lock().unwrap().push((preview, status));
-    }
-}
-
-impl WbppRuns for TestHost {
-    fn record_wbpp_cut_off(
-        self: &Arc<Self>,
-        _db_id: &str,
-        _request: &StartWbppRunRequest,
-        _pid: Option<u32>,
-    ) {
-    }
-
-    fn restore_wbpp_queue(self: &Arc<Self>, _runs: Vec<(String, StartWbppRunRequest)>) {}
-
-    fn wbpp_journal_entries(&self) -> Vec<QueuedRun> {
-        Vec::new()
     }
 }
 
@@ -336,7 +358,9 @@ pub struct TestCatalog {
     pub exposure_groups_cache: Arc<Mutex<ProjectExposureGroupsCache>>,
     pub spatial_metrics: psf_guard_quality::spatial_scan::SharedSpatialStore,
     pub quality_analysis_running: AtomicBool,
-    pub wbpp_run: RwLock<Option<(StartWbppRunRequest, Option<u32>)>>,
+    pub wbpp_run: crate::wbpp_run::SharedWbppRun,
+    pub export_dir: Option<PathBuf>,
+    pub process_dir: Option<PathBuf>,
 }
 
 impl TestCatalog {
@@ -348,7 +372,9 @@ impl TestCatalog {
             exposure_groups_cache: Arc::default(),
             spatial_metrics: Arc::default(),
             quality_analysis_running: AtomicBool::new(false),
-            wbpp_run: RwLock::new(None),
+            wbpp_run: Arc::default(),
+            export_dir: None,
+            process_dir: None,
         }
     }
 
@@ -514,7 +540,13 @@ impl StackCatalog for TestCatalog {
     fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
         &self.spatial_metrics
     }
-    fn running_wbpp_request(&self) -> Option<(StartWbppRunRequest, Option<u32>)> {
-        self.wbpp_run.read().unwrap().clone()
+    fn wbpp_run(&self) -> &crate::wbpp_run::SharedWbppRun {
+        &self.wbpp_run
+    }
+    fn export_dir(&self) -> Option<&Path> {
+        self.export_dir.as_deref()
+    }
+    fn process_dir(&self) -> Option<&Path> {
+        self.process_dir.as_deref()
     }
 }

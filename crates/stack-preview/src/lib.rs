@@ -39,7 +39,10 @@ pub mod studio_render;
 pub mod studio_sources;
 #[cfg(test)]
 mod test_host;
+pub mod wbpp_queue;
+pub mod wbpp_run;
 pub mod wbpp_stacks;
+pub mod wbpp_storage;
 
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;

@@ -90,9 +90,6 @@ mod ts_sync_tests;
 pub mod update_notice;
 pub mod user_admin;
 pub mod user_preferences;
-pub mod wbpp_queue;
-pub mod wbpp_run;
-pub mod wbpp_storage;
 pub mod workers;
 
 use axum::{
@@ -514,7 +511,7 @@ async fn run_server_internal(
     // Release feeds are process-global. Refresh once now and then every 24
     // hours; browser reloads only read this cache through the API.
     state.update_notices.start_refresh_loop(&state);
-    crate::server::wbpp_storage::spawn(&state);
+    psf_guard_stack_preview::wbpp_storage::spawn(&state);
     lease_noise_model_threads(&state);
 
     // For the job journal's last write at shutdown; the router takes `state`.

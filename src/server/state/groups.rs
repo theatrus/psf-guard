@@ -263,9 +263,9 @@ pub struct Jobs {
     /// file.
     pub ts_sync: psf_guard_sync::ts_sync_run::Manager,
     /// Runs waiting for their turn, across every database.
-    pub wbpp_queue: crate::server::wbpp_queue::WbppQueue,
+    pub wbpp_queue: psf_guard_stack_preview::wbpp_queue::WbppQueue<crate::server::state::AppState>,
     /// The cleanup of old run folders when a volume fills.
-    pub wbpp_storage: crate::server::wbpp_storage::Manager,
+    pub wbpp_storage: psf_guard_stack_preview::wbpp_storage::Manager,
     /// The catalog jobs of this server, one per catalog of each kind.
     pub catalogs: crate::server::catalog_jobs::CatalogJobRegistry,
     /// Previews a person waits for, where the newest request wins.

@@ -385,7 +385,8 @@ pub fn journal_path(registry_path: &Path) -> PathBuf {
 pub fn snapshot<S: StackHost>(state: &S) -> Journal {
     let mut wbpp = Vec::new();
     for ctx in state.all_databases() {
-        if let Some((request, pid)) = ctx.running_wbpp_request() {
+        let running = ctx.wbpp_run().read().unwrap().running_request();
+        if let Some((request, pid)) = running {
             wbpp.push(JournaledWbppRun {
                 db_id: ctx.catalog().id.clone(),
                 request,
@@ -396,7 +397,8 @@ pub fn snapshot<S: StackHost>(state: &S) -> Journal {
     }
     wbpp.extend(
         state
-            .wbpp_journal_entries()
+            .wbpp_queue()
+            .journal_entries()
             .into_iter()
             .map(|run| JournaledWbppRun {
                 db_id: run.db_id,
@@ -612,12 +614,12 @@ pub async fn restore<S: StackHost>(state: &Arc<S>) {
         let mut queued = Vec::new();
         for run in journal.wbpp {
             if run.cut_off {
-                state.record_wbpp_cut_off(&run.db_id, &run.request, run.pid);
+                crate::wbpp_run::record_cut_off(state, &run.db_id, &run.request, run.pid);
             } else {
                 queued.push((run.db_id, run.request));
             }
         }
-        state.restore_wbpp_queue(queued);
+        crate::wbpp_run::restore_queue(state, queued);
     }
     state.stack_previews().journal_restored.mark_done();
     // Re-applies that were still settling come back from the selections

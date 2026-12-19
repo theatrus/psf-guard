@@ -93,7 +93,7 @@ The stack line:
 The queue a person sees is unchanged: the same order, positions, **Move to
 top**, Stop, quick lane, and the turn kept for a person's re-apply.
 
-The WBPP line (`src/server/wbpp_queue.rs`) is a second `JobLine`. Its one
+The WBPP line (`crates/stack-preview/src/wbpp_queue.rs`) is a second `JobLine`. Its one
 lane is PixInsight, which runs one WBPP run at a time across all
 databases. A start runs at once when PixInsight is free and no run is
 queued, holding the lane's lease until the run ends; otherwise it joins

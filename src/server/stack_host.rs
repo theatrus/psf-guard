@@ -12,7 +12,6 @@ use psf_guard_core::compute::InteractiveJobGuard;
 use psf_guard_core::host::{
     ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime, ServerSettings,
 };
-use psf_guard_core::wbpp_options::WbppRuns;
 use psf_guard_stack_preview::automatic::AutomaticStackRefresh;
 use psf_guard_stack_preview::catalog::StackCatalog;
 use psf_guard_stack_preview::host::{StackCatalogs, StackHost, StackUpkeep};
@@ -99,6 +98,26 @@ impl StackHost for AppState {
     fn workers(&self) -> &crate::server::workers::Workers {
         &self.jobs.workers
     }
+
+    fn wbpp_queue(&self) -> &psf_guard_stack_preview::wbpp_queue::WbppQueue<AppState> {
+        &self.jobs.wbpp_queue
+    }
+
+    fn wbpp_storage(&self) -> &psf_guard_stack_preview::wbpp_storage::Manager {
+        &self.jobs.wbpp_storage
+    }
+
+    fn wbpp_cleanup_jobs(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<
+        psf_guard_stack_preview::wbpp_storage::Cleanup<AppState>,
+    > {
+        &self.jobs.catalogs.wbpp_storage
+    }
+
+    fn volume_limit(&self, path: &std::path::Path) -> Option<u8> {
+        crate::server::cache_budget::limit_on_path(&self.jobs.cache_budget, path)
+    }
 }
 
 impl PreviewQueue for AppState {
@@ -121,28 +140,6 @@ impl PreviewQueue for AppState {
         preview: psf_guard_core::preview_generation::MasterPreview,
     ) {
         AppState::enqueue_preview(self, preview.into())
-    }
-}
-
-impl WbppRuns for AppState {
-    fn record_wbpp_cut_off(
-        self: &Arc<Self>,
-        db_id: &str,
-        request: &psf_guard_core::wbpp_options::StartWbppRunRequest,
-        pid: Option<u32>,
-    ) {
-        crate::server::wbpp_run::record_cut_off(self, db_id, request, pid)
-    }
-
-    fn restore_wbpp_queue(
-        self: &Arc<Self>,
-        runs: Vec<(String, psf_guard_core::wbpp_options::StartWbppRunRequest)>,
-    ) {
-        crate::server::wbpp_run::restore_queue(self, runs)
-    }
-
-    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::wbpp_options::QueuedRun> {
-        self.jobs.wbpp_queue.journal_entries()
     }
 }
 
@@ -365,13 +362,14 @@ impl StackCatalog for DatabaseContext {
     fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
         &self.spatial_metrics
     }
-    fn running_wbpp_request(
-        &self,
-    ) -> Option<(
-        psf_guard_core::wbpp_options::StartWbppRunRequest,
-        Option<u32>,
-    )> {
-        self.jobs.wbpp_run.read().unwrap().running_request()
+    fn wbpp_run(&self) -> &psf_guard_stack_preview::wbpp_run::SharedWbppRun {
+        &self.jobs.wbpp_run
+    }
+    fn export_dir(&self) -> Option<&std::path::Path> {
+        self.settings.export_dir.as_deref()
+    }
+    fn process_dir(&self) -> Option<&std::path::Path> {
+        self.settings.process_dir.as_deref()
     }
 }
 

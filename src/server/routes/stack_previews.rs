@@ -69,7 +69,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/projects/{project_id}/stack-previews/wbpp/import",
-            post(crate::server::wbpp_run::import_wbpp_stacks),
+            post(psf_guard_stack_preview::wbpp_run::import_wbpp_stacks),
         )
         .route(
             "/projects/{project_id}/stack-previews/wbpp/{job_id}/log",

@@ -16,7 +16,8 @@ use psf_guard_core::job_line::catalog::{CatalogJobs, CatalogWork};
 
 #[derive(Default)]
 pub struct CatalogJobRegistry {
-    pub(crate) wbpp_storage: CatalogJobs<crate::server::wbpp_storage::Cleanup>,
+    pub(crate) wbpp_storage:
+        CatalogJobs<psf_guard_stack_preview::wbpp_storage::Cleanup<crate::server::state::AppState>>,
     pub(crate) flat_measure: CatalogJobs<crate::server::flat_measure::FlatMeasure>,
     pub(crate) frame_sites: CatalogJobs<crate::server::frame_sites::FrameSites>,
     pub(crate) duplicates: CatalogJobs<crate::server::calibration_duplicates::Duplicates>,

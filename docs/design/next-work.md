@@ -674,6 +674,16 @@ read it.
 it removes the masters stack builds write and waits for the stack line's
 maintenance permit, so `StackUpkeep::sweep_masters` is gone.
 
+The outside stacking runs (`wbpp_queue`, `wbpp_run`, `wbpp_storage`) also
+went to the stack-preview crate: they import their results as stacks, and
+the stack journal records and restores them. The journal now calls them
+directly, so core's `WbppRuns` trait is gone, and `StackCatalog` gives a
+catalog's run slot and its export and process folders in place of
+`running_wbpp_request`. `StackHost` gained the run queue, the storage
+manager, the cleanup job and `volume_limit`. To make this possible,
+`update_registry` moved to `psf_guard_core::host` and the disk-volume
+helpers to `psf_guard_core::volumes`.
+
 ### Split `crates/core` into domain crates
 
 Item 10 moves shared pieces into `crates/core`, so it grew from 94,900

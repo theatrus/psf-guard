@@ -13,39 +13,39 @@ use std::sync::{
     Arc,
 };
 
-use super::state::AppState;
+use crate::host::StackHost;
 use psf_guard_core::job_line::{
     DispatchRules, Entry, JobLine, KeyHold, Lane, Lease, Task, TaskFuture, Turn, Worker,
 };
 use psf_guard_core::wbpp_options::StartWbppRunRequest;
 use psf_stacking::concurrency::{Priority, Stop};
+use std::marker::PhantomData;
 
-#[derive(Default)]
-pub struct WbppQueue {
+pub struct WbppQueue<H> {
     /// The queued runs, in order, with each run's details as its tracked
     /// journal record. PixInsight is the main lane.
-    line: JobLine<AppState>,
+    line: JobLine<H>,
     next_id: AtomicU64,
 }
 
 /// How the WBPP line runs its entries. PixInsight runs as a separate
 /// process, so background work on this server keeps running beside it.
-struct WbppLine;
+struct WbppLine<H>(PhantomData<fn() -> H>);
 
-impl DispatchRules<AppState> for WbppLine {
+impl<H: StackHost> DispatchRules<H> for WbppLine<H> {
     const NAME: &'static str = "WBPP";
     const LANES: &'static [Lane] = &[Lane::Main];
-    fn line(state: &AppState) -> &JobLine<AppState> {
-        &state.jobs.wbpp_queue.line
+    fn line(state: &H) -> &JobLine<H> {
+        &state.wbpp_queue().line
     }
-    fn turn(_: &AppState, _: &str) -> Turn {
+    fn turn(_: &H, _: &str) -> Turn {
         Turn {
             priority: Priority::Interactive,
             pauses_background_work: false,
         }
     }
     // Every WBPP run is a person's.
-    fn automatic_may_start(_: &AppState) -> bool {
+    fn automatic_may_start(_: &H) -> bool {
         true
     }
 }
@@ -56,11 +56,20 @@ fn database_key(db_id: &str) -> String {
     format!("wbpp-database:{db_id}")
 }
 
-impl WbppQueue {
+impl<H> Default for WbppQueue<H> {
+    fn default() -> Self {
+        Self {
+            line: JobLine::default(),
+            next_id: AtomicU64::default(),
+        }
+    }
+}
+
+impl<H: StackHost> WbppQueue<H> {
     /// Add a run to the back of the line. Returns its id and 1-based place.
     pub fn push(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<H>,
         db_id: &str,
         scope: String,
         request: StartWbppRunRequest,
@@ -79,7 +88,7 @@ impl WbppQueue {
             },
             None,
         );
-        self.line.ensure_dispatching::<WbppLine>(state);
+        self.line.ensure_dispatching::<WbppLine<H>>(state);
         let position = self.line.position(&id).map_or(1, |index| index + 1);
         (id, position)
     }
@@ -212,14 +221,14 @@ struct StartQueuedRun {
     id: String,
 }
 
-impl Task<AppState> for StartQueuedRun {
+impl<H: StackHost> Task<H> for StartQueuedRun {
     fn what(&self) -> &'static str {
         "a WBPP run"
     }
 
     /// The dispatcher takes the future instead; this runs the same future
     /// on the calling thread for any other caller.
-    fn run(mut self: Box<Self>, server: &Arc<AppState>, worker: &Worker<'_, AppState>) {
+    fn run(mut self: Box<Self>, server: &Arc<H>, worker: &Worker<'_, H>) {
         if let Some(work) = self.take_future(server, worker.stop_flag()) {
             tokio::runtime::Handle::current().block_on(work);
         }
@@ -230,18 +239,18 @@ impl Task<AppState> for StartQueuedRun {
     /// runs, when the run was removed from the queue meanwhile.
     /// The run's Stop is the entry's: Stop on the running run, or on the
     /// entry while it waits, reaches the same flag.
-    fn take_future(&mut self, server: &Arc<AppState>, stop: &Stop) -> Option<TaskFuture> {
+    fn take_future(&mut self, server: &Arc<H>, stop: &Stop) -> Option<TaskFuture> {
         let (state, stop) = (Arc::clone(server), stop.clone());
         let id = std::mem::take(&mut self.id);
         Some(Box::pin(async move {
-            if let Some(run) = state.jobs.wbpp_queue.take(&id) {
+            if let Some(run) = state.wbpp_queue().take(&id) {
                 super::wbpp_run::start_queued(state, run, stop).await;
             }
         }))
     }
 
-    fn stopped(self: Box<Self>, server: &Arc<AppState>) {
-        server.jobs.wbpp_queue.take(&self.id);
+    fn stopped(self: Box<Self>, server: &Arc<H>) {
+        server.wbpp_queue().take(&self.id);
     }
 }
 
@@ -256,8 +265,8 @@ mod tests {
         }
     }
 
-    fn test_state() -> Arc<AppState> {
-        Arc::new(AppState::new_for_test(
+    fn test_state() -> Arc<crate::test_host::TestHost> {
+        Arc::new(crate::test_host::TestHost::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ))
     }
@@ -266,8 +275,8 @@ mod tests {
     async fn the_line_is_shared_across_databases_and_positions_are_global() {
         let state = test_state();
         // PixInsight is busy, so nothing starts.
-        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
-        let queue = &state.jobs.wbpp_queue;
+        let _pixinsight = state.wbpp_queue().try_reserve_pixinsight().unwrap();
+        let queue = &state.wbpp_queue();
         let (a, first) = queue.push(&state, "alpha", "Sh2 86".into(), request(1), 10);
         let (b, second) = queue.push(&state, "beta", "M31".into(), request(7), 11);
         let (_c, third) = queue.push(&state, "alpha", "NGC 6820".into(), request(2), 12);
@@ -302,8 +311,8 @@ mod tests {
     #[tokio::test]
     async fn a_queued_run_moves_within_the_line() {
         let state = test_state();
-        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
-        let queue = &state.jobs.wbpp_queue;
+        let _pixinsight = state.wbpp_queue().try_reserve_pixinsight().unwrap();
+        let queue = &state.wbpp_queue();
         let (first, _) = queue.push(&state, "a", "project 1".into(), request(1), 1);
         let (second, _) = queue.push(&state, "b", "project 2".into(), request(2), 2);
         let (third, _) = queue.push(&state, "a", "project 3".into(), request(3), 3);
@@ -325,7 +334,7 @@ mod tests {
     #[tokio::test]
     async fn pixinsight_is_reserved_once_and_a_run_goes_back_to_the_front() {
         let state = test_state();
-        let queue = &state.jobs.wbpp_queue;
+        let queue = &state.wbpp_queue();
         let pixinsight = queue.try_reserve_pixinsight().unwrap();
         assert!(
             queue.try_reserve_pixinsight().is_none(),
@@ -350,7 +359,7 @@ mod tests {
     #[tokio::test]
     async fn a_database_copying_masters_blocks_only_its_own_runs() {
         let state = test_state();
-        let queue = &state.jobs.wbpp_queue;
+        let queue = &state.wbpp_queue();
         let copying = queue.hold_database("a");
         let pixinsight = queue.try_reserve_pixinsight().unwrap();
         let (blocked, _) = queue.push(&state, "a", "project 1".into(), request(1), 1);

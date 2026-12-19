@@ -35,11 +35,11 @@ use crate::server::previews::{PreviewKind, PreviewRun};
 use crate::server::quality_backfill::QualityBackfillProgress;
 use crate::server::reject_removal::RemovalJobStatus;
 use crate::server::state::{AppState, RefreshProgress, RefreshStage};
-use crate::server::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_quality::spatial_scan::SpatialScanProgress;
 use psf_guard_stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
+use psf_guard_stack_preview::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
 use psf_guard_stack_preview::{
     ScheduledRefreshView, StackActivity, StackActivityEntry, StackActivityKind, StackJobState,
     WaitingReapplyView,
@@ -436,7 +436,7 @@ pub struct Snapshot {
     pub transfers: Vec<Value>,
     pub ts_sync: Vec<TsSyncJob>,
     pub backup: Option<BackupJob>,
-    pub wbpp_cleanup: crate::server::wbpp_storage::Status,
+    pub wbpp_cleanup: psf_guard_stack_preview::wbpp_storage::Status,
     pub catalog_install: Option<CatalogInstallProgress>,
     pub noise_model_download: Option<psf_guard_workers::seiza_install::DownloadProgress>,
     pub sky_map_install: Option<crate::server::sky_map_admin::InstallProgress>,
@@ -2216,7 +2216,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             state,
             psf_guard_stack_preview::activity::RefreshPlanning::CachedOnly,
         ),
-        wbpp: crate::server::wbpp_run::wbpp_activity(state),
+        wbpp: psf_guard_stack_preview::wbpp_run::wbpp_activity(&**state),
         transfers,
         ts_sync: if manages {
             psf_guard_sync::ts_sync_run::listed_jobs(&**state)
@@ -2227,7 +2227,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             Vec::new()
         },
         backup: backups_allowed.then(|| state.jobs.backups.job()).flatten(),
-        wbpp_cleanup: crate::server::wbpp_storage::status(state),
+        wbpp_cleanup: psf_guard_stack_preview::wbpp_storage::status(&**state),
         catalog_install: Some(state.installs.catalogs.status().progress),
         noise_model_download: Some(state.installs.models.progress()),
         sky_map_install: Some(state.installs.sky_maps.progress()),

@@ -191,7 +191,7 @@ pub async fn update_storage_settings(
         let reports = cache_budget::pass_after_limit_change(&state_for_pass);
         // WBPP uses the resolved cap on shared volumes. Invalidate older
         // cleanup plans after resolving the new limits and before responding.
-        super::wbpp_storage::policy_changed(&state_for_pass);
+        psf_guard_stack_preview::wbpp_storage::policy_changed(&state_for_pass);
         reports
     })
     .await

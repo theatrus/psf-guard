@@ -4526,7 +4526,6 @@ dependencies = [
  "imageproc",
  "include_dir",
  "jiff",
- "libc",
  "mime_guess",
  "nalgebra",
  "psf-guard-api",
@@ -4928,7 +4927,9 @@ dependencies = [
  "anyhow",
  "axum",
  "chrono",
+ "dunce",
  "image",
+ "libc",
  "psf-guard-api",
  "psf-guard-core",
  "psf-guard-director",
@@ -4963,6 +4964,7 @@ dependencies = [
  "tracing",
  "ts-rs",
  "uuid",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

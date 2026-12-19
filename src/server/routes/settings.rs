@@ -51,7 +51,8 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/settings/pixinsight",
-            get(wbpp_run::get_pixinsight_settings).put(wbpp_run::update_pixinsight_settings),
+            get(psf_guard_stack_preview::wbpp_run::get_pixinsight_settings)
+                .put(psf_guard_stack_preview::wbpp_run::update_pixinsight_settings),
         )
         .route(
             "/settings/stacking",
