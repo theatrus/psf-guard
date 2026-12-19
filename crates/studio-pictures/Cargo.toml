@@ -8,6 +8,8 @@ publish = false
 description = "PSF Studio pictures on a PSF Guard server: records, revisions, files, their folder and processing setups"
 
 [dependencies]
+psf-guard-api = { path = "../api" }
+psf-guard-core = { path = "../core" }
 psf-stacking = { path = "../psf-stacking", features = ["ts"] }
 psf-studio-core = { path = "../psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
 seiza-compose.workspace = true

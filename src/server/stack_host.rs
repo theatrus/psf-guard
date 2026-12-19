@@ -1,5 +1,5 @@
 //! The server as its job lines and stack previews see it: the shared host
-//! traits and [`StackHost`] for [`AppState`], and
+//! traits, [`StackHost`] and its small traits for [`AppState`], and
 //! [`StackCatalog`] for each [`DatabaseContext`].
 
 use std::path::{Path, PathBuf};
@@ -9,11 +9,15 @@ use std::time::Duration;
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
 use psf_guard_core::compute::InteractiveJobGuard;
-use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
+use psf_guard_core::host::{
+    ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime, ServerSettings,
+};
+use psf_guard_core::wbpp_options::WbppRuns;
 use psf_guard_stack_preview::automatic::AutomaticStackRefresh;
 use psf_guard_stack_preview::catalog::StackCatalog;
-use psf_guard_stack_preview::host::StackHost;
+use psf_guard_stack_preview::host::{StackCatalogs, StackHost, StackUpkeep};
 use psf_guard_stack_preview::StackPreviewManager;
+use psf_guard_studio_pictures::host::StudioHost;
 use rusqlite::Connection;
 
 impl InteractiveWork for AppState {
@@ -81,15 +85,21 @@ impl StackHost for AppState {
     fn stack_previews(&self) -> &StackPreviewManager<AppState> {
         &self.jobs.stack_previews
     }
+
     fn auto_stacks(&self) -> &AutomaticStackRefresh {
         &self.jobs.auto_stacks
     }
+
     fn workers(&self) -> &crate::server::workers::Workers {
         &self.jobs.workers
     }
+}
+
+impl PreviewQueue for AppState {
     fn preview_encoding(&self) -> psf_guard_core::preview_format::PreviewEncoding {
         self.image_previews.encoding()
     }
+
     fn preview_status(
         &self,
         cache_path: &Path,
@@ -99,12 +109,16 @@ impl StackHost for AppState {
             .queue
             .status_for_source(cache_path, source_path)
     }
-    fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.studio
-            .documents_write
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+
+    fn queue_master_preview(
+        self: &Arc<Self>,
+        preview: psf_guard_core::preview_generation::MasterPreview,
+    ) {
+        AppState::enqueue_preview(self, preview.into())
     }
+}
+
+impl WbppRuns for AppState {
     fn record_wbpp_cut_off(
         self: &Arc<Self>,
         db_id: &str,
@@ -113,25 +127,57 @@ impl StackHost for AppState {
     ) {
         crate::server::wbpp_run::record_cut_off(self, db_id, request, pid)
     }
+
     fn restore_wbpp_queue(
         self: &Arc<Self>,
         runs: Vec<(String, psf_guard_core::wbpp_options::StartWbppRunRequest)>,
     ) {
         crate::server::wbpp_run::restore_queue(self, runs)
     }
+
+    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::wbpp_options::QueuedRun> {
+        self.jobs.wbpp_queue.journal_entries()
+    }
+}
+
+impl StudioHost for AppState {
+    fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.studio
+            .documents_write
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn refuse_studio_write_during_move(
         &self,
         database: &str,
     ) -> Result<(), psf_guard_api::error::AppError> {
         crate::server::studio_home::refuse_write_during_move(self, database)
     }
+
     fn studio_folder(
         &self,
         database: &str,
-        home: &crate::server::studio_home::StudioHome,
+        home: &psf_guard_core::catalog::StudioHome,
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError> {
         crate::server::studio_home::usable_folder(self, database, home)
     }
+}
+
+impl StackCatalogs for AppState {
+    fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>> {
+        AppState::all_databases(self)
+            .into_iter()
+            .map(|ctx| ctx as Arc<dyn StackCatalog>)
+            .collect()
+    }
+
+    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
+        AppState::get_database(self, id).map(|ctx| ctx as Arc<dyn StackCatalog>)
+    }
+}
+
+impl StackUpkeep for AppState {
     fn quality_paused(&self, catalog: &dyn StackCatalog) -> bool {
         self.get_database(catalog.catalog().id.as_str())
             .is_some_and(|ctx| {
@@ -140,32 +186,16 @@ impl StackHost for AppState {
                     .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
             })
     }
-    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::wbpp_options::QueuedRun> {
-        self.jobs.wbpp_queue.journal_entries()
-    }
-    fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
-        crate::server::noise_model::install_state(self)
-    }
+
     fn sweep_masters(&self, catalog: &dyn StackCatalog, now: std::time::SystemTime) -> usize {
         self.get_database(catalog.catalog().id.as_str())
             .map_or(0, |ctx| {
                 crate::server::master_cleanup::sweep(self, &ctx, now)
             })
     }
-    fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>> {
-        AppState::all_databases(self)
-            .into_iter()
-            .map(|ctx| ctx as Arc<dyn StackCatalog>)
-            .collect()
-    }
-    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
-        AppState::get_database(self, id).map(|ctx| ctx as Arc<dyn StackCatalog>)
-    }
-    fn queue_master_preview(
-        self: &Arc<Self>,
-        preview: psf_guard_stack_preview::host::MasterPreview,
-    ) {
-        AppState::enqueue_preview(self, preview.into())
+
+    fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
+        crate::server::noise_model::install_state(self)
     }
 }
 

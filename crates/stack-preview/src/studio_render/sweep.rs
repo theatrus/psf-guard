@@ -258,7 +258,10 @@ pub fn forget(cache_dir: &Path, document_id: &str) {
 
 /// The ids of the database's documents, or none when its Studio folder
 /// cannot be read: that says nothing of which documents are gone.
-fn live_documents<S: StackHost>(state: &S, ctx: &dyn StackCatalog) -> Option<HashSet<String>> {
+fn live_documents<S: psf_guard_studio_pictures::host::StudioHost>(
+    state: &S,
+    ctx: &dyn StackCatalog,
+) -> Option<HashSet<String>> {
     let _one_at_a_time = state.lock_studio_documents();
     let listed = picture::documents(state, ctx)
         .ok()

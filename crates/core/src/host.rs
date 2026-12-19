@@ -134,3 +134,19 @@ impl<H: ServerSettings> ServerSettings for Arc<H> {
         (**self).registry_path()
     }
 }
+
+/// The server's image previews: how it encodes them, and its queue of
+/// previews to draw.
+pub trait PreviewQueue: Send + Sync + 'static {
+    /// How the server encodes image previews.
+    fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding;
+    /// Whether the preview at `cache_path` of the frame at `source_path` is
+    /// ready, being drawn or failed; `None` when it is not queued.
+    fn preview_status(
+        &self,
+        cache_path: &std::path::Path,
+        source_path: &std::path::Path,
+    ) -> Option<crate::preview_generation::GenerationStatus>;
+    /// Queues a calibration master's preview to be drawn.
+    fn queue_master_preview(self: &Arc<Self>, preview: crate::preview_generation::MasterPreview);
+}
