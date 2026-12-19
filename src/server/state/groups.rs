@@ -269,7 +269,7 @@ pub struct Jobs {
     /// Previews a person waits for, where the newest request wins.
     pub previews: crate::server::previews::Previews,
     /// What the storage passes keep between passes.
-    pub cache_budget: crate::server::cache_budget::CacheBudget,
+    pub cache_budget: psf_guard_stack_preview::cache_budget::CacheBudget,
     /// What the jobs route keeps between polls.
     pub route_cache: crate::server::jobs::JobsCache,
 }

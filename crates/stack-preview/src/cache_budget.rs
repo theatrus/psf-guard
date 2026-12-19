@@ -10,10 +10,10 @@
 //! reads each volume as `df` does and, when one is over, deletes from what
 //! lives on that volume only: image previews least recently used first, then
 //! what the server prepared and rendered of PSF Studio pictures (see
-//! [`psf_guard_stack_preview::studio_render`]), then
+//! [`crate::studio_render`]), then
 //! stack resume checkpoints a day old or more, then calibration masters
 //! unused for a week whose frames can build them again (see
-//! [`crate::server::master_cleanup`]), while no build runs. Stacks, color
+//! [`crate::master_cleanup`]), while no build runs. Stacks, color
 //! previews and WBPP masters are never culled: they are what the space is
 //! for.
 //!
@@ -24,8 +24,10 @@
 //! update it on read (`noatime`, NFS), so serving a cached preview sets it
 //! explicitly, at most once an hour per file.
 
-use crate::server::state::AppState;
+use crate::catalog::StackCatalog;
+use crate::host::StackHost;
 use psf_guard_core::config::StorageKind;
+use psf_guard_core::host::ServerRuntime;
 use psf_guard_core::storage::{self, PREVIEW_CATEGORIES};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -45,7 +47,7 @@ const CHECKPOINT_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often the volume is read.
 const PASS_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// How often each database's PSF Studio folder is swept: see
-/// [`psf_guard_stack_preview::studio_render::sweep`].
+/// [`crate::studio_render::sweep`].
 const STUDIO_SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// How long a volume's cache sizes are trusted: walking a large cache over
 /// NFS is slow, and only Settings shows them.
@@ -61,7 +63,7 @@ static LIMITS: [AtomicU8; 3] = [
 ];
 
 /// What the storage passes keep between passes, for the life of the server
-/// state that owns it (`AppState.jobs.cache_budget`).
+/// state that owns it ([`StackHost::cache_budget`]).
 #[derive(Default)]
 pub struct CacheBudget {
     /// Each volume's limit as the last pass worked it out, by device, so
@@ -78,7 +80,7 @@ pub struct CacheBudget {
     studio_swept: Mutex<Option<Instant>>,
     /// Cache folders a test lets pre-generation fill however full their
     /// volume is.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     lifted_for_test: Mutex<Vec<std::path::PathBuf>>,
 }
 
@@ -117,8 +119,8 @@ impl CacheBudget {
     /// volume is, so a test does not depend on the disk it runs on. The
     /// folder is kept by path, since Windows gives no device to key a
     /// volume's limit by.
-    #[cfg(test)]
-    pub(crate) fn lift_limit_for_test(&self, dir: &Path) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn lift_limit_for_test(&self, dir: &Path) {
         self.lifted_for_test.lock().unwrap().push(dir.to_path_buf());
     }
 }
@@ -128,7 +130,7 @@ impl CacheBudget {
 /// previews the next pass would delete. A preview someone opens is made
 /// either way. True when there is no limit or the volume cannot be read.
 pub fn room_for_previews(budget: &CacheBudget, cache_dir: &Path) -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if budget
         .lifted_for_test
         .lock()
@@ -193,23 +195,23 @@ pub use psf_stacking::hosted::note_served;
 
 /// Read every cache volume every few minutes and cull when one is over,
 /// once startup has settled.
-pub fn spawn(state: &Arc<AppState>) {
+pub fn spawn<H: StackHost>(state: &Arc<H>) {
     psf_guard_core::schedule::every(
         state,
         "cache budget",
         psf_guard_core::schedule::Every::after(Duration::from_secs(60), PASS_INTERVAL),
         |state| async move {
             // A pass under way finishes the files it is removing.
-            let work = state.shutdown.hold("cache budget pass");
+            let work = state.shutdown().hold("cache budget pass");
             let pass_state = Arc::clone(&state);
             let reports = tokio::task::spawn_blocking(move || {
                 let _work = work;
-                sweep_studio_when_due(&pass_state, Instant::now());
-                pass(&pass_state)
+                sweep_studio_when_due(&*pass_state, Instant::now());
+                pass(&*pass_state)
             })
             .await
             .unwrap_or_default();
-            record(&state.jobs.cache_budget, reports);
+            record(state.cache_budget(), reports);
         },
     );
 }
@@ -218,11 +220,10 @@ pub fn spawn(state: &Arc<AppState>) {
 /// pass's timer: the stores a picture no longer uses, rendered files nobody
 /// asked for in 30 days, temporary files a stopped server left, and the
 /// folders of deleted documents. Returns whether it swept.
-pub(crate) fn sweep_studio_when_due(state: &AppState, now: Instant) -> bool {
+pub fn sweep_studio_when_due<H: StackHost>(state: &H, now: Instant) -> bool {
     {
         let mut swept = state
-            .jobs
-            .cache_budget
+            .cache_budget()
             .studio_swept
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
@@ -232,14 +233,10 @@ pub(crate) fn sweep_studio_when_due(state: &AppState, now: Instant) -> bool {
         *swept = Some(now);
     }
     for ctx in state.all_databases() {
-        if state.shutdown.is_stopping() {
+        if state.shutdown().is_stopping() {
             break;
         }
-        psf_guard_stack_preview::studio_render::sweep::sweep_database(
-            state,
-            &ctx,
-            SystemTime::now(),
-        );
+        crate::studio_render::sweep::sweep_database(state, &*ctx, SystemTime::now());
     }
     true
 }
@@ -259,7 +256,7 @@ struct Folder {
     root: PathBuf,
     kinds: Vec<StorageKind>,
     /// The database, for the catalog the master step reads.
-    context: Option<Arc<crate::server::database_context::DatabaseContext>>,
+    context: Option<Arc<dyn StackCatalog>>,
 }
 
 impl Folder {
@@ -269,22 +266,23 @@ impl Folder {
 }
 
 /// Every database's storage folders, one entry per distinct folder.
-fn folders(state: &AppState) -> Vec<Folder> {
+fn folders<H: StackHost>(state: &H) -> Vec<Folder> {
     let mut folders: Vec<Folder> = Vec::new();
     for ctx in state.all_databases() {
+        let catalog = ctx.catalog();
         for (kind, path) in [
-            (StorageKind::Cache, &ctx.cache_dir_path),
-            (StorageKind::Stacks, &ctx.stack_root),
-            (StorageKind::Calibration, &ctx.calibration_root),
+            (StorageKind::Cache, &catalog.cache_dir_path),
+            (StorageKind::Stacks, &catalog.stack_root),
+            (StorageKind::Calibration, &catalog.calibration_root),
         ] {
             match folders
                 .iter_mut()
-                .find(|folder| folder.database == ctx.name && folder.path == *path)
+                .find(|folder| folder.database == catalog.name && folder.path == *path)
             {
                 Some(folder) => folder.kinds.push(kind),
                 None => folders.push(Folder {
-                    database: ctx.name.clone(),
-                    root: root_of(path, &ctx.id),
+                    database: catalog.name.clone(),
+                    root: root_of(path, &catalog.id),
                     path: path.clone(),
                     kinds: vec![kind],
                     context: Some(Arc::clone(&ctx)),
@@ -332,19 +330,19 @@ fn heading(folders: &[Folder], device: u64) -> Option<PathBuf> {
 }
 
 /// One pass over every volume: read it, cull if it is over, report.
-pub fn pass(state: &AppState) -> Vec<VolumeReport> {
+pub fn pass<H: StackHost>(state: &H) -> Vec<VolumeReport> {
     run_pass(state, true)
 }
 
 /// A pass right after a limit changed: previews and checkpoints may go at
 /// once, but masters wait for the regular pass, so letting go of a slider
 /// never deletes masters on the spot.
-pub fn pass_after_limit_change(state: &AppState) -> Vec<VolumeReport> {
+pub fn pass_after_limit_change<H: StackHost>(state: &H) -> Vec<VolumeReport> {
     run_pass(state, false)
 }
 
-fn run_pass(state: &AppState, masters: bool) -> Vec<VolumeReport> {
-    let budget = &state.jobs.cache_budget;
+fn run_pass<H: StackHost>(state: &H, masters: bool) -> Vec<VolumeReport> {
+    let budget = state.cache_budget();
     let _one_at_a_time = budget
         .pass
         .lock()
@@ -368,12 +366,12 @@ fn run_pass(state: &AppState, masters: bool) -> Vec<VolumeReport> {
     // the stack worker is reserved only when a volume needs masters removed.
     let no_build = || {
         masters
-            .then(|| state.jobs.stack_previews.try_maintenance_permit())
+            .then(|| state.stack_previews().try_maintenance_permit())
             .flatten()
     };
     // Read when a volume is over its limit, just before its candidates are
     // listed: the stores a PSF Studio picture's job waits for or works on.
-    let studio_in_use = || state.jobs.stack_previews.studio_renders.stores_in_use();
+    let studio_in_use = || state.stack_previews().studio_renders.stores_in_use();
     volumes
         .into_iter()
         .filter_map(|(device, folders)| {
@@ -558,11 +556,11 @@ struct Candidate {
 /// a week and rebuildable, least recently used first; masters a kept stack
 /// names come last.
 fn master_candidates(folders: &[Folder], device: u64, now: SystemTime) -> Vec<Candidate> {
-    let mut masters: Vec<psf_guard_stack_preview::master_cleanup::MasterCandidate> = folders
+    let mut masters: Vec<crate::master_cleanup::MasterCandidate> = folders
         .iter()
         .filter(|folder| folder.holds(StorageKind::Calibration))
         .filter_map(|folder| folder.context.as_ref())
-        .flat_map(|ctx| psf_guard_stack_preview::master_cleanup::lru_candidates(ctx, now))
+        .flat_map(|ctx| crate::master_cleanup::lru_candidates(ctx.catalog(), now))
         // Only what lives on this volume frees space on it.
         .filter(|master| device_of(&master.path) == Some(device))
         .collect();
@@ -623,9 +621,7 @@ fn studio_candidates(
 ) -> Vec<Candidate> {
     let mut candidates: Vec<Candidate> = caches
         .iter()
-        .flat_map(|cache| {
-            psf_guard_stack_preview::studio_render::sweep::candidates(cache, now, RECENT, in_use)
-        })
+        .flat_map(|cache| crate::studio_render::sweep::candidates(cache, now, RECENT, in_use))
         .map(|cullable| Candidate {
             paths: cullable.paths,
             bytes: cullable.bytes,
@@ -723,15 +719,15 @@ impl CacheSizes {
     }
 }
 
-pub(crate) use psf_stacking::hosted::tree_bytes;
+pub use psf_stacking::hosted::tree_bytes;
 
 /// The limit already resolved for a volume shared with other managed storage.
-pub(crate) fn limit_on_path(budget: &CacheBudget, path: &Path) -> Option<u8> {
+pub fn limit_on_path(budget: &CacheBudget, path: &Path) -> Option<u8> {
     device_of(path).and_then(|device| budget.volume_limits.lock().unwrap().get(&device).copied())
 }
 
 use psf_guard_core::volumes::{device_of, HEADROOM_PERCENT};
-pub(crate) use psf_stacking::hosted::available_bytes;
+pub use psf_stacking::hosted::available_bytes;
 use psf_stacking::hosted::{volume_usage, Usage};
 
 #[cfg(test)]
@@ -740,7 +736,9 @@ mod tests {
 
     #[test]
     fn studio_files_are_swept_once_an_hour() {
-        let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+        let state = crate::test_host::TestHost::new_for_test(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
         let now = Instant::now();
         assert!(sweep_studio_when_due(&state, now));
         assert!(!sweep_studio_when_due(

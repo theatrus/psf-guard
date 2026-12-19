@@ -329,7 +329,7 @@ fn view(state: &AppState) -> SkyMapsView {
         })
         .collect();
     SkyMapsView {
-        free_bytes: crate::server::cache_budget::available_bytes(existing(&own)),
+        free_bytes: psf_guard_stack_preview::cache_budget::available_bytes(existing(&own)),
         sets: install::SETS
             .iter()
             .map(|set: &Set| SetView {

@@ -42,6 +42,7 @@ pub struct TestJobs {
     pub wbpp_storage: crate::wbpp_storage::Manager,
     pub wbpp_cleanup:
         psf_guard_core::job_line::catalog::CatalogJobs<crate::wbpp_storage::Cleanup<TestHost>>,
+    pub cache_budget: crate::cache_budget::CacheBudget,
 }
 
 /// Where the test server's database registry is, when a test gives one.
@@ -227,6 +228,10 @@ impl StackHost for TestHost {
     ) -> &psf_guard_core::job_line::catalog::CatalogJobs<crate::wbpp_storage::Cleanup<TestHost>>
     {
         &self.jobs.wbpp_cleanup
+    }
+
+    fn cache_budget(&self) -> &crate::cache_budget::CacheBudget {
+        &self.jobs.cache_budget
     }
 
     fn volume_limit(&self, _path: &Path) -> Option<u8> {

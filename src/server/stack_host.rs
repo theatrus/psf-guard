@@ -115,8 +115,12 @@ impl StackHost for AppState {
         &self.jobs.catalogs.wbpp_storage
     }
 
+    fn cache_budget(&self) -> &psf_guard_stack_preview::cache_budget::CacheBudget {
+        &self.jobs.cache_budget
+    }
+
     fn volume_limit(&self, path: &std::path::Path) -> Option<u8> {
-        crate::server::cache_budget::limit_on_path(&self.jobs.cache_budget, path)
+        psf_guard_stack_preview::cache_budget::limit_on_path(&self.jobs.cache_budget, path)
     }
 }
 

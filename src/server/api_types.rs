@@ -497,7 +497,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<psf_guard_stack_preview::wbpp_storage::Report>(),
             declaration::<psf_guard_stack_preview::wbpp_run::PixInsightSettingsResponse>(),
             declaration::<crate::server::astrobin_export::AstroBinSettingsResponse>(),
-            declaration::<crate::server::cache_budget::VolumeReport>(),
+            declaration::<psf_guard_stack_preview::cache_budget::VolumeReport>(),
             declaration::<crate::server::storage_settings::StorageFolderResponse>(),
             declaration::<crate::server::storage_settings::StorageSettingsResponse>(),
             declaration::<crate::server::storage_settings::UpdateStorageSettingsRequest>(),

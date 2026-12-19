@@ -335,7 +335,10 @@ fn may_continue(state: &AppState, ctx: &DatabaseContext, job: &Job, stop: &Stop)
 }
 
 fn room_for_previews(state: &AppState, ctx: &DatabaseContext) -> bool {
-    crate::server::cache_budget::room_for_previews(&state.jobs.cache_budget, &ctx.cache_dir_path)
+    psf_guard_stack_preview::cache_budget::room_for_previews(
+        &state.jobs.cache_budget,
+        &ctx.cache_dir_path,
+    )
 }
 
 /// An image with previews to write. Its database row is read again for its

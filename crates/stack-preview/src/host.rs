@@ -21,6 +21,8 @@ pub trait StackHost:
     /// The builds, compositions and processing runs, and the line they
     /// wait in.
     fn stack_previews(&self) -> &super::StackPreviewManager<Self>;
+    /// The storage limits, and what the last storage pass found.
+    fn cache_budget(&self) -> &crate::cache_budget::CacheBudget;
     /// The scheduled stack refreshes.
     fn auto_stacks(&self) -> &super::automatic::AutomaticStackRefresh;
     /// The remote workers and the tools on this computer.

@@ -5,7 +5,6 @@ mod api_types;
 pub mod astrobin_export;
 pub mod auth;
 pub mod backup_job;
-pub mod cache_budget;
 pub mod catalog_files;
 pub mod catalog_install;
 pub mod catalog_jobs;
@@ -167,7 +166,7 @@ fn apply_registry_settings(registry: &psf_guard_core::db_registry::DbRegistry) {
     psf_guard_stack_preview::automatic::configure_from_registry(registry.stacking.as_ref());
     psf_guard_core::scoring_defaults::configure(registry.scoring.as_ref());
     psf_guard_quality::star_detection::configure(registry.star_detection.as_ref());
-    cache_budget::configure(registry.storage.as_ref());
+    psf_guard_stack_preview::cache_budget::configure(registry.storage.as_ref());
     noise_model::configure(registry.noise_model.as_ref());
     sky_map_admin::configure(registry.sky_maps.as_ref());
     psf_guard_core::alert_settings::configure(registry.alerts.as_ref());
@@ -592,7 +591,7 @@ async fn run_server_internal(
     }
 
     // Keep the cache's volume under its limit, culling previews first.
-    cache_budget::spawn(&state);
+    psf_guard_stack_preview::cache_budget::spawn(&state);
     // Remove superseded stacks in every database, not only those building.
     psf_guard_stack_preview::spawn_janitor(&state);
     // Scan newly arrived frames where a database asks for it.

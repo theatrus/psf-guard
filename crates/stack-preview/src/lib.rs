@@ -9,6 +9,7 @@ pub mod activity;
 pub mod artifact;
 pub mod automatic;
 pub mod build_set;
+pub mod cache_budget;
 pub mod calibration_masters;
 pub mod catalog;
 pub mod color;
