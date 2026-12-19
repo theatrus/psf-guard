@@ -41,6 +41,7 @@ pub mod sky_map_install;
 pub mod sky_maps;
 pub mod sky_preview;
 pub mod slug;
+pub mod storage;
 pub mod ts_sync_settings;
 pub mod user_preferences;
 pub mod wbpp_options;

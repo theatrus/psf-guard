@@ -368,7 +368,7 @@ pub fn runs_folder(
     if let Some(export_dir) = export_dir {
         return export_dir.join("wbpp");
     }
-    stack_root.join(crate::server::storage::WBPP_RUNS)
+    stack_root.join(psf_guard_core::storage::WBPP_RUNS)
 }
 
 /// Whether `path` lies inside `folder`: lexically, with no `..` to climb
@@ -416,7 +416,7 @@ pub fn run_root(
     if let Some(export_dir) = export_dir {
         return export_dir.join("wbpp");
     }
-    stack_root.join(crate::server::storage::WBPP_RUNS)
+    stack_root.join(psf_guard_core::storage::WBPP_RUNS)
 }
 
 /// GET /api/settings/pixinsight

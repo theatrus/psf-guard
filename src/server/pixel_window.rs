@@ -79,7 +79,7 @@ mod tests {
         )
         .unwrap();
         let job_id = "a".repeat(64);
-        let job = crate::server::storage::stacks(&catalog.stack_root).join(&job_id);
+        let job = psf_guard_core::storage::stacks(&catalog.stack_root).join(&job_id);
         std::fs::create_dir_all(&job).unwrap();
         std::fs::rename(stack(dir.path()), job.join("group-0.fits")).unwrap();
         let state = crate::server::state::AppState::new_for_test(

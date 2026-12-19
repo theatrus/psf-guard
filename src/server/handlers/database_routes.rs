@@ -380,7 +380,7 @@ pub async fn update_database_route(
     // and masters carry over to the new identity. Failure is non-fatal:
     // worst case they are generated again under the new slug.
     let renamed = (new_id != db_id).then(|| {
-        crate::server::storage::relocate::rename_database(&state.storage_roots, &db_id, &new_id)
+        psf_guard_core::storage::relocate::rename_database(&state.storage_roots, &db_id, &new_id)
     });
     for failure in renamed.iter().flat_map(|renamed| &renamed.failures) {
         tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
@@ -394,7 +394,7 @@ pub async fn update_database_route(
         .map_err(|e| AppError::BadRequest(format!("opening database: {}", e)))?,
     );
     if renamed.is_some_and(|renamed| renamed.calibration_moved) {
-        crate::server::storage::relocate::follow_master_rows(
+        psf_guard_core::storage::relocate::follow_master_rows(
             &new_ctx,
             &state.storage_roots.calibration.join(&db_id),
             &new_ctx.calibration_root,

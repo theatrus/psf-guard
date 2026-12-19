@@ -78,7 +78,6 @@ pub mod stack_settings;
 pub mod star_detection_settings;
 pub mod state;
 pub mod static_file_service;
-pub mod storage;
 pub mod storage_settings;
 #[cfg(test)]
 mod studio_documents_tests;
@@ -351,7 +350,7 @@ async fn run_server_internal(
     // the desktop app may still have the old one's background work writing.
     let allow_moves = !SERVER_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst);
     let startup_storage = tokio::task::spawn_blocking(move || {
-        storage::prepare(
+        psf_guard_core::storage::prepare(
             &storage_config,
             registry_for_storage.as_deref(),
             allow_moves,
@@ -360,21 +359,21 @@ async fn run_server_internal(
     .await?;
     for note in &startup_storage.notes {
         match note {
-            storage::StorageNote::Moved(note) => tracing::info!("{note}"),
-            storage::StorageNote::Problem(note) => tracing::warn!("{note}"),
+            psf_guard_core::storage::StorageNote::Moved(note) => tracing::info!("{note}"),
+            psf_guard_core::storage::StorageNote::Problem(note) => tracing::warn!("{note}"),
         }
     }
     tracing::info!(
         "Cache directory: {}",
-        storage::shown_with_full_path(&startup_storage.roots.cache)
+        psf_guard_core::storage::shown_with_full_path(&startup_storage.roots.cache)
     );
     tracing::info!(
         "Stack directory: {}",
-        storage::shown_with_full_path(&startup_storage.roots.stacks)
+        psf_guard_core::storage::shown_with_full_path(&startup_storage.roots.stacks)
     );
     tracing::info!(
         "Calibration master directory: {}",
-        storage::shown_with_full_path(&startup_storage.roots.calibration)
+        psf_guard_core::storage::shown_with_full_path(&startup_storage.roots.calibration)
     );
     // Read after the storage step, which may have recorded the folders.
     let registry = config
@@ -472,7 +471,7 @@ async fn run_server_internal(
             });
             for (slug, from, to) in &startup_storage.calibration_moves {
                 if let Some(ctx) = state.get_database(slug) {
-                    storage::relocate::follow_master_rows(&ctx, from, to);
+                    psf_guard_core::storage::relocate::follow_master_rows(&ctx, from, to);
                 }
             }
             // Shares chosen in Settings sit over the config file's.
@@ -833,7 +832,7 @@ fn stale_format_bytes(
     cache_dir: &std::path::Path,
     keeping: psf_guard_core::preview_format::PreviewFormat,
 ) -> u64 {
-    crate::server::storage::ENCODED_PREVIEW_CATEGORIES
+    psf_guard_core::storage::ENCODED_PREVIEW_CATEGORIES
         .iter()
         .flat_map(|category| std::fs::read_dir(cache_dir.join(category)))
         .flatten()

@@ -224,7 +224,7 @@ pub async fn clear_calibration_masters(
         .acquire_maintenance_permit()
         .await
         .map_err(AppError::Conflict)?;
-    let master_root = crate::server::storage::calibration_masters(&ctx.calibration_root);
+    let master_root = psf_guard_core::storage::calibration_masters(&ctx.calibration_root);
     if master_root.exists() {
         tokio::fs::remove_dir_all(&master_root)
             .await

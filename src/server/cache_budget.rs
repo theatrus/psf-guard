@@ -25,8 +25,8 @@
 //! explicitly, at most once an hour per file.
 
 use crate::server::state::AppState;
-use crate::server::storage::{self, PREVIEW_CATEGORIES};
 use psf_guard_core::config::StorageKind;
+use psf_guard_core::storage::{self, PREVIEW_CATEGORIES};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

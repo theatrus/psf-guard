@@ -290,7 +290,7 @@ pub async fn update_storage_folders(
     .map_err(|error| AppError::InternalError(format!("folder check failed: {error}")))?
     .map_err(AppError::BadRequest)?;
 
-    let moves = crate::server::storage::planned_moves(&in_use, &next, &sources);
+    let moves = psf_guard_core::storage::planned_moves(&in_use, &next, &sources);
     update_registry(&state, |registry| {
         store(registry, |storage| {
             for (kind, value) in chosen_now.drain(..) {

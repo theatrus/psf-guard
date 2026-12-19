@@ -416,7 +416,9 @@ fn roots_while_locked(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
             &ctx.id,
         )));
         // Include the former location after a setting or storage-root change.
-        roots.insert(resolved(&ctx.stack_root.join(super::storage::WBPP_RUNS)));
+        roots.insert(resolved(
+            &ctx.stack_root.join(psf_guard_core::storage::WBPP_RUNS),
+        ));
         if let Some(export) = &ctx.settings.export_dir {
             roots.insert(resolved(&export.join("wbpp")));
         }

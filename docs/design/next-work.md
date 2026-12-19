@@ -666,6 +666,11 @@ Flat-history exchange (`psf_guard_sync::flat_history`) uses the same
 traits. With it the sync group is in the crate (2026-12-19). Next: the
 calibration crate, then the catalog group.
 
+The calibration move started on 2026-12-19. The folder layout below each
+catalog's roots (`storage`, with its `relocate` step) moved to
+`psf_guard_core::storage`, since the calibration and catalog crates both
+read it.
+
 ### Split `crates/core` into domain crates
 
 Item 10 moves shared pieces into `crates/core`, so it grew from 94,900

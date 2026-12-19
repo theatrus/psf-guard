@@ -2871,7 +2871,7 @@ mod http_tests {
             dir.path().join("cache"),
         )
         .unwrap();
-        let stacks = crate::server::storage::stacks(&catalog.stack_root);
+        let stacks = psf_guard_core::storage::stacks(&catalog.stack_root);
         std::fs::create_dir_all(&stacks).unwrap();
         std::fs::write(
             stacks.join("latest-project-1.json"),

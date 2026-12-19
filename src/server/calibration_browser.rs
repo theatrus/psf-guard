@@ -29,12 +29,12 @@ use crate::server::extract::DbContext;
 use crate::server::image_artifacts::generating_response;
 use crate::server::preview_queue::{GenJob, GenKind};
 use crate::server::state::AppState;
-use crate::server::storage::CALIBRATION_PREVIEWS;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::serve_cached_png;
 use psf_guard_core::preview_generation::GenerationStatusBatch;
 use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
+use psf_guard_core::storage::CALIBRATION_PREVIEWS;
 use psf_guard_stack_preview::calibration_masters::{
     self as stack_masters, DisplayOptions, MasterUsage,
 };

@@ -174,11 +174,7 @@ pub fn rename_database(roots: &StorageRoots, old_id: &str, new_id: &str) -> Rena
 /// Point a database's calibration master rows at the folder its masters
 /// moved to. Logged, never raised: a row left behind only means that master
 /// is built again.
-pub fn follow_master_rows(
-    ctx: &crate::server::database_context::DatabaseContext,
-    from: &Path,
-    to: &Path,
-) {
+pub fn follow_master_rows(ctx: &crate::catalog::Catalog, from: &Path, to: &Path) {
     let connection = ctx.db();
     let Ok(mut connection) = connection.lock() else {
         return;
