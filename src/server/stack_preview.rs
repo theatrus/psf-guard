@@ -92,11 +92,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::acquisition_context::FramingResolver;
 use crate::db::Database;
+use crate::exposure_groups::{ExposureGroup, ProjectExposureGroups};
 use crate::models::AcquiredImage;
 use crate::sequence_analysis::{
     extract_light_metrics, ImageQualityResult, SequenceAnalyzer, SequenceAnalyzerConfig,
 };
-use crate::server::exposure_groups::{ExposureGroup, ProjectExposureGroups};
 use crate::server::extract::DbContext;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
@@ -1657,7 +1657,7 @@ impl<S: StackHost> Default for StackPreviewManager<S> {
 /// can arrive as a number or as text, so take the first that reads as a finite
 /// positive number.
 fn exposure_seconds_from_metadata(metadata_json: &str) -> f64 {
-    crate::server::exposure_groups::exposure_seconds_from_metadata(metadata_json).unwrap_or(0.0)
+    crate::exposure_groups::exposure_seconds_from_metadata(metadata_json).unwrap_or(0.0)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2875,7 +2875,7 @@ fn group_matches_project_exposures(
     // A stack made on a comet matches as the stack of its frames' own
     // exposure group does.
     let key = exposure_group_key(group)
-        .map(|key| crate::server::exposure_groups::comet_base_key(key).unwrap_or(Some(key)))
+        .map(|key| crate::exposure_groups::comet_base_key(key).unwrap_or(Some(key)))
         .unwrap_or(None);
     if !current.settings.split_exposure_groups {
         return key.is_none();

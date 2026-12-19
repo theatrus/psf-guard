@@ -1889,14 +1889,24 @@ mod tests {
         let before = {
             let db = ctx.db();
             let conn = db.lock().unwrap();
-            crate::server::exposure_groups::cached_project_groups(&ctx, &conn, 1).unwrap()
+            crate::server::exposure_groups::cached_project_groups(
+                &ctx.exposure_groups_cache,
+                &conn,
+                1,
+            )
+            .unwrap()
         };
         let shared = ctx.clone();
         ctx.reopen();
         let after = {
             let db = shared.db();
             let conn = db.lock().unwrap();
-            crate::server::exposure_groups::cached_project_groups(&shared, &conn, 1).unwrap()
+            crate::server::exposure_groups::cached_project_groups(
+                &shared.exposure_groups_cache,
+                &conn,
+                1,
+            )
+            .unwrap()
         };
         assert!(!Arc::ptr_eq(&before, &after));
     }

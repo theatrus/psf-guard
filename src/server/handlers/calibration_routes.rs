@@ -366,7 +366,7 @@ pub async fn get_image_calibration(
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
         let nights = crate::server::sky_coverage::cached_light_nights(
-            &ctx,
+            &ctx.exposure_groups_cache,
             &conn,
             nights_view(query.nights.as_deref()),
         )?;

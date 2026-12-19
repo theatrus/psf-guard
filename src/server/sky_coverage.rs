@@ -222,72 +222,7 @@ fn load_lights(conn: &Connection) -> rusqlite::Result<Vec<LightRow>> {
 
 pub use psf_stacking::hosted::{catalog_night_boundary, night_boundary, night_of};
 
-/// [`catalog_night_boundary`], kept until the catalog next changes, so the
-/// stats the Library and Images read for every catalog do not scan each
-/// capture time on the shared connection. Any write, such as a new frame,
-/// recomputes it; noon UTC when the lights cannot be read.
-///
-/// The caller holds this context's connection mutex, as for
-/// [`super::exposure_groups::cached_project_groups`].
-pub fn cached_night_boundary(
-    ctx: &super::database_context::DatabaseContext,
-    conn: &rusqlite::Connection,
-) -> Result<i64, psf_guard_api::error::AppError> {
-    use super::exposure_groups::CatalogRevision;
-    let revision = CatalogRevision::read(conn)?;
-    let mut cache = ctx
-        .exposure_groups_cache
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((cached, boundary)) = cache.night_boundary
-        && cached == revision
-    {
-        return Ok(boundary);
-    }
-    let boundary = catalog_night_boundary(conn).unwrap_or(12 * 3_600);
-    cache.night_boundary =
-        (CatalogRevision::read(conn)? == revision).then_some((revision, boundary));
-    Ok(boundary)
-}
-
-/// Where each profile's lights split ([`crate::calibration::LightNights`])
-/// for a view's override, kept until the catalog or the settings change,
-/// so the image list does not read the rig tables on every request. The
-/// caller holds this context's connection mutex, as for
-/// [`cached_night_boundary`].
-pub fn cached_light_nights(
-    ctx: &super::database_context::DatabaseContext,
-    conn: &rusqlite::Connection,
-    view: Option<crate::calibration::LightNightSplit>,
-) -> Result<std::sync::Arc<crate::calibration::LightNights>, psf_guard_api::error::AppError> {
-    use super::exposure_groups::CatalogRevision;
-    let revision = CatalogRevision::read(conn)?;
-    let rules = crate::calibration::rule_book().digest();
-    {
-        let cache = ctx
-            .exposure_groups_cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((cached, cached_rules, nights)) = cache.light_nights.get(&view)
-            && *cached == revision
-            && *cached_rules == rules
-        {
-            return Ok(std::sync::Arc::clone(nights));
-        }
-    }
-    let catalog = cached_night_boundary(ctx, conn)?;
-    let nights = std::sync::Arc::new(crate::calibration::LightNights::load_with_catalog(
-        conn, catalog, view,
-    ));
-    if CatalogRevision::read(conn)? == revision {
-        ctx.exposure_groups_cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .light_nights
-            .insert(view, (revision, rules, std::sync::Arc::clone(&nights)));
-    }
-    Ok(nights)
-}
+pub use crate::exposure_groups::{cached_light_nights, cached_night_boundary};
 
 fn assemble(
     targets: Vec<TargetRow>,
@@ -1061,13 +996,18 @@ mod tests {
         let shared = ctx.db();
         let conn = shared.lock().unwrap();
 
-        let first = cached_light_nights(&ctx, &conn, None).unwrap();
+        let first = cached_light_nights(&ctx.exposure_groups_cache, &conn, None).unwrap();
         assert_eq!(first.of_profile(Some("home")).source, NightSource::Site);
         assert!(Arc::ptr_eq(
             &first,
-            &cached_light_nights(&ctx, &conn, None).unwrap()
+            &cached_light_nights(&ctx.exposure_groups_cache, &conn, None).unwrap()
         ));
-        let by_catalog = cached_light_nights(&ctx, &conn, Some(LightNightSplit::Catalog)).unwrap();
+        let by_catalog = cached_light_nights(
+            &ctx.exposure_groups_cache,
+            &conn,
+            Some(LightNightSplit::Catalog),
+        )
+        .unwrap();
         assert_eq!(
             by_catalog.of_profile(Some("home")).source,
             NightSource::Catalog
@@ -1081,7 +1021,7 @@ mod tests {
             )]),
             std::collections::BTreeMap::new(),
         )));
-        let changed = cached_light_nights(&ctx, &conn, None).unwrap();
+        let changed = cached_light_nights(&ctx.exposure_groups_cache, &conn, None).unwrap();
         set_test_rule_book(None);
         assert!(!Arc::ptr_eq(&first, &changed));
         assert_eq!(
@@ -1090,14 +1030,14 @@ mod tests {
         );
 
         // A write to the catalog, such as a rig bound to another profile.
-        let before = cached_light_nights(&ctx, &conn, None).unwrap();
+        let before = cached_light_nights(&ctx.exposure_groups_cache, &conn, None).unwrap();
         conn.execute(
             "INSERT INTO psf_guard_rig_binding (binding_uuid, rig_uuid, profile_id, created_at)
              SELECT 'b2', rig_uuid, 'away', 0 FROM psf_guard_rig_binding LIMIT 1",
             [],
         )
         .unwrap();
-        let after = cached_light_nights(&ctx, &conn, None).unwrap();
+        let after = cached_light_nights(&ctx.exposure_groups_cache, &conn, None).unwrap();
         assert!(!Arc::ptr_eq(&before, &after));
         assert_eq!(after.of_profile(Some("away")).source, NightSource::Site);
     }
@@ -1318,9 +1258,12 @@ mod tests {
         );
         let db = ctx.db();
         let conn = db.lock().unwrap();
-        let first = cached_night_boundary(&ctx, &conn).unwrap();
+        let first = cached_night_boundary(&ctx.exposure_groups_cache, &conn).unwrap();
         assert_eq!(first, catalog_night_boundary(&conn).unwrap());
-        assert_eq!(cached_night_boundary(&ctx, &conn).unwrap(), first);
+        assert_eq!(
+            cached_night_boundary(&ctx.exposure_groups_cache, &conn).unwrap(),
+            first
+        );
         // A frame in the quiet afternoon (20:00 UTC) moves the split.
         writer
             .execute(
@@ -1328,7 +1271,7 @@ mod tests {
                 [local(0, 13, 20, 0)],
             )
             .unwrap();
-        let moved = cached_night_boundary(&ctx, &conn).unwrap();
+        let moved = cached_night_boundary(&ctx.exposure_groups_cache, &conn).unwrap();
         assert_ne!(moved, first);
         assert_eq!(moved, catalog_night_boundary(&conn).unwrap());
     }

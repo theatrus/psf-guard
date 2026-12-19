@@ -453,7 +453,7 @@ pub struct StackColorSource {
     #[serde(default)]
     pub label: String,
     #[serde(default)]
-    pub exposure_group: Option<crate::server::exposure_groups::ExposureGroup>,
+    pub exposure_group: Option<crate::exposure_groups::ExposureGroup>,
     pub job_id: String,
     pub group_index: usize,
     pub artifact_revision: String,

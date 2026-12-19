@@ -1493,7 +1493,7 @@ pub(super) fn prepare_whole(
         }
 
         let comet_exposure_group = comet.map(|_| {
-            crate::server::exposure_groups::ExposureGroup::on_the_comet(
+            crate::exposure_groups::ExposureGroup::on_the_comet(
                 exposure_group.as_ref(),
                 exposure_group_key.is_some(),
             )

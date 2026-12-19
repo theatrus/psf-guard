@@ -497,7 +497,7 @@ fn exposure_candidates_require_an_explicit_current_source() {
     ];
     for (index, group) in groups.iter_mut().enumerate() {
         let seconds = if index == 1 { 300.0 } else { 30.0 };
-        group.group.exposure_group = Some(crate::server::exposure_groups::ExposureGroup {
+        group.group.exposure_group = Some(crate::exposure_groups::ExposureGroup {
             key: format!("{seconds}"),
             label: format!("{seconds} s"),
             min_seconds: Some(seconds),

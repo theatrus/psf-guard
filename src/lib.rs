@@ -8,14 +8,15 @@ pub mod worker;
 pub use psf_guard_core::{
     acquisition_context, alert_message, alert_settings, astrobin, astrometry, auth_registry,
     backup, catalog, catalog_identity, catalog_journal, comet_targets, commands, config,
-    db_registry, debug, ephemeris, file_body, flat_history, forecast, frame_derivatives,
-    frame_stars, grading, host, image_analysis, imported_copies, job_line, nina_metadata,
-    photometry, pixel_window, pixinsight, preview_format, processing_setups, remote_audit,
-    remote_upload_response, remote_upload_template, remote_work, renamed_lights, satellites,
-    schedule, scheduler_connection, scheduler_sync, scoring_defaults, sequence_analysis,
-    server_files, shutdown, sky_map_install, sky_maps, sky_preview, slug, spatial_analysis,
-    star_detection, studio_documents, studio_home, sync_plugin, sync_sequence, template_repeats,
-    ts_guids, ts_sync, user_preferences, wbpp_output, web_step_defaults, workers, zero_point,
+    db_registry, debug, ephemeris, exposure_groups, file_body, flat_history, forecast,
+    frame_derivatives, frame_stars, grading, host, image_analysis, imported_copies, job_line,
+    nina_metadata, photometry, pixel_window, pixinsight, preview_format, processing_setups,
+    remote_audit, remote_upload_response, remote_upload_template, remote_work, renamed_lights,
+    satellites, schedule, scheduler_connection, scheduler_sync, scoring_defaults,
+    sequence_analysis, server_files, shutdown, sky_map_install, sky_maps, sky_preview, slug,
+    spatial_analysis, star_detection, studio_documents, studio_home, sync_plugin, sync_sequence,
+    template_repeats, ts_guids, ts_sync, user_preferences, wbpp_output, web_step_defaults, workers,
+    zero_point,
 };
 pub use psf_studio_core::verified_download;
 

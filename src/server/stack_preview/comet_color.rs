@@ -103,23 +103,25 @@ pub(super) fn comet_stacks(
             .exposure_group
             .as_ref()
             .map(|group| group.key.as_str());
-        let mut candidates =
-            target
-                .comets
-                .iter()
-                .filter(|comet| comet.source.filter_name == source.filter_name)
-                .filter(|comet| {
-                    match comet.source.exposure_group.as_ref().and_then(|group| {
-                        crate::server::exposure_groups::comet_base_key(&group.key)
-                    }) {
-                        // A project that splits exposure groups keys the comet
-                        // stack by its star stack's group.
-                        Some(Some(base)) => Some(base) == source_key,
-                        Some(None) => true,
-                        None => false,
-                    }
-                })
-                .collect::<Vec<_>>();
+        let mut candidates = target
+            .comets
+            .iter()
+            .filter(|comet| comet.source.filter_name == source.filter_name)
+            .filter(|comet| {
+                match comet
+                    .source
+                    .exposure_group
+                    .as_ref()
+                    .and_then(|group| crate::exposure_groups::comet_base_key(&group.key))
+                {
+                    // A project that splits exposure groups keys the comet
+                    // stack by its star stack's group.
+                    Some(Some(base)) => Some(base) == source_key,
+                    Some(None) => true,
+                    None => false,
+                }
+            })
+            .collect::<Vec<_>>();
         if candidates.len() > 1 {
             candidates.retain(|comet| comet.source.reference_image_id == source.reference_image_id);
         }
@@ -406,7 +408,7 @@ mod tests {
             role,
             filter_name: filter.into(),
             label: filter.into(),
-            exposure_group: Some(crate::server::exposure_groups::ExposureGroup {
+            exposure_group: Some(crate::exposure_groups::ExposureGroup {
                 key: key.into(),
                 label: "30 s".into(),
                 min_seconds: Some(30.0),

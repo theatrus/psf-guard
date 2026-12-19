@@ -37,19 +37,13 @@ pub trait StackCatalog: Send + Sync + 'static {
         conn: &Connection,
         project_id: i32,
         mosaic: bool,
-    ) -> Result<
-        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
-        psf_guard_api::error::AppError,
-    >;
+    ) -> Result<Arc<crate::exposure_groups::ProjectExposureGroups>, psf_guard_api::error::AppError>;
     /// A project's exposure groups, with each panel of a mosaic apart.
     fn project_exposure_groups(
         &self,
         conn: &Connection,
         project_id: i32,
-    ) -> Result<
-        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
-        psf_guard_api::error::AppError,
-    >;
+    ) -> Result<Arc<crate::exposure_groups::ProjectExposureGroups>, psf_guard_api::error::AppError>;
     /// The spatial metrics measured on the catalog's frames.
     fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore;
     /// The outside stacking run under way in the catalog, with its process id.
@@ -100,7 +94,7 @@ macro_rules! forward_stack_catalog {
                 project_id: i32,
                 mosaic: bool,
             ) -> Result<
-                Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+                Arc<crate::exposure_groups::ProjectExposureGroups>,
                 psf_guard_api::error::AppError,
             > {
                 let $this = self;
@@ -111,7 +105,7 @@ macro_rules! forward_stack_catalog {
                 conn: &Connection,
                 project_id: i32,
             ) -> Result<
-                Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+                Arc<crate::exposure_groups::ProjectExposureGroups>,
                 psf_guard_api::error::AppError,
             > {
                 let $this = self;

@@ -1161,7 +1161,7 @@ mod tests {
             } else {
                 300.0
             };
-            sources[0].exposure_group = Some(crate::server::exposure_groups::ExposureGroup {
+            sources[0].exposure_group = Some(crate::exposure_groups::ExposureGroup {
                 key: seconds.to_string(),
                 label: format!("{seconds} s"),
                 min_seconds: Some(seconds),
@@ -1189,7 +1189,7 @@ mod tests {
             } else {
                 300.0
             };
-            sources[0].exposure_group = Some(crate::server::exposure_groups::ExposureGroup {
+            sources[0].exposure_group = Some(crate::exposure_groups::ExposureGroup {
                 key: seconds.to_string(),
                 label: format!("{seconds} s"),
                 min_seconds: Some(seconds),

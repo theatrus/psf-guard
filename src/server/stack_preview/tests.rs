@@ -303,7 +303,7 @@ fn latest_exposure_groups_are_independent_and_replace_only_their_own_family() {
 
 #[test]
 fn latest_group_must_match_the_current_project_setting_and_every_input() {
-    use crate::server::exposure_groups::ProjectProcessingSettings;
+    use crate::exposure_groups::ProjectProcessingSettings;
     let short = exposure_group("short", 10.0);
     let mut current = ProjectExposureGroups {
         settings: ProjectProcessingSettings {
@@ -340,7 +340,7 @@ fn old_stack_groups_without_exposure_metadata_remain_readable() {
 
 #[test]
 fn successful_split_publish_retires_only_obsolete_split_families() {
-    use crate::server::exposure_groups::ProjectProcessingSettings;
+    use crate::exposure_groups::ProjectProcessingSettings;
     let cache = tempfile::tempdir().unwrap();
     let unsplit = ready_group(42, "Ha", 1);
     let mut old_short = ready_group(42, "Ha", 1);

@@ -18,6 +18,7 @@ pub mod config;
 pub mod db_registry;
 pub mod debug;
 pub mod ephemeris;
+pub mod exposure_groups;
 pub mod file_body;
 pub mod flat_history;
 pub mod forecast;

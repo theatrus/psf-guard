@@ -104,7 +104,8 @@ pub struct AstroBinFilterMapResponse {
 }
 
 fn seen_filters(ctx: &DbContext, conn: &rusqlite::Connection) -> Result<Vec<SeenFilter>, AppError> {
-    let boundary = crate::server::sky_coverage::cached_night_boundary(ctx, conn)?;
+    let boundary =
+        crate::server::sky_coverage::cached_night_boundary(&ctx.exposure_groups_cache, conn)?;
     crate::astrobin::seen_filters(conn, boundary)
         .map_err(|error| AppError::InternalError(format!("reading filter names: {error:#}")))
 }

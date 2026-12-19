@@ -209,7 +209,12 @@ impl StackCatalog for DatabaseContext {
         Arc<crate::server::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
     > {
-        crate::server::exposure_groups::cached_groups(self, conn, project_id, mosaic)
+        crate::server::exposure_groups::cached_groups(
+            &self.exposure_groups_cache,
+            conn,
+            project_id,
+            mosaic,
+        )
     }
     fn project_exposure_groups(
         &self,
@@ -219,7 +224,11 @@ impl StackCatalog for DatabaseContext {
         Arc<crate::server::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
     > {
-        crate::server::exposure_groups::cached_project_groups(self, conn, project_id)
+        crate::server::exposure_groups::cached_project_groups(
+            &self.exposure_groups_cache,
+            conn,
+            project_id,
+        )
     }
     fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore {
         &self.spatial_metrics
