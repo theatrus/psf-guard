@@ -364,14 +364,14 @@ async fn retry_recovers_a_committed_ts_transfer_whose_receipt_was_interrupted() 
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
     let mut request = record.request.clone();
     request.dry_run = false;
-    crate::server::handlers::execute_scheduler_sync_paths(
+    crate::server::scheduler_sync_run::execute_scheduler_sync_paths(
         &a.f.state,
         source,
         a.f._dir.path().join("TargetScheduler.sqlite"),
         "rig".into(),
         "ts:rig".into(),
         request,
-        crate::server::handlers::SyncGuardMode::Apply {
+        crate::server::scheduler_sync_run::SyncGuardMode::Apply {
             destination_fingerprint: record.destination_fingerprint,
         },
     )

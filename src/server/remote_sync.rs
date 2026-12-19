@@ -45,8 +45,8 @@ use crate::server::{
         error_has_sqlite_failure, error_is_sqlite_contention, error_is_sqlite_operational_failure,
         DatabaseContext,
     },
-    handlers::{execute_scheduler_sync_paths, SyncGuardMode},
     rig_plugins::WaitingRows,
+    scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode},
     state::AppState,
 };
 use crate::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;

@@ -4,11 +4,11 @@ use crate::server::image_artifacts::*;
 use crate::server::import_run::*;
 use crate::server::quality_scan_work::*;
 use crate::server::registry_edits::*;
+use crate::server::scheduler_sync_run::*;
 pub use annotated::{
     get_annotated_image, get_psf_visualization, post_generation_status, GenStatusItem,
     GenerationStatusBatch, GenerationStatusRequest, PsfMultiOptions,
 };
-use anyhow::Context as _;
 use axum::{
     extract::{Extension, Path, Query, State},
     http::{
@@ -36,14 +36,13 @@ pub use quality_scan_routes::{get_spatial_scan_progress, start_spatial_scan};
 pub use sequence::{analyze_sequence, get_image_quality};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path as FsPath, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 pub use sync_routes::{
     apply_sync_database_preview_route, delete_sync_database_preview_route,
     get_sync_database_preview_route, list_sync_database_previews_route,
     preview_sync_database_route, refresh_sync_database_preview_route, sync_database_route,
 };
-pub(crate) use sync_routes::{execute_scheduler_sync_paths, SyncGuardMode};
 use tokio::fs::File;
 use tokio::io::AsyncReadExt;
 
@@ -52,9 +51,7 @@ use crate::models::{GradingStatus, OverallDesiredStats, ProjectDesiredStats};
 use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::scheduler_sync::*;
 use crate::server::api::*;
-use crate::server::database_context::{
-    error_has_sqlite_failure, error_is_sqlite_contention, DatabaseContext,
-};
+use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::response::{ApiResponse, Updated};

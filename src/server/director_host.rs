@@ -9,7 +9,7 @@ use psf_guard_api::error::AppError;
 use crate::job_line::latest::LatestRun;
 use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use crate::server::database_context::DatabaseContext;
-use crate::server::handlers::{execute_scheduler_sync_paths, SyncGuardMode};
+use crate::server::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::AppState;
 use crate::star_detection::plugin_snapshot::{PluginProfileRequest, PluginProfileResponse};

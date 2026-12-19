@@ -1,4 +1,5 @@
 use super::*;
+use axum::{http::StatusCode, response::IntoResponse};
 use rusqlite::ffi::{Error as FfiError, SQLITE_BUSY, SQLITE_LOCKED};
 
 #[test]
