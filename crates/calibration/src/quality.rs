@@ -7,7 +7,7 @@
 //! after an import, after a forget, and two minutes after remote uploads
 //! stop arriving, so a batch sent one frame at a time shares a pass. When it
 //! ends, the calibration health of every project is judged again (see
-//! [`crate::server::calibration_health`]). A pass measures only the frames
+//! [`crate::health`]). A pass measures only the frames
 //! it found when it began, so a request while one runs makes it run once
 //! more when it ends.
 //!
@@ -17,17 +17,18 @@
 //! frame's read overlaps another's measuring. Seiza runs on those workers
 //! alone, and each frame waits while interactive work runs.
 
-use crate::server::extract::DbContext;
-use crate::server::state::AppState;
+use crate::host::CalibrationHost;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::{GradeOutcome, MeasureOutcome};
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -66,13 +67,13 @@ pub struct CalibrationQualityProgress {
 }
 
 /// Calibration grading passes, run on one thread per catalog.
-pub(crate) struct CalibrationQuality;
+pub struct CalibrationQuality<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<CalibrationQuality>;
+type Job<H> = CatalogJob<CalibrationQuality<H>>;
 
 /// What waits for a pass of one catalog.
 #[derive(Debug, Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     /// Whether a pass was requested after the last pass started.
     pass_requested: bool,
     /// Frames uploaded to the catalog: a pass runs once uploads pause for
@@ -80,8 +81,8 @@ pub(crate) struct Queue {
     uploads: Settling,
 }
 
-impl CatalogWork for CalibrationQuality {
-    type Host = AppState;
+impl<H: CalibrationHost> CatalogWork for CalibrationQuality<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = CalibrationQualityProgress;
     type Item = ();
@@ -92,7 +93,7 @@ impl CatalogWork for CalibrationQuality {
     /// A pass measures only the frames that existed when it started, so a
     /// request during a pass starts one more pass after it ends. Uploads
     /// start a pass once they pause for [`UPLOAD_SETTLE`].
-    fn next(_: &AppState, _: &str, queue: &mut Queue, now: Instant) -> Step<()> {
+    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<()> {
         if std::mem::take(&mut queue.pass_requested) {
             // The pass reads every frame the uploads brought as well.
             queue.uploads = Settling::default();
@@ -101,9 +102,9 @@ impl CatalogWork for CalibrationQuality {
         queue.uploads.step(now, UPLOAD_SETTLE, None)
     }
 
-    fn run(state: &Arc<AppState>, path: &str, job: &Job, (): (), _: &Stop) {
+    fn run(state: &Arc<H>, path: &str, job: &Job<H>, (): (), _: &Stop) {
         run_logged(
-            state,
+            &**state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
             job,
         );
@@ -111,8 +112,8 @@ impl CatalogWork for CalibrationQuality {
 
     /// Grades decide which calibration frames each project's lights use, so
     /// health is judged again after the last pass of a batch.
-    fn after_queue_empty(state: &Arc<AppState>, path: &str) {
-        crate::server::calibration_health::request(
+    fn after_queue_empty(state: &Arc<H>, path: &str) {
+        crate::health::request(
             state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
         );
@@ -132,14 +133,14 @@ impl CatalogWork for CalibrationQuality {
 /// The job of the catalog file at `path`, whichever database context
 /// asks: a database edit replaces its context, and two passes over one file
 /// would measure every frame twice.
-fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
-    state.jobs.catalogs.calibration_quality.job(path)
+fn job<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job<H>> {
+    state.calibration_jobs().quality.job(path)
 }
 
 /// Whether a grading pass runs over the catalog at `path`. It commits
 /// grades in batches, and each batch changes every project's calibration
 /// health key.
-pub fn running(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> bool {
+pub fn running<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> bool {
     let job = job(state, path);
     let queue = job.queue();
     queue.running() || queue.pass_requested
@@ -148,15 +149,15 @@ pub fn running(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> 
 /// Whether grading runs over the catalog at `path`, or waits for uploads
 /// to it to stop: flat measuring waits for it, since grades decide which
 /// flats are in use.
-pub fn busy(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> bool {
+pub fn busy<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> bool {
     let job = job(state, path);
     let queue = job.queue();
     queue.running() || queue.pass_requested || queue.uploads.is_pending()
 }
 
 /// Where grading stands for the catalog at `path`.
-pub fn progress(
-    state: &AppState,
+pub fn progress<H: CalibrationHost>(
+    state: &H,
     path: &psf_guard_core::catalog::CatalogKey,
 ) -> CalibrationQualityProgress {
     job(state, path).status()
@@ -164,20 +165,19 @@ pub fn progress(
 
 /// Measure what is new in the catalog at `path` and grade it, on a thread
 /// of its own.
-pub fn request(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
+pub fn request<H: CalibrationHost>(state: &Arc<H>, path: &psf_guard_core::catalog::CatalogKey) {
     state
-        .jobs
-        .catalogs
-        .calibration_quality
+        .calibration_jobs()
+        .quality
         .request(state, path, |queue| queue.pass_requested = true);
 }
 
 /// Grade every database's library again, after a grade limit changed. A
 /// pass reads only frames it has not measured; grading itself needs no
 /// pixels. Each pass asks for its catalog's health when it ends.
-pub fn request_all(state: &Arc<AppState>) {
+pub fn request_all<H: CalibrationHost>(state: &Arc<H>) {
     for ctx in state.all_databases() {
-        request(state, &ctx.key());
+        request(state, &ctx.catalog().key());
     }
 }
 
@@ -185,15 +185,18 @@ pub fn request_all(state: &Arc<AppState>) {
 /// frame to grade, or a light whose project's calibration health the pass
 /// that follows judges again. The pass starts once uploads to it pause for
 /// [`UPLOAD_SETTLE`]; each new frame before then pushes it back.
-pub fn note_upload(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
+pub fn note_upload<H: CalibrationHost>(state: &Arc<H>, path: &psf_guard_core::catalog::CatalogKey) {
     state
-        .jobs
-        .catalogs
-        .calibration_quality
+        .calibration_jobs()
+        .quality
         .request(state, path, |queue| queue.uploads.touch(Instant::now()));
 }
 
-fn run_logged(state: &AppState, path: &psf_guard_core::catalog::CatalogKey, job: &Job) {
+fn run_logged<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+    job: &Job<H>,
+) {
     match run_pass(state, path, job) {
         Ok((measured, graded)) => {
             if measured.pending > 0 || graded.changed > 0 {
@@ -226,10 +229,10 @@ fn run_logged(state: &AppState, path: &psf_guard_core::catalog::CatalogKey, job:
 }
 
 /// One pass on its own connection: measure, then grade.
-fn run_pass(
-    state: &AppState,
+fn run_pass<H: CalibrationHost>(
+    state: &H,
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
 ) -> anyhow::Result<(MeasureOutcome, GradeOutcome)> {
     job.update(|progress| {
         *progress = CalibrationQualityProgress {
@@ -276,7 +279,7 @@ fn run_pass(
             // Interactive work comes first; this frame waits for it.
             if state.interactive_job_active() {
                 job.update(|progress| progress.stage = Some("waiting".into()));
-                while state.interactive_job_active() && !state.shutdown.is_stopping() {
+                while state.interactive_job_active() && !state.shutdown().is_stopping() {
                     std::thread::sleep(YIELD_POLL);
                 }
                 job.update(|progress| progress.stage = Some("measuring".into()));
@@ -287,11 +290,11 @@ fn run_pass(
             &conn,
             &pending,
             |frames| pool.install(|| frames.par_iter().map(measure).collect()),
-            || !state.shutdown.is_stopping(),
+            || !state.shutdown().is_stopping(),
             |done, _| job.update(|progress| progress.done = done),
         )?
     };
-    if state.shutdown.is_stopping() {
+    if state.shutdown().is_stopping() {
         // Grading reads the whole library; the next start does it.
         return Ok((measured, Default::default()));
     }
@@ -313,11 +316,11 @@ pub struct CalibrationQualityResponse {
 
 /// `GET /api/db/{db}/calibrations/quality` — the grading job's progress and
 /// how the library's frames are graded.
-pub async fn get_progress(
-    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_progress<H: CalibrationHost>(
+    axum::extract::State(state): axum::extract::State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<CalibrationQualityResponse>>, AppError> {
-    let path = ctx.database_path.clone();
+    let path = ctx.catalog().database_path.clone();
     let counts = tokio::task::spawn_blocking({
         let path = path.clone();
         move || {
@@ -332,7 +335,7 @@ pub async fn get_progress(
     .map_err(|error| AppError::InternalError(format!("counting calibration grades: {error}")))?
     .map_err(|error| AppError::InternalError(format!("counting calibration grades: {error:#}")))?;
     Ok(Json(ApiResponse::success(CalibrationQualityResponse {
-        progress: progress(&state, &ctx.key()),
+        progress: progress(&*state, &ctx.catalog().key()),
         counts,
     })))
 }
@@ -340,6 +343,8 @@ pub async fn get_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_host::TestHost;
+    use psf_guard_core::host::InteractiveWork;
     use psf_stacking::test_support::{noise, write_frame};
 
     /// A catalog with three steady darks and one that caught light.
@@ -361,8 +366,8 @@ mod tests {
         path.to_string_lossy().into_owned()
     }
 
-    fn test_state() -> AppState {
-        AppState::new_for_test(Connection::open_in_memory().unwrap())
+    fn test_state() -> TestHost {
+        TestHost::new_for_test(Connection::open_in_memory().unwrap())
     }
 
     #[test]
@@ -380,9 +385,9 @@ mod tests {
         );
         // The catalog's runner waits for the uploads to settle; grading
         // counts as busy meanwhile, and as not yet running.
-        assert!(busy(&state, &path));
-        assert!(!running(&state, &path));
-        assert!(job(&state, &path).queue().has_runner());
+        assert!(busy(&*state, &path));
+        assert!(!running(&*state, &path));
+        assert!(job(&*state, &path).queue().has_runner());
     }
 
     #[test]
@@ -417,13 +422,13 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = dark_catalog(temp.path());
         let state = Arc::new(test_state());
-        let job = Arc::new(Job::default());
+        let job = Arc::new(Job::<TestHost>::default());
         let interactive = state.begin_interactive_job();
         let pass = {
             let (state, job, path) = (Arc::clone(&state), Arc::clone(&job), path.clone());
             std::thread::spawn(move || {
                 run_pass(
-                    &state,
+                    &*state,
                     &psf_guard_core::catalog::CatalogKey::of(&path),
                     &job,
                 )
@@ -449,7 +454,7 @@ mod tests {
         request(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            let progress = progress(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
+            let progress = progress(&*state, &psf_guard_core::catalog::CatalogKey::of(&path));
             if !progress.running
                 && let Some(graded) = &progress.last_graded
             {
@@ -469,7 +474,9 @@ mod tests {
             pass_requested: true,
             ..Queue::default()
         };
-        let next = |queue: &mut Queue| CalibrationQuality::next(&state, "c", queue, Instant::now());
+        let next = |queue: &mut Queue| {
+            CalibrationQuality::<TestHost>::next(&state, "c", queue, Instant::now())
+        };
         assert_eq!(next(&mut queue), Step::Run(()));
         // Two requests arrive during the pass.
         queue.pass_requested = true;
@@ -484,7 +491,8 @@ mod tests {
         let start = Instant::now();
         let mut queue = Queue::default();
         queue.uploads.touch(start);
-        let next = |queue: &mut Queue, now| CalibrationQuality::next(&state, "a", queue, now);
+        let next =
+            |queue: &mut Queue, now| CalibrationQuality::<TestHost>::next(&state, "a", queue, now);
         assert_eq!(next(&mut queue, start), Step::Sleep(UPLOAD_SETTLE));
         // A frame a minute later pushes the pass back.
         let later = start + Duration::from_secs(60);

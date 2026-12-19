@@ -91,6 +91,27 @@ pub fn require_registry_path<S: ServerSettings + ?Sized>(
     })
 }
 
+/// Load the registry, let `change` edit it, and save it. The registry write
+/// lock is held throughout, so two settings saves never lose one another's
+/// edit. An error from `change` saves nothing.
+pub async fn update_registry<S: ServerSettings + ?Sized, T>(
+    state: &S,
+    change: impl FnOnce(
+        &mut crate::db_registry::DbRegistry,
+    ) -> Result<T, psf_guard_api::error::AppError>,
+) -> Result<T, psf_guard_api::error::AppError> {
+    use psf_guard_api::error::AppError;
+    let path = require_registry_path(state)?;
+    let _registry_guard = state.registry_lock().lock().await;
+    let mut registry = crate::db_registry::DbRegistry::load_or_init(&path)
+        .map_err(|error| AppError::InternalError(error.to_string()))?;
+    let value = change(&mut registry)?;
+    registry
+        .save(&path)
+        .map_err(|error| AppError::InternalError(error.to_string()))?;
+    Ok(value)
+}
+
 /// A shared server is a server, so a helper that takes `&S` takes the
 /// `&Arc<S>` a route holds.
 impl<H: InteractiveWork> InteractiveWork for Arc<H> {

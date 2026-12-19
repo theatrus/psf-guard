@@ -1,4 +1,7 @@
 use super::*;
+use crate::test_host::TestHost;
+use psf_guard_core::host::InteractiveWork;
+use psf_guard_stack_preview::test_host::TestCatalog;
 use rusqlite::params;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -10,8 +13,8 @@ const NAME: &str = "2026-10-09_20-01-02_dark_0001.fits";
 struct Fixture {
     _dir: tempfile::TempDir,
     images: PathBuf,
-    state: Arc<AppState>,
-    context: Arc<DatabaseContext>,
+    state: Arc<TestHost>,
+    context: Arc<TestCatalog>,
 }
 
 impl Fixture {
@@ -34,8 +37,8 @@ impl Fixture {
             )
             .unwrap();
         }
-        let state = Arc::new(AppState::new_for_test(conn));
-        let mut context = (*state.all_databases().remove(0)).clone();
+        let state = Arc::new(TestHost::new_for_test(conn));
+        let mut context = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
         context.image_dir_paths = vec![images.clone()];
         context.database_path = catalog.to_string_lossy().into_owned();
         Self {
@@ -46,8 +49,8 @@ impl Fixture {
         }
     }
 
-    fn ctx(&self) -> DbContext {
-        DbContext(Arc::clone(&self.context))
+    fn ctx(&self) -> RouteCatalog {
+        RouteCatalog(Arc::clone(&self.context) as Arc<dyn StackCatalog>)
     }
 
     fn path(&self) -> &str {
@@ -155,7 +158,7 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
         fixture.repair(&report.token).await,
         Err(AppError::Forbidden(_))
     ));
-    fixture.state.access.set_database_management(true);
+    fixture.state.set_database_management(true);
 
     // A token from another plan applies nothing, and says what changed.
     let stale = fixture.repair("an older preview").await.unwrap();
@@ -179,8 +182,8 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
     assert_eq!(fixture.rows(), 1);
     // The merged rows' rig, named by the plan, is queued for flats.
     assert_eq!(
-        crate::server::flat_measure::status(
-            &fixture.state,
+        crate::flat_measure::status(
+            &*fixture.state,
             &psf_guard_core::catalog::CatalogKey::of(fixture.path())
         )
         .rigs,
@@ -188,8 +191,7 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
     );
     fixture
         .state
-        .jobs
-        .catalogs
+        .calibration
         .flat_measure
         .job(&fixture.context.key())
         .pause();
@@ -206,7 +208,7 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
 #[tokio::test]
 async fn a_changed_plan_says_what_changed() {
     let fixture = Fixture::new();
-    fixture.state.access.set_database_management(true);
+    fixture.state.set_database_management(true);
     let checked = fixture.check().await;
     let report = fixture.finished(checked.run).await.report.unwrap();
     // The second copy goes before Apply: the row merges as a missing one.
@@ -227,8 +229,7 @@ async fn a_changed_plan_says_what_changed() {
     assert_eq!(applied.repaired.unwrap().outcome.rows_removed, 1);
     fixture
         .state
-        .jobs
-        .catalogs
+        .calibration
         .flat_measure
         .job(&fixture.context.key())
         .pause();
@@ -237,9 +238,9 @@ async fn a_changed_plan_says_what_changed() {
 #[tokio::test]
 async fn stop_ends_a_check_and_one_run_at_a_time() {
     let fixture = Fixture::new();
-    fixture.state.access.set_database_management(true);
+    fixture.state.set_database_management(true);
     let job = job(
-        &fixture.state,
+        &*fixture.state,
         &psf_guard_core::catalog::CatalogKey::of(fixture.path()),
     );
     job.queue().hold = true;
@@ -266,18 +267,18 @@ async fn stop_ends_a_check_and_one_run_at_a_time() {
 #[tokio::test]
 async fn a_stopped_repair_rolls_back() {
     let fixture = Fixture::new();
-    fixture.state.access.set_database_management(true);
+    fixture.state.set_database_management(true);
     let checked = fixture.check().await;
     let report = fixture.finished(checked.run).await.report.unwrap();
     let job = job(
-        &fixture.state,
+        &*fixture.state,
         &psf_guard_core::catalog::CatalogKey::of(fixture.path()),
     );
     job.queue().hold = true;
     let started = fixture.repair(&report.token).await.unwrap();
     // Held at its first step; Stop takes effect before the first merge.
     stop(
-        &fixture.state,
+        &*fixture.state,
         &psf_guard_core::catalog::CatalogKey::of(fixture.path()),
     );
     let stopped = fixture.finished(started.run).await;
@@ -288,20 +289,11 @@ async fn a_stopped_repair_rolls_back() {
 }
 
 #[tokio::test]
-async fn a_repair_waits_for_no_stack_build_but_not_for_another_repair() {
+async fn a_repair_is_refused_while_another_repair_runs() {
     let fixture = Fixture::new();
-    fixture.state.access.set_database_management(true);
+    fixture.state.set_database_management(true);
     let checked = fixture.check().await;
     let report = fixture.finished(checked.run).await.report.unwrap();
-    // A stack build holds the worker for minutes on a large catalog; the
-    // repair does not wait for it.
-    let _build = fixture
-        .state
-        .jobs
-        .stack_previews
-        .acquire_maintenance_permit()
-        .await
-        .unwrap();
     // The command line is repairing the catalog: this one is refused.
     let cli = psf_stacking::calibration::repair_lock(Path::new(fixture.path())).unwrap();
     let refused = fixture.repair(&report.token).await.unwrap();
@@ -317,12 +309,11 @@ async fn a_repair_waits_for_no_stack_build_but_not_for_another_repair() {
     let applied = fixture.repair(&report.token).await.unwrap();
     let applied = tokio::time::timeout(Duration::from_secs(10), fixture.finished(applied.run))
         .await
-        .expect("the repair runs while a stack build holds the worker");
+        .expect("the repair runs once the other repair ends");
     assert_eq!(applied.repaired.unwrap().outcome.rows_removed, 1);
     fixture
         .state
-        .jobs
-        .catalogs
+        .calibration
         .flat_measure
         .job(&fixture.context.key())
         .pause();

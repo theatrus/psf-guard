@@ -5,10 +5,13 @@ use crate::server::*;
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/wbpp/activity", get(wbpp_run::get_wbpp_activity))
+        .route(
+            "/wbpp/activity",
+            get(psf_guard_stack_preview::wbpp_run::get_wbpp_activity),
+        )
         .route(
             "/wbpp/queue/{queue_id}/move",
-            post(wbpp_run::move_queued_wbpp_run),
+            post(psf_guard_stack_preview::wbpp_run::move_queued_wbpp_run),
         )
 }
 
@@ -41,26 +44,30 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             get(astrobin_export::get_astrobin_filters)
                 .put(astrobin_export::update_astrobin_filters),
         )
-        .route("/wbpp/runs", post(wbpp_run::start_wbpp_run))
+        .route(
+            "/wbpp/runs",
+            post(psf_guard_stack_preview::wbpp_run::start_wbpp_run),
+        )
         .route(
             "/wbpp/runs/current",
-            get(wbpp_run::get_wbpp_run).delete(wbpp_run::cancel_wbpp_run),
+            get(psf_guard_stack_preview::wbpp_run::get_wbpp_run)
+                .delete(psf_guard_stack_preview::wbpp_run::cancel_wbpp_run),
         )
         .route(
             "/wbpp/runs/current/publish",
-            post(wbpp_run::publish_wbpp_run),
+            post(psf_guard_stack_preview::wbpp_run::publish_wbpp_run),
         )
         .route(
             "/wbpp/runs/current/dismiss",
-            post(wbpp_run::dismiss_wbpp_run),
+            post(psf_guard_stack_preview::wbpp_run::dismiss_wbpp_run),
         )
         .route(
             "/wbpp/runs/queue/{queue_id}",
-            delete(wbpp_run::remove_queued_wbpp_run),
+            delete(psf_guard_stack_preview::wbpp_run::remove_queued_wbpp_run),
         )
         .route(
             "/wbpp/runs/current/files/{*path}",
-            get(wbpp_run::get_wbpp_run_file),
+            get(psf_guard_stack_preview::wbpp_run::get_wbpp_run_file),
         )
         .route("/export/local", post(handlers::export_local_route))
         .route(

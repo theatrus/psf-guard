@@ -2,9 +2,9 @@
 //! without a restart: the automatic refresh policy, the method every stack
 //! integrates its frames with, and which of its passes run on the GPU.
 
-use crate::server::registry_edits::update_registry;
 use psf_guard_core::db_registry::{DbRegistry, StackAutomationSettings};
 use psf_guard_core::host::require_registry_path;
+use psf_guard_core::host::update_registry;
 use psf_guard_stack_preview::automatic::{
     self, AutomationPolicy, MAX_DELAY_MINUTES, MAX_NEW_CHANNEL_WINDOW_DAYS,
 };

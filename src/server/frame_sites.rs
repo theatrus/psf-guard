@@ -238,7 +238,7 @@ pub fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> F
 
 /// `Reading frame sites · 812 of 1,867 frames`.
 pub fn label(done: usize, total: usize) -> String {
-    use crate::server::job_text::{grouped, plural};
+    use psf_guard_core::job_text::{grouped, plural};
     if total == 0 {
         return "Reading frame sites".to_string();
     }
@@ -392,7 +392,7 @@ fn run_on(
         });
     };
     let mut placed = |rigs: &[String]| {
-        crate::server::flat_measure::sites_found(state, path, rigs.to_vec());
+        psf_guard_calibration::flat_measure::sites_found(state, path, rigs.to_vec());
     };
     backfill_frame_sites(
         conn,

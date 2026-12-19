@@ -2,7 +2,7 @@
 //! header's job rows, so a page and the header say the same thing.
 
 /// A count with thousands separators, as `en-US` writes it: `1,867`.
-pub(crate) fn grouped(value: usize) -> String {
+pub fn grouped(value: usize) -> String {
     let digits = value.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {
@@ -15,7 +15,7 @@ pub(crate) fn grouped(value: usize) -> String {
 }
 
 /// `one` for a count of 1, `many` otherwise.
-pub(crate) fn plural(count: usize, one: &str, many: &str) -> String {
+pub fn plural(count: usize, one: &str, many: &str) -> String {
     if count == 1 {
         one.to_string()
     } else {
@@ -24,7 +24,7 @@ pub(crate) fn plural(count: usize, one: &str, many: &str) -> String {
 }
 
 /// Join the non-empty parts with ` · `.
-pub(crate) fn joined<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+pub fn joined<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
     parts
         .into_iter()
         .filter(|part| !part.is_empty())
@@ -33,18 +33,18 @@ pub(crate) fn joined<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
 }
 
 /// 0–100 for `done` of `total`, or `None` before the total is known.
-pub(crate) fn percent(done: usize, total: usize) -> Option<f64> {
+pub fn percent(done: usize, total: usize) -> Option<f64> {
     (total > 0).then(|| (done as f64 / total as f64 * 100.0).min(100.0))
 }
 
 /// [`percent`] for byte counts.
-pub(crate) fn percent_u64(done: u64, total: u64) -> Option<f64> {
+pub fn percent_u64(done: u64, total: u64) -> Option<f64> {
     (total > 0).then(|| (done as f64 / total as f64 * 100.0).min(100.0))
 }
 
 /// `Checking files 812 of 2,140`, or `Checking files…` before the total
 /// is known.
-pub(crate) fn stage_count(verb: &str, done: usize, total: usize) -> String {
+pub fn stage_count(verb: &str, done: usize, total: usize) -> String {
     if total == 0 {
         return format!("{verb}…");
     }

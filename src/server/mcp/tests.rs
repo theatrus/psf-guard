@@ -826,6 +826,7 @@ async fn a_read_only_token_reads_and_checks_but_does_not_choose() {
     state
         .jobs
         .catalogs
+        .calibration
         .flat_measure
         .job(&state.all_databases()[0].key())
         .pause();

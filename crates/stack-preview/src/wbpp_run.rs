@@ -28,14 +28,12 @@ use std::pin::Pin;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use crate::server::{
-    extract::DbContext,
-    registry_edits::{require_database_management_allowed, update_registry},
-    state::AppState,
-};
+use crate::catalog::{RouteCatalog, StackCatalog};
+use crate::host::StackHost;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, PixInsightSettings};
+use psf_guard_core::host::update_registry;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_core::wbpp_options::QueuedRun;
 use psf_guard_core::wbpp_options::{WbppFiles, WbppOptions, WbppRun};
@@ -315,7 +313,7 @@ fn clean(value: Option<String>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-pub(crate) fn configured(state: &AppState) -> Result<PixInsightSettings, AppError> {
+pub(crate) fn configured<H: StackHost>(state: &H) -> Result<PixInsightSettings, AppError> {
     let Ok(path) = require_registry_path(state) else {
         return Ok(PixInsightSettings::default());
     };
@@ -368,7 +366,7 @@ pub fn runs_folder(
     if let Some(export_dir) = export_dir {
         return export_dir.join("wbpp");
     }
-    stack_root.join(crate::server::storage::WBPP_RUNS)
+    stack_root.join(psf_guard_core::storage::WBPP_RUNS)
 }
 
 /// Whether `path` lies inside `folder`: lexically, with no `..` to climb
@@ -416,15 +414,15 @@ pub fn run_root(
     if let Some(export_dir) = export_dir {
         return export_dir.join("wbpp");
     }
-    stack_root.join(crate::server::storage::WBPP_RUNS)
+    stack_root.join(psf_guard_core::storage::WBPP_RUNS)
 }
 
 /// GET /api/settings/pixinsight
-pub async fn get_pixinsight_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn get_pixinsight_settings<H: StackHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<PixInsightSettingsResponse>>, AppError> {
-    let settings = configured(&state)?;
-    let storage_report = state.jobs.wbpp_storage.report();
+    let settings = configured(&*state)?;
+    let storage_report = state.wbpp_storage().report();
     let response = tokio::task::spawn_blocking(move || settings_response(settings, storage_report))
         .await
         .map_err(|error| AppError::InternalError(format!("settings task: {error}")))?;
@@ -432,15 +430,15 @@ pub async fn get_pixinsight_settings(
 }
 
 /// PUT /api/settings/pixinsight
-pub async fn update_pixinsight_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_pixinsight_settings<H: StackHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<UpdatePixInsightSettingsRequest>,
 ) -> Result<Json<ApiResponse<PixInsightSettingsResponse>>, AppError> {
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let settings = PixInsightSettings {
         binary: clean(request.binary),
         runs_dir: clean(request.runs_dir),
-        storage: request.storage.unwrap_or(configured(&state)?.storage),
+        storage: request.storage.unwrap_or(configured(&*state)?.storage),
     };
     settings.storage.validate().map_err(AppError::BadRequest)?;
     if settings
@@ -456,7 +454,7 @@ pub async fn update_pixinsight_settings(
     // registry clean for older builds reading the same file.
     let stored = (settings != PixInsightSettings::default()).then(|| settings.clone());
     let old_state = state.clone();
-    tokio::task::spawn_blocking(move || super::wbpp_storage::remember_roots(&old_state))
+    tokio::task::spawn_blocking(move || super::wbpp_storage::remember_roots(&*old_state))
         .await
         .map_err(|error| AppError::InternalError(error.to_string()))?
         .map_err(|error| AppError::InternalError(error.to_string()))?;
@@ -469,7 +467,7 @@ pub async fn update_pixinsight_settings(
     tokio::task::spawn_blocking(move || super::wbpp_storage::policy_changed(&changed_state))
         .await
         .map_err(|error| AppError::InternalError(error.to_string()))?;
-    let storage_report = state.jobs.wbpp_storage.report();
+    let storage_report = state.wbpp_storage().report();
     let response = tokio::task::spawn_blocking(move || settings_response(settings, storage_report))
         .await
         .map_err(|error| AppError::InternalError(format!("settings task: {error}")))?;
@@ -588,7 +586,7 @@ fn publish_masters_with_progress(
 /// Save the current run's masters and remember the folder for the project.
 /// Runs on a blocking thread and publishes its outcome into the progress.
 fn publish_and_record(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     store: &RwLock<WbppRunStore>,
     output_dir: &Path,
     process_dir: &Path,
@@ -618,7 +616,7 @@ fn publish_and_record(
         && let Some(project_id) = project_id
         && let Ok(name) = publish_folder_name(folder)
     {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         if let Ok(mut conn) = conn.lock()
             && let Err(error) = psf_guard_core::exposure_groups::remember_process_folder(
                 &mut conn, project_id, &name,
@@ -647,17 +645,17 @@ pub struct WbppRunStatusResponse {
     pub progress: WbppRunProgress,
 }
 
-fn status(
-    state: &AppState,
-    ctx: &crate::server::database_context::DatabaseContext,
+fn status<H: StackHost>(
+    state: &H,
+    ctx: &dyn StackCatalog,
     started: bool,
     queue_id: Option<String>,
 ) -> WbppRunStatusResponse {
     WbppRunStatusResponse {
         started,
         queue_id,
-        queued: state.jobs.wbpp_queue.summaries_for(&ctx.id),
-        progress: progress_snapshot(&ctx.jobs.wbpp_run),
+        queued: state.wbpp_queue().summaries_for(&ctx.catalog().id),
+        progress: progress_snapshot(ctx.wbpp_run()),
     }
 }
 
@@ -696,8 +694,8 @@ fn record_failed_launch(
 }
 
 /// The install a run would use, or why it cannot start.
-fn resolve_install(
-    state: &AppState,
+fn resolve_install<H: StackHost>(
+    state: &H,
 ) -> Result<(PixInsightInstall, DisplayPlan, PixInsightSettings), AppError> {
     let settings = configured(state)?;
     let detection = detect(settings.binary.as_deref());
@@ -792,9 +790,9 @@ fn refresh_log(store: &RwLock<WbppRunStore>, output_dir: &Path) {
 }
 
 /// `POST /api/db/{db_id}/wbpp/runs` — stack a project or target with WBPP.
-pub async fn start_wbpp_run(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn start_wbpp_run<H: StackHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(req): Json<StartWbppRunRequest>,
 ) -> Result<Json<ApiResponse<WbppRunStatusResponse>>, AppError> {
     if req.project_id.is_none() && req.target_id.is_none() {
@@ -805,18 +803,18 @@ pub async fn start_wbpp_run(
     // An editor runs WBPP in the folders the settings define. A run folder
     // of the client's choosing is a server path, which takes the
     // database-management gate.
-    if !state.access.database_management_allowed()
+    if !state.database_management_allowed()
         && let Some(requested) = req
             .work_root
             .as_deref()
             .map(str::trim)
             .filter(|root| !root.is_empty())
     {
-        let settings = configured(&state)?;
+        let settings = configured(&*state)?;
         let runs = runs_folder(
             settings.runs_dir.as_deref(),
-            ctx.settings.export_dir.as_deref(),
-            &ctx.stack_root,
+            ctx.export_dir(),
+            &ctx.catalog().stack_root,
         );
         if !within_folder(Path::new(requested), &runs) {
             return Err(AppError::Forbidden(format!(
@@ -838,7 +836,7 @@ pub async fn start_wbpp_run(
         .as_deref()
         .is_some_and(|folder| !folder.trim().is_empty())
     {
-        if ctx.settings.process_dir.is_none() {
+        if ctx.process_dir().is_none() {
             return Err(AppError::BadRequest(
                 "This database has no process directory to save masters to. Set one \
                  under Settings → Databases."
@@ -852,10 +850,10 @@ pub async fn start_wbpp_run(
     // PixInsight is free, no run is queued, and its database is not busy;
     // otherwise it joins the line. PixInsight is reserved in one step,
     // before anything awaits.
-    let pixinsight = if database_busy(&ctx.jobs.wbpp_run) {
+    let pixinsight = if database_busy(ctx.wbpp_run()) {
         None
     } else {
-        state.jobs.wbpp_queue.try_reserve_pixinsight()
+        state.wbpp_queue().try_reserve_pixinsight()
     };
     // Detection awaits a blocking task. A copy may start on this database
     // meanwhile; the request then joins the line.
@@ -868,31 +866,33 @@ pub async fn start_wbpp_run(
             // PixInsight is free: the line's next run can start.
             drop(pixinsight);
         });
-        return Ok(Json(ApiResponse::success(status(&state, &ctx, true, None))));
+        return Ok(Json(ApiResponse::success(status(
+            &*state, &ctx, true, None,
+        ))));
     }
 
-    if let Some(existing) = state.jobs.wbpp_queue.find_same(&ctx.id, &req) {
+    if let Some(existing) = state.wbpp_queue().find_same(&ctx.catalog().id, &req) {
         return Ok(Json(ApiResponse::success(status(
-            &state,
+            &*state,
             &ctx,
             false,
             Some(existing.id),
         ))));
     }
     let scope = scope_of(&req);
-    let (queue_id, position) = state.jobs.wbpp_queue.push(
+    let (queue_id, position) = state.wbpp_queue().push(
         &state,
-        &ctx.id,
+        &ctx.catalog().id,
         scope.clone(),
         req,
         chrono::Utc::now().timestamp(),
     );
     tracing::info!(
         "WBPP run for db={} ({scope}) queued at position {position}",
-        ctx.id
+        ctx.catalog().id
     );
     Ok(Json(ApiResponse::success(status(
-        &state,
+        &*state,
         &ctx,
         false,
         Some(queue_id),
@@ -920,18 +920,18 @@ fn group_alive(pid: u32) -> bool {
 /// restart, to start again by hand. If its PixInsight outlived the server,
 /// PixInsight stays reserved until that process ends, so no other run
 /// starts beside it.
-pub(crate) fn record_cut_off(
-    state: &Arc<AppState>,
+pub(crate) fn record_cut_off<H: StackHost>(
+    state: &Arc<H>,
     db_id: &str,
     request: &StartWbppRunRequest,
     pid: Option<u32>,
 ) {
-    let Some(ctx) = state.get_database(db_id) else {
+    let Some(ctx) = state.catalog(db_id) else {
         return;
     };
     let still_running = pid.is_some_and(group_alive);
     record_failed_launch(
-        &ctx.jobs.wbpp_run,
+        ctx.wbpp_run(),
         scope_of(request),
         request.project_id,
         if still_running {
@@ -952,7 +952,7 @@ pub(crate) fn record_cut_off(
         }
     );
     if let (true, Some(pid)) = (still_running, pid)
-        && let Some(pixinsight) = state.jobs.wbpp_queue.try_reserve_pixinsight_now()
+        && let Some(pixinsight) = state.wbpp_queue().try_reserve_pixinsight_now()
     {
         tokio::spawn(async move {
             while group_alive(pid) {
@@ -965,17 +965,17 @@ pub(crate) fn record_cut_off(
 
 /// Queue the runs that the job journal stored, next first. The line starts
 /// the first one when PixInsight is free.
-pub(crate) fn restore_queue(state: &Arc<AppState>, runs: Vec<(String, StartWbppRunRequest)>) {
+pub(crate) fn restore_queue<H: StackHost>(
+    state: &Arc<H>,
+    runs: Vec<(String, StartWbppRunRequest)>,
+) {
     let now = chrono::Utc::now().timestamp();
     for (db_id, request) in runs {
-        if state.get_database(&db_id).is_none() {
+        if state.catalog(&db_id).is_none() {
             continue;
         }
         let scope = scope_of(&request);
-        state
-            .jobs
-            .wbpp_queue
-            .push(state, &db_id, scope, request, now);
+        state.wbpp_queue().push(state, &db_id, scope, request, now);
     }
 }
 
@@ -990,24 +990,24 @@ pub(crate) fn scope_of(req: &StartWbppRunRequest) -> String {
 /// the run to await. The caller holds PixInsight's lease until the run
 /// ends. `Ok(None)` means the database already has a run or a copy under
 /// way.
-async fn prepare(
-    state: Arc<AppState>,
-    ctx: Arc<crate::server::database_context::DatabaseContext>,
+async fn prepare<H: StackHost>(
+    state: Arc<H>,
+    ctx: Arc<dyn StackCatalog>,
     req: StartWbppRunRequest,
     cancel: Stop,
 ) -> Result<Option<PreparedRun>, AppError> {
     let (install, display, settings) = {
         let state = state.clone();
-        tokio::task::spawn_blocking(move || resolve_install(&state))
+        tokio::task::spawn_blocking(move || resolve_install(&*state))
             .await
             .map_err(|error| AppError::InternalError(format!("detect task: {error}")))??
     };
     let root = run_root(
         req.work_root.as_deref(),
         settings.runs_dir.as_deref(),
-        ctx.settings.export_dir.as_deref(),
-        &ctx.stack_root,
-        &ctx.id,
+        ctx.export_dir(),
+        &ctx.catalog().stack_root,
+        &ctx.catalog().id,
     );
     if root.to_string_lossy().contains(',') {
         return Err(AppError::BadRequest(format!(
@@ -1022,7 +1022,7 @@ async fn prepare(
         Some(folder) if !folder.is_empty() => Some(publish_folder_name(folder)?),
         _ => None,
     };
-    let store = ctx.jobs.wbpp_run.clone();
+    let store = ctx.wbpp_run().clone();
     if !try_begin(&store, scope.clone(), req.options.clone(), cancel.clone()) {
         return Ok(None);
     }
@@ -1055,14 +1055,14 @@ async fn prepare(
     let wbpp_options = req.options.clone();
     let extra = req.extra_params.clone();
 
-    let protected = state.jobs.wbpp_storage.protect(&work_dir);
+    let protected = state.wbpp_storage().protect(&work_dir);
     Ok(Some(Box::pin(async move {
         let _protected = protected;
         let storage_path = work_dir.clone();
         let start_state = state.clone();
         let start_path = work_dir.clone();
         let start_result = tokio::task::spawn_blocking(move || {
-            super::wbpp_storage::started(&start_state, &start_path)
+            super::wbpp_storage::started(&*start_state, &start_path)
         })
         .await;
         if !matches!(start_result, Ok(Ok(()))) {
@@ -1096,7 +1096,7 @@ async fn prepare(
         if let (Ok("complete"), Some(folder), Some(process_dir)) = (
             &outcome,
             publish_folder.as_deref(),
-            job_ctx.settings.process_dir.clone(),
+            job_ctx.process_dir().map(Path::to_path_buf),
         ) {
             update(&job_store, |progress| {
                 progress.publish = Some(PublishOutcome {
@@ -1147,16 +1147,11 @@ async fn prepare(
             let import_ctx = job_ctx.clone();
             let taken = tokio::task::spawn_blocking(move || {
                 let target = {
-                    let conn = import_ctx.db();
+                    let conn = import_ctx.catalog().db();
                     let conn = conn.lock().map_err(|error| error.to_string())?;
-                    psf_guard_stack_preview::wbpp_stacks::run_target(&conn, project_id, target_id)?
+                    crate::wbpp_stacks::run_target(&conn, project_id, target_id)?
                 };
-                psf_guard_stack_preview::wbpp_stacks::import_masters(
-                    &import_ctx,
-                    project_id,
-                    target,
-                    &import_output,
-                )
+                crate::wbpp_stacks::import_masters(&import_ctx, project_id, target, &import_output)
             })
             .await
             .unwrap_or_else(|error| Err(error.to_string()));
@@ -1164,7 +1159,7 @@ async fn prepare(
                 Ok(outcome) => {
                     tracing::info!(
                         "WBPP masters taken in as stacks for db={} project={project_id}: {} new, {} skipped",
-                        job_ctx.id,
+                        job_ctx.catalog().id,
                         outcome.imported.len(),
                         outcome.skipped.len()
                     );
@@ -1178,7 +1173,7 @@ async fn prepare(
                 Err(reason) => {
                     tracing::info!(
                         "WBPP masters for db={} project={project_id} not taken in as stacks: {reason}",
-                        job_ctx.id
+                        job_ctx.catalog().id
                     );
                     StacksTakenIn {
                         state: "error".into(),
@@ -1204,8 +1199,8 @@ async fn prepare(
 /// cannot start (its database removed, PixInsight missing) is recorded as a
 /// failed run on its database.
 /// `stop` is the line entry's, so Stop on the entry reaches the run.
-pub(crate) async fn start_queued(state: Arc<AppState>, next: QueuedRun, stop: Stop) {
-    let Some(ctx) = state.get_database(&next.db_id) else {
+pub(crate) async fn start_queued<H: StackHost>(state: Arc<H>, next: QueuedRun, stop: Stop) {
+    let Some(ctx) = state.catalog(&next.db_id) else {
         tracing::info!(
             "Queued WBPP run {} dropped: database {} is gone",
             next.scope,
@@ -1217,7 +1212,10 @@ pub(crate) async fn start_queued(state: Arc<AppState>, next: QueuedRun, stop: St
     let project_id = next.project_id;
     match prepare(Arc::clone(&state), ctx.clone(), next.request.clone(), stop).await {
         Ok(Some(run)) => {
-            tracing::info!("Queued WBPP run for db={} ({scope}) started", ctx.id);
+            tracing::info!(
+                "Queued WBPP run for db={} ({scope}) started",
+                ctx.catalog().id
+            );
             run.await;
         }
         Ok(None) => {
@@ -1226,12 +1224,12 @@ pub(crate) async fn start_queued(state: Arc<AppState>, next: QueuedRun, stop: St
             // copy ends.
             tracing::info!(
                 "Queued WBPP run for db={} ({scope}) waits: the database is busy",
-                ctx.id
+                ctx.catalog().id
             );
-            let copying = state.jobs.wbpp_queue.hold_database(&ctx.id);
-            state.jobs.wbpp_queue.push_front(next);
+            let copying = state.wbpp_queue().hold_database(&ctx.catalog().id);
+            state.wbpp_queue().push_front(next);
             tokio::spawn(async move {
-                while database_busy(&ctx.jobs.wbpp_run) {
+                while database_busy(ctx.wbpp_run()) {
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
                 drop(copying);
@@ -1252,9 +1250,9 @@ pub(crate) async fn start_queued(state: Arc<AppState>, next: QueuedRun, stop: St
             };
             tracing::warn!(
                 "Queued WBPP run for db={} ({scope}) could not start: {message}",
-                ctx.id
+                ctx.catalog().id
             );
-            record_failed_launch(&ctx.jobs.wbpp_run, scope, project_id, message);
+            record_failed_launch(ctx.wbpp_run(), scope, project_id, message);
         }
     }
 }
@@ -1274,7 +1272,7 @@ struct PlanSummary {
 
 /// The run itself: plan, write, launch, watch. Returns the closing stage.
 async fn run(
-    ctx: Arc<crate::server::database_context::DatabaseContext>,
+    ctx: Arc<dyn StackCatalog>,
     store: SharedWbppRun,
     cancel: Stop,
     install: PixInsightInstall,
@@ -1297,11 +1295,11 @@ async fn run(
     let plan_output_dir = output_dir.clone();
     let (plan_summary, runner) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         let conn = open_scheduler_connection_with_flags(
-            &plan_ctx.database_path,
+            &plan_ctx.catalog().database_path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
-        .map_err(|e| anyhow::anyhow!("opening {}: {e}", plan_ctx.database_path))?;
-        let plan = plan_export(&conn, &plan_ctx.image_dirs, &options)?;
+        .map_err(|e| anyhow::anyhow!("opening {}: {e}", plan_ctx.catalog().database_path))?;
+        let plan = plan_export(&conn, &plan_ctx.catalog().image_dirs, &options)?;
         let lights = plan
             .items
             .iter()
@@ -1395,7 +1393,7 @@ async fn run(
     }
     tracing::info!(
         "WBPP run db={} started pid={:?}: {}",
-        ctx.id,
+        ctx.catalog().id,
         pid,
         command.display_line
     );
@@ -1455,7 +1453,7 @@ async fn run(
     let masters = outputs.iter().filter(|file| file.kind == "master").count();
     tracing::info!(
         "WBPP run db={} exited code={:?} masters={} cancelled={}",
-        ctx.id,
+        ctx.catalog().id,
         exit_code,
         masters,
         cancelled
@@ -1482,7 +1480,7 @@ async fn run(
     if !finished {
         tracing::warn!(
             "WBPP run db={}: masters written but no closing time line",
-            ctx.id
+            ctx.catalog().id
         );
     }
     Ok("complete")
@@ -1501,24 +1499,24 @@ struct RunSettings {
 
 /// `GET /api/db/{db_id}/wbpp/runs/current` — the run's progress and the
 /// database's queued runs.
-pub async fn get_wbpp_run(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_wbpp_run<H: StackHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<WbppRunStatusResponse>>, AppError> {
-    let running = ctx.jobs.wbpp_run.read().unwrap().progress.running;
+    let running = ctx.wbpp_run().read().unwrap().progress.running;
     Ok(Json(ApiResponse::success(status(
-        &state, &ctx, running, None,
+        &*state, &ctx, running, None,
     ))))
 }
 
 /// `POST /api/db/{db_id}/wbpp/runs/current/dismiss` — clear a finished run
 /// from view. The run folder stays on disk.
-pub async fn dismiss_wbpp_run(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn dismiss_wbpp_run<H: StackHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<WbppRunStatusResponse>>, AppError> {
     {
-        let mut s = ctx.jobs.wbpp_run.write().unwrap();
+        let mut s = ctx.wbpp_run().write().unwrap();
         if s.progress.running {
             return Err(AppError::Conflict(
                 "WBPP is still running; stop the run first".into(),
@@ -1536,25 +1534,29 @@ pub async fn dismiss_wbpp_run(
         s.progress = WbppRunProgress::default();
     }
     Ok(Json(ApiResponse::success(status(
-        &state, &ctx, false, None,
+        &*state, &ctx, false, None,
     ))))
 }
 
 /// `DELETE /api/db/{db_id}/wbpp/runs/queue/{queue_id}` — take a waiting run
 /// out of the line.
-pub async fn remove_queued_wbpp_run(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn remove_queued_wbpp_run<H: StackHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     AxumPath((_db_id, queue_id)): AxumPath<(String, String)>,
 ) -> Result<Json<ApiResponse<WbppRunStatusResponse>>, AppError> {
-    if state.jobs.wbpp_queue.remove(&ctx.id, &queue_id).is_none() {
+    if state
+        .wbpp_queue()
+        .remove(&ctx.catalog().id, &queue_id)
+        .is_none()
+    {
         return Err(AppError::NotFoundMessage(
             "that run is no longer waiting; it may have started".into(),
         ));
     }
-    let running = ctx.jobs.wbpp_run.read().unwrap().progress.running;
+    let running = ctx.wbpp_run().read().unwrap().progress.running;
     Ok(Json(ApiResponse::success(status(
-        &state, &ctx, running, None,
+        &*state, &ctx, running, None,
     ))))
 }
 
@@ -1592,30 +1594,30 @@ pub struct WbppActivity {
 
 /// `GET /api/wbpp/activity` — WBPP runs under way and waiting, on every
 /// database, for the header's background jobs.
-pub async fn get_wbpp_activity(
-    State(state): State<Arc<AppState>>,
+pub async fn get_wbpp_activity<H: StackHost>(
+    State(state): State<Arc<H>>,
 ) -> Json<ApiResponse<WbppActivity>> {
-    Json(ApiResponse::success(wbpp_activity(&state)))
+    Json(ApiResponse::success(wbpp_activity(&*state)))
 }
 
 /// The WBPP runs under way and queued, on every database.
-pub(crate) fn wbpp_activity(state: &AppState) -> WbppActivity {
+pub fn wbpp_activity<H: StackHost>(state: &H) -> WbppActivity {
     let databases = state.all_databases();
     let name_of = |db_id: &str| {
         databases
             .iter()
-            .find(|ctx| ctx.id == db_id)
-            .map(|ctx| ctx.name.clone())
+            .find(|ctx| ctx.catalog().id == db_id)
+            .map(|ctx| ctx.catalog().name.clone())
             .unwrap_or_else(|| db_id.to_string())
     };
     let running = databases
         .iter()
         .filter_map(|ctx| {
-            let store = ctx.jobs.wbpp_run.read().unwrap();
+            let store = ctx.wbpp_run().read().unwrap();
             let copying = publish_running(&store.progress);
             (store.progress.running || copying).then(|| WbppActiveRun {
-                db_id: ctx.id.clone(),
-                db_name: ctx.name.clone(),
+                db_id: ctx.catalog().id.clone(),
+                db_name: ctx.catalog().name.clone(),
                 scope: store.progress.scope.clone(),
                 project_id: store.progress.project_id,
                 target_id: store.progress.target_id,
@@ -1649,8 +1651,7 @@ pub(crate) fn wbpp_activity(state: &AppState) -> WbppActivity {
         })
         .collect();
     let queued = state
-        .jobs
-        .wbpp_queue
+        .wbpp_queue()
         .all()
         .into_iter()
         .map(|(db_id, run)| WbppQueuedActivity {
@@ -1669,24 +1670,24 @@ pub struct MoveQueuedRunRequest {
 }
 
 /// `POST /api/wbpp/queue/{queue_id}/move` — change when a waiting run starts.
-pub async fn move_queued_wbpp_run(
-    State(state): State<Arc<AppState>>,
+pub async fn move_queued_wbpp_run<H: StackHost>(
+    State(state): State<Arc<H>>,
     AxumPath(queue_id): AxumPath<String>,
     Json(request): Json<MoveQueuedRunRequest>,
 ) -> Result<Json<ApiResponse<WbppActivity>>, AppError> {
-    if !state.jobs.wbpp_queue.move_to(&queue_id, request.position) {
+    if !state.wbpp_queue().move_to(&queue_id, request.position) {
         return Err(AppError::NotFound);
     }
     Ok(get_wbpp_activity(State(state)).await)
 }
 
 /// `DELETE /api/db/{db_id}/wbpp/runs/current` — stop the run.
-pub async fn cancel_wbpp_run(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn cancel_wbpp_run<H: StackHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<WbppRunStatusResponse>>, AppError> {
     let (running, cancel, pid) = {
-        let s = ctx.0.jobs.wbpp_run.read().unwrap();
+        let s = ctx.0.wbpp_run().read().unwrap();
         (s.progress.running, s.cancel.clone(), s.progress.pid)
     };
     if running {
@@ -1697,20 +1698,20 @@ pub async fn cancel_wbpp_run(
             terminate(pid);
         }
     }
-    let running = ctx.jobs.wbpp_run.read().unwrap().progress.running;
+    let running = ctx.wbpp_run().read().unwrap().progress.running;
     Ok(Json(ApiResponse::success(status(
-        &state, &ctx, running, None,
+        &*state, &ctx, running, None,
     ))))
 }
 
 /// `POST /api/db/{db_id}/wbpp/runs/current/publish` — save the finished
 /// run's masters below the database's process directory.
-pub async fn publish_wbpp_run(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn publish_wbpp_run<H: StackHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(request): Json<PublishRequest>,
 ) -> Result<Json<ApiResponse<WbppRunStatusResponse>>, AppError> {
-    let Some(process_dir) = ctx.settings.process_dir.clone() else {
+    let Some(process_dir) = ctx.process_dir().map(Path::to_path_buf) else {
         return Err(AppError::BadRequest(
             "This database has no process directory to save masters to. Set one under \
              Settings → Databases."
@@ -1720,14 +1721,13 @@ pub async fn publish_wbpp_run(
     let folder = publish_folder_name(&request.folder)?;
     // The database's queued runs wait until the copy ends: a run would
     // replace the copy's progress.
-    let copying = state.jobs.wbpp_queue.hold_database(&ctx.id);
-    let (output_dir, project_id) = begin_publish(&ctx.jobs.wbpp_run, &process_dir, &folder)?;
+    let copying = state.wbpp_queue().hold_database(&ctx.catalog().id);
+    let (output_dir, project_id) = begin_publish(ctx.wbpp_run(), &process_dir, &folder)?;
     let protected = state
-        .jobs
-        .wbpp_storage
+        .wbpp_storage()
         .protect(output_dir.parent().unwrap_or(&output_dir));
     let publish_ctx = ctx.0.clone();
-    let publish_store = ctx.0.jobs.wbpp_run.clone();
+    let publish_store = ctx.0.wbpp_run().clone();
     let failed_store = publish_store.clone();
     let priority = state.begin_named_interactive_job("copying WBPP masters");
     tokio::spawn(async move {
@@ -1756,9 +1756,9 @@ pub async fn publish_wbpp_run(
         }
         drop(copying);
     });
-    let running = ctx.jobs.wbpp_run.read().unwrap().progress.running;
+    let running = ctx.wbpp_run().read().unwrap().progress.running;
     Ok(Json(ApiResponse::success(status(
-        &state, &ctx, running, None,
+        &*state, &ctx, running, None,
     ))))
 }
 
@@ -1794,19 +1794,19 @@ fn file_below(work_dir: &Path, requested: &str) -> Result<PathBuf, AppError> {
 
 /// `GET /api/db/{db_id}/wbpp/runs/current/files/{*path}` — a file the run
 /// wrote: a master, a calibrated frame, a log, or the script itself.
-pub async fn get_wbpp_run_file(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_wbpp_run_file<H: StackHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     AxumPath((_db_id, requested)): AxumPath<(String, String)>,
 ) -> Result<axum::response::Response, AppError> {
     let work_dir = {
-        let s = ctx.0.jobs.wbpp_run.read().unwrap();
+        let s = ctx.0.wbpp_run().read().unwrap();
         s.progress.work_dir.clone()
     };
     if work_dir.is_empty() {
         return Err(AppError::NotFoundMessage("no WBPP run yet".into()));
     }
-    let protected = state.jobs.wbpp_storage.protect(Path::new(&work_dir));
+    let protected = state.wbpp_storage().protect(Path::new(&work_dir));
     let path = file_below(Path::new(&work_dir), &requested)?;
     let name = path
         .file_name()
@@ -1846,14 +1846,14 @@ pub struct ImportWbppStacksRequest {
 /// this project's last WBPP run in as stacks. A run that finishes in PSF
 /// Guard is taken in on its own; this covers one that finished before this
 /// feature or whose import failed. Only the run's own folder is read.
-pub async fn import_wbpp_stacks(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn import_wbpp_stacks<H: StackHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     AxumPath((_db_id, project_id)): AxumPath<(String, i32)>,
     Json(request): Json<ImportWbppStacksRequest>,
-) -> Result<Json<ApiResponse<psf_guard_stack_preview::wbpp_stacks::WbppImport>>, AppError> {
+) -> Result<Json<ApiResponse<crate::wbpp_stacks::WbppImport>>, AppError> {
     let (output_dir, last_target) = {
-        let store = ctx.jobs.wbpp_run.read().unwrap();
+        let store = ctx.wbpp_run().read().unwrap();
         if store.progress.output_dir.is_empty() {
             return Err(AppError::BadRequest(
                 "No WBPP run to take stacks from".into(),
@@ -1870,8 +1870,7 @@ pub async fn import_wbpp_stacks(
         )
     };
     let protected = state
-        .jobs
-        .wbpp_storage
+        .wbpp_storage()
         .protect(output_dir.parent().unwrap_or(&output_dir));
     let ctx = Arc::clone(&ctx.stack_catalog());
     let target_id = request.target_id.or(last_target);
@@ -1880,9 +1879,9 @@ pub async fn import_wbpp_stacks(
         let target = {
             let conn = ctx.catalog().db();
             let conn = conn.lock().map_err(|error| error.to_string())?;
-            psf_guard_stack_preview::wbpp_stacks::run_target(&conn, project_id, target_id)?
+            crate::wbpp_stacks::run_target(&conn, project_id, target_id)?
         };
-        psf_guard_stack_preview::wbpp_stacks::import_masters(&ctx, project_id, target, &output_dir)
+        crate::wbpp_stacks::import_masters(&ctx, project_id, target, &output_dir)
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))?
@@ -1893,6 +1892,8 @@ pub async fn import_wbpp_stacks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_host::TestHost;
+    use psf_guard_core::host::ServerSettings;
 
     #[test]
     fn a_run_is_a_singleton_that_resets_prior_state() {
@@ -1923,12 +1924,12 @@ mod tests {
         assert!(progress.outputs.is_empty());
     }
 
-    fn state_with_management() -> (Arc<AppState>, DbContext) {
-        let state = Arc::new(AppState::new_for_test(
+    fn state_with_management() -> (Arc<TestHost>, RouteCatalog) {
+        let state = Arc::new(TestHost::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
-        state.access.set_database_management(true);
-        let ctx = DbContext(state.all_databases().remove(0));
+        state.set_database_management(true);
+        let ctx = RouteCatalog(state.all_databases().remove(0));
         (state, ctx)
     }
 
@@ -1966,13 +1967,13 @@ mod tests {
         };
         registry.save(&path).unwrap();
         state.registry.set_path(Some(path));
-        finish(&ctx.jobs.wbpp_run, "complete", None);
+        finish(ctx.wbpp_run(), "complete", None);
         let mut req = request(2, "new run");
         req.include_pending = true;
         req.extra_params = vec!["maxStars=500".into()];
         let mut starting = Box::pin(start_wbpp_run(
             State(state.clone()),
-            DbContext(ctx.0.clone()),
+            RouteCatalog(ctx.0.clone()),
             Json(req),
         ));
         let copying;
@@ -1983,8 +1984,8 @@ mod tests {
             let _registry_lock = state.registry.path.write().unwrap();
             let mut context = std::task::Context::from_waker(std::task::Waker::noop());
             assert!(starting.as_mut().poll(&mut context).is_pending());
-            copying = state.jobs.wbpp_queue.hold_database(&ctx.id);
-            begin_publish(&ctx.jobs.wbpp_run, dir.path(), "saved").unwrap();
+            copying = state.wbpp_queue().hold_database(&ctx.catalog().id);
+            begin_publish(ctx.wbpp_run(), dir.path(), "saved").unwrap();
         }
         let response = starting.await.unwrap().0.data.unwrap();
         assert!(!response.started);
@@ -1995,21 +1996,21 @@ mod tests {
         );
         assert_eq!(response.queued[0].scope, "new run");
         assert_eq!(response.queued[0].project_id, Some(2));
-        let queued = state.jobs.wbpp_queue.journal_entries().remove(0);
+        let queued = state.wbpp_queue().journal_entries().remove(0);
         assert!(queued.request.include_pending);
         assert_eq!(queued.request.extra_params, vec!["maxStars=500"]);
-        assert!(publish_running(&ctx.jobs.wbpp_run.read().unwrap().progress));
+        assert!(publish_running(&ctx.wbpp_run().read().unwrap().progress));
         drop(copying);
     }
 
     #[tokio::test]
     async fn copying_appears_in_activity_and_holds_new_runs_in_the_queue() {
         let (state, ctx) = state_with_management();
-        finish(&ctx.jobs.wbpp_run, "complete", None);
+        finish(ctx.wbpp_run(), "complete", None);
         // As the publish route starts a copy.
-        let _copying = state.jobs.wbpp_queue.hold_database(&ctx.id);
-        begin_publish(&ctx.jobs.wbpp_run, Path::new("/process"), "Iris").unwrap();
-        update(&ctx.jobs.wbpp_run, |p| {
+        let _copying = state.wbpp_queue().hold_database(&ctx.catalog().id);
+        begin_publish(ctx.wbpp_run(), Path::new("/process"), "Iris").unwrap();
+        update(ctx.wbpp_run(), |p| {
             let copy = p.publish.as_mut().unwrap();
             copy.total = 3;
             copy.copied = 1;
@@ -2027,13 +2028,13 @@ mod tests {
             Some("1 of 3 files processed · masterLight.xisf")
         );
         assert!(
-            dismiss_wbpp_run(State(state.clone()), DbContext(ctx.0.clone()))
+            dismiss_wbpp_run(State(state.clone()), RouteCatalog(ctx.0.clone()))
                 .await
                 .is_err()
         );
         let queued = start_wbpp_run(
             State(state.clone()),
-            DbContext(ctx.0.clone()),
+            RouteCatalog(ctx.0.clone()),
             Json(request(2, "next")),
         )
         .await
@@ -2043,27 +2044,26 @@ mod tests {
         .unwrap();
         assert!(!queued.started);
         assert!(queued.queue_id.is_some());
-        assert_eq!(state.jobs.wbpp_queue.len(), 1);
-        assert!(publish_running(&ctx.jobs.wbpp_run.read().unwrap().progress));
+        assert_eq!(state.wbpp_queue().len(), 1);
+        assert!(publish_running(&ctx.wbpp_run().read().unwrap().progress));
     }
 
     #[tokio::test]
     async fn a_dropped_reservation_frees_pixinsight() {
         let (state, _ctx) = state_with_management();
         let pixinsight = state
-            .jobs
-            .wbpp_queue
+            .wbpp_queue()
             .try_reserve_pixinsight()
             .expect("free at first");
         assert!(
-            state.jobs.wbpp_queue.try_reserve_pixinsight().is_none(),
+            state.wbpp_queue().try_reserve_pixinsight().is_none(),
             "one reservation at a time"
         );
         // A request dropped while PixInsight is detected drops its
         // reservation.
         drop(pixinsight);
         assert!(
-            state.jobs.wbpp_queue.try_reserve_pixinsight().is_some(),
+            state.wbpp_queue().try_reserve_pixinsight().is_some(),
             "PixInsight is free again"
         );
     }
@@ -2073,10 +2073,10 @@ mod tests {
         let (state, ctx) = state_with_management();
         // A run has reserved PixInsight but has not marked its database yet:
         // the window two starts used to slip through together.
-        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
+        let _pixinsight = state.wbpp_queue().try_reserve_pixinsight().unwrap();
         let queued = start_wbpp_run(
             State(Arc::clone(&state)),
-            DbContext(ctx.0.clone()),
+            RouteCatalog(ctx.0.clone()),
             Json(request(3, "IC 447")),
         )
         .await
@@ -2089,26 +2089,26 @@ mod tests {
 
         // While PixInsight is reserved, the run stays in line.
         tokio::task::yield_now().await;
-        assert_eq!(state.jobs.wbpp_queue.len(), 1);
-        assert!(state.jobs.wbpp_queue.try_reserve_pixinsight().is_none());
+        assert_eq!(state.wbpp_queue().len(), 1);
+        assert!(state.wbpp_queue().try_reserve_pixinsight().is_none());
     }
 
     #[tokio::test]
     async fn a_start_while_pixinsight_is_busy_joins_the_line_once_and_can_leave_it() {
         let (state, ctx) = state_with_management();
         // A run under way on this database, as PixInsight would leave it.
-        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
+        let _pixinsight = state.wbpp_queue().try_reserve_pixinsight().unwrap();
         assert!(try_begin(
-            &ctx.jobs.wbpp_run,
+            ctx.wbpp_run(),
             "Sh2 86".into(),
             WbppOptions::default(),
             Stop::new()
         ));
-        update(&ctx.jobs.wbpp_run, |progress| progress.project_id = Some(1));
+        update(ctx.wbpp_run(), |progress| progress.project_id = Some(1));
 
         let queued = start_wbpp_run(
             State(Arc::clone(&state)),
-            DbContext(ctx.0.clone()),
+            RouteCatalog(ctx.0.clone()),
             Json(request(2, "NGC 6820")),
         )
         .await
@@ -2129,7 +2129,7 @@ mod tests {
         // The same project again does not queue twice.
         let again = start_wbpp_run(
             State(Arc::clone(&state)),
-            DbContext(ctx.0.clone()),
+            RouteCatalog(ctx.0.clone()),
             Json(request(2, "NGC 6820")),
         )
         .await
@@ -2138,17 +2138,17 @@ mod tests {
         .data
         .unwrap();
         assert_eq!(again.queue_id.as_deref(), Some(queue_id.as_str()));
-        assert_eq!(state.jobs.wbpp_queue.len(), 1);
+        assert_eq!(state.wbpp_queue().len(), 1);
 
         // Dismissing is refused while the run is under way.
         assert!(matches!(
-            dismiss_wbpp_run(State(Arc::clone(&state)), DbContext(ctx.0.clone())).await,
+            dismiss_wbpp_run(State(Arc::clone(&state)), RouteCatalog(ctx.0.clone())).await,
             Err(AppError::Conflict(_))
         ));
 
         let left = remove_queued_wbpp_run(
             State(Arc::clone(&state)),
-            DbContext(ctx.0.clone()),
+            RouteCatalog(ctx.0.clone()),
             AxumPath(("test".into(), queue_id.clone())),
         )
         .await
@@ -2160,7 +2160,7 @@ mod tests {
         assert!(matches!(
             remove_queued_wbpp_run(
                 State(Arc::clone(&state)),
-                DbContext(ctx.0.clone()),
+                RouteCatalog(ctx.0.clone()),
                 AxumPath(("test".into(), queue_id)),
             )
             .await,
@@ -2168,8 +2168,8 @@ mod tests {
         ));
 
         // Once the run ends, dismissing clears it from view.
-        finish(&ctx.jobs.wbpp_run, "complete", None);
-        let cleared = dismiss_wbpp_run(State(Arc::clone(&state)), DbContext(ctx.0.clone()))
+        finish(ctx.wbpp_run(), "complete", None);
+        let cleared = dismiss_wbpp_run(State(Arc::clone(&state)), RouteCatalog(ctx.0.clone()))
             .await
             .unwrap()
             .0
@@ -2265,24 +2265,27 @@ mod tests {
 
     #[tokio::test]
     async fn without_management_an_editor_runs_only_in_the_runs_folder() {
-        let state = Arc::new(AppState::new_for_test(
+        let state = Arc::new(TestHost::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         // A real folder for the runs: the test context's stack root,
         // "/tmp/psf-guard-test", has no drive on Windows, so nothing there
         // counts as inside it.
         let exports = tempfile::tempdir().unwrap();
-        let mut context = (*state.all_databases().remove(0)).clone();
-        context.settings.export_dir = Some(exports.path().to_path_buf());
-        let ctx = DbContext(Arc::new(context));
-        assert!(!state.access.database_management_allowed());
+        state.set_database_management(false);
+        let mut context = crate::test_host::TestCatalog::new_for_test(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        context.export_dir = Some(exports.path().to_path_buf());
+        let ctx = RouteCatalog(Arc::new(context));
+        assert!(!state.database_management_allowed());
         // Reserve PixInsight, so an accepted start joins the line rather
         // than looking for PixInsight.
-        let _pixinsight = state.jobs.wbpp_queue.try_reserve_pixinsight().unwrap();
-        let runs = runs_folder(None, ctx.settings.export_dir.as_deref(), &ctx.stack_root);
+        let _pixinsight = state.wbpp_queue().try_reserve_pixinsight().unwrap();
+        let runs = runs_folder(None, ctx.export_dir(), &ctx.catalog().stack_root);
         let start = |work_root: Option<String>| {
             let state = Arc::clone(&state);
-            let ctx = DbContext(ctx.0.clone());
+            let ctx = RouteCatalog(ctx.0.clone());
             async move {
                 start_wbpp_run(
                     State(state),
@@ -2313,7 +2316,7 @@ mod tests {
         );
 
         // With the gate, a run folder anywhere is the operator's choice.
-        state.access.set_database_management(true);
+        state.set_database_management(true);
         assert!(start(Some(elsewhere.path().display().to_string()))
             .await
             .is_ok());

@@ -724,7 +724,7 @@ opens the rig's own value or the global one.
 - **Pictures**: the ratio picture goes through the preview queue
   (`GenKind::FlatRatio`), keyed by both responses, the stretch and the
   render version, and reports through the shared generation-status poll.
-- **Job**: `src/server/flat_measure.rs`, a tracked job of its own per
+- **Job**: `crates/calibration/src/flat_measure.rs`, a tracked job of its own per
   catalog (see [background jobs](background-jobs.md)), no longer a stage of
   the calibration quality pass. One `job::run` plans the catalog once, then
   takes each rig in turn through responses, comparisons and evidence,
@@ -750,7 +750,7 @@ opens the rig's own value or the global one.
   - **Debounce**: requests merge, and a pass starts
     `FLAT_MEASURE_SETTLE` (5 s) after the last one, and only once the
     catalog's grading is not running or waiting for uploads to settle
-    (`calibration_quality::busy`), since grades decide the flats in use.
+    (`psf_guard_calibration::quality::busy`), since grades decide the flats in use.
   - **Retries**: a rig left with flats away, lights the folders do not show
     yet, or a pass that ended in an error (as a busy catalog), is tried
     again after `RETRY_FIRST` (1 min), doubling to `RETRY_MAX` (30 min), at
@@ -869,7 +869,7 @@ with the PR's working notes; the Rust metric reproduced them.
 
 The measurements group by default; a person's choice wins where one is
 set. The rows and their resolution are pure (`measure::overrides`); the
-store (`override_store.rs`) and the routes (`src/server/flat_choices.rs`)
+store (`override_store.rs`) and the routes (`crates/calibration/src/flat_choices.rs`)
 read and write them.
 
 ### 8.1 Splits and joins

@@ -14,10 +14,8 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{
-    calibration_browser, calibration_quality, database_context::DatabaseContext, handlers,
-    state::AppState,
-};
+use psf_guard::server::{database_context::DatabaseContext, handlers, state::AppState};
+use psf_guard_calibration::quality;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -111,31 +109,31 @@ fn server() -> Server {
     let app = Router::new()
         .route(
             "/api/db/{db_id}/calibrations/details",
-            get(handlers::get_calibration_library_details),
+            get(psf_guard_calibration::library::get_calibration_library_details),
         )
         .route(
             "/api/db/{db_id}/calibrations/frames/quality",
-            put(handlers::set_calibration_quality_override),
+            put(psf_guard_calibration::library::set_calibration_quality_override::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/frames/quality/matching",
-            put(calibration_browser::set_matching_quality_override),
+            put(psf_guard_calibration::browser::set_matching_quality_override::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/quality",
-            get(calibration_quality::get_progress),
+            get(quality::get_progress::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/frames/validity",
-            put(handlers::set_calibration_validity),
+            put(psf_guard_calibration::library::set_calibration_validity::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/frames/{frame_uuid}",
-            delete(handlers::forget_calibration_frame),
+            delete(psf_guard_calibration::library::forget_calibration_frame::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/frames",
-            delete(handlers::forget_calibration_frames),
+            delete(psf_guard_calibration::library::forget_calibration_frames::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/masters",

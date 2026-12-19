@@ -169,3 +169,20 @@ pub fn source_file_cache_token(path: &FsPath) -> Option<String> {
     }
     Some(finish_cache_token(hasher))
 }
+
+/// The immediate "not ready — poll for it" response on a cache miss. `<img>`
+/// treats the non-image body as an error and the frontend then batch-polls the
+/// generation-status endpoint.
+pub fn generating_response() -> Response {
+    (
+        StatusCode::ACCEPTED,
+        [(CACHE_CONTROL, "no-store")],
+        axum::Json(psf_guard_api::response::ApiResponse::success(
+            crate::preview_generation::GenerationStatus {
+                state: crate::preview_generation::GenerationState::Generating,
+                error: None,
+            },
+        )),
+    )
+        .into_response()
+}

@@ -24,20 +24,19 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
-use crate::server::image_artifacts::generating_response;
-use crate::server::preview_queue::{GenJob, GenKind};
-use crate::server::state::AppState;
-use crate::server::storage::CALIBRATION_PREVIEWS;
+use crate::host::CalibrationHost;
+use crate::preview::{CalibrationPicture, CalibrationPreview};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::image_artifacts::generating_response;
 use psf_guard_core::image_artifacts::serve_cached_png;
 use psf_guard_core::preview_generation::GenerationStatusBatch;
 use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
+use psf_guard_core::storage::CALIBRATION_PREVIEWS;
 use psf_guard_stack_preview::calibration_masters::{
     self as stack_masters, DisplayOptions, MasterUsage,
 };
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::browse::{
     self, BrowsedFrame, FrameDetail, FrameFilter, FramePage, FrameSort, GradeFilter,
     RecordedLibraryMaster, SessionPage, SessionPageAt, MIN_COMPARE_FLATS,
@@ -109,18 +108,18 @@ impl ListQuery {
 
     /// The filter, narrowed to a project's sessions when the query names
     /// one.
-    async fn scoped_filter(
+    async fn scoped_filter<H: CalibrationHost>(
         &self,
-        state: &Arc<AppState>,
-        ctx: &DbContext,
+        state: &Arc<H>,
+        ctx: &RouteCatalog,
     ) -> Result<FrameFilter, AppError> {
         let mut filter = self.filter();
         if let Some(project) = self.project {
-            let scope = crate::server::calibration_scope::scope_for(state, &ctx.0, project).await?;
+            let scope = crate::scope::scope_for(state, &ctx.stack_catalog(), project).await?;
             filter.within = Some(Arc::new(scope.sessions.clone()));
         }
         if let Some(group) = self.group.clone().filter(|group| !group.is_empty()) {
-            let path = ctx.database_path.clone();
+            let path = ctx.catalog().database_path.clone();
             let sessions = tokio::task::spawn_blocking(move || {
                 let conn =
                     psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
@@ -128,7 +127,7 @@ impl ListQuery {
                         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
                             | rusqlite::OpenFlags::SQLITE_OPEN_URI,
                     )?;
-                crate::server::flat_groups::group_sessions(&conn, &group)
+                crate::flat_groups::group_sessions(&conn, &group)
             })
             .await
             .map_err(joined)?
@@ -154,8 +153,8 @@ fn narrow_to_sessions(filter: &mut FrameFilter, wanted: &std::collections::BTree
     filter.within = Some(Arc::new(within));
 }
 
-fn read_library(ctx: &DatabaseContext) -> Result<browse::LibraryFrames, AppError> {
-    let conn = ctx.db();
+fn read_library(ctx: &dyn StackCatalog) -> Result<browse::LibraryFrames, AppError> {
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
     browse::library_frames(&conn).map_err(AppError::db)
 }
@@ -168,14 +167,15 @@ fn joined(error: tokio::task::JoinError) -> AppError {
 /// and its calibration folder. A catalog synced from another machine can
 /// record any path; a frame outside these folders reads as a missing file,
 /// so no request opens or reports on a path elsewhere.
-pub(crate) struct ReadableRoots(Vec<PathBuf>);
+pub struct ReadableRoots(Vec<PathBuf>);
 
 impl ReadableRoots {
-    pub(crate) fn of(ctx: &DatabaseContext) -> Self {
+    pub fn of(ctx: &dyn StackCatalog) -> Self {
         Self(
-            ctx.image_dir_paths
+            ctx.catalog()
+                .image_dir_paths
                 .iter()
-                .chain(std::iter::once(&ctx.calibration_root))
+                .chain(std::iter::once(&ctx.catalog().calibration_root))
                 .filter_map(|root| dunce::canonicalize(root).ok())
                 .collect(),
         )
@@ -183,7 +183,7 @@ impl ReadableRoots {
 
     /// Whether `path` is a file inside one of the folders once links are
     /// resolved.
-    pub(crate) fn holds(&self, path: &std::path::Path) -> bool {
+    pub fn holds(&self, path: &std::path::Path) -> bool {
         dunce::canonicalize(path).is_ok_and(|resolved| {
             resolved.is_file() && self.0.iter().any(|root| resolved.starts_with(root))
         })
@@ -202,9 +202,9 @@ fn missing_files<'a>(
 
 /// GET /api/db/{db}/calibrations/frames — one page of the frames the
 /// filters keep, with whether each file is on disk.
-pub async fn list_frames(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn list_frames<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ApiResponse<FramePage>>, AppError> {
     let filter = query.scoped_filter(&state, &ctx).await?;
@@ -263,13 +263,13 @@ pub struct MatchingQualityOverride {
 /// PUT /api/db/{db}/calibrations/frames/quality/matching — make one choice
 /// for every frame the filters keep, on every page: use them, keep them
 /// out, or clear the choice. The query takes the frame list's filters.
-pub async fn set_matching_quality_override(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn set_matching_quality_override<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<ListQuery>,
     Json(request): Json<MatchingQualityOverride>,
-) -> Result<Json<ApiResponse<crate::server::handlers::SetCalibrationValidityResponse>>, AppError> {
-    let choice = crate::server::handlers::quality_choice(&request.choice)?;
+) -> Result<Json<ApiResponse<crate::library::SetCalibrationValidityResponse>>, AppError> {
+    let choice = crate::library::quality_choice(&request.choice)?;
     let filter = query.scoped_filter(&state, &ctx).await?;
     let library = read_library(&ctx)?;
     let roots = ReadableRoots::of(&ctx);
@@ -296,10 +296,9 @@ pub async fn set_matching_quality_override(
             frames_label(frame_uuids.len())
         )));
     }
-    let updated =
-        crate::server::handlers::apply_quality_choice(&state, &ctx, &frame_uuids, choice)?;
+    let updated = crate::library::apply_quality_choice(&state, &ctx, &frame_uuids, choice)?;
     Ok(Json(ApiResponse::success(
-        crate::server::handlers::SetCalibrationValidityResponse { updated },
+        crate::library::SetCalibrationValidityResponse { updated },
     )))
 }
 
@@ -314,9 +313,9 @@ fn frames_label(count: usize) -> String {
 /// GET /api/db/{db}/calibrations/sessions — one page of the sessions that
 /// hold frames the filters keep, newest night first, with each session's
 /// counts by grade and the values the filters can take.
-pub async fn list_sessions(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn list_sessions<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ApiResponse<SessionPage>>, AppError> {
     let filter = query.scoped_filter(&state, &ctx).await?;
@@ -351,11 +350,11 @@ pub async fn list_sessions(
 /// GET /api/db/{db}/calibrations/frames/{frame_uuid} — one frame, its
 /// measurement and findings, and its session's numbers beside its own.
 pub async fn get_frame(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, frame_uuid)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<FrameDetail>>, AppError> {
     let detail = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         browse::frame_detail(&conn, &frame_uuid).map_err(AppError::db)?
     }
@@ -365,10 +364,11 @@ pub async fn get_frame(
     // session: read from that pass's cache with a read-only connection.
     let dust_source = (detail.frame.frame.kind == psf_stacking::calibration::CalibrationKind::Flat)
         .then(|| {
-            ctx.cache()
+            ctx.catalog()
+                .cache()
                 .ensure_category_dir(psf_stacking::calibration::flat_groups::CACHE_CATEGORY)
                 .ok()
-                .map(|dir| (dir, ctx.database_path.clone()))
+                .map(|dir| (dir, ctx.catalog().database_path.clone()))
         })
         .flatten();
     let detail = tokio::task::spawn_blocking(move || {
@@ -479,10 +479,10 @@ fn digest(text: &str) -> String {
 /// The queued job that draws one frame picture. Reads file metadata, so
 /// call it off the async workers.
 fn frame_job(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     drawn: &FrameToDraw,
     picture: FramePicture,
-) -> Result<GenJob, AppError> {
+) -> Result<CalibrationPreview, AppError> {
     let roots = ReadableRoots::of(ctx);
     let source = PathBuf::from(&drawn.frame.source_path);
     if !roots.holds(&source) {
@@ -506,6 +506,7 @@ fn frame_job(
         )));
     }
     let folder = ctx
+        .catalog()
         .cache()
         .ensure_category_dir(CALIBRATION_PREVIEWS)
         .map_err(|error| {
@@ -560,17 +561,16 @@ fn frame_job(
     })
     .into_iter()
     .collect();
-    Ok(GenJob {
+    Ok(CalibrationPreview {
         cache_path: path_for(picture.view, picture.size),
         fits_path: source,
-        kind: GenKind::CalibrationFrame(Box::new(RenderSpec {
+        picture: CalibrationPicture::Frame(Box::new(RenderSpec {
             kind,
             session: session.map(|(_, session)| session),
             stretch: picture.stretch,
             max_side: picture.size.max_side(),
             also,
         })),
-        encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
     })
 }
 
@@ -593,16 +593,16 @@ async fn answer_preview(
 /// GET /api/db/{db}/calibrations/frames/{frame_uuid}/preview — the frame
 /// drawn for its kind, or a flat against its session: the picture when it
 /// is ready, 202 while it is queued. Never drawn in the request.
-pub async fn get_frame_preview(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_frame_preview<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db_id, frame_uuid)): Path<(String, String)>,
     Query(query): Query<FramePreviewQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let picture = query.picture();
     let drawn = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         frame_to_draw(&conn, &frame_uuid, picture.view)?
     };
@@ -610,10 +610,7 @@ pub async fn get_frame_preview(
     let (status, cache_path) = tokio::task::spawn_blocking(move || {
         let job = frame_job(&ctx, &drawn, picture)?;
         let cache_path = job.cache_path.clone();
-        Ok::<_, AppError>((
-            crate::server::preview_queue::generation_status(&state, job),
-            cache_path,
-        ))
+        Ok::<_, AppError>((state.calibration_preview_status(job), cache_path))
     })
     .await
     .map_err(joined)??;
@@ -640,7 +637,7 @@ pub enum StatusItem {
     Ratio {
         earlier: String,
         later: String,
-        stretch: Option<crate::server::flat_groups::RatioStretch>,
+        stretch: Option<crate::flat_groups::RatioStretch>,
     },
 }
 
@@ -653,19 +650,15 @@ pub struct StatusRequest {
 enum Resolved {
     Frame(Result<Box<FrameToDraw>, AppError>, FramePicture),
     Master(Option<Box<RecordedLibraryMaster>>, DisplayOptions),
-    Ratio(
-        String,
-        String,
-        Option<crate::server::flat_groups::RatioStretch>,
-    ),
+    Ratio(String, String, Option<crate::flat_groups::RatioStretch>),
 }
 
 /// POST /api/db/{db}/calibrations/generation-status — whether each frame
 /// or master picture is ready, queueing any that is neither ready nor
 /// queued. Parallel to `requests`.
-pub async fn post_generation_status(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn post_generation_status<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(request): Json<StatusRequest>,
 ) -> Result<Json<ApiResponse<GenerationStatusBatch>>, AppError> {
     if request.requests.len() > MAX_STATUS_BATCH {
@@ -674,7 +667,7 @@ pub async fn post_generation_status(
         ));
     }
     let resolved: Vec<Resolved> = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let mut masters: Option<HashMap<String, RecordedLibraryMaster>> = None;
         let mut resolved = Vec::with_capacity(request.requests.len());
@@ -738,19 +731,21 @@ pub async fn post_generation_status(
         resolved
             .into_iter()
             .map(|item| {
-                let job = match item {
-                    Resolved::Frame(drawn, picture) => {
-                        drawn.and_then(|drawn| frame_job(&ctx, &drawn, picture))
-                    }
+                let status = match item {
+                    Resolved::Frame(drawn, picture) => drawn
+                        .and_then(|drawn| frame_job(&ctx, &drawn, picture))
+                        .map(|job| state.calibration_preview_status(job)),
                     Resolved::Master(master, display) => master
                         .ok_or(AppError::NotFound)
-                        .and_then(|master| master_job(&ctx, &master, &display)),
+                        .and_then(|master| master_job(&ctx, &master, &display))
+                        .map(|job| stack_masters::generation_status(&state, job)),
                     Resolved::Ratio(earlier, later, stretch) => {
-                        crate::server::flat_groups::status_job(&ctx, earlier, later, stretch)
+                        crate::flat_groups::status_job(&ctx, earlier, later, stretch)
+                            .map(|job| state.calibration_preview_status(job))
                     }
                 };
-                match job {
-                    Ok(job) => crate::server::preview_queue::generation_status(&state, job),
+                match status {
+                    Ok(status) => status,
                     Err(error) => GenerationStatus {
                         state: GenerationState::Error,
                         error: Some(match error {
@@ -842,7 +837,7 @@ fn label_of(master: &RecordedLibraryMaster) -> String {
 }
 
 fn library_master(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     master: RecordedLibraryMaster,
     used_by: Vec<ProjectUse>,
 ) -> LibraryMaster {
@@ -850,7 +845,8 @@ fn library_master(
     let available = stack_masters::master_file(ctx, master.kind, &label).is_ok();
     let base = format!(
         "/api/db/{}/calibrations/masters/{}",
-        ctx.id, master.master_uuid
+        ctx.catalog().id,
+        master.master_uuid
     );
     let statistics = &master.statistics;
     let number = |value: &serde_json::Value| value.as_u64();
@@ -904,7 +900,7 @@ fn library_master(
     }
 }
 
-pub(crate) fn project_names(conn: &Connection) -> HashMap<i32, String> {
+pub fn project_names(conn: &Connection) -> HashMap<i32, String> {
     // A catalog with no project table names none.
     conn.prepare("SELECT Id, name FROM project")
         .and_then(|mut statement| {
@@ -925,19 +921,25 @@ pub struct MastersQuery {
 /// GET /api/db/{db}/calibrations/masters — every master the library
 /// recorded, newest first, with its sources, its statistics and the
 /// projects whose latest stacks use it.
-pub async fn list_masters(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn list_masters<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<MastersQuery>,
 ) -> Result<Json<ApiResponse<LibraryMasterCatalog>>, AppError> {
     let scope = match query.project {
-        Some(project) => {
-            Some(crate::server::calibration_scope::scope_for(&state, &ctx.0, project).await?)
-        }
+        Some(project) => Some(
+            crate::scope::scope_for(
+                &state,
+                &(std::sync::Arc::clone(&ctx.0)
+                    as std::sync::Arc<dyn psf_guard_stack_preview::catalog::StackCatalog>),
+                project,
+            )
+            .await?,
+        ),
         None => None,
     };
     let (masters, names) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         (
             browse::recorded_masters(&conn).map_err(AppError::db)?,
@@ -946,7 +948,8 @@ pub async fn list_masters(
     };
     let ctx = Arc::clone(&ctx.0);
     let catalog = tokio::task::spawn_blocking(move || {
-        let projects = crate::server::master_cleanup::projects_by_label(&ctx.stack_root);
+        let projects =
+            psf_guard_stack_preview::master_cleanup::projects_by_label(&ctx.catalog().stack_root);
         let masters = masters
             .into_iter()
             .filter(|master| {
@@ -983,10 +986,10 @@ pub async fn list_masters(
 }
 
 fn recorded_master(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     master_uuid: &str,
 ) -> Result<RecordedLibraryMaster, AppError> {
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
     browse::recorded_master(&conn, master_uuid)
         .map_err(AppError::db)?
@@ -994,10 +997,10 @@ fn recorded_master(
 }
 
 fn master_job(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     master: &RecordedLibraryMaster,
     display: &DisplayOptions,
-) -> Result<GenJob, AppError> {
+) -> Result<psf_guard_core::preview_generation::MasterPreview, AppError> {
     let path = stack_masters::master_file(ctx, master.kind, &label_of(master))?;
     stack_masters::master_preview_job(
         ctx,
@@ -1005,15 +1008,14 @@ fn master_job(
         path,
         display,
     )
-    .map(GenJob::from)
 }
 
 /// GET /api/db/{db}/calibrations/masters/{master_uuid}/preview — a master
 /// drawn with the stack inspector's stretch, without a stack: the picture
 /// when ready, 202 while it is queued.
-pub async fn get_master_preview(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_master_preview<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db_id, master_uuid)): Path<(String, String)>,
     Query(display): Query<DisplayOptions>,
 ) -> Result<Response, AppError> {
@@ -1022,10 +1024,7 @@ pub async fn get_master_preview(
     let (status, cache_path) = tokio::task::spawn_blocking(move || {
         let job = master_job(&ctx, &master, &display)?;
         let cache_path = job.cache_path.clone();
-        Ok::<_, AppError>((
-            crate::server::preview_queue::generation_status(&state, job),
-            cache_path,
-        ))
+        Ok::<_, AppError>((stack_masters::generation_status(&state, job), cache_path))
     })
     .await
     .map_err(joined)??;
@@ -1038,7 +1037,7 @@ pub async fn get_master_preview(
 /// GET /api/db/{db}/calibrations/masters/{master_uuid}/fits — the master
 /// file as it is.
 pub async fn download_master_fits(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, master_uuid)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
     let master = recorded_master(&ctx, &master_uuid)?;
@@ -1055,7 +1054,7 @@ pub async fn download_master_fits(
 /// GET …/calibrations/masters/{uuid}/fits/window: a rectangle of the master
 /// file that route downloads, for the inspector's pointer readout.
 pub async fn read_master_window(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, master_uuid)): Path<(String, String)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {

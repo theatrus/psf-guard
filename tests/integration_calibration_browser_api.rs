@@ -15,7 +15,7 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{calibration_browser, database_context::DatabaseContext, state::AppState};
+use psf_guard::server::{database_context::DatabaseContext, state::AppState};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -213,35 +213,35 @@ fn server() -> Server {
         )
         .route(
             "/api/db/{db_id}/calibrations/frames",
-            get(calibration_browser::list_frames),
+            get(psf_guard_calibration::browser::list_frames::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/sessions",
-            get(calibration_browser::list_sessions),
+            get(psf_guard_calibration::browser::list_sessions::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/frames/{frame_uuid}",
-            get(calibration_browser::get_frame),
+            get(psf_guard_calibration::browser::get_frame),
         )
         .route(
             "/api/db/{db_id}/calibrations/frames/{frame_uuid}/preview",
-            get(calibration_browser::get_frame_preview),
+            get(psf_guard_calibration::browser::get_frame_preview::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/generation-status",
-            post(calibration_browser::post_generation_status),
+            post(psf_guard_calibration::browser::post_generation_status::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/masters",
-            get(calibration_browser::list_masters),
+            get(psf_guard_calibration::browser::list_masters::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/masters/{master_uuid}/preview",
-            get(calibration_browser::get_master_preview),
+            get(psf_guard_calibration::browser::get_master_preview::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/masters/{master_uuid}/fits",
-            get(calibration_browser::download_master_fits),
+            get(psf_guard_calibration::browser::download_master_fits),
         )
         .with_state(state);
     Server {

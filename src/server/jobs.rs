@@ -16,7 +16,7 @@
 //! header refreshes a database's views when its work finishes, and keeps a
 //! note of a quality scan's frame errors once the scan ends.
 
-use crate::server::job_text::{grouped, joined, percent, plural};
+use psf_guard_core::job_text::{grouped, joined, percent, plural};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -26,20 +26,20 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::server::backup_job::{JobStatus as BackupJob, Location};
-use crate::server::calibration_duplicates::DuplicateJobStatus;
 use crate::server::catalog_install::{CatalogInstallPreset, CatalogInstallProgress};
 use crate::server::catalog_jobs::PausableJob;
-use crate::server::flat_measure::FlatMeasureStatus;
 use crate::server::frame_sites::FrameSitesStatus;
 use crate::server::previews::{PreviewKind, PreviewRun};
 use crate::server::quality_backfill::QualityBackfillProgress;
 use crate::server::reject_removal::RemovalJobStatus;
 use crate::server::state::{AppState, RefreshProgress, RefreshStage};
-use crate::server::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_calibration::duplicates::DuplicateJobStatus;
+use psf_guard_calibration::flat_measure::FlatMeasureStatus;
 use psf_guard_quality::spatial_scan::SpatialScanProgress;
 use psf_guard_stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
+use psf_guard_stack_preview::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
 use psf_guard_stack_preview::{
     ScheduledRefreshView, StackActivity, StackActivityEntry, StackActivityKind, StackJobState,
     WaitingReapplyView,
@@ -375,8 +375,8 @@ pub struct DatabaseState {
     pub duplicates: DuplicateJobStatus,
     pub rejects: RemovalJobStatus,
     pub target_positions: crate::server::target_positions::TargetPositionsStatus,
-    pub grading: crate::server::calibration_quality::CalibrationQualityProgress,
-    pub health: crate::server::calibration_health::HealthProgress,
+    pub grading: psf_guard_calibration::quality::CalibrationQualityProgress,
+    pub health: psf_guard_calibration::health::HealthProgress,
     /// The Calibration page's light header reads: lights read, and lights
     /// to read. `None` when none runs.
     pub header_reads: Option<(usize, usize)>,
@@ -436,7 +436,7 @@ pub struct Snapshot {
     pub transfers: Vec<Value>,
     pub ts_sync: Vec<TsSyncJob>,
     pub backup: Option<BackupJob>,
-    pub wbpp_cleanup: crate::server::wbpp_storage::Status,
+    pub wbpp_cleanup: psf_guard_stack_preview::wbpp_storage::Status,
     pub catalog_install: Option<CatalogInstallProgress>,
     pub noise_model_download: Option<psf_guard_workers::seiza_install::DownloadProgress>,
     pub sky_map_install: Option<crate::server::sky_map_admin::InstallProgress>,
@@ -754,7 +754,8 @@ fn flats_row(db: &DatabaseState, flats: &FlatMeasureStatus) -> JobRow {
     if let Some(rig) = &flats.rig_uuid {
         link = link.param("calRig", rig.clone());
     }
-    let label = crate::server::flat_measure::label(flats.stage.as_deref(), flats.done, flats.total);
+    let label =
+        psf_guard_calibration::flat_measure::label(flats.stage.as_deref(), flats.done, flats.total);
     // A paused pass clears its stage: only a pass at work has a step to
     // show.
     let progress = if flats.active {
@@ -777,7 +778,10 @@ fn flats_row(db: &DatabaseState, flats: &FlatMeasureStatus) -> JobRow {
         },
         waiting_for: flats.waiting_for.clone(),
         percent: percent(flats.done, flats.total),
-        remaining: crate::server::flat_measure::rigs_left(flats.rigs_after, &flats.next_pass),
+        remaining: psf_guard_calibration::flat_measure::rigs_left(
+            flats.rigs_after,
+            &flats.next_pass,
+        ),
         link: Some(link),
         ..JobRow::new(
             format!("flats:{}", db.id),
@@ -945,7 +949,7 @@ fn pregeneration_row(db: &DatabaseState) -> JobRow {
     let pass = &db.pregeneration;
     let mut label = crate::server::preview_pregeneration::label(pass.done, pass.total);
     if pass.missing > 0 {
-        use crate::server::job_text::{grouped, plural};
+        use psf_guard_core::job_text::{grouped, plural};
         label.push_str(&format!(
             " · {} {} not found",
             grouped(pass.missing),
@@ -1084,14 +1088,13 @@ fn flat_use_row(db: &DatabaseState) -> JobRow {
 /// its own, which runs as background work and is listed as waiting while it
 /// pauses for a person's work.
 fn duplicates_row(db: &DatabaseState, duplicates: &DuplicateJobStatus) -> JobRow {
-    use crate::server::calibration_duplicates as duplicate_job;
-    let label = duplicate_job::label(
+    let label = psf_guard_calibration::duplicates::label(
         duplicates.stage.as_deref(),
         duplicates.done,
         duplicates.total,
     );
     let background = duplicates.priority.as_deref() == Some("background");
-    let title = duplicate_job::title(duplicates.action.as_deref());
+    let title = psf_guard_calibration::duplicates::title(duplicates.action.as_deref());
     JobRow {
         detail: match &duplicates.waiting_for {
             Some(what) => waiting_detail(Some(what.as_str()), &label),
@@ -2187,15 +2190,15 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             refresh: ctx.get_cache_refresh_progress(),
             scan: psf_guard_quality::spatial_scan::progress_snapshot(&ctx.spatial_metrics).0,
             backfill: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
-            flats: crate::server::flat_measure::status(state, &ctx.key()),
+            flats: psf_guard_calibration::flat_measure::status(&**state, &ctx.key()),
             sites: crate::server::frame_sites::status(state, &ctx.key()),
-            duplicates: crate::server::calibration_duplicates::status(state, &ctx.key()),
+            duplicates: psf_guard_calibration::duplicates::status(&**state, &ctx.key()),
             rejects: crate::server::reject_removal::status(state, &ctx.key()),
             target_positions: crate::server::target_positions::status(state, &ctx.key()),
-            grading: crate::server::calibration_quality::progress(state, &ctx.key()),
-            health: crate::server::calibration_health::progress(state, &ctx.key()),
-            header_reads: crate::server::calibration_scope::header_reads(state, &ctx.key()),
-            flat_use: crate::server::flat_group_use::refreshing(state, &ctx.key()),
+            grading: psf_guard_calibration::quality::progress(&**state, &ctx.key()),
+            health: psf_guard_calibration::health::progress(&**state, &ctx.key()),
+            header_reads: psf_guard_calibration::scope::header_reads(&**state, &ctx.key()),
+            flat_use: psf_guard_calibration::flat_group_use::refreshing(&**state, &ctx.key()),
             upkeep: crate::server::catalog_upkeep::status(state, &ctx.key()),
             import: Some(crate::server::import_job::progress_snapshot(
                 &ctx.jobs.import_job,
@@ -2216,7 +2219,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             state,
             psf_guard_stack_preview::activity::RefreshPlanning::CachedOnly,
         ),
-        wbpp: crate::server::wbpp_run::wbpp_activity(state),
+        wbpp: psf_guard_stack_preview::wbpp_run::wbpp_activity(&**state),
         transfers,
         ts_sync: if manages {
             psf_guard_sync::ts_sync_run::listed_jobs(&**state)
@@ -2227,7 +2230,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             Vec::new()
         },
         backup: backups_allowed.then(|| state.jobs.backups.job()).flatten(),
-        wbpp_cleanup: crate::server::wbpp_storage::status(state),
+        wbpp_cleanup: psf_guard_stack_preview::wbpp_storage::status(&**state),
         catalog_install: Some(state.installs.catalogs.status().progress),
         noise_model_download: Some(state.installs.models.progress()),
         sky_map_install: Some(state.installs.sky_maps.progress()),

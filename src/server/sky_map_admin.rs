@@ -19,11 +19,12 @@ use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
-use crate::server::registry_edits::{require_database_management_allowed, update_registry};
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::host::update_registry;
 use psf_guard_core::sky_map_install::{self as install, Set, Source};
 use psf_guard_core::sky_maps;
 

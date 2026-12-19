@@ -20,6 +20,7 @@ mod janitor;
 pub mod journal;
 mod line_work;
 pub mod live;
+pub mod master_cleanup;
 pub use live::LiveStackPreview;
 pub(crate) mod canvas_astrometry;
 mod mono_build;
@@ -36,9 +37,12 @@ pub mod stretch;
 pub mod studio_flow;
 pub mod studio_render;
 pub mod studio_sources;
-#[cfg(test)]
-mod test_host;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_host;
+pub mod wbpp_queue;
+pub mod wbpp_run;
 pub mod wbpp_stacks;
+pub mod wbpp_storage;
 
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
@@ -3026,7 +3030,7 @@ fn sweep_database<S: StackHost>(state: &S, ctx: &dyn StackCatalog) {
     state
         .stack_previews()
         .prune_cache(ctx.catalog().stack_root.as_path());
-    state.sweep_masters(ctx, std::time::SystemTime::now());
+    master_cleanup::sweep(state, ctx.catalog(), std::time::SystemTime::now());
 }
 
 /// Every `<prefix>*.json` index in a folder, or the first that could not be

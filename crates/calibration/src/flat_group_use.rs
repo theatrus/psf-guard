@@ -21,15 +21,14 @@
 //! runner per catalog ([`CatalogJobs`]) runs the refreshes and keeps the
 //! answer.
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
-use crate::server::flat_groups::FrameGroups;
-use crate::server::state::AppState;
+use crate::flat_groups::FrameGroups;
+use crate::host::CalibrationHost;
 use axum::extract::{Query, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::browse::{self, RecordedLibraryMaster};
 use psf_stacking::calibration::flat_groups::FlatBasis;
 use psf_stacking::calibration::project_scope::{master_frames, MasterFrames};
@@ -42,6 +41,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -154,11 +154,11 @@ pub struct FlatGroupUseView {
     /// Every group's key, and each of its sessions and response keys, to
     /// the group's key.
     #[serde(skip)]
-    pub(crate) aliases: HashMap<String, String>,
+    pub aliases: HashMap<String, String>,
 }
 
 /// One light, matched against the library.
-pub(crate) struct MatchedLight {
+pub struct MatchedLight {
     pub project: i32,
     pub image_id: i32,
     /// What its flat master is made from.
@@ -167,7 +167,7 @@ pub(crate) struct MatchedLight {
 }
 
 /// Match one light the way a stack does.
-pub(crate) fn match_light(
+pub fn match_light(
     snapshot: &LibrarySnapshot,
     project: i32,
     image_id: i32,
@@ -185,7 +185,7 @@ pub(crate) fn match_light(
 /// Each group's masters and lights, from the group each measured flat is
 /// in. A light whose master takes flats of two groups counts in both; one
 /// calibrated with a master from other software counts in none.
-pub(crate) fn tally(
+pub fn tally(
     frame_groups: &FrameGroups,
     masters: &[RecordedLibraryMaster],
     names: &HashMap<i32, String>,
@@ -294,13 +294,13 @@ fn project_ids(conn: &Connection) -> Vec<i32> {
 /// ([`psf_stacking::calibration::project_scope::catalog_revision`]), and when each
 /// project's headers were kept. Grading the library in the background
 /// moves it only where a grade keeps a frame out or lets one back in.
-fn revision(conn: &Connection, ctx: &DatabaseContext) -> anyhow::Result<String> {
+fn revision(conn: &Connection, ctx: &dyn StackCatalog) -> anyhow::Result<String> {
     let mut hasher = Sha256::new();
     hasher.update(psf_stacking::calibration::project_scope::catalog_revision(
         conn,
     )?);
     for project in project_ids(conn) {
-        let stamp = crate::server::calibration_health::headers_stamp(&ctx.cache_dir_path, project);
+        let stamp = crate::health::headers_stamp(&ctx.catalog().cache_dir_path, project);
         hasher.update(format!("\x1e{project}\x1f{stamp}"));
     }
     Ok(hasher.finalize()[..12]
@@ -310,20 +310,23 @@ fn revision(conn: &Connection, ctx: &DatabaseContext) -> anyhow::Result<String> 
 }
 
 /// Work the answer out. Blocking; for the background refresh only.
-fn work_out(state: &AppState, ctx: &DatabaseContext) -> anyhow::Result<FlatGroupUseView> {
-    let conn = read_only(&ctx.key())?;
-    let (view, frame_groups) = crate::server::flat_groups::build_view_with_frames(&conn)?;
+fn work_out<H: CalibrationHost>(
+    state: &H,
+    ctx: &dyn StackCatalog,
+) -> anyhow::Result<FlatGroupUseView> {
+    let conn = read_only(&ctx.catalog().key())?;
+    let (view, frame_groups) = crate::flat_groups::build_view_with_frames(&conn)?;
     if !view.available {
         return Ok(FlatGroupUseView {
             computed: true,
             ..FlatGroupUseView::default()
         });
     }
-    let aliases = crate::server::flat_groups::aliases_of(&view);
+    let aliases = crate::flat_groups::aliases_of(&view);
     let snapshot = LibrarySnapshot::load(&conn)?;
     let masters = browse::recorded_masters(&conn)?;
-    let names = crate::server::calibration_browser::project_names(&conn);
-    let tree = ctx.get_directory_tree()?;
+    let names = crate::project_names(&conn);
+    let tree = ctx.directory_tree()?;
     // Lights' nights as Images names them, at the server's setting.
     let nights = psf_stacking::calibration::LightNights::load(&conn, None);
     let mut pending = 0;
@@ -333,7 +336,7 @@ fn work_out(state: &AppState, ctx: &DatabaseContext) -> anyhow::Result<FlatGroup
         let (lights, missing) =
             psf_stacking::calibration::project_lights(&conn, project, &tree, &nights)?;
         unread += missing;
-        let headers = crate::server::calibration_health::kept_headers(&ctx.cache_dir_path, project);
+        let headers = crate::health::kept_headers(&ctx.catalog().cache_dir_path, project);
         for light in lights {
             match headers.get(&light.image_id) {
                 Some(header) if header.path == light.path && header.meta.readable => {
@@ -356,10 +359,10 @@ fn work_out(state: &AppState, ctx: &DatabaseContext) -> anyhow::Result<FlatGroup
     let matched: Vec<MatchedLight> = pool.install(|| {
         kept.par_iter()
             .map(|(project, image_id, meta)| {
-                while state.interactive_job_active() && !state.shutdown.is_stopping() {
+                while state.interactive_job_active() && !state.shutdown().is_stopping() {
                     std::thread::sleep(YIELD_POLL);
                 }
-                anyhow::ensure!(!state.shutdown.is_stopping(), "the server is stopping");
+                anyhow::ensure!(!state.shutdown().is_stopping(), "the server is stopping");
                 Ok(match_light(&snapshot, *project, *image_id, meta))
             })
             .collect::<anyhow::Result<_>>()
@@ -377,8 +380,7 @@ fn work_out(state: &AppState, ctx: &DatabaseContext) -> anyhow::Result<FlatGroup
 }
 
 /// How an answer is worked out: [`work_out`], or a stand-in in tests.
-type Work =
-    Arc<dyn Fn(&AppState, &DatabaseContext) -> anyhow::Result<FlatGroupUseView> + Send + Sync>;
+type Work<H> = Arc<dyn Fn(&H, &dyn StackCatalog) -> anyhow::Result<FlatGroupUseView> + Send + Sync>;
 
 /// A kept answer, with the revision it was worked out at.
 type Kept = (String, Arc<FlatGroupUseView>);
@@ -408,43 +410,53 @@ const RETRY_FIRST: Duration = Duration::from_secs(10);
 const RETRY_MOST: Duration = Duration::from_secs(10 * 60);
 
 /// Refreshes of what the flat groups feed, run on one thread per catalog.
-pub(crate) struct FlatGroupUse;
+pub struct FlatGroupUse<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<FlatGroupUse>;
+type Job<H> = CatalogJob<FlatGroupUse<H>>;
 
 /// One catalog's answer and the refresh that keeps it current.
-#[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue<H> {
     /// The answer, with the revision it was worked out at.
     kept: Option<Kept>,
     /// The last failure, until an answer is worked out.
     failed: Option<Failure>,
     /// The refresh asked for, until the runner starts it.
-    pending: Option<Refresh>,
+    pending: Option<Refresh<H>>,
     /// A refresh is queued or running.
     refreshing: bool,
 }
 
-/// A refresh at one revision.
-pub(crate) struct Refresh {
-    revision: String,
-    ctx: Arc<DatabaseContext>,
-    work: Work,
+impl<H> Default for Queue<H> {
+    fn default() -> Self {
+        Self {
+            kept: None,
+            failed: None,
+            pending: None,
+            refreshing: false,
+        }
+    }
 }
 
-impl CatalogWork for FlatGroupUse {
-    type Host = AppState;
-    type Queue = Queue;
+/// A refresh at one revision.
+pub struct Refresh<H> {
+    revision: String,
+    ctx: Arc<dyn StackCatalog>,
+    work: Work<H>,
+}
+
+impl<H: CalibrationHost> CatalogWork for FlatGroupUse<H> {
+    type Host = H;
+    type Queue = Queue<H>;
     type Status = ();
-    type Item = Refresh;
+    type Item = Refresh<H>;
     const RUNNER: &'static str = "flat-group-use";
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("flat group use");
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<Refresh> {
+    fn next(_: &H, _: &str, queue: &mut Queue<H>, _: Instant) -> Step<Refresh<H>> {
         queue.pending.take().map_or(Step::Exit, Step::Run)
     }
 
-    fn run(state: &Arc<AppState>, path: &str, job: &Job, refresh: Refresh, _: &Stop) {
+    fn run(state: &Arc<H>, path: &str, job: &Job<H>, refresh: Refresh<H>, _: &Stop) {
         let outcome = (refresh.work)(state, &refresh.ctx);
         let mut queue = job.queue();
         settle(
@@ -456,43 +468,48 @@ impl CatalogWork for FlatGroupUse {
         queue.refreshing = false;
     }
 
-    fn has_work(queue: &Queue) -> bool {
+    fn has_work(queue: &Queue<H>) -> bool {
         queue.pending.is_some()
     }
 
-    fn runner_failed(queue: &mut Queue, _: &mut ()) {
+    fn runner_failed(queue: &mut Queue<H>, _: &mut ()) {
         queue.pending = None;
         queue.refreshing = false;
     }
 }
 
 /// The job of the catalog at `path`.
-fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
-    state.jobs.catalogs.flat_group_use.job(path)
+fn job<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job<H>> {
+    state.calibration_jobs().flat_group_use.job(path)
 }
 
-fn kept(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Option<Kept> {
+fn kept<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Option<Kept> {
     job(state, path).queue().kept.clone()
 }
 
-fn failure(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Option<Failure> {
+fn failure<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> Option<Failure> {
     job(state, path).queue().failed.clone()
 }
 
 /// Whether a refresh of what the flat groups feed in the catalog at `path`
 /// runs now.
-pub(crate) fn refreshing(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> bool {
+pub fn refreshing<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> bool {
     state
-        .jobs
-        .catalogs
+        .calibration_jobs()
         .flat_group_use
         .existing(path)
         .is_some_and(|job| job.queue().running())
 }
 
 /// Keep what one refresh came to: its answer, or its failure at `revision`.
-fn settle(
-    queue: &mut Queue,
+fn settle<H>(
+    queue: &mut Queue<H>,
     path: &psf_guard_core::catalog::CatalogKey,
     revision: String,
     outcome: anyhow::Result<FlatGroupUseView>,
@@ -525,17 +542,17 @@ fn settle(
 /// Work out the answer at `revision` in the background, unless a refresh
 /// is queued or runs, or the server is stopping. Whether one is queued or
 /// runs now.
-fn start_refresh(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
+fn start_refresh<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &Arc<dyn StackCatalog>,
     revision: String,
-    work: Work,
+    work: Work<H>,
 ) -> bool {
-    if state.shutdown.is_stopping() {
+    if state.shutdown().is_stopping() {
         return false;
     }
-    let uses = &state.jobs.catalogs.flat_group_use;
-    uses.request(state, &ctx.key(), |queue| {
+    let uses = &state.calibration_jobs().flat_group_use;
+    uses.request(state, &ctx.catalog().key(), |queue| {
         if !queue.refreshing {
             queue.refreshing = true;
             queue.pending = Some(Refresh {
@@ -553,19 +570,20 @@ fn start_refresh(
 /// after a failure at this revision, with its error, and no new attempt
 /// until a growing wait has passed. Blocking, but never long: it reads
 /// only what the revision needs.
-fn use_of_with(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
-    work: Work,
+fn use_of_with<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &Arc<dyn StackCatalog>,
+    work: Work<H>,
 ) -> anyhow::Result<FlatGroupUseView> {
-    let revision = revision(&read_only(&ctx.key())?, ctx)?;
-    let kept = kept(state, &ctx.key());
+    let revision = revision(&read_only(&ctx.catalog().key())?, ctx)?;
+    let kept = kept(&**state, &ctx.catalog().key());
     if let Some((kept_revision, view)) = &kept
         && *kept_revision == revision
     {
         return Ok((**view).clone());
     }
-    let failed = failure(state, &ctx.key()).filter(|failed| failed.revision == revision);
+    let failed =
+        failure(&**state, &ctx.catalog().key()).filter(|failed| failed.revision == revision);
     let waiting = failed
         .as_ref()
         .is_some_and(|failed| failed.at.elapsed() < failed.wait());
@@ -576,7 +594,10 @@ fn use_of_with(
     Ok(view)
 }
 
-fn use_of(state: &Arc<AppState>, ctx: &Arc<DatabaseContext>) -> anyhow::Result<FlatGroupUseView> {
+fn use_of<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &Arc<dyn StackCatalog>,
+) -> anyhow::Result<FlatGroupUseView> {
     use_of_with(state, ctx, Arc::new(work_out))
 }
 
@@ -618,9 +639,9 @@ fn keep_ids_of(view: &mut FlatGroupUseView, group: Option<&str>) {
 /// `GET /api/db/{db}/calibrations/flat-groups/use?group=` — each group's
 /// flat masters and the lights that take its flats, by project and by how
 /// the flats were chosen; with `group`, that group's lights by id.
-pub async fn get_flat_group_use(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_flat_group_use<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<UseQuery>,
 ) -> Result<Json<ApiResponse<FlatGroupUseView>>, AppError> {
     let ctx = Arc::clone(&ctx.0);
@@ -637,6 +658,8 @@ pub async fn get_flat_group_use(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_host::TestHost;
+    use psf_guard_stack_preview::test_host::TestCatalog;
     use psf_stacking::test_support::write_frame;
     use psf_stacking::test_support::POLICY_LOCK;
 
@@ -645,7 +668,7 @@ mod tests {
         let _lock = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let temp = tempfile::tempdir().unwrap();
         // 09-10 and 09-14 split at new dust.
-        let conn = crate::server::flat_groups::tests::catalog_of(
+        let conn = crate::flat_groups::tests::catalog_of(
             temp.path(),
             &["2026-09-10T14:0", "2026-09-14T14:0"],
             |a, b| if a.night == b.night { 0.0 } else { 0.02 },
@@ -660,8 +683,7 @@ mod tests {
         let after = light("after", "2026-09-16T03:00:00");
         let during = light("during", "2026-09-12T03:00:00");
 
-        let (view, frame_groups) =
-            crate::server::flat_groups::build_view_with_frames(&conn).unwrap();
+        let (view, frame_groups) = crate::flat_groups::build_view_with_frames(&conn).unwrap();
         let family = &view.rigs[0].families[0];
         let (newer, older) = (family.groups[0].key.clone(), family.groups[1].key.clone());
         let library = browse::library_frames(&conn).unwrap();
@@ -749,7 +771,7 @@ mod tests {
     fn a_lights_flat_master_leaves_out_held_back_flats_and_takes_an_adopted_master() {
         let _lock = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let temp = tempfile::tempdir().unwrap();
-        let conn = crate::server::flat_groups::tests::catalog_of(
+        let conn = crate::flat_groups::tests::catalog_of(
             temp.path(),
             &["2026-09-10T14:0", "2026-09-14T14:0"],
             |a, b| if a.night == b.night { 0.0 } else { 0.02 },
@@ -810,7 +832,7 @@ mod tests {
     fn review_recording_a_flat_master_moves_the_revision() {
         let _lock = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let temp = tempfile::tempdir().unwrap();
-        let conn = crate::server::flat_groups::tests::catalog_of(
+        let conn = crate::flat_groups::tests::catalog_of(
             temp.path(),
             &["2026-09-10T14:0", "2026-09-14T14:0"],
             |a, b| if a.night == b.night { 0.0 } else { 0.02 },
@@ -825,7 +847,7 @@ mod tests {
                  VALUES (1, 1, 1, 1789000000, 'Ha', 0, '{\"FileName\":\"l.fits\"}', 'p');",
         )
         .unwrap();
-        let ctx = DatabaseContext::new_for_test(Connection::open_in_memory().unwrap());
+        let ctx = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
         let before = revision(&conn, &ctx).unwrap();
         conn.execute(
             "INSERT INTO psf_guard_calibration_master (master_uuid, rig_uuid, kind, cache_path,
@@ -848,13 +870,13 @@ mod tests {
     fn review_a_regroup_moves_the_revision_without_projects() {
         let _lock = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let temp = tempfile::tempdir().unwrap();
-        let conn = crate::server::flat_groups::tests::catalog_of(
+        let conn = crate::flat_groups::tests::catalog_of(
             temp.path(),
             &["2026-09-10T14:0", "2026-09-14T14:0"],
             |a, b| if a.night == b.night { 0.0 } else { 0.02 },
         );
         conn.execute_batch(MINIMAL_TS).unwrap();
-        let ctx = DatabaseContext::new_for_test(Connection::open_in_memory().unwrap());
+        let ctx = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
         let before = revision(&conn, &ctx).unwrap();
         // Measured again, now alike: one group instead of two.
         psf_stacking::calibration::flat_groups::testing::measure_as(&conn, |_, _| 0.0);
@@ -867,13 +889,13 @@ mod tests {
     fn grading_that_keeps_out_nothing_new_leaves_the_revision() {
         let _lock = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let temp = tempfile::tempdir().unwrap();
-        let conn = crate::server::flat_groups::tests::catalog_of(
+        let conn = crate::flat_groups::tests::catalog_of(
             temp.path(),
             &["2026-09-10T14:0", "2026-09-14T14:0"],
             |a, b| if a.night == b.night { 0.0 } else { 0.02 },
         );
         conn.execute_batch(MINIMAL_TS).unwrap();
-        let ctx = DatabaseContext::new_for_test(Connection::open_in_memory().unwrap());
+        let ctx = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
         let quality = |grade: &str, at: i64| {
             conn.execute(
                 "INSERT OR REPLACE INTO psf_guard_calibration_frame_quality
@@ -905,7 +927,7 @@ mod tests {
     fn a_regrade_the_health_pass_judges_again_leaves_the_answer_current() {
         let _lock = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let temp = tempfile::tempdir().unwrap();
-        let conn = crate::server::flat_groups::tests::catalog_of(
+        let conn = crate::flat_groups::tests::catalog_of(
             temp.path(),
             &["2026-09-10T14:0", "2026-09-14T14:0"],
             |a, b| if a.night == b.night { 0.0 } else { 0.02 },
@@ -930,7 +952,7 @@ mod tests {
             .unwrap();
         };
         quality("ok", 1);
-        let mut ctx = DatabaseContext::new_for_test(Connection::open_in_memory().unwrap());
+        let mut ctx = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
         ctx.cache_dir_path = temp.path().join("cache");
         // The health pass keeps the light's header.
         let header = |path: &str| psf_stacking::calibration::KeptHeader {
@@ -940,8 +962,7 @@ mod tests {
             meta: FrameMeta::default(),
         };
         let pass = |headers: BTreeMap<i32, psf_stacking::calibration::KeptHeader>| {
-            crate::server::calibration_health::write_headers(&ctx.cache_dir_path, 1, headers)
-                .unwrap();
+            crate::health::write_headers(&ctx.catalog().cache_dir_path, 1, headers).unwrap();
         };
         pass(BTreeMap::from([(1, header("l.fits"))]));
         let keys = psf_stacking::calibration::health_keys(&conn).unwrap();
@@ -1044,8 +1065,8 @@ mod tests {
     }
 
     /// A catalog on disk, with a server state and a context reading it.
-    fn on_disk(temp: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
-        let conn = crate::server::flat_groups::tests::catalog_of(
+    fn on_disk(temp: &std::path::Path) -> (Arc<TestHost>, Arc<dyn StackCatalog>) {
+        let conn = crate::flat_groups::tests::catalog_of(
             temp,
             &["2026-09-10T14:0", "2026-09-14T14:0"],
             |a, b| if a.night == b.night { 0.0 } else { 0.02 },
@@ -1053,10 +1074,10 @@ mod tests {
         let path = temp.join("catalog.sqlite");
         conn.execute("VACUUM INTO ?1", [path.to_string_lossy()])
             .unwrap();
-        let mut ctx = DatabaseContext::new_for_test(Connection::open_in_memory().unwrap());
+        let mut ctx = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
         ctx.database_path = path.to_string_lossy().into_owned();
         ctx.cache_dir_path = temp.join("cache");
-        let state = Arc::new(AppState::new_for_test(
+        let state = Arc::new(TestHost::new_for_test(
             Connection::open_in_memory().unwrap(),
         ));
         (state, Arc::new(ctx))
@@ -1092,7 +1113,7 @@ mod tests {
         }
     }
 
-    fn refresh_running(state: &AppState, path: &str) -> bool {
+    fn refresh_running(state: &TestHost, path: &str) -> bool {
         job(state, &psf_guard_core::catalog::CatalogKey::of(path))
             .queue()
             .refreshing
@@ -1104,7 +1125,7 @@ mod tests {
         calls: &Arc<std::sync::atomic::AtomicUsize>,
         release: &Release,
         fail: bool,
-    ) -> Work {
+    ) -> Work<TestHost> {
         let (calls, release) = (Arc::clone(calls), release.clone());
         Arc::new(move |_, _| {
             calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1141,9 +1162,11 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1, "one refresh at a time");
 
         release.open();
-        wait_until("the answer is kept", || kept(&state, &ctx.key()).is_some());
+        wait_until("the answer is kept", || {
+            kept(&*state, &ctx.catalog().key()).is_some()
+        });
         wait_until("the refresh ends", || {
-            !refresh_running(&state, &ctx.database_path)
+            !refresh_running(&state, &ctx.catalog().database_path)
         });
         let answer = use_of_with(&state, &ctx, Arc::clone(&work)).unwrap();
         assert!(answer.computed && !answer.refreshing);
@@ -1179,7 +1202,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let release = Release::opened();
         let work = stand_in(&calls, &release, true);
-        let path = ctx.database_path.clone();
+        let path = ctx.catalog().database_path.clone();
 
         assert!(
             use_of_with(&state, &ctx, Arc::clone(&work))
@@ -1187,7 +1210,7 @@ mod tests {
                 .refreshing
         );
         wait_until("the failure is kept", || {
-            failure(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).is_some()
+            failure(&*state, &psf_guard_core::catalog::CatalogKey::of(&path)).is_some()
         });
         wait_until("the refresh ends", || !refresh_running(&state, &path));
         // Polled again at once: the error, and no new attempt.
@@ -1200,7 +1223,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
         // Once the wait has passed it tries again, and waits longer after.
-        job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+        job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .failed
             .as_mut()
@@ -1212,11 +1235,11 @@ mod tests {
                 .refreshing
         );
         wait_until("the second failure", || {
-            failure(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+            failure(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
                 .is_some_and(|failed| failed.attempts == 2)
         });
         assert_eq!(calls.load(Ordering::SeqCst), 2);
-        let failed = failure(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).unwrap();
+        let failed = failure(&*state, &psf_guard_core::catalog::CatalogKey::of(&path)).unwrap();
         assert_eq!(failed.wait(), RETRY_FIRST * 2);
         assert_eq!(
             Failure {

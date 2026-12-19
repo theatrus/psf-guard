@@ -189,7 +189,7 @@ pub struct CatalogJobRecords {
     /// The newest export (see `server::export_job`).
     pub export_job: crate::server::export_job::SharedExportJob,
     /// The newest outside stacking run (see `server::wbpp_run`).
-    pub wbpp_run: crate::server::wbpp_run::SharedWbppRun,
+    pub wbpp_run: psf_guard_stack_preview::wbpp_run::SharedWbppRun,
     /// The database-wide quality analysis.
     pub quality_backfill: crate::server::quality_backfill::SharedQualityBackfill,
     /// Held while a remotely posted image is published or imported, so
@@ -788,7 +788,7 @@ impl DatabaseContext {
                 self.settings.pair_calibrated_copies.clone(),
                 Arc::clone(&self.jobs.image_import_mutex),
             );
-            crate::server::calibration_health::tree_published(&state, &self.key());
+            psf_guard_calibration::health::tree_published(&state, &self.key());
         }
         Ok(tree)
     }
@@ -1694,7 +1694,7 @@ impl DatabaseContext {
             cache.refresh_progress.complete_directory();
             drop(cache);
             if let Some(state) = self.server.server() {
-                crate::server::calibration_health::tree_published(&state, &self.key());
+                psf_guard_calibration::health::tree_published(&state, &self.key());
             }
         } else {
             tracing::debug!(

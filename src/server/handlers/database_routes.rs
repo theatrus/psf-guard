@@ -331,8 +331,8 @@ pub async fn add_database_route(
     let _ = ctx.ensure_cache_available();
     // Grade its calibration frames and judge its projects, as at start, and
     // measure the flats it has not measured.
-    crate::server::calibration_quality::request(&state, &ctx.key());
-    crate::server::flat_measure::queue(
+    psf_guard_calibration::quality::request(&state, &ctx.key());
+    psf_guard_calibration::flat_measure::queue(
         &state,
         &ctx.key(),
         psf_stacking::calibration::flat_groups::job::Scope::everything(),
@@ -380,7 +380,7 @@ pub async fn update_database_route(
     // and masters carry over to the new identity. Failure is non-fatal:
     // worst case they are generated again under the new slug.
     let renamed = (new_id != db_id).then(|| {
-        crate::server::storage::relocate::rename_database(&state.storage_roots, &db_id, &new_id)
+        psf_guard_core::storage::relocate::rename_database(&state.storage_roots, &db_id, &new_id)
     });
     for failure in renamed.iter().flat_map(|renamed| &renamed.failures) {
         tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
@@ -394,7 +394,7 @@ pub async fn update_database_route(
         .map_err(|e| AppError::BadRequest(format!("opening database: {}", e)))?,
     );
     if renamed.is_some_and(|renamed| renamed.calibration_moved) {
-        crate::server::storage::relocate::follow_master_rows(
+        psf_guard_core::storage::relocate::follow_master_rows(
             &new_ctx,
             &state.storage_roots.calibration.join(&db_id),
             &new_ctx.calibration_root,
@@ -419,7 +419,7 @@ pub async fn update_database_route(
     let _ = new_ctx.ensure_cache_available();
     // Lights may be found elsewhere, or found at last.
     if previous_entry.image_dirs != entry.image_dirs {
-        crate::server::calibration_health::request(&state, &new_ctx.key());
+        psf_guard_calibration::health::request(&state, &new_ctx.key());
     }
 
     Ok(Json(ApiResponse::success(summary_of(&state, &new_ctx))))

@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::state::AppState;
+use crate::host::StackHost;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_stacking::concurrency::Stop;
+use std::marker::PhantomData;
 
 const MARKER: &str = ".psf-guard-wbpp.json";
 const JOB: &str = "wbpp-storage";
@@ -144,8 +145,8 @@ fn write_json(path: &Path, value: &impl Serialize) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn index_path(state: &AppState) -> Option<PathBuf> {
-    state.registry.path.read().unwrap().as_ref().map(|path| {
+fn index_path<H: StackHost>(state: &H) -> Option<PathBuf> {
+    state.registry_path().as_ref().map(|path| {
         path.with_file_name(format!(
             "{}.wbpp-roots.json",
             path.file_name().unwrap_or_default().to_string_lossy()
@@ -154,8 +155,8 @@ fn index_path(state: &AppState) -> Option<PathBuf> {
 }
 
 /// Record override roots as well, so changing a setting or restarting cannot orphan them.
-pub fn remember_roots(state: &AppState) -> anyhow::Result<()> {
-    let _one = state.jobs.wbpp_storage.index.lock().unwrap();
+pub fn remember_roots<H: StackHost>(state: &H) -> anyhow::Result<()> {
+    let _one = state.wbpp_storage().index.lock().unwrap();
     let roots = roots_while_locked(state)?;
     if let Some(index) = index_path(state) {
         write_json(&index, &roots)?;
@@ -163,9 +164,9 @@ pub fn remember_roots(state: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn started(state: &AppState, path: &Path) -> anyhow::Result<()> {
+pub fn started<H: StackHost>(state: &H, path: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(path)?;
-    let _one = state.jobs.wbpp_storage.index.lock().unwrap();
+    let _one = state.wbpp_storage().index.lock().unwrap();
     if let Some(index) = index_path(state) {
         let mut roots: Vec<PathBuf> = match std::fs::read(&index) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
@@ -397,13 +398,13 @@ fn expired(at: i64, now: i64, days: u32) -> bool {
     days > 0 && now.saturating_sub(at) >= i64::from(days) * 86400
 }
 
-fn roots(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
-    let _one = state.jobs.wbpp_storage.index.lock().unwrap();
+fn roots<H: StackHost>(state: &H) -> anyhow::Result<Vec<PathBuf>> {
+    let _one = state.wbpp_storage().index.lock().unwrap();
     roots_while_locked(state)
 }
 
 // The caller holds `Manager::index`.
-fn roots_while_locked(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
+fn roots_while_locked<H: StackHost>(state: &H) -> anyhow::Result<Vec<PathBuf>> {
     let settings =
         super::wbpp_run::configured(state).map_err(|error| anyhow::anyhow!("{error:?}"))?;
     let mut roots = HashSet::new();
@@ -411,13 +412,17 @@ fn roots_while_locked(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
         roots.insert(resolved(&super::wbpp_run::run_root(
             None,
             settings.runs_dir.as_deref(),
-            ctx.settings.export_dir.as_deref(),
-            &ctx.stack_root,
-            &ctx.id,
+            ctx.export_dir(),
+            &ctx.catalog().stack_root,
+            &ctx.catalog().id,
         )));
         // Include the former location after a setting or storage-root change.
-        roots.insert(resolved(&ctx.stack_root.join(super::storage::WBPP_RUNS)));
-        if let Some(export) = &ctx.settings.export_dir {
+        roots.insert(resolved(
+            &ctx.catalog()
+                .stack_root
+                .join(psf_guard_core::storage::WBPP_RUNS),
+        ));
+        if let Some(export) = ctx.export_dir() {
             roots.insert(resolved(&export.join("wbpp")));
         }
     }
@@ -433,11 +438,11 @@ fn roots_while_locked(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
     Ok(roots)
 }
 
-fn candidates(
-    state: &AppState,
+fn candidates<H: StackHost>(
+    state: &H,
     now: i64,
     report: &mut Report,
-    job: &CatalogJob<Cleanup>,
+    job: &CatalogJob<Cleanup<H>>,
     stop: &Stop,
 ) -> anyhow::Result<Vec<Run>> {
     let mut runs = Vec::new();
@@ -464,20 +469,19 @@ fn candidates(
                 continue;
             }
             let active = state
-                .jobs
-                .wbpp_storage
+                .wbpp_storage()
                 .active
                 .lock()
                 .unwrap()
                 .contains_key(&path);
             let result = read_run(&path, now, active, &|| {
-                if stop.requested() || state.shutdown.is_stopping() {
+                if stop.requested() || state.shutdown().is_stopping() {
                     return false;
                 }
                 state.wait_for_interactive_work(NAP, |wait| {
                     job.update(|s| s.waiting_for = wait.map(str::to_string))
                 });
-                !stop.requested() && !state.shutdown.is_stopping()
+                !stop.requested() && !state.shutdown().is_stopping()
             });
             match result {
                 Ok(Some(run)) => runs.push(run),
@@ -515,15 +519,16 @@ fn remove_file(manager: &Manager, revision: u64, run: &Path, file: &File) -> std
     Ok(true)
 }
 
-pub(crate) struct Cleanup;
-impl CatalogWork for Cleanup {
-    type Host = AppState;
+/// The cleanup of outside stacking runs' folders, as a catalog job.
+pub struct Cleanup<H>(PhantomData<fn() -> H>);
+impl<H: StackHost> CatalogWork for Cleanup<H> {
+    type Host = H;
     type Queue = bool;
     type Status = Status;
     type Item = ();
     const RUNNER: &'static str = "wbpp-cleanup";
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("WBPP cleanup");
-    fn next(_: &AppState, _: &str, queue: &mut bool, _: Instant) -> Step<()> {
+    fn next(_: &H, _: &str, queue: &mut bool, _: Instant) -> Step<()> {
         if std::mem::take(queue) {
             Step::Run(())
         } else {
@@ -533,10 +538,10 @@ impl CatalogWork for Cleanup {
     fn has_work(queue: &bool) -> bool {
         *queue
     }
-    fn run(state: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, _: (), stop: &Stop) {
+    fn run(state: &Arc<H>, _: &str, job: &CatalogJob<Self>, _: (), stop: &Stop) {
         let result = cleanup(state, job, stop);
         if let Err(error) = result {
-            state.jobs.wbpp_storage.report.lock().unwrap().errors = vec![error.to_string()];
+            state.wbpp_storage().report.lock().unwrap().errors = vec![error.to_string()];
         }
         job.update(|status| *status = Status::default());
     }
@@ -545,26 +550,31 @@ impl CatalogWork for Cleanup {
     }
 }
 
-fn cleanup(state: &Arc<AppState>, job: &CatalogJob<Cleanup>, stop: &Stop) -> anyhow::Result<()> {
-    cleanup_with_usage(state, job, stop, &super::cache_budget::usage_for_path)
+fn cleanup<H: StackHost>(
+    state: &Arc<H>,
+    job: &CatalogJob<Cleanup<H>>,
+    stop: &Stop,
+) -> anyhow::Result<()> {
+    cleanup_with_usage(state, job, stop, &psf_guard_core::volumes::usage_for_path)
 }
 
-fn effective_limit(state: &AppState, path: &Path, configured: u8) -> u8 {
+fn effective_limit<H: StackHost>(state: &H, path: &Path, configured: u8) -> u8 {
     if configured == 100 {
         return 100;
     }
-    super::cache_budget::limit_on_path(&state.jobs.cache_budget, path)
+    state
+        .volume_limit(path)
         .map_or(configured, |limit| limit.min(configured))
 }
 
-fn cleanup_with_usage(
-    state: &Arc<AppState>,
-    job: &CatalogJob<Cleanup>,
+fn cleanup_with_usage<H: StackHost>(
+    state: &Arc<H>,
+    job: &CatalogJob<Cleanup<H>>,
     stop: &Stop,
     usage_for_path: &UsageProbe<'_>,
 ) -> anyhow::Result<()> {
-    let revision = state.jobs.wbpp_storage.revision.load(Ordering::Acquire);
-    let policy = super::wbpp_run::configured(state)
+    let revision = state.wbpp_storage().revision.load(Ordering::Acquire);
+    let policy = super::wbpp_run::configured(&**state)
         .map_err(|error| anyhow::anyhow!("{error:?}"))?
         .storage;
     policy.validate().map_err(anyhow::Error::msg)?;
@@ -577,7 +587,7 @@ fn cleanup_with_usage(
         s.running = true;
         s.current = Some("Measuring WBPP folders".into());
     });
-    let runs = candidates(state, now, &mut report, job, stop)?;
+    let runs = candidates(&**state, now, &mut report, job, stop)?;
     report.runs = runs.len();
     let mut removed = HashSet::new();
     let mut pressured = HashSet::new();
@@ -588,8 +598,8 @@ fn cleanup_with_usage(
             if run.active {
                 continue;
             }
-            let limit = effective_limit(state, &run.path, policy.max_volume_percent);
-            let key = super::cache_budget::device_of(&run.path)
+            let limit = effective_limit(&**state, &run.path, policy.max_volume_percent);
+            let key = psf_guard_core::volumes::device_of(&run.path)
                 .map(|device| format!("device:{device}"))
                 .unwrap_or_else(|| run.path.parent().unwrap_or(&run.path).display().to_string());
             let usage = usage_for_path(&run.path, limit);
@@ -603,7 +613,7 @@ fn cleanup_with_usage(
                 0
             };
             for file in &run.files {
-                if stop.requested() || state.shutdown.is_stopping() {
+                if stop.requested() || state.shutdown().is_stopping() {
                     return Ok(());
                 }
                 state.wait_for_interactive_work(NAP, |wait| {
@@ -618,7 +628,7 @@ fn cleanup_with_usage(
                     continue;
                 }
                 job.update(|s| s.current = Some(format!("Removing {}", file.path.display())));
-                match remove_file(&state.jobs.wbpp_storage, revision, &run.path, file) {
+                match remove_file(state.wbpp_storage(), revision, &run.path, file) {
                     Ok(true) => {
                         report.deleted_files += 1;
                         report.freed_bytes += file.bytes;
@@ -645,7 +655,7 @@ fn cleanup_with_usage(
                 report.intermediate_bytes += file.bytes;
             }
         }
-        let limit = effective_limit(state, &run.path, policy.max_volume_percent);
+        let limit = effective_limit(&**state, &run.path, policy.max_volume_percent);
         if let Some((used, _)) = usage_for_path(&run.path, limit) {
             // One report per root; several roots on one disk share the same percentage.
             let root = run.path.parent().unwrap().to_path_buf();
@@ -661,18 +671,18 @@ fn cleanup_with_usage(
         // Remove empty directories, without traversing links. A retained master
         // or an error leaves the run and its ownership marker in place.
         if !run.active {
-            prune_empty(&state.jobs.wbpp_storage, &run.path);
+            prune_empty(state.wbpp_storage(), &run.path);
         }
     }
-    refresh_run_entries(state, &removed);
+    refresh_run_entries(&**state, &removed);
     report.runs = runs.iter().filter(|run| run.path.is_dir()).count();
-    *state.jobs.wbpp_storage.report.lock().unwrap() = report;
+    *state.wbpp_storage().report.lock().unwrap() = report;
     Ok(())
 }
 
-fn refresh_run_entries(state: &AppState, removed: &HashSet<PathBuf>) {
+fn refresh_run_entries<H: StackHost>(state: &H, removed: &HashSet<PathBuf>) {
     for ctx in state.all_databases() {
-        let snapshot = ctx.jobs.wbpp_run.read().unwrap().progress.clone();
+        let snapshot = ctx.wbpp_run().read().unwrap().progress.clone();
         if snapshot.running || snapshot.work_dir.is_empty() {
             continue;
         }
@@ -684,7 +694,7 @@ fn refresh_run_entries(state: &AppState, removed: &HashSet<PathBuf>) {
             .map(|file| file.path.clone())
             .collect();
         let gone = !work.is_dir();
-        let mut current = ctx.jobs.wbpp_run.write().unwrap();
+        let mut current = ctx.wbpp_run().write().unwrap();
         if current.progress.work_dir != snapshot.work_dir || current.progress.running {
             continue;
         }
@@ -724,30 +734,26 @@ fn prune_empty(manager: &Manager, path: &Path) {
     }
 }
 
-pub fn policy_changed(state: &Arc<AppState>) {
-    state.jobs.wbpp_storage.policy_changed();
-    let job = state.jobs.catalogs.wbpp_storage.job(JOB);
+pub fn policy_changed<H: StackHost>(state: &Arc<H>) {
+    state.wbpp_storage().policy_changed();
+    let job = state.wbpp_cleanup_jobs().job(JOB);
     job.stop(|_| {});
     request(state);
 }
 
-pub fn request(state: &Arc<AppState>) {
+pub fn request<H: StackHost>(state: &Arc<H>) {
     state
-        .jobs
-        .catalogs
-        .wbpp_storage
+        .wbpp_cleanup_jobs()
         .request(state, JOB, |pending| *pending = true);
 }
-pub fn status(state: &AppState) -> Status {
+pub fn status<H: StackHost>(state: &H) -> Status {
     state
-        .jobs
-        .catalogs
-        .wbpp_storage
+        .wbpp_cleanup_jobs()
         .existing(JOB)
         .map(|job| job.status())
         .unwrap_or_default()
 }
-pub fn spawn(state: &Arc<AppState>) {
+pub fn spawn<H: StackHost>(state: &Arc<H>) {
     psf_guard_core::schedule::every(
         state,
         "WBPP storage",
@@ -761,11 +767,12 @@ pub fn spawn(state: &Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_host::TestHost;
     use psf_guard_core::db_registry::{DbRegistry, PixInsightSettings, WbppStoragePolicy};
 
-    fn fixture(policy: WbppStoragePolicy) -> (tempfile::TempDir, Arc<AppState>) {
+    fn fixture(policy: WbppStoragePolicy) -> (tempfile::TempDir, Arc<TestHost>) {
         let dir = tempfile::tempdir().unwrap();
-        let state = Arc::new(AppState::new_for_test(
+        let state = Arc::new(TestHost::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         state.databases.write().unwrap().clear();
@@ -782,7 +789,7 @@ mod tests {
         state.registry.set_path(Some(registry));
         (dir, state)
     }
-    fn make_run(state: &AppState, path: &Path, days: i64) {
+    fn make_run(state: &TestHost, path: &Path, days: i64) {
         started(state, path).unwrap();
         let at = chrono::Utc::now().timestamp() - days * 86400;
         write_json(
@@ -807,10 +814,10 @@ mod tests {
         )
         .unwrap();
     }
-    fn pass(state: &Arc<AppState>, usage: &UsageProbe<'_>) {
+    fn pass(state: &Arc<TestHost>, usage: &UsageProbe<'_>) {
         cleanup_with_usage(
             state,
-            &CatalogJob::<Cleanup>::default(),
+            &CatalogJob::<Cleanup<TestHost>>::default(),
             &Stop::new(),
             usage,
         )
@@ -821,11 +828,11 @@ mod tests {
     #[test]
     fn reading_the_roots_index_waits_while_it_is_being_replaced() {
         let (_dir, state) = fixture(WbppStoragePolicy::default());
-        remember_roots(&state).unwrap();
-        let held = state.jobs.wbpp_storage.index.lock().unwrap();
+        remember_roots(&*state).unwrap();
+        let held = state.wbpp_storage().index.lock().unwrap();
         let reader = {
             let state = Arc::clone(&state);
-            std::thread::spawn(move || roots(&state).unwrap())
+            std::thread::spawn(move || roots(&*state).unwrap())
         };
         std::thread::sleep(Duration::from_millis(200));
         assert!(!reader.is_finished(), "roots read the index during a write");
@@ -845,7 +852,7 @@ mod tests {
         assert!(!light.exists());
         assert!(master.exists());
         assert!(run.join(MARKER).exists());
-        assert_eq!(state.jobs.wbpp_storage.report().freed_bytes, 100);
+        assert_eq!(state.wbpp_storage().report().freed_bytes, 100);
         write_json(
             &run.join(MARKER),
             &RunRecord {
@@ -881,7 +888,7 @@ mod tests {
         assert!(!light.exists());
         assert!(master.exists());
         assert!(source.exists());
-        assert!(state.jobs.wbpp_storage.report().volumes[0].over_limit);
+        assert!(state.wbpp_storage().report().volumes[0].over_limit);
     }
     #[test]
     fn pressure_removes_oldest_run_first_and_stops_after_reclaiming_space() {
@@ -911,12 +918,12 @@ mod tests {
         make_run(&state, &run, 100);
         let master = run.join("wbpp-out/master/masterLight.xisf");
         file(&master, 100);
-        let guard = state.jobs.wbpp_storage.protect(&run);
-        let second = state.jobs.wbpp_storage.protect(&run);
+        let guard = state.wbpp_storage().protect(&run);
+        let second = state.wbpp_storage().protect(&run);
         drop(guard);
         pass(&state, &|_, _| Some((99.0, 10000)));
         assert!(master.exists());
-        assert_eq!(state.jobs.wbpp_storage.report().master_bytes, 100);
+        assert_eq!(state.wbpp_storage().report().master_bytes, 100);
         drop(second);
         pass(&state, &|_, _| Some((99.0, 10000)));
         assert!(!run.exists());
@@ -928,7 +935,7 @@ mod tests {
         make_run(&state, &run, 100);
         let master = run.join("wbpp-out/master/masterLight.xisf");
         file(&master, 100);
-        let restarted = Arc::new(AppState::new_for_test(
+        let restarted = Arc::new(TestHost::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         restarted.databases.write().unwrap().clear();
@@ -1016,7 +1023,7 @@ mod tests {
         file(&young, 2);
         pass(&state, &|_, _| Some((99.0, 10000)));
         assert!(young.exists());
-        assert!(!state.jobs.wbpp_storage.report().volumes[0].over_limit);
+        assert!(!state.wbpp_storage().report().volumes[0].over_limit);
         let old = dir.path().join("runs/old");
         make_run(&state, &old, 100);
         let expired = old.join("wbpp-out/master/old.xisf");
@@ -1030,7 +1037,7 @@ mod tests {
     fn protection_matches_a_path_with_nonexistent_parent_components() {
         let (dir, state) = fixture(WbppStoragePolicy::default());
         let alias = dir.path().join("not-created-yet/../runs/target");
-        let guard = state.jobs.wbpp_storage.protect(&alias);
+        let guard = state.wbpp_storage().protect(&alias);
         make_run(&state, &alias, 100);
         let master = dir.path().join("runs/target/wbpp-out/master/master.xisf");
         file(&master, 100);
@@ -1053,7 +1060,7 @@ mod tests {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
         let result = cleanup_with_usage(
             &state,
-            &CatalogJob::<Cleanup>::default(),
+            &CatalogJob::<Cleanup<TestHost>>::default(),
             &Stop::new(),
             &|_, _| Some((99.0, 10000)),
         );
@@ -1072,7 +1079,7 @@ mod tests {
         let changed = std::sync::atomic::AtomicBool::new(false);
         pass(&state, &|_, _| {
             if !changed.swap(true, Ordering::SeqCst) {
-                state.jobs.wbpp_storage.policy_changed();
+                state.wbpp_storage().policy_changed();
             }
             Some((99.0, 10000))
         });

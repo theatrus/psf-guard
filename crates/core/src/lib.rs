@@ -25,6 +25,7 @@ pub mod host;
 pub mod image_artifacts;
 pub mod import_settings;
 pub mod job_line;
+pub mod job_text;
 pub mod machine;
 pub mod pixel_window;
 pub mod preview_format;
@@ -41,8 +42,10 @@ pub mod sky_map_install;
 pub mod sky_maps;
 pub mod sky_preview;
 pub mod slug;
+pub mod storage;
 pub mod ts_sync_settings;
 pub mod user_preferences;
+pub mod volumes;
 pub mod wbpp_options;
 
 /// The PSF Guard release this crate is built for: the `psf-guard`

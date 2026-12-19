@@ -1460,18 +1460,19 @@ fn no_row_repeats_what_its_detail_says() {
 #[test]
 fn flat_rigs_left_counts_this_pass_and_the_next() {
     assert_eq!(
-        crate::server::flat_measure::rigs_left(2, &[]).as_deref(),
+        psf_guard_calibration::flat_measure::rigs_left(2, &[]).as_deref(),
         Some("2 more rigs to check")
     );
     assert_eq!(
-        crate::server::flat_measure::rigs_left(1, &["x".into(), "y".into(), "z".into()]).as_deref(),
+        psf_guard_calibration::flat_measure::rigs_left(1, &["x".into(), "y".into(), "z".into()])
+            .as_deref(),
         Some("1 more rig to check · 3 rigs queued")
     );
     assert_eq!(
-        crate::server::flat_measure::rigs_left(0, &["*".into()]).as_deref(),
+        psf_guard_calibration::flat_measure::rigs_left(0, &["*".into()]).as_deref(),
         Some("every rig queued")
     );
-    assert_eq!(crate::server::flat_measure::rigs_left(0, &[]), None);
+    assert_eq!(psf_guard_calibration::flat_measure::rigs_left(0, &[]), None);
 }
 
 #[test]
@@ -1637,7 +1638,7 @@ fn a_queued_scan_says_it_finds_its_frames_first() {
 
 #[test]
 fn calibration_grading_is_listed_once_it_measures_frames() {
-    use crate::server::calibration_quality::CalibrationQualityProgress;
+    use psf_guard_calibration::quality::CalibrationQualityProgress;
     let grading = |stage: &str, done: usize, to_measure: usize| CalibrationQualityProgress {
         running: true,
         stage: Some(stage.into()),
@@ -1691,7 +1692,7 @@ fn calibration_grading_is_listed_once_it_measures_frames() {
 
 #[test]
 fn calibration_health_is_listed_once_its_pass_has_projects_to_judge() {
-    use crate::server::calibration_health::HealthProgress;
+    use psf_guard_calibration::health::HealthProgress;
     let health = |judged: usize, total: usize| HealthProgress {
         running: true,
         judged,

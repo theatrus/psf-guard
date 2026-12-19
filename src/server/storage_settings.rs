@@ -4,7 +4,7 @@
 //! start on.
 
 use crate::server::cache_budget::{self, VolumeReport};
-use crate::server::registry_edits::{require_database_management_allowed, update_registry};
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
@@ -12,6 +12,7 @@ use psf_guard_api::response::ApiResponse;
 use psf_guard_core::config::{FolderSource, StorageKind};
 use psf_guard_core::db_registry::{DbRegistry, StorageSettings};
 use psf_guard_core::host::require_registry_path;
+use psf_guard_core::host::update_registry;
 use psf_stacking::hosted::{overlaps, same_folder};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -190,7 +191,7 @@ pub async fn update_storage_settings(
         let reports = cache_budget::pass_after_limit_change(&state_for_pass);
         // WBPP uses the resolved cap on shared volumes. Invalidate older
         // cleanup plans after resolving the new limits and before responding.
-        super::wbpp_storage::policy_changed(&state_for_pass);
+        psf_guard_stack_preview::wbpp_storage::policy_changed(&state_for_pass);
         reports
     })
     .await
@@ -290,7 +291,7 @@ pub async fn update_storage_folders(
     .map_err(|error| AppError::InternalError(format!("folder check failed: {error}")))?
     .map_err(AppError::BadRequest)?;
 
-    let moves = crate::server::storage::planned_moves(&in_use, &next, &sources);
+    let moves = psf_guard_core::storage::planned_moves(&in_use, &next, &sources);
     update_registry(&state, |registry| {
         store(registry, |storage| {
             for (kind, value) in chosen_now.drain(..) {

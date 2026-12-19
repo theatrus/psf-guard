@@ -11,7 +11,7 @@ use psf_guard_quality::astrometry::{
 /// A ready H-alpha stack of one target in the rig's cache, in the shape the
 /// stack preview job writes, whose reference frame 42 has a persisted solve.
 fn write_stack(cache: &std::path::Path, project_row: i64, target_id: i64, solved: bool) {
-    let stacks = crate::server::storage::stacks(cache);
+    let stacks = psf_guard_core::storage::stacks(cache);
     std::fs::create_dir_all(&stacks).unwrap();
     let group = json!({
         "index": 0, "target_id": target_id, "target_name": "IC 1805 r1c1", "filter_name": "Ha",
@@ -256,7 +256,7 @@ async fn a_linked_project_shows_its_stacks_without_an_activation() {
             .cache_dir_path
             .as_path()
             .to_path_buf();
-    let stacks = crate::server::storage::stacks(&cache);
+    let stacks = psf_guard_core::storage::stacks(&cache);
     std::fs::create_dir_all(&stacks).unwrap();
     let group = |index: usize, filter: &str, seconds: f64| {
         json!({"job_id": format!("job-{filter}"), "artifact_revision": "r1", "accepted_only": false, "created_unix_seconds": 1, "group": {

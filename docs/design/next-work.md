@@ -86,7 +86,7 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; calibration and catalog crates next |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; the calibration modules are in the calibration crate; the catalog crate next |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
@@ -665,6 +665,64 @@ and finds its catalog with `psf_guard_sync::route_catalog::SyncRouteCatalog`.
 Flat-history exchange (`psf_guard_sync::flat_history`) uses the same
 traits. With it the sync group is in the crate (2026-12-19). Next: the
 calibration crate, then the catalog group.
+
+The calibration move started on 2026-12-19. The folder layout below each
+catalog's roots (`storage`, with its `relocate` step) moved to
+`psf_guard_core::storage`, since the calibration and catalog crates both
+read it.
+`master_cleanup` went to the stack-preview crate rather than calibration:
+it removes the masters stack builds write and waits for the stack line's
+maintenance permit, so `StackUpkeep::sweep_masters` is gone.
+
+The outside stacking runs (`wbpp_queue`, `wbpp_run`, `wbpp_storage`) also
+went to the stack-preview crate: they import their results as stacks, and
+the stack journal records and restores them. The journal now calls them
+directly, so core's `WbppRuns` trait is gone, and `StackCatalog` gives a
+catalog's run slot and its export and process folders in place of
+`running_wbpp_request`. `StackHost` gained the run queue, the storage
+manager, the cleanup job and `volume_limit`. To make this possible,
+`update_registry` moved to `psf_guard_core::host` and the disk-volume
+helpers to `psf_guard_core::volumes`.
+
+The `psf-guard-calibration` crate began with calibration health, grading
+and project scope (`health`, `quality`, `scope`), which call each other.
+Its `CalibrationHost` trait adds only the calibration jobs and
+`watch_catalog`, which asks a catalog to report its directory refreshes, to
+core's `InteractiveWork`, `ComputeBudget` and `ServerRuntime` and the
+stack-preview crate's `StackCatalogs`. Its routes find their catalog with
+the stack-preview crate's `RouteCatalog`, and its tests run on a
+`TestHost` of its own with the stack-preview crate's `TestCatalog`.
+
+Flat measuring (`flat_measure`) followed. It queues frame-site reads,
+which belong to the catalog group, through `CalibrationHost::queue_frame_sites`.
+Its test flat library is in `test_library` for the server's route tests,
+which stay in the server as `flat_measure_tests.rs`.
+
+The flat group views (`flat_groups`) and what each group feeds
+(`flat_group_use`) moved together, since the second's tests build on the
+first's. A ratio picture is a `preview::CalibrationPreview`: the crate
+asks for its status through `CalibrationHost::calibration_preview_status`,
+which queues it, and the server's preview queue draws it through one
+`GenKind::Calibration` variant.
+
+The calibration browser (`browser`, with its renderer) moved with the
+library's frame routes (`library`: the summary and details, forgetting
+frames, and validity and quality choices), which it calls. A frame
+picture is a second `CalibrationPicture` variant. Master previews go
+through core's `PreviewQueue`, now a supertrait of `CalibrationHost`,
+with `calibration_masters::generation_status`. Clearing generated
+masters, a project's calibration report and calibrated copies stay in
+the server: they need the stack line, the exposure groups or the
+processing settings.
+
+Flat group choices (`flat_choices`), the duplicate check and repair
+(`duplicates`) and the calibration settings (`settings`) finished the
+group on 2026-12-19, with 14,600 lines in the crate. Their
+database-management check is core's `ServerSettings`, now a supertrait
+of `CalibrationHost`, and a light's file comes from
+`StackCatalog::find_frame_file`. The calibration crate cannot reach the
+stack line, so a duplicate repair cannot wait for a stack build. Next:
+the catalog crate.
 
 ### Split `crates/core` into domain crates
 

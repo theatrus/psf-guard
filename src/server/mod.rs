@@ -7,12 +7,6 @@ pub mod auth;
 pub mod autoimport;
 pub mod backup_job;
 pub mod cache_budget;
-pub mod calibration_browser;
-pub mod calibration_duplicates;
-pub mod calibration_health;
-pub mod calibration_quality;
-pub mod calibration_scope;
-pub mod calibration_settings;
 pub mod catalog_files;
 pub mod catalog_install;
 pub mod catalog_jobs;
@@ -28,12 +22,10 @@ pub mod export_job;
 pub mod export_settings;
 pub mod exposure_groups;
 pub mod extract;
-pub mod flat_choices;
-pub mod flat_group_use;
-pub mod flat_groups;
 #[cfg(test)]
 mod flat_history_tests;
-pub mod flat_measure;
+#[cfg(test)]
+mod flat_measure_tests;
 pub mod frame_files;
 pub mod frame_shapes;
 pub mod frame_sites;
@@ -42,10 +34,8 @@ pub mod image_artifacts;
 pub mod import_job;
 pub mod import_run;
 pub mod imported_copies;
-pub mod job_text;
 pub mod jobs;
 pub(crate) mod listener;
-pub mod master_cleanup;
 pub mod mcp;
 pub mod mosaic_scope;
 pub mod noise_model;
@@ -78,7 +68,6 @@ pub mod stack_settings;
 pub mod star_detection_settings;
 pub mod state;
 pub mod static_file_service;
-pub mod storage;
 pub mod storage_settings;
 #[cfg(test)]
 mod studio_documents_tests;
@@ -92,9 +81,6 @@ mod ts_sync_tests;
 pub mod update_notice;
 pub mod user_admin;
 pub mod user_preferences;
-pub mod wbpp_queue;
-pub mod wbpp_run;
-pub mod wbpp_storage;
 pub mod workers;
 
 use axum::{
@@ -351,7 +337,7 @@ async fn run_server_internal(
     // the desktop app may still have the old one's background work writing.
     let allow_moves = !SERVER_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst);
     let startup_storage = tokio::task::spawn_blocking(move || {
-        storage::prepare(
+        psf_guard_core::storage::prepare(
             &storage_config,
             registry_for_storage.as_deref(),
             allow_moves,
@@ -360,21 +346,21 @@ async fn run_server_internal(
     .await?;
     for note in &startup_storage.notes {
         match note {
-            storage::StorageNote::Moved(note) => tracing::info!("{note}"),
-            storage::StorageNote::Problem(note) => tracing::warn!("{note}"),
+            psf_guard_core::storage::StorageNote::Moved(note) => tracing::info!("{note}"),
+            psf_guard_core::storage::StorageNote::Problem(note) => tracing::warn!("{note}"),
         }
     }
     tracing::info!(
         "Cache directory: {}",
-        storage::shown_with_full_path(&startup_storage.roots.cache)
+        psf_guard_core::storage::shown_with_full_path(&startup_storage.roots.cache)
     );
     tracing::info!(
         "Stack directory: {}",
-        storage::shown_with_full_path(&startup_storage.roots.stacks)
+        psf_guard_core::storage::shown_with_full_path(&startup_storage.roots.stacks)
     );
     tracing::info!(
         "Calibration master directory: {}",
-        storage::shown_with_full_path(&startup_storage.roots.calibration)
+        psf_guard_core::storage::shown_with_full_path(&startup_storage.roots.calibration)
     );
     // Read after the storage step, which may have recorded the folders.
     let registry = config
@@ -472,7 +458,7 @@ async fn run_server_internal(
             });
             for (slug, from, to) in &startup_storage.calibration_moves {
                 if let Some(ctx) = state.get_database(slug) {
-                    storage::relocate::follow_master_rows(&ctx, from, to);
+                    psf_guard_core::storage::relocate::follow_master_rows(&ctx, from, to);
                 }
             }
             // Shares chosen in Settings sit over the config file's.
@@ -516,7 +502,7 @@ async fn run_server_internal(
     // Release feeds are process-global. Refresh once now and then every 24
     // hours; browser reloads only read this cache through the API.
     state.update_notices.start_refresh_loop(&state);
-    crate::server::wbpp_storage::spawn(&state);
+    psf_guard_stack_preview::wbpp_storage::spawn(&state);
     lease_noise_model_threads(&state);
 
     // For the job journal's last write at shutdown; the router takes `state`.
@@ -585,13 +571,13 @@ async fn run_server_internal(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
             );
-            crate::server::calibration_quality::request(
+            psf_guard_calibration::quality::request(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
             );
             // Only what is unfinished or stale: a catalog that is up to date
             // reads no pixels.
-            crate::server::flat_measure::queue(
+            psf_guard_calibration::flat_measure::queue(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
                 psf_stacking::calibration::flat_groups::job::Scope::everything(),
@@ -833,7 +819,7 @@ fn stale_format_bytes(
     cache_dir: &std::path::Path,
     keeping: psf_guard_core::preview_format::PreviewFormat,
 ) -> u64 {
-    crate::server::storage::ENCODED_PREVIEW_CATEGORIES
+    psf_guard_core::storage::ENCODED_PREVIEW_CATEGORIES
         .iter()
         .flat_map(|category| std::fs::read_dir(cache_dir.join(category)))
         .flatten()

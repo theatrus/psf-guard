@@ -522,7 +522,7 @@ fn items(value: &Value, key: &str) -> Vec<Value> {
 /// A change's dust, summed up: marks counted and those within focus
 /// travel, by kind (`new`, `gone`, `moved`) and shape, and the deepest few
 /// that count. The route lists only the deepest
-/// [`crate::server::flat_groups::LISTED_SPOTS`] spots and counts every one
+/// [`psf_guard_calibration::flat_groups::LISTED_SPOTS`] spots and counts every one
 /// in `totals`; the counts come from those. Without them the counts are of
 /// the list alone, and a full list says it may have been cut.
 pub(super) fn summarize_spots(spots: &[Value], totals: Option<&Value>) -> Value {
@@ -541,8 +541,8 @@ pub(super) fn summarize_spots(spots: &[Value], totals: Option<&Value>) -> Value 
             }
             summary["listed"] = json!(spots.len());
         }
-        None if spots.len() >= crate::server::flat_groups::LISTED_SPOTS => {
-            summary["listed_at_most"] = json!(crate::server::flat_groups::LISTED_SPOTS);
+        None if spots.len() >= psf_guard_calibration::flat_groups::LISTED_SPOTS => {
+            summary["listed_at_most"] = json!(psf_guard_calibration::flat_groups::LISTED_SPOTS);
         }
         None => {}
     }

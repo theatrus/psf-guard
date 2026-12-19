@@ -7,22 +7,24 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route(
             "/settings/calibration",
-            get(calibration_settings::get_calibration_settings)
-                .put(calibration_settings::update_calibration_settings),
+            get(psf_guard_calibration::settings::get_calibration_settings::<AppState>)
+                .put(psf_guard_calibration::settings::update_calibration_settings::<AppState>),
         )
         .route(
             "/settings/calibration/rigs/{rig_uuid}",
-            put(calibration_settings::update_rig_calibration_settings)
-                .delete(calibration_settings::delete_rig_calibration_settings),
+            put(psf_guard_calibration::settings::update_rig_calibration_settings::<AppState>)
+                .delete(
+                    psf_guard_calibration::settings::delete_rig_calibration_settings::<AppState>,
+                ),
         )
         .route(
             "/settings/calibration/rigs/{rig_uuid}/overscan",
-            put(calibration_settings::update_rig_overscan)
-                .delete(calibration_settings::delete_rig_overscan),
+            put(psf_guard_calibration::settings::update_rig_overscan::<AppState>)
+                .delete(psf_guard_calibration::settings::delete_rig_overscan::<AppState>),
         )
         .route(
             "/settings/calibration/rigs/{rig_uuid}/filters",
-            put(calibration_settings::update_rig_filters),
+            put(psf_guard_calibration::settings::update_rig_filters::<AppState>),
         )
         .route(
             "/settings/processing",
@@ -51,7 +53,8 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/settings/pixinsight",
-            get(wbpp_run::get_pixinsight_settings).put(wbpp_run::update_pixinsight_settings),
+            get(psf_guard_stack_preview::wbpp_run::get_pixinsight_settings)
+                .put(psf_guard_stack_preview::wbpp_run::update_pixinsight_settings),
         )
         .route(
             "/settings/stacking",

@@ -12,7 +12,6 @@ use psf_guard_core::compute::InteractiveJobGuard;
 use psf_guard_core::host::{
     ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime, ServerSettings,
 };
-use psf_guard_core::wbpp_options::WbppRuns;
 use psf_guard_stack_preview::automatic::AutomaticStackRefresh;
 use psf_guard_stack_preview::catalog::StackCatalog;
 use psf_guard_stack_preview::host::{StackCatalogs, StackHost, StackUpkeep};
@@ -99,6 +98,26 @@ impl StackHost for AppState {
     fn workers(&self) -> &crate::server::workers::Workers {
         &self.jobs.workers
     }
+
+    fn wbpp_queue(&self) -> &psf_guard_stack_preview::wbpp_queue::WbppQueue<AppState> {
+        &self.jobs.wbpp_queue
+    }
+
+    fn wbpp_storage(&self) -> &psf_guard_stack_preview::wbpp_storage::Manager {
+        &self.jobs.wbpp_storage
+    }
+
+    fn wbpp_cleanup_jobs(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<
+        psf_guard_stack_preview::wbpp_storage::Cleanup<AppState>,
+    > {
+        &self.jobs.catalogs.wbpp_storage
+    }
+
+    fn volume_limit(&self, path: &std::path::Path) -> Option<u8> {
+        crate::server::cache_budget::limit_on_path(&self.jobs.cache_budget, path)
+    }
 }
 
 impl PreviewQueue for AppState {
@@ -121,28 +140,6 @@ impl PreviewQueue for AppState {
         preview: psf_guard_core::preview_generation::MasterPreview,
     ) {
         AppState::enqueue_preview(self, preview.into())
-    }
-}
-
-impl WbppRuns for AppState {
-    fn record_wbpp_cut_off(
-        self: &Arc<Self>,
-        db_id: &str,
-        request: &psf_guard_core::wbpp_options::StartWbppRunRequest,
-        pid: Option<u32>,
-    ) {
-        crate::server::wbpp_run::record_cut_off(self, db_id, request, pid)
-    }
-
-    fn restore_wbpp_queue(
-        self: &Arc<Self>,
-        runs: Vec<(String, psf_guard_core::wbpp_options::StartWbppRunRequest)>,
-    ) {
-        crate::server::wbpp_run::restore_queue(self, runs)
-    }
-
-    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::wbpp_options::QueuedRun> {
-        self.jobs.wbpp_queue.journal_entries()
     }
 }
 
@@ -303,13 +300,6 @@ impl StackUpkeep for AppState {
             })
     }
 
-    fn sweep_masters(&self, catalog: &dyn StackCatalog, now: std::time::SystemTime) -> usize {
-        self.get_database(catalog.catalog().id.as_str())
-            .map_or(0, |ctx| {
-                crate::server::master_cleanup::sweep(self, &ctx, now)
-            })
-    }
-
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
         crate::server::noise_model::install_state(self)
     }
@@ -372,13 +362,14 @@ impl StackCatalog for DatabaseContext {
     fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
         &self.spatial_metrics
     }
-    fn running_wbpp_request(
-        &self,
-    ) -> Option<(
-        psf_guard_core::wbpp_options::StartWbppRunRequest,
-        Option<u32>,
-    )> {
-        self.jobs.wbpp_run.read().unwrap().running_request()
+    fn wbpp_run(&self) -> &psf_guard_stack_preview::wbpp_run::SharedWbppRun {
+        &self.jobs.wbpp_run
+    }
+    fn export_dir(&self) -> Option<&std::path::Path> {
+        self.settings.export_dir.as_deref()
+    }
+    fn process_dir(&self) -> Option<&std::path::Path> {
+        self.settings.process_dir.as_deref()
     }
 }
 
@@ -438,7 +429,7 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
 
 impl psf_guard_sync::host::SchedulerSyncHost for AppState {
     type Catalog = crate::server::database_context::DatabaseContext;
-    type RigState = crate::server::flat_measure::RigState;
+    type RigState = psf_guard_calibration::flat_measure::RigState;
 
     fn sync_catalog(&self, id: &str) -> Option<Arc<Self::Catalog>> {
         self.get_database(id)
@@ -474,17 +465,17 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
         crate::server::quality_arrival::note_arrival(self, database);
     }
     fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
-        crate::server::calibration_quality::request(self, catalog);
+        psf_guard_calibration::quality::request(self, catalog);
     }
     fn queue_flat_measuring(
         self: &Arc<Self>,
         catalog: &psf_guard_core::catalog::CatalogKey,
         scope: psf_stacking::calibration::flat_groups::job::Scope,
     ) {
-        crate::server::flat_measure::queue(self, catalog, scope);
+        psf_guard_calibration::flat_measure::queue(self, catalog, scope);
     }
     fn rig_state_at(catalog: &psf_guard_core::catalog::CatalogKey) -> Option<Self::RigState> {
-        crate::server::flat_measure::rig_state_at(catalog)
+        psf_guard_calibration::flat_measure::rig_state_at(catalog)
     }
     fn queue_synced_flat_measuring(
         self: &Arc<Self>,
@@ -492,7 +483,7 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
         before: Option<&Self::RigState>,
         new_lights: bool,
     ) {
-        crate::server::flat_measure::queue_change(self, catalog, before, new_lights);
+        psf_guard_calibration::flat_measure::queue_change(self, catalog, before, new_lights);
     }
 }
 
@@ -553,6 +544,27 @@ impl psf_guard_sync::host::RemoteUploadHost for AppState {
         );
     }
     fn note_calibration_upload(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
-        crate::server::calibration_quality::note_upload(self, catalog);
+        psf_guard_calibration::quality::note_upload(self, catalog);
+    }
+}
+
+impl psf_guard_calibration::host::CalibrationHost for AppState {
+    fn calibration_jobs(&self) -> &psf_guard_calibration::host::CalibrationJobs<Self> {
+        &self.jobs.catalogs.calibration
+    }
+
+    fn watch_catalog(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
+        self.link_contexts(key);
+    }
+
+    fn queue_frame_sites(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
+        crate::server::frame_sites::queue(self, key);
+    }
+
+    fn calibration_preview_status(
+        self: &Arc<Self>,
+        preview: psf_guard_calibration::preview::CalibrationPreview,
+    ) -> psf_guard_core::preview_generation::GenerationStatus {
+        crate::server::preview_queue::generation_status(self, preview.into())
     }
 }

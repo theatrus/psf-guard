@@ -52,13 +52,14 @@ pub trait StackCatalog: Send + Sync + 'static {
     >;
     /// The spatial metrics measured on the catalog's frames.
     fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore;
-    /// The outside stacking run under way in the catalog, with its process id.
-    fn running_wbpp_request(
-        &self,
-    ) -> Option<(
-        psf_guard_core::wbpp_options::StartWbppRunRequest,
-        Option<u32>,
-    )>;
+    /// The catalog's outside stacking run: its request and progress.
+    fn wbpp_run(&self) -> &crate::wbpp_run::SharedWbppRun;
+    /// The folder outside stacking runs export frames to, when Settings
+    /// names one.
+    fn export_dir(&self) -> Option<&std::path::Path>;
+    /// The folder the masters of outside stacking runs are copied to, when
+    /// Settings names one.
+    fn process_dir(&self) -> Option<&std::path::Path>;
 }
 
 /// Implements [`StackCatalog`] for a type that holds a catalog, by
@@ -124,11 +125,17 @@ macro_rules! forward_stack_catalog {
                 let $this = self;
                 $catalog.spatial_metrics()
             }
-            fn running_wbpp_request(
-                &self,
-            ) -> Option<(psf_guard_core::wbpp_options::StartWbppRunRequest, Option<u32>)> {
+            fn wbpp_run(&self) -> &crate::wbpp_run::SharedWbppRun {
                 let $this = self;
-                $catalog.running_wbpp_request()
+                $catalog.wbpp_run()
+            }
+            fn export_dir(&self) -> Option<&std::path::Path> {
+                let $this = self;
+                $catalog.export_dir()
+            }
+            fn process_dir(&self) -> Option<&std::path::Path> {
+                let $this = self;
+                $catalog.process_dir()
             }
         }
     };
@@ -186,7 +193,7 @@ impl std::ops::Deref for RouteCatalog {
 
 impl<S> axum::extract::FromRequestParts<Arc<S>> for RouteCatalog
 where
-    S: super::host::StackHost + Send + Sync,
+    S: super::host::StackCatalogs,
 {
     type Rejection = (axum::http::StatusCode, String);
 

@@ -4526,11 +4526,11 @@ dependencies = [
  "imageproc",
  "include_dir",
  "jiff",
- "libc",
  "mime_guess",
  "nalgebra",
  "psf-guard-api",
  "psf-guard-backup",
+ "psf-guard-calibration",
  "psf-guard-core",
  "psf-guard-director",
  "psf-guard-director-core",
@@ -4635,6 +4635,35 @@ dependencies = [
  "tracing",
  "ts-rs",
  "zip",
+]
+
+[[package]]
+name = "psf-guard-calibration"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "dunce",
+ "image",
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-guard-quality",
+ "psf-guard-stack-preview",
+ "psf-stacking",
+ "psf-studio-core",
+ "rayon",
+ "rusqlite",
+ "seiza-calibration",
+ "seiza-stacking",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "uuid",
 ]
 
 [[package]]
@@ -4928,7 +4957,9 @@ dependencies = [
  "anyhow",
  "axum",
  "chrono",
+ "dunce",
  "image",
+ "libc",
  "psf-guard-api",
  "psf-guard-core",
  "psf-guard-director",
@@ -4963,6 +4994,7 @@ dependencies = [
  "tracing",
  "ts-rs",
  "uuid",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

@@ -29,11 +29,12 @@ use psf_guard_workers::remote_work::protocol::{
     TaskKind, DIGEST_HEADER, FRAMES_HEADER, LEASE_HEADER, PROTOCOL_VERSION,
 };
 
-use crate::server::registry_edits::{require_database_management_allowed, update_registry};
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_core::auth_registry::AccessRole;
+use psf_guard_core::host::update_registry;
 
 /// The largest output a worker may upload.
 const MAX_OUTPUT_BYTES: u64 = 16 * 1024 * 1024 * 1024;

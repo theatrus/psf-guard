@@ -518,7 +518,7 @@ fn a_choice_whose_change_or_flats_are_gone_is_kept_and_shown_not_applied() {
         book.overrides[0].status,
         OverrideStatus::Orphaned { .. }
     ));
-    let view = crate::server::flat_groups::build_view(&conn).unwrap();
+    let view = crate::flat_groups::build_view(&conn).unwrap();
     assert_eq!(view.rigs[0].orphaned.len(), 1);
 }
 
@@ -850,13 +850,13 @@ fn the_bulk_side_moves_only_lights_shot_during_the_change() {
         .unwrap()
         .events[0]
         .clone();
-    let options = crate::server::flat_choices::light_choice_options(&conn, &[1, 2]).unwrap();
+    let options = crate::flat_choices::light_choice_options(&conn, &[1, 2]).unwrap();
     assert_eq!(options.changes.len(), 1);
     assert_eq!(options.changes[0].lights, 1, "one light shot during it");
     // What FlatSideDialog sends on "After".
-    crate::server::flat_choices::apply_light_choices(
+    crate::flat_choices::apply_light_choices(
         &conn,
-        &crate::server::flat_choices::LightChoiceRequest {
+        &crate::flat_choices::LightChoiceRequest {
             image_ids: vec![1, 2],
             whole_session: false,
             choice: "after".into(),
@@ -943,9 +943,9 @@ fn a_side_for_a_light_the_change_does_not_reach_is_refused() {
         .unwrap()
         .events[0]
         .clone();
-    let refused = crate::server::flat_choices::apply_light_choices(
+    let refused = crate::flat_choices::apply_light_choices(
         &conn,
-        &crate::server::flat_choices::LightChoiceRequest {
+        &crate::flat_choices::LightChoiceRequest {
             image_ids: vec![5],
             whole_session: false,
             choice: "before".into(),
@@ -1179,21 +1179,20 @@ fn one_light_outside_a_change_takes_a_side_only_of_a_change_its_panel_offers() {
         .unwrap()
         .events[0]
         .clone();
-    let request = crate::server::flat_choices::LightChoiceRequest {
+    let request = crate::flat_choices::LightChoiceRequest {
         image_ids: vec![2],
         whole_session: false,
         choice: "after".into(),
         change_key: Some(event.key.clone()),
         group_response: None,
     };
-    let refused = crate::server::flat_choices::apply_light_choices(&conn, &request, None);
+    let refused = crate::flat_choices::apply_light_choices(&conn, &request, None);
     assert!(
         matches!(refused, Err(psf_guard_api::error::AppError::BadRequest(_))),
         "{refused:?}"
     );
     let offered: std::collections::HashSet<String> = [event.key.clone()].into();
-    let set =
-        crate::server::flat_choices::apply_light_choices(&conn, &request, Some(&offered)).unwrap();
+    let set = crate::flat_choices::apply_light_choices(&conn, &request, Some(&offered)).unwrap();
     assert_eq!((set.lights, set.skipped), (1, 0));
 }
 

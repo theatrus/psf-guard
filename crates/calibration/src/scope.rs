@@ -20,14 +20,13 @@
 //! marked `refreshing`, while one background refresh works out the next;
 //! requests for one project share a refresh.
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
-use crate::server::state::AppState;
+use crate::host::CalibrationHost;
 use axum::extract::{Query, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::project_scope::{self, ProjectScope};
 use psf_stacking::calibration::{KeptHeader, ProjectLight};
 use psf_stacking::concurrency::Stop;
@@ -37,6 +36,7 @@ use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -60,13 +60,13 @@ type Revision = String;
 type ReadHeaders = BTreeMap<i32, (PathBuf, FrameMeta)>;
 
 /// Scopes, header reads and refreshes, run on one thread per catalog.
-pub(crate) struct ScopeWork;
+pub struct ScopeWork<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<ScopeWork>;
+type Job<H> = CatalogJob<ScopeWork<H>>;
 
 /// One catalog's scopes and the work that keeps them current.
 #[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     /// Kept scopes by project, with their revision and when each was last
     /// used.
     kept: HashMap<i32, (Revision, u64, Arc<ProjectScope>)>,
@@ -76,7 +76,7 @@ pub(crate) struct Queue {
     /// Header reads under way, by project.
     reading: HashMap<i32, Reading>,
     /// Scopes to refresh, in the order asked.
-    refreshes: VecDeque<(i32, Arc<DatabaseContext>)>,
+    refreshes: VecDeque<(i32, Arc<dyn StackCatalog>)>,
     /// Projects whose refresh is queued or running.
     refreshing: HashSet<i32>,
     /// One lock per project, so the page's lists, asked at once, share one
@@ -95,9 +95,9 @@ struct Reading {
 }
 
 /// One turn of the runner.
-pub(crate) enum Item {
+pub enum Item {
     /// Work out a project's scope again.
-    Refresh(i32, Arc<DatabaseContext>),
+    Refresh(i32, Arc<dyn StackCatalog>),
     /// Read the headers of some of a project's lights.
     Read {
         project: i32,
@@ -105,8 +105,8 @@ pub(crate) enum Item {
     },
 }
 
-impl CatalogWork for ScopeWork {
-    type Host = AppState;
+impl<H: CalibrationHost> CatalogWork for ScopeWork<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = ();
     type Item = Item;
@@ -117,7 +117,7 @@ impl CatalogWork for ScopeWork {
 
     /// Refreshes go first, so a scope follows the headers read so far.
     /// Header reads no view has asked for in [`IDLE_STOP`] are dropped.
-    fn next(_: &AppState, _: &str, queue: &mut Queue, now: Instant) -> Step<Item> {
+    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<Item> {
         if let Some((project, ctx)) = queue.refreshes.pop_front() {
             return Step::Run(Item::Refresh(project, ctx));
         }
@@ -135,10 +135,10 @@ impl CatalogWork for ScopeWork {
         Step::Run(Item::Read { project, lights })
     }
 
-    fn run(state: &Arc<AppState>, path: &str, job: &Job, item: Item, _: &Stop) {
+    fn run(state: &Arc<H>, path: &str, job: &Job<H>, item: Item, _: &Stop) {
         match item {
             Item::Refresh(project, ctx) => {
-                let outcome = read_only(&ctx.key())
+                let outcome = read_only(&ctx.catalog().key())
                     .and_then(|conn| revision(&conn, job, &ctx, project))
                     .and_then(|revision| work_out(state, job, &ctx, project, revision));
                 if let Err(error) = outcome {
@@ -147,7 +147,7 @@ impl CatalogWork for ScopeWork {
                 job.queue().refreshing.remove(&project);
             }
             Item::Read { project, lights } => read_headers(
-                state,
+                &**state,
                 &psf_guard_core::catalog::CatalogKey::from_registry(path),
                 job,
                 project,
@@ -173,17 +173,17 @@ impl CatalogWork for ScopeWork {
 }
 
 /// The job of the catalog at `path`.
-fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
-    state.jobs.catalogs.calibration_scope.job(path)
+fn job<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job<H>> {
+    state.calibration_jobs().scope.job(path)
 }
 
 /// How far the header reads of the catalog at `path` have got: lights read
 /// and lights to read, across its projects. `None` when none runs.
-pub(crate) fn header_reads(
-    state: &AppState,
+pub fn header_reads<H: CalibrationHost>(
+    state: &H,
     path: &psf_guard_core::catalog::CatalogKey,
 ) -> Option<(usize, usize)> {
-    let job = state.jobs.catalogs.calibration_scope.existing(path)?;
+    let job = state.calibration_jobs().scope.existing(path)?;
     let queue = job.queue();
     let (left, total) = queue
         .reading
@@ -194,7 +194,7 @@ pub(crate) fn header_reads(
     (total > 0 && (left > 0 || queue.running())).then(|| (total - left, total))
 }
 
-fn working_lock(job: &Job, project: i32) -> Arc<Mutex<()>> {
+fn working_lock<H: CalibrationHost>(job: &Job<H>, project: i32) -> Arc<Mutex<()>> {
     let mut queue = job.queue();
     // Locks no one holds or waits for go, so the map stays small.
     queue.working.retain(|_, lock| Arc::strong_count(lock) > 1);
@@ -210,26 +210,26 @@ fn read_only(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Conne
     )
 }
 
-fn read_count(job: &Job, project: i32) -> usize {
+fn read_count<H: CalibrationHost>(job: &Job<H>, project: i32) -> usize {
     job.queue().read.get(&project).map_or(0, BTreeMap::len)
 }
 
 /// The revision a project's scope depends on: the catalog's inputs, and
 /// which headers are known.
-fn revision(
+fn revision<H: CalibrationHost>(
     conn: &Connection,
-    job: &Job,
-    ctx: &DatabaseContext,
+    job: &Job<H>,
+    ctx: &dyn StackCatalog,
     project: i32,
 ) -> anyhow::Result<Revision> {
     let catalog = project_scope::scope_revision(conn, project)?;
-    let kept = crate::server::calibration_health::headers_stamp(&ctx.cache_dir_path, project);
+    let kept = crate::health::headers_stamp(&ctx.catalog().cache_dir_path, project);
     let read = read_count(job, project);
     Ok(format!("{catalog}:{kept}:{read}"))
 }
 
 /// A kept scope: whether it is of `revision`, and the scope.
-fn kept(job: &Job, project: i32) -> Option<(Revision, Arc<ProjectScope>)> {
+fn kept<H: CalibrationHost>(job: &Job<H>, project: i32) -> Option<(Revision, Arc<ProjectScope>)> {
     let mut queue = job.queue();
     queue.clock += 1;
     let now = queue.clock;
@@ -238,7 +238,12 @@ fn kept(job: &Job, project: i32) -> Option<(Revision, Arc<ProjectScope>)> {
     Some((entry.0.clone(), Arc::clone(&entry.2)))
 }
 
-fn keep(job: &Job, project: i32, revision: Revision, scope: Arc<ProjectScope>) {
+fn keep<H: CalibrationHost>(
+    job: &Job<H>,
+    project: i32,
+    revision: Revision,
+    scope: Arc<ProjectScope>,
+) {
     let mut queue = job.queue();
     queue.clock += 1;
     let now = queue.clock;
@@ -287,7 +292,7 @@ fn light_headers(
 }
 
 /// Mark a project's header read as wanted now. Whether one runs.
-fn touch_reading(job: &Job, project: i32) -> bool {
+fn touch_reading<H: CalibrationHost>(job: &Job<H>, project: i32) -> bool {
     match job.queue().reading.get_mut(&project) {
         Some(reading) => {
             reading.asked = Instant::now();
@@ -299,13 +304,13 @@ fn touch_reading(job: &Job, project: i32) -> bool {
 
 /// Read the headers of `lights` in the background, unless a read for this
 /// project runs already, which is marked as wanted now instead.
-fn start_reading(
-    state: &Arc<AppState>,
+fn start_reading<H: CalibrationHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
     project: i32,
     lights: Vec<ProjectLight>,
 ) {
-    let scopes = &state.jobs.catalogs.calibration_scope;
+    let scopes = &state.calibration_jobs().scope;
     scopes.request(state, path, |queue| match queue.reading.get_mut(&project) {
         Some(reading) => reading.asked = Instant::now(),
         None => {
@@ -324,10 +329,10 @@ fn start_reading(
 
 /// Read some of a project's lights' headers, sized as interactive work: a
 /// view waits for them. It stops between lights once the server stops.
-fn read_headers(
-    state: &AppState,
+fn read_headers<H: CalibrationHost>(
+    state: &H,
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
     project: i32,
     lights: &[ProjectLight],
 ) {
@@ -350,7 +355,7 @@ fn read_headers(
     let read: Vec<(i32, PathBuf, FrameMeta)> = pool.install(|| {
         lights
             .par_iter()
-            .filter(|_| !state.shutdown.is_stopping())
+            .filter(|_| !state.shutdown().is_stopping())
             .map(|light| {
                 let meta = psf_stacking::frame_headers::read_frame_meta(&light.path);
                 (light.image_id, light.path.clone(), meta)
@@ -365,10 +370,10 @@ fn read_headers(
 }
 
 /// Work out one project's scope at `revision`, and keep it. Blocking.
-fn work_out(
-    state: &Arc<AppState>,
-    job: &Job,
-    ctx: &DatabaseContext,
+fn work_out<H: CalibrationHost>(
+    state: &Arc<H>,
+    job: &Job<H>,
+    ctx: &dyn StackCatalog,
     project: i32,
     revision: Revision,
 ) -> anyhow::Result<Arc<ProjectScope>> {
@@ -380,18 +385,18 @@ fn work_out(
     {
         return Ok(scope);
     }
-    let conn = read_only(&ctx.key())?;
-    let tree = ctx.get_directory_tree()?;
+    let conn = read_only(&ctx.catalog().key())?;
+    let tree = ctx.directory_tree()?;
     // Lights' nights as Images names them, at the server's setting.
     let nights = psf_stacking::calibration::LightNights::load(&conn, None);
     let (lights, missing) =
         psf_stacking::calibration::project_lights(&conn, project, &tree, &nights)?;
-    let headers = crate::server::calibration_health::kept_headers(&ctx.cache_dir_path, project);
+    let headers = crate::health::kept_headers(&ctx.catalog().cache_dir_path, project);
     let read = job.queue().read.get(&project).cloned().unwrap_or_default();
     let (metas, unread, wanted) = light_headers(&lights, &headers, &read);
     let pending = wanted.len();
     if !wanted.is_empty() {
-        start_reading(state, &ctx.key(), project, wanted);
+        start_reading(state, &ctx.catalog().key(), project, wanted);
     }
     let mut scope = project_scope::project_scope(&conn, project, &metas, missing + unread)?;
     scope.pending = pending;
@@ -402,9 +407,9 @@ fn work_out(
 }
 
 /// Refresh a scope in the background, unless a refresh is queued or runs.
-fn start_refresh(state: &Arc<AppState>, ctx: &Arc<DatabaseContext>, project: i32) {
-    let scopes = &state.jobs.catalogs.calibration_scope;
-    scopes.request(state, &ctx.key(), |queue| {
+fn start_refresh<H: CalibrationHost>(state: &Arc<H>, ctx: &Arc<dyn StackCatalog>, project: i32) {
+    let scopes = &state.calibration_jobs().scope;
+    scopes.request(state, &ctx.catalog().key(), |queue| {
         if queue.refreshing.insert(project) {
             queue.refreshes.push_back((project, Arc::clone(ctx)));
         }
@@ -414,13 +419,13 @@ fn start_refresh(state: &Arc<AppState>, ctx: &Arc<DatabaseContext>, project: i32
 /// One project's scope for a view: the kept one when current, the last
 /// one while a refresh runs, or worked out now when there is none.
 /// Blocking: call it off the async workers.
-pub(crate) fn scope_of(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
+pub fn scope_of<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &Arc<dyn StackCatalog>,
     project: i32,
 ) -> anyhow::Result<Arc<ProjectScope>> {
-    let job = job(state, &ctx.key());
-    let conn = read_only(&ctx.key())?;
+    let job = job(&**state, &ctx.catalog().key());
+    let conn = read_only(&ctx.catalog().key())?;
     let revision = revision(&conn, &job, ctx, project)?;
     drop(conn);
     match kept(&job, project) {
@@ -444,9 +449,9 @@ pub(crate) fn scope_of(
 }
 
 /// A project's scope for a request, worked out off the async workers.
-pub(crate) async fn scope_for(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
+pub async fn scope_for<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &Arc<dyn StackCatalog>,
     project: i32,
 ) -> Result<Arc<ProjectScope>, AppError> {
     let (state, ctx) = (Arc::clone(state), Arc::clone(ctx));
@@ -468,9 +473,9 @@ pub struct ScopeQuery {
 /// GET /api/db/{db}/calibrations/project-scope?project= — what one
 /// project's lights use from the library: its sessions, masters and rigs,
 /// with how many lights' headers are still being read.
-pub async fn get_project_scope(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_project_scope<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<ScopeQuery>,
 ) -> Result<Json<ApiResponse<ProjectScope>>, AppError> {
     let scope = scope_for(&state, &ctx.0, query.project).await?;
@@ -479,7 +484,7 @@ pub async fn get_project_scope(
 
 /// When the file was last modified, in nanoseconds, or 0 when it is not
 /// there.
-pub(crate) fn file_stamp(path: &std::path::Path) -> u128 {
+pub fn file_stamp(path: &std::path::Path) -> u128 {
     std::fs::metadata(path)
         .and_then(|metadata| metadata.modified())
         .ok()
@@ -490,10 +495,12 @@ pub(crate) fn file_stamp(path: &std::path::Path) -> u128 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_host::TestHost;
+    use psf_guard_stack_preview::test_host::TestCatalog;
 
     #[test]
     fn the_oldest_scope_goes_first_with_the_headers_read_for_it() {
-        let job = Job::default();
+        let job = Job::<TestHost>::default();
         for project in 0..KEPT_SCOPES as i32 {
             keep(&job, project, "r".into(), Arc::default());
         }
@@ -520,8 +527,8 @@ mod tests {
 
     #[test]
     fn refreshes_go_before_header_reads_which_run_in_chunks_until_no_view_asks() {
-        let state = AppState::new_for_test(Connection::open_in_memory().unwrap());
-        let ctx = Arc::new(DatabaseContext::new_for_test(
+        let state = TestHost::new_for_test(Connection::open_in_memory().unwrap());
+        let ctx = Arc::new(TestCatalog::new_for_test(
             Connection::open_in_memory().unwrap(),
         ));
         let start = Instant::now();
@@ -538,7 +545,7 @@ mod tests {
         );
         queue.refreshing.insert(7);
         queue.refreshes.push_back((7, ctx));
-        let next = |queue: &mut Queue, now| ScopeWork::next(&state, "c", queue, now);
+        let next = |queue: &mut Queue, now| ScopeWork::<TestHost>::next(&state, "c", queue, now);
         assert!(matches!(
             next(&mut queue, start),
             Step::Run(Item::Refresh(7, _))
@@ -552,18 +559,18 @@ mod tests {
             next(&mut queue, start + IDLE_STOP + Duration::from_secs(1)),
             Step::Exit
         ));
-        assert!(!ScopeWork::has_work(&queue));
+        assert!(!ScopeWork::<TestHost>::has_work(&queue));
     }
 
     #[test]
     fn a_failed_runner_forgets_the_work_in_hand() {
-        let ctx = Arc::new(DatabaseContext::new_for_test(
+        let ctx = Arc::new(TestCatalog::new_for_test(
             Connection::open_in_memory().unwrap(),
         ));
         let mut queue = Queue::default();
         queue.refreshing.insert(3);
         queue.refreshes.push_back((3, ctx));
-        ScopeWork::runner_failed(&mut queue, &mut ());
+        ScopeWork::<TestHost>::runner_failed(&mut queue, &mut ());
         assert!(queue.refreshing.is_empty() && queue.refreshes.is_empty());
     }
 

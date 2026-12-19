@@ -11,15 +11,13 @@
 //!
 //! See `docs/design/flat-grouping.md` › Choices by hand.
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
-use crate::server::registry_edits::require_database_management_allowed;
-use crate::server::state::AppState;
+use crate::host::CalibrationHost;
 use axum::extract::State;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::flat_groups::{
     self, job::Rigs, job::Scope, model, override_store, overrides,
 };
@@ -28,14 +26,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-fn open(ctx: &DatabaseContext, write: bool) -> Result<Connection, AppError> {
+fn open(ctx: &dyn StackCatalog, write: bool) -> Result<Connection, AppError> {
     let flags = if write {
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI
     } else {
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI
     };
-    let conn =
-        open_scheduler_connection_with_flags(&ctx.database_path, flags).map_err(AppError::db)?;
+    let conn = open_scheduler_connection_with_flags(&ctx.catalog().database_path, flags)
+        .map_err(AppError::db)?;
     conn.busy_timeout(std::time::Duration::from_secs(10))
         .map_err(AppError::db)?;
     Ok(conn)
@@ -88,7 +86,7 @@ fn session_label(book: &model::Book, session: usize) -> String {
 }
 
 /// Work out the row a split, join or reset records.
-pub(crate) fn group_override_row(
+pub fn group_override_row(
     conn: &Connection,
     request: &GroupOverrideRequest,
 ) -> Result<(overrides::GroupOverrideRow, String), AppError> {
@@ -197,12 +195,12 @@ pub(crate) fn group_override_row(
 /// `PUT /api/db/{db}/calibrations/flat-groups/overrides` — split one
 /// family's groups at a session, join two neighbouring groups, or reset
 /// either. Behind the database-management gate.
-pub async fn put_group_override(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn put_group_override<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(request): Json<GroupOverrideRequest>,
 ) -> Result<Json<ApiResponse<GroupOverrideResponse>>, AppError> {
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let context = Arc::clone(&ctx.0);
     let (row, rig) = blocking(move || {
         let conn = open(&context, true)?;
@@ -215,8 +213,8 @@ pub async fn put_group_override(
     // The groups and changes are worked out again on the next read; the
     // rig's lights are asked again only where a change moved, and health
     // is judged again. No flat is measured again, nothing is regraded.
-    crate::server::flat_measure::queue(&state, &ctx.key(), Scope::lights(Rigs::of([rig])));
-    crate::server::calibration_health::request(&state, &ctx.key());
+    crate::flat_measure::queue(&state, &ctx.catalog().key(), Scope::lights(Rigs::of([rig])));
+    crate::health::request(&state, &ctx.catalog().key());
     Ok(Json(ApiResponse::success(GroupOverrideResponse {
         anchor_frame: row.anchor_frame,
         choice: row.choice,
@@ -371,7 +369,7 @@ fn on_rig_clock(conn: &Connection, rig: &str, at: i64) -> String {
 /// Work out and record the rows a light choice request makes.
 /// `offered` holds the changes the Calibration panel offers the one light a
 /// request names, when it names one.
-pub(crate) fn apply_light_choices(
+pub fn apply_light_choices(
     conn: &Connection,
     request: &LightChoiceRequest,
     offered: Option<&HashSet<String>>,
@@ -541,20 +539,22 @@ pub(crate) fn apply_light_choices(
 /// light of their imaging sessions) before or after a change, give them
 /// one group's flats, or reset their choices. Behind the
 /// database-management gate.
-pub async fn put_light_choices(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn put_light_choices<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(request): Json<LightChoiceRequest>,
 ) -> Result<Json<ApiResponse<LightChoiceResponse>>, AppError> {
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     // One light on a side: the changes its panel offers it, from its own
     // file, as the panel works them out.
     let one_light = match (request.image_ids.as_slice(), request.choice.as_str()) {
         ([id], "before" | "after") if !request.whole_session => i32::try_from(*id)
             .ok()
-            .and_then(|id| psf_guard_core::image_artifacts::resolve_image_meta(&ctx, id).ok())
+            .and_then(|id| {
+                psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), id).ok()
+            })
             .and_then(|(image, filename, target)| {
-                crate::server::frame_files::find_fits_file(&ctx, &image, &target, &filename).ok()
+                ctx.find_frame_file(&image, &target, &filename).ok()
             }),
         _ => None,
     };
@@ -580,7 +580,7 @@ pub async fn put_light_choices(
         ));
     }
     // Which flats the lights take changed; nothing is measured again.
-    crate::server::calibration_health::request(&state, &ctx.key());
+    crate::health::request(&state, &ctx.catalog().key());
     Ok(Json(ApiResponse::success(response)))
 }
 
@@ -622,7 +622,7 @@ pub struct LightChoiceOptions {
 
 /// The changes a set of lights were shot during, from the catalog alone:
 /// each light's rigs by its profile, its filter and capture time.
-pub(crate) fn light_choice_options(
+pub fn light_choice_options(
     conn: &Connection,
     image_ids: &[i64],
 ) -> Result<LightChoiceOptions, AppError> {
@@ -722,7 +722,7 @@ pub(crate) fn light_choice_options(
 /// named lights were shot during, for the Images bulk action. Reads no
 /// header and no pixel.
 pub async fn post_light_choice_options(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Json(request): Json<LightChoiceOptionsRequest>,
 ) -> Result<Json<ApiResponse<LightChoiceOptions>>, AppError> {
     let context = Arc::clone(&ctx.0);

@@ -1,6 +1,6 @@
 //! Folder layout below each database's storage roots.
 //!
-//! A database keeps three roots on [`DatabaseContext`]:
+//! A database keeps three roots on its [`Catalog`]:
 //! - `cache_dir_path`: per-image results (previews, star lists, astrometry,
 //!   satellites, spatial metrics, stats);
 //! - `stack_root`: [`STACKS`], [`STACK_PROCESSING`], [`STACK_SCRATCH`] and
@@ -10,7 +10,7 @@
 //! Every path below a root goes through this module, so a folder name lives
 //! in one place.
 //!
-//! [`DatabaseContext`]: super::database_context::DatabaseContext
+//! [`Catalog`]: crate::catalog::Catalog
 
 use std::path::{Path, PathBuf};
 
@@ -34,7 +34,7 @@ pub use psf_stacking::hosted::{
     STACK_SCRATCH,
 };
 
-use psf_guard_core::config::{FolderSource, StorageConfig, StorageKind, StorageRoots};
+use crate::config::{FolderSource, StorageConfig, StorageKind, StorageRoots};
 
 /// The folders `kind` owns below each database's slug folder. The cache
 /// owns everything the other two do not.
@@ -54,7 +54,7 @@ pub fn planned_moves(
     in_use: &StorageRoots,
     next: &StorageRoots,
     sources: &[FolderSource; 3],
-) -> Vec<psf_guard_core::db_registry::StorageMove> {
+) -> Vec<crate::db_registry::StorageMove> {
     let text = |path: &Path| {
         psf_stacking::hosted::normalized(path)
             .to_string_lossy()
@@ -64,7 +64,7 @@ pub fn planned_moves(
         .into_iter()
         .filter(|kind| sources[*kind as usize] != FolderSource::ServerConfig)
         .filter(|kind| !psf_stacking::hosted::same_folder(in_use.get(*kind), next.get(*kind)))
-        .map(|kind| psf_guard_core::db_registry::StorageMove {
+        .map(|kind| crate::db_registry::StorageMove {
             kind,
             from: text(in_use.get(kind)),
             to: text(next.get(kind)),
@@ -119,18 +119,17 @@ pub fn prepare(
     allow_moves: bool,
 ) -> StartupStorage {
     let mut notes = Vec::new();
-    let mut registry =
-        match registry_path.map(psf_guard_core::db_registry::DbRegistry::load_or_init) {
-            Some(Ok(registry)) => Some(registry),
-            Some(Err(error)) => {
-                notes.push(StorageNote::Problem(format!(
-                    "Could not read the settings file, so folders chosen in Settings are not \
+    let mut registry = match registry_path.map(crate::db_registry::DbRegistry::load_or_init) {
+        Some(Ok(registry)) => Some(registry),
+        Some(Err(error)) => {
+            notes.push(StorageNote::Problem(format!(
+                "Could not read the settings file, so folders chosen in Settings are not \
                  used: {error:#}"
-                )));
-                None
-            }
-            None => None,
-        };
+            )));
+            None
+        }
+        None => None,
+    };
     let settings = registry
         .as_ref()
         .and_then(|registry| registry.storage.as_ref());
@@ -219,7 +218,7 @@ pub mod relocate;
 /// A folder for the log: a relative folder, such as the default `./cache`,
 /// with the full path it is in, since it depends on the folder the server
 /// was started in.
-pub(crate) fn shown_with_full_path(folder: &Path) -> String {
+pub fn shown_with_full_path(folder: &Path) -> String {
     match std::path::absolute(folder) {
         Ok(full) if folder.is_relative() => {
             format!("{} ({})", folder.display(), full.display())
@@ -244,7 +243,7 @@ mod tests {
             absolute.display().to_string()
         );
     }
-    use psf_guard_core::db_registry::{DbRegistry, StorageMove, StorageSettings};
+    use crate::db_registry::{DbRegistry, StorageMove, StorageSettings};
 
     #[test]
     fn the_config_file_wins_then_settings_then_the_cache() {
