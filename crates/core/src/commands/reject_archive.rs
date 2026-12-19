@@ -1409,7 +1409,7 @@ pub fn unique_restore_dest(desired: &Path) -> PathBuf {
 /// inserted `segment_name` directory, stopping at the first non-empty one.
 /// A directory containing only the manifest is considered non-empty so the
 /// recovery breadcrumb survives. Best-effort: errors are ignored.
-fn prune_empty_dirs(archive_dir: &Path, segment_name: &str) {
+pub fn prune_empty_dirs(archive_dir: &Path, segment_name: &str) {
     let mut dir = archive_dir.to_path_buf();
     loop {
         if dir_is_empty(&dir) {

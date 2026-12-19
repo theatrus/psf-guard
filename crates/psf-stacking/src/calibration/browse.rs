@@ -54,6 +54,9 @@ pub struct FrameFilter {
     pub night_from: Option<String>,
     pub night_to: Option<String>,
     pub grade: Option<GradeFilter>,
+    /// The code of a grade's main finding, such as `dim`: keeps the frames
+    /// graded for that reason.
+    pub reason: Option<String>,
     /// `true` keeps the frames left out of masters, `false` the rest.
     pub kept_out: Option<bool>,
     /// A rotator angle in degrees, matched within
@@ -169,6 +172,9 @@ pub struct LibraryFacets {
     pub temp_max_c: Option<f64>,
     /// The flats' rotator angles, whole degrees, one per angle.
     pub rotations: Vec<f64>,
+    /// The codes of the main findings that graded frames suspect or poor,
+    /// such as `dim`, each once.
+    pub reasons: Vec<String>,
 }
 
 /// One page of sessions, newest night first.
@@ -565,6 +571,11 @@ impl FrameFilter {
                 return false;
             }
         }
+        if let Some(reason) = self.reason.as_deref()
+            && frame.quality.grade_code.as_deref() != Some(reason)
+        {
+            return false;
+        }
         if let Some(kept_out) = self.kept_out
             && frame.kept_out.is_some() != kept_out
         {
@@ -894,7 +905,13 @@ fn facets(frames: &[BrowsedFrame]) -> LibraryFacets {
     let mut nights = BTreeSet::new();
     let mut temps = (None, None);
     let mut angles = BTreeSet::new();
+    let mut reasons = BTreeSet::new();
     for row in frames {
+        if matches!(row.frame.quality.grade.as_deref(), Some("suspect" | "poor"))
+            && let Some(code) = row.frame.quality.grade_code.as_deref()
+        {
+            reasons.insert(code.to_string());
+        }
         if row.frame.kind == CalibrationKind::Flat
             && let Some(angle) = row.frame.rotation.filter(|value| value.is_finite())
         {
@@ -925,6 +942,7 @@ fn facets(frames: &[BrowsedFrame]) -> LibraryFacets {
         temp_min_c: temps.0,
         temp_max_c: temps.1,
         rotations: one_per_angle(angles),
+        reasons: reasons.into_iter().collect(),
     }
 }
 
@@ -1425,6 +1443,40 @@ mod tests {
         assert_ne!(apart[0], apart[1]);
     }
 
+    /// The reason filter keeps the frames graded for that finding, and the
+    /// facets list each reason a suspect or poor frame was graded for.
+    #[test]
+    fn frames_are_kept_by_the_reason_they_were_graded_for() {
+        let graded = |name: &str, grade: &str, code: Option<&str>| {
+            let mut frame = summary(CalibrationKind::Flat);
+            frame.frame_uuid = name.into();
+            frame.source_path = format!("/frames/{name}.fits");
+            frame.quality.grade = Some(grade.into());
+            frame.quality.grade_code = code.map(Into::into);
+            frame
+        };
+        let rows = assign_sessions(
+            vec![
+                graded("dim-1", "poor", Some("dim")),
+                graded("dim-2", "suspect", Some("dim")),
+                graded("bright", "poor", Some("bright")),
+                graded("fine", "ok", None),
+            ],
+            &Nights::fixed(12 * 3600),
+        );
+        let filter = FrameFilter {
+            reason: Some("dim".into()),
+            ..Default::default()
+        };
+        let kept: Vec<&str> = rows
+            .iter()
+            .filter(|row| filter.keeps(row))
+            .map(|row| row.frame.frame_uuid.as_str())
+            .collect();
+        assert_eq!(kept, ["dim-1", "dim-2"]);
+        assert_eq!(facets(&rows).reasons, ["bright", "dim"]);
+    }
+
     /// A suspect frame a person chose to use anyway reads as ok: in its
     /// session's counts, the grade filter and the grade sort. A poor one
     /// used anyway stays poor.
@@ -1491,6 +1543,7 @@ mod tests {
             night_from: Some("2026-09-10".into()),
             night_to: Some("2026-09-10".into()),
             grade: Some(GradeFilter::Poor),
+            reason: None,
             kept_out: Some(true),
             filter: Some("HA".into()),
             rig: Some("rig".into()),

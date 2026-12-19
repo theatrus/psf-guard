@@ -665,6 +665,22 @@ pub fn set_overrides(
              open it with write access once and retry"
         );
     }
+    // One savepoint, so a choice for many frames is written at once and
+    // either all of it or none.
+    conn.execute_batch("SAVEPOINT set_overrides")?;
+    let written = write_overrides(conn, frame_uuids, choice);
+    match written {
+        Ok(_) => conn.execute_batch("RELEASE set_overrides")?,
+        Err(_) => conn.execute_batch("ROLLBACK TO set_overrides; RELEASE set_overrides")?,
+    }
+    written
+}
+
+fn write_overrides(
+    conn: &Connection,
+    frame_uuids: &[String],
+    choice: Option<QualityOverride>,
+) -> Result<usize> {
     let now = chrono::Utc::now().timestamp();
     let mut statement = conn.prepare(
         "INSERT INTO psf_guard_calibration_frame_quality

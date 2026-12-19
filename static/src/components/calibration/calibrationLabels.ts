@@ -32,6 +32,15 @@ const GRADE_REASONS: Record<string, string> = {
   hot_pixels: 'hot pixels',
 };
 
+/** A finding's code as the Reason filter lists it. Spots a whole set of
+ *  flats carries are told apart from one frame's spots there. */
+export function reasonLabel(code: string): string {
+  const label = code === 'carried_features'
+    ? 'spots in the set'
+    : GRADE_REASONS[code] ?? code.replace(/_/g, ' ');
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 export function gradeLabel(frame: Pick<CalibrationFrameSummary, 'grade' | 'grade_code'>): string | null {
   if (!frame.grade) return null;
   if (frame.grade === 'ok') return 'OK';

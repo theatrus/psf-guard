@@ -54,6 +54,8 @@ export interface CalibrationFilterState {
   from?: string;
   to?: string;
   grade?: CalibrationGradeFilter;
+  /** The code of a grade's main finding, such as `dim`. */
+  reason?: string;
   keptOut?: boolean;
   missing?: boolean;
   /** Show exposures recorded more than once instead of sessions. */
@@ -76,6 +78,7 @@ const FILTER_KEYS: Record<keyof CalibrationFilterState, (typeof CALIBRATION_PARA
   from: 'calFrom',
   to: 'calTo',
   grade: 'calGrade',
+  reason: 'calReason',
   keptOut: 'calKept',
   missing: 'calMissing',
   duplicates: 'calDupes',
@@ -96,6 +99,7 @@ export function listFilters(state: CalibrationFilterState): CalibrationListFilte
     night_from: state.from,
     night_to: state.to,
     grade: state.grade,
+    reason: state.reason,
     kept_out: state.keptOut,
     missing: state.missing || undefined,
     rotation: state.rotation,
@@ -127,6 +131,7 @@ export function useCalibrationUrlState() {
   const from = getParam('calFrom') || undefined;
   const to = getParam('calTo') || undefined;
   const grade = oneOf(getParam('calGrade'), GRADES);
+  const reason = getParam('calReason') || undefined;
   const kept = getParam('calKept');
   const keptOut = kept === 'true' ? true : kept === 'false' ? false : undefined;
   const missing = getParam('calMissing') === 'true' || undefined;
@@ -135,8 +140,8 @@ export function useCalibrationUrlState() {
   const sort = oneOf(getParam('calSort'), SORTS);
   const project = projectId(getParam('calProject'));
   const filters = useMemo<CalibrationFilterState>(
-    () => ({ rig, kind, filter, exposure, tempMin, tempMax, from, to, grade, keptOut, missing, duplicates, rotation, project, sort }),
-    [rig, kind, filter, exposure, tempMin, tempMax, from, to, grade, keptOut, missing, duplicates, rotation, project, sort]
+    () => ({ rig, kind, filter, exposure, tempMin, tempMax, from, to, grade, reason, keptOut, missing, duplicates, rotation, project, sort }),
+    [rig, kind, filter, exposure, tempMin, tempMax, from, to, grade, reason, keptOut, missing, duplicates, rotation, project, sort]
   );
   const page = Math.max(0, Math.floor(number(getParam('calPage')) ?? 0));
   const session = getParam('calSession');

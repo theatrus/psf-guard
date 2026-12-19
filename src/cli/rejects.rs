@@ -45,6 +45,11 @@ pub struct MoveRejectsArgs {
     /// Verbose: print per-image trace including paths that didn't match.
     #[arg(short, long)]
     pub verbose: bool,
+
+    /// Move the files of calibration frames kept out by hand, in place of
+    /// rejected lights. Each frame's record follows its file.
+    #[arg(long, conflicts_with_all = ["project", "target"])]
+    pub calibration: bool,
 }
 
 /// The options of `psf-guard restore-rejects`.
@@ -78,6 +83,11 @@ pub struct RestoreRejectsArgs {
     /// Verbose: print per-image trace.
     #[arg(short, long)]
     pub verbose: bool,
+
+    /// Bring back archived calibration files, in place of lights. Without
+    /// `--all`, only frames no longer kept out by hand come back.
+    #[arg(long, conflicts_with_all = ["image_id", "guid"])]
+    pub calibration: bool,
 }
 
 /// The options of `psf-guard remove-rejects`.
