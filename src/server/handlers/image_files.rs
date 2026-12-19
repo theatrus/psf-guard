@@ -22,7 +22,7 @@ pub async fn get_image_preview(
         .unwrap_or_else(|| state.image_previews.color_default());
 
     let (image, file_only, target_name) = resolve_image_meta(&ctx, image_id)?;
-    let mapping_revision = rendered_artifact_mapping_revision(&ctx, &image)?;
+    let mapping_revision = rendered_artifact_mapping_revision(&*ctx.0, &image)?;
     let copy = resolve_copy_async(&ctx.0, &image, options.copy.as_deref()).await?;
     let cache_key = with_copy(
         preview_cache_key(
@@ -93,7 +93,11 @@ pub async fn get_image_preview(
         return Ok(generating_response());
     }
     if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe
-        && tracked_cache_matches_source(&state, &cache_path, &fits_path)?
+        && crate::server::preview_queue::tracked_cache_matches_source(
+            &state,
+            &cache_path,
+            &fits_path,
+        )?
     {
         if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
             return serve_cached_png(&cache_path, &headers).await;

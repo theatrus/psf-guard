@@ -226,13 +226,13 @@ pub(super) fn cached_preview(ctx: &DatabaseContext, image: &AcquiredImage) -> Op
         .next()?
         .to_owned();
     let revision =
-        crate::server::image_artifacts::rendered_artifact_mapping_revision(ctx, image).ok()?;
+        psf_guard_catalog::image_artifacts::rendered_artifact_mapping_revision(ctx, image).ok()?;
     let cache = ctx.cache();
     for color in [false, true] {
-        let key = crate::server::image_artifacts::preview_cache_key(
+        let key = psf_guard_catalog::image_artifacts::preview_cache_key(
             image,
             &file_only,
-            crate::server::image_artifacts::PreviewLook {
+            psf_guard_catalog::image_artifacts::PreviewLook {
                 size: "screen",
                 stretch: true,
                 midtone: MIDTONE,

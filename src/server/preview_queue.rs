@@ -443,6 +443,40 @@ fn generate_preview(
     )
 }
 
+/// Whether the cached preview at `cache_path` was drawn from the file at
+/// `source_path` as it is now. A preview of an older file is deleted, and
+/// the queue forgets it.
+pub(crate) fn tracked_cache_matches_source(
+    state: &crate::server::state::AppState,
+    cache_path: &std::path::Path,
+    source_path: &std::path::Path,
+) -> Result<bool, psf_guard_api::error::AppError> {
+    if !cache_path.is_file() {
+        return Ok(false);
+    }
+    if state
+        .image_previews
+        .queue
+        .cached_source_matches(cache_path, source_path)
+    {
+        return Ok(true);
+    }
+    if let Err(error) = std::fs::remove_file(cache_path) {
+        tracing::warn!(
+            "Could not invalidate a preview whose delayed source changed: {}",
+            error
+        );
+        return Err(psf_guard_api::error::AppError::InternalError(
+            "Cached preview could not be refreshed".to_string(),
+        ));
+    }
+    state
+        .image_previews
+        .queue
+        .forget_completed_source(cache_path);
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

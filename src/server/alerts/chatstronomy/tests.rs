@@ -297,10 +297,10 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
     };
     assert_eq!(cached_preview(&ctx, &image), None, "nothing is rendered");
 
-    let key = crate::server::image_artifacts::preview_cache_key(
+    let key = psf_guard_catalog::image_artifacts::preview_cache_key(
         &image,
         "M31_Ha_0009.fits",
-        crate::server::image_artifacts::PreviewLook {
+        psf_guard_catalog::image_artifacts::PreviewLook {
             size: "screen",
             stretch: true,
             midtone: MIDTONE,

@@ -14,6 +14,7 @@ pub mod files;
 pub mod frame_files;
 pub mod frame_shapes;
 pub mod host;
+pub mod image_artifacts;
 pub mod organized;
 pub mod planning;
 pub mod project_removal;
