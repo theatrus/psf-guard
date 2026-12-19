@@ -49,7 +49,7 @@ impl Catalog for DatabaseContext {
         &self.organization_mutex
     }
     fn db(&self) -> Arc<std::sync::Mutex<rusqlite::Connection>> {
-        DatabaseContext::db(self)
+        self.catalog.db()
     }
     fn get_directory_tree(&self) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>> {
         DatabaseContext::get_directory_tree(self)

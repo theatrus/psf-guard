@@ -32,87 +32,7 @@ use crate::scheduler_connection::open_scheduler_connection;
 /// capture that waits.
 pub(crate) const INDEX_BUILD_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Identity of the on-disk database file: the `(device, inode)` pair on unix.
-///
-/// This is deliberately file *identity*, not file *content*. When another
-/// process swaps the scheduler DB the safe, standard way — write a new file
-/// and atomically `rename` it into place (what a sync, restore, or careful
-/// `cp` + `mv` does) — the inode changes, and a long-lived connection to the
-/// old inode would otherwise keep serving stale data or, once the old inode is
-/// reclaimed, fail perpetually. Identity flips exactly on that event.
-///
-/// Crucially it does **not** flip on our own writes: committing a grade through
-/// the open connection rewrites the file's bytes and mtime but keeps the same
-/// inode. A content-based signal (mtime/size) would trip on every write and
-/// force a spurious reopen after every grade — so we key on identity only.
-///
-/// Non-unix builds have no cheap stable inode here, so `fingerprint_path`
-/// returns `None` and proactive detection is disabled; recovery there falls to
-/// the reactive reopen-on-corruption path in [`DatabaseContext::with_db`].
-#[derive(Clone, PartialEq, Eq, Debug)]
-struct DbFingerprint {
-    #[cfg(unix)]
-    dev: u64,
-    #[cfg(unix)]
-    ino: u64,
-}
-
-/// Fingerprint the file at `path` by identity, or `None` if it can't be stat'd
-/// (mid-replace) or on a platform without a stable inode. `None` never compares
-/// equal to a real fingerprint, but a transient stat failure won't trigger a
-/// reopen against a file we can't read (see `ensure_fresh_connection`).
-fn fingerprint_path(path: &str) -> Option<DbFingerprint> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let meta = std::fs::metadata(path).ok()?;
-        Some(DbFingerprint {
-            dev: meta.dev(),
-            ino: meta.ino(),
-        })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
-    }
-}
-
-/// Lock a `Mutex`, recovering the guard if a previous holder panicked. A panic
-/// mid-query poisons the mutex but does **not** invalidate the `Connection`
-/// itself (rusqlite holds no cross-call invariant that a panic would break), so
-/// recovering is correct and avoids one bad request bricking the whole database
-/// context — which `.lock().unwrap()` on a poisoned mutex would do.
-fn lock_recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Whether a rusqlite error is the specific signature of a connection whose
-/// backing file was replaced with different (or non-database) bytes underneath
-/// it. Deliberately narrow: only `SQLITE_CORRUPT` and `SQLITE_NOTADB`, the two
-/// that never clear on their own. Transient conditions —
-/// `SQLITE_BUSY`/`SQLITE_LOCKED` (contention), `SQLITE_IOERR` (a passing I/O
-/// hiccup), `SQLITE_CANTOPEN` (momentary open failure), `SQLITE_SCHEMA` (a
-/// benign re-plan) — are excluded so we don't reopen the world on a blip.
-fn is_corruption_error(err: &rusqlite::Error) -> bool {
-    use rusqlite::ffi::ErrorCode;
-    matches!(
-        err,
-        rusqlite::Error::SqliteFailure(e, _)
-            if matches!(e.code, ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
-    )
-}
-
-/// Walk an `anyhow` error chain looking for a corruption-class rusqlite error.
-/// The `Database` layer returns `anyhow::Result`, so the rusqlite error is
-/// wrapped one or more levels deep.
-fn error_is_corruption(err: &anyhow::Error) -> bool {
-    err.chain().any(|cause| {
-        cause
-            .downcast_ref::<rusqlite::Error>()
-            .is_some_and(is_corruption_error)
-    })
-}
+use crate::catalog::lock_recover;
 
 /// Whether an operation exhausted SQLite's configured lock wait.
 ///
@@ -196,15 +116,10 @@ impl ServerLink {
 
 /// All per-database state for the running server.
 pub struct DatabaseContext {
-    /// Canonical id used in URLs and on disk. URL-safe slug, e.g. `imaging-rig`
-    /// or the default `db-a3f4b2c1`.
-    pub id: String,
-    /// Display name shown in the UI. Can be arbitrary user text.
-    pub name: String,
-    pub database_path: String,
+    /// The slug, name and file, the folders, and the connection. The
+    /// context dereferences to it, so `ctx.id` and `ctx.db()` read it.
+    pub catalog: crate::catalog::Catalog,
     pub ts_sync: Option<crate::ts_sync::Settings>,
-    pub image_dirs: Vec<String>,
-    pub image_dir_paths: Vec<PathBuf>,
     pub remote_image_upload: Option<crate::db_registry::RemoteImageUploadConfig>,
     pub remote_image_upload_dir: Option<PathBuf>,
     /// Operator-configured destination for UI-triggered exports. Consent to
@@ -215,10 +130,6 @@ pub struct DatabaseContext {
     /// below it on request. Consent to write there was given when it was
     /// configured.
     pub process_dir: Option<PathBuf>,
-    /// The folder Settings chose for this database's PSF Studio files, or
-    /// none for the default beside the registry. A finished folder move
-    /// changes it while the server runs.
-    pub studio_home: crate::server::studio_home::StudioHome,
     /// Automatic import of new frames, when the operator turned it on.
     pub autoimport: Option<crate::db_registry::AutoImportSettings>,
     /// What every import from the image folders leaves out.
@@ -234,29 +145,11 @@ pub struct DatabaseContext {
     pub pair_calibrated_copies: crate::concurrency::LiveSetting,
     /// Measure quality on calibrated copies instead of raw files.
     pub scan_calibrated_copies: crate::concurrency::LiveSetting,
-    /// Per-DB cache directory: `<cache_root>/<slug>/`. Created on construction.
-    /// Image previews, star lists, astrometry and the other per-image results
-    /// for this database live below here, so two DBs with overlapping image
-    /// IDs do not collide. See [`crate::server::storage`] for the layout.
-    pub cache_dir_path: PathBuf,
-    /// Where this database's stacks go: `stack-previews/` lives below it.
-    pub stack_root: PathBuf,
-    /// Where this database's calibration masters go: `calibration-masters/`
-    /// lives below it.
-    pub calibration_root: PathBuf,
-    db_connection: Arc<Mutex<Connection>>,
     pub(crate) exposure_groups_cache:
         Arc<Mutex<crate::server::exposure_groups::ProjectExposureGroupsCache>>,
     /// Frame sizes by camera setup, for the grid's thumbnails. A setup's
     /// size does not change with the catalog, so a reopen keeps them.
     pub(crate) frame_shapes: Arc<Mutex<crate::server::frame_shapes::FrameShapes>>,
-    /// File identity of `database_path` as of the currently open connection.
-    /// Compared on every `db()` to detect an external replace.
-    db_fingerprint: Arc<Mutex<Option<DbFingerprint>>>,
-    /// Serializes reopens. No query path ever takes this lock, so a slow open
-    /// held under it never stalls in-flight queries; `ensure_fresh_connection`
-    /// `try_lock`s it so concurrent requests don't pile up behind a reopen.
-    reopen_lock: Arc<Mutex<()>>,
     pub(crate) organization_mutex: Arc<Mutex<()>>,
     pub file_check_cache: Arc<RwLock<FileCheckCache>>,
     pub directory_tree_cache: Arc<RwLock<Option<Arc<DirectoryTree>>>>,
@@ -713,39 +606,39 @@ impl DatabaseContext {
         // Write-ahead logging on a local disk, the rollback journal on a
         // network share; only PSF Guard opens its catalogs.
         crate::catalog_journal::choose(&conn, Path::new(&db_path));
-        let fingerprint = fingerprint_path(&db_path);
         // Master builds find a catalog's measured flat responses by its path.
         crate::calibration::flat_groups::register_response_dir(
             Path::new(&db_path),
             cache_dir_path.join(crate::calibration::flat_groups::CACHE_CATEGORY),
         );
 
+        let connection = crate::catalog::CatalogConnection::new(conn, &db_path);
         Ok(Self {
-            id,
-            name,
-            database_path: db_path,
+            catalog: crate::catalog::Catalog {
+                id,
+                name,
+                database_path: db_path,
+                image_dirs,
+                image_dir_paths,
+                cache_dir_path,
+                stack_root,
+                calibration_root,
+                studio_home: Default::default(),
+                connection,
+            },
             ts_sync: None,
-            image_dirs,
-            image_dir_paths,
             remote_image_upload,
             remote_image_upload_dir,
             export_dir,
             process_dir,
-            studio_home: Default::default(),
             autoimport: None,
             scan_rules: Default::default(),
             analyze_new_frames: crate::concurrency::LiveSetting::new(false),
             server: ServerLink::default(),
             pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
             scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
-            cache_dir_path,
-            stack_root,
-            calibration_root,
-            db_connection: Arc::new(Mutex::new(conn)),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
             frame_shapes: Arc::new(Mutex::new(Default::default())),
-            db_fingerprint: Arc::new(Mutex::new(fingerprint)),
-            reopen_lock: Arc::new(Mutex::new(())),
             organization_mutex: Arc::new(Mutex::new(())),
             file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
             directory_tree_cache: Arc::new(RwLock::new(None)),
@@ -766,145 +659,23 @@ impl DatabaseContext {
             wbpp_run: Arc::new(RwLock::new(Default::default())),
             quality_backfill: Arc::new(RwLock::new(Default::default())),
             image_import_mutex: Arc::new(TokioMutex::new(())),
-        })
+        }
+        .clearing_caches_on_reopen())
     }
 
-    /// Hand out the shared connection, first reopening it if the database file
-    /// has been replaced on disk since we last opened it. Every query path
-    /// goes through here, so an external DB swap heals on the *next* request
-    /// rather than failing forever.
-    pub fn db(&self) -> Arc<Mutex<Connection>> {
-        self.ensure_fresh_connection();
-        self.db_connection.clone()
-    }
-
-    /// The one blessed way to run a query: it locks the connection, hands the
-    /// closure a ready `Database`, and transparently reopens + retries **once**
-    /// if the query fails with a corruption-class error. Callers write
-    /// `ctx.with_db(|db| db.query_images(...))` instead of hand-rolling the
-    /// `db().lock()` + `Database::new` dance, so the reopen policy lives in
-    /// exactly one place rather than being duplicated at every call site.
-    ///
-    /// `db()` already catches the common external swap proactively (an atomic
-    /// `rename` changes the file's identity); this is the reactive belt to that
-    /// suspenders, additionally recovering from an in-place overwrite that
-    /// preserves the inode — the connection errors, we reopen, and retry. The
-    /// closure may run twice, so keep it idempotent (a read, or a single
-    /// transactional write).
-    pub fn with_db<T>(&self, f: impl Fn(&crate::db::Database) -> Result<T>) -> Result<T> {
-        self.ensure_fresh_connection();
-
-        let run = || -> Result<T> {
-            let conn = lock_recover(&self.db_connection);
-            let db = crate::db::Database::new(&conn);
-            f(&db)
-        };
-
-        match run() {
-            Ok(value) => Ok(value),
-            Err(e) if error_is_corruption(&e) => {
-                tracing::warn!(
-                    "db={} query hit a corruption-class error ({}); reopening connection and retrying",
-                    self.id,
-                    e
-                );
-                self.force_reopen();
-                run()
-            }
-            Err(e) => Err(e),
-        }
-    }
-
-    /// Reopen the connection if the backing file's identity changed since we
-    /// opened it. One `stat` on the common unchanged path; the (possibly slow)
-    /// open runs without holding the connection lock, so in-flight queries keep
-    /// running against the old connection until the instant of the swap.
-    fn ensure_fresh_connection(&self) {
-        let current = fingerprint_path(&self.database_path);
-
-        // Fast path: identity unchanged (or unstattable / non-unix, both `None`)
-        // — nothing to do, and we never touch the connection.
-        if *lock_recover(&self.db_fingerprint) == current {
-            return;
-        }
-
-        // Identity differs. Serialize reopens with a lock no query path takes,
-        // and `try_lock` it: if another thread is already reopening, use the
-        // current connection this time (on unix the old inode stays readable)
-        // and pick up the new one on a later call, rather than stalling here.
-        let Ok(_reopen) = self.reopen_lock.try_lock() else {
-            return;
-        };
-
-        // Re-check under the reopen lock in case another thread just finished.
-        if *lock_recover(&self.db_fingerprint) == current {
-            return;
-        }
-        // Couldn't stat the file (mid-replace): keep the old connection and
-        // retry next time rather than reopening against an unreadable path.
-        let Some(new_fp) = current else {
-            return;
-        };
-
-        // Open outside the connection/fingerprint locks so a slow open doesn't
-        // block queries.
-        match open_scheduler_connection(&self.database_path) {
-            Ok(new_conn) => {
-                {
-                    let mut conn = lock_recover(&self.db_connection);
-                    *conn = new_conn;
-                    lock_recover(&self.exposure_groups_cache).clear();
-                }
-                *lock_recover(&self.db_fingerprint) = Some(new_fp);
-                lock_recover(&self.remote_image_verifications).clear();
-                lock_recover(&self.remote_file_verifications).clear();
-                tracing::info!(
-                    "Database file for db={} was replaced on disk ({}); reopened connection",
-                    self.id,
-                    self.database_path
-                );
-            }
-            Err(e) => {
-                tracing::error!(
-                    "Failed to reopen replaced database for db={} ({}): {}. Keeping existing connection; will retry.",
-                    self.id,
-                    self.database_path,
-                    e
-                );
-                // Leave the fingerprint untouched so we retry on the next call.
-            }
-        }
-    }
-
-    /// Unconditionally reopen the connection (the reactive retry path). Holds
-    /// the reopen lock across the open, but no query path takes that lock, so
-    /// queries are not blocked.
-    fn force_reopen(&self) {
-        let _reopen = lock_recover(&self.reopen_lock);
-        match open_scheduler_connection(&self.database_path) {
-            Ok(new_conn) => {
-                {
-                    let mut conn = lock_recover(&self.db_connection);
-                    *conn = new_conn;
-                    lock_recover(&self.exposure_groups_cache).clear();
-                }
-                *lock_recover(&self.db_fingerprint) = fingerprint_path(&self.database_path);
-                lock_recover(&self.remote_image_verifications).clear();
-                lock_recover(&self.remote_file_verifications).clear();
-                tracing::info!(
-                    "Reopened connection for db={} after a corruption-class error",
-                    self.id
-                );
-            }
-            Err(e) => {
-                tracing::error!(
-                    "Forced reopen of db={} ({}) failed: {}",
-                    self.id,
-                    self.database_path,
-                    e
-                );
-            }
-        }
+    /// Clear what the old file held each time the catalog's connection
+    /// opens the file again: the exposure groups and the remote arrivals'
+    /// checks.
+    fn clearing_caches_on_reopen(self) -> Self {
+        let exposure_groups = Arc::clone(&self.exposure_groups_cache);
+        let images = Arc::clone(&self.remote_image_verifications);
+        let files = Arc::clone(&self.remote_file_verifications);
+        self.catalog.connection.on_reopen(move || {
+            lock_recover(&exposure_groups).clear();
+            lock_recover(&images).clear();
+            lock_recover(&files).clear();
+        });
+        self
     }
 
     pub fn get_image_path(&self, relative_path: &str) -> PathBuf {
@@ -1975,46 +1746,36 @@ impl DatabaseContext {
         self.calibration_root = directory.to_path_buf();
     }
 
-    /// The catalog's key, from its database path. Catalog jobs and pauses
-    /// use it, so every context on one file shares them.
-    pub fn key(&self) -> crate::catalog::CatalogKey {
-        if self.database_path == ":memory:" {
-            crate::catalog::CatalogKey::in_memory(&self.id)
-        } else {
-            crate::catalog::CatalogKey::of(&self.database_path)
-        }
-    }
-
     /// Construct a DatabaseContext for integration testing with a pre-opened
     /// connection. Skips filesystem validation.
     #[doc(hidden)]
     pub fn new_for_test(conn: Connection) -> Self {
         Self {
-            id: "test".to_string(),
-            name: "Test".to_string(),
-            database_path: ":memory:".to_string(),
+            catalog: crate::catalog::Catalog {
+                id: "test".to_string(),
+                name: "Test".to_string(),
+                database_path: ":memory:".to_string(),
+                image_dirs: vec![],
+                image_dir_paths: vec![],
+                cache_dir_path: PathBuf::from("/tmp/psf-guard-test"),
+                stack_root: PathBuf::from("/tmp/psf-guard-test"),
+                calibration_root: PathBuf::from("/tmp/psf-guard-test"),
+                studio_home: Default::default(),
+                connection: crate::catalog::CatalogConnection::new(conn, ":memory:"),
+            },
             ts_sync: None,
-            image_dirs: vec![],
-            image_dir_paths: vec![],
             remote_image_upload: None,
             remote_image_upload_dir: None,
             export_dir: None,
             process_dir: None,
-            studio_home: Default::default(),
             autoimport: None,
             scan_rules: Default::default(),
             analyze_new_frames: crate::concurrency::LiveSetting::new(false),
             server: ServerLink::default(),
             pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
             scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
-            cache_dir_path: PathBuf::from("/tmp/psf-guard-test"),
-            stack_root: PathBuf::from("/tmp/psf-guard-test"),
-            calibration_root: PathBuf::from("/tmp/psf-guard-test"),
-            db_connection: Arc::new(Mutex::new(conn)),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
             frame_shapes: Arc::new(Mutex::new(Default::default())),
-            db_fingerprint: Arc::new(Mutex::new(None)),
-            reopen_lock: Arc::new(Mutex::new(())),
             organization_mutex: Arc::new(Mutex::new(())),
             file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
             directory_tree_cache: Arc::new(RwLock::new(None)),
@@ -2036,37 +1797,27 @@ impl DatabaseContext {
             quality_backfill: Arc::new(RwLock::new(Default::default())),
             image_import_mutex: Arc::new(TokioMutex::new(())),
         }
+        .clearing_caches_on_reopen()
     }
 }
 
 impl Clone for DatabaseContext {
     fn clone(&self) -> Self {
         Self {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            database_path: self.database_path.clone(),
+            catalog: self.catalog.clone(),
             ts_sync: self.ts_sync.clone(),
-            image_dirs: self.image_dirs.clone(),
-            image_dir_paths: self.image_dir_paths.clone(),
             remote_image_upload: self.remote_image_upload.clone(),
             remote_image_upload_dir: self.remote_image_upload_dir.clone(),
             export_dir: self.export_dir.clone(),
             process_dir: self.process_dir.clone(),
-            studio_home: self.studio_home.clone(),
             autoimport: self.autoimport.clone(),
             scan_rules: self.scan_rules.clone(),
             analyze_new_frames: self.analyze_new_frames.clone(),
             server: self.server.clone(),
             pair_calibrated_copies: self.pair_calibrated_copies.clone(),
             scan_calibrated_copies: self.scan_calibrated_copies.clone(),
-            cache_dir_path: self.cache_dir_path.clone(),
-            stack_root: self.stack_root.clone(),
-            calibration_root: self.calibration_root.clone(),
-            db_connection: self.db_connection.clone(),
             exposure_groups_cache: self.exposure_groups_cache.clone(),
             frame_shapes: self.frame_shapes.clone(),
-            db_fingerprint: self.db_fingerprint.clone(),
-            reopen_lock: self.reopen_lock.clone(),
             organization_mutex: self.organization_mutex.clone(),
             file_check_cache: self.file_check_cache.clone(),
             directory_tree_cache: self.directory_tree_cache.clone(),
@@ -2091,6 +1842,20 @@ impl Clone for DatabaseContext {
     }
 }
 
+impl std::ops::Deref for DatabaseContext {
+    type Target = crate::catalog::Catalog;
+
+    fn deref(&self) -> &crate::catalog::Catalog {
+        &self.catalog
+    }
+}
+
+impl std::ops::DerefMut for DatabaseContext {
+    fn deref_mut(&mut self) -> &mut crate::catalog::Catalog {
+        &mut self.catalog
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2110,7 +1875,7 @@ mod tests {
             crate::server::exposure_groups::cached_project_groups(&ctx, &conn, 1).unwrap()
         };
         let shared = ctx.clone();
-        ctx.force_reopen();
+        ctx.reopen();
         let after = {
             let db = shared.db();
             let conn = db.lock().unwrap();
@@ -2717,6 +2482,7 @@ mod tests {
 
     #[test]
     fn corruption_errors_are_classified() {
+        use crate::catalog::{error_is_corruption, is_corruption_error};
         use rusqlite::ffi::{
             Error as FfiError, SQLITE_BUSY, SQLITE_CORRUPT, SQLITE_IOERR, SQLITE_LOCKED,
             SQLITE_NOTADB, SQLITE_SCHEMA,

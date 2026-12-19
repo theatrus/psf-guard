@@ -179,7 +179,7 @@ impl StackCatalog for DatabaseContext {
         &self.database_path
     }
     fn db(&self) -> Arc<Mutex<Connection>> {
-        DatabaseContext::db(self)
+        self.catalog.db()
     }
     fn stack_root(&self) -> &Path {
         &self.stack_root

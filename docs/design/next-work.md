@@ -452,7 +452,13 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       for every context on the file. Alerts and arrivals are still keyed
       by slug: their memory and the automatic stack refreshes they read
       are kept by slug.
-   2. **Split `DatabaseContext`** (45 fields) into:
+   2. Started on 2026-12-18: `Catalog` (`crates/core/src/catalog.rs`)
+      holds the slug, name, file, folders, Studio home and connection,
+      and reopens the connection when the file is replaced; the server
+      registers what a reopen clears. `DatabaseContext` holds a `Catalog`
+      and dereferences to it. Still to do: the caches and jobs below, and
+      stack previews and the planner taking `&Catalog`.
+      **Split `DatabaseContext`** (45 fields) into:
       - `Catalog`, a struct in `crates/core`: the key, name, database
         path, folders and connection;
       - the catalog's caches: file checks, directory tree, exposure
