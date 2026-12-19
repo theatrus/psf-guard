@@ -18,6 +18,9 @@ pub trait OrganizedCatalog: CatalogRefresh {
     /// The catalog's spatial (occlusion) metrics, whose entries for a
     /// changed frame are forgotten.
     fn spatial_metrics(&self) -> &SharedSpatialStore;
+    /// The Target Scheduler database this catalog syncs from, when a sync
+    /// is set up; its sync can bring a deleted project back.
+    fn sync_source(&self) -> Option<String>;
 }
 
 impl<T: OrganizedCatalog + ?Sized> OrganizedCatalog for Arc<T> {
@@ -26,6 +29,9 @@ impl<T: OrganizedCatalog + ?Sized> OrganizedCatalog for Arc<T> {
     }
     fn spatial_metrics(&self) -> &SharedSpatialStore {
         (**self).spatial_metrics()
+    }
+    fn sync_source(&self) -> Option<String> {
+        (**self).sync_source()
     }
 }
 

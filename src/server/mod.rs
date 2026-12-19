@@ -44,7 +44,6 @@ pub mod preview_queue;
 pub mod previews;
 pub mod processing_settings;
 pub mod processing_setups;
-pub mod project_removal;
 pub mod quality_arrival;
 pub mod quality_backfill;
 pub mod quality_scan_work;
@@ -67,6 +66,7 @@ pub mod storage_settings;
 mod studio_documents_tests;
 #[cfg(test)]
 mod studio_home_tests;
+pub mod sync_deletions;
 pub mod sync_sequence;
 #[cfg(test)]
 mod ts_sync_tests;

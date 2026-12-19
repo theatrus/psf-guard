@@ -12,6 +12,8 @@ description = "One catalog's own state and the work that reads it: what it knows
 test-support = ["psf-guard-stack-preview/test-support"]
 
 [dependencies]
+psf-guard-director-meta = { path = "../director-meta" }
+uuid = { version = "1", features = ["v4", "v5"] }
 psf-guard-api = { path = "../api" }
 anyhow = "1.0"
 sha2 = "0.11"

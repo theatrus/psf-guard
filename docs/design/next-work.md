@@ -775,8 +775,10 @@ steps:
    spatial metrics, with a route extractor; the host reports changed rows
    and the frames collaborations report), catalog upkeep
    (`catalog_upkeep`, done 2026-12-19; `watch_catalog` is now core's
-   `CatalogWatch`, shared with `CalibrationHost`), `project_removal`,
-   `cache_budget`, the preview queue and pre-generation, quality scans,
+   `CatalogWatch`, shared with `CalibrationHost`), project removal
+   (`project_removal`, done 2026-12-19; Planning is the crate's
+   `PlanningLinks` trait, and the sync's deletion rules stay in the
+   server's `sync_deletions`), `cache_budget`, the preview queue and pre-generation, quality scans,
    and imports. `CatalogHost` takes core's small traits as supertraits and
    adds only what no other crate needs.
 5. **Routes:** `handlers` and `organization`.

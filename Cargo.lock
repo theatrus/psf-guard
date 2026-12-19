@@ -4676,6 +4676,7 @@ dependencies = [
  "chrono",
  "psf-guard-api",
  "psf-guard-core",
+ "psf-guard-director-meta",
  "psf-guard-frames",
  "psf-guard-quality",
  "psf-guard-stack-preview",
@@ -4692,6 +4693,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ts-rs",
+ "uuid",
  "windows-sys 0.101.0",
 ]
 

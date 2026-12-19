@@ -1,18 +1,22 @@
 //! What the catalog work needs from the server that runs it.
 
-use std::collections::BTreeSet;
-use std::future::Future;
 use std::sync::Arc;
 
-use psf_guard_core::host::{CatalogWatch, InteractiveWork, ServerRuntime};
+use psf_guard_core::host::{CatalogWatch, InteractiveWork, ServerRuntime, ServerSettings};
 use psf_guard_core::job_line::catalog::CatalogJobs as Jobs;
 use psf_guard_stack_preview::host::StackCatalogs;
 
 /// The server the catalog work runs in: its open catalogs and the
-/// refreshes it hears about, interactive work and shutdown, and the
-/// catalog jobs.
+/// refreshes it hears about, interactive work and shutdown, its settings,
+/// Planning, and the catalog jobs.
 pub trait CatalogHost:
-    Sized + InteractiveWork + ServerRuntime + CatalogWatch + StackCatalogs
+    Sized
+    + InteractiveWork
+    + ServerRuntime
+    + ServerSettings
+    + CatalogWatch
+    + StackCatalogs
+    + crate::planning::PlanningLinks
 {
     /// The catalog jobs, one of each kind per catalog.
     fn catalog_jobs(&self) -> &CatalogJobs<Self>;
@@ -23,12 +27,6 @@ pub trait CatalogHost:
     /// Frames were removed from or restored to catalog `id`: the server
     /// refreshes the automatic stacks that follow its projects.
     fn catalog_rows_changed(&self, id: &str);
-
-    /// The GUIDs of frames that a collaboration capture or report refers
-    /// to, which no removal may touch; none without Director. The error
-    /// explains why the reports could not be read.
-    fn reported_image_guids(&self)
-        -> impl Future<Output = Result<BTreeSet<String>, String>> + Send;
 }
 
 /// The catalog jobs of one server, one of each kind per catalog.

@@ -496,14 +496,14 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
             psf_guard_api::error::AppError,
         >,
     > + Send {
-        crate::server::project_removal::sync_deletion_rules(self, planning_slug)
+        crate::server::sync_deletions::sync_deletion_rules(self, planning_slug)
     }
     fn forget_synced_deletions(
         self: &Arc<Self>,
         database: &str,
         guids: &[String],
     ) -> impl std::future::Future<Output = ()> + Send {
-        crate::server::project_removal::forget_synced_deletions(self, database, guids)
+        crate::server::sync_deletions::forget_synced_deletions(self, database, guids)
     }
     fn refresh_stacks_after_sync(&self, database: &str) {
         self.jobs.auto_stacks.touch_database(
@@ -616,7 +616,9 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
             .auto_stacks
             .touch_database(id, psf_guard_stack_preview::automatic::RefreshReason::Sync);
     }
+}
 
+impl psf_guard_catalog::planning::PlanningLinks for AppState {
     async fn reported_image_guids(&self) -> Result<std::collections::BTreeSet<String>, String> {
         match self.director.clone() {
             Some(service) => service
@@ -626,6 +628,39 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
             None => Ok(std::collections::BTreeSet::new()),
         }
     }
+
+    async fn linked_plan(
+        &self,
+        catalog_id: &str,
+        project: uuid::Uuid,
+    ) -> Result<Option<psf_guard_director_meta::merge::SourcePlan>, String> {
+        let Some(service) = self.director.clone() else {
+            return Ok(None);
+        };
+        service
+            .source_project_plan(
+                psf_guard_director::Host::all_databases(self),
+                catalog_id.to_string(),
+                project,
+            )
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    async fn forget_project(&self, catalog_id: &str, project: uuid::Uuid) -> Result<bool, String> {
+        let Some(service) = self.director.clone() else {
+            return Ok(false);
+        };
+        service
+            .forget_source_project(
+                psf_guard_director::Host::all_databases(self),
+                catalog_id.to_string(),
+                project,
+            )
+            .await
+            .map(|plan| plan.is_some())
+            .map_err(|error| error.to_string())
+    }
 }
 
 impl psf_guard_catalog::organized::OrganizedCatalog for DatabaseContext {
@@ -634,6 +669,13 @@ impl psf_guard_catalog::organized::OrganizedCatalog for DatabaseContext {
     }
     fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
         &self.spatial_metrics
+    }
+    fn sync_source(&self) -> Option<String> {
+        self.settings
+            .ts_sync
+            .as_ref()
+            .map(|sync| sync.source_path.clone())
+            .filter(|path| !path.is_empty())
     }
 }
 

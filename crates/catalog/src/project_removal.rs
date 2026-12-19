@@ -7,14 +7,13 @@
 //! files deleted after it belong to the project's frames. Deleting needs
 //! database management and an editor's account.
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
-use crate::server::registry_edits::require_database_management_allowed;
-use crate::server::state::AppState;
+use crate::host::CatalogHost;
+use crate::organized::{OrganizedCatalog, RouteOrganizedCatalog};
 use axum::extract::{Path, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::host::ServerSettings;
 use psf_guard_core::scheduler_connection::{
     open_scheduler_connection, open_scheduler_connection_with_flags,
 };
@@ -92,13 +91,11 @@ fn now() -> i64 {
 
 /// GUIDs of frames that a collaboration capture or report refers to. Their
 /// project cannot be deleted.
-async fn protected(state: &AppState) -> Result<BTreeSet<String>, AppError> {
-    match state.director.clone() {
-        Some(service) => service.reported_image_guids().await.map_err(|error| {
-            AppError::InternalError(format!("reading collaboration reports: {error}"))
-        }),
-        None => Ok(BTreeSet::new()),
-    }
+async fn protected<H: CatalogHost>(state: &H) -> Result<BTreeSet<String>, AppError> {
+    state
+        .reported_image_guids()
+        .await
+        .map_err(|error| AppError::InternalError(format!("reading collaboration reports: {error}")))
 }
 
 /// Why a project whose plan came from a collaboration cannot be deleted,
@@ -112,20 +109,16 @@ fn collaboration_refusal(plan: &str) -> String {
 
 /// The plan that links the project, read only when the project's GUID is
 /// unique in the catalog.
-async fn linked_plan(
-    state: &AppState,
-    ctx: &DatabaseContext,
+async fn linked_plan<H: CatalogHost>(
+    state: &H,
+    ctx: &dyn OrganizedCatalog,
     plan: &project_removal::RemovalPlan,
 ) -> Result<Option<LinkedPlan>, AppError> {
-    let (Some(service), Some(guid)) = (state.director.clone(), planning_guid(plan)) else {
+    let Some(guid) = planning_guid(plan) else {
         return Ok(None);
     };
-    service
-        .source_project_plan(
-            psf_guard_director::Host::all_databases(state),
-            ctx.id.clone(),
-            guid,
-        )
+    state
+        .linked_plan(&ctx.catalog().id, guid)
         .await
         .map(|link| link.map(LinkedPlan::from))
         .map_err(|error| AppError::InternalError(format!("reading the project's plan: {error}")))
@@ -138,72 +131,16 @@ fn planning_guid(plan: &project_removal::RemovalPlan) -> Option<Uuid> {
         .and_then(|guid| Uuid::parse_str(guid).ok())
 }
 
-/// What keeps a sync into catalog `db_slug` (or into a Target Scheduler
-/// file, with no slug) from deleting a project its source deleted: frames
-/// reported to a collaboration, and the catalog's projects whose plan came
-/// from one. An error reading Planning stops the sync, as it stops Delete
-/// project.
-pub(crate) async fn sync_deletion_rules(
-    state: &AppState,
-    db_slug: Option<&str>,
-) -> Result<psf_guard_sync::commands::sync::SourceDeletionRules, AppError> {
-    let mut rules = psf_guard_sync::commands::sync::SourceDeletionRules {
-        protected_frames: protected(state).await?,
-        ..Default::default()
-    };
-    if let (Some(service), Some(slug)) = (state.director.clone(), db_slug) {
-        rules.protected_projects = service
-            .collaboration_source_projects(
-                psf_guard_director::Host::all_databases(state),
-                slug.to_string(),
-            )
-            .await
-            .map_err(|error| {
-                AppError::InternalError(format!("reading collaboration plans: {error}"))
-            })?
-            .into_iter()
-            .collect();
-    }
-    Ok(rules)
-}
-
-/// Make Planning forget the projects a sync deleted from catalog `db_id`
-/// because their source catalog deleted them, as it forgets a project the
-/// Library deletes. Runs after the sync's transaction commits. A failure is
-/// logged; the plan then still links a project that is gone, as after a
-/// Delete project whose Planning step failed.
-pub(crate) async fn forget_synced_deletions(state: &Arc<AppState>, db_id: &str, guids: &[String]) {
-    let Some(service) = state.director.clone() else {
-        return;
-    };
-    for guid in guids {
-        let Ok(guid) = Uuid::parse_str(guid) else {
-            continue;
-        };
-        if let Err(error) = service
-            .clone()
-            .forget_source_project(
-                psf_guard_director::Host::all_databases(state),
-                db_id.to_string(),
-                guid,
-            )
-            .await
-        {
-            tracing::warn!(db = %db_id, %guid, "A sync deleted a project but its plan still links it: {error}");
-        }
-    }
-}
-
 /// Plan the deletion on a read-only connection.
 async fn read_plan(
-    ctx: &DbContext,
+    ctx: &RouteOrganizedCatalog,
     project_id: i64,
     protected: BTreeSet<String>,
 ) -> Result<project_removal::RemovalPlan, AppError> {
     let context = ctx.0.clone();
     tokio::task::spawn_blocking(move || {
         let conn = open_scheduler_connection_with_flags(
-            &context.database_path,
+            &context.catalog().database_path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(AppError::db)?;
@@ -214,60 +151,56 @@ async fn read_plan(
     .ok_or(AppError::NotFound)
 }
 
-async fn preview_of(
-    state: &AppState,
-    ctx: &DatabaseContext,
+async fn preview_of<H: CatalogHost>(
+    state: &H,
+    ctx: &dyn OrganizedCatalog,
     plan: project_removal::RemovalPlan,
 ) -> Result<RemovalPreview, AppError> {
     let linked_plan = linked_plan(state, ctx, &plan).await?;
     Ok(RemovalPreview {
         plan,
         linked_plan,
-        synced_from: ctx
-            .settings
-            .ts_sync
-            .as_ref()
-            .map(|sync| sync.source_path.clone())
-            .filter(|path| !path.is_empty()),
-        allowed: state.access.database_management_allowed(),
+        synced_from: ctx.sync_source(),
+        allowed: state.database_management_allowed(),
     })
 }
 
 /// `GET /api/db/{db}/projects/{project_id}/removal`
-pub async fn preview(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn preview<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteOrganizedCatalog,
     Path((_db, project_id)): Path<(String, i64)>,
 ) -> Result<Json<ApiResponse<RemovalPreview>>, AppError> {
-    let protected = protected(&state).await?;
+    let protected = protected(&*state).await?;
     let plan = read_plan(&ctx, project_id, protected).await?;
     Ok(Json(ApiResponse::success(
-        preview_of(&state, &ctx, plan).await?,
+        preview_of(&*state, &*ctx, plan).await?,
     )))
 }
 
 /// `POST /api/db/{db}/projects/{project_id}/removal` with `{digest}`.
-pub async fn remove(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn remove<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteOrganizedCatalog,
     Path((_db, project_id)): Path<(String, i64)>,
     Json(request): Json<RemovalRequest>,
 ) -> Result<Json<ApiResponse<RemovalOutcome>>, AppError> {
-    require_database_management_allowed(&state)?;
-    let protected = protected(&state).await?;
+    state.require_database_management()?;
+    let protected = protected(&*state).await?;
     // A plan from a collaboration keeps its projects: the coordinator
     // assigned them. Leaving the collaboration makes the plan an ordinary
     // one. Checked before anything is deleted.
     let before = read_plan(&ctx, project_id, BTreeSet::new()).await?;
-    let linked = linked_plan(&state, &ctx, &before).await?;
+    let linked = linked_plan(&*state, &*ctx, &before).await?;
     if let Some(plan) = linked.as_ref().filter(|plan| plan.from_collaboration) {
         return Err(AppError::Conflict(collaboration_refusal(&plan.name)));
     }
 
     let context = ctx.0.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        let _organization = context.organization_mutex.lock().map_err(AppError::db)?;
-        let conn = open_scheduler_connection(&context.database_path).map_err(AppError::db)?;
+        let _organization = context.organization_lock().lock().map_err(AppError::db)?;
+        let conn =
+            open_scheduler_connection(&context.catalog().database_path).map_err(AppError::db)?;
         let outcome =
             project_removal::remove(&conn, project_id, &request.digest, &protected, now())
                 .map_err(AppError::db)?;
@@ -283,7 +216,7 @@ pub async fn remove(
         project_removal::Outcome::Removed { plan, frames } => (plan, frames),
         project_removal::Outcome::Changed(plan) => {
             return Ok(Json(ApiResponse::success(RemovalOutcome::Changed {
-                preview: preview_of(&state, &ctx, plan).await?,
+                preview: preview_of(&*state, &*ctx, plan).await?,
             })));
         }
         project_removal::Outcome::Protected(plan) => {
@@ -295,35 +228,25 @@ pub async fn remove(
         project_removal::Outcome::Missing => return Err(AppError::NotFound),
     };
     tracing::info!(
-        db = %ctx.id,
+        db = %ctx.catalog().id,
         project_id,
         name = %plan.name,
         targets = plan.targets,
         frames = frames.len(),
         "Deleted a project"
     );
-    state.jobs.auto_stacks.touch_database(
-        &ctx.id,
-        psf_guard_stack_preview::automatic::RefreshReason::Sync,
-    );
+    state.catalog_rows_changed(&ctx.catalog().id);
 
     // Planning forgets the project after the rows are gone: forgotten first,
     // a refused removal would leave a project the next plan listing adopts
     // into a new plan.
     let named = linked.map(|plan| plan.name);
-    let (linked, plan_error) = match (state.director.clone(), planning_guid(&plan)) {
-        (Some(service), Some(guid)) => match service
-            .forget_source_project(
-                psf_guard_director::Host::all_databases(&*state),
-                ctx.id.clone(),
-                guid,
-            )
-            .await
-        {
-            Ok(Some(_)) => (named, None),
-            Ok(None) => (None, None),
+    let (linked, plan_error) = match planning_guid(&plan) {
+        Some(guid) => match state.forget_project(&ctx.catalog().id, guid).await {
+            Ok(true) => (named, None),
+            Ok(false) => (None, None),
             Err(error) => {
-                tracing::warn!(db = %ctx.id, project_id, "Deleted a project but its plan still links it: {error}");
+                tracing::warn!(db = %ctx.catalog().id, project_id, "Deleted a project but its plan still links it: {error}");
                 (named, Some(error))
             }
         },
@@ -343,8 +266,8 @@ pub async fn remove(
 /// and pixel evidence, its stack indices, the file lookups and the
 /// navigation counts. Target Scheduler gives a deleted row's Id to the next
 /// row, which must not inherit any of them.
-pub(crate) fn after_removal(
-    context: &DatabaseContext,
+pub fn after_removal<C: OrganizedCatalog + ?Sized>(
+    context: &C,
     conn: &rusqlite::Connection,
     project_id: i64,
     frames: &[project_removal::RemovedFrame],
@@ -358,35 +281,35 @@ pub(crate) fn after_removal(
             target_id: frame.target_id,
         })
         .collect();
-    reject_removal::forget_image_caches(&context.cache_dir_path, &removed);
+    reject_removal::forget_image_caches(&context.catalog().cache_dir_path, &removed);
     for frame in frames {
         if let Ok(id) = i32::try_from(frame.image_id) {
             psf_guard_quality::spatial_scan::invalidate_image_source(
-                &context.spatial_metrics,
-                &context.cache_dir_path,
+                context.spatial_metrics(),
+                &context.catalog().cache_dir_path,
                 id,
             );
         }
     }
     if let Ok(id) = i32::try_from(project_id) {
-        psf_guard_stack_preview::forget_project_stacks(context, id);
+        psf_guard_stack_preview::forget_project_stacks(context.catalog(), id);
     }
-    context.files.file_check_cache.write().unwrap().clear();
-    let _ = psf_guard_catalog::refresh::force_directory_tree_refresh(context);
-    if let Err(error) = context.files.refresh_organization_navigation(conn) {
-        tracing::warn!(db = %context.id, "Deleted a project but navigation refresh failed: {error}");
+    context.files().file_check_cache.write().unwrap().clear();
+    let _ = crate::refresh::force_directory_tree_refresh(context);
+    if let Err(error) = context.files().refresh_organization_navigation(conn) {
+        tracing::warn!(db = %context.catalog().id, "Deleted a project but navigation refresh failed: {error}");
     }
 }
 
 /// `GET /api/db/{db}/deleted-projects`: deleted projects that syncs and
 /// imports leave out, newest first.
 pub async fn deleted(
-    ctx: DbContext,
+    ctx: RouteOrganizedCatalog,
 ) -> Result<Json<ApiResponse<Vec<project_removal::Deletion>>>, AppError> {
     let context = ctx.0.clone();
     let deletions = tokio::task::spawn_blocking(move || {
         let conn = open_scheduler_connection_with_flags(
-            &context.database_path,
+            &context.catalog().database_path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(AppError::db)?;
@@ -399,16 +322,17 @@ pub async fn deleted(
 
 /// `POST /api/db/{db}/deleted-projects/{id}/allow`: let the next sync or
 /// import add the project back.
-pub async fn allow_back(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn allow_back<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteOrganizedCatalog,
     Path((_db, id)): Path<(String, i64)>,
 ) -> Result<Json<ApiResponse<AllowedBack>>, AppError> {
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let context = ctx.0.clone();
     let allowed = tokio::task::spawn_blocking(move || {
-        let _organization = context.organization_mutex.lock().map_err(AppError::db)?;
-        let conn = open_scheduler_connection(&context.database_path).map_err(AppError::db)?;
+        let _organization = context.organization_lock().lock().map_err(AppError::db)?;
+        let conn =
+            open_scheduler_connection(&context.catalog().database_path).map_err(AppError::db)?;
         project_removal::allow_back(&conn, id, now()).map_err(AppError::db)
     })
     .await
@@ -416,7 +340,7 @@ pub async fn allow_back(
     if !allowed {
         return Err(AppError::NotFound);
     }
-    tracing::info!(db = %ctx.id, id, "Allowed a deleted project back");
+    tracing::info!(db = %ctx.catalog().id, id, "Allowed a deleted project back");
     Ok(Json(ApiResponse::success(AllowedBack { allowed: true })))
 }
 

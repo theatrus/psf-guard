@@ -84,7 +84,7 @@ impl Catalog for DatabaseContext {
         project_id: i64,
         frames: &[psf_guard_frames::commands::project_removal::RemovedFrame],
     ) {
-        crate::server::project_removal::after_removal(self, connection, project_id, frames)
+        psf_guard_catalog::project_removal::after_removal(self, connection, project_id, frames)
     }
 }
 
