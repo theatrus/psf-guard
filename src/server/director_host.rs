@@ -118,7 +118,7 @@ impl Host for AppState {
         crate::server::auth::setup_owner(self, headers)
     }
     fn registered_peers(&self) -> Vec<psf_guard_core::db_registry::PeerEntry> {
-        crate::server::peers::registered_peers(self)
+        psf_guard_sync::peers::registered_peers(self)
     }
     fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
         &self.transfers.apply_lock

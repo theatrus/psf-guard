@@ -1,6 +1,7 @@
 //! The list of databases, sync between them, Target Scheduler sync and peers.
 
 use crate::server::*;
+use psf_guard_sync::peers;
 
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {

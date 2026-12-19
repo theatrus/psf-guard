@@ -404,6 +404,9 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
     fn ensure_cache_available(&self) {
         let _ = crate::server::database_context::DatabaseContext::ensure_cache_available(self);
     }
+    fn clear_directory_tree_cache(&self) {
+        crate::server::database_context::DatabaseContext::clear_directory_tree_cache(self);
+    }
 }
 
 impl psf_guard_sync::host::SchedulerSyncHost for AppState {
@@ -412,6 +415,9 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
 
     fn sync_catalog(&self, id: &str) -> Option<Arc<Self::Catalog>> {
         self.get_database(id)
+    }
+    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.transfers.apply_lock
     }
     fn deletion_rules(
         &self,
@@ -467,9 +473,6 @@ impl psf_guard_sync::host::TsSyncHost for AppState {
     > {
         &self.jobs.catalogs.ts_sync
     }
-    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
-        &self.transfers.apply_lock
-    }
     fn retry_ts_planning(
         self: &Arc<Self>,
         slug: &str,
@@ -482,5 +485,14 @@ impl psf_guard_sync::host::TsSyncHost for AppState {
             catalog,
             psf_stacking::calibration::flat_groups::job::Scope::everything(),
         );
+    }
+}
+
+impl psf_guard_sync::host::PeerSyncHost for AppState {
+    fn peer_sync_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String> {
+        &self.jobs.previews.peer_sync
+    }
+    fn peer_reached(self: &Arc<Self>, peer_id: &str) {
+        psf_guard_director::peer_reached(self, peer_id);
     }
 }

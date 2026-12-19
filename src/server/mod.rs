@@ -50,7 +50,6 @@ pub mod mosaic_scope;
 pub mod noise_model;
 pub mod organization;
 pub mod page_build;
-pub mod peers;
 #[cfg(test)]
 mod pixel_window;
 pub mod preview_pregeneration;

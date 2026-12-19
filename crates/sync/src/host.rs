@@ -38,6 +38,8 @@ pub trait SyncCatalog: Send + Sync + 'static {
     );
     /// Starts a scan of the image folders when the catalog has none yet.
     fn ensure_cache_available(&self);
+    /// Forgets the folder index, so the next read scans the image folders.
+    fn clear_directory_tree_cache(&self);
 }
 
 /// What a Target Scheduler sync needs from the server: its open catalogs,
@@ -52,6 +54,8 @@ pub trait SchedulerSyncHost: ServerSettings {
 
     /// The open catalog with slug `id`.
     fn sync_catalog(&self, id: &str) -> Option<Arc<Self::Catalog>>;
+    /// Held while a sync writes a catalog, so transfers do not overlap.
+    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()>;
     /// What keeps a sync from deleting a project its source deleted.
     /// `planning_slug` is the catalog whose Planning projects are protected.
     fn deletion_rules(
@@ -104,8 +108,6 @@ pub trait TsSyncHost:
     fn ts_sync_runners(
         &self,
     ) -> &psf_guard_core::job_line::catalog::CatalogJobs<crate::ts_sync_run::TsSyncWork<Self>>;
-    /// Held while a sync writes a catalog, so transfers do not overlap.
-    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()>;
     /// Sends the planning waiting for catalog `slug`'s Target Scheduler
     /// file.
     fn retry_ts_planning(
@@ -114,4 +116,16 @@ pub trait TsSyncHost:
     ) -> impl std::future::Future<Output = anyhow::Result<()>> + Send;
     /// Queues flat measuring for every rig of the catalog.
     fn queue_all_flat_measuring(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey);
+}
+
+/// What syncing with a peer PSF Guard server needs beyond a sync: the
+/// page's previews, and the director's notice that the peer answered.
+pub trait PeerSyncHost:
+    SchedulerSyncHost + psf_guard_core::host::InteractiveWork + psf_guard_core::host::ServerRuntime
+{
+    /// The previews of peer syncs, by catalog: a newer one stops the last.
+    fn peer_sync_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String>;
+    /// Tells the director that peer `peer_id` answered, so an activation
+    /// that missed it is sent again.
+    fn peer_reached(self: &Arc<Self>, peer_id: &str);
 }

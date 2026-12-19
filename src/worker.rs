@@ -248,7 +248,7 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
 /// without starting a process, which on Windows would open a console window
 /// for the tray worker.
 fn host_name() -> String {
-    psf_guard_workers::remote_work::machine_name().unwrap_or_else(|| "worker".into())
+    psf_guard_core::machine::name().unwrap_or_else(|| "worker".into())
 }
 
 /// Why a request to the server failed.
