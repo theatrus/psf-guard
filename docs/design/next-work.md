@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); the modules below the server are `crates/core`, and `director` is `crates/director`, which reaches the server through its `Host` and `Catalog` traits (2026-12-18); `stack_preview` still uses `AppState` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Done (2026-12-19): the planner is `crates/director` and stack previews are `crates/stack-preview`; each reaches the server through its own traits. `StackHost` still has 18 methods; item 38 divides it |
 | 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -535,6 +535,23 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       item. A re-export stays only where it makes a crate's own API
       simpler to use.
       Each group is a change of its own. The crate split comes last.
+   6. Done on 2026-12-19: **`crates/stack-preview`**
+      (`psf-guard-stack-preview`, 63,000 lines). The server keeps
+      `stack_host.rs`, where `AppState` and `DatabaseContext` implement
+      `StackHost` and `StackCatalog`, and mounts the crate's routes. The
+      crate's tests run on `test_host.rs`, an in-memory `TestHost` and
+      `TestCatalog`: the host draws a master preview as soon as it is
+      queued, and the catalog finds frames by the capture-date layout or
+      by name below its image folders. Two things moved with the crate
+      because its tests need them and they are stack-preview work: the
+      default Color setup (`processing_setups`, now a provided
+      `StackHost` method that reads the setups file beside the registry)
+      and drawing a calibration master's preview
+      (`calibration_masters::draw_master_preview`), which the server's
+      preview queue calls. The test that the server sweeps Studio files
+      once an hour moved to the server. The worker tests' helpers (a
+      synthetic channel stacked here or on a worker, and a stand-in
+      rc-astro) are behind the crate's `test-support` feature.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

@@ -5416,7 +5416,7 @@ Every file is written beside its place and renamed. A rendered file is
 served only with its record, which is written after it.
 
 **Jobs.** Two per database, each a runner on `CatalogJobs` with a row in
-the job line and Stop (`src/server/stack_preview/studio_render.rs`):
+the job line and Stop (`crates/stack-preview/src/studio_render.rs`):
 
 | Job | Does | Row |
 |---|---|---|
@@ -5568,7 +5568,7 @@ so they still call the document's methods themselves and not
 the methods the commands use (`Document::set_layer_blend`,
 `Document::is_first_stretch`).
 
-**The routes**, in `src/server/stack_preview/studio_render/web_edit.rs`:
+**The routes**, in `crates/stack-preview/src/studio_render/web_edit.rs`:
 
 - `GET …/{id}/tree?revision=|draft=` answers the rows of `tree_rows` with
   every input open; the page folds an input's rows. Each row has its name
@@ -5680,7 +5680,7 @@ the server, and nothing may be drawn differently without being listed.
 | `parity_tests::every_part_of_the_document_with_everything_changes_the_picture` | One document with every drawn operation, every blend mode, a group, a group that passes through, a clipped layer, painted, shared and range masks, heals (one with a stored match), a file layer, headroom, a turned crop, and stretched and reduced stars: each part changes the picture when it is taken away. |
 | `parity_tests::the_document_with_everything_renders_to_the_pinned_bytes` | That document's render has the SHA-256 pinned for the kind of computer it runs on (`PINNED`), and a few pixels within 2e-3 on every computer. The digest changes only with a deliberate change to rendering, together with `SCENE_VERSION` or Seiza's `OUTPUT_VERSION`. |
 | `render_tests::a_render_gives_the_same_bytes_each_time`, `…_with_any_number_of_threads` | The same bytes each time, and with thread pools of one, two and seven threads. |
-| `studio_render::tests::parity_tests::the_server_renders_a_full_document_as_render_document_does` (`src/server/stack_preview`) | The server's FITS export and preview of a document with all of the above equal `render_document` called on the server's store, bit for bit, for the final picture, an input after a Linear step, a layer, a shared mask and a layer's mask. |
+| `studio_render::tests::parity_tests::the_server_renders_a_full_document_as_render_document_does` (`crates/stack-preview`) | The server's FITS export and preview of a document with all of the above equal `render_document` called on the server's store, bit for bit, for the final picture, an input after a Linear step, a layer, a shared mask and a layer's mask. |
 | `…::a_store_prepared_twice_holds_the_same_planes` | Two preparations of the same stacks and document hold the same samples. `a_real_store_prepared_twice_holds_the_same_planes` (ignored; set `PSF_GUARD_STUDIO_RENDER_STACKS`) repeats it on real stacks and prints what differs. |
 | The scene builder's matches on `LayerSource`, `MaskRecord`, `BlendMode`, `StrokeMode` and the stage of a step | Each lists every variant, so a new one does not compile until someone decides how it is drawn. |
 

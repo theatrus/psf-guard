@@ -8,7 +8,6 @@ use psf_guard_api::error::AppError;
 
 use crate::server::database_context::DatabaseContext;
 use crate::server::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
-use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::AppState;
 use psf_guard_core::job_line::latest::LatestRun;
 use psf_guard_director::host::{
@@ -19,6 +18,7 @@ use psf_guard_quality::star_detection::plugin_snapshot::{
     PluginProfileRequest, PluginProfileResponse,
 };
 use psf_guard_quality::star_detection::RecordSource;
+use psf_guard_stack_preview::automatic::RefreshReason;
 use psf_guard_sync::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 
 impl Catalog for DatabaseContext {
@@ -54,7 +54,7 @@ impl Catalog for DatabaseContext {
         crate::server::frame_files::find_fits_file(self, image, target_name, filename)
     }
     fn contribution_outputs(&self, project: i32, target: i32) -> Vec<StackOutput> {
-        crate::server::stack_preview::contribution_outputs(self, project, target)
+        psf_guard_stack_preview::contribution_outputs(self, project, target)
             .into_iter()
             .map(|(output, path)| StackOutput {
                 group: serde_json::to_value(&output.group).unwrap_or_default(),
@@ -76,7 +76,7 @@ impl Catalog for DatabaseContext {
     fn sky_stacks(
         &self,
     ) -> std::collections::HashMap<i32, Vec<psf_guard_core::sky_preview::SkyPreview>> {
-        crate::server::stack_preview::sky::stacks_for(self)
+        psf_guard_stack_preview::sky::stacks_for(self)
     }
     fn after_project_removal(
         &self,

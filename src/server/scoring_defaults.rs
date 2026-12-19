@@ -10,7 +10,6 @@
 //! own values once (see `useScoringDefaultsMigration` in the frontend).
 
 use crate::server::registry_edits::{require_registry_path, update_registry};
-use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::AppState;
 use axum::{
     extract::{Query, State},
@@ -20,6 +19,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::DbRegistry;
 use psf_guard_core::scoring_defaults::{checked, configure, current, usable};
+use psf_guard_stack_preview::automatic::RefreshReason;
 use psf_stacking::stacking::StackScoringSettings;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

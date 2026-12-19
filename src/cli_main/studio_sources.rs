@@ -2,9 +2,9 @@ use anyhow::{anyhow, bail, Context, Result};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::server::stack_preview::color::{StackColorRole, StackColorSource};
-use crate::server::stack_preview::studio_sources::{RegisteredChannels, Server};
 use crate::server::workers::Workers;
+use psf_guard_stack_preview::color::{StackColorRole, StackColorSource};
+use psf_guard_stack_preview::studio_sources::{RegisteredChannels, Server};
 use psf_studio_core::studio::Document;
 
 pub struct StudioSourcesOptions {
@@ -300,7 +300,7 @@ fn prepare_store(
     let mut document = psf_studio_core::prepare::picture_document(title, &roles, None, apply)?;
     // A tool's result is kept beside the downloaded stacks.
     let workers = Workers::default();
-    let tools = crate::server::stack_preview::studio_sources::WorkerTools {
+    let tools = psf_guard_stack_preview::studio_sources::WorkerTools {
         host: &workers,
         cache: folder,
         cancel: None,
@@ -649,7 +649,7 @@ mod tests {
     /// the picture again with PSF Guard.
     #[test]
     fn a_file_list_studio_writes_reads_as_psf_guard_s() {
-        use crate::server::stack_preview::color::StackColorSource;
+        use psf_guard_stack_preview::color::StackColorSource;
         use psf_studio_core::prepare::{write_file_sources, StackFile, PATHS_FILE, SOURCES_FILE};
         use seiza_fits::{HeaderValue, WriteHeaderCard};
         let folder = tempfile::tempdir().unwrap();
@@ -687,7 +687,7 @@ mod tests {
         assert!(sources.join(PATHS_FILE).is_file());
     }
 
-    use crate::server::stack_preview::color::StackColorRole;
+    use psf_guard_stack_preview::color::StackColorRole;
     use psf_studio_core::color::classify_filter;
 
     #[test]

@@ -819,7 +819,7 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
             state
                 .jobs
                 .auto_stacks
-                .touch_database(job, super::stack_preview::automatic::RefreshReason::Sync);
+                .touch_database(job, psf_guard_stack_preview::automatic::RefreshReason::Sync);
             super::flat_measure::queue(
                 state,
                 &context.key(),

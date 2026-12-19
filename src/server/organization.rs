@@ -248,7 +248,7 @@ pub async fn apply(
     // are out of date.
     state.jobs.auto_stacks.touch_database(
         &ctx.id,
-        crate::server::stack_preview::automatic::RefreshReason::Sync,
+        psf_guard_stack_preview::automatic::RefreshReason::Sync,
     );
     Ok(Json(ApiResponse::success(result)))
 }
@@ -299,7 +299,7 @@ fn after_apply(
         source_target_id, ..
     } = operation
     {
-        let dropped = crate::server::stack_preview::drop_merged_target_stacks(
+        let dropped = psf_guard_stack_preview::drop_merged_target_stacks(
             context,
             result.source_project_id,
             *source_target_id,
@@ -310,7 +310,7 @@ fn after_apply(
     if matches!(operation, OrganizationOperation::MoveTarget { .. })
         && result.source_project_id != result.project_id
     {
-        let moved = crate::server::stack_preview::move_target_stacks(
+        let moved = psf_guard_stack_preview::move_target_stacks(
             context,
             result.target_id,
             result.source_project_id,

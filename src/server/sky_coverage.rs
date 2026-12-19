@@ -519,7 +519,7 @@ fn footprints_for(
 /// The stack preview to draw for each target: the newest finished colour
 /// stack when there is one, else the mono stack with the most integration.
 pub(crate) fn previews_for(context: &DatabaseContext) -> HashMap<i32, SkyPreview> {
-    super::stack_preview::sky::stacks_for(context)
+    psf_guard_stack_preview::sky::stacks_for(context)
         .into_iter()
         .filter_map(|(target, stacks)| stacks.into_iter().next().map(|best| (target, best)))
         .collect()

@@ -304,7 +304,7 @@ pub async fn remove(
     );
     state.jobs.auto_stacks.touch_database(
         &ctx.id,
-        crate::server::stack_preview::automatic::RefreshReason::Sync,
+        psf_guard_stack_preview::automatic::RefreshReason::Sync,
     );
 
     // Planning forgets the project after the rows are gone: forgotten first,
@@ -369,7 +369,7 @@ pub(crate) fn after_removal(
         }
     }
     if let Ok(id) = i32::try_from(project_id) {
-        crate::server::stack_preview::forget_project_stacks(context, id);
+        psf_guard_stack_preview::forget_project_stacks(context, id);
     }
     context.files.file_check_cache.write().unwrap().clear();
     let _ = context.force_directory_tree_refresh();

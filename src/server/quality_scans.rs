@@ -132,7 +132,7 @@ impl CatalogWork for QualityScans {
                 // Scores changed under the remembered stacks; refresh them.
                 state.jobs.auto_stacks.touch_database(
                     &ctx.id,
-                    crate::server::stack_preview::automatic::RefreshReason::Arrival,
+                    psf_guard_stack_preview::automatic::RefreshReason::Arrival,
                 );
                 // New measurements can turn frames bad: check the alerts.
                 crate::server::alerts::note_change(state, &ctx.id);

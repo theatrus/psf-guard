@@ -530,7 +530,7 @@ fn remove_run(
     if !report.removed.is_empty() {
         state.jobs.auto_stacks.touch_database(
             &ctx.id,
-            crate::server::stack_preview::automatic::RefreshReason::Sync,
+            psf_guard_stack_preview::automatic::RefreshReason::Sync,
         );
     }
     let finished = !report.stopped;
@@ -605,7 +605,7 @@ fn restore_run(
     if !report.restored.is_empty() {
         state.jobs.auto_stacks.touch_database(
             &ctx.id,
-            crate::server::stack_preview::automatic::RefreshReason::Sync,
+            psf_guard_stack_preview::automatic::RefreshReason::Sync,
         );
     }
     let finished = !report.stopped;

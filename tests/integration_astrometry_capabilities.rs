@@ -53,7 +53,7 @@ fn cache_versions_follow_the_resolved_seiza_crates() {
         ),
         (
             "seiza-background",
-            env!("PSF_GUARD_SEIZA_BACKGROUND_VERSION"),
+            psf_guard_stack_preview::color::SEIZA_BACKGROUND_VERSION,
         ),
     ] {
         assert_eq!(version, locked_version(name), "{name} cache provenance");

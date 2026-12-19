@@ -695,11 +695,11 @@ async fn starting_connects_spends_no_sign_in_attempts_and_has_its_own_limit() {
 
 #[tokio::test]
 async fn a_document_of_psf_guard_steps_reads_as_color_processing() {
-    use psf_guard::server::stack_preview::color::StackColorRole;
+    use psf_guard_stack_preview::color::StackColorRole;
     let directory = tempfile::tempdir().unwrap();
     let app = app(&directory);
     let (token, _) = connected(&app, "editor").await;
-    let processing: psf_guard::server::stack_preview::color::StackColorProcessing =
+    let processing: psf_guard_stack_preview::color::StackColorProcessing =
         serde_json::from_str(psf_guard_studio_pictures::processing_setups::DEFAULT_COLOR_SETTINGS)
             .unwrap();
     let document = psf_guard::server::studio_flow::document_from_processing(
