@@ -136,7 +136,7 @@ fn queue_scan(state: &Arc<AppState>, database_id: &str, job: &Job) {
         return;
     }
     // A backfill already running keeps the arrival waiting.
-    if crate::server::handlers::spawn_quality_backfill(state, ctx, targets, false, false) {
+    if crate::server::import_run::spawn_quality_backfill(state, ctx, targets, false, false) {
         let now = Instant::now();
         let mut queue = job.queue();
         for (image_id, _) in &unmeasured {

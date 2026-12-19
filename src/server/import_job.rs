@@ -233,7 +233,7 @@ impl CatalogWork for Imports {
     }
 
     fn run(state: &Arc<AppState>, _: &str, _: &CatalogJob<Self>, run: ImportRun, stop: &Stop) {
-        crate::server::handlers::run_import(state, run, stop);
+        crate::server::import_run::run_import(state, run, stop);
     }
 
     fn has_work(queue: &Queue) -> bool {

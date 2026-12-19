@@ -40,6 +40,7 @@ pub mod frame_sites;
 pub mod handlers;
 pub mod image_artifacts;
 pub mod import_job;
+pub mod import_run;
 pub mod imported_copies;
 pub mod job_text;
 pub mod jobs;

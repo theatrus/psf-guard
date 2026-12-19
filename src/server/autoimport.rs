@@ -322,7 +322,7 @@ pub fn start(
         new_targets: settings.new_targets,
         ..ImportOptions::default()
     };
-    let started = crate::server::handlers::spawn_import_job_with_trigger(
+    let started = crate::server::import_run::spawn_import_job_with_trigger(
         state,
         Arc::clone(ctx),
         dirs,

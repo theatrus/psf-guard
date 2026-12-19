@@ -12,10 +12,10 @@ use crate::nina_metadata::{
 use crate::server::api::*;
 use crate::server::database_context::DatabaseContext;
 use crate::server::frame_files::find_fits_file;
-use crate::server::handlers::fill_missing_star_metadata;
 use crate::server::image_artifacts::{
     rendered_artifact_mapping_revision, resolve_copy, source_file_cache_token, ResolvedCopy,
 };
+use crate::server::import_run::fill_missing_star_metadata;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 
