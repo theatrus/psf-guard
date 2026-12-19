@@ -45,7 +45,7 @@ pub trait StackCatalog: Send + Sync + 'static {
         project_id: i32,
     ) -> Result<Arc<crate::exposure_groups::ProjectExposureGroups>, psf_guard_api::error::AppError>;
     /// The spatial metrics measured on the catalog's frames.
-    fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore;
+    fn spatial_metrics(&self) -> &crate::spatial_scan::SharedSpatialStore;
     /// The outside stacking run under way in the catalog, with its process id.
     fn running_wbpp_request(
         &self,
@@ -111,7 +111,7 @@ macro_rules! forward_stack_catalog {
                 let $this = self;
                 $catalog.project_exposure_groups(conn, project_id)
             }
-            fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore {
+            fn spatial_metrics(&self) -> &crate::spatial_scan::SharedSpatialStore {
                 let $this = self;
                 $catalog.spatial_metrics()
             }

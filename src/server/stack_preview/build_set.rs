@@ -1869,7 +1869,7 @@ pub(super) fn quality_results(
     mapped_sources: &crate::server::remote_upload::MappedLightSources,
     scoring: &StackScoringSettings,
 ) -> Vec<ImageQualityResult> {
-    crate::server::spatial_scan::ensure_loaded(
+    crate::spatial_scan::ensure_loaded(
         ctx.spatial_metrics(),
         ctx.catalog().cache_dir_path.as_path(),
     );
@@ -1897,17 +1897,17 @@ pub(super) fn quality_results(
             let mapped_source = mapped_sources.get(&image.id);
             let mapped_source_revision = mapped_sources.quality_revision(image.id);
             let framing = framing_by_image.get(&image.id).copied().unwrap_or_default();
-            crate::server::quality_scan_work::merge_spatial_metrics(
+            crate::quality_merge::merge_spatial_metrics(
                 &mut value,
                 ctx.spatial_metrics(),
                 &image.metadata,
                 mapped_source_revision,
             );
-            crate::server::quality_scan_work::merge_astrometry_metrics(
+            crate::quality_merge::merge_astrometry_metrics(
                 &mut value,
                 ctx.catalog().cache_dir_path.as_path(),
                 ctx.astrometry_evidence(),
-                crate::server::quality_scan_work::SolvedLight {
+                crate::quality_merge::SolvedLight {
                     metadata_json: &image.metadata,
                     expected_target: framing.expected,
                     // A frame shot off the planned rotation is flagged
@@ -1917,7 +1917,7 @@ pub(super) fn quality_results(
                     mapped_source_invalid: mapped_sources.is_invalid(image.id),
                 },
             );
-            entries.push(crate::server::quality_scan_work::stored_entry_for(
+            entries.push(crate::quality_merge::stored_entry_for(
                 ctx.spatial_metrics(),
                 image.id,
                 &image.metadata,
@@ -1925,11 +1925,7 @@ pub(super) fn quality_results(
             ));
             metrics.push(value);
         }
-        crate::server::quality_scan_work::merge_photometric_signals(
-            &mut metrics,
-            &entries,
-            session_gap,
-        );
+        crate::quality_merge::merge_photometric_signals(&mut metrics, &entries, session_gap);
         let (sequences, rollup) = analyzer.analyze_with_target_filter_rollup(
             &metrics,
             target_id,
