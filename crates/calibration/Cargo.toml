@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
 publish = false
-description = "The calibration catalog's server work: health of each project's calibration, grading of calibration frames, and the frames each project's lights use"
+description = "The calibration catalog's server work: calibration health, grading, flat groups, the library browser, duplicate frames and calibration settings"
 
 [features]
 # The test host other crates' tests use.
