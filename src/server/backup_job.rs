@@ -143,7 +143,7 @@ impl JobStatus {
 
     /// 0–100 by bytes, or `None` before the total is known.
     pub fn percent(&self) -> Option<f64> {
-        crate::server::job_text::percent_u64(self.bytes_done, self.bytes_total)
+        psf_guard_core::job_text::percent_u64(self.bytes_done, self.bytes_total)
     }
 
     /// The status with its words filled in, as a client reads it.

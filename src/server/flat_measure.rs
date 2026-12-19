@@ -31,13 +31,13 @@
 //! - **Tracked.** [`status`] feeds the header's job line and the page.
 
 use crate::server::extract::DbContext;
-use crate::server::job_text::{joined, plural};
 use crate::server::state::AppState;
 use axum::extract::State;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_core::job_text::{joined, plural};
 use psf_stacking::calibration::flat_groups::{
     self,
     job::{PassOutcome, Progress, Rigs, Scope, Workers},

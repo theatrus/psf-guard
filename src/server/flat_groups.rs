@@ -5,7 +5,6 @@
 
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::image_artifacts::generating_response;
 use crate::server::preview_queue::{GenJob, GenKind};
 use crate::server::state::AppState;
 use axum::extract::{Query, State};
@@ -14,6 +13,7 @@ use axum::response::Response;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::image_artifacts::generating_response;
 use psf_guard_core::image_artifacts::serve_cached_png;
 use psf_guard_core::preview_generation::GenerationState;
 use psf_guard_core::storage::CALIBRATION_PREVIEWS;

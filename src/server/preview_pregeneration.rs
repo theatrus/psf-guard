@@ -170,7 +170,7 @@ pub fn status(
 
 /// `812 of 4,000 images`.
 pub fn label(done: usize, total: usize) -> String {
-    use crate::server::job_text::{grouped, plural};
+    use psf_guard_core::job_text::{grouped, plural};
     format!(
         "{} of {} {}",
         grouped(done.min(total)),
@@ -419,7 +419,7 @@ fn report_missing(ctx: &DatabaseContext, job: &Job) {
             ctx.id
         );
     } else {
-        let frames = crate::server::job_text::plural(missing, "frame has", "frames have");
+        let frames = psf_guard_core::job_text::plural(missing, "frame has", "frames have");
         tracing::warn!(
             "{missing} {frames} no file below the image folders (db={}). Pre-generation \
              skips them until the folder index lists their files.",

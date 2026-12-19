@@ -25,6 +25,7 @@ pub mod host;
 pub mod image_artifacts;
 pub mod import_settings;
 pub mod job_line;
+pub mod job_text;
 pub mod machine;
 pub mod pixel_window;
 pub mod preview_format;

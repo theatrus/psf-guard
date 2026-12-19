@@ -16,7 +16,7 @@
 //! header refreshes a database's views when its work finishes, and keeps a
 //! note of a quality scan's frame errors once the scan ends.
 
-use crate::server::job_text::{grouped, joined, percent, plural};
+use psf_guard_core::job_text::{grouped, joined, percent, plural};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -945,7 +945,7 @@ fn pregeneration_row(db: &DatabaseState) -> JobRow {
     let pass = &db.pregeneration;
     let mut label = crate::server::preview_pregeneration::label(pass.done, pass.total);
     if pass.missing > 0 {
-        use crate::server::job_text::{grouped, plural};
+        use psf_guard_core::job_text::{grouped, plural};
         label.push_str(&format!(
             " · {} {} not found",
             grouped(pass.missing),

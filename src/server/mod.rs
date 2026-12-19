@@ -42,7 +42,6 @@ pub mod image_artifacts;
 pub mod import_job;
 pub mod import_run;
 pub mod imported_copies;
-pub mod job_text;
 pub mod jobs;
 pub(crate) mod listener;
 pub mod mcp;

@@ -195,7 +195,7 @@ pub fn label(action: Option<&str>, done: usize, total: usize) -> String {
     } else {
         "Checking targets"
     };
-    crate::server::job_text::stage_count(verb, done, total)
+    psf_guard_core::job_text::stage_count(verb, done, total)
 }
 
 /// Where the check or move stands for the catalog at `path`.
@@ -209,7 +209,7 @@ pub fn status(
     }
     status.title = title(status.action.as_deref()).into();
     status.label = label(status.action.as_deref(), status.done, status.total);
-    status.percent = crate::server::job_text::percent(status.done, status.total);
+    status.percent = psf_guard_core::job_text::percent(status.done, status.total);
     status
 }
 

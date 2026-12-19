@@ -250,7 +250,7 @@ pub fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> D
     }
     status.title = title(status.action.as_deref()).into();
     status.label = label(status.stage.as_deref(), status.done, status.total);
-    status.percent = crate::server::job_text::percent(status.done, status.total);
+    status.percent = psf_guard_core::job_text::percent(status.done, status.total);
     status
 }
 
@@ -270,7 +270,7 @@ pub fn label(stage: Option<&str>, done: usize, total: usize) -> String {
         Some(STAGE_MERGING) => "Merging",
         _ => "Checking files",
     };
-    crate::server::job_text::stage_count(verb, done, total)
+    psf_guard_core::job_text::stage_count(verb, done, total)
 }
 
 /// Stop: a check ends at its next file, a repair at its next exposure,

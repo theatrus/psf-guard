@@ -1,11 +1,6 @@
 //! Rendered image artifacts: previews, star marks and PSF grids. Their cache
 //! keys and files, the frame copies they are drawn from, and serving them.
 
-use axum::{
-    http::{header::CACHE_CONTROL, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
-};
 use psf_guard_core::image_artifacts::{finish_cache_token, source_file_cache_token};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -15,7 +10,6 @@ use std::sync::Arc;
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
-use psf_guard_api::response::ApiResponse;
 
 /// How a preview is drawn: its size, whether and how it is stretched, and
 /// whether a mosaic is shown in colour.
@@ -310,21 +304,4 @@ pub(crate) fn tracked_cache_matches_source(
         .queue
         .forget_completed_source(cache_path);
     Ok(false)
-}
-
-/// The immediate "not ready — poll for it" response on a cache miss. `<img>`
-/// treats the non-image body as an error and the frontend then batch-polls the
-/// generation-status endpoint.
-pub(crate) fn generating_response() -> Response {
-    (
-        StatusCode::ACCEPTED,
-        [(CACHE_CONTROL, "no-store")],
-        Json(ApiResponse::success(
-            psf_guard_core::preview_generation::GenerationStatus {
-                state: psf_guard_core::preview_generation::GenerationState::Generating,
-                error: None,
-            },
-        )),
-    )
-        .into_response()
 }
