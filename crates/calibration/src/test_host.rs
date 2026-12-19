@@ -26,6 +26,8 @@ pub struct TestHost {
     pub shutdown: Arc<Shutdown>,
     /// The catalogs asked to report their directory refreshes, in order.
     pub watched: Mutex<Vec<CatalogKey>>,
+    /// The catalogs whose frame sites were queued for reading, in order.
+    pub frame_sites_queued: Mutex<Vec<CatalogKey>>,
 }
 
 impl TestHost {
@@ -38,7 +40,39 @@ impl TestHost {
             work: Compute::default(),
             shutdown: Arc::default(),
             watched: Mutex::default(),
+            frame_sites_queued: Mutex::default(),
         }
+    }
+
+    /// A server with one catalog, `test`, on the database at
+    /// `database_path`, its cache below `storage`.
+    pub fn open(
+        database_path: String,
+        image_dirs: Vec<String>,
+        storage: impl Into<std::path::PathBuf>,
+    ) -> anyhow::Result<Self> {
+        let catalog = Arc::new(TestCatalog::new(
+            "test".into(),
+            "Test".into(),
+            database_path,
+            image_dirs,
+            storage,
+        )?);
+        Ok(Self {
+            databases: RwLock::new(HashMap::from([(catalog.id.clone(), catalog)])),
+            calibration: CalibrationJobs::default(),
+            work: Compute::default(),
+            shutdown: Arc::default(),
+            watched: Mutex::default(),
+            frame_sites_queued: Mutex::default(),
+        })
+    }
+}
+
+impl TestHost {
+    /// The workers leased at `priority` now.
+    pub fn leased_workers(&self, priority: Priority) -> usize {
+        self.work.leased_workers(priority)
     }
 }
 
@@ -118,5 +152,9 @@ impl CalibrationHost for TestHost {
 
     fn watch_catalog(self: &Arc<Self>, key: &CatalogKey) {
         self.watched.lock().unwrap().push(key.clone());
+    }
+
+    fn queue_frame_sites(self: &Arc<Self>, key: &CatalogKey) {
+        self.frame_sites_queued.lock().unwrap().push(key.clone());
     }
 }

@@ -429,7 +429,7 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
 
 impl psf_guard_sync::host::SchedulerSyncHost for AppState {
     type Catalog = crate::server::database_context::DatabaseContext;
-    type RigState = crate::server::flat_measure::RigState;
+    type RigState = psf_guard_calibration::flat_measure::RigState;
 
     fn sync_catalog(&self, id: &str) -> Option<Arc<Self::Catalog>> {
         self.get_database(id)
@@ -472,10 +472,10 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
         catalog: &psf_guard_core::catalog::CatalogKey,
         scope: psf_stacking::calibration::flat_groups::job::Scope,
     ) {
-        crate::server::flat_measure::queue(self, catalog, scope);
+        psf_guard_calibration::flat_measure::queue(self, catalog, scope);
     }
     fn rig_state_at(catalog: &psf_guard_core::catalog::CatalogKey) -> Option<Self::RigState> {
-        crate::server::flat_measure::rig_state_at(catalog)
+        psf_guard_calibration::flat_measure::rig_state_at(catalog)
     }
     fn queue_synced_flat_measuring(
         self: &Arc<Self>,
@@ -483,7 +483,7 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
         before: Option<&Self::RigState>,
         new_lights: bool,
     ) {
-        crate::server::flat_measure::queue_change(self, catalog, before, new_lights);
+        psf_guard_calibration::flat_measure::queue_change(self, catalog, before, new_lights);
     }
 }
 
@@ -555,5 +555,9 @@ impl psf_guard_calibration::host::CalibrationHost for AppState {
 
     fn watch_catalog(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
         self.link_contexts(key);
+    }
+
+    fn queue_frame_sites(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
+        crate::server::frame_sites::queue(self, key);
     }
 }

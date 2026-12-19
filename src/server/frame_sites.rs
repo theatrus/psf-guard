@@ -392,7 +392,7 @@ fn run_on(
         });
     };
     let mut placed = |rigs: &[String]| {
-        crate::server::flat_measure::sites_found(state, path, rigs.to_vec());
+        psf_guard_calibration::flat_measure::sites_found(state, path, rigs.to_vec());
     };
     backfill_frame_sites(
         conn,

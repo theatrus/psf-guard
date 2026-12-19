@@ -1460,18 +1460,19 @@ fn no_row_repeats_what_its_detail_says() {
 #[test]
 fn flat_rigs_left_counts_this_pass_and_the_next() {
     assert_eq!(
-        crate::server::flat_measure::rigs_left(2, &[]).as_deref(),
+        psf_guard_calibration::flat_measure::rigs_left(2, &[]).as_deref(),
         Some("2 more rigs to check")
     );
     assert_eq!(
-        crate::server::flat_measure::rigs_left(1, &["x".into(), "y".into(), "z".into()]).as_deref(),
+        psf_guard_calibration::flat_measure::rigs_left(1, &["x".into(), "y".into(), "z".into()])
+            .as_deref(),
         Some("1 more rig to check · 3 rigs queued")
     );
     assert_eq!(
-        crate::server::flat_measure::rigs_left(0, &["*".into()]).as_deref(),
+        psf_guard_calibration::flat_measure::rigs_left(0, &["*".into()]).as_deref(),
         Some("every rig queued")
     );
-    assert_eq!(crate::server::flat_measure::rigs_left(0, &[]), None);
+    assert_eq!(psf_guard_calibration::flat_measure::rigs_left(0, &[]), None);
 }
 
 #[test]

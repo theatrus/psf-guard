@@ -71,10 +71,13 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/calibrations/flat-groups",
             get(flat_groups::get_flat_groups),
         )
-        .route("/calibrations/flat-measure", get(flat_measure::get_status))
+        .route(
+            "/calibrations/flat-measure",
+            get(psf_guard_calibration::flat_measure::get_status::<AppState>),
+        )
         .route(
             "/calibrations/flat-measure/watch",
-            post(flat_measure::post_watch),
+            post(psf_guard_calibration::flat_measure::post_watch::<AppState>),
         )
         .route("/calibrations/frame-sites", get(frame_sites::get_status))
         .route(

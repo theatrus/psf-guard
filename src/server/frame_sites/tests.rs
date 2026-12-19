@@ -207,8 +207,8 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
     assert_eq!(done.last_error, None);
     assert_eq!(job.queue().attempts, 0);
     // Its rig went to flat measuring, which waits for grading.
-    assert!(!crate::server::flat_measure::status(
-        &state,
+    assert!(!psf_guard_calibration::flat_measure::status(
+        &*state,
         &psf_guard_core::catalog::CatalogKey::of(&path)
     )
     .rigs

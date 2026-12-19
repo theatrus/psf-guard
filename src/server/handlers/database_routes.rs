@@ -332,7 +332,7 @@ pub async fn add_database_route(
     // Grade its calibration frames and judge its projects, as at start, and
     // measure the flats it has not measured.
     psf_guard_calibration::quality::request(&state, &ctx.key());
-    crate::server::flat_measure::queue(
+    psf_guard_calibration::flat_measure::queue(
         &state,
         &ctx.key(),
         psf_stacking::calibration::flat_groups::job::Scope::everything(),

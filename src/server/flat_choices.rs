@@ -215,7 +215,7 @@ pub async fn put_group_override(
     // The groups and changes are worked out again on the next read; the
     // rig's lights are asked again only where a change moved, and health
     // is judged again. No flat is measured again, nothing is regraded.
-    crate::server::flat_measure::queue(&state, &ctx.key(), Scope::lights(Rigs::of([rig])));
+    psf_guard_calibration::flat_measure::queue(&state, &ctx.key(), Scope::lights(Rigs::of([rig])));
     psf_guard_calibration::health::request(&state, &ctx.key());
     Ok(Json(ApiResponse::success(GroupOverrideResponse {
         anchor_frame: row.anchor_frame,

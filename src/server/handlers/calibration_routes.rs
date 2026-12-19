@@ -47,13 +47,15 @@ pub async fn forget_calibration_frame(
     let mut conn = conn.lock().map_err(AppError::db)?;
     // Its rig, read before the row goes: its flat session is measured
     // again, from the flats left.
-    let rigs =
-        crate::server::flat_measure::rigs_of_frames(&conn, std::slice::from_ref(&frame_uuid));
+    let rigs = psf_guard_calibration::flat_measure::rigs_of_frames(
+        &conn,
+        std::slice::from_ref(&frame_uuid),
+    );
     let outcome =
         psf_stacking::calibration::forget_frame(&mut conn, &frame_uuid).map_err(AppError::db)?;
     // A forgotten frame may have been a peer the others were judged by.
     psf_guard_calibration::quality::request(&state, &ctx.key());
-    crate::server::flat_measure::queue(
+    psf_guard_calibration::flat_measure::queue(
         &state,
         &ctx.key(),
         psf_stacking::calibration::flat_groups::job::Scope::flats(rigs),
@@ -83,12 +85,12 @@ pub async fn forget_calibration_frames(
     let mut conn = conn.lock().map_err(AppError::db)?;
     // Their rigs, read before the rows go: their flat sessions are
     // measured again, from the flats left.
-    let rigs = crate::server::flat_measure::rigs_of_frames(&conn, &request.frame_uuids);
+    let rigs = psf_guard_calibration::flat_measure::rigs_of_frames(&conn, &request.frame_uuids);
     let outcome = psf_stacking::calibration::forget_frames(&mut conn, &request.frame_uuids)
         .map_err(AppError::db)?;
     // A forgotten frame may have been a peer the others were judged by.
     psf_guard_calibration::quality::request(&state, &ctx.key());
-    crate::server::flat_measure::queue(
+    psf_guard_calibration::flat_measure::queue(
         &state,
         &ctx.key(),
         psf_stacking::calibration::flat_groups::job::Scope::flats(rigs),
@@ -204,11 +206,11 @@ pub(crate) fn apply_quality_choice(
     // What each project's lights get has changed.
     psf_guard_calibration::health::request(state, &ctx.key());
     // A flat kept out or let back in changes its session's response.
-    crate::server::flat_measure::queue(
+    psf_guard_calibration::flat_measure::queue(
         state,
         &ctx.key(),
         psf_stacking::calibration::flat_groups::job::Scope::flats(
-            crate::server::flat_measure::rigs_of_frames(&conn, frame_uuids),
+            psf_guard_calibration::flat_measure::rigs_of_frames(&conn, frame_uuids),
         ),
     );
     Ok(updated)

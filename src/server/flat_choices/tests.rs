@@ -97,13 +97,17 @@ async fn every_choice_waits_for_the_database_management_gate() {
     // The rig's lights are asked again; no flat is measured again.
     let path = &context.database_path;
     assert_eq!(
-        crate::server::flat_measure::status(&state, &psf_guard_core::catalog::CatalogKey::of(path))
-            .rigs,
+        psf_guard_calibration::flat_measure::status(
+            &*state,
+            &psf_guard_core::catalog::CatalogKey::of(path)
+        )
+        .rigs,
         ["rig"]
     );
     state
         .jobs
         .catalogs
+        .calibration
         .flat_measure
         .job(&psf_guard_core::catalog::CatalogKey::of(path))
         .pause();

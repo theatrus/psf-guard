@@ -179,8 +179,8 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
     assert_eq!(fixture.rows(), 1);
     // The merged rows' rig, named by the plan, is queued for flats.
     assert_eq!(
-        crate::server::flat_measure::status(
-            &fixture.state,
+        psf_guard_calibration::flat_measure::status(
+            &*fixture.state,
             &psf_guard_core::catalog::CatalogKey::of(fixture.path())
         )
         .rigs,
@@ -190,6 +190,7 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
         .state
         .jobs
         .catalogs
+        .calibration
         .flat_measure
         .job(&fixture.context.key())
         .pause();
@@ -229,6 +230,7 @@ async fn a_changed_plan_says_what_changed() {
         .state
         .jobs
         .catalogs
+        .calibration
         .flat_measure
         .job(&fixture.context.key())
         .pause();
@@ -323,6 +325,7 @@ async fn a_repair_waits_for_no_stack_build_but_not_for_another_repair() {
         .state
         .jobs
         .catalogs
+        .calibration
         .flat_measure
         .job(&fixture.context.key())
         .pause();

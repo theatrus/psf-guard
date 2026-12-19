@@ -691,9 +691,14 @@ Its `CalibrationHost` trait adds only the calibration jobs and
 core's `InteractiveWork`, `ComputeBudget` and `ServerRuntime` and the
 stack-preview crate's `StackCatalogs`. Its routes find their catalog with
 the stack-preview crate's `RouteCatalog`, and its tests run on a
-`TestHost` of its own with the stack-preview crate's `TestCatalog`. The
-`flat_*` modules, `calibration_duplicates`, `calibration_browser` and
-`calibration_settings` come next.
+`TestHost` of its own with the stack-preview crate's `TestCatalog`.
+
+Flat measuring (`flat_measure`) followed. It queues frame-site reads,
+which belong to the catalog group, through `CalibrationHost::queue_frame_sites`.
+Its test flat library is in `test_library` for the server's route tests,
+which stay in the server as `flat_measure_tests.rs`. `flat_group_use`,
+`flat_choices`, `flat_groups`, `calibration_duplicates`,
+`calibration_browser` and `calibration_settings` come next.
 
 ### Split `crates/core` into domain crates
 

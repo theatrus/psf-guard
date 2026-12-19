@@ -23,21 +23,21 @@
 //!   [`Priority::Viewed`]: workers borrowed from the background share,
 //!   leased again for each step, and no interactive guard. Either way it
 //!   waits for interactive work a person started before each step
-//!   ([`AppState::wait_for_interactive_work`]), and says what it waits for.
+//!   ([`psf_guard_core::host::InteractiveWork::wait_for_interactive_work`]), and says what it waits for.
 //!   No flat path holds the interactive guard: nobody starts a pass. It
 //!   does not wait for `RESUME_QUIET` after a person's work, as automatic
 //!   stack refreshes do: a page is showing what it measures.
 //! - **Time mode.** A rig whose flats group by time is never measured.
 //! - **Tracked.** [`status`] feeds the header's job line and the page.
 
-use crate::server::extract::DbContext;
-use crate::server::state::AppState;
+use crate::host::CalibrationHost;
 use axum::extract::State;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::job_text::{joined, plural};
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::flat_groups::{
     self,
     job::{PassOutcome, Progress, Rigs, Scope, Workers},
@@ -48,6 +48,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -132,7 +133,7 @@ pub struct FlatMeasureStatus {
 
 /// Requests waiting for a pass.
 #[derive(Debug, Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     pending: Scope,
     /// When the last request came.
     last: Option<Instant>,
@@ -263,12 +264,12 @@ impl Queue {
 }
 
 /// Flat measuring, run on one thread per catalog.
-pub(crate) struct FlatMeasure;
+pub struct FlatMeasure<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<FlatMeasure>;
+type Job<H> = CatalogJob<FlatMeasure<H>>;
 
-impl CatalogWork for FlatMeasure {
-    type Host = AppState;
+impl<H: CalibrationHost> CatalogWork for FlatMeasure<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = FlatMeasureStatus;
     type Item = Scope;
@@ -277,8 +278,8 @@ impl CatalogWork for FlatMeasure {
 
     /// A pass waits while grading runs, because grades decide which flats
     /// are in use.
-    fn next(state: &AppState, path: &str, queue: &mut Queue, now: Instant) -> Step<Scope> {
-        let grading = psf_guard_calibration::quality::busy(
+    fn next(state: &H, path: &str, queue: &mut Queue, now: Instant) -> Step<Scope> {
+        let grading = crate::quality::busy(
             state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
         );
@@ -289,7 +290,7 @@ impl CatalogWork for FlatMeasure {
         step
     }
 
-    fn run(state: &Arc<AppState>, path: &str, job: &Job, scope: Scope, stop: &Stop) {
+    fn run(state: &Arc<H>, path: &str, job: &Job<H>, scope: Scope, stop: &Stop) {
         run_logged(
             state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
@@ -310,8 +311,8 @@ impl CatalogWork for FlatMeasure {
 }
 
 /// One job per catalog file.
-fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
-    state.jobs.catalogs.flat_measure.job(path)
+fn job<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job<H>> {
+    state.calibration_jobs().flat_measure.job(path)
 }
 
 fn rig_list(scope: &Scope) -> Vec<String> {
@@ -334,7 +335,10 @@ fn unix_at(at: Instant) -> i64 {
 }
 
 /// Where flat measuring stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> FlatMeasureStatus {
+pub fn status<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> FlatMeasureStatus {
     let job = job(state, path);
     let mut status = job.status();
     let queue = job.queue();
@@ -420,7 +424,7 @@ pub fn rigs_left(rigs_after: usize, next_pass: &[String]) -> Option<String> {
 }
 
 /// Whether a pass runs over the catalog at `path`.
-pub fn running(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> bool {
+pub fn running<H: CalibrationHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> bool {
     job(state, path).queue().running.is_some()
 }
 
@@ -428,24 +432,27 @@ pub fn running(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> 
 /// whose flats or lights changed. Requests merge; the pass starts once they
 /// pause for [`FLAT_MEASURE_SETTLE`] and grading is done. While the job is
 /// paused, the requests wait for Resume.
-pub fn queue(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey, scope: Scope) {
+pub fn queue<H: CalibrationHost>(
+    state: &Arc<H>,
+    path: &psf_guard_core::catalog::CatalogKey,
+    scope: Scope,
+) {
     enqueue(state, path, scope, Trigger::Change);
 }
 
-fn enqueue(
-    state: &Arc<AppState>,
+fn enqueue<H: CalibrationHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
     scope: Scope,
     trigger: Trigger,
 ) {
-    if scope.is_empty() || state.shutdown.is_stopping() {
+    if scope.is_empty() || state.shutdown().is_stopping() {
         return;
     }
     // The runner thread sleeps until requests stop arriving. Shutdown waits
     // only while a pass runs.
     state
-        .jobs
-        .catalogs
+        .calibration_jobs()
         .flat_measure
         .request(state, path, |queue| {
             queue.add(scope, Instant::now(), trigger)
@@ -453,9 +460,9 @@ fn enqueue(
 }
 
 /// [`queue`] for every catalog the server holds.
-pub fn queue_all(state: &Arc<AppState>, scope: Scope) {
+pub fn queue_all<H: CalibrationHost>(state: &Arc<H>, scope: Scope) {
     for ctx in state.all_databases() {
-        queue(state, &ctx.key(), scope.clone());
+        queue(state, &ctx.catalog().key(), scope.clone());
     }
 }
 
@@ -474,10 +481,10 @@ fn next_step(queue: &mut Queue, now: Instant, grading: bool) -> Step<Scope> {
     }
 }
 
-fn run_logged(
-    state: &Arc<AppState>,
+fn run_logged<H: CalibrationHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
     scope: Scope,
     stop: &Stop,
 ) {
@@ -488,7 +495,7 @@ fn run_logged(
             ..Default::default()
         };
     });
-    let result = run(state, path, job, &scope, stop);
+    let result = run(&**state, path, job, &scope, stop);
     // Only a pause stops a pass.
     let changed = settle_outcome(job, &scope, &result, Instant::now(), stop.requested());
     match &result {
@@ -530,7 +537,7 @@ fn run_logged(
     });
     if changed {
         // What each project's lights take may have changed.
-        psf_guard_calibration::health::request(state, path);
+        crate::health::request(state, path);
     }
 }
 
@@ -538,8 +545,8 @@ fn run_logged(
 /// for Resume, and rigs it could not finish (or, on an error, its whole
 /// scope) as retries. Returns whether the pass changed anything health
 /// reads.
-fn settle_outcome(
-    job: &Job,
+fn settle_outcome<H: CalibrationHost>(
+    job: &Job<H>,
     scope: &Scope,
     result: &anyhow::Result<PassOutcome>,
     now: Instant,
@@ -590,28 +597,29 @@ fn settle_outcome(
 }
 
 /// One pass over the rigs `scope` names, on the server's catalog context.
-fn run(
-    state: &AppState,
+fn run<H: CalibrationHost>(
+    state: &H,
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
     scope: &Scope,
     stop: &Stop,
 ) -> anyhow::Result<PassOutcome> {
     let Some(ctx) = state
         .all_databases()
         .into_iter()
-        .find(|ctx| ctx.key() == *path)
+        .find(|ctx| ctx.catalog().key() == *path)
     else {
         return Ok(Default::default());
     };
     let dir = ctx
+        .catalog()
         .cache()
         .ensure_category_dir(flat_groups::CACHE_CATEGORY)?;
     flat_groups::register_response_dir(Path::new(path), dir.clone());
     // The image folders are walked only when a light is looked for.
     let tree = OnceLock::new();
     let find_light = |name: &str| {
-        tree.get_or_init(|| ctx.get_directory_tree().ok())
+        tree.get_or_init(|| ctx.directory_tree().ok())
             .as_ref()
             .and_then(|tree| tree.find_file_first(name).cloned())
     };
@@ -621,10 +629,10 @@ fn run(
 /// [`run`] with the response folder and the light lookup given: the
 /// catalog is planned once, and the rigs are measured in turn, those a
 /// page shows first.
-fn run_with(
-    state: &AppState,
+fn run_with<H: CalibrationHost>(
+    state: &H,
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
     scope: &Scope,
     stop: &Stop,
     dir: &Path,
@@ -640,7 +648,7 @@ fn run_with(
     }
     let names: HashMap<String, String> = flat_rigs(&conn)?.into_iter().collect();
     let workers = PriorityWorkers::new(state, "", largest_flat_pixels(&conn), job);
-    let keep_going = || !state.shutdown.is_stopping() && !stop.requested();
+    let keep_going = || !state.shutdown().is_stopping() && !stop.requested();
     let yield_now = || workers.yield_now();
     let goes_first = |rig: &str| watched_in(job, rig);
     let mut progress = |at: &Progress<'_>| {
@@ -713,7 +721,11 @@ type RigList = (Instant, BTreeSet<String>);
 
 /// Whether the catalog at `path` records this rig. Read on a connection of
 /// its own, at most every [`RIG_LIST_TTL`], with the queue unlocked.
-fn catalog_has_rig(job: &Job, path: &psf_guard_core::catalog::CatalogKey, rig: &str) -> bool {
+fn catalog_has_rig<H: CalibrationHost>(
+    job: &Job<H>,
+    path: &psf_guard_core::catalog::CatalogKey,
+    rig: &str,
+) -> bool {
     let now = Instant::now();
     if let Some((read, rigs)) = &job.queue().known_rigs
         && now.saturating_duration_since(*read) < RIG_LIST_TTL
@@ -744,8 +756,12 @@ fn catalog_has_rig(job: &Job, path: &psf_guard_core::catalog::CatalogKey, rig: &
 /// paused, a retry waits or a pass runs. A rig the catalog does not
 /// record is ignored. Reads the catalog's rigs: call it off the request
 /// path.
-pub fn watch(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey, rig: &str) {
-    let job = job(state, path);
+pub fn watch<H: CalibrationHost>(
+    state: &Arc<H>,
+    path: &psf_guard_core::catalog::CatalogKey,
+    rig: &str,
+) {
+    let job = job(&**state, path);
     if !catalog_has_rig(&job, path, rig) {
         return;
     }
@@ -778,12 +794,16 @@ fn watch_at(queue: &mut Queue, rig: &str, at: Instant) {
 }
 
 /// Whether a page shows this rig's flats now.
-pub fn watched(state: &AppState, path: &psf_guard_core::catalog::CatalogKey, rig: &str) -> bool {
+pub fn watched<H: CalibrationHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+    rig: &str,
+) -> bool {
     watched_in(&job(state, path), rig)
 }
 
 /// Whether a page shows this rig's flats now, in `job`'s catalog.
-fn watched_in(job: &Job, rig: &str) -> bool {
+fn watched_in<H: CalibrationHost>(job: &Job<H>, rig: &str) -> bool {
     let now = Instant::now();
     job.queue()
         .watches
@@ -796,15 +816,15 @@ fn watched_in(job: &Job, rig: &str) -> bool {
 /// otherwise) and gives them back when it ends, so a person's work started
 /// meanwhile plans with its whole share; and each read first waits for
 /// interactive work a person started.
-struct PriorityWorkers<'a> {
-    state: &'a AppState,
+struct PriorityWorkers<'a, H: CalibrationHost> {
+    state: &'a H,
     rig: Mutex<String>,
     frame_pixels: Option<usize>,
-    job: &'a Job,
+    job: &'a Job<H>,
 }
 
-impl<'a> PriorityWorkers<'a> {
-    fn new(state: &'a AppState, rig: &str, frame_pixels: Option<usize>, job: &'a Job) -> Self {
+impl<'a, H: CalibrationHost> PriorityWorkers<'a, H> {
+    fn new(state: &'a H, rig: &str, frame_pixels: Option<usize>, job: &'a Job<H>) -> Self {
         Self {
             state,
             rig: Mutex::new(rig.to_string()),
@@ -842,7 +862,7 @@ impl<'a> PriorityWorkers<'a> {
     }
 }
 
-impl Workers for PriorityWorkers<'_> {
+impl<H: CalibrationHost> Workers for PriorityWorkers<'_, H> {
     fn run(&self, work: &mut (dyn FnMut() + Send)) {
         let priority = self.priority();
         let budget = psf_stacking::concurrency::plan_workers(
@@ -976,8 +996,8 @@ pub fn changed_rigs(before: Option<&RigState>, after: Option<&RigState>) -> Rigs
 /// Queue the flats of the rigs a change to the catalog at `path` touched,
 /// from its state before the change (read with [`rig_state_at`]), and its
 /// lights when `lights` say new ones came. Call it off the request path.
-pub fn queue_change(
-    state: &Arc<AppState>,
+pub fn queue_change<H: CalibrationHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
     before: Option<&RigState>,
     lights: bool,
@@ -986,7 +1006,7 @@ pub fn queue_change(
     if !scope.flats.is_empty() {
         // New frames record their sites as they come; any whose header
         // could not be read then is read by the frame-sites job.
-        crate::server::frame_sites::queue(state, path);
+        state.queue_frame_sites(path);
     }
     if lights {
         scope.merge(Scope::lights(Rigs::All));
@@ -1024,7 +1044,7 @@ pub fn rigs_to_measure_after(before: &RuleBook, after: &RuleBook) -> Rigs {
 /// Settings changed: queue measuring, in every catalog, for the rigs whose
 /// grouping changed. When grades changed too, every rig: the grading pass
 /// that follows may change which flats are in use. Reads nothing here.
-pub fn settings_changed(state: &Arc<AppState>, before: &RuleBook, after: &RuleBook) {
+pub fn settings_changed<H: CalibrationHost>(state: &Arc<H>, before: &RuleBook, after: &RuleBook) {
     let rigs = if before.grades_differ(after) {
         Rigs::All
     } else {
@@ -1037,8 +1057,8 @@ pub fn settings_changed(state: &Arc<AppState>, before: &RuleBook, after: &RuleBo
 /// may split elsewhere: grade the catalog again, since grading screens
 /// flats by session, and queue the rigs' measuring, which waits for grading
 /// and plans their sessions again. Reads nothing here.
-pub fn sites_found(
-    state: &Arc<AppState>,
+pub fn sites_found<H: CalibrationHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
     rigs: Vec<String>,
 ) {
@@ -1046,7 +1066,7 @@ pub fn sites_found(
     if rigs.is_empty() {
         return;
     }
-    psf_guard_calibration::quality::request(state, path);
+    crate::quality::request(state, path);
     queue(state, path, Scope::flats(rigs));
 }
 
@@ -1055,11 +1075,11 @@ pub fn sites_found(
 
 /// `GET /api/db/{db}/calibrations/flat-measure` — where flat measuring
 /// stands. The header and the page share this one poll.
-pub async fn get_status(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_status<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Json<ApiResponse<FlatMeasureStatus>> {
-    Json(ApiResponse::success(status(&state, &ctx.key())))
+    Json(ApiResponse::success(status(&*state, &ctx.catalog().key())))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1072,16 +1092,16 @@ pub struct WatchRequest {
 /// tier for [`WATCH_TTL`] and, rate-limited, queues a check that reads
 /// nothing when nothing is stale. It takes the gate of the other display
 /// calculations (`requires_write`), so a viewer who may compute may send it.
-pub async fn post_watch(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn post_watch<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(request): Json<WatchRequest>,
 ) -> Result<Json<ApiResponse<FlatMeasureStatus>>, AppError> {
     let rig = request.rig.trim();
     if rig.is_empty() || rig.len() > 64 {
         return Err(AppError::BadRequest("name one rig".into()));
     }
-    let (path, rig) = (ctx.key(), rig.to_string());
+    let (path, rig) = (ctx.catalog().key(), rig.to_string());
     // It may read the catalog's rigs: off the request path.
     let watching = Arc::clone(&state);
     let path = tokio::task::spawn_blocking(move || {
@@ -1090,7 +1110,7 @@ pub async fn post_watch(
     })
     .await
     .map_err(|error| AppError::InternalError(format!("noting the rig in view: {error}")))?;
-    Ok(Json(ApiResponse::success(status(&state, &path))))
+    Ok(Json(ApiResponse::success(status(&*state, &path))))
 }
 
 #[cfg(test)]

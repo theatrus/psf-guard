@@ -19,6 +19,10 @@ pub trait CalibrationHost:
     /// refresh finishes, so the health pass looks at files that turned up,
     /// went or moved.
     fn watch_catalog(self: &Arc<Self>, key: &CatalogKey);
+
+    /// Read the sites of new frames in the catalog at `key` whose headers
+    /// could not be read when they arrived.
+    fn queue_frame_sites(self: &Arc<Self>, key: &CatalogKey);
 }
 
 /// The calibration jobs of one server, one of each kind per catalog.
@@ -26,6 +30,7 @@ pub struct CalibrationJobs<H: CalibrationHost> {
     pub health: CatalogJobs<crate::health::CalibrationHealth<H>>,
     pub quality: CatalogJobs<crate::quality::CalibrationQuality<H>>,
     pub scope: CatalogJobs<crate::scope::ScopeWork<H>>,
+    pub flat_measure: CatalogJobs<crate::flat_measure::FlatMeasure<H>>,
 }
 
 impl<H: CalibrationHost> Default for CalibrationJobs<H> {
@@ -34,6 +39,7 @@ impl<H: CalibrationHost> Default for CalibrationJobs<H> {
             health: CatalogJobs::default(),
             quality: CatalogJobs::default(),
             scope: CatalogJobs::default(),
+            flat_measure: CatalogJobs::default(),
         }
     }
 }

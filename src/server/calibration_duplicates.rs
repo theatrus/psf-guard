@@ -727,7 +727,7 @@ fn plan_change(before: Option<&DuplicateReport>, after: &DuplicateReport) -> Pla
 /// what each project's lights get may have changed.
 fn after_repair(state: &Arc<AppState>, ctx: &DatabaseContext, rigs: Vec<String>) {
     let rigs = psf_stacking::calibration::flat_groups::job::Rigs::of(rigs);
-    crate::server::flat_measure::queue(
+    psf_guard_calibration::flat_measure::queue(
         state,
         &ctx.key(),
         psf_stacking::calibration::flat_groups::job::Scope::flats(rigs),

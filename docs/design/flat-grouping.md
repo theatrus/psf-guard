@@ -724,7 +724,7 @@ opens the rig's own value or the global one.
 - **Pictures**: the ratio picture goes through the preview queue
   (`GenKind::FlatRatio`), keyed by both responses, the stretch and the
   render version, and reports through the shared generation-status poll.
-- **Job**: `src/server/flat_measure.rs`, a tracked job of its own per
+- **Job**: `crates/calibration/src/flat_measure.rs`, a tracked job of its own per
   catalog (see [background jobs](background-jobs.md)), no longer a stage of
   the calibration quality pass. One `job::run` plans the catalog once, then
   takes each rig in turn through responses, comparisons and evidence,

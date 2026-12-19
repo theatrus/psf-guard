@@ -30,7 +30,8 @@ pub mod flat_group_use;
 pub mod flat_groups;
 #[cfg(test)]
 mod flat_history_tests;
-pub mod flat_measure;
+#[cfg(test)]
+mod flat_measure_tests;
 pub mod frame_files;
 pub mod frame_shapes;
 pub mod frame_sites;
@@ -582,7 +583,7 @@ async fn run_server_internal(
             );
             // Only what is unfinished or stale: a catalog that is up to date
             // reads no pixels.
-            crate::server::flat_measure::queue(
+            psf_guard_calibration::flat_measure::queue(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
                 psf_stacking::calibration::flat_groups::job::Scope::everything(),

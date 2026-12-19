@@ -178,7 +178,7 @@ paused, waits. Scan errors keep their own note above the list.
 
 A job with one runner per catalog implements `CatalogWork`
 (`crates/core/src/job_line/catalog.rs`) and stores its jobs in a
-`CatalogJobs`. Modelled on `src/server/flat_measure.rs`:
+`CatalogJobs`. Modelled on `crates/calibration/src/flat_measure.rs`:
 
 ```rust
 pub(crate) struct MyJob;
@@ -291,7 +291,7 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
 
 ## Jobs today, and the gaps
 
-- Flat measuring (`flat_measure.rs`) follows all of it.
+- Flat measuring (`psf_guard_calibration::flat_measure`) follows all of it.
 - Reading frame sites (`frame_sites.rs`) follows it for one catalog-wide
   scope: queued at start, after imports and hourly when frames marked away
   come due, retried while the server runs when the volume is away or a pass
