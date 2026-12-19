@@ -113,7 +113,7 @@ pub(super) async fn templates<S: Host>(
 /// tell, as one without a projects table, or when that is PSF Guard's own
 /// waiting profile, which holds only what PSF Guard wrote.
 pub(super) fn rig_profile(connection: &Connection, catalog_id: &str) -> Option<String> {
-    let reported = crate::server::rig_plugins::reported_profile(catalog_id);
+    let reported = crate::sync_plugin::reported_profile(catalog_id);
     match super::activation::resolve_profile(connection, reported.as_deref()) {
         Ok(Some(profile)) if !profile.eq_ignore_ascii_case(SYNC_PLACED_PROFILE) => Some(profile),
         Ok(_) => None,

@@ -193,7 +193,7 @@ pub(super) fn add_comets(
 ) {
     let sun = psf_guard_director_core::ephemeris::sun_position((now_seconds * 1000.0) as u64);
     let comets: Vec<SearchHit> =
-        crate::server::comets::find_comets(catalog, query, now_seconds, limit.div_ceil(2))
+        crate::comet_targets::find_comets(catalog, query, now_seconds, limit.div_ceil(2))
             .into_iter()
             .filter_map(|found| {
                 let (ra, dec) = (found.ra_degrees?, found.dec_degrees?);

@@ -202,7 +202,7 @@ fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
     cache_budget::configure(registry.storage.as_ref());
     noise_model::configure(registry.noise_model.as_ref());
     sky_map_admin::configure(registry.sky_maps.as_ref());
-    alerts::configure(registry.alerts.as_ref());
+    crate::alert_settings::configure(registry.alerts.as_ref());
 }
 
 /// Have this server's Seiza model runs lease their threads from the shared

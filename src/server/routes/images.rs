@@ -8,8 +8,9 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         .route("/images", get(handlers::get_images))
         .route(
             "/images/upload",
-            post(remote_upload::upload_image)
-                .layer(DefaultBodyLimit::max(remote_upload::MAX_MULTIPART_BYTES)),
+            post(remote_upload::upload_image).layer(DefaultBodyLimit::max(
+                crate::remote_upload_response::MAX_MULTIPART_BYTES,
+            )),
         )
         .route("/images/newest", get(handlers::get_newest_lights))
         .route("/images/{image_id}", get(handlers::get_image))

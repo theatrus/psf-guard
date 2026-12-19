@@ -697,7 +697,7 @@ fn stage(
     root: &std::path::Path,
     source: &std::path::Path,
     expected: &Artifact,
-    shutdown: &crate::server::shutdown::Shutdown,
+    shutdown: &crate::shutdown::Shutdown,
 ) -> Result<tempfile::NamedTempFile, Failure> {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Write};

@@ -244,6 +244,13 @@ pub(crate) trait Host: Send + Sync + 'static {
         headers: axum::http::HeaderMap,
         multipart: axum::extract::Multipart,
     ) -> impl Future<Output = Result<UploadAnswer, AppError>> + Send;
+    /// Send `alert` to every destination `settings` turns on, and report
+    /// what happened at each.
+    fn send_alert(
+        &self,
+        settings: &crate::alert_settings::AlertSettings,
+        alert: &crate::alert_message::Alert,
+    ) -> impl Future<Output = Vec<crate::alert_message::Delivery>> + Send;
     /// Store a plugin's star detection snapshot for the catalog
     /// `catalog_id`, as the Sync plugin's route does.
     fn store_plugin_snapshot(
@@ -382,6 +389,13 @@ impl<H: Host> Host for Arc<H> {
         multipart: axum::extract::Multipart,
     ) -> impl Future<Output = Result<UploadAnswer, AppError>> + Send {
         H::receive_director_image(self, slug, headers, multipart)
+    }
+    fn send_alert(
+        &self,
+        settings: &crate::alert_settings::AlertSettings,
+        alert: &crate::alert_message::Alert,
+    ) -> impl Future<Output = Vec<crate::alert_message::Delivery>> + Send {
+        (**self).send_alert(settings, alert)
     }
     fn store_plugin_snapshot(
         self: &Arc<Self>,

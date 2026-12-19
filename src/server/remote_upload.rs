@@ -21,6 +21,7 @@ use tokio::io::AsyncWriteExt;
 use crate::calibration::{self, CalibrationKind};
 use crate::commands::import::{self, ImportOptions, ImportOutcome};
 use crate::db_registry::RemoteImageUploadPlacement;
+use crate::remote_upload_response::MAX_IMAGE_BYTES;
 use crate::remote_upload_response::{
     RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
 };
@@ -29,11 +30,8 @@ use crate::server::database_context::open_scheduler_connection_with_flags;
 use crate::server::extract::DbContext;
 use crate::server::handlers::AppError;
 
-pub const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
 /// How long an upload waits for another import into the same database.
 const IMPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-
-pub const MAX_MULTIPART_BYTES: usize = MAX_IMAGE_BYTES as usize + 1024 * 1024;
 
 const DATABASE_ID_HEADER: &str = "x-psf-guard-database-id";
 const CONTENT_SHA256_HEADER: &str = "x-content-sha256";

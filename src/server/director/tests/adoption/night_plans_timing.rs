@@ -200,7 +200,7 @@ pub(super) async fn rigs() -> Rigs {
     let dir = TempDir::new().unwrap();
     let state = Arc::new(state(&dir, true));
     // No forecast is fetched: the stored ones stand.
-    state.set_forecast_client(crate::server::forecast::ForecastClient::new(
+    state.set_forecast_client(crate::forecast::ForecastClient::new(
         &crate::config::ForecastsConfig {
             open_meteo_url: Some("http://127.0.0.1:9".into()),
             ..Default::default()

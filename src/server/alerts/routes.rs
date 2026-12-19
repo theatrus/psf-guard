@@ -169,7 +169,7 @@ pub struct TestAlertRequest {
 pub async fn send_test_alert(
     State(state): State<Arc<AppState>>,
     Json(request): Json<TestAlertRequest>,
-) -> Result<Json<ApiResponse<deliver::Delivery>>, AppError> {
+) -> Result<Json<ApiResponse<crate::alert_message::Delivery>>, AppError> {
     let mut checked = AlertSettings {
         destinations: vec![request.destination],
         server_address: request.server_address,

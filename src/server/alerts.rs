@@ -23,9 +23,9 @@ pub mod routes;
 mod stacks;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -37,7 +37,6 @@ use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::state::AppState;
 
 pub(crate) use deliver::send_to_all;
-pub use deliver::Delivery;
 
 /// How long the job waits after the last change, so a batch of frames is
 /// checked once.
@@ -60,31 +59,8 @@ const GOAL_MEMORY_FOR: i64 = 24 * 60 * 60;
 /// The file that keeps what the job sent, in the database's cache folder.
 const MEMORY_FILE: &str = "alerts-state.json";
 
+use crate::alert_message::*;
 pub use crate::alert_settings::*;
-
-static CURRENT: RwLock<Option<AlertSettings>> = RwLock::new(None);
-
-/// Use the registry's alerts settings. A block that cannot be used leaves
-/// every alert off, with a warning.
-pub fn configure(stored: Option<&AlertSettings>) {
-    let usable = stored.and_then(|settings| {
-        settings
-            .clone()
-            .checked()
-            .inspect_err(|error| tracing::warn!("Alerts settings ignored ({error})"))
-            .ok()
-    });
-    *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = usable;
-}
-
-/// The alerts settings in force.
-pub fn current() -> AlertSettings {
-    CURRENT
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
-        .unwrap_or_default()
-}
 
 // ----------------------------------------------------------------------
 // The job
@@ -271,49 +247,6 @@ pub fn note_database(state: &Arc<AppState>, database_id: &str) {
 // The checks
 // ----------------------------------------------------------------------
 
-/// What an alert's memory entry is, so an alert no destination took can be
-/// forgotten.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum AlertKey {
-    /// A target and filter's bad frames: `target:filter`.
-    BadFrames(String),
-    /// A target's goal.
-    Goal(i32),
-    /// The targets a stacks-refreshed message announced.
-    Stacks(Vec<i32>),
-    /// A rig's plan for tonight. Its memory is the timer's own.
-    TonightsPlan,
-    Test,
-}
-
-/// One message to send.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Alert {
-    #[serde(skip)]
-    pub(crate) key: AlertKey,
-    /// The N.I.N.A. profile of the rig the alert is about: Chatstronomy
-    /// posts in the channels of the telescope paired from it.
-    #[serde(skip)]
-    pub(crate) profile_id: Option<String>,
-    /// A cached preview of the newest bad frame, for Chatstronomy.
-    #[serde(skip)]
-    pub(crate) preview: Option<PathBuf>,
-    /// `frames_turning_bad`, `goal_reached`, `stacks_refreshed`,
-    /// `tonights_plan` or `test`.
-    pub event: &'static str,
-    pub title: String,
-    pub message: String,
-    pub database: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub filter: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub link: Option<String>,
-    /// When PSF Guard noticed, in RFC 3339.
-    pub at: String,
-}
-
 /// A cheap summary of the catalog: it changes when frames arrive, grades
 /// change, or a plan's counts change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -412,25 +345,6 @@ impl Memory {
         std::fs::write(&temporary, serde_json::to_vec_pretty(self)?)?;
         std::fs::rename(&temporary, path)
     }
-}
-
-pub(crate) fn partial_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".partial");
-    path.with_file_name(name)
-}
-
-pub(crate) fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs() as i64)
-        .unwrap_or_default()
-}
-
-pub(crate) fn rfc3339(unix: i64) -> String {
-    chrono::DateTime::from_timestamp(unix, 0)
-        .unwrap_or_default()
-        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 /// What a check knows beyond the catalog.

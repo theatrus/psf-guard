@@ -3,6 +3,7 @@
 //! server. The `psf-guard` crate re-exports each module at its old path.
 
 pub mod acquisition_context;
+pub mod alert_message;
 pub mod alert_settings;
 pub mod astrobin;
 pub mod astrometry;
@@ -10,6 +11,7 @@ pub mod auth_registry;
 pub mod backup;
 pub mod catalog_identity;
 pub mod catalog_journal;
+pub mod comet_targets;
 pub mod commands;
 pub mod config;
 pub mod db_registry;

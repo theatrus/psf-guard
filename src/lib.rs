@@ -6,15 +6,15 @@ pub mod server;
 pub mod worker;
 // The modules below the server, at their old paths; see the crate.
 pub use psf_guard_core::{
-    acquisition_context, alert_settings, astrobin, astrometry, auth_registry, backup,
-    catalog_identity, catalog_journal, commands, config, db_registry, debug, ephemeris, file_body,
-    flat_history, forecast, frame_derivatives, frame_stars, grading, image_analysis,
-    imported_copies, nina_metadata, photometry, pixinsight, preview_format, processing_setups,
-    remote_audit, remote_upload_response, remote_upload_template, remote_work, renamed_lights,
-    satellites, schedule, scheduler_connection, scheduler_sync, sequence_analysis, server_files,
-    shutdown, sky_map_install, sky_maps, sky_preview, slug, spatial_analysis, star_detection,
-    studio_documents, studio_home, sync_plugin, sync_sequence, template_repeats, ts_guids, ts_sync,
-    user_preferences, wbpp_output, web_step_defaults, zero_point,
+    acquisition_context, alert_message, alert_settings, astrobin, astrometry, auth_registry,
+    backup, catalog_identity, catalog_journal, comet_targets, commands, config, db_registry, debug,
+    ephemeris, file_body, flat_history, forecast, frame_derivatives, frame_stars, grading,
+    image_analysis, imported_copies, nina_metadata, photometry, pixinsight, preview_format,
+    processing_setups, remote_audit, remote_upload_response, remote_upload_template, remote_work,
+    renamed_lights, satellites, schedule, scheduler_connection, scheduler_sync, sequence_analysis,
+    server_files, shutdown, sky_map_install, sky_maps, sky_preview, slug, spatial_analysis,
+    star_detection, studio_documents, studio_home, sync_plugin, sync_sequence, template_repeats,
+    ts_guids, ts_sync, user_preferences, wbpp_output, web_step_defaults, zero_point,
 };
 pub use psf_studio_core::verified_download;
 

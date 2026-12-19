@@ -1,5 +1,11 @@
-//! What the server answers a remote client that uploaded an image: where it
-//! went, and the light or calibration frame it became.
+//! How large an image a remote client may upload, and what the server
+//! answers: where the image went, and the light or calibration frame it
+//! became.
+
+/// The largest frame a remote client may upload, in bytes.
+pub const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
+/// The largest upload request body: one frame plus room for its form fields.
+pub const MAX_MULTIPART_BYTES: usize = MAX_IMAGE_BYTES as usize + 1024 * 1024;
 
 use serde::Serialize;
 

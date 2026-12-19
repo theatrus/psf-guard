@@ -7,7 +7,8 @@
 //! nights already sent, in each rig database's cache folder.
 
 use super::*;
-use crate::server::alerts::{self, Alert, AlertKey, AlertSettings};
+use crate::alert_message::{self, Alert, AlertKey};
+use crate::alert_settings::{self, AlertSettings};
 use crate::server::director::Host;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -72,7 +73,7 @@ impl Memory {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let temporary = alerts::partial_path(path);
+        let temporary = alert_message::partial_path(path);
         std::fs::write(&temporary, serde_json::to_vec_pretty(self)?)?;
         std::fs::rename(&temporary, path)
     }
@@ -110,7 +111,7 @@ fn standing(dusk_ms: Option<u64>, now_ms: u64, lead_ms: u64) -> Standing {
 
 /// One look: send the plan for tonight for each rig whose dusk is near.
 pub(in crate::server::director) async fn look<S: Host>(state: Arc<S>) {
-    look_with(&state, &alerts::current()).await;
+    look_with(&state, &alert_settings::current()).await;
 }
 
 /// One look with these alerts settings.
@@ -200,7 +201,7 @@ pub(in crate::server::director) async fn look_with<S: Host>(
             continue;
         }
         let alert = tonight.alert(settings, now);
-        let deliveries = alerts::send_to_all(settings, &alert).await;
+        let deliveries = state.send_alert(settings, &alert).await;
         for delivery in deliveries.iter().filter(|delivery| !delivery.sent) {
             tracing::warn!(
                 rig = %tonight.rig,
@@ -343,7 +344,7 @@ impl Tonight {
                     self.rig_id, self.date
                 )
             }),
-            at: alerts::rfc3339((now_ms / 1000) as i64),
+            at: alert_message::rfc3339((now_ms / 1000) as i64),
         }
     }
 

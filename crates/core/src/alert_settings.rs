@@ -3,6 +3,7 @@
 //! reads them.
 
 use std::collections::BTreeSet;
+use std::sync::{PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -330,4 +331,28 @@ impl std::fmt::Debug for Pairing {
             .field("device_id", &self.device_id)
             .finish_non_exhaustive()
     }
+}
+
+static CURRENT: RwLock<Option<AlertSettings>> = RwLock::new(None);
+
+/// Use the registry's alerts settings. A block that cannot be used leaves
+/// every alert off, with a warning.
+pub fn configure(stored: Option<&AlertSettings>) {
+    let usable = stored.and_then(|settings| {
+        settings
+            .clone()
+            .checked()
+            .inspect_err(|error| tracing::warn!("Alerts settings ignored ({error})"))
+            .ok()
+    });
+    *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = usable;
+}
+
+/// The alerts settings in force.
+pub fn current() -> AlertSettings {
+    CURRENT
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default()
 }

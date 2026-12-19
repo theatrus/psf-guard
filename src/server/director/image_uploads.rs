@@ -87,7 +87,7 @@ fn upload_state(database: Option<&dyn Catalog>) -> UploadState {
     UploadState {
         enabled: reason.is_none(),
         reason,
-        max_bytes: crate::server::remote_upload::MAX_IMAGE_BYTES,
+        max_bytes: crate::remote_upload_response::MAX_IMAGE_BYTES,
     }
 }
 

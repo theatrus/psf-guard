@@ -202,7 +202,7 @@ pub(super) fn require_plugin_support(
     program: &Program,
     headers: &HeaderMap,
 ) -> Result<(), PullError> {
-    let supports = |capability| crate::server::rig_plugins::plugin_supports(headers, capability);
+    let supports = |capability| crate::sync_plugin::plugin_supports(headers, capability);
     if program
         .assignment
         .goals

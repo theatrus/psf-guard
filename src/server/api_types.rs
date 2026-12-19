@@ -410,8 +410,8 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::server::sky_coverage::SkyCoverageResponse>(),
             declaration::<crate::server::api::OverallStatsResponse>(),
             declaration::<crate::server::api::RecentActivity>(),
-            declaration::<crate::server::comets::CometSource>(),
-            declaration::<crate::server::comets::TargetComet>(),
+            declaration::<crate::comet_targets::CometSource>(),
+            declaration::<crate::comet_targets::TargetComet>(),
         ]],
     ),
     (
@@ -820,7 +820,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::remote_work::rc_astro::LicenseReport>(),
             declaration::<crate::remote_work::rc_astro::LicenseCheck>(),
             declaration::<crate::server::workers::license::CheckStatus>(),
-            declaration::<crate::server::comets::CometMatch>(),
+            declaration::<crate::comet_targets::CometMatch>(),
         ]],
     ),
     (
@@ -862,7 +862,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::alert_settings::TonightsPlan>(),
             declaration::<crate::alert_settings::AlertSettings>(),
             declaration::<crate::server::alerts::routes::AlertSettingsResponse>(),
-            declaration::<crate::server::alerts::deliver::Delivery>(),
+            declaration::<crate::alert_message::Delivery>(),
         ]],
     ),
     (

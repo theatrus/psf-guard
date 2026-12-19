@@ -222,7 +222,7 @@ async fn review<S: Host>(
             let slug = catalog.id().to_string();
             let path = catalog.database_path().to_string();
             tokio::task::spawn_blocking(move || {
-                let reported = crate::server::rig_plugins::reported_profile(&slug);
+                let reported = crate::sync_plugin::reported_profile(&slug);
                 read_frames(&path, reported.as_deref(), span)
             })
             .await

@@ -1100,7 +1100,7 @@ fn target_comets(
     };
     let mut comets = HashMap::new();
     for target_id in target_ids {
-        let Some(name) = crate::server::comets::target_comet(conn, Ok(catalog), target_id)?.comet
+        let Some(name) = crate::comet_targets::target_comet(conn, Ok(catalog), target_id)?.comet
         else {
             continue;
         };

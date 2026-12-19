@@ -5,8 +5,8 @@
 
 use super::night_plans::Runtime;
 use crate::db_registry::{RemoteClientKind, RemoteImageUploadConfig};
-use crate::server::remote_audit::{AuditAction, AuditOutcome, RemoteAuditLog};
-use crate::server::rig_plugins::SyncContact;
+use crate::remote_audit::{AuditAction, AuditOutcome, RemoteAuditLog};
+use crate::sync_plugin::SyncContact;
 use psf_guard_director_meta::client::Client;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};

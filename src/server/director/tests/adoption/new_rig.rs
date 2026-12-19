@@ -595,7 +595,7 @@ async fn activation_warns_when_a_template_filter_is_not_on_the_typed_list() {
 
 #[tokio::test]
 async fn live_reports_a_sync_rig_that_sends_captures_but_pulls_no_planning() {
-    use crate::server::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let a = activated().await;
     pair_sync_plugin(&a);
     preview_and_apply(&a).await;

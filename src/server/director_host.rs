@@ -225,6 +225,13 @@ impl Host for AppState {
             previews.start_unattended(key, label)
         }
     }
+    async fn send_alert(
+        &self,
+        settings: &crate::alert_settings::AlertSettings,
+        alert: &crate::alert_message::Alert,
+    ) -> Vec<crate::alert_message::Delivery> {
+        crate::server::alerts::send_to_all(settings, alert).await
+    }
     async fn store_plugin_snapshot(
         self: &Arc<Self>,
         catalog_id: String,

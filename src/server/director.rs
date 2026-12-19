@@ -864,7 +864,7 @@ pub(super) fn routes<S: Host>() -> Router<Arc<S>> {
         .route(
             "/rigs/{rig}/images",
             axum::routing::post(image_uploads::upload::<S>).layer(DefaultBodyLimit::max(
-                crate::server::remote_upload::MAX_MULTIPART_BYTES,
+                crate::remote_upload_response::MAX_MULTIPART_BYTES,
             )),
         )
         .route(
@@ -1314,8 +1314,8 @@ pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaratio
         declaration::<psf_guard_director_meta::activation::ActivatedRig>(),
         declaration::<psf_guard_director_meta::activation::ActivatedTarget>(),
         declaration::<psf_guard_director_meta::activation::Activation>(),
-        declaration::<crate::server::remote_audit::AuditAction>(),
-        declaration::<crate::server::remote_audit::AuditOutcome>(),
+        declaration::<crate::remote_audit::AuditAction>(),
+        declaration::<crate::remote_audit::AuditOutcome>(),
         declaration::<psf_guard_director_core::bandpass::Bandpass>(),
         declaration::<psf_guard_director_core::bandpass::BandpassKind>(),
         declaration::<psf_guard_director_core::program::Binning>(),
@@ -1347,7 +1347,7 @@ pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaratio
         declaration::<psf_guard_director_core::visibility::Horizon>(),
         declaration::<psf_guard_director_core::visibility::HorizonPoint>(),
         declaration::<psf_guard_director_meta::activation::InactiveRig>(),
-        declaration::<crate::server::remote_audit::LatestAction>(),
+        declaration::<crate::remote_audit::LatestAction>(),
         declaration::<psf_guard_director_core::framing::layout::Layout>(),
         declaration::<psf_guard_director_meta::profile::Limits>(),
         declaration::<psf_guard_director_core::framing::measured::MeasuredGeometry>(),

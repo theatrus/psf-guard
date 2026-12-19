@@ -402,7 +402,7 @@ async fn check_in_stores_receipts_once_acknowledges_cursors_and_status_feeds_the
 
 #[tokio::test]
 async fn the_live_list_shows_what_the_sync_plugin_last_did_and_its_sequence() {
-    use crate::server::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let a = activated().await;
     let (_, listed) = call(&a.f.app, "GET", "/rigs/status", Value::Null, None).await;
     let row = |listed: &Value| {

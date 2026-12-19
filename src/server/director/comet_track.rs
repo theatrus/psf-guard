@@ -82,7 +82,7 @@ impl CometOrbits {
             return Ok(None);
         };
         let catalog = self.catalog.as_deref().map_err(String::as_str);
-        crate::server::comets::target_comet(connection, catalog, id)
+        crate::comet_targets::target_comet(connection, catalog, id)
             .map(|comet| comet.comet)
             .map_err(|error| format!("{error:?}"))
     }

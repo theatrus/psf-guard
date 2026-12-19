@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::deliver::Delivery;
 use super::{Alert, Destination};
+use crate::alert_message::Delivery;
 use crate::models::AcquiredImage;
 use crate::server::database_context::DatabaseContext;
 

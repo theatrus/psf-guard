@@ -527,7 +527,7 @@ fn recent_file_names(connection: &Connection) -> Option<Vec<String>> {
         .query_map([HEADER_CANDIDATES as i64], |row| row.get::<_, String>(0))
         .ok()?
         .filter_map(Result::ok)
-        .filter_map(|metadata| super::super::handlers::filename_from_metadata(&metadata))
+        .filter_map(|metadata| crate::nina_metadata::filename_from_metadata(&metadata))
         .collect();
     Some(names)
 }

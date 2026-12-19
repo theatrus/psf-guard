@@ -3,30 +3,11 @@
 
 use std::time::Duration;
 
-use serde::Serialize;
-
 use super::{chatstronomy, Alert, AlertSettings, Destination, DestinationKind};
+use crate::alert_message::Delivery;
 
 /// How long one destination may take to accept a message.
 const TIMEOUT: Duration = Duration::from_secs(15);
-
-/// What happened when a message went to one destination.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema, ts_rs::TS)]
-#[ts(rename = "AlertDelivery")]
-pub struct Delivery {
-    /// The destination's name.
-    pub destination: String,
-    pub sent: bool,
-    /// The HTTP status the destination answered with, when it answered.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub status: Option<u16>,
-    /// Why the message was not sent. Never the body of the destination's
-    /// reply, which may echo its address.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub error: Option<String>,
-}
 
 pub(super) fn client() -> reqwest::Client {
     reqwest::Client::builder()
