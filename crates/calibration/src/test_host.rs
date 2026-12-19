@@ -213,13 +213,15 @@ impl StackCatalogs for TestHost {
     }
 }
 
+impl psf_guard_core::host::CatalogWatch for TestHost {
+    fn watch_catalog(self: &Arc<Self>, key: &CatalogKey) {
+        self.watched.lock().unwrap().push(key.clone());
+    }
+}
+
 impl CalibrationHost for TestHost {
     fn calibration_jobs(&self) -> &CalibrationJobs<Self> {
         &self.calibration
-    }
-
-    fn watch_catalog(self: &Arc<Self>, key: &CatalogKey) {
-        self.watched.lock().unwrap().push(key.clone());
     }
 
     fn calibration_preview_status(

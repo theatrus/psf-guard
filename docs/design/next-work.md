@@ -597,7 +597,7 @@ them director tests. Three groups of its modules have clear edges:
 |---|---|---|---|
 | `psf-guard-sync` (exists; gains routes) | `ts_sync`, `scheduler_sync_run`, `sync_preview`, `remote_sync`, `remote_upload`, `remote_upload_layout`, `peers`, `pairing`, `sync_client` | 11,000 | the job line, the remote-intake and transfer state, the registry file, opening a catalog, the shutdown hold and the person's-work guard |
 | `psf-guard-calibration` (new) | `calibration_*`, `flat_*`, `master_cleanup`, `wbpp_queue`, `wbpp_run`, `wbpp_storage` | 20,000 | the calibration catalog, the job line, previews of masters, the registry file |
-| `psf-guard-catalog` (new; Guard) | `organization`, `handlers`, `previews`, `preview_queue`, `preview_pregeneration`, `quality_scans`, `quality_scan_work`, `sky_coverage`, `target_position(s)`, `frame_files`, `frame_sites`, `frame_shapes`, `reject_removal`, `project_removal`, `catalog_upkeep`, `catalog_files`, `import_run`, `autoimport`, `cache_budget` | 24,000 | most of the server's state |
+| `psf-guard-catalog` (new; Guard) | `organization`, `handlers`, `previews`, `preview_queue`, `preview_pregeneration`, `quality_scans`, `quality_scan_work`, `sky_coverage`, `target_position(s)`, `frame_files`, `frame_sites`, `frame_shapes`, `reject_removal`, `project_removal`, `catalog_files`, `import_run`, `autoimport`, `cache_budget` | 24,000 | most of the server's state |
 
 The root crate keeps the server's startup and state, sign-in, the route
 list, the job rows, the API type export, MCP, alerts and the director
@@ -771,7 +771,10 @@ steps:
    removal (`reject_removal`, done 2026-12-19, through an
    `OrganizedCatalog`: the refresh trait plus the organization lock and
    spatial metrics, with a route extractor; the host reports changed rows
-   and the frames collaborations report), `project_removal`, `catalog_upkeep`, `catalog_files`,
+   and the frames collaborations report), catalog upkeep
+   (`catalog_upkeep`, done 2026-12-19; `watch_catalog` is now core's
+   `CatalogWatch`, shared with `CalibrationHost`), `project_removal`,
+   `catalog_files`,
    `cache_budget`, the preview queue and pre-generation, quality scans,
    and imports. `CatalogHost` takes core's small traits as supertraits and
    adds only what no other crate needs.

@@ -1754,7 +1754,7 @@ fn working_out_flat_group_use_is_an_automatic_row_while_it_runs() {
 
 #[test]
 fn catalog_upkeep_is_listed_while_it_runs() {
-    use crate::server::catalog_upkeep::{UpkeepStage, UpkeepStatus};
+    use psf_guard_catalog::catalog_upkeep::{UpkeepStage, UpkeepStatus};
     let upkeep = |stage, done, total| DatabaseState {
         upkeep: UpkeepStatus { stage, done, total },
         ..db("a", "Askar")

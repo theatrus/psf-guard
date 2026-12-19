@@ -383,7 +383,7 @@ pub struct DatabaseState {
     pub header_reads: Option<(usize, usize)>,
     /// Whether what the flat groups feed is being worked out.
     pub flat_use: bool,
-    pub upkeep: crate::server::catalog_upkeep::UpkeepStatus,
+    pub upkeep: psf_guard_catalog::catalog_upkeep::UpkeepStatus,
     /// An import that writes, while it runs. A preview is listed with the
     /// previews.
     pub import: Option<crate::server::import_job::ImportJobProgress>,
@@ -991,7 +991,7 @@ fn pregeneration_row(db: &DatabaseState) -> JobRow {
 /// pairing calibrated copies with their lights. Always automatic. Reading
 /// readout modes gets a row only once it has frames to read.
 fn upkeep_row(db: &DatabaseState) -> Option<JobRow> {
-    use crate::server::catalog_upkeep::UpkeepStage;
+    use psf_guard_catalog::catalog_upkeep::UpkeepStage;
     let upkeep = &db.upkeep;
     let (title, detail) = match upkeep.stage {
         UpkeepStage::Idle => return None,
@@ -2200,7 +2200,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             health: psf_guard_calibration::health::progress(&**state, &ctx.key()),
             header_reads: psf_guard_calibration::scope::header_reads(&**state, &ctx.key()),
             flat_use: psf_guard_calibration::flat_group_use::refreshing(&**state, &ctx.key()),
-            upkeep: crate::server::catalog_upkeep::status(state, &ctx.key()),
+            upkeep: psf_guard_catalog::catalog_upkeep::status(&**state, &ctx.key()),
             import: Some(crate::server::import_job::progress_snapshot(
                 &ctx.jobs.import_job,
             ))

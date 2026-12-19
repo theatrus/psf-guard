@@ -4,13 +4,16 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
 
-use psf_guard_core::host::{InteractiveWork, ServerRuntime};
+use psf_guard_core::host::{CatalogWatch, InteractiveWork, ServerRuntime};
 use psf_guard_core::job_line::catalog::CatalogJobs as Jobs;
 use psf_guard_stack_preview::host::StackCatalogs;
 
-/// The server the catalog work runs in: its open catalogs, interactive
-/// work and shutdown, and the catalog jobs.
-pub trait CatalogHost: Sized + InteractiveWork + ServerRuntime + StackCatalogs {
+/// The server the catalog work runs in: its open catalogs and the
+/// refreshes it hears about, interactive work and shutdown, and the
+/// catalog jobs.
+pub trait CatalogHost:
+    Sized + InteractiveWork + ServerRuntime + CatalogWatch + StackCatalogs
+{
     /// The catalog jobs, one of each kind per catalog.
     fn catalog_jobs(&self) -> &CatalogJobs<Self>;
 
@@ -32,6 +35,7 @@ pub trait CatalogHost: Sized + InteractiveWork + ServerRuntime + StackCatalogs {
 pub struct CatalogJobs<H: CatalogHost> {
     pub target_positions: Jobs<crate::target_positions::TargetPositions<H>>,
     pub reject_removal: Jobs<crate::reject_removal::RejectRemoval<H>>,
+    pub catalog_upkeep: Jobs<crate::catalog_upkeep::CatalogUpkeep<H>>,
 }
 
 impl<H: CatalogHost> Default for CatalogJobs<H> {
@@ -39,6 +43,7 @@ impl<H: CatalogHost> Default for CatalogJobs<H> {
         Self {
             target_positions: Jobs::default(),
             reject_removal: Jobs::default(),
+            catalog_upkeep: Jobs::default(),
         }
     }
 }

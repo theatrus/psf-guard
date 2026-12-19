@@ -391,7 +391,7 @@ impl psf_guard_catalog::refresh::CatalogRefresh for DatabaseContext {
             return;
         };
         if build == psf_guard_catalog::refresh::TreeBuild::OnDemand {
-            crate::server::catalog_upkeep::tree_published(
+            psf_guard_catalog::catalog_upkeep::tree_published(
                 &state,
                 &self.key(),
                 Arc::clone(tree),
@@ -637,13 +637,15 @@ impl psf_guard_catalog::organized::OrganizedCatalog for DatabaseContext {
     }
 }
 
+impl psf_guard_core::host::CatalogWatch for AppState {
+    fn watch_catalog(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
+        self.link_contexts(key);
+    }
+}
+
 impl psf_guard_calibration::host::CalibrationHost for AppState {
     fn calibration_jobs(&self) -> &psf_guard_calibration::host::CalibrationJobs<Self> {
         &self.jobs.catalogs.calibration
-    }
-
-    fn watch_catalog(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
-        self.link_contexts(key);
     }
 
     fn calibration_preview_status(

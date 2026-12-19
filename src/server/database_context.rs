@@ -13,17 +13,10 @@ use psf_guard_catalog::files::CatalogFiles;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
 use tokio::sync::Mutex as TokioMutex;
 
 // How the server opens its catalogs; see the module.
 use psf_guard_core::scheduler_connection::open_scheduler_connection;
-
-/// How long the index build waits for the catalog's write lock before giving
-/// up for now. Deliberately short: a Sync apply or an upload may be saving
-/// frames into this file, and a query that scans is far better than a
-/// capture that waits.
-pub(crate) const INDEX_BUILD_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 use psf_guard_core::catalog::lock_recover;
 

@@ -11,7 +11,6 @@ pub mod catalog_files;
 pub mod catalog_install;
 pub mod catalog_jobs;
 pub mod catalog_refresh;
-pub mod catalog_upkeep;
 pub mod comets;
 pub mod database_context;
 mod director_host;
@@ -553,7 +552,7 @@ async fn run_server_internal(
             })
             .unwrap_or_default();
         for path in paths {
-            crate::server::catalog_upkeep::start(
+            psf_guard_catalog::catalog_upkeep::start(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
             );

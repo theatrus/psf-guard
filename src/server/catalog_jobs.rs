@@ -23,7 +23,6 @@ pub struct CatalogJobRegistry {
     pub(crate) catalog: psf_guard_catalog::host::CatalogJobs<AppState>,
     pub(crate) arrivals: CatalogJobs<crate::server::quality_arrival::Arrivals>,
     pub(crate) alerts: CatalogJobs<crate::server::alerts::Alerts>,
-    pub(crate) catalog_upkeep: CatalogJobs<crate::server::catalog_upkeep::CatalogUpkeep>,
     pub(crate) backups: CatalogJobs<crate::server::backup_job::Backups>,
     pub(crate) ts_sync:
         CatalogJobs<psf_guard_sync::ts_sync_run::TsSyncWork<crate::server::state::AppState>>,

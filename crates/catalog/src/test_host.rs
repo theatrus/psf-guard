@@ -3,7 +3,7 @@
 //! stack-preview crate's test catalog.
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use psf_guard_core::compute::{Compute, InteractiveJobGuard};
@@ -22,6 +22,8 @@ pub struct TestHost {
     pub catalog_jobs: CatalogJobs<TestHost>,
     pub work: Compute,
     pub shutdown: Arc<Shutdown>,
+    /// The catalogs asked to report their directory refreshes, in order.
+    pub watched: Mutex<Vec<psf_guard_core::catalog::CatalogKey>>,
 }
 
 impl TestHost {
@@ -33,6 +35,7 @@ impl TestHost {
             catalog_jobs: CatalogJobs::default(),
             work: Compute::default(),
             shutdown: Arc::default(),
+            watched: Mutex::default(),
         }
     }
 }
@@ -94,6 +97,12 @@ impl StackCatalogs for TestHost {
             .unwrap()
             .get(id)
             .map(|catalog| Arc::clone(catalog) as Arc<dyn StackCatalog>)
+    }
+}
+
+impl psf_guard_core::host::CatalogWatch for TestHost {
+    fn watch_catalog(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
+        self.watched.lock().unwrap().push(key.clone());
     }
 }
 
