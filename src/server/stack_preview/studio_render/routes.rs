@@ -23,6 +23,8 @@
 //! editor's Studio token. No
 //! handler renders: each queues a job and answers.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::sync::Arc;
 
 use axum::{
@@ -78,10 +80,10 @@ fn priority_of(asked: Option<AskedPriority>, access: Option<&RequestAccess>) -> 
 
 /// Whether the request may read a failure in full, with the server's
 /// paths: see [`RequestAccess::manages`].
-fn manages(access: &Option<Extension<RequestAccess>>, state: &AppState) -> bool {
+fn manages<S: StackHost>(access: &Option<Extension<RequestAccess>>, state: &S) -> bool {
     RequestAccess::manages(
         access.as_ref().map(|Extension(access)| access),
-        state.access.database_management_allowed(),
+        state.database_management_allowed(),
     )
 }
 
@@ -123,8 +125,8 @@ pub(crate) fn parse_place(text: Option<&str>) -> Result<Place, AppError> {
 
 /// Which document a request names. A draft the server no longer has is
 /// not found, and the page posts it again.
-fn wanted(
-    state: &AppState,
+fn wanted<S: StackHost>(
+    state: &S,
     database_id: &str,
     document_id: &str,
     revision: Option<u32>,
@@ -233,8 +235,8 @@ async fn serve(
 }
 
 /// `GET /studio-documents/{id}/render`
-pub async fn render_route(
-    State(state): State<Arc<AppState>>,
+pub async fn render_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
@@ -270,8 +272,8 @@ pub async fn render_route(
 }
 
 /// `GET /studio-documents/{id}/render/status`
-pub async fn render_status_route(
-    State(state): State<Arc<AppState>>,
+pub async fn render_status_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
@@ -283,7 +285,7 @@ pub async fn render_status_route(
     let output = Output::Preview(query.size.unwrap_or_default());
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        job_state.jobs.stack_previews.studio_renders.status(
+        job_state.stack_previews().studio_renders.status(
             &job_state,
             &job_ctx,
             StatusQuery {
@@ -386,8 +388,8 @@ fn code_of(error: &AppError) -> u16 {
 
 /// Where one picture of a batch stands, as the status route answers for
 /// the same fields. A refusal is the item's answer, not the batch's.
-fn batch_status(
-    state: &Arc<AppState>,
+fn batch_status<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<crate::server::database_context::DatabaseContext>,
     item: &StatusItem,
     manages: bool,
@@ -424,7 +426,7 @@ fn batch_status(
             return refused(error, gone);
         }
     };
-    let status = state.jobs.stack_previews.studio_renders.status(
+    let status = state.stack_previews().studio_renders.status(
         state,
         ctx,
         StatusQuery {
@@ -461,8 +463,8 @@ fn batch_status(
 /// poller. A read, although it is a POST: it queues nothing, as the status
 /// route of one picture queues nothing, and the auth middleware allows it
 /// to a reader. At most [`MAX_STATUS_REQUESTS`] pictures a call.
-pub async fn render_status_batch_route(
-    State(state): State<Arc<AppState>>,
+pub async fn render_status_batch_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Json(body): Json<StatusBatch>,
@@ -509,8 +511,8 @@ pub struct DraftAnswer {
 /// so the work is theirs. 200 when the picture is in the cache and 202
 /// while it is made; either way the answer names the draft, and the image
 /// is read with `GET …/render?draft=`.
-pub async fn render_draft_route(
-    State(state): State<Arc<AppState>>,
+pub async fn render_draft_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
@@ -524,7 +526,7 @@ pub async fn render_draft_route(
     let size = body.size.unwrap_or_default();
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let (asked, sha) = off_the_runtime(move || {
-        let line = &job_state.jobs.stack_previews.studio_renders;
+        let line = &job_state.stack_previews().studio_renders;
         // The picture must be there before its draft is kept.
         super::picture::load(&job_state, &job_ctx, &id, &Wanted::Newest)?;
         let draft = line.keep_draft(&job_ctx.id, &id, Draft::new(document));
@@ -599,8 +601,8 @@ fn export_answer(status: RenderStatus, format: ExportFormat) -> Response {
 /// once it is in the cache and, when asked, the project lists it for the
 /// revision. An export that could not be kept is answered as an error,
 /// with the reason.
-pub async fn export_route(
-    State(state): State<Arc<AppState>>,
+pub async fn export_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
@@ -613,7 +615,7 @@ pub async fn export_route(
     let by = asked_by(access);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        let line = &job_state.jobs.stack_previews.studio_renders;
+        let line = &job_state.stack_previews().studio_renders;
         line.ask(
             &job_state,
             &job_ctx,
@@ -647,8 +649,8 @@ pub async fn export_route(
 /// `GET /studio-documents/{id}/export`: where an export stands. It queues
 /// nothing. With `save_to_project`, the export is ready once the project
 /// lists it for the revision.
-pub async fn export_status_route(
-    State(state): State<Arc<AppState>>,
+pub async fn export_status_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
@@ -660,7 +662,7 @@ pub async fn export_status_route(
     let output = Output::Export(query.format);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        job_state.jobs.stack_previews.studio_renders.status(
+        job_state.stack_previews().studio_renders.status(
             &job_state,
             &job_ctx,
             StatusQuery {
@@ -679,8 +681,8 @@ pub async fn export_status_route(
 
 /// `GET /studio-documents/{id}/export/file`: an export's file, once it is
 /// rendered. Not found until then: the export is asked for with a POST.
-pub async fn export_file_route(
-    State(state): State<Arc<AppState>>,
+pub async fn export_file_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<ExportRequest>,

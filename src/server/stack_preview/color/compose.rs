@@ -1,6 +1,8 @@
 //! Composing the picture: registering the channels, preparing the inputs,
 //! and combining them.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::super::color_calibration;
 use super::super::color_calibration::{ColorCalibrationPlan, StackColorCalibrationOutcome};
 use super::calibrate::{
@@ -93,8 +95,8 @@ pub(super) struct ColorPlans<'a> {
     pub(super) comet_join: Option<&'a comet::CometJoinPlan>,
 }
 
-pub(super) fn compose_color(
-    state: &Arc<AppState>,
+pub(super) fn compose_color<S: StackHost>(
+    state: &Arc<S>,
     job: &StackColorJob,
     stack_root: &FsPath,
     plans: ColorPlans<'_>,
@@ -227,7 +229,7 @@ pub(super) fn compose_color(
         crate::concurrency::available_memory_bytes(),
     )?;
 
-    let priority = super::super::job_priority(state.jobs.stack_previews.is_automatic(&job.job_id));
+    let priority = super::super::job_priority(state.stack_previews().is_automatic(&job.job_id));
     let budget = crate::concurrency::plan_workers(None, &policy, priority, Some(pixels));
     let lease = state.lease_workers(priority, budget.workers);
     let pool = crate::concurrency::ComputePool::take("stack-color", lease.workers)
@@ -361,7 +363,7 @@ pub(super) fn compose_color(
                         ),
                         Event::ReferenceReady => {
                             progress.advance(phase, 1);
-                            state.jobs.stack_previews.update_color(&job.job_id, |current| {
+                            state.stack_previews().update_color(&job.job_id, |current| {
                                 current.processed_channels = 1;
                             });
                         }
@@ -384,7 +386,7 @@ pub(super) fn compose_color(
                                 registration.matched_stars
                             );
                             registered_transforms.insert(role, registration.transform);
-                            state.jobs.stack_previews.update_color(&job.job_id, |current| {
+                            state.stack_previews().update_color(&job.job_id, |current| {
                                 if let Some(current_source) = current
                                     .sources
                                     .iter_mut()
@@ -508,7 +510,7 @@ pub(super) fn compose_color(
                         ),
                         Event::Corrected { fit, fallback } => {
                             progress.advance(phase, 1);
-                            state.jobs.stack_previews.update_color(&job.job_id, |current| {
+                            state.stack_previews().update_color(&job.job_id, |current| {
                                 current.resolved_backgrounds.insert(role, fit.clone());
                                 if let Some(reason) = fallback {
                                     current
@@ -542,7 +544,7 @@ pub(super) fn compose_color(
         let mut calibration: Option<StackColorCalibrationOutcome> = None;
         let mut deferred_stages: Option<Vec<super::super::stretch::StackStretchRequest>> = None;
         let mut rgb_stars = None;
-        let open_catalog = || color_calibration::OpenedGaia::open(&state.astrometry);
+        let open_catalog = || color_calibration::OpenedGaia::open(&state.astrometry());
         let mut images = BTreeMap::new();
         images.insert(reference_role, reference_image);
         if reused_inputs {
@@ -694,7 +696,7 @@ pub(super) fn compose_color(
             match processing.color_rc_astro.as_ref() {
                 Some(config) if !color_rc_astro.chain.is_empty() => {
                     let result = run_color_rc_astro(
-                        &state.jobs.workers,
+                        &state.workers(),
                         ColorStep {
                             job,
                             stack_root,

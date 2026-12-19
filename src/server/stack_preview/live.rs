@@ -1,6 +1,8 @@
 //! Temporary card images of a running stack. Rendering stays on the build's
 //! leased pool, between preparation batches, without publishing a stack artifact.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -83,9 +85,9 @@ impl Cadence {
 }
 
 /// Show the running image at [`path`] on a channel's card.
-fn show(state: &AppState, job_id: &str, group: usize, accepted: u32) {
+fn show<S: StackHost>(state: &S, job_id: &str, group: usize, accepted: u32) {
     let revision = uuid::Uuid::new_v4();
-    state.jobs.stack_previews.update(job_id, |job| {
+    state.stack_previews().update(job_id, |job| {
         job.groups[group].live_preview = Some(LiveStackPreview {
             url: format!(
                 "/api/db/{}/stack-previews/{}/{}/preview?live=true&v={revision}",
@@ -97,8 +99,8 @@ fn show(state: &AppState, job_id: &str, group: usize, accepted: u32) {
 }
 
 /// Show a running image a worker sent on a channel's card.
-pub(super) fn show_received(
-    state: &AppState,
+pub(super) fn show_received<S: StackHost>(
+    state: &S,
     root: &Path,
     job_id: &str,
     group: usize,
@@ -135,8 +137,8 @@ pub(super) struct Publisher<'a> {
 }
 
 impl<'a> Publisher<'a> {
-    pub fn new(
-        state: &'a AppState,
+    pub fn new<S: StackHost>(
+        state: &'a S,
         root: &'a Path,
         job: &'a str,
         group: usize,

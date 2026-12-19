@@ -5,6 +5,8 @@
 //! that render, so a step that reads a pixel's neighborhood gives a preview
 //! what it gives an export.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -93,7 +95,7 @@ impl CatalogWork for StudioRenders {
     /// A stop ends the render before its file is written.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("a PSF Studio picture being rendered");
 
-    fn next(_: &AppState, _: &str, queue: &mut RenderQueue, _: Instant) -> Step<Turn> {
+    fn next<S: StackHost>(_: &S, _: &str, queue: &mut RenderQueue, _: Instant) -> Step<Turn> {
         // A person's pictures first, then the ones a page shows, each in
         // the order asked for.
         let Some(at) = (0..queue.pending.len())
@@ -115,8 +117,8 @@ impl CatalogWork for StudioRenders {
         Step::Run(turn)
     }
 
-    fn run(state: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
-        let line = &state.jobs.stack_previews.studio_renders;
+    fn run<S: StackHost>(state: &Arc<S>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
+        let line = &state.stack_previews().studio_renders;
         let halt = Halt {
             stop: stop.clone(),
             superseded: turn.superseded.clone(),
@@ -246,7 +248,7 @@ fn take_turns(
 /// new turn. The requests it replaces leave ([`take_turns`]). A request
 /// that a newer one in the line replaces ends as replaced: its picture
 /// was prepared after the newer one was asked for.
-pub(super) fn request(line: &StudioRenderLine, state: &Arc<AppState>, ask: Ask) {
+pub(super) fn request<S: StackHost>(line: &StudioRenderLine, state: &Arc<S>, ask: Ask) {
     let database_id = ask.ctx.id.clone();
     let job = line.renders.job(&database_id);
     let mut replaced = Vec::new();
@@ -401,8 +403,8 @@ enum Outcome {
 
 /// Renders the request's picture and writes its file and the record
 /// beside it. A file already in the cache is not rendered again.
-fn render(
-    state: &Arc<AppState>,
+fn render<S: StackHost>(
+    state: &Arc<S>,
     job: &CatalogJob<StudioRenders>,
     turn: &Turn,
     halt: &Halt,
@@ -631,8 +633,8 @@ fn file_sha256(path: &Path) -> Result<String, String> {
 /// the revision it was rendered from, as an export PSF Studio uploads is.
 /// With the rendered picture in hand, its small preview becomes the
 /// revision's.
-fn save_to_project(
-    state: &AppState,
+fn save_to_project<S: StackHost>(
+    state: &S,
     ask: &Ask,
     path: &Path,
     mut sidecar: Sidecar,

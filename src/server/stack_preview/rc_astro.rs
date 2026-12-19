@@ -10,6 +10,8 @@
 //! linear source and the stars image is stored beside it — so each can be
 //! stretched on its own.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::collections::BTreeMap;
 use std::path::Path as FsPath;
 use std::sync::Arc;
@@ -99,12 +101,12 @@ pub struct ProcessingCapabilities {
     pub seiza: crate::server::noise_model::SeizaInstall,
 }
 
-fn capabilities(state: &AppState) -> ProcessingCapabilities {
+fn capabilities<S: StackHost>(state: &S) -> ProcessingCapabilities {
     // The download first: one that reads as finished has already had this
     // server's tools probed again, so the providers include what it
     // installed.
     let seiza = crate::server::noise_model::install_state(state);
-    let providers = state.jobs.workers.providers();
+    let providers = state.workers().providers();
     let rc_astro: Vec<_> = providers
         .iter()
         .filter(|provider| steps::is_rc_astro(&provider.provider))
@@ -129,15 +131,15 @@ fn capabilities(state: &AppState) -> ProcessingCapabilities {
             .iter()
             .map(|provider| (provider.provider.clone(), provider.workers.clone()))
             .collect(),
-        error: state.jobs.workers.local_rc_astro_problem(),
+        error: state.workers().local_rc_astro_problem(),
         seiza,
         providers,
     }
 }
 
 /// GET /api/tools/processing, and GET /api/tools/rc-astro
-pub async fn get_rc_astro_capabilities(
-    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+pub async fn get_rc_astro_capabilities<S: StackHost>(
+    axum::extract::State(state): axum::extract::State<Arc<S>>,
 ) -> Result<Json<ApiResponse<ProcessingCapabilities>>, AppError> {
     let probed = Arc::clone(&state);
     // Spawns rc-astro, and opens ONNX Runtime when its library is installed.
@@ -155,7 +157,7 @@ pub async fn get_rc_astro_capabilities(
             schema.license_message = None;
         }
     }
-    if !state.access.database_management_allowed() {
+    if !state.database_management_allowed() {
         capabilities.executable = None;
         capabilities.seiza = capabilities.seiza.for_viewer();
     }

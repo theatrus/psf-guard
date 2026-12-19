@@ -1,6 +1,8 @@
 //! Reversible deconvolution and display-stretch variants rendered from cached
 //! linear stack FITS.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::{
     save_png_atomic, validate_job_id, StackPreviewImageQuery, StackPreviewImageSize,
     PREVIEW_MAX_DIMENSION,
@@ -1033,8 +1035,8 @@ impl From<PrepareError> for AppError {
     }
 }
 
-async fn prepare_run(
-    state: &Arc<AppState>,
+async fn prepare_run<S: StackHost>(
+    state: &Arc<S>,
     database_id: &str,
     source_key: &str,
     source_revision: &str,
@@ -1061,7 +1063,7 @@ async fn prepare_run(
         Some(config) => Some(
             tokio::task::spawn_blocking({
                 let state = Arc::clone(state);
-                move || super::rc_astro::schemas_for(&state.jobs.workers, &config)
+                move || super::rc_astro::schemas_for(&state.workers(), &config)
             })
             .await
             .map_err(|error| AppError::InternalError(format!("RC-Astro probe failed: {error}")))?
@@ -1139,8 +1141,8 @@ async fn prepare_run(
     })
 }
 
-pub(super) async fn apply_to_fits(
-    state: Arc<AppState>,
+pub(super) async fn apply_to_fits<S: StackHost>(
+    state: Arc<S>,
     database_id: String,
     stack_root: PathBuf,
     source: StretchSource,
@@ -1214,7 +1216,7 @@ pub(super) async fn apply_to_fits(
     {
         return Err(AppError::BadRequest(message));
     }
-    let Some(token) = state.jobs.stack_previews.stretch_runs.begin(&stretch_id) else {
+    let Some(token) = state.stack_previews().stretch_runs.begin(&stretch_id) else {
         // The same request is already computing; the caller polls.
         return Ok(StretchApplyOutcome::Pending { stretch_id });
     };
@@ -1222,14 +1224,14 @@ pub(super) async fn apply_to_fits(
         // A server stop, and a restart until the job journal has put the
         // line back, leave a run between two servers. The page keeps
         // polling and finds it again once it is back.
-        if state.shutdown.is_stopping() || !state.jobs.stack_previews.journal_restored.is_done() {
+        if state.shutdown().is_stopping() || !state.stack_previews().journal_restored.is_done() {
             return Ok(StretchApplyOutcome::Pending { stretch_id });
         }
         return Err(AppError::BadRequest(
             "Processing is no longer running; apply the settings again".into(),
         ));
     }
-    if state.shutdown.is_stopping() {
+    if state.shutdown().is_stopping() {
         return Err(AppError::Conflict(
             "The server is stopping; apply the processing again once it is back".into(),
         ));
@@ -1295,8 +1297,8 @@ struct StackLocation {
 /// belongs to the server, not to a request: it keeps going when the request
 /// ends, and the client polls with the same request. Returns the task and
 /// whether the run has to wait for the worker.
-fn start_run(
-    state: &Arc<AppState>,
+fn start_run<S: StackHost>(
+    state: &Arc<S>,
     stack: StackLocation,
     source: StretchSource,
     selection_path: PathBuf,
@@ -1320,7 +1322,7 @@ fn start_run(
     };
     // The run joins the line builds wait in, so the line, not the
     // semaphore, decides when it runs, and a person can move it there.
-    let (cancel, waits) = state.jobs.stack_previews.queue_processing(
+    let (cancel, waits) = state.stack_previews().queue_processing(
         &stretch_id,
         source.scope,
         operation.clone(),
@@ -1373,8 +1375,8 @@ fn start_run(
 /// id the browser polls with, so a page left open across the restart finds
 /// it. Steps of its RC-Astro chain that finished before the restart come from
 /// the cache.
-pub(super) async fn restore_run(
-    state: &Arc<AppState>,
+pub(super) async fn restore_run<S: StackHost>(
+    state: &Arc<S>,
     origin: super::journal::JournaledStackJob,
 ) -> Result<(), super::journal::NotRestored> {
     let result = restore_processing(state, origin.clone()).await;
@@ -1386,8 +1388,8 @@ pub(super) async fn restore_run(
     result
 }
 
-async fn restore_processing(
-    state: &Arc<AppState>,
+async fn restore_processing<S: StackHost>(
+    state: &Arc<S>,
     origin: super::journal::JournaledStackJob,
 ) -> Result<(), super::journal::NotRestored> {
     use super::journal::{JournaledStackJob, NotRestored};
@@ -1554,8 +1556,8 @@ pub(super) struct StackRevision<'a> {
 /// moves it up to the place it held. `still_wanted` is asked again once the
 /// tools are probed, under the selection lock, together with whether the
 /// revision's carry still waits: whatever a person did meanwhile wins.
-pub(super) async fn start_reapply(
-    state: &Arc<AppState>,
+pub(super) async fn start_reapply<S: StackHost>(
+    state: &Arc<S>,
     ctx: &super::DatabaseContext,
     stack: StackRevision<'_>,
     request: StackViewProcessingRequest,
@@ -1608,7 +1610,7 @@ pub(super) async fn start_reapply(
         update_carry(&selection_path, |_| ())?;
         return Ok(ReapplyStart::Done);
     }
-    let Some(token) = state.jobs.stack_previews.stretch_runs.begin(&stretch_id) else {
+    let Some(token) = state.stack_previews().stretch_runs.begin(&stretch_id) else {
         // A person's run of this very request is under way: it is the
         // re-apply.
         return Ok(ReapplyStart::Queued(stretch_id));
@@ -2021,8 +2023,8 @@ impl RunStop {
 /// caused: the job journal brings that run back after the restart. The
 /// answer is the response on success, so the request that started it can
 /// answer directly.
-fn submit_stretch_variant(
-    state: Arc<AppState>,
+fn submit_stretch_variant<S: StackHost>(
+    state: Arc<S>,
     ticket: ProcessingTicket,
     spec: ProcessingSpec,
 ) -> tokio::sync::oneshot::Receiver<Option<StackStretchPreview>> {
@@ -2064,7 +2066,7 @@ fn submit_stretch_variant(
         move |state, outcome| {
             let response = match outcome {
                 Ok(Ok(Processed::Cached(cached))) => {
-                    state.jobs.stack_previews.processing_completed(&log.run_id);
+                    state.stack_previews().processing_completed(&log.run_id);
                     super::reapply::run_finished(
                         state,
                         &log.run_id,
@@ -2078,7 +2080,7 @@ fn submit_stretch_variant(
                         log.short,
                         log.summary
                     );
-                    state.jobs.stack_previews.processing_completed(&log.run_id);
+                    state.stack_previews().processing_completed(&log.run_id);
                     super::reapply::run_finished(
                         state,
                         &log.run_id,
@@ -2146,7 +2148,7 @@ fn submit_stretch_variant(
             // which may bring a newer stack it would only be redone for. A
             // build still being prepared holds its whole project.
             let blocked_by = automatic
-                .then(|| state.jobs.stack_previews.processing_scope(&stretch_id))
+                .then(|| state.stack_previews().processing_scope(&stretch_id))
                 .flatten()
                 .map(|scope| {
                     vec![
@@ -2193,8 +2195,8 @@ impl RunLog {
     /// no failure: the run comes back from the journal, and a page still
     /// polling must not hear that it failed. A re-apply the server queued
     /// has nobody polling: its card hears through its selection instead.
-    fn park_failure(&self, state: &Arc<AppState>, message: String, by_stop: bool) {
-        let outcome = if by_stop && state.shutdown.is_stopping() {
+    fn park_failure<S: StackHost>(&self, state: &Arc<S>, message: String, by_stop: bool) {
+        let outcome = if by_stop && state.shutdown().is_stopping() {
             tracing::info!(
                 "Processing {} ({}) stopped for the server stop; it resumes after the restart",
                 self.short,
@@ -2276,7 +2278,7 @@ impl super::LineWork for ProcessingWork {
         let state = worker.server();
         let stop = RunStop {
             cancel: worker.stop_flag().clone(),
-            shutdown: Arc::clone(&state.shutdown),
+            shutdown: Arc::clone(&state.shutdown()),
         };
         let started = std::time::Instant::now();
         let rendered = render_fits_variant(
@@ -2395,8 +2397,8 @@ struct VariantSteps<'a> {
     color_calibration_plan: Option<&'a super::color_calibration::ColorCalibrationPlan>,
 }
 
-fn render_fits_variant(
-    state: &Arc<AppState>,
+fn render_fits_variant<S: StackHost>(
+    state: &Arc<S>,
     stack_root: &FsPath,
     stretch_id: &str,
     source_path: &FsPath,
@@ -2518,7 +2520,7 @@ fn render_fits_variant(
         rc_astro_outcome = Some(pool.install(|| {
             super::rc_astro::apply_rc_astro(
                 crate::server::workers::rc_astro::RcAstroRunner {
-                    workers: &state.jobs.workers,
+                    workers: &state.workers(),
                     person: priority == crate::concurrency::Priority::Interactive,
                 },
                 psf_studio_core::tools::chain::ChainSteps {
@@ -2556,7 +2558,7 @@ fn render_fits_variant(
                 .stack_previews
                 .stretch_runs
                 .report_stage(stretch_id, "Color calibration");
-            let open_catalog = || super::color_calibration::OpenedGaia::open(&state.astrometry);
+            let open_catalog = || super::color_calibration::OpenedGaia::open(&state.astrometry());
             // A starless image has nebula where the clipped cores were, which
             // rendering them neutral would grey out.
             let clipped = rc_astro_outcome

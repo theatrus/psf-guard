@@ -19,6 +19,8 @@
 //! This server stacks its own builds in process; only a worker on another
 //! machine claims this task.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::collections::BTreeMap;
 
 use super::integrate::{self, ChannelEvents, RestoredFrames};
@@ -500,12 +502,12 @@ fn needs() -> TaskNeeds {
 /// placement in Settings › Workers: always under workers only, never under
 /// this server only, and under workers first when such a worker is
 /// connected.
-pub(super) fn wanted(state: &AppState) -> bool {
+pub(super) fn wanted<S: StackHost>(state: &S) -> bool {
     use crate::db_registry::WorkPlacement;
-    match state.jobs.workers.board.placement(TaskKind::StackChannel) {
+    match state.workers().board.placement(TaskKind::StackChannel) {
         WorkPlacement::ThisServer => false,
         WorkPlacement::WorkersOnly => true,
-        WorkPlacement::WorkersFirst => state.jobs.workers.board.remote_can_run(&needs()),
+        WorkPlacement::WorkersFirst => state.workers().board.remote_can_run(&needs()),
     }
 }
 
@@ -558,13 +560,13 @@ fn input_name(prefix: &str, index: usize, path: &FsPath) -> String {
 
 /// Stack a channel on a worker, applying its events to `events`, and put
 /// what it made where this server keeps it.
-pub(super) fn run_on_worker(
-    state: &Arc<AppState>,
+pub(super) fn run_on_worker<S: StackHost>(
+    state: &Arc<S>,
     channel: RemoteChannel<'_>,
     events: &mut dyn ChannelEvents,
 ) -> Result<integrate::ChannelOutcome, NotStacked> {
     let failed = NotStacked::Failed;
-    let ticket = state.jobs.workers.board.ticket().map_err(failed)?;
+    let ticket = state.workers().board.ticket().map_err(failed)?;
     let mut inputs: Vec<(String, PathBuf)> = Vec::new();
     let mut group = channel.group.clone();
     for (index, frame) in group.frames.iter_mut().enumerate() {

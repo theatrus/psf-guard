@@ -27,15 +27,32 @@ impl Deref for DbContext {
     }
 }
 
+/// Finds an open database by its slug, for [`DbContext`]: the server's
+/// state, or what a module that takes any host is given.
+pub trait DatabaseLookup {
+    /// The open database with this slug.
+    fn get_database(&self, slug: &str) -> Option<Arc<DatabaseContext>>;
+}
+
+impl DatabaseLookup for AppState {
+    fn get_database(&self, slug: &str) -> Option<Arc<DatabaseContext>> {
+        AppState::get_database(self, slug)
+    }
+}
+
+impl<T: DatabaseLookup + ?Sized> DatabaseLookup for Arc<T> {
+    fn get_database(&self, slug: &str) -> Option<Arc<DatabaseContext>> {
+        T::get_database(self, slug)
+    }
+}
+
 impl<S> FromRequestParts<S> for DbContext
 where
-    S: Send + Sync,
-    Arc<AppState>: FromRef<S>,
+    S: DatabaseLookup + Send + Sync,
 {
     type Rejection = (StatusCode, String);
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let app_state = Arc::<AppState>::from_ref(state);
         let raw = RawPathParams::from_request_parts(parts, state)
             .await
             .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
@@ -47,7 +64,7 @@ where
                 StatusCode::BAD_REQUEST,
                 "route is missing required {db_id} segment".to_string(),
             ))?;
-        app_state.get_database(&db_id).map(DbContext).ok_or((
+        state.get_database(&db_id).map(DbContext).ok_or((
             StatusCode::NOT_FOUND,
             format!("unknown database: {}", db_id),
         ))

@@ -21,6 +21,8 @@
 //! and starts no work. With new channels on, channels with no stack yet and
 //! a recent frame are stacked too. Color follows each target's last channel.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::color::{self, StackColorJob, StackColorRequest};
 use super::{
     current_latest_stacks, current_project_latest_stacks, enqueue_job, latest_path, manifest_path,
@@ -521,7 +523,7 @@ impl AutomaticStackRefresh {
 }
 
 /// Run the scheduler until the server stops.
-pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
+pub fn spawn<S: StackHost>(state: Arc<S>) -> tokio::task::JoinHandle<()> {
     crate::server::schedule::every(
         &state,
         "stack refresh scheduler",
@@ -539,17 +541,17 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
     )
 }
 
-async fn tick(state: &Arc<AppState>) {
+async fn tick<S: StackHost>(state: &Arc<S>) {
     // Nothing goes ahead of the builds that waited before a restart.
-    if !state.jobs.stack_previews.journal_restored.is_done() {
+    if !state.stack_previews().journal_restored.is_done() {
         return;
     }
     let now = Instant::now();
-    let due = state.jobs.auto_stacks.ordered_due(now);
+    let due = state.auto_stacks().ordered_due(now);
     if due.is_empty() {
         return;
     }
-    let refreshes = &state.jobs.auto_stacks;
+    let refreshes = &state.auto_stacks();
     // Until each is started or put back, the header still lists it.
     refreshes
         .starting
@@ -655,8 +657,8 @@ async fn tick(state: &Arc<AppState>) {
 /// or ended moments ago, and while automatic builds wait in the line or
 /// run. A re-apply of processing does not hold a refresh off: the refresh
 /// may bring a newer stack, which the re-apply would only be redone for.
-pub(super) fn planning_held(state: &AppState) -> bool {
-    !quiet_for_automatic_work(state) || automatic_builds_in_line(&state.jobs.stack_previews)
+pub(super) fn planning_held<S: StackHost>(state: &S) -> bool {
+    !quiet_for_automatic_work(state) || automatic_builds_in_line(&state.stack_previews())
 }
 
 /// Whether automatic builds or compositions wait in the line or run.
@@ -670,7 +672,7 @@ pub(super) fn automatic_builds_in_line(manager: &super::StackPreviewManager) -> 
 /// Whether a person's work has left the worker alone long enough for
 /// automatic work to start: none runs, and none ended within
 /// [`RESUME_QUIET`].
-pub(super) fn quiet_for_automatic_work(state: &AppState) -> bool {
+pub(super) fn quiet_for_automatic_work<S: StackHost>(state: &S) -> bool {
     state
         .interactive_quiet_for()
         .is_some_and(|quiet| quiet >= RESUME_QUIET)
@@ -768,8 +770,8 @@ fn read_latest(
     current_project_latest_stacks(ctx, project_id, current_latest_stacks(latest)).map(Some)
 }
 
-async fn refresh_project(
-    state: &Arc<AppState>,
+async fn refresh_project<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     project_id: i32,
     reason: RefreshReason,
@@ -841,7 +843,7 @@ async fn refresh_project(
             continue;
         }
         let job_id = prepared.public.job_id.clone();
-        if let Some(existing) = state.jobs.stack_previews.get(&job_id)
+        if let Some(existing) = state.stack_previews().get(&job_id)
             && matches!(
                 existing.state,
                 StackJobState::Queued | StackJobState::Running
@@ -869,7 +871,7 @@ async fn refresh_project(
             continue;
         }
         prepared.public.automatic = true;
-        if !state.jobs.stack_previews.insert(prepared.public.clone()) {
+        if !state.stack_previews().insert(prepared.public.clone()) {
             break;
         }
         tracing::info!(
@@ -915,8 +917,8 @@ async fn refresh_project(
 /// preview, as when a person's build matches one. Its previews may be out of
 /// date: they render again from its FITS, and the color follows that render.
 /// True when a render was queued.
-pub(super) async fn reuse_finished_build(
-    state: &Arc<AppState>,
+pub(super) async fn reuse_finished_build<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     finished: StackPreviewJob,
     request: &StackPreviewRequest,
@@ -952,8 +954,8 @@ pub(super) async fn reuse_finished_build(
 /// [`plan_refresh`] for an automatic refresh, whose builds carry the
 /// pipeline of the default Color setup, read now: a target with no color
 /// preview gets its first one when its channels are stacked.
-pub(super) fn plan_automatic_refresh(
-    state: &AppState,
+pub(super) fn plan_automatic_refresh<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     project_id: i32,
 ) -> Result<Option<RefreshPlan>, AppError> {
@@ -1030,14 +1032,14 @@ pub(super) fn cached_expected_channels(
 
 /// Work out the expected channels of each refresh that is due and waiting,
 /// on a blocking thread, so the jobs route finds them cached.
-fn warm_expected_channels(state: &Arc<AppState>) {
+fn warm_expected_channels<S: StackHost>(state: &Arc<S>) {
     let waiting: Vec<ScheduledRefresh> = state
         .jobs
         .auto_stacks
         .scheduled()
         .into_iter()
         .filter(|refresh| {
-            refresh.waiting && cached_expected_channels(&state.jobs.auto_stacks, refresh).is_none()
+            refresh.waiting && cached_expected_channels(&state.auto_stacks(), refresh).is_none()
         })
         .collect();
     if waiting.is_empty() {
@@ -1047,7 +1049,7 @@ fn warm_expected_channels(state: &Arc<AppState>) {
     tokio::task::spawn_blocking(move || {
         for refresh in waiting {
             if let Some(ctx) = state.get_database(&refresh.database_id) {
-                expected_channels(&state.jobs.auto_stacks, &ctx, &refresh);
+                expected_channels(&state.auto_stacks(), &ctx, &refresh);
             }
         }
     });
@@ -1405,8 +1407,8 @@ fn scoring_overrides(scoring: &StackScoringSettings) -> ScoringOverrideQuery {
 /// when the build carried a color pipeline and the target has none, its
 /// first composite. A target another build is still stacking
 /// waits for that build, which composes it when it ends.
-pub(super) fn compose_colors_after(
-    state: &Arc<AppState>,
+pub(super) fn compose_colors_after<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     job: &StackPreviewJob,
 ) {
@@ -1418,7 +1420,7 @@ pub(super) fn compose_colors_after(
         .map(|group| group.target_id)
         .collect::<std::collections::BTreeSet<_>>();
     for target_id in targets {
-        if state.jobs.stack_previews.target_still_building(
+        if state.stack_previews().target_still_building(
             &job.database_id,
             job.project_id,
             target_id,
@@ -1464,8 +1466,8 @@ pub(super) fn compose_colors_after(
 /// failed job is no longer kept. A person's build tries it again, and so
 /// does the recomposition of a preview the target already has, since its
 /// failure can be temporary.
-fn enqueue_color_after(
-    state: &Arc<AppState>,
+fn enqueue_color_after<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     project_id: i32,
     request: &StackColorRequest,
@@ -1490,7 +1492,7 @@ fn enqueue_color_after(
         }
     };
     let color_id = prepared.public.job_id.clone();
-    if let Some(existing) = state.jobs.stack_previews.get_color(&color_id)
+    if let Some(existing) = state.stack_previews().get_color(&color_id)
         && (matches!(
             existing.state,
             StackJobState::Queued | StackJobState::Running | StackJobState::Completed

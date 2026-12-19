@@ -1,6 +1,8 @@
 //! Preparing a picture on the server: its tile store, then the processing
 //! tools after the Linear stage. One picture at a time per database.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -145,7 +147,7 @@ pub(super) struct StudioPrepares;
 
 /// Whether builds of the picture's channels are queued, running or being
 /// prepared, so the picture waits for their stacks.
-fn waits_for_channels(state: &AppState, preparation: &Preparation) -> bool {
+fn waits_for_channels<S: StackHost>(state: &S, preparation: &Preparation) -> bool {
     let database_id = &preparation.ctx.id;
     let mut keys = vec![super::super::project_channels_key(
         database_id,
@@ -158,7 +160,7 @@ fn waits_for_channels(state: &AppState, preparation: &Preparation) -> bool {
             target_id,
         ));
     }
-    state.jobs.stack_previews.line.holds_any(&keys)
+    state.stack_previews().line.holds_any(&keys)
 }
 
 impl CatalogWork for StudioPrepares {
@@ -170,7 +172,7 @@ impl CatalogWork for StudioPrepares {
     /// the tool in hand.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("a PSF Studio picture being prepared");
 
-    fn next(state: &AppState, catalog: &str, queue: &mut PrepareQueue, _: Instant) -> Step<Turn> {
+    fn next<S: StackHost>(state: &S, catalog: &str, queue: &mut PrepareQueue, _: Instant) -> Step<Turn> {
         if queue.pending.is_empty() {
             return Step::Exit;
         }
@@ -218,8 +220,8 @@ impl CatalogWork for StudioPrepares {
         Step::Sleep(CHANNELS_LOOK_EVERY)
     }
 
-    fn run(state: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
-        let line = &state.jobs.stack_previews.studio_renders;
+    fn run<S: StackHost>(state: &Arc<S>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
+        let line = &state.stack_previews().studio_renders;
         let halt = Halt {
             stop: stop.clone(),
             superseded: turn.superseded.clone(),
@@ -308,7 +310,7 @@ pub(super) struct Halt {
 
 impl Halt {
     pub(super) fn requested(&self) -> bool {
-        self.stop.requested() || self.superseded.requested() || self.state.shutdown.is_stopping()
+        self.stop.requested() || self.superseded.requested() || self.state.shutdown().is_stopping()
     }
 
     /// The signal Seiza and the tools look at.
@@ -397,7 +399,7 @@ fn take_turns(
 /// ending: then the document waits for a new turn. The requests it
 /// replaces leave ([`take_turns`]). A request that a newer one in the line
 /// replaces ends as replaced.
-pub(super) fn request(line: &StudioRenderLine, state: &Arc<AppState>, ask: Ask) {
+pub(super) fn request<S: StackHost>(line: &StudioRenderLine, state: &Arc<S>, ask: Ask) {
     let database_id = ask.ctx.id.clone();
     let job_id = job_id_of(&ask);
     let job = line.prepares.job(&database_id);
@@ -605,7 +607,7 @@ pub(super) struct Turns<'a> {
 }
 
 impl<'a> Turns<'a> {
-    pub(super) fn new(state: &'a AppState) -> Self {
+    pub(super) fn new<S: StackHost>(state: &'a S) -> Self {
         Self {
             state,
             person: None,
@@ -637,8 +639,8 @@ impl<'a> Turns<'a> {
 /// Prepares the picture of the running preparation: the store when the
 /// cache has none, then each late tool that has no result and that the
 /// server can run.
-fn prepare(
-    state: &Arc<AppState>,
+fn prepare<S: StackHost>(
+    state: &Arc<S>,
     job: &CatalogJob<StudioPrepares>,
     turn: &Turn,
     halt: &Halt,
@@ -706,7 +708,7 @@ fn prepare(
             return Ok(());
         }
         let readiness =
-            picture::readiness(&looked.picture.document, &looked.plan, &state.jobs.workers);
+            picture::readiness(&looked.picture.document, &looked.plan, &state.workers());
         let Some(late) = readiness.late.into_iter().find(|late| !late.present) else {
             return Ok(());
         };
@@ -766,8 +768,8 @@ pub(super) fn percent_of(share: f32) -> u32 {
 
 /// Leases workers at `priority` for a picture whose first stack is at
 /// `stack`, and gives the pool Seiza runs in.
-pub(super) fn leased_pool(
-    state: &AppState,
+pub(super) fn leased_pool<S: StackHost>(
+    state: &S,
     priority: Priority,
     stack: &Path,
     name: &'static str,
@@ -788,8 +790,8 @@ pub(super) fn leased_pool(
 /// Linear tools run on the server's workers, and red, green and blue
 /// calibrated against Gaia from the reference frame's plate solve. A
 /// halted run writes no store.
-fn write_store(
-    state: &Arc<AppState>,
+fn write_store<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     looked: &Looked,
     priority: Priority,
@@ -856,7 +858,7 @@ fn write_store(
             return Err(halt.reason().to_string());
         }
         let tools = crate::server::stack_preview::studio_sources::WorkerTools {
-            host: &state.jobs.workers,
+            host: &state.workers(),
             cache: &folder,
             cancel: Some(&cancel),
         };
@@ -901,8 +903,8 @@ fn write_store(
 /// folder, for color calibration: the pixel solve the server has, or a new
 /// one. Nothing is kept when the frame cannot be solved; colors then stay
 /// uncalibrated, and the store's record says why.
-fn keep_solve(
-    state: &Arc<AppState>,
+fn keep_solve<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     image_id: Option<i32>,
     identity: &str,
@@ -926,7 +928,7 @@ fn keep_solve(
             ))
             .map_err(|error| error.message())?;
         camera = crate::image_analysis::FitsImage::extract_camera_model(&path);
-        let astrometry = &state.astrometry;
+        let astrometry = &state.astrometry();
         let fresh = astrometry.analyze_image(image_id, &path, expected)?;
         let known = astrometry.with_cached_solution(&ctx.cache_dir_path, fresh);
         // Only a solve of the pixels shows where the stars are; a WCS
@@ -972,8 +974,8 @@ fn keep_solve(
 /// one PSF Guard keeps beside the stack for its color previews, made now
 /// when there is none. Nothing is kept when the stack cannot be solved.
 /// `solving` is called before a solve is made, not when one is kept.
-fn keep_stack_solve(
-    state: &Arc<AppState>,
+fn keep_stack_solve<S: StackHost>(
+    state: &Arc<S>,
     path: &Path,
     identity: &str,
     folder: &Path,
@@ -995,7 +997,7 @@ fn keep_stack_solve(
         return;
     }
     solving();
-    if let Err(error) = canvas_astrometry::ensure(&state.astrometry, path) {
+    if let Err(error) = canvas_astrometry::ensure(&state.astrometry(), path) {
         tracing::info!("No plate solve of the stack {}: {error}", path.display());
         return;
     }
@@ -1022,8 +1024,8 @@ fn keep_stack_solve(
 
 /// Runs one late tool with `psf_studio_scene::late_tools::run_step` on
 /// the server's workers, and keeps its result beside the store.
-fn run_tool(
-    state: &Arc<AppState>,
+fn run_tool<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     looked: &Looked,
     step: &psf_studio_scene::late_tools::LateStep,
@@ -1048,7 +1050,7 @@ fn run_tool(
     )?;
     pool.install(|| {
         psf_studio_scene::late_tools::run_step(
-            &state.jobs.workers,
+            &state.workers(),
             &looked.picture.document,
             &looked.plan.store,
             &files,

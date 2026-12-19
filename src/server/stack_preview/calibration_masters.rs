@@ -1,5 +1,7 @@
 //! Read-only inspection of the master files recorded by a stack artifact.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::{
     color, LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState, StackPreviewJob,
 };
@@ -234,8 +236,8 @@ fn matching_group(
         .cloned()
 }
 
-fn load_mono_group(
-    state: &AppState,
+fn load_mono_group<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
 ) -> Result<StackGroupStatus, AppError> {
@@ -286,8 +288,8 @@ fn load_mono_group(
     Err(AppError::NotFound)
 }
 
-fn load_color_job(
-    state: &AppState,
+fn load_color_job<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
 ) -> Result<color::StackColorJob, AppError> {
@@ -453,8 +455,8 @@ fn add_calibration(
     }
 }
 
-fn recorded_masters(
-    state: &AppState,
+fn recorded_masters<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
 ) -> Result<(Vec<RecordedMaster>, Vec<String>), AppError> {
@@ -630,8 +632,8 @@ fn master_sources(
     )))
 }
 
-fn catalog(
-    state: &AppState,
+fn catalog<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
 ) -> Result<MasterCatalog, AppError> {
@@ -679,8 +681,8 @@ fn catalog(
     Ok(MasterCatalog { masters, notes })
 }
 
-fn resolve_master(
-    state: &AppState,
+fn resolve_master<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
     id: &str,
@@ -763,7 +765,7 @@ pub(crate) fn master_preview_job(
     })
 }
 
-pub(crate) fn generation_status(state: &Arc<AppState>, job: GenJob) -> GenerationStatus {
+pub(crate) fn generation_status<S: StackHost>(state: &Arc<S>, job: GenJob) -> GenerationStatus {
     if let Some(status) = state
         .image_previews
         .queue
@@ -778,8 +780,8 @@ pub(crate) fn generation_status(state: &Arc<AppState>, job: GenJob) -> Generatio
     }
 }
 
-pub async fn get_catalog(
-    State(state): State<Arc<AppState>>,
+pub async fn get_catalog<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
@@ -791,8 +793,8 @@ pub async fn get_catalog(
     Ok(Json(ApiResponse::success(result)))
 }
 
-pub async fn get_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn get_preview<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
@@ -824,8 +826,8 @@ pub async fn get_preview(
     }
 }
 
-pub async fn download_fits(
-    State(state): State<Arc<AppState>>,
+pub async fn download_fits<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
@@ -841,8 +843,8 @@ pub async fn download_fits(
 
 /// GET …/calibration-masters/{master}/fits/window: a rectangle of the master
 /// file that route downloads, for the inspector's pointer readout.
-pub async fn read_window(
-    State(state): State<Arc<AppState>>,
+pub async fn read_window<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
@@ -885,8 +887,8 @@ pub(crate) async fn serve_file(
         .map_err(|_| AppError::InternalError("Could not serve master file".into()))
 }
 
-pub async fn post_generation_status(
-    State(state): State<Arc<AppState>>,
+pub async fn post_generation_status<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Json(request): Json<MasterStatusRequest>,
 ) -> Result<Json<ApiResponse<GenerationStatusBatch>>, AppError> {

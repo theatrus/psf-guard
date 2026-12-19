@@ -17,6 +17,8 @@
 //! and when a person chooses a mode, as a job of its own ([`OscSplits`]):
 //! one runner per database, a row in the job line, and Stop.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::{
     LatestStackPreviewGroup, LatestStackPreviews, StackGroupState, StackJobState, StackPreviewJob,
     STACK_PREVIEW_CACHE_VERSION,
@@ -764,7 +766,7 @@ impl CatalogWork for OscSplits {
     /// A stop ends the split before its next stack.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some(WAITED_FOR);
 
-    fn next(_: &AppState, _: &str, queue: &mut SplitQueue, _: Instant) -> Step<SplitRequest> {
+    fn next<S: StackHost>(_: &S, _: &str, queue: &mut SplitQueue, _: Instant) -> Step<SplitRequest> {
         match queue.pending.pop_front() {
             Some(request) => {
                 queue.running = Some(request.job_id.clone());
@@ -777,8 +779,8 @@ impl CatalogWork for OscSplits {
         }
     }
 
-    fn run(
-        state: &Arc<AppState>,
+    fn run<S: StackHost>(
+        state: &Arc<S>,
         _: &str,
         job: &CatalogJob<Self>,
         request: SplitRequest,
@@ -831,7 +833,7 @@ impl SplitRun for JobRun<'_> {
     }
 
     fn stopped(&self) -> bool {
-        self.stop.requested() || self.state.shutdown.is_stopping()
+        self.stop.requested() || self.state.shutdown().is_stopping()
     }
 
     fn found(&self, stacks: usize) {
@@ -866,8 +868,8 @@ impl SplitRun for JobRun<'_> {
 /// Split the stacks of one filter, as a person's work, and record how it
 /// ended: a failure stays in the status for the card to show, and a split
 /// that ended well or was stopped leaves it.
-fn run_split(
-    state: &Arc<AppState>,
+fn run_split<S: StackHost>(
+    state: &Arc<S>,
     job: &CatalogJob<OscSplits>,
     request: &SplitRequest,
     stop: &Stop,
@@ -971,9 +973,9 @@ impl OscSplitLine {
     /// already waits is joined; one that runs is followed by another, which
     /// reads the mode saved since. Nothing is read or split here. Returns
     /// the job's id.
-    pub(super) fn start(
+    pub(super) fn start<S: StackHost>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         ctx: &Arc<DatabaseContext>,
         project_id: i32,
         filter_name: &str,

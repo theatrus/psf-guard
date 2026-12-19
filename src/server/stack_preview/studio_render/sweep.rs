@@ -32,6 +32,8 @@
 //! a render last read it, and a tool or a wait behind a person's work can
 //! outlast any age limit.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -258,7 +260,7 @@ pub(crate) fn forget(cache_dir: &Path, document_id: &str) {
 
 /// The ids of the database's documents, or none when its Studio folder
 /// cannot be read: that says nothing of which documents are gone.
-fn live_documents(state: &AppState, ctx: &DatabaseContext) -> Option<HashSet<String>> {
+fn live_documents<S: StackHost>(state: &S, ctx: &DatabaseContext) -> Option<HashSet<String>> {
     let _one_at_a_time = state
         .studio
         .documents_write
@@ -272,8 +274,8 @@ fn live_documents(state: &AppState, ctx: &DatabaseContext) -> Option<HashSet<Str
 
 /// After a document's store is written: sweeps that document's folder,
 /// keeping the new store, and removes the folders of deleted documents.
-pub(super) fn after_store(
-    state: &Arc<AppState>,
+pub(super) fn after_store<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     document_id: &str,
     store: &Path,
@@ -282,7 +284,7 @@ pub(super) fn after_store(
         &picture::document_cache(&ctx.cache_dir_path, document_id),
         Some(store),
         SystemTime::now(),
-        &state.jobs.stack_previews.studio_renders.stores_in_use(),
+        &state.stack_previews().studio_renders.stores_in_use(),
     );
     if let Some(live) = live_documents(state, ctx) {
         prune_deleted(&ctx.cache_dir_path, &live);
@@ -297,7 +299,7 @@ pub(super) fn after_store(
 ///
 /// It reads each document's record, its newest revision and the project's
 /// list of stacks, and renders nothing.
-pub(crate) fn sweep_database(state: &AppState, ctx: &DatabaseContext, now: SystemTime) -> usize {
+pub(crate) fn sweep_database<S: StackHost>(state: &S, ctx: &DatabaseContext, now: SystemTime) -> usize {
     if !ctx.cache_dir_path.join(FOLDER).is_dir() {
         return 0;
     }
@@ -316,7 +318,7 @@ pub(crate) fn sweep_database(state: &AppState, ctx: &DatabaseContext, now: Syste
             .ok()
             .map(|looked| looked.plan.store);
         // Read for each document: a request may have arrived meanwhile.
-        let in_use = state.jobs.stack_previews.studio_renders.stores_in_use();
+        let in_use = state.stack_previews().studio_renders.stores_in_use();
         removed += prune_document(&folder, current.as_deref(), now, &in_use);
     }
     removed

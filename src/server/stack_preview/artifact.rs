@@ -1,5 +1,7 @@
 //! User-directed source-frame search for a suspicious stack region.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::{
     color::{self, StackColorJob},
     source_fingerprint, StackGroupState, StackGroupStatus, StackJobState, StackPreviewJob,
@@ -203,8 +205,8 @@ impl StackPreviewManager {
     }
 }
 
-pub async fn start_mono_artifact_search(
-    State(state): State<Arc<AppState>>,
+pub async fn start_mono_artifact_search<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
     Json(request): Json<ArtifactSearchRequest>,
@@ -252,8 +254,8 @@ pub async fn start_mono_artifact_search(
     start_prepared_search(state, &ctx, prepared)
 }
 
-pub async fn start_color_artifact_search(
-    State(state): State<Arc<AppState>>,
+pub async fn start_color_artifact_search<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, job_id)): Path<(String, String)>,
     Json(request): Json<ArtifactSearchRequest>,
@@ -279,8 +281,8 @@ pub async fn start_color_artifact_search(
     start_prepared_search(state, &ctx, prepared)
 }
 
-pub async fn get_artifact_search(
-    State(state): State<Arc<AppState>>,
+pub async fn get_artifact_search<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, search_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
@@ -293,8 +295,8 @@ pub async fn get_artifact_search(
     Ok(Json(ApiResponse::success(job)))
 }
 
-pub async fn get_artifact_crop(
-    State(state): State<Arc<AppState>>,
+pub async fn get_artifact_crop<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, search_id, image_id)): Path<(String, String, i32)>,
 ) -> Result<Response, AppError> {
@@ -321,8 +323,8 @@ pub async fn get_artifact_crop(
         .map_err(|error| AppError::InternalError(format!("Failed to serve artifact crop: {error}")))
 }
 
-fn start_prepared_search(
-    state: Arc<AppState>,
+fn start_prepared_search<S: StackHost>(
+    state: Arc<S>,
     ctx: &DbContext,
     prepared: PreparedSearch,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
@@ -396,12 +398,12 @@ fn refresh_result_grades(ctx: &DbContext, job: &mut ArtifactSearchJob) -> Result
     Ok(())
 }
 
-fn load_stack_job(
-    state: &Arc<AppState>,
+fn load_stack_job<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DbContext,
     job_id: &str,
 ) -> Result<StackPreviewJob, AppError> {
-    if let Some(job) = state.jobs.stack_previews.get(job_id) {
+    if let Some(job) = state.stack_previews().get(job_id) {
         return Ok(job);
     }
     let bytes = std::fs::read(super::manifest_path(&ctx.stack_root, job_id))
@@ -410,8 +412,8 @@ fn load_stack_job(
         .map_err(|error| AppError::InternalError(format!("Invalid stack manifest: {error}")))
 }
 
-fn load_color_job(
-    state: &Arc<AppState>,
+fn load_color_job<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DbContext,
     job_id: &str,
 ) -> Result<StackColorJob, AppError> {
@@ -423,8 +425,8 @@ fn load_color_job(
         .unwrap_or_else(|| color::load_persisted_color_job(&ctx.stack_root, job_id))
 }
 
-fn load_color_stack_sources(
-    state: &Arc<AppState>,
+fn load_color_stack_sources<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DbContext,
     color_job: &StackColorJob,
 ) -> Result<Vec<StackSearchGroup>, AppError> {
@@ -654,7 +656,7 @@ impl super::Task for SearchTask {
         "an artifact search"
     }
 
-    fn run(self: Box<Self>, state: &Arc<AppState>, worker: &super::Worker<'_>) {
+    fn run<S: StackHost>(self: Box<Self>, state: &Arc<S>, worker: &super::Worker<'_>) {
         let SearchTask {
             prepared,
             stop: own,
@@ -680,7 +682,7 @@ impl super::Task for SearchTask {
         }
     }
 
-    fn stopped(self: Box<Self>, state: &Arc<AppState>) {
+    fn stopped<S: StackHost>(self: Box<Self>, state: &Arc<S>) {
         let search_id = &self.prepared.public.search_id;
         state
             .jobs
@@ -700,10 +702,10 @@ impl super::Task for SearchTask {
 
 /// Queue the search in the stack line. A person is waiting on it: it goes
 /// ahead of automatic work, and stops an automatic build that is running.
-fn enqueue_search(state: Arc<AppState>, prepared: PreparedSearch) {
+fn enqueue_search<S: StackHost>(state: Arc<S>, prepared: PreparedSearch) {
     let search_id = prepared.public.search_id.clone();
     // Tracked, so Stop in the header reaches it by its id.
-    let stop = state.jobs.stack_previews.line.track(&search_id);
+    let stop = state.stack_previews().line.track(&search_id);
     let entry = super::Entry::new(
         search_id.as_str(),
         super::Lane::Main,
@@ -715,7 +717,7 @@ fn enqueue_search(state: Arc<AppState>, prepared: PreparedSearch) {
     super::interrupt_automatic(&state);
 }
 
-fn run_search(state: &Arc<AppState>, prepared: PreparedSearch, stop: &crate::concurrency::Stop) {
+fn run_search<S: StackHost>(state: &Arc<S>, prepared: PreparedSearch, stop: &crate::concurrency::Stop) {
     let search_id = prepared.public.search_id.clone();
     let database_id = prepared.public.database_id.clone();
     let stack_root = prepared.stack_root.clone();
@@ -743,7 +745,7 @@ fn run_search(state: &Arc<AppState>, prepared: PreparedSearch, stop: &crate::con
                 job.error = Some(error);
             }
         });
-    if let Some(job) = state.jobs.stack_previews.get_artifact_search(&search_id)
+    if let Some(job) = state.stack_previews().get_artifact_search(&search_id)
         && let Err(error) = persist_artifact_job(&stack_root, &job)
     {
         tracing::warn!("Failed to persist artifact search {search_id}: {error}");
@@ -751,8 +753,8 @@ fn run_search(state: &Arc<AppState>, prepared: PreparedSearch, stop: &crate::con
     tracing::info!("Artifact search {search_id} finished for database {database_id}");
 }
 
-fn run_search_inner(
-    state: &Arc<AppState>,
+fn run_search_inner<S: StackHost>(
+    state: &Arc<S>,
     prepared: &PreparedSearch,
     stop: &crate::concurrency::Stop,
 ) -> Result<Vec<ArtifactSearchResult>, String> {
@@ -897,7 +899,7 @@ fn run_search_inner(
         )?;
         if ranked.len() > MAX_RESULTS_PER_GROUP {
             state
-                .jobs.stack_previews
+                .stack_previews()
                 .update_artifact_search(&prepared.public.search_id, |job| {
                     job.notes.push(format!(
                         "{} shows the {MAX_RESULTS_PER_GROUP} strongest source matches out of {} frames",
@@ -1422,12 +1424,12 @@ fn artifact_crop_path(stack_root: &FsPath, search_id: &str, image_id: i32) -> Pa
     artifact_dir(stack_root, search_id).join(format!("image-{image_id}.png"))
 }
 
-fn load_artifact_job(
-    state: &Arc<AppState>,
+fn load_artifact_job<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DbContext,
     search_id: &str,
 ) -> Result<ArtifactSearchJob, AppError> {
-    if let Some(job) = state.jobs.stack_previews.get_artifact_search(search_id) {
+    if let Some(job) = state.stack_previews().get_artifact_search(search_id) {
         return Ok(job);
     }
     let bytes = std::fs::read(artifact_manifest_path(&ctx.stack_root, search_id))

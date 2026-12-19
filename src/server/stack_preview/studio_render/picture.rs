@@ -2,6 +2,8 @@
 //! its record and document, the channel stacks it is made from, the store
 //! it is prepared into, and the name of each file rendered from it.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -236,8 +238,8 @@ impl Picture {
 }
 
 /// A database's Studio documents, in the folder in use now.
-pub(crate) fn documents(
-    state: &AppState,
+pub(crate) fn documents<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
 ) -> Result<StudioDocuments, AppError> {
     Ok(StudioDocuments::at(studio_home::usable_folder(
@@ -259,8 +261,8 @@ pub(crate) enum Wanted {
 /// Reads the picture `id` and the document `wanted` names from the
 /// database's Studio folder. Not found when the document or the revision
 /// is not there.
-pub(crate) fn load(
-    state: &AppState,
+pub(crate) fn load<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     id: &str,
     wanted: &Wanted,
@@ -560,13 +562,13 @@ pub(crate) fn share_late_results(store: &Path) {
 /// the stretches kept in the store) and of the Gaia photometry catalog
 /// color calibration reads, so a store under a name is the store the
 /// document needs.
-pub(crate) fn plan(
-    state: &AppState,
+pub(crate) fn plan<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     picture: &Picture,
     stacks: Stacks,
 ) -> Result<Plan, AppError> {
-    let (runs, unavailable) = as_the_server_runs(&picture.document, &state.jobs.workers);
+    let (runs, unavailable) = as_the_server_runs(&picture.document, &state.workers());
     let planned = psf_studio_core::prepare::planned_key(&stacks.prepare, &runs, true)
         .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
     let catalog = state

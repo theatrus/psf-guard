@@ -1,5 +1,7 @@
 //! Optional automatic narrowband policy and color-star processing. Existing
 //! requests carry no policy and retain their original channel-card behavior.
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::calibrate::{calibrate_registered_channels, composed_roles, OpenCatalog, RGB_ROLES};
 use super::identity::color_channel_roles;
 use super::prepare::select_sources;
@@ -665,7 +667,7 @@ pub(super) fn separate_stars(
         None,
     );
     let runner = crate::server::workers::rc_astro::RcAstroRunner {
-        workers: &state.jobs.workers,
+        workers: &state.workers(),
         person: !job.automatic,
     };
     let run = |chain: &[String],
@@ -896,8 +898,8 @@ pub(super) fn separate_stars(
     }
 }
 
-pub(super) fn shared_stretch(
-    state: &Arc<AppState>,
+pub(super) fn shared_stretch<S: StackHost>(
+    state: &Arc<S>,
     job: &StackColorJob,
     processing: &StackColorProcessing,
     images: &mut BTreeMap<StackColorRole, LinearImage>,
@@ -956,8 +958,8 @@ pub(super) fn shared_stretch(
     Ok(())
 }
 
-pub(super) fn balance(
-    state: &Arc<AppState>,
+pub(super) fn balance<S: StackHost>(
+    state: &Arc<S>,
     job: &StackColorJob,
     options: &seiza_compose::NarrowbandBalanceOptions,
     images: &mut BTreeMap<StackColorRole, LinearImage>,

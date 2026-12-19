@@ -1,6 +1,8 @@
 //! Preparing a composition from its request: checking the request, choosing
 //! the channel stacks, and resolving its processing before it is queued.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::super::color_calibration::{ColorCalibrationPlan, StackColorCalibration};
 use super::super::{
     color_calibration, StackJobState, SEIZA_COMPOSE_OUTPUT_VERSION, SEIZA_STACKING_OUTPUT_VERSION,
@@ -226,8 +228,8 @@ fn refused_rc_astro_steps(role: StackColorRole, follows_cards: bool, error: Stri
     })
 }
 
-pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve(
-    state: &AppState,
+pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: StackHost>(
+    state: &S,
     ctx: &crate::server::database_context::DatabaseContext,
     project_id: i32,
     request: &StackColorRequest,
@@ -235,8 +237,8 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve(
 ) -> Result<PreparedColorJob, AppError> {
     let prepared = prepare_color_job(
         ctx,
-        &state.astrometry,
-        &state.jobs.workers,
+        &state.astrometry(),
+        &state.workers(),
         project_id,
         request,
     )?;
@@ -263,8 +265,8 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve(
     match super::super::canvas_astrometry::ensure_in_job(state, &path, priority) {
         Ok(true) => prepare_color_job(
             ctx,
-            &state.astrometry,
-            &state.jobs.workers,
+            &state.astrometry(),
+            &state.workers(),
             project_id,
             request,
         ),

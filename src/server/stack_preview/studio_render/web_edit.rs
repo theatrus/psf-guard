@@ -20,6 +20,8 @@
 //! changes a document in memory, and the picture is rendered by the job
 //! the render route queues.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -417,8 +419,8 @@ fn layer_edit(document: &Document, layer: &LayerRecord) -> RowEdit {
 
 /// The notes on the tools of a picture's steps, by step: a Linear tool
 /// the server cannot run, and a later tool that has not run or cannot.
-fn tool_notes(
-    state: &AppState,
+fn tool_notes<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     document_id: &str,
     wanted: &Wanted,
@@ -426,7 +428,7 @@ fn tool_notes(
     let looked = super::look(state, ctx, document_id, wanted)?;
     let mut notes = HashMap::new();
     for (step, why) in
-        picture::unavailable_linear_tools(&looked.picture.document, &state.jobs.workers)
+        picture::unavailable_linear_tools(&looked.picture.document, &state.workers())
     {
         notes.insert(
             step,
@@ -642,8 +644,8 @@ async fn off_the_runtime<T: Send + 'static>(
 }
 
 /// A draft the server still has, or the 404 that asks for it again.
-fn kept_draft(
-    state: &AppState,
+fn kept_draft<S: StackHost>(
+    state: &S,
     database_id: &str,
     document_id: &str,
     sha: &str,
@@ -663,8 +665,8 @@ fn kept_draft(
 
 /// The picture's record, read under the lock every Studio document
 /// request takes.
-fn record_of(
-    state: &AppState,
+fn record_of<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     id: &str,
 ) -> Result<DocumentRecord, AppError> {
@@ -695,8 +697,8 @@ pub struct TreeQuery {
 }
 
 /// The tree of the document a request names.
-fn tree(
-    state: &AppState,
+fn tree<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     id: &str,
     revision: Option<u32>,
@@ -722,8 +724,8 @@ fn tree(
 }
 
 /// `GET /studio-documents/{id}/tree`
-pub async fn tree_route(
-    State(state): State<Arc<AppState>>,
+pub async fn tree_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<TreeQuery>,
@@ -774,8 +776,8 @@ const MAX_COMMANDS: usize = 512;
 /// `POST /studio-documents/{id}/edit`: applies commands to a revision or a
 /// draft, and keeps the result as a draft. Nothing is saved and nothing is
 /// rendered: the page asks the render route for the draft's picture.
-pub async fn edit_route(
-    State(state): State<Arc<AppState>>,
+pub async fn edit_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
     Json(body): Json<EditRequest>,
@@ -864,8 +866,8 @@ fn saved_by(access: Option<Extension<RequestAccess>>) -> String {
 /// web page changes none of them, and a revision that left them out would
 /// let the store delete files the picture still shows. 409 with the record
 /// as it is when another save arrived first, as PSF Studio's save answers.
-pub async fn save_route(
-    State(state): State<Arc<AppState>>,
+pub async fn save_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,

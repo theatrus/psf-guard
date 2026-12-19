@@ -9,6 +9,8 @@
 //! server writes it once more on a clean shutdown. The file sits beside the
 //! database registry, so a server without one keeps no journal.
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::automatic::RefreshReason;
 use super::color::StackColorRequest;
 use super::{StackPreviewJob, StackPreviewRequest};
@@ -381,7 +383,7 @@ pub fn journal_path(registry_path: &Path) -> PathBuf {
 }
 
 /// Everything queued or running now.
-pub fn snapshot(state: &AppState) -> Journal {
+pub fn snapshot<S: StackHost>(state: &S) -> Journal {
     let mut wbpp = Vec::new();
     for ctx in state.all_databases() {
         if let Some((request, pid)) = ctx.wbpp_run.read().unwrap().running_request() {
@@ -406,15 +408,15 @@ pub fn snapshot(state: &AppState) -> Journal {
                 pid: None,
             }),
     );
-    let mut automatic = state.jobs.auto_stacks.journal_entries();
+    let mut automatic = state.auto_stacks().journal_entries();
     automatic.sort_by(|left, right| {
         left.due_unix
             .cmp(&right.due_unix)
             .then_with(|| left.database_id.cmp(&right.database_id))
             .then_with(|| left.project_id.cmp(&right.project_id))
     });
-    let mut stack = state.jobs.stack_previews.journal_entries();
-    stack.extend(state.jobs.stack_previews.deferred_restores.jobs());
+    let mut stack = state.stack_previews().journal_entries();
+    stack.extend(state.stack_previews().deferred_restores.jobs());
     Journal {
         schema_version: SCHEMA_VERSION,
         stack,
@@ -485,7 +487,7 @@ pub(super) fn read(path: &Path) -> Option<Journal> {
     })
 }
 
-fn path_for(state: &AppState) -> Option<PathBuf> {
+fn path_for<S: StackHost>(state: &S) -> Option<PathBuf> {
     state
         .registry
         .path
@@ -496,7 +498,7 @@ fn path_for(state: &AppState) -> Option<PathBuf> {
 }
 
 /// Keep the journal current until the server stops, which writes it itself.
-pub fn spawn_writer(state: Arc<AppState>) {
+pub fn spawn_writer<S: StackHost>(state: Arc<S>) {
     let Some(path) = path_for(&state) else {
         return;
     };
@@ -525,7 +527,7 @@ pub fn spawn_writer(state: Arc<AppState>) {
 }
 
 /// Write the journal now, for a clean shutdown.
-pub fn write_now(state: &AppState) {
+pub fn write_now<S: StackHost>(state: &S) {
     let Some(path) = path_for(state) else {
         return;
     };
@@ -570,7 +572,7 @@ impl Restored {
 /// Put back what the journal kept: stack builds first, in their order, then
 /// settling refreshes, then the WBPP line. The scheduler waits until this is
 /// done, so no refresh slips in ahead of a build that was waiting.
-pub async fn restore(state: &Arc<AppState>) {
+pub async fn restore<S: StackHost>(state: &Arc<S>) {
     let journal = path_for(state).and_then(|path| read(&path));
     if let Some(journal) = journal {
         tracing::info!(
@@ -615,7 +617,7 @@ pub async fn restore(state: &Arc<AppState>) {
             super::interrupt_automatic(state);
         }
         for refresh in &journal.automatic {
-            state.jobs.auto_stacks.restore(refresh);
+            state.auto_stacks().restore(refresh);
         }
         let mut queued = Vec::new();
         for run in journal.wbpp {
@@ -627,26 +629,26 @@ pub async fn restore(state: &Arc<AppState>) {
         }
         crate::server::wbpp_run::restore_queue(state, queued);
     }
-    state.jobs.stack_previews.journal_restored.mark_done();
+    state.stack_previews().journal_restored.mark_done();
     // Re-applies that were still settling come back from the selections
     // that remember them.
     {
         let state = Arc::clone(state);
         let _ = tokio::task::spawn_blocking(move || super::reapply::recover(&state)).await;
     }
-    if !state.jobs.stack_previews.deferred_restores.is_empty() {
+    if !state.stack_previews().deferred_restores.is_empty() {
         let state = Arc::clone(state);
         tokio::spawn(async move { retry_deferred(state).await });
     }
 }
 
-async fn retry_deferred(state: Arc<AppState>) {
+async fn retry_deferred<S: StackHost>(state: Arc<S>) {
     loop {
         // A stop leaves them in the journal for the next start.
-        if !state.shutdown.sleep(RETRY_EVERY).await {
+        if !state.shutdown().sleep(RETRY_EVERY).await {
             return;
         }
-        let pending = state.jobs.stack_previews.deferred_restores.take();
+        let pending = state.stack_previews().deferred_restores.take();
         if pending.is_empty() {
             return;
         }
@@ -661,15 +663,15 @@ async fn retry_deferred(state: Arc<AppState>) {
                     tracing::warn!("Gave up restoring a queued {noun}: {reason}")
                 }
                 Err(NotRestored::Retry(_)) => {
-                    state.jobs.stack_previews.deferred_restores.push(job, since)
+                    state.stack_previews().deferred_restores.push(job, since)
                 }
             }
         }
     }
 }
 
-async fn restore_stack_job(
-    state: &Arc<AppState>,
+async fn restore_stack_job<S: StackHost>(
+    state: &Arc<S>,
     job: JournaledStackJob,
 ) -> Result<(), NotRestored> {
     let origin = job.clone();
@@ -687,7 +689,7 @@ async fn restore_stack_job(
                 .get_database(&database_id)
                 .ok_or_else(|| NotRestored::Skip(format!("database {database_id} is gone")))?;
             if let Some(job_id) = &job_id
-                && state.jobs.stack_previews.get(job_id).is_some()
+                && state.stack_previews().get(job_id).is_some()
             {
                 return Err(NotRestored::Skip(format!("{job_id} is already known")));
             }
@@ -720,7 +722,7 @@ async fn restore_stack_job(
                 .get_database(&database_id)
                 .ok_or_else(|| NotRestored::Skip(format!("database {database_id} is gone")))?;
             if let Some(job_id) = &job_id
-                && state.jobs.stack_previews.get_color(job_id).is_some()
+                && state.stack_previews().get_color(job_id).is_some()
             {
                 return Err(NotRestored::Skip(format!("{job_id} is already known")));
             }

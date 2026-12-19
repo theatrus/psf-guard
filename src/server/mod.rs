@@ -22,6 +22,7 @@ pub mod catalog_upkeep;
 pub mod comets;
 pub mod database_context;
 mod director_host;
+mod stack_host;
 #[cfg(test)]
 mod director_tests;
 pub mod embedded_static;

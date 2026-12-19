@@ -9,6 +9,7 @@ mod activity;
 pub mod artifact;
 pub mod automatic;
 mod build_set;
+pub mod host;
 pub mod calibration_masters;
 pub mod color;
 pub mod color_calibration;
@@ -33,6 +34,8 @@ pub mod studio_render;
 pub mod studio_sources;
 pub mod wbpp_stacks;
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use crate::concurrency::Stop;
 pub use activity::{
     cancel_stack_activity_job, get_stack_activity, move_stack_job, run_scheduled_refresh_now,
@@ -1805,8 +1808,8 @@ fn group_in_flight(group: &StackGroupStatus) -> bool {
 /// Point the cards at a finished build, and carry the processing each card
 /// showed to the new stack it shows. `personal` when a person asked for the
 /// build, so the processing is theirs to run next.
-pub(super) fn persist_latest_and_reapply(
-    state: &Arc<AppState>,
+pub(super) fn persist_latest_and_reapply<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DatabaseContext,
     job: &StackPreviewJob,
     personal: bool,
@@ -1818,7 +1821,7 @@ pub(super) fn persist_latest_and_reapply(
         .stack_previews
         .osc_splits
         .begin_publishing(&ctx.id, job.project_id);
-    let moved = state.jobs.stack_previews.persist_latest(ctx, job)?;
+    let moved = state.stack_previews().persist_latest(ctx, job)?;
     // A one-shot-color stack's channels follow its cards: this splits a
     // stack the build just made, as the build's last step, and does nothing
     // for a project with no such stack.
@@ -1840,16 +1843,16 @@ pub(super) fn persist_latest_and_reapply(
 /// on it, if any, stops at its checkpoint and goes back in the line behind
 /// the person's work. A stopped re-apply waits for its turn again.
 /// Automatic work still waiting stays in line, behind the person's.
-pub(super) fn interrupt_automatic(state: &AppState) {
-    state.jobs.stack_previews.line.preempt_automatic(Lane::Main);
+pub(super) fn interrupt_automatic<S: StackHost>(state: &S) {
+    state.stack_previews().line.preempt_automatic(Lane::Main);
 }
 
 /// Ask a queued or running stack build to stop. Returns the job as it stands;
 /// the worker settles it into `cancelled` within a frame's work. A job that
 /// already finished is refused rather than silently accepted, so the UI can
 /// tell "stopped" from "too late".
-pub async fn cancel_stack_preview_job(
-    State(state): State<Arc<AppState>>,
+pub async fn cancel_stack_preview_job<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
@@ -1862,7 +1865,7 @@ pub async fn cancel_stack_preview_job(
     if job.database_id != ctx.id || job.project_id != project_id {
         return Err(AppError::NotFound);
     }
-    if !state.jobs.stack_previews.request_cancel(&job_id) {
+    if !state.stack_previews().request_cancel(&job_id) {
         return Err(AppError::BadRequest(
             "This stack build has already finished".into(),
         ));
@@ -1941,8 +1944,8 @@ pub struct ImportWbppStacksRequest {
 /// this project's last WBPP run in as stacks. A run that finishes in PSF
 /// Guard is taken in on its own; this covers one that finished before this
 /// feature or whose import failed. Only the run's own folder is read.
-pub async fn import_wbpp_stacks(
-    State(state): State<Arc<AppState>>,
+pub async fn import_wbpp_stacks<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(request): Json<ImportWbppStacksRequest>,
@@ -1989,8 +1992,8 @@ pub async fn import_wbpp_stacks(
 /// one-shot-color filters, what each one's stacks are split into, the split
 /// of each that waits, runs or failed, and the channel stacks that are
 /// channel sources now.
-pub async fn get_osc_channels(
-    State(state): State<Arc<AppState>>,
+pub async fn get_osc_channels<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<osc_bands::OscChannels>>, AppError> {
@@ -1999,7 +2002,7 @@ pub async fn get_osc_channels(
         &ctx,
         project_id,
         &stacks,
-        &state.jobs.stack_previews.osc_splits,
+        &state.stack_previews().osc_splits,
     ))))
 }
 
@@ -2041,8 +2044,8 @@ pub struct SetOscModeRequest {
 /// The split reads and writes FITS files, so it never runs here; see
 /// [`osc_bands::OscSplits`]. A second request for the same filter joins the
 /// split that waits, or queues one more behind the split that runs.
-pub async fn set_osc_mode(
-    State(state): State<Arc<AppState>>,
+pub async fn set_osc_mode<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(request): Json<SetOscModeRequest>,
@@ -2060,7 +2063,7 @@ pub async fn set_osc_mode(
     let view = tokio::task::spawn_blocking(move || {
         osc_bands::save_mode(&ctx, project_id, &filter_name, split)
             .map_err(AppError::BadRequest)?;
-        let splits = &state.jobs.stack_previews.osc_splits;
+        let splits = &state.stack_previews().osc_splits;
         splits.start(&state, &ctx, project_id, &filter_name);
         let stacks = project_cards(&ctx, project_id)?;
         Ok::<_, AppError>(osc_bands::view_with(&ctx, project_id, &stacks, splits))
@@ -2070,8 +2073,8 @@ pub async fn set_osc_mode(
     Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(view))))
 }
 
-pub async fn get_latest_stack_previews(
-    State(state): State<Arc<AppState>>,
+pub async fn get_latest_stack_previews<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<LatestStackPreviews>>, AppError> {
@@ -2115,13 +2118,13 @@ pub async fn get_latest_stack_previews(
     Ok(Json(ApiResponse::success(latest)))
 }
 
-pub async fn get_stack_preview_job(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_preview_job<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
-    if let Some(job) = state.jobs.stack_previews.get(&job_id) {
+    if let Some(job) = state.stack_previews().get(&job_id) {
         if job.database_id != ctx.id || job.project_id != project_id {
             return Err(AppError::NotFound);
         }
@@ -2134,7 +2137,7 @@ pub async fn get_stack_preview_job(
     if job.database_id != ctx.id || job.project_id != project_id {
         return Err(AppError::NotFound);
     }
-    let _ = state.jobs.stack_previews.insert(job.clone());
+    let _ = state.stack_previews().insert(job.clone());
     Ok(Json(ApiResponse::success(job.for_client())))
 }
 
@@ -2315,8 +2318,8 @@ pub async fn read_stack_preview_window(
 /// GET …/stack-previews/{job}/{group}/solution: the plate solution of the
 /// stack's grid, for the inspector's RA/Dec and sky overlay, or null when no
 /// integrated frame is solved.
-pub async fn get_stack_preview_solution(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_preview_solution<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
 ) -> Result<Json<ApiResponse<Option<crate::server::sky_coverage::StackSolution>>>, AppError> {
@@ -2337,8 +2340,8 @@ pub async fn get_stack_preview_solution(
     Ok(Json(ApiResponse::success(solution)))
 }
 
-pub async fn apply_stack_preview_stretch(
-    State(state): State<Arc<AppState>>,
+pub async fn apply_stack_preview_stretch<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
     Query(query): Query<StackProcessingSelectionQuery>,
@@ -2355,7 +2358,7 @@ pub async fn apply_stack_preview_stretch(
         !query.poll,
     )
     .await?;
-    Ok(stretch::apply_response(result, &state.jobs.stack_previews))
+    Ok(stretch::apply_response(result, &state.stack_previews()))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -2365,8 +2368,8 @@ pub struct StackProcessingSelectionQuery {
     pub poll: bool,
 }
 
-pub async fn get_stack_preview_processing(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_preview_processing<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
     Query(query): Query<StackProcessingSelectionQuery>,
@@ -2374,7 +2377,7 @@ pub async fn get_stack_preview_processing(
     let source = stack_processing_source(&state, &ctx, &job_id, group_index)?;
     validate_processing_revision(query.v.as_deref(), &source.revision)?;
     let mut preview = stretch::selected_or_carried(
-        &state.jobs.stack_previews,
+        &state.stack_previews(),
         &ctx.stack_root,
         &source.key,
         &source.revision,
@@ -2392,8 +2395,8 @@ pub async fn get_stack_preview_processing(
     Ok(Json(ApiResponse::success(preview)))
 }
 
-pub async fn clear_stack_preview_processing(
-    State(state): State<Arc<AppState>>,
+pub async fn clear_stack_preview_processing<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
     Query(query): Query<StackProcessingSelectionQuery>,
@@ -2445,13 +2448,13 @@ pub(crate) fn contribution_outputs(
 
 /// A stack job of this database: the live one while it runs, else its
 /// manifest.
-fn stack_job(
-    state: &Arc<AppState>,
+fn stack_job<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DatabaseContext,
     job_id: &str,
 ) -> Result<StackPreviewJob, AppError> {
     validate_job_id(job_id)?;
-    let job = if let Some(job) = state.jobs.stack_previews.get(job_id) {
+    let job = if let Some(job) = state.stack_previews().get(job_id) {
         job
     } else {
         let bytes = std::fs::read(manifest_path(&ctx.stack_root, job_id))
@@ -2466,8 +2469,8 @@ fn stack_job(
     Ok(job)
 }
 
-fn stack_processing_source(
-    state: &Arc<AppState>,
+fn stack_processing_source<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DatabaseContext,
     job_id: &str,
     group_index: usize,
@@ -2527,8 +2530,8 @@ fn preview_calibration_outdated(
 
 /// The pixel solve, layout and Gaia catalog for an OSC stack. A generated
 /// mosaic uses its own canvas solve rather than an acquired reference frame.
-fn osc_calibration_source(
-    state: &AppState,
+fn osc_calibration_source<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     reference_image_id: Option<i32>,
     orientation: Option<StackSkyOrientation>,
@@ -2545,9 +2548,9 @@ fn osc_calibration_source(
             })
             .and_then(|analysis| analysis.solution)
     };
-    let catalog = state.astrometry.gaia_photometry_signature();
+    let catalog = state.astrometry().gaia_photometry_signature();
     let mosaic_retry_fingerprint = (mosaic && solution.is_none() && catalog.is_some())
-        .then(|| state.astrometry.solve_retry_fingerprint());
+        .then(|| state.astrometry().solve_retry_fingerprint());
     color_calibration::StackCalibrationSource {
         solve_error: mosaic
             .then(|| canvas_astrometry::failure(stack_path))
@@ -2558,7 +2561,7 @@ fn osc_calibration_source(
         solution,
         catalog,
         camera: reference_image_id.and_then(|image_id| color::reference_camera(ctx, image_id)),
-        spectra: state.astrometry.catalog_source(),
+        spectra: state.astrometry().catalog_source(),
     }
 }
 
@@ -2589,8 +2592,8 @@ fn hex_digest(hasher: Sha256) -> String {
 /// Log once, as a group starts, the frames left out before stacking and
 /// why. Preparation runs on every preview request, so it cannot log them
 /// without repeating itself.
-fn log_excluded_frames(state: &Arc<AppState>, job_id: &str, group_index: usize) {
-    let Some(job) = state.jobs.stack_previews.get(job_id) else {
+fn log_excluded_frames<S: StackHost>(state: &Arc<S>, job_id: &str, group_index: usize) {
+    let Some(job) = state.stack_previews().get(job_id) else {
         return;
     };
     let Some(group) = job.groups.get(group_index) else {
@@ -2912,7 +2915,7 @@ fn manifest_path(stack_root: &FsPath, job_id: &str) -> PathBuf {
 /// indices of projects a catalog no longer has. The first pass waits ten
 /// minutes, past the journal restore. Holds the state weakly, so a server
 /// the desktop app restarted stops its janitor with it.
-pub fn spawn_janitor(state: &Arc<AppState>) {
+pub fn spawn_janitor<S: StackHost>(state: &Arc<S>) {
     crate::server::schedule::every(
         state,
         "stack folder sweep",
@@ -2922,7 +2925,7 @@ pub fn spawn_janitor(state: &Arc<AppState>) {
         ),
         |state| async move {
             for ctx in state.all_databases() {
-                if state.shutdown.is_stopping() {
+                if state.shutdown().is_stopping() {
                     return;
                 }
                 // A sweep under way finishes the files it is moving.
@@ -3007,7 +3010,7 @@ fn targets_by_id(conn: &rusqlite::Connection) -> rusqlite::Result<TargetsById> {
     Ok(targets)
 }
 
-fn sweep_database(state: &AppState, ctx: &DatabaseContext) {
+fn sweep_database<S: StackHost>(state: &S, ctx: &DatabaseContext) {
     // The shared request connection is only borrowed when it is free.
     let (live_projects, projects_of_targets): (
         Option<std::collections::HashSet<i32>>,
@@ -3056,7 +3059,7 @@ fn sweep_database(state: &AppState, ctx: &DatabaseContext) {
             "Dropped the stack indices of projects the catalog no longer has"
         );
     }
-    state.jobs.stack_previews.prune_cache(&ctx.stack_root);
+    state.stack_previews().prune_cache(&ctx.stack_root);
     crate::server::master_cleanup::sweep(state, ctx, std::time::SystemTime::now());
 }
 

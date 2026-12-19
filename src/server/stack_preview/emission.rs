@@ -1,4 +1,6 @@
 //! Combined recipes and continuum stages on exact aligned linear revisions.
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use super::calibrate::{composed_roles, RGB_ROLES};
 use super::prepare::{composition_label, reference_role, required_roles};
 use super::storage::{color_input_dir, role_cache_name, write_json_atomic};
@@ -729,8 +731,8 @@ pub(super) fn artifacts_exist(root: &FsPath, job: &StackColorJob) -> bool {
     })
 }
 
-fn artifact_job(
-    state: &Arc<AppState>,
+fn artifact_job<S: StackHost>(
+    state: &Arc<S>,
     root: &FsPath,
     database: &str,
     id: &str,
@@ -751,8 +753,8 @@ fn artifact_job(
     Ok(job)
 }
 
-pub(super) async fn artifact(
-    state: &Arc<AppState>,
+pub(super) async fn artifact<S: StackHost>(
+    state: &Arc<S>,
     ctx: DbContext,
     job_id: String,
     role: String,

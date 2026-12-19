@@ -84,6 +84,8 @@ pub mod web_edit;
 #[cfg(test)]
 mod web_edit_tests;
 
+#[allow(unused_imports)]
+use crate::server::stack_preview::host::StackHost;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -442,9 +444,9 @@ struct Looked {
 impl Looked {
     /// The key of the file `output` at `place` is rendered into, when the
     /// picture is prepared.
-    fn artifact_key(
+    fn artifact_key<S: StackHost>(
         &self,
-        state: &AppState,
+        state: &S,
         ctx: &DatabaseContext,
         output: Output,
         place: &Place,
@@ -480,8 +482,8 @@ impl Looked {
 
 /// Reads a picture and plans it: its record and document, its stacks, its
 /// store, and how far the store and the late tools are prepared.
-fn look(
-    state: &AppState,
+fn look<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     document_id: &str,
     wanted: &Wanted,
@@ -489,7 +491,7 @@ fn look(
     let picture = picture::load(state, ctx, document_id, wanted)?;
     let stacks = picture::resolve_stacks(ctx, &picture)?;
     let plan = picture::plan(state, ctx, &picture, stacks)?;
-    let readiness = picture::readiness(&picture.document, &plan, &state.jobs.workers);
+    let readiness = picture::readiness(&picture.document, &plan, &state.workers());
     Ok(Looked {
         picture,
         plan,
@@ -609,9 +611,9 @@ impl StudioRenderLine {
     /// picture's record, document and stack list, and a few files' sizes;
     /// renders nothing. A request that ended before, as when it failed, is
     /// tried again.
-    pub(crate) fn ask(
+    pub(crate) fn ask<S: StackHost>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         ctx: &Arc<DatabaseContext>,
         request: Request,
     ) -> Result<Asked, AppError> {
@@ -685,9 +687,9 @@ impl StudioRenderLine {
     /// keep in the project (`save_to_project`) is ready once the project
     /// lists it for the revision. `manages` is `RequestAccess::manages`:
     /// another account reads a failure without the server's paths.
-    pub(crate) fn status(
+    pub(crate) fn status<S: StackHost>(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         ctx: &Arc<DatabaseContext>,
         query: StatusQuery<'_>,
         manages: bool,
@@ -779,11 +781,11 @@ impl StudioRenderLine {
         self.rows().into_iter().find(|row| row.job_id == job_id)
     }
 
-    fn queue_preparation(&self, state: &Arc<AppState>, ask: Ask) {
+    fn queue_preparation<S: StackHost>(&self, state: &Arc<S>, ask: Ask) {
         prepare::request(self, state, ask);
     }
 
-    fn queue_render(&self, state: &Arc<AppState>, ask: Ask) {
+    fn queue_render<S: StackHost>(&self, state: &Arc<S>, ask: Ask) {
         render::request(self, state, ask);
     }
 
@@ -798,8 +800,8 @@ impl StudioRenderLine {
 /// changed, as background work: each picture the server has rendered
 /// before, at its newest revision. A picture never rendered here is left
 /// until a page shows it.
-pub(crate) fn after_stacks_changed(
-    state: &Arc<AppState>,
+pub(crate) fn after_stacks_changed<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     project_id: i32,
 ) {
@@ -820,7 +822,7 @@ pub(crate) fn after_stacks_changed(
         if !rendered {
             continue;
         }
-        let asked = state.jobs.stack_previews.studio_renders.ask(
+        let asked = state.stack_previews().studio_renders.ask(
             state,
             ctx,
             Request {
