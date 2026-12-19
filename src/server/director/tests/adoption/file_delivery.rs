@@ -12,12 +12,12 @@ fn connect(a: &Activated) -> Connection {
     let source = a.f._dir.path().join("TargetScheduler.sqlite");
     a.db.backup("main", &source, None::<fn(rusqlite::backup::Progress)>)
         .unwrap();
-    let context = a.f.state.get_database("rig").unwrap();
+    let context = crate::server::state::AppState::get_database(&a.f.state, "rig").unwrap();
     let mut registry = DbRegistry::default();
     registry
         .add(
-            context.name.clone(),
-            context.database_path.clone(),
+            context.name().to_string(),
+            context.database_path().to_string(),
             context.image_dirs.clone(),
             Some("rig".into()),
         )

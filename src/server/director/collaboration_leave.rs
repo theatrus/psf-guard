@@ -16,8 +16,8 @@
 
 use super::collaboration_auth::leave as remote;
 use super::*;
-use crate::server::database_context::{
-    open_scheduler_connection, open_scheduler_connection_with_flags, DatabaseContext,
+use crate::scheduler_connection::{
+    open_scheduler_connection, open_scheduler_connection_with_flags,
 };
 use crate::server::director::Host;
 use axum::{http::HeaderMap, Extension};
@@ -146,13 +146,17 @@ fn unreachable(database: &str, why: &str) -> String {
     )
 }
 
+/// A linked database and how many of the imports' assignments are open in
+/// it.
+type OpenAssignments = (Arc<dyn Catalog>, usize);
+
 /// The linked databases that can be read, with how many of the imports'
 /// assignments are open in each, and a warning for each one that cannot.
 pub(super) fn read_assignments(
     identified: &IdentifiedCatalogs,
     databases: Vec<(Uuid, Option<String>)>,
     imports: &[Uuid],
-) -> (Vec<(Arc<DatabaseContext>, usize)>, Vec<String>) {
+) -> (Vec<OpenAssignments>, Vec<String>) {
     let imports = serde_json::to_string(imports).unwrap_or_else(|_| "[]".into());
     let mut found = Vec::new();
     let mut warnings = Vec::new();
@@ -169,7 +173,7 @@ pub(super) fn read_assignments(
         };
         let open = (|| -> rusqlite::Result<usize> {
             let conn = open_scheduler_connection_with_flags(
-                &context.database_path,
+                context.database_path(),
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
             )
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
@@ -178,7 +182,7 @@ pub(super) fn read_assignments(
         match open {
             Ok(open) => found.push((context, open)),
             Err(error) => warnings.push(unreachable(
-                &context.name,
+                context.name(),
                 &format!("could not be read ({error})"),
             )),
         }
@@ -211,18 +215,14 @@ fn open_assignments(conn: &rusqlite::Connection, imports: &str) -> rusqlite::Res
 /// End the imports' open assignments in one database, at `now` in whole
 /// seconds as activation's cutovers are. The rows stay as a record of what
 /// the coordinator assigned; no frame after `now` counts toward them.
-fn end_assignments(
-    context: &DatabaseContext,
-    imports: &[Uuid],
-    now_ms: u64,
-) -> Result<usize, String> {
+fn end_assignments(context: &dyn Catalog, imports: &[Uuid], now_ms: u64) -> Result<usize, String> {
     let imports = serde_json::to_string(imports).map_err(|error| error.to_string())?;
     let _organization = context
-        .organization_mutex
+        .organization_mutex()
         .lock()
         .map_err(|error| error.to_string())?;
     let conn =
-        open_scheduler_connection(&context.database_path).map_err(|error| error.to_string())?;
+        open_scheduler_connection(context.database_path()).map_err(|error| error.to_string())?;
     if !has_table(&conn).map_err(|error| error.to_string())? {
         return Ok(0);
     }
@@ -243,7 +243,7 @@ async fn read_preview<S: Host>(
 ) -> Result<
     (
         LeavePreview,
-        Vec<Arc<DatabaseContext>>,
+        Vec<Arc<dyn Catalog>>,
         Option<PlanCollaboration>,
     ),
     Error,
@@ -363,7 +363,7 @@ async fn leave_now<S: Host>(
             match end_assignments(&context, &imports, now) {
                 Ok(count) => ended += count,
                 Err(error) => unwritten.push(unreachable(
-                    &context.name,
+                    context.name(),
                     &format!("could not be written ({error})"),
                 )),
             }

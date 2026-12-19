@@ -21,7 +21,7 @@ pub(super) async fn preview<S: Host>(
     let service = enabled(&state)?;
     let catalog = state.get_database(&slug).ok_or(Error::Missing)?;
     let instance = service.instance_id;
-    let identity = identity_of(instance, &catalog.database_path);
+    let identity = identity_of(instance, catalog.database_path());
     if shared(&state, &catalog, instance, &identity) {
         return Ok(Json(ApiResponse::success(Review { removal: None })));
     }
@@ -37,18 +37,18 @@ pub(super) async fn preview<S: Host>(
 /// them leaves the rig to the other.
 fn shared<S: Host>(
     state: &S,
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     instance: Uuid,
     identity: &CatalogIdentity,
 ) -> bool {
-    let others: Vec<Arc<DatabaseContext>> = state
+    let others: Vec<Arc<dyn Catalog>> = state
         .all_databases()
         .into_iter()
-        .filter(|other| other.id != catalog.id)
+        .filter(|other| other.id() != catalog.id())
         .collect();
     others
         .iter()
-        .any(|other| identity_of(instance, &other.database_path).id == identity.id)
+        .any(|other| identity_of(instance, other.database_path()).id == identity.id)
 }
 
 const OPEN_WORK: &str =
@@ -57,10 +57,10 @@ const OPEN_WORK: &str =
 /// Why the database's rig stops its removal, if anything does. A Director
 /// store that cannot be read does not: the database can still be removed,
 /// and [`remove`] then deletes what it can.
-pub(crate) async fn refusal<S: Host>(state: &Arc<S>, catalog: &DatabaseContext) -> Option<String> {
+pub(crate) async fn refusal<S: Host>(state: &Arc<S>, catalog: &dyn Catalog) -> Option<String> {
     let service = enabled(state).ok()?;
     let instance = service.instance_id;
-    let identity = identity_of(instance, &catalog.database_path);
+    let identity = identity_of(instance, catalog.database_path());
     if shared(state, catalog, instance, &identity) {
         return None;
     }
@@ -93,13 +93,13 @@ pub(crate) enum RemovalError {
 /// they can hold reports not sent yet, and adding the file back restores it.
 pub(crate) async fn remove<S: Host>(
     state: &Arc<S>,
-    catalog: Arc<DatabaseContext>,
+    catalog: Arc<dyn Catalog>,
 ) -> Result<bool, RemovalError> {
     let Ok(service) = enabled(state) else {
         return Ok(false);
     };
     let instance = service.instance_id;
-    let identity = identity_of(instance, &catalog.database_path);
+    let identity = identity_of(instance, catalog.database_path());
     if shared(state, &catalog, instance, &identity) {
         return Ok(false);
     }

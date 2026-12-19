@@ -16,8 +16,8 @@ use super::collaboration_auth::leave as remote;
 use super::collaboration_leave::CollaborationView;
 use super::*;
 use crate::commands::project_removal;
-use crate::server::database_context::{
-    open_scheduler_connection, open_scheduler_connection_with_flags, DatabaseContext,
+use crate::scheduler_connection::{
+    open_scheduler_connection, open_scheduler_connection_with_flags,
 };
 use crate::server::director::Host;
 use axum::{http::HeaderMap, Extension};
@@ -102,7 +102,7 @@ pub(super) enum DeletionOutcome {
 struct Target {
     catalog: Uuid,
     guid: Uuid,
-    context: Option<Arc<DatabaseContext>>,
+    context: Option<Arc<dyn Catalog>>,
     row: Option<i64>,
 }
 
@@ -231,16 +231,16 @@ fn read_link(
         });
         return (database, target);
     };
-    database.catalog_slug = Some(context.id.clone());
-    database.catalog_name = Some(context.name.clone());
+    database.catalog_slug = Some(context.id().to_string());
+    database.catalog_name = Some(context.name().to_string());
     database.synced_from = context
-        .ts_sync
+        .ts_sync()
         .as_ref()
         .map(|sync| sync.source_path.clone())
         .filter(|path| !path.is_empty());
     let found = (|| -> anyhow::Result<Option<project_removal::RemovalPlan>> {
         let conn = open_scheduler_connection_with_flags(
-            &context.database_path,
+            context.database_path(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )?;
         let row: Option<i64> = conn
@@ -257,7 +257,7 @@ fn read_link(
         Ok(Some(plan)) if !plan.unique_guid => {
             database.problem = Some(format!(
                 "{} has more than one project with this plan's GUID. Fix them in Target Scheduler, then delete the plan.",
-                context.name
+                context.name()
             ));
         }
         Ok(Some(plan)) => {
@@ -274,7 +274,7 @@ fn read_link(
         }
         Ok(None) => {}
         Err(error) => {
-            database.problem = Some(format!("{} could not be read: {error:#}", context.name));
+            database.problem = Some(format!("{} could not be read: {error:#}", context.name()));
         }
     }
     target.context = Some(context);
@@ -420,16 +420,16 @@ async fn delete_now<S: Host>(
         let removing = Arc::clone(&context);
         let outcome = blocking(move || -> Result<project_removal::Outcome, String> {
             let _organization = removing
-                .organization_mutex
+                .organization_mutex()
                 .lock()
                 .map_err(|error| error.to_string())?;
-            let conn = open_scheduler_connection(&removing.database_path)
+            let conn = open_scheduler_connection(removing.database_path())
                 .map_err(|error| error.to_string())?;
             let outcome =
                 project_removal::remove(&conn, row, &digest, &BTreeSet::new(), now_seconds())
                     .map_err(|error| format!("{error:#}"))?;
             if let project_removal::Outcome::Removed { frames, .. } = &outcome {
-                crate::server::project_removal::after_removal(&removing, &conn, row, frames);
+                removing.after_project_removal(&conn, row, frames);
             }
             Ok(outcome)
         })
@@ -437,10 +437,10 @@ async fn delete_now<S: Host>(
         match outcome {
             Ok(project_removal::Outcome::Removed { .. } | project_removal::Outcome::Missing) => {
                 state.refresh_auto_stacks(
-                    &context.id,
+                    context.id(),
                     crate::server::stack_preview::automatic::RefreshReason::Sync,
                 );
-                deleted.push(context.name.clone());
+                deleted.push(context.name().to_string());
                 gone.push((target.catalog, target.guid));
             }
             Ok(_) => {
@@ -453,7 +453,8 @@ async fn delete_now<S: Host>(
             Err(error) => {
                 let mut error = format!(
                     "Could not delete {} from {}: {error}",
-                    project.name, context.name
+                    project.name,
+                    context.name()
                 );
                 if !forget(&service, gone).await {
                     error.push(' ');

@@ -69,14 +69,14 @@ pub(super) struct LiveRigs {
     kept: Mutex<Kept>,
 }
 
-fn catalogs_key(catalogs: &[Arc<DatabaseContext>]) -> CatalogsKey {
+fn catalogs_key(catalogs: &[Arc<dyn Catalog>]) -> CatalogsKey {
     let mut key: Vec<_> = catalogs
         .iter()
         .map(|catalog| {
             (
-                catalog.id.clone(),
-                catalog.name.clone(),
-                catalog.database_path.clone(),
+                catalog.id().to_string(),
+                catalog.name().to_string(),
+                catalog.database_path().to_string(),
             )
         })
         .collect();
@@ -97,7 +97,7 @@ impl Service {
     /// binding is gone, with its newest status and contacts, sorted by name.
     pub(super) async fn live_rigs(
         self: Arc<Self>,
-        catalogs: Vec<Arc<DatabaseContext>>,
+        catalogs: Vec<Arc<dyn Catalog>>,
     ) -> Result<Vec<LiveRig>, Error> {
         let listed = self.clone().listed_rigs(catalogs).await?;
         Ok(listed
@@ -114,7 +114,7 @@ impl Service {
 
     async fn listed_rigs(
         self: Arc<Self>,
-        catalogs: Vec<Arc<DatabaseContext>>,
+        catalogs: Vec<Arc<dyn Catalog>>,
     ) -> Result<Arc<Vec<Listed>>, Error> {
         let key = catalogs_key(&catalogs);
         // Read before the store, so a write that lands while it is read
@@ -161,7 +161,11 @@ impl Service {
                             let list = found
                                 .iter()
                                 .map(|(identity, catalog)| {
-                                    (identity.id, catalog.id.clone(), catalog.name.clone())
+                                    (
+                                        identity.id,
+                                        catalog.id().to_string(),
+                                        catalog.name().to_string(),
+                                    )
                                 })
                                 .collect();
                             (
@@ -234,8 +238,9 @@ mod tests {
     fn a_file_that_cannot_be_read_is_not_taken_as_read() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("missing.sqlite");
-        let mut catalog =
-            DatabaseContext::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+        let mut catalog = crate::server::database_context::DatabaseContext::new_for_test(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
         catalog.database_path = missing.to_string_lossy().into_owned();
         let catalog = Arc::new(catalog);
         let (found, all_read) = identified_catalogs_read(&[catalog], Uuid::new_v4());

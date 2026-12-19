@@ -117,7 +117,7 @@ pub(super) fn cover_warnings(framing: &FramingDraft, shooting: &[ShootingRig]) -
         .collect()
 }
 
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelPlacement};
 use psf_guard_director_meta::{framing::FramingDraft, profile::RigProfile, site_profile::RigSite};
 use std::collections::BTreeMap;
@@ -167,7 +167,7 @@ pub(super) async fn put_draft<S: Host>(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let instance_id = service.instance_id;
     // Only the server reads frames, so the shot geometry a locked panel is
     // drawn from is the server's own reading, written here whatever the
@@ -383,8 +383,8 @@ pub(super) async fn rig_profiles<S: Host>(
                     .and_then(|optics| optics.value.field_of_view().ok());
                 summaries.push(RigProfileSummary {
                     rig: binding.rig,
-                    catalog_slug: catalog.id.clone(),
-                    catalog_name: catalog.name.clone(),
+                    catalog_slug: catalog.id().to_string(),
+                    catalog_name: catalog.name().to_string(),
                     default_exposure_seconds: default_exposures(
                         profile.as_ref(),
                         field_of_view.as_ref(),

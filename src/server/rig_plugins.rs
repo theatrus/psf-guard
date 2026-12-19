@@ -17,9 +17,8 @@ use std::{
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
-use crate::server::{
-    database_context::DatabaseContext,
-    remote_sync::{seal, BundleTable, CatalogBundle, SyncOperation, WireValue, WireValueKind},
+use crate::server::remote_sync::{
+    seal, BundleTable, CatalogBundle, SyncOperation, WireValue, WireValueKind,
 };
 
 /// The Sync plugin's release version, sent with every request. The server
@@ -45,15 +44,6 @@ pub(crate) fn plugin_supports(headers: &HeaderMap, capability: &str) -> bool {
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(','))
         .any(|listed| listed.trim().eq_ignore_ascii_case(capability))
-}
-
-/// Whether a Sync plugin can reach this database, and so write its plans into
-/// the N.I.N.A. profile it runs in.
-pub(crate) fn sync_plugin_paired(context: &DatabaseContext) -> bool {
-    context
-        .remote_image_upload
-        .as_ref()
-        .is_some_and(|config| config.sync_plugin_can_reach())
 }
 
 /// The N.I.N.A. profile a plugin paired with `catalog_id` last reported,

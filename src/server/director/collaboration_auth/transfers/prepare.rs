@@ -16,11 +16,11 @@ pub(super) async fn context<S: Host>(
     service: Arc<Service>,
     b: &ConnectionBinding,
     selection: &Selection,
-) -> Result<(Arc<DatabaseContext>, PreparedImport), Failure> {
+) -> Result<(Arc<dyn Catalog>, PreparedImport), Failure> {
     let catalog = state
         .get_database(&selection.catalog)
         .ok_or(Error::Missing)?;
-    let path = catalog.database_path.clone();
+    let path = catalog.database_path().to_string();
     let instance = service.instance_id;
     let identity = blocking(move || identity_of(instance, &path)).await?;
     let (rig, source, import_id, digest) = (
@@ -50,12 +50,12 @@ pub(super) async fn context<S: Host>(
 }
 
 fn rows(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     import: &PreparedImport,
     selection: &Selection,
 ) -> Result<Vec<evidence::SelectedRow>, Failure> {
-    let conn = crate::server::database_context::open_scheduler_connection_with_flags(
-        &catalog.database_path,
+    let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        catalog.database_path(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| invalid())?;
@@ -117,18 +117,14 @@ fn rows(
 }
 
 pub(super) fn outputs(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     import: &PreparedImport,
     selection: &Selection,
 ) -> Result<Outputs, Failure> {
     let rows = rows(catalog, import, selection)?;
     let image = &rows.first().ok_or_else(invalid)?.1 .0;
     let ids = rows.iter().map(|(_, r)| r.0.id).collect::<BTreeSet<_>>();
-    let entries = crate::server::stack_preview::contribution_outputs(
-        catalog,
-        image.project_id,
-        image.target_id,
-    );
+    let entries = catalog.contribution_outputs(image.project_id, image.target_id);
     let outputs = entries
         .into_iter()
         .filter(|(e, _)| e.group.filter_name.eq_ignore_ascii_case(&image.filter_name))
@@ -166,14 +162,14 @@ pub(super) fn outputs(
 type Manifest = (Value, Vec<(String, PathBuf)>, Vec<String>);
 
 pub(super) fn manifest(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     import: &PreparedImport,
     request: &Request,
     stopping: impl Fn() -> bool,
 ) -> Result<Manifest, Failure> {
     let rows = rows(catalog, import, &request.selection)?;
-    let conn = crate::server::database_context::open_scheduler_connection_with_flags(
-        &catalog.database_path,
+    let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        catalog.database_path(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| invalid())?;
@@ -292,19 +288,16 @@ pub(super) fn manifest(
     let mut output_manifest = Value::Null;
     if let Some(output) = &request.output {
         let image = &rows[0].1 .0;
-        let (entry, path) = crate::server::stack_preview::contribution_outputs(
-            catalog,
-            image.project_id,
-            image.target_id,
-        )
-        .into_iter()
-        .find(|(e, _)| {
-            e.job_id == output.job_id
-                && e.group.index == output.group_index
-                && e.artifact_revision == output.revision
-                && e.group.filter_name.eq_ignore_ascii_case(&image.filter_name)
-        })
-        .ok_or_else(|| held("The selected stack changed or is unavailable; select it again"))?;
+        let (entry, path) = catalog
+            .contribution_outputs(image.project_id, image.target_id)
+            .into_iter()
+            .find(|(e, _)| {
+                e.job_id == output.job_id
+                    && e.group.index == output.group_index
+                    && e.artifact_revision == output.revision
+                    && e.group.filter_name.eq_ignore_ascii_case(&image.filter_name)
+            })
+            .ok_or_else(|| held("The selected stack changed or is unavailable; select it again"))?;
         if entry.wbpp.is_some() {
             if !request.confirm_wbpp_membership {
                 return Err(held("Confirm the WBPP stack contains the selected contribution images. WBPP does not record exact input membership"));
@@ -367,11 +360,11 @@ pub(super) fn source_version(source: &Value) -> Result<String, Failure> {
 /// Admission uses cheap filesystem stamps, never a read of every old frame.
 /// Delivery still hashes the bytes and records that content revision.
 pub(super) fn source_versions(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     selection: &Selection,
 ) -> Result<BTreeMap<Uuid, String>, Failure> {
-    let conn = crate::server::database_context::open_scheduler_connection_with_flags(
-        &catalog.database_path,
+    let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        catalog.database_path(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| invalid())?;
@@ -453,7 +446,7 @@ fn hash_with_stop(
 }
 
 pub(super) fn build(
-    catalog: &DatabaseContext,
+    catalog: &dyn Catalog,
     import: &PreparedImport,
     request: &Request,
     catalog_id: Uuid,
@@ -493,7 +486,7 @@ pub(super) fn build(
         }
     }
     Ok(Package {
-        staging_root: catalog.cache_dir_path.join("transfers"),
+        staging_root: catalog.cache_dir_path().join("transfers"),
         owner: None,
         catalog_id,
         rig_id,
@@ -505,7 +498,7 @@ pub(super) fn build(
             .name
             .clone()
             .unwrap_or_else(|| import.share().project_id.clone()),
-        catalog: catalog.id.clone(),
+        catalog: catalog.id().to_string(),
         manifest,
         guard,
         artifacts,
@@ -577,7 +570,7 @@ mod tests {
         let tx = conn.transaction().unwrap();
         calibration::import_calibration_frames(&tx, &calibration_frames, Some("profile")).unwrap();
         tx.commit().unwrap();
-        let catalog = DatabaseContext::new(
+        let catalog = crate::server::database_context::DatabaseContext::new(
             "catalog".into(),
             "Catalog".into(),
             db_path.to_string_lossy().into(),

@@ -5,7 +5,7 @@
 //! source travels with the numbers, so a header or the plan is never shown
 //! as a solve.
 
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 use psf_guard_director_core::{
     framing::{
         measured::{median_geometry, FrameSample},
@@ -83,11 +83,12 @@ fn field(width_pixels: f64, height_pixels: f64, arcsec_per_pixel: f64) -> Option
 
 /// One frame's fresh pixel-derived solve, when the quality scan made one
 /// and the frame's file has not changed since.
-fn solved_sample(context: &DatabaseContext, frame: &Frame) -> Option<FrameSample> {
-    let analysis =
-        context
-            .astrometry_evidence
-            .evidence_for_source(&context.cache_dir_path, frame.id, None)?;
+fn solved_sample(context: &dyn Catalog, frame: &Frame) -> Option<FrameSample> {
+    let analysis = context.astrometry_evidence().evidence_for_source(
+        context.cache_dir_path(),
+        frame.id,
+        None,
+    )?;
     let metrics = crate::sequence_analysis::astrometry_metrics_from_analysis(&analysis)?;
     if !metrics.pixel_solved {
         return None;
@@ -217,7 +218,7 @@ fn frames(connection: &Connection, target_id: i64) -> rusqlite::Result<Vec<Frame
 /// before, else the plan's panel. `None` when the target has no frames
 /// that are not rejected.
 pub(super) fn measure_target(
-    context: &DatabaseContext,
+    context: &dyn Catalog,
     connection: &Connection,
     target_id: i64,
     size: Option<PanelSize>,

@@ -10,9 +10,10 @@ pub use psf_guard_core::{
     catalog_identity, catalog_journal, commands, config, db_registry, debug, ephemeris, file_body,
     frame_derivatives, frame_stars, grading, image_analysis, imported_copies, photometry,
     pixinsight, preview_format, processing_setups, remote_upload_template, remote_work,
-    renamed_lights, satellites, sequence_analysis, server_files, sky_map_install, sky_maps, slug,
-    spatial_analysis, star_detection, studio_documents, studio_home, template_repeats, ts_guids,
-    ts_sync, user_preferences, wbpp_output, web_step_defaults, zero_point,
+    renamed_lights, satellites, scheduler_connection, sequence_analysis, server_files,
+    sky_map_install, sky_maps, slug, spatial_analysis, star_detection, studio_documents,
+    studio_home, template_repeats, ts_guids, ts_sync, user_preferences, wbpp_output,
+    web_step_defaults, zero_point,
 };
 pub use psf_studio_core::verified_download;
 

@@ -181,11 +181,7 @@ pub(super) struct TsSaveView {
 }
 
 impl TsSaveView {
-    pub(super) fn of(
-        context: &DatabaseContext,
-        peer: Option<&str>,
-        database_management: bool,
-    ) -> Self {
+    pub(super) fn of(context: &dyn Catalog, peer: Option<&str>, database_management: bool) -> Self {
         let refused = match peer {
             Some(peer) => Some(not_here(peer)),
             None if !database_management => Some(NO_DATABASE_MANAGEMENT.into()),
@@ -197,8 +193,8 @@ impl TsSaveView {
                 refused: Some(refused),
             };
         }
-        let mut files = vec![context.database_path.clone()];
-        if let Some(sync) = &context.ts_sync {
+        let mut files = vec![context.database_path().to_string()];
+        if let Some(sync) = &context.ts_sync() {
             files.push(sync.source_path.clone());
         }
         Self {
@@ -247,7 +243,7 @@ async fn save<S: Host>(
         ));
     }
     let service = writable(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let instance = service.instance_id;
     let context = service
         .clone()
@@ -342,10 +338,10 @@ fn named(guid: Option<String>, name: &str) -> Result<String, Error> {
 /// commits first: it is where PSF Guard keeps planning, and Send planning
 /// carries it to Target Scheduler, so a failure between the two commits
 /// leaves the change where the next send finds it.
-fn write(context: &DatabaseContext, changes: &TsChanges) -> Result<Saved, Error> {
-    let mut source = match &context.ts_sync {
+fn write(context: &dyn Catalog, changes: &TsChanges) -> Result<Saved, Error> {
+    let mut source = match &context.ts_sync() {
         Some(sync) => Some(
-            super::super::database_context::open_scheduler_connection_with_flags(
+            crate::scheduler_connection::open_scheduler_connection_with_flags(
                 &sync.source_path,
                 OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
             )
@@ -370,7 +366,7 @@ fn write(context: &DatabaseContext, changes: &TsChanges) -> Result<Saved, Error>
     let catalog_tx = catalog
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(store_error)?;
-    let reported = crate::server::rig_plugins::reported_profile(&context.id);
+    let reported = crate::server::rig_plugins::reported_profile(context.id());
     let profile = super::activation::resolve_profile(&catalog_tx, reported.as_deref())
         .map_err(store_error)?
         .ok_or_else(|| Error::Changed("The rig's database has no N.I.N.A. profile.".into()))?;
@@ -443,8 +439,8 @@ fn write(context: &DatabaseContext, changes: &TsChanges) -> Result<Saved, Error>
     }
     catalog_tx.commit().map_err(store_error)?;
     drop(catalog);
-    let mut files = vec![context.database_path.clone()];
-    if let (Some(tx), Some(sync)) = (source_tx, &context.ts_sync) {
+    let mut files = vec![context.database_path().to_string()];
+    if let (Some(tx), Some(sync)) = (source_tx, &context.ts_sync()) {
         tx.commit().map_err(|error| {
             tracing::warn!(%error, source = %sync.source_path, "Target Scheduler's database refused a commit the rig's database took");
             Error::Unavailable(format!(

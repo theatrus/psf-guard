@@ -220,7 +220,7 @@ pub(super) async fn evaluate<S: Host>(
         warnings.extend(found.duplicates.iter().cloned());
         for (identity, catalog) in found.iter() {
             if let Some(binding) = store.catalog_rig(identity.id)? {
-                names.insert(binding.rig.id, (binding.rig, catalog.name.clone()));
+                names.insert(binding.rig.id, (binding.rig, catalog.name().to_string()));
             }
         }
         let mut inputs = Vec::new();
@@ -629,11 +629,11 @@ pub(super) fn combined_limits(
 /// Target Scheduler rows its activation wrote, found by GUID, counted as the
 /// program the rig pulls counts them.
 fn accepted_frames(
-    context: &DatabaseContext,
+    context: &dyn Catalog,
     activated: &ActivatedRig,
 ) -> rusqlite::Result<BTreeMap<Uuid, BTreeMap<String, u32>>> {
-    let connection = crate::server::database_context::open_scheduler_connection_with_flags(
-        FilePath::new(&context.database_path),
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        FilePath::new(&context.database_path()),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     let panels: BTreeMap<Uuid, &str> = activated

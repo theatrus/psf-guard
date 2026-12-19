@@ -237,10 +237,10 @@ pub(super) async fn last<S: Host>(
                 if let Some(delivery) = &push.ts_sync {
                     if let Some(context) = remote_push::catalog_of(&activation, push.rig_id)
                         .and_then(|id| found.get(id))
-                        && push.peer_id == format!("ts:{}", context.id)
+                        && push.peer_id == format!("ts:{}", context.id())
                         && file_delivery::is_current(context, delivery)
                     {
-                        push.peer_name = format!("Target Scheduler ({})", context.name);
+                        push.peer_name = format!("Target Scheduler ({})", context.name());
                         pushes.push(push);
                     }
                     continue;
@@ -383,9 +383,9 @@ pub(crate) fn create_director_tables(conn: &Connection) {
 /// A participating rig's registered database, found by catalog identity.
 struct RigCatalog {
     identity: CatalogIdentity,
-    context: Arc<DatabaseContext>,
+    context: Arc<dyn Catalog>,
 }
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 
 async fn execute<S: Host>(
     state: Arc<S>,
@@ -484,7 +484,7 @@ async fn execute_guarded<S: Host>(
     } else {
         enabled(&state)?
     };
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     // A check or a preview runs on an in-memory copy of each rig's planning
     // tables, taken in one read transaction, and writes nothing, so it skips
     // the turn at the rig databases that discovery, adoption and activations
@@ -693,8 +693,8 @@ async fn execute_guarded<S: Host>(
             let Some(layout) = framing.layout_for(*rig_id, field) else {
                 reports.push(RigReport {
                     rig,
-                    catalog_slug: Some(catalog.context.id.clone()),
-                    catalog_name: catalog.context.name.clone(),
+                    catalog_slug: Some(catalog.context.id().to_string()),
+                    catalog_name: catalog.context.name().to_string(),
                     profile_id: None,
                     changes: vec![], shoots: vec![],
                     warnings: vec![
@@ -720,8 +720,8 @@ async fn execute_guarded<S: Host>(
                     Err(error) => {
                         reports.push(RigReport {
                             rig,
-                            catalog_slug: Some(catalog.context.id.clone()),
-                            catalog_name: catalog.context.name.clone(),
+                            catalog_slug: Some(catalog.context.id().to_string()),
+                            catalog_name: catalog.context.name().to_string(),
                             profile_id: None,
                             changes: vec![], shoots: vec![],
                             warnings: vec![format!(
@@ -751,7 +751,7 @@ async fn execute_guarded<S: Host>(
             if assignment.is_none() {
                 shooting.push(ShootingRig {
                     id: *rig_id,
-                    name: catalog.context.name.clone(),
+                    name: catalog.context.name().to_string(),
                     field,
                 });
             }
@@ -767,8 +767,8 @@ async fn execute_guarded<S: Host>(
                 {
                     reports.push(RigReport {
                         rig,
-                        catalog_slug: Some(catalog.context.id.clone()),
-                        catalog_name: catalog.context.name.clone(),
+                        catalog_slug: Some(catalog.context.id().to_string()),
+                        catalog_name: catalog.context.name().to_string(),
                         profile_id: None,
                         changes: vec![], shoots: vec![],
                         warnings: vec![format!(
@@ -799,7 +799,7 @@ async fn execute_guarded<S: Host>(
             };
             // A preview performs the same writes and rolls them back, so the
             // connection is read-write either way; nothing lands without Apply.
-            let mut connection = match open_rig_for(&catalog.context.database_path, on_copy, !checking) {
+            let mut connection = match open_rig_for(catalog.context.database_path(), on_copy, !checking) {
                 Ok(connection) => connection,
                 Err(reason) => {
                     if guard.is_some() {
@@ -809,8 +809,8 @@ async fn execute_guarded<S: Host>(
                     warnings.push(reason);
                     reports.push(RigReport {
                         rig,
-                        catalog_slug: Some(catalog.context.id.clone()),
-                        catalog_name: catalog.context.name.clone(),
+                        catalog_slug: Some(catalog.context.id().to_string()),
+                        catalog_name: catalog.context.name().to_string(),
                         profile_id: None,
                         changes: vec![], shoots: vec![],
                         warnings,
@@ -836,8 +836,8 @@ async fn execute_guarded<S: Host>(
                         warnings.push(reason);
                         reports.push(RigReport {
                             rig,
-                            catalog_slug: Some(catalog.context.id.clone()),
-                            catalog_name: catalog.context.name.clone(),
+                            catalog_slug: Some(catalog.context.id().to_string()),
+                            catalog_name: catalog.context.name().to_string(),
                             profile_id: None,
                             changes: vec![], shoots: vec![],
                             warnings,
@@ -874,7 +874,7 @@ async fn execute_guarded<S: Host>(
                         }
                     }
                 };
-                let before = if guard.is_none() && catalog.context.ts_sync.is_some() {
+                let before = if guard.is_none() && catalog.context.ts_sync().is_some() {
                     Some(file_delivery::local_fingerprint(&tx).map_err(|_| Error::Internal)?)
                 } else { None };
                 let outcome = write_rig_inner(
@@ -896,8 +896,8 @@ async fn execute_guarded<S: Host>(
                         now,
                         scheduling: &scheduling,
                         collaboration: assignment,
-                        sync_plugin_paired: rig_plugins::sync_plugin_paired(&catalog.context),
-                        reported_profile: rig_plugins::reported_profile(&catalog.context.id),
+                        sync_plugin_paired: sync_plugin_paired(&catalog.context),
+                        reported_profile: rig_plugins::reported_profile(catalog.context.id()),
                     },
                 );
                 match outcome {
@@ -938,8 +938,8 @@ async fn execute_guarded<S: Host>(
             let Some(outcome) = outcome else {
                 reports.push(RigReport {
                     rig,
-                    catalog_slug: Some(catalog.context.id.clone()),
-                    catalog_name: catalog.context.name.clone(),
+                    catalog_slug: Some(catalog.context.id().to_string()),
+                    catalog_name: catalog.context.name().to_string(),
                     profile_id: None,
                     changes: vec![], shoots: vec![],
                     warnings,
@@ -950,12 +950,12 @@ async fn execute_guarded<S: Host>(
                 continue;
             };
             if outcome.record.profile_id == SYNC_PLACED_PROFILE {
-                warnings.push(placement_note(rig_plugins::sync_plugin_paired(&catalog.context)));
+                warnings.push(placement_note(sync_plugin_paired(&catalog.context)));
             }
             reports.push(RigReport {
                 rig,
-                catalog_slug: Some(catalog.context.id.clone()),
-                catalog_name: catalog.context.name.clone(),
+                catalog_slug: Some(catalog.context.id().to_string()),
+                catalog_name: catalog.context.name().to_string(),
                 profile_id: Some(outcome.record.profile_id.clone()),
                 changes: outcome.changes,
                 shoots: outcome.shoots,
@@ -1000,11 +1000,11 @@ async fn execute_guarded<S: Host>(
             };
             // A database that cannot be opened or locked now keeps what the
             // last activation knew, so a later one can finish the job.
-            let mut connection = match open_rig_for(&catalog.context.database_path, on_copy, !checking) {
+            let mut connection = match open_rig_for(catalog.context.database_path(), on_copy, !checking) {
                 Ok(connection) => connection,
                 Err(reason) => {
                     warnings.push(reason);
-                    reports.push(RigReport { rig, catalog_slug: Some(catalog.context.id.clone()), catalog_name: catalog.context.name.clone(), profile_id: None, changes: vec![], shoots: vec![], warnings, applied: false, push: None });
+                    reports.push(RigReport { rig, catalog_slug: Some(catalog.context.id().to_string()), catalog_name: catalog.context.name().to_string(), profile_id: None, changes: vec![], shoots: vec![], warnings, applied: false, push: None });
                     if already { inactive.push(was); } else { carried.extend(previous_rig(*rig_id)); }
                     continue;
                 }
@@ -1013,12 +1013,12 @@ async fn execute_guarded<S: Host>(
                 Ok(tx) => tx,
                 Err(reason) => {
                     warnings.push(reason);
-                    reports.push(RigReport { rig, catalog_slug: Some(catalog.context.id.clone()), catalog_name: catalog.context.name.clone(), profile_id: None, changes: vec![], shoots: vec![], warnings, applied: false, push: None });
+                    reports.push(RigReport { rig, catalog_slug: Some(catalog.context.id().to_string()), catalog_name: catalog.context.name().to_string(), profile_id: None, changes: vec![], shoots: vec![], warnings, applied: false, push: None });
                     if already { inactive.push(was); } else { carried.extend(previous_rig(*rig_id)); }
                     continue;
                 }
             };
-            let before = if guard.is_none() && catalog.context.ts_sync.is_some() {
+            let before = if guard.is_none() && catalog.context.ts_sync().is_some() {
                 Some(file_delivery::local_fingerprint(&tx).map_err(|_| Error::Internal)?)
             } else { None };
             let project_guid = was.project_guid.to_string();
@@ -1052,8 +1052,8 @@ async fn execute_guarded<S: Host>(
             }
             reports.push(RigReport {
                 rig,
-                catalog_slug: Some(catalog.context.id.clone()),
-                catalog_name: catalog.context.name.clone(),
+                catalog_slug: Some(catalog.context.id().to_string()),
+                catalog_name: catalog.context.name().to_string(),
                 profile_id: None,
                 changes,
                 shoots: vec![],
@@ -1106,7 +1106,7 @@ async fn execute_guarded<S: Host>(
             service.instance_id,
             catalogs
                 .iter()
-                .map(|c| (&c.id, &c.database_path))
+                .map(|c| (c.id(), c.database_path()))
                 .collect::<Vec<_>>(),
         ))
         .map_err(|_| Error::Internal)?;
@@ -1350,12 +1350,12 @@ async fn execute_guarded<S: Host>(
 /// N.I.N.A. and a directory refresh can hold the file for tens of seconds.
 /// A failure is the rig's, said in words, not the request's.
 pub(super) fn open_rig(path: &str) -> Result<Connection, String> {
-    let connection = super::super::database_context::open_scheduler_connection_with_flags(
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         FilePath::new(path),
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(|error| format!("Its database could not be opened for writing: {error}."))?;
-    super::super::database_context::configure_scheduler_busy_timeout(&connection)
+    crate::scheduler_connection::configure_scheduler_busy_timeout(&connection)
         .map_err(|error| format!("Its database could not be opened for writing: {error}."))?;
     Ok(connection)
 }
@@ -1454,7 +1454,7 @@ const PLANNING_TABLES: [&str; 10] = [
 /// their metadata stay behind.
 pub(super) fn planning_copy(path: &str) -> Result<Connection, String> {
     let read_failed = |error: rusqlite::Error| format!("Its database could not be read: {error}.");
-    let source = super::super::database_context::open_scheduler_connection_with_flags(
+    let source = crate::scheduler_connection::open_scheduler_connection_with_flags(
         FilePath::new(path),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
@@ -1553,12 +1553,12 @@ pub(super) fn planned_push(
 /// database: a Sync planning push, reviewed and applied on the peer. Captures
 /// and grades never travel this way. The caller holds the server's Sync
 /// apply lock; [`remote_push::push_catalog`] takes it and records the result.
-pub(super) async fn send_planning(context: &DatabaseContext, peer: &PeerEntry) -> Push {
+pub(super) async fn send_planning(context: &dyn Catalog, peer: &PeerEntry) -> Push {
     let mut push = Push::planned(peer);
     match sync_remote(RemoteSyncOptions {
         direction: RemoteDirection::PushPlanning,
-        local_path: PathBuf::from(&context.database_path),
-        local_id: context.id.clone(),
+        local_path: PathBuf::from(&context.database_path()),
+        local_id: context.id().to_string(),
         peer_url: peer.base_url.clone(),
         peer_token: peer.token.clone(),
         peer_catalog: peer.catalog_id.clone(),
@@ -1575,7 +1575,7 @@ pub(super) async fn send_planning(context: &DatabaseContext, peer: &PeerEntry) -
             push.summary = outcome.summary;
         }
         Err(error) => {
-            tracing::warn!(peer = %peer.id, catalog = %context.id, error = %format!("{error:#}"), "Director planning push failed");
+            tracing::warn!(peer = %peer.id, catalog = %context.id(), error = %format!("{error:#}"), "Director planning push failed");
             push.error = Some(format!("{error:#}"));
         }
     }
@@ -1591,7 +1591,7 @@ pub(super) async fn push<S: Host>(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<PushReport>>, ActivationError> {
     let service = writable(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let peers = state.registered_peers();
     let registered: std::collections::BTreeSet<String> =
         peers.iter().map(|peer| peer.id.clone()).collect();
@@ -1603,12 +1603,7 @@ pub(super) async fn push<S: Host>(
             let activation = store
                 .activation(id)?
                 .ok_or(ActivationError::NotReady("Activate the plan first."))?;
-            let mut targets: Vec<(
-                NamedIdentity,
-                Arc<DatabaseContext>,
-                String,
-                Option<psf_guard_director_meta::activation::TsSyncDelivery>,
-            )> = Vec::new();
+            let mut targets: Vec<DeliveryTarget> = Vec::new();
             let found = identified_catalogs(&catalogs, instance);
             let mut warnings = found.duplicates.clone();
             // The rigs whose site still lacks this activation, as the page
@@ -1646,7 +1641,7 @@ pub(super) async fn push<S: Host>(
             for (rig_id, catalog_id) in reached {
                 let rig = store.rig(rig_id)?.ok_or(Error::Missing)?;
                 if let Some(context) = found.get(catalog_id)
-                    && let Some(settings) = &context.ts_sync
+                    && let Some(settings) = &context.ts_sync()
                 {
                     let delivery = activation
                         .pushes
@@ -1660,7 +1655,7 @@ pub(super) async fn push<S: Host>(
                     targets.push((
                         rig,
                         context.clone(),
-                        format!("ts:{}", context.id),
+                        format!("ts:{}", context.id()),
                         Some(delivery),
                     ));
                     continue;
@@ -1700,7 +1695,7 @@ pub(super) async fn push<S: Host>(
             .await;
             rigs.push(PushedRig {
                 rig,
-                catalog_name: context.name.clone(),
+                catalog_name: context.name().to_string(),
                 push,
             });
             continue;
@@ -1731,7 +1726,7 @@ pub(super) async fn push<S: Host>(
         }
         rigs.push(PushedRig {
             rig,
-            catalog_name: context.name.clone(),
+            catalog_name: context.name().to_string(),
             push,
         });
     }
@@ -4226,6 +4221,23 @@ fn format_dec(dec: f64) -> String {
     let m = ((abs - d) * 60.0).floor();
     format!("{sign}{d:02.0}° {m:02.0}′")
 }
+
+/// Whether a Sync plugin can reach this database, and so write its plans into
+/// the N.I.N.A. profile it runs in.
+fn sync_plugin_paired(catalog: &dyn Catalog) -> bool {
+    catalog
+        .remote_image_upload()
+        .is_some_and(|config| config.sync_plugin_can_reach())
+}
+
+/// A rig a plan goes to: its identity, its catalog, the name it is known by
+/// there, and how Target Scheduler sync delivers the plan.
+type DeliveryTarget = (
+    NamedIdentity,
+    Arc<dyn Catalog>,
+    String,
+    Option<psf_guard_director_meta::activation::TsSyncDelivery>,
+);
 
 #[cfg(test)]
 mod copy_tests {

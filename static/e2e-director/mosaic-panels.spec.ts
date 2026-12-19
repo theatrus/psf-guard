@@ -1,9 +1,21 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
+
+/** A database's rig profile. The server binds a new database to a rig in
+ * the background, and the profile is found once it has. */
+async function rigProfile(request: APIRequestContext, slug: string) {
+  let view: { profile: { revision: number; limits: { value: unknown } } } | null = null;
+  await expect.poll(async () => {
+    const response = await request.get(`/api/director/v1/catalogs/${slug}/rig/profile`);
+    view = response.ok() ? (await response.json()).data : null;
+    return view !== null;
+  }).toBe(true);
+  return view!;
+}
 
 /** A panel's middle on the screen, from its outline on the sky. */
 async function middleOf(page: Page, id: string): Promise<[number, number]> {
@@ -32,7 +44,7 @@ test('a shot target stays put while panels are added round it, and activates as 
     await page.goto('/#/?db=parked');
     await expect(page.locator('[data-project-key]').filter({ hasText: 'Heart Nebula' })).toHaveCount(1);
     // A 1.8° by 1.2° field.
-    const view = (await (await request.get(`/api/director/v1/catalogs/${slug}/rig/profile`)).json()).data;
+    const view = await rigProfile(request, slug);
     const optics = { sensor_width_px: 6248, sensor_height_px: 4176, pixel_size_um: 3.76, focal_length_mm: 749, aperture_mm: 107, rotation: { mode: 'manual', angle_degrees: 0 } };
     expect((await request.put(`/api/director/v1/catalogs/${slug}/rig/profile`, { data: { expected_revision: view.profile.revision, optics: { value: optics, source: { kind: 'manual' } }, site: null, horizon: null, sky_quality: null, limits: { value: view.profile.limits.value, source: { kind: 'manual' } }, peer_id: null } })).ok()).toBeTruthy();
     await page.reload();
@@ -161,7 +173,7 @@ test('panels are named by a pattern and by hand, and activation gives the names 
     // Nothing is shot yet, so the plan is listed among the plans, not the Library's projects.
     const plans = page.getByRole('region', { name: 'Plans with nothing captured yet' });
     await expect(plans.getByTestId('plan-row').filter({ hasText: 'Lantern Field' })).toHaveCount(1);
-    const view = (await (await request.get(`/api/director/v1/catalogs/${slug}/rig/profile`)).json()).data;
+    const view = await rigProfile(request, slug);
     const optics = { sensor_width_px: 6248, sensor_height_px: 4176, pixel_size_um: 3.76, focal_length_mm: 749, aperture_mm: 107, rotation: { mode: 'manual', angle_degrees: 0 } };
     expect((await request.put(`/api/director/v1/catalogs/${slug}/rig/profile`, { data: { expected_revision: view.profile.revision, optics: { value: optics, source: { kind: 'manual' } }, site: null, horizon: null, sky_quality: null, limits: { value: view.profile.limits.value, source: { kind: 'manual' } }, peer_id: null } })).ok()).toBeTruthy();
     await page.reload();

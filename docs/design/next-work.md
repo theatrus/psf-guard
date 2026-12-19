@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait of single reads and calls, and imports errors, sign-in and API types from `crates/api` (2026-12-18); the modules below the server are `crates/core` (2026-12-18); catalogs and the smaller server modules remain before its own crate; `stack_preview` still uses `AppState` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait of single reads and calls, and imports errors, sign-in and API types from `crates/api` (2026-12-18); the modules below the server are `crates/core` and catalogs are a trait (2026-12-18); the smaller server modules remain before its own crate; `stack_preview` still uses `AppState` |
 | 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -339,14 +339,23 @@ to do it, in this order, a pull request each:
      with a warm cache: one line in `src/server/director.rs` costs 43 s of
      `cargo build --lib` (68 s on 2026-12-15, before the move), and one
      line in a module of `crates/core` costs 12 s.
-   - Next: catalogs. `director` reads a catalog's id, name, database
-     path, cache folder and Target Scheduler sync settings, and opens its
-     connections; a `Catalog` trait for these, with `DatabaseContext` as
-     the host's catalog, replaces the 26 uses of `DatabaseContext`.
-   - Then the smaller modules the trait still names: `sync_sequence`,
+   - Done on 2026-12-18: catalogs. `director` holds `Arc<dyn Catalog>`
+     (`server/director/host.rs`) in place of `DatabaseContext`, which is
+     the one catalog. The trait reads a catalog's slug, name, database
+     path, cache folder, sync settings, upload folder, plate solves and
+     connection, and calls the four server operations director makes on
+     one catalog: finding a frame's file, a target's latest stacks, the
+     stacks drawn on the sky, and cleaning up after a project is removed.
+     Flat history exchange and image uploads became `Host` methods that
+     take the catalog's slug, so image uploads no longer need the whole
+     server. Opening a catalog's database (flags, lock wait, page cache,
+     table upgrade) moved to `crates/core` (`scheduler_connection`).
+   - Next, the smaller modules the traits still name: `sync_sequence`,
      `schedule`, `rig_plugins`, `remote_audit`, `stack_preview`'s
-     refresh reasons, `shutdown`, `storage`, `job_line` and `forecast`,
-     and the server functions behind `shared_server()`.
+     refresh reasons and stack groups, `sky_coverage`, `flat_history`,
+     `shutdown`, `storage`, `job_line` and `forecast`, and the two server
+     functions behind `shared_server()`: the plugin snapshot store and
+     file delivery.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

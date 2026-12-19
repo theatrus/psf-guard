@@ -100,7 +100,7 @@ pub(super) fn current(
     store: &MetaStore,
     project: Uuid,
     instance: Uuid,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
 ) -> Result<Vec<Visit>, activation::ActivationError> {
     let found = identified_catalogs(catalogs, instance);
     let mut visits = BTreeMap::new();
@@ -108,8 +108,8 @@ pub(super) fn current(
         let Some(binding) = store.catalog_rig(identity.id)? else {
             continue;
         };
-        let conn = crate::server::database_context::open_scheduler_connection_with_flags(
-            &catalog.database_path,
+        let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
+            catalog.database_path(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(2))?;

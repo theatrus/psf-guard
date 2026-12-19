@@ -1809,8 +1809,8 @@ async fn locking_a_solved_panel_in_the_editor_keeps_an_import_following() {
         .state
         .get_database("heart")
         .unwrap()
-        .cache_dir_path
-        .clone();
+        .cache_dir_path()
+        .to_path_buf();
     let shot = (38.2 + 0.002, 61.45 + 0.001);
     let solve = |id: i32, n: u32, angle: f64| {
         let file = dir.join(format!("frame-{n}.fits"));

@@ -7,10 +7,7 @@
 
 use super::*;
 use crate::server::director::Host;
-use crate::server::{
-    database_context::DatabaseContext,
-    sky_coverage::{stacks_for, SkyPreview},
-};
+use crate::server::sky_coverage::SkyPreview;
 use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelSize};
 use psf_guard_director_meta::framing::FramingDraft;
 use rusqlite::{OpenFlags, OptionalExtension};
@@ -242,9 +239,9 @@ fn fallback_size(
         .or(panel)
 }
 
-fn open_catalog(context: &DatabaseContext) -> Result<rusqlite::Connection, Error> {
-    let connection = super::super::database_context::open_scheduler_connection_with_flags(
-        FilePath::new(&context.database_path),
+fn open_catalog(context: &dyn Catalog) -> Result<rusqlite::Connection, Error> {
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        FilePath::new(&context.database_path()),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(StoreError::from)?;
@@ -259,7 +256,7 @@ fn open_catalog(context: &DatabaseContext) -> Result<rusqlite::Connection, Error
 pub(super) fn collect(
     store: &MetaStore,
     id: Uuid,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     instance_id: Uuid,
 ) -> Result<Mosaic, Error> {
     collect_for(store, id, catalogs, instance_id, None)
@@ -271,7 +268,7 @@ pub(super) fn collect(
 pub(super) fn collect_for(
     store: &MetaStore,
     id: Uuid,
-    catalogs: &[Arc<DatabaseContext>],
+    catalogs: &[Arc<dyn Catalog>],
     instance_id: Uuid,
     keying: Option<&FramingDraft>,
 ) -> Result<Mosaic, Error> {
@@ -296,7 +293,7 @@ pub(super) fn collect_for(
     let found = identified_catalogs(catalogs, instance_id);
     warnings.extend(found.duplicates.iter().cloned());
     let mut measure = |rig: Uuid,
-                       context: &DatabaseContext,
+                       context: &dyn Catalog,
                        connection: &rusqlite::Connection,
                        panel_id: &str,
                        target_id: i64| {
@@ -319,14 +316,14 @@ pub(super) fn collect_for(
         Ok(())
     };
     let mut panel = |rig: &NamedIdentity,
-                     context: &DatabaseContext,
+                     context: &dyn Catalog,
                      panel_id: String,
                      target_guid: Option<Uuid>,
                      row: Option<(i64, String)>,
                      progress: Option<PanelProgress>| {
         let found = stacks
-            .entry(context.id.clone())
-            .or_insert_with(|| stacks_for(context));
+            .entry(context.id().to_string())
+            .or_insert_with(|| context.sky_stacks());
         let (target_id, target_name) = match row {
             Some((target_id, name)) => (Some(target_id), Some(name)),
             None => (None, None),
@@ -339,8 +336,8 @@ pub(super) fn collect_for(
         MosaicPanel {
             panel_id,
             rig: rig.clone(),
-            catalog_slug: Some(context.id.clone()),
-            catalog_name: context.name.clone(),
+            catalog_slug: Some(context.id().to_string()),
+            catalog_name: context.name().to_string(),
             target_guid,
             target_id,
             target_name,
@@ -502,7 +499,7 @@ pub(super) async fn get<S: Host>(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Mosaic>>, Error> {
     let service = enabled(&state)?;
-    let catalogs: Vec<Arc<DatabaseContext>> = state.all_databases();
+    let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let instance_id = service.instance_id;
     let mosaic = service
         .clone()

@@ -2,7 +2,7 @@
 //! and reported by the plugin. A profile is planning input, never authority.
 
 use super::*;
-use crate::server::database_context::DatabaseContext;
+use crate::server::director::host::Catalog;
 use crate::server::director::Host;
 use psf_guard_director_core::{
     optics::{FieldOfView, Optics, Rotation},
@@ -375,12 +375,12 @@ fn from_plugin<T>(value: T, reported_at_ms: u64) -> Reported<T> {
 /// read with no store gate held, and the read-only connection it was read on.
 pub(super) async fn file_identity(
     service: &Service,
-    catalog: Arc<DatabaseContext>,
+    catalog: Arc<dyn Catalog>,
 ) -> Result<(CatalogIdentity, Connection), Error> {
     let instance = service.instance_id;
     blocking(move || {
-        let connection = super::super::database_context::open_scheduler_connection_with_flags(
-            FilePath::new(&catalog.database_path),
+        let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+            FilePath::new(&catalog.database_path()),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(StoreError::from)?;
@@ -388,7 +388,7 @@ pub(super) async fn file_identity(
             .busy_timeout(Duration::from_secs(2))
             .map_err(StoreError::from)?;
         let identity = crate::catalog_identity::read(&connection)?
-            .unwrap_or_else(|| super::derived_identity(instance, &catalog.database_path));
+            .unwrap_or_else(|| super::derived_identity(instance, catalog.database_path()));
         Ok((identity, connection))
     })
     .await?
@@ -438,7 +438,7 @@ fn database_filters(connection: &Connection) -> Vec<String> {
 
 /// Optics and site from the newest frames whose files can be found. One
 /// header read per candidate, first usable file wins.
-pub(super) fn header_defaults(catalog: &DatabaseContext, connection: &Connection) -> Defaults {
+pub(super) fn header_defaults(catalog: &dyn Catalog, connection: &Connection) -> Defaults {
     let mut defaults = Defaults::default();
     // No frames, no reason to scan the image folders.
     let Some(names) = recent_file_names(connection).filter(|names| !names.is_empty()) else {
