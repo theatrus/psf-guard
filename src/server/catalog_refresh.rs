@@ -33,13 +33,6 @@ pub(crate) struct Queue {
     running_files: Option<DatabaseContext>,
 }
 
-/// A refresh to ask for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Refresh {
-    Files,
-    Tree,
-}
-
 /// One refresh, with the context it works on.
 pub(crate) enum Item {
     Files(DatabaseContext),
@@ -70,7 +63,9 @@ impl CatalogWork for CatalogRefresh {
     fn run(_: &Arc<AppState>, _: &str, _: &CatalogJob<Self>, item: Item, _: &Stop) {
         match item {
             Item::Files(ctx) => match tokio::runtime::Handle::try_current() {
-                Ok(runtime) => runtime.block_on(ctx.run_cache_refresh()),
+                Ok(runtime) => {
+                    runtime.block_on(psf_guard_catalog::refresh::run_cache_refresh(&ctx))
+                }
                 Err(_) => {
                     tracing::warn!("No async runtime to refresh the caches of db={} on", ctx.id);
                     ctx.files
@@ -80,7 +75,7 @@ impl CatalogWork for CatalogRefresh {
                         .mark_refresh_completed();
                 }
             },
-            Item::Tree(ctx) => ctx.revalidate_directory_tree(),
+            Item::Tree(ctx) => psf_guard_catalog::refresh::revalidate_directory_tree(&ctx),
         }
     }
 
@@ -108,13 +103,17 @@ impl CatalogWork for CatalogRefresh {
 /// Ask the database's runner for `refresh` of `ctx`. A files refresh
 /// replacing one of another context still waiting ends that one's mark,
 /// since it will not run.
-pub(crate) fn request(state: &Arc<AppState>, ctx: &DatabaseContext, refresh: Refresh) {
+pub(crate) fn request(
+    state: &Arc<AppState>,
+    ctx: &DatabaseContext,
+    refresh: psf_guard_catalog::refresh::Refresh,
+) {
     state
         .jobs
         .catalogs
         .catalog_refresh
         .request(state, &ctx.key(), |queue| match refresh {
-            Refresh::Files => {
+            psf_guard_catalog::refresh::Refresh::Files => {
                 if let Some(replaced) = queue.files.replace(ctx.clone())
                     && !Arc::ptr_eq(
                         &replaced.files.file_check_cache,
@@ -129,7 +128,7 @@ pub(crate) fn request(state: &Arc<AppState>, ctx: &DatabaseContext, refresh: Ref
                         .mark_refresh_completed();
                 }
             }
-            Refresh::Tree => queue.tree = Some(ctx.clone()),
+            psf_guard_catalog::refresh::Refresh::Tree => queue.tree = Some(ctx.clone()),
         });
 }
 
@@ -179,7 +178,7 @@ mod tests {
         ));
         let ctx = state.all_databases().remove(0);
         state.link_contexts(&ctx.key());
-        let _ = ctx.ensure_cache_available();
+        let _ = psf_guard_catalog::refresh::ensure_cache_available(&ctx);
         assert!(
             state
                 .jobs

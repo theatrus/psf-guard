@@ -341,14 +341,14 @@ async fn a_light_found_again_is_judged_again() {
     let aside = server._dir.path().join("M42_Ha_001.fits");
     std::fs::rename(images.join("M42_Ha_001.fits"), &aside).unwrap();
     context.files.clear_directory_tree_cache(&context.id);
-    context.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&*context).unwrap();
     let health = wait_for_detail(&server.app, |health| health["missing_files"] == 1).await;
     assert_eq!(health["checked"], 1);
 
     // It comes back: the next refresh finds it, and nothing is missing.
     std::fs::rename(&aside, images.join("M42_Ha_001.fits")).unwrap();
     context.files.clear_directory_tree_cache(&context.id);
-    context.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&*context).unwrap();
     let health = wait_for_detail(&server.app, |health| health["missing_files"] == 0).await;
     assert_eq!(health["checked"], 2);
 }

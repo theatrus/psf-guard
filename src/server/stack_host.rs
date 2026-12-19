@@ -327,7 +327,7 @@ impl StackCatalog for DatabaseContext {
         psf_guard_catalog::frame_files::find_fits_file(self, image, target_name, filename)
     }
     fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
-        self.get_directory_tree()
+        psf_guard_catalog::refresh::directory_tree(self)
     }
     fn exposure_groups(
         &self,
@@ -373,6 +373,36 @@ impl StackCatalog for DatabaseContext {
     }
 }
 
+impl psf_guard_catalog::refresh::CatalogRefresh for DatabaseContext {
+    fn queue_refresh(&self, refresh: psf_guard_catalog::refresh::Refresh) -> bool {
+        let Some(state) = self.server.server() else {
+            return false;
+        };
+        crate::server::catalog_refresh::request(&state, self, refresh);
+        true
+    }
+
+    fn tree_published(
+        &self,
+        tree: &Arc<psf_stacking::directory_tree::DirectoryTree>,
+        build: psf_guard_catalog::refresh::TreeBuild,
+    ) {
+        let Some(state) = self.server.server() else {
+            return;
+        };
+        if build == psf_guard_catalog::refresh::TreeBuild::OnDemand {
+            psf_guard_catalog::catalog_upkeep::tree_published(
+                &state,
+                &self.key(),
+                Arc::clone(tree),
+                self.settings.pair_calibrated_copies.clone(),
+                Arc::clone(&self.jobs.image_import_mutex),
+            );
+        }
+        psf_guard_calibration::health::tree_published(&state, &self.key());
+    }
+}
+
 impl psf_guard_catalog::files::FileCatalog for DatabaseContext {
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
         &self.catalog
@@ -381,7 +411,7 @@ impl psf_guard_catalog::files::FileCatalog for DatabaseContext {
         &self.files
     }
     fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
-        self.get_directory_tree()
+        psf_guard_catalog::refresh::directory_tree(self)
     }
 }
 
@@ -415,7 +445,7 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
         self.files.register_remote_image_arrivals(&arrivals);
     }
     fn ensure_cache_available(&self) {
-        let _ = crate::server::database_context::DatabaseContext::ensure_cache_available(self);
+        let _ = psf_guard_catalog::refresh::ensure_cache_available(self);
     }
     fn clear_directory_tree_cache(&self) {
         self.files.clear_directory_tree_cache(&self.id);
@@ -466,14 +496,14 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
             psf_guard_api::error::AppError,
         >,
     > + Send {
-        crate::server::project_removal::sync_deletion_rules(self, planning_slug)
+        crate::server::sync_deletions::sync_deletion_rules(self, planning_slug)
     }
     fn forget_synced_deletions(
         self: &Arc<Self>,
         database: &str,
         guids: &[String],
     ) -> impl std::future::Future<Output = ()> + Send {
-        crate::server::project_removal::forget_synced_deletions(self, database, guids)
+        crate::server::sync_deletions::forget_synced_deletions(self, database, guids)
     }
     fn refresh_stacks_after_sync(&self, database: &str) {
         self.jobs.auto_stacks.touch_database(
@@ -572,15 +602,92 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
     fn catalog_jobs(&self) -> &psf_guard_catalog::host::CatalogJobs<Self> {
         &self.jobs.catalogs.catalog
     }
+
+    fn organized_catalog(
+        &self,
+        id: &str,
+    ) -> Option<Arc<dyn psf_guard_catalog::organized::OrganizedCatalog>> {
+        self.get_database(id)
+            .map(|ctx| ctx as Arc<dyn psf_guard_catalog::organized::OrganizedCatalog>)
+    }
+
+    fn catalog_rows_changed(&self, id: &str) {
+        self.jobs
+            .auto_stacks
+            .touch_database(id, psf_guard_stack_preview::automatic::RefreshReason::Sync);
+    }
+}
+
+impl psf_guard_catalog::planning::PlanningLinks for AppState {
+    async fn reported_image_guids(&self) -> Result<std::collections::BTreeSet<String>, String> {
+        match self.director.clone() {
+            Some(service) => service
+                .reported_image_guids()
+                .await
+                .map_err(|error| error.to_string()),
+            None => Ok(std::collections::BTreeSet::new()),
+        }
+    }
+
+    async fn linked_plan(
+        &self,
+        catalog_id: &str,
+        project: uuid::Uuid,
+    ) -> Result<Option<psf_guard_director_meta::merge::SourcePlan>, String> {
+        let Some(service) = self.director.clone() else {
+            return Ok(None);
+        };
+        service
+            .source_project_plan(
+                psf_guard_director::Host::all_databases(self),
+                catalog_id.to_string(),
+                project,
+            )
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    async fn forget_project(&self, catalog_id: &str, project: uuid::Uuid) -> Result<bool, String> {
+        let Some(service) = self.director.clone() else {
+            return Ok(false);
+        };
+        service
+            .forget_source_project(
+                psf_guard_director::Host::all_databases(self),
+                catalog_id.to_string(),
+                project,
+            )
+            .await
+            .map(|plan| plan.is_some())
+            .map_err(|error| error.to_string())
+    }
+}
+
+impl psf_guard_catalog::organized::OrganizedCatalog for DatabaseContext {
+    fn organization_lock(&self) -> &Arc<std::sync::Mutex<()>> {
+        &self.organization_mutex
+    }
+    fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
+        &self.spatial_metrics
+    }
+    fn sync_source(&self) -> Option<String> {
+        self.settings
+            .ts_sync
+            .as_ref()
+            .map(|sync| sync.source_path.clone())
+            .filter(|path| !path.is_empty())
+    }
+}
+
+impl psf_guard_core::host::CatalogWatch for AppState {
+    fn watch_catalog(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
+        self.link_contexts(key);
+    }
 }
 
 impl psf_guard_calibration::host::CalibrationHost for AppState {
     fn calibration_jobs(&self) -> &psf_guard_calibration::host::CalibrationJobs<Self> {
         &self.jobs.catalogs.calibration
-    }
-
-    fn watch_catalog(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
-        self.link_contexts(key);
     }
 
     fn calibration_preview_status(

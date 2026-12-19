@@ -2917,9 +2917,9 @@ pub fn move_project_stacks(ctx: &dyn StackCatalog, from: i32, to: i32) {
 
 /// Drop a deleted project's stack indices at once: Target Scheduler gives
 /// its Id to the next project, which must not inherit them before the sweep.
-pub fn forget_project_stacks(ctx: &dyn StackCatalog, project_id: i32) {
-    with_index_lock(ctx.catalog().stack_root.as_path(), || {
-        janitor::drop_project_indices(ctx.catalog().stack_root.as_path(), project_id)
+pub fn forget_project_stacks(catalog: &psf_guard_core::catalog::Catalog, project_id: i32) {
+    with_index_lock(catalog.stack_root.as_path(), || {
+        janitor::drop_project_indices(catalog.stack_root.as_path(), project_id)
     });
 }
 

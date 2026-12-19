@@ -30,7 +30,6 @@ use crate::server::catalog_install::{CatalogInstallPreset, CatalogInstallProgres
 use crate::server::catalog_jobs::PausableJob;
 use crate::server::previews::{PreviewKind, PreviewRun};
 use crate::server::quality_backfill::QualityBackfillProgress;
-use crate::server::reject_removal::RemovalJobStatus;
 use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::response::ApiResponse;
@@ -38,6 +37,7 @@ use psf_guard_calibration::duplicates::DuplicateJobStatus;
 use psf_guard_calibration::flat_measure::FlatMeasureStatus;
 use psf_guard_calibration::frame_sites::FrameSitesStatus;
 use psf_guard_catalog::files::{RefreshProgress, RefreshStage};
+use psf_guard_catalog::reject_removal::RemovalJobStatus;
 use psf_guard_quality::spatial_scan::SpatialScanProgress;
 use psf_guard_stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
 use psf_guard_stack_preview::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
@@ -383,7 +383,7 @@ pub struct DatabaseState {
     pub header_reads: Option<(usize, usize)>,
     /// Whether what the flat groups feed is being worked out.
     pub flat_use: bool,
-    pub upkeep: crate::server::catalog_upkeep::UpkeepStatus,
+    pub upkeep: psf_guard_catalog::catalog_upkeep::UpkeepStatus,
     /// An import that writes, while it runs. A preview is listed with the
     /// previews.
     pub import: Option<crate::server::import_job::ImportJobProgress>,
@@ -991,7 +991,7 @@ fn pregeneration_row(db: &DatabaseState) -> JobRow {
 /// pairing calibrated copies with their lights. Always automatic. Reading
 /// readout modes gets a row only once it has frames to read.
 fn upkeep_row(db: &DatabaseState) -> Option<JobRow> {
-    use crate::server::catalog_upkeep::UpkeepStage;
+    use psf_guard_catalog::catalog_upkeep::UpkeepStage;
     let upkeep = &db.upkeep;
     let (title, detail) = match upkeep.stage {
         UpkeepStage::Idle => return None,
@@ -1127,7 +1127,7 @@ fn duplicates_row(db: &DatabaseState, duplicates: &DuplicateJobStatus) -> JobRow
 /// starts each from Settings › Databases, which is a dialog, so the row has
 /// no link.
 fn rejects_row(db: &DatabaseState, rejects: &RemovalJobStatus) -> JobRow {
-    use crate::server::reject_removal as removal_job;
+    use psf_guard_catalog::reject_removal as removal_job;
     let title = removal_job::title(rejects.action.as_deref());
     JobRow {
         detail: removal_job::label(rejects.stage.as_deref(), rejects.done, rejects.total),
@@ -2194,13 +2194,13 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             flats: psf_guard_calibration::flat_measure::status(&**state, &ctx.key()),
             sites: psf_guard_calibration::frame_sites::status(&**state, &ctx.key()),
             duplicates: psf_guard_calibration::duplicates::status(&**state, &ctx.key()),
-            rejects: crate::server::reject_removal::status(state, &ctx.key()),
+            rejects: psf_guard_catalog::reject_removal::status(&**state, &ctx.key()),
             target_positions: psf_guard_catalog::target_positions::status(&**state, &ctx.key()),
             grading: psf_guard_calibration::quality::progress(&**state, &ctx.key()),
             health: psf_guard_calibration::health::progress(&**state, &ctx.key()),
             header_reads: psf_guard_calibration::scope::header_reads(&**state, &ctx.key()),
             flat_use: psf_guard_calibration::flat_group_use::refreshing(&**state, &ctx.key()),
-            upkeep: crate::server::catalog_upkeep::status(state, &ctx.key()),
+            upkeep: psf_guard_catalog::catalog_upkeep::status(&**state, &ctx.key()),
             import: Some(crate::server::import_job::progress_snapshot(
                 &ctx.jobs.import_job,
             ))

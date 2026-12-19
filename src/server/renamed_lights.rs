@@ -73,7 +73,7 @@ fn finder(ctx: &DatabaseContext, fresh: bool) -> anyhow::Result<FileFinder> {
     let cached = ctx.files.directory_tree_cache.read().unwrap().clone();
     let tree = match cached {
         Some(tree) if !fresh => tree,
-        _ => ctx.refresh_directory_tree_if_needed()?,
+        _ => psf_guard_catalog::refresh::refresh_directory_tree_if_needed(ctx)?,
     };
     Ok(FileFinder::in_folders(
         Some(tree),
@@ -159,7 +159,7 @@ pub async fn merge(
             .collect();
         if !removed.is_empty() {
             let conn = open_scheduler_connection(&ctx.database_path)?;
-            crate::server::reject_removal::after_change(&ctx, &conn, &removed);
+            psf_guard_catalog::reject_removal::after_change(&*ctx, &conn, &removed);
         }
         Ok(RenamedLightsMerged {
             merged: repaired.outcome.merged,

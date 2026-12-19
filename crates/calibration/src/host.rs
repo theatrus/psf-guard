@@ -2,9 +2,8 @@
 
 use std::sync::Arc;
 
-use psf_guard_core::catalog::CatalogKey;
 use psf_guard_core::host::{
-    ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime, ServerSettings,
+    CatalogWatch, ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime, ServerSettings,
 };
 use psf_guard_core::job_line::catalog::CatalogJobs;
 use psf_guard_stack_preview::host::StackCatalogs;
@@ -18,16 +17,12 @@ pub trait CalibrationHost:
     + ComputeBudget
     + ServerRuntime
     + ServerSettings
+    + CatalogWatch
     + PreviewQueue
     + StackCatalogs
 {
     /// The calibration jobs, one of each kind per catalog.
     fn calibration_jobs(&self) -> &CalibrationJobs<Self>;
-
-    /// Have the catalog at `key` tell this server when its directory
-    /// refresh finishes, so the health pass looks at files that turned up,
-    /// went or moved.
-    fn watch_catalog(self: &Arc<Self>, key: &CatalogKey);
 
     /// Whether `preview` is drawn, being drawn or failed. The server queues
     /// it to be drawn when it is not.

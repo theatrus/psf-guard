@@ -9,10 +9,16 @@
 //! `StackCatalog`. The server supplies what the jobs need through
 //! [`host::CatalogHost`].
 
+pub mod catalog_upkeep;
 pub mod files;
 pub mod frame_files;
 pub mod frame_shapes;
 pub mod host;
+pub mod organized;
+pub mod planning;
+pub mod project_removal;
+pub mod refresh;
+pub mod reject_removal;
 pub mod sky_coverage;
 pub mod target_position;
 pub mod target_positions;

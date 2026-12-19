@@ -15,30 +15,36 @@
 //! published directory tree asks for the pairing ([`tree_published`]).
 
 use std::collections::HashMap;
+use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde::Serialize;
 use tokio::sync::Mutex as TokioMutex;
 
-use crate::server::database_context::INDEX_BUILD_BUSY_TIMEOUT;
-use crate::server::state::AppState;
+use crate::host::CatalogHost;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::scheduler_connection::db_open_flags;
 use psf_guard_frames::frame_derivatives::FileStamp;
 use psf_stacking::concurrency::{LiveSetting, Stop};
 use psf_stacking::directory_tree::DirectoryTree;
 
-/// One catalog's upkeep as a job with one runner per catalog.
-pub(crate) struct CatalogUpkeep;
+/// How long the index build waits for the catalog's write lock before giving
+/// up for now. Deliberately short: a Sync apply or an upload may be saving
+/// frames into this file, and a query that scans is far better than a
+/// capture that waits.
+const INDEX_BUILD_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
-type Job = CatalogJob<CatalogUpkeep>;
+/// One catalog's upkeep as a job with one runner per catalog.
+pub struct CatalogUpkeep<H>(PhantomData<fn() -> H>);
+
+type Job<H> = CatalogJob<CatalogUpkeep<H>>;
 
 /// What waits for the catalog's runner.
 #[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     indexes: bool,
     readout_modes: bool,
     /// The newest published tree to pair copies in; a newer tree replaces
@@ -50,7 +56,7 @@ pub(crate) struct Queue {
 }
 
 /// Copies to pair in a published directory tree.
-pub(crate) struct Pairing {
+pub struct Pairing {
     tree: Arc<DirectoryTree>,
     enabled: LiveSetting,
     import_lock: Arc<TokioMutex<()>>,
@@ -58,26 +64,26 @@ pub(crate) struct Pairing {
 
 /// The record of checked files, out of the queue while a pass updates it.
 /// Dropping it puts the record back.
-struct CheckedFiles<'a> {
-    job: &'a Job,
+struct CheckedFiles<'a, H: CatalogHost> {
+    job: &'a Job<H>,
     files: HashMap<PathBuf, FileStamp>,
 }
 
-impl<'a> CheckedFiles<'a> {
-    fn take(job: &'a Job) -> Self {
+impl<'a, H: CatalogHost> CheckedFiles<'a, H> {
+    fn take(job: &'a Job<H>) -> Self {
         let files = std::mem::take(&mut job.queue().checked);
         Self { job, files }
     }
 }
 
-impl Drop for CheckedFiles<'_> {
+impl<H: CatalogHost> Drop for CheckedFiles<'_, H> {
     fn drop(&mut self) {
         self.job.queue().checked = std::mem::take(&mut self.files);
     }
 }
 
 /// The piece of upkeep the runner takes next.
-pub(crate) enum Item {
+pub enum Item {
     Indexes,
     ReadoutModes,
     Pairing(Pairing),
@@ -103,8 +109,8 @@ pub struct UpkeepStatus {
     pub total: usize,
 }
 
-impl CatalogWork for CatalogUpkeep {
-    type Host = AppState;
+impl<H: CatalogHost> CatalogWork for CatalogUpkeep<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = UpkeepStatus;
     type Item = Item;
@@ -115,7 +121,7 @@ impl CatalogWork for CatalogUpkeep {
     /// stops.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("catalog upkeep");
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<Item> {
+    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<Item> {
         if std::mem::take(&mut queue.indexes) {
             return Step::Run(Item::Indexes);
         }
@@ -128,8 +134,8 @@ impl CatalogWork for CatalogUpkeep {
         }
     }
 
-    fn run(state: &Arc<AppState>, path: &str, job: &Job, item: Item, stop: &Stop) {
-        let keep_going = || !stop.requested() && !state.shutdown.is_stopping();
+    fn run(state: &Arc<H>, path: &str, job: &Job<H>, item: Item, stop: &Stop) {
+        let keep_going = || !stop.requested() && !state.shutdown().is_stopping();
         match item {
             Item::Indexes => {
                 job.update(|status| status.stage = UpkeepStage::BuildingIndexes);
@@ -172,12 +178,11 @@ impl CatalogWork for CatalogUpkeep {
 /// Build the catalog's query indexes and read the readout modes it lacks,
 /// on its runner. The server start asks for every catalog, and each change
 /// to the registered databases for the catalog it opened.
-pub(crate) fn start(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
+pub fn start<H: CatalogHost>(state: &Arc<H>, path: &psf_guard_core::catalog::CatalogKey) {
     // A directory refresh of the catalog then asks this server for pairing.
-    state.link_contexts(path);
+    state.watch_catalog(path);
     state
-        .jobs
-        .catalogs
+        .catalog_jobs()
         .catalog_upkeep
         .request(state, path, |queue| {
             queue.indexes = true;
@@ -189,8 +194,8 @@ pub(crate) fn start(state: &Arc<AppState>, path: &psf_guard_core::catalog::Catal
 /// calibrated copies in it while `enabled` is on, unless an import holds
 /// `import_lock`. Only a catalog whose upkeep a server started is paired;
 /// the server start starts every catalog's.
-pub(crate) fn tree_published(
-    state: &Arc<AppState>,
+pub fn tree_published<H: CatalogHost>(
+    state: &Arc<H>,
     path: &psf_guard_core::catalog::CatalogKey,
     tree: Arc<DirectoryTree>,
     enabled: LiveSetting,
@@ -199,7 +204,7 @@ pub(crate) fn tree_published(
     if !enabled.is_on() {
         return;
     }
-    let upkeep = &state.jobs.catalogs.catalog_upkeep;
+    let upkeep = &state.catalog_jobs().catalog_upkeep;
     if upkeep.existing(path).is_none() {
         return;
     }
@@ -213,10 +218,12 @@ pub(crate) fn tree_published(
 }
 
 /// Where the upkeep of the catalog at `path` stands.
-pub(crate) fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> UpkeepStatus {
+pub fn status<H: CatalogHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> UpkeepStatus {
     state
-        .jobs
-        .catalogs
+        .catalog_jobs()
         .catalog_upkeep
         .existing(path)
         .map(|job| job.status())
@@ -251,9 +258,9 @@ fn build_indexes(path: &psf_guard_core::catalog::CatalogKey) {
 /// catalog kept them: one commit per hundred frames, a progress line every
 /// chunk, and a clean stop if the capture software holds the catalog. The
 /// next start picks up where it left off.
-fn read_readout_modes(
+fn read_readout_modes<H: CatalogHost>(
     path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job,
+    job: &Job<H>,
     keep_going: impl Fn() -> bool,
 ) {
     let outcome = open(path).and_then(|conn| {
@@ -333,17 +340,17 @@ fn pair_copies(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_host::TestHost;
 
-    fn test_state() -> Arc<AppState> {
-        Arc::new(AppState::new_for_test(
+    fn test_state() -> Arc<TestHost> {
+        Arc::new(TestHost::new_for_test(
             Connection::open_in_memory().unwrap(),
         ))
     }
 
-    fn wait_for_runner_to_exit(state: &AppState, path: &str) {
+    fn wait_for_runner_to_exit(state: &TestHost, path: &str) {
         let job = state
-            .jobs
-            .catalogs
+            .catalog_jobs()
             .catalog_upkeep
             .job(&psf_guard_core::catalog::CatalogKey::of(path));
         for _ in 0..400 {
@@ -369,7 +376,7 @@ mod tests {
             }),
             ..Queue::default()
         };
-        let mut next = || CatalogUpkeep::next(&state, "c", &mut queue, Instant::now());
+        let mut next = || CatalogUpkeep::<TestHost>::next(&state, "c", &mut queue, Instant::now());
         assert!(matches!(next(), Step::Run(Item::Indexes)));
         assert!(matches!(next(), Step::Run(Item::ReadoutModes)));
         assert!(matches!(next(), Step::Run(Item::Pairing(_))));
@@ -395,8 +402,7 @@ mod tests {
             Arc::clone(&lock),
         );
         assert!(state
-            .jobs
-            .catalogs
+            .catalog_jobs()
             .catalog_upkeep
             .existing(&psf_guard_core::catalog::CatalogKey::of(&path))
             .is_none());
@@ -412,7 +418,7 @@ mod tests {
         );
         wait_for_runner_to_exit(&state, &path);
         assert_eq!(
-            status(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).stage,
+            status(&*state, &psf_guard_core::catalog::CatalogKey::of(&path)).stage,
             UpkeepStage::Idle
         );
         // Turned off in Settings, a refresh pairs nothing.
@@ -424,8 +430,7 @@ mod tests {
             lock,
         );
         assert!(state
-            .jobs
-            .catalogs
+            .catalog_jobs()
             .catalog_upkeep
             .job(&psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
@@ -440,7 +445,7 @@ mod tests {
             done: 3,
             total: 9,
         };
-        CatalogUpkeep::runner_failed(&mut Queue::default(), &mut status);
+        CatalogUpkeep::<TestHost>::runner_failed(&mut Queue::default(), &mut status);
         assert_eq!(status.stage, UpkeepStage::Idle);
         assert_eq!(status.total, 0);
     }

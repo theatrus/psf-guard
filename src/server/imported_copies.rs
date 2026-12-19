@@ -144,9 +144,9 @@ pub async fn merge(
                     target_id: light.target_id,
                 })
                 .collect();
-            crate::server::reject_removal::after_change(&ctx, &conn, &removed);
+            psf_guard_catalog::reject_removal::after_change(&*ctx, &conn, &removed);
             for project in &plan.projects {
-                crate::server::project_removal::after_removal(&ctx, &conn, project.id, &[]);
+                psf_guard_catalog::project_removal::after_removal(&*ctx, &conn, project.id, &[]);
             }
         }
         Ok(MergeOutcome::Merged {

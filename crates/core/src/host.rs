@@ -65,6 +65,17 @@ pub trait ServerRuntime: Send + Sync + 'static {
     fn runtime(&self) -> Option<tokio::runtime::Handle>;
 }
 
+/// Catalogs whose directory refreshes the server hears about.
+pub trait CatalogWatch: Send + Sync + 'static {
+    /// Have the catalog at `key` tell this server when its directory
+    /// refresh finishes, so work that follows the catalog's files, such as
+    /// calibration health and pairing calibrated copies, sees files that
+    /// turned up, went or moved.
+    fn watch_catalog(self: &Arc<Self>, key: &crate::catalog::CatalogKey)
+    where
+        Self: Sized;
+}
+
 /// Settings every feature reads from the server.
 pub trait ServerSettings: Send + Sync + 'static {
     /// Plate solving, its catalogs and their settings.

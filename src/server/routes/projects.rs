@@ -27,12 +27,16 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/projects/{project_id}/removal",
-            get(project_removal::preview).post(project_removal::remove),
+            get(psf_guard_catalog::project_removal::preview::<AppState>)
+                .post(psf_guard_catalog::project_removal::remove::<AppState>),
         )
-        .route("/deleted-projects", get(project_removal::deleted))
+        .route(
+            "/deleted-projects",
+            get(psf_guard_catalog::project_removal::deleted),
+        )
         .route(
             "/deleted-projects/{id}/allow",
-            post(project_removal::allow_back),
+            post(psf_guard_catalog::project_removal::allow_back::<AppState>),
         )
         .route(
             "/projects/{project_id}/scheduler",

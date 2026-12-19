@@ -3,7 +3,7 @@
 //! stack-preview crate's test catalog.
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use psf_guard_core::compute::{Compute, InteractiveJobGuard};
@@ -22,6 +22,13 @@ pub struct TestHost {
     pub catalog_jobs: CatalogJobs<TestHost>,
     pub work: Compute,
     pub shutdown: Arc<Shutdown>,
+    /// The catalogs asked to report their directory refreshes, in order.
+    pub watched: Mutex<Vec<psf_guard_core::catalog::CatalogKey>>,
+    pub astrometry: Arc<psf_guard_quality::astrometry::AstrometryContext>,
+    pub registry_lock: psf_guard_core::db_registry::RegistryLock,
+    /// Whether the server lets callers manage databases; off, as on a new
+    /// server, until a test turns it on.
+    pub database_management: std::sync::atomic::AtomicBool,
 }
 
 impl TestHost {
@@ -33,6 +40,10 @@ impl TestHost {
             catalog_jobs: CatalogJobs::default(),
             work: Compute::default(),
             shutdown: Arc::default(),
+            watched: Mutex::default(),
+            astrometry: Arc::default(),
+            registry_lock: Default::default(),
+            database_management: Default::default(),
         }
     }
 }
@@ -97,8 +108,62 @@ impl StackCatalogs for TestHost {
     }
 }
 
+impl psf_guard_core::host::CatalogWatch for TestHost {
+    fn watch_catalog(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
+        self.watched.lock().unwrap().push(key.clone());
+    }
+}
+
+impl crate::planning::PlanningLinks for TestHost {
+    async fn reported_image_guids(&self) -> Result<std::collections::BTreeSet<String>, String> {
+        Ok(Default::default())
+    }
+    async fn linked_plan(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+    ) -> Result<Option<psf_guard_director_meta::merge::SourcePlan>, String> {
+        Ok(None)
+    }
+    async fn forget_project(&self, _: &str, _: uuid::Uuid) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+impl psf_guard_core::host::ServerSettings for TestHost {
+    fn astrometry(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryContext> {
+        &self.astrometry
+    }
+    fn database_management_allowed(&self) -> bool {
+        self.database_management
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
+        if self.database_management_allowed() {
+            Ok(())
+        } else {
+            Err(psf_guard_api::error::AppError::Forbidden(
+                "database management is disabled".into(),
+            ))
+        }
+    }
+    fn registry_path(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn registry_lock(&self) -> &psf_guard_core::db_registry::RegistryLock {
+        &self.registry_lock
+    }
+}
+
 impl CatalogHost for TestHost {
     fn catalog_jobs(&self) -> &CatalogJobs<Self> {
         &self.catalog_jobs
     }
+
+    /// The test catalogs keep no file caches, so none can be reorganized.
+    fn organized_catalog(&self, _: &str) -> Option<Arc<dyn crate::organized::OrganizedCatalog>> {
+        None
+    }
+
+    fn catalog_rows_changed(&self, _: &str) {}
 }

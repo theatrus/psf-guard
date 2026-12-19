@@ -1,35 +1,22 @@
 //! Per-database state and operations.
 //!
-//! Each configured database has exactly one `DatabaseContext`. It owns the
-//! SQLite connection, the directory tree cache for that database's image
-//! directories, the file-existence cache, and the refresh coordination
-//! primitives. `AppState` holds a map of these keyed by slug.
-//!
-//! Methods on `DatabaseContext` are the canonical implementations for what
-//! used to be on `AppState`; `AppState` keeps thin compatibility shims for
-//! handlers until B2 nests them under `/api/db/{slug}/...`.
+//! Each configured database has exactly one `DatabaseContext`. It holds
+//! the catalog and its connection, the catalog's file caches
+//! (`psf_guard_catalog::files`), its settings, and its jobs' records.
+//! `AppState` holds a map of these keyed by slug. The catalog crate
+//! refreshes the directory tree and file caches
+//! (`psf_guard_catalog::refresh`); the server runs those refreshes for
+//! each context it serves.
 
 use anyhow::Result;
-use psf_guard_catalog::files::{
-    publish_directory_tree_cache, publish_file_check_cache, CatalogFiles, RefreshStage,
-    RefreshStatus,
-};
-use psf_stacking::directory_tree::DirectoryTree;
+use psf_guard_catalog::files::CatalogFiles;
 use rusqlite::Connection;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
 use tokio::sync::Mutex as TokioMutex;
 
 // How the server opens its catalogs; see the module.
 use psf_guard_core::scheduler_connection::open_scheduler_connection;
-
-/// How long the index build waits for the catalog's write lock before giving
-/// up for now. Deliberately short: a Sync apply or an upload may be saving
-/// frames into this file, and a query that scans is far better than a
-/// capture that waits.
-pub(crate) const INDEX_BUILD_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 use psf_guard_core::catalog::lock_recover;
 
@@ -389,651 +376,6 @@ impl DatabaseContext {
         self.image_dir_paths[0].join(relative_path)
     }
 
-    /// Get the directory tree for file lookups. Never lets the request path
-    /// pay for a full filesystem scan when *any* tree exists: a fresh tree is
-    /// served as-is, a stale one is served immediately while the database's
-    /// refresh runner revalidates it (on a slow network mount a scan can take a minute —
-    /// blocking requests on it starves the UI). Only a cold cache (no tree at
-    /// all) blocks, and then all concurrent callers share a single scan.
-    pub fn get_directory_tree(&self) -> Result<Arc<DirectoryTree>> {
-        {
-            let cache = self.files.directory_tree_cache.read().unwrap();
-            if let Some(ref tree) = *cache {
-                let stale = tree.is_older_than(Duration::from_secs(300));
-                let tree = Arc::clone(tree);
-                if stale {
-                    self.spawn_directory_tree_rebuild();
-                }
-                return Ok(tree);
-            }
-        }
-
-        // Cold cache: one caller scans; the rest wait here and reuse the result.
-        let _guard = lock_recover(&self.files.tree_build_lock);
-        {
-            let cache = self.files.directory_tree_cache.read().unwrap();
-            if let Some(ref tree) = *cache {
-                return Ok(Arc::clone(tree));
-            }
-        }
-        self.rebuild_directory_tree_internal()
-    }
-
-    /// Ask for a background rebuild of the directory tree, on the
-    /// database's refresh runner. A request while one is queued or running
-    /// adds nothing.
-    fn spawn_directory_tree_rebuild(&self) {
-        if let Some(state) = self.server.server() {
-            crate::server::catalog_refresh::request(
-                &state,
-                self,
-                crate::server::catalog_refresh::Refresh::Tree,
-            );
-            return;
-        }
-        // A context no server works for, such as in a unit test: a thread
-        // of its own.
-        let ctx = self.clone();
-        std::thread::spawn(move || ctx.revalidate_directory_tree());
-    }
-
-    /// Rebuild a stale directory tree, unless another scan is under way or
-    /// refreshed it meanwhile.
-    pub(crate) fn revalidate_directory_tree(&self) {
-        let Some(inflight) = self.files.try_mark_directory_tree_rebuild() else {
-            return;
-        };
-        let _build_guard = lock_recover(self.files.tree_build_lock.as_ref());
-        // Drop the in-flight marker before releasing the build lock. A
-        // waiter that acquires the lock next can then own the marker for its
-        // actual scan instead of observing the prior scanner's flag.
-        let _inflight = inflight;
-        {
-            let cache = self.files.directory_tree_cache.read().unwrap();
-            if let Some(ref tree) = *cache
-                && !tree.is_older_than(Duration::from_secs(300))
-            {
-                tracing::debug!(
-                    "Background directory tree rebuild skipped for db={}; another scan refreshed it",
-                    self.id
-                );
-                return;
-            }
-        }
-
-        if let Err(e) = self.rebuild_directory_tree_internal() {
-            tracing::warn!(
-                "Background directory tree rebuild failed for db={}: {}",
-                self.id,
-                e
-            );
-        }
-    }
-
-    fn rebuild_directory_tree_internal(&self) -> Result<Arc<DirectoryTree>> {
-        tracing::debug!(
-            "Building directory tree cache for db={} ({} directories, sync)",
-            self.id,
-            self.image_dirs.len()
-        );
-        let roots: Vec<&std::path::Path> =
-            self.image_dir_paths.iter().map(|p| p.as_path()).collect();
-        let tree = DirectoryTree::build_multiple(&roots)?;
-        let tree = publish_directory_tree_cache(
-            self.files.directory_tree_cache.as_ref(),
-            self.files.directory_tree_additions.as_ref(),
-            tree,
-        );
-        let stats = tree.stats();
-
-        tracing::debug!(
-            "Directory tree built for db={}: {} files, {} directories across {} roots (age: {})",
-            self.id,
-            stats.total_files,
-            stats.total_directories,
-            stats.roots.len(),
-            stats.format_age()
-        );
-
-        if let Some(state) = self.server.server() {
-            crate::server::catalog_upkeep::tree_published(
-                &state,
-                &self.key(),
-                Arc::clone(&tree),
-                self.settings.pair_calibrated_copies.clone(),
-                Arc::clone(&self.jobs.image_import_mutex),
-            );
-            psf_guard_calibration::health::tree_published(&state, &self.key());
-        }
-        Ok(tree)
-    }
-
-    pub fn refresh_directory_tree_if_needed(&self) -> Result<Arc<DirectoryTree>> {
-        {
-            let cache = self.files.directory_tree_cache.read().unwrap();
-            if let Some(ref tree) = *cache {
-                if !tree.is_older_than(Duration::from_secs(300)) {
-                    tracing::debug!(
-                        "Directory tree cache is fresh for db={}, skipping rebuild",
-                        self.id
-                    );
-                    return Ok(Arc::clone(tree));
-                } else {
-                    tracing::debug!(
-                        "Directory tree cache is stale (>5min) for db={}, rebuilding",
-                        self.id
-                    );
-                }
-            } else {
-                tracing::debug!("Directory tree cache is empty for db={}, building", self.id);
-            }
-        }
-        let _guard = lock_recover(self.files.tree_build_lock.as_ref());
-        {
-            let cache = self.files.directory_tree_cache.read().unwrap();
-            if let Some(ref tree) = *cache
-                && !tree.is_older_than(Duration::from_secs(300))
-            {
-                return Ok(Arc::clone(tree));
-            }
-        }
-        self.rebuild_directory_tree_internal()
-    }
-
-    pub fn ensure_cache_available(&self) -> RefreshStatus {
-        let status = {
-            let cache = self.files.file_check_cache.read().unwrap();
-            cache.get_refresh_status()
-        };
-
-        match status {
-            RefreshStatus::NeedsRefresh => self.spawn_background_refresh(),
-            _ => status,
-        }
-    }
-
-    async fn refresh_cache_unified_internal(
-        &self,
-    ) -> Result<(usize, usize, usize, u128), anyhow::Error> {
-        let start_time = std::time::Instant::now();
-        let organization_revision = self
-            .files
-            .file_check_cache
-            .read()
-            .unwrap()
-            .organization_revision;
-        tracing::info!("Starting unified cache refresh for db={}", self.id);
-
-        {
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            cache
-                .refresh_progress
-                .set_stage(RefreshStage::InitializingDirectoryTree);
-            cache
-                .refresh_progress
-                .set_directories_info(self.image_dir_paths.len());
-        }
-
-        if let Err(e) = self.refresh_directory_tree_with_progress().await {
-            tracing::warn!("Directory tree cache refresh failed during refresh: {}", e);
-        } else {
-            tracing::debug!("Directory tree cache ready for unified cache refresh");
-        }
-
-        {
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            cache
-                .refresh_progress
-                .set_stage(RefreshStage::LoadingProjects);
-        }
-
-        // All refresh queries run on a dedicated connection so their (possibly
-        // slow — e.g. a network-mounted sqlite where every transaction pays
-        // lock round-trips) transactions never hold the shared request
-        // connection's mutex. API handlers keep answering while this walks the
-        // database; two readers coexist at the SQLite level.
-        let refresh_conn = open_scheduler_connection(&self.database_path)
-            .map_err(|e| anyhow::anyhow!("Opening refresh connection: {}", e))?;
-
-        let projects = {
-            let db = psf_stacking::db::Database::new(&refresh_conn);
-            db.get_projects_with_images()
-                .map_err(|e| anyhow::anyhow!("Failed to get projects: {}", e))?
-        };
-
-        {
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            cache.refresh_progress.set_projects_info(projects.len());
-        }
-
-        tracing::debug!(
-            "Checking {} projects and their targets for file existence",
-            projects.len()
-        );
-
-        let directory_tree = self.get_directory_tree().map_err(|e| {
-            tracing::error!("Failed to get directory tree cache: {}", e);
-            anyhow::anyhow!("Directory cache error: {}", e)
-        })?;
-
-        let mut project_cache_updates = std::collections::HashMap::new();
-        let mut project_latest_image_updates = std::collections::HashMap::new();
-        let mut target_cache_updates = std::collections::HashMap::new();
-        let mut projects_with_files = 0;
-        let mut targets_with_files = 0;
-        let mut total_targets = 0;
-
-        for project in &projects {
-            {
-                let mut cache = self.files.file_check_cache.write().unwrap();
-                cache.refresh_progress.process_project(&project.name);
-            }
-
-            tracing::debug!("Processing project '{}' (ID: {})", project.name, project.id);
-
-            // One query per project; per-target tallies are grouped in memory
-            // so the refresh never rescans the whole image table per target.
-            let images = {
-                let db = psf_stacking::db::Database::new(&refresh_conn);
-                db.get_images_by_project_id(project.id).map_err(|e| {
-                    anyhow::anyhow!("Failed to get images for project {}: {}", project.id, e)
-                })?
-            };
-            if let Some(latest) = images
-                .iter()
-                .filter_map(|(image, _, _)| image.acquired_date)
-                .max()
-            {
-                project_latest_image_updates.insert(project.id, latest);
-            }
-
-            // target_id -> (files found, files missing)
-            let mut per_target: std::collections::HashMap<i32, (usize, usize)> =
-                std::collections::HashMap::new();
-            for (image, _project_name, _target_name) in &images {
-                let entry = per_target.entry(image.target_id).or_insert((0, 0));
-                let Ok(metadata) = serde_json::from_str::<serde_json::Value>(&image.metadata)
-                else {
-                    continue;
-                };
-                let Some(filename_path) = metadata["FileName"].as_str() else {
-                    continue;
-                };
-                let filename = filename_path
-                    .split(&['\\', '/'][..])
-                    .next_back()
-                    .unwrap_or(filename_path);
-                if directory_tree.find_file_first(filename).is_some() {
-                    entry.0 += 1;
-                } else {
-                    entry.1 += 1;
-                }
-            }
-
-            let project_files_found: usize = per_target.values().map(|(f, _)| f).sum();
-            let project_files_missing: usize = per_target.values().map(|(_, m)| m).sum();
-            let project_has_files = project_files_found > 0;
-            if project_has_files {
-                projects_with_files += 1;
-            }
-            project_cache_updates.insert(project.id, project_has_files);
-
-            {
-                let mut cache = self.files.file_check_cache.write().unwrap();
-                cache.refresh_progress.set_targets_info(per_target.len());
-            }
-
-            total_targets += per_target.len();
-            for (target_id, (found, missing)) in per_target {
-                let target_has_files = found > 0;
-                if target_has_files {
-                    targets_with_files += 1;
-                }
-                target_cache_updates.insert(target_id, target_has_files);
-
-                {
-                    let mut cache = self.files.file_check_cache.write().unwrap();
-                    cache
-                        .refresh_progress
-                        .complete_target(target_has_files, found, missing);
-                }
-            }
-
-            {
-                let mut cache = self.files.file_check_cache.write().unwrap();
-                cache.refresh_progress.complete_project(
-                    project_has_files,
-                    project_files_found,
-                    project_files_missing,
-                );
-            }
-        }
-
-        {
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            cache
-                .refresh_progress
-                .set_stage(RefreshStage::UpdatingCache);
-        }
-
-        publish_file_check_cache(
-            self.files.file_check_cache.as_ref(),
-            self.files.file_check_additions.as_ref(),
-            project_cache_updates,
-            project_latest_image_updates,
-            target_cache_updates,
-            organization_revision,
-        );
-
-        let duration = start_time.elapsed();
-        let total_checked = projects.len() + total_targets;
-        let total_found = projects_with_files + targets_with_files;
-        let total_missing = total_checked - total_found;
-
-        tracing::info!(
-            "Unified cache refresh for db={} completed in {:?} - {}/{} projects have files, {}/{} targets have files",
-            self.id,
-            duration,
-            projects_with_files,
-            projects.len(),
-            targets_with_files,
-            total_targets
-        );
-
-        Ok((
-            total_checked,
-            total_found,
-            total_missing,
-            duration.as_millis(),
-        ))
-    }
-
-    fn spawn_background_refresh(&self) -> RefreshStatus {
-        let should_start_refresh = {
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            if cache.refresh_in_progress {
-                return if cache.has_initial_data {
-                    RefreshStatus::InProgressServeStale
-                } else {
-                    RefreshStatus::InProgressWait
-                };
-            }
-            cache.mark_refresh_started();
-            true
-        };
-
-        if should_start_refresh {
-            match self.server.server() {
-                Some(state) => {
-                    crate::server::catalog_refresh::request(
-                        &state,
-                        self,
-                        crate::server::catalog_refresh::Refresh::Files,
-                    );
-                }
-                None => {
-                    // A context no server works for, such as in a unit
-                    // test: a task of its own.
-                    let ctx = self.clone();
-                    tokio::spawn(async move { ctx.run_cache_refresh().await });
-                }
-            }
-        }
-
-        let cache = self.files.file_check_cache.read().unwrap();
-        if cache.has_initial_data {
-            RefreshStatus::InProgressServeStale
-        } else {
-            RefreshStatus::InProgressWait
-        }
-    }
-
-    /// Refresh the file caches, then mark the refresh finished. The caller
-    /// marked it started.
-    pub(crate) async fn run_cache_refresh(&self) {
-        tracing::info!("Starting singleton cache refresh for db={}", self.id);
-
-        let refresh_result = self.refresh_cache_unified_internal().await;
-
-        {
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            cache.mark_refresh_completed();
-        }
-
-        match refresh_result {
-            Ok((checked, found, missing, duration_ms)) => {
-                tracing::info!(
-                    "Singleton cache refresh for db={} completed: {} checked, {} found, {} missing in {}ms",
-                    self.id, checked, found, missing, duration_ms
-                );
-            }
-            Err(e) => {
-                tracing::error!("Cache refresh for db={} failed: {:?}", self.id, e);
-            }
-        }
-    }
-
-    pub fn force_directory_tree_refresh(&self) -> RefreshStatus {
-        {
-            let mut dir_cache = self.files.directory_tree_cache.write().unwrap();
-            *dir_cache = None;
-            tracing::info!(
-                "Directory tree cache cleared for db={}, forcing refresh",
-                self.id
-            );
-        }
-
-        {
-            let mut file_cache = self.files.file_check_cache.write().unwrap();
-            file_cache.clear();
-            tracing::info!(
-                "File cache cleared for db={}, forcing complete refresh",
-                self.id
-            );
-        }
-
-        self.request_cache_refresh()
-    }
-
-    /// [`Self::ensure_cache_available`] for a person who asked for a
-    /// refresh: the refresh it starts, or one already under way that the
-    /// person now waits on, is listed as their work, not as automatic.
-    pub fn request_cache_refresh(&self) -> RefreshStatus {
-        {
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            if cache.refresh_in_progress {
-                cache.refresh_progress.requested = true;
-            } else {
-                cache.refresh_requested = true;
-            }
-        }
-        let status = self.ensure_cache_available();
-        if matches!(status, RefreshStatus::NotNeeded) {
-            // Nothing started: a later expiry is not this person's.
-            self.files
-                .file_check_cache
-                .write()
-                .unwrap()
-                .refresh_requested = false;
-        }
-        status
-    }
-
-    /// Rebuild membership-dependent navigation from the catalog and the tree
-    /// already in memory. Organizing rows never needs another storage scan.
-    pub(crate) fn refresh_organization_navigation(&self, conn: &Connection) -> Result<()> {
-        let mut additions = self.files.file_check_additions.write().unwrap();
-        let tree = self.files.directory_tree_cache.read().unwrap().clone();
-        if tree.is_none() {
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            cache.organization_revision = cache.organization_revision.wrapping_add(1);
-            cache.has_initial_data = false;
-            return Ok(());
-        }
-        let tx = conn.unchecked_transaction()?;
-        let mut projects = HashMap::new();
-        let mut dates = HashMap::<i32, i64>::new();
-        let mut targets = HashMap::new();
-        let mut stmt = tx.prepare(
-            "SELECT ai.projectId, ai.targetId, ai.acquireddate, ai.metadata
-             FROM acquiredimage ai JOIN target t ON t.Id = ai.targetId
-             JOIN project p ON p.Id = ai.projectId",
-        )?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let project_id: i32 = row.get(0)?;
-            let target_id: i32 = row.get(1)?;
-            let acquired_date: Option<i64> = row.get(2)?;
-            let metadata: String = row.get(3)?;
-            let found = tree.as_ref().is_some_and(|tree| {
-                serde_json::from_str::<serde_json::Value>(&metadata)
-                    .ok()
-                    .and_then(|metadata| metadata["FileName"].as_str().map(str::to_owned))
-                    .and_then(|filename| filename.rsplit(['\\', '/']).next().map(str::to_owned))
-                    .is_some_and(|filename| tree.find_file_first(&filename).is_some())
-            });
-            *projects.entry(project_id).or_insert(false) |= found;
-            *targets.entry(target_id).or_insert(false) |= found;
-            if let Some(date) = acquired_date {
-                dates
-                    .entry(project_id)
-                    .and_modify(|latest| *latest = (*latest).max(date))
-                    .or_insert(date);
-            }
-        }
-        drop(rows);
-        drop(stmt);
-        tx.commit()?;
-        let mut cache = self.files.file_check_cache.write().unwrap();
-        cache.projects_with_files = projects;
-        cache.project_latest_image_dates = dates;
-        cache.targets_with_files = targets;
-        cache.organization_revision = cache.organization_revision.wrapping_add(1);
-        cache.has_initial_data = true;
-        cache.last_updated = std::time::Instant::now();
-        additions.clear();
-        Ok(())
-    }
-
-    async fn refresh_directory_tree_with_progress(&self) -> Result<Arc<DirectoryTree>> {
-        {
-            let cache = self.files.directory_tree_cache.read().unwrap();
-            if let Some(ref tree) = *cache
-                && !tree.is_older_than(Duration::from_secs(300))
-            {
-                tracing::debug!("Directory tree cache is fresh, skipping rebuild");
-                return Ok(Arc::clone(tree));
-            }
-        }
-
-        tracing::info!(
-            "Building directory tree cache for db={} ({} directories) with progress tracking",
-            self.id,
-            self.image_dir_paths.len()
-        );
-
-        let (progress_tx, mut progress_rx) =
-            tokio::sync::mpsc::unbounded_channel::<(usize, usize, String)>();
-        let file_check_cache = Arc::clone(&self.files.file_check_cache);
-
-        let progress_task = tokio::spawn(async move {
-            while let Some((dirs_processed, files_processed, current_directory)) =
-                progress_rx.recv().await
-            {
-                let mut cache = file_check_cache.write().unwrap();
-                cache.refresh_progress.process_directory(&current_directory);
-                cache.refresh_progress.directories_processed = dirs_processed;
-                cache.refresh_progress.update_files_scanned(files_processed);
-            }
-        });
-
-        let image_dir_paths = self.image_dir_paths.clone();
-        let directory_tree_cache = Arc::clone(&self.files.directory_tree_cache);
-        let directory_tree_additions = Arc::clone(&self.files.directory_tree_additions);
-        let tree_build_lock = Arc::clone(&self.files.tree_build_lock);
-        let tree_rebuild_inflight = self.files.tree_rebuild_inflight.clone();
-        let tree_result =
-            tokio::task::spawn_blocking(move || -> Result<(Arc<DirectoryTree>, bool)> {
-                let _build_guard = lock_recover(tree_build_lock.as_ref());
-                {
-                    let cache = directory_tree_cache.read().unwrap();
-                    if let Some(ref tree) = *cache
-                        && !tree.is_older_than(Duration::from_secs(300))
-                    {
-                        return Ok((Arc::clone(tree), false));
-                    }
-                }
-                let _inflight = tree_rebuild_inflight.claim();
-
-                let roots: Vec<&std::path::Path> =
-                    image_dir_paths.iter().map(|p| p.as_path()).collect();
-
-                let mut progress_callback =
-                    |dirs_processed: usize, files_processed: usize, current_directory: &str| {
-                        let _ = progress_tx.send((
-                            dirs_processed,
-                            files_processed,
-                            current_directory.to_string(),
-                        ));
-                    };
-
-                let tree =
-                    psf_stacking::directory_tree::DirectoryTree::build_multiple_with_progress(
-                        &roots,
-                        &mut progress_callback,
-                    )?;
-                let tree = publish_directory_tree_cache(
-                    directory_tree_cache.as_ref(),
-                    directory_tree_additions.as_ref(),
-                    tree,
-                );
-
-                Ok((tree, true))
-            })
-            .await??;
-
-        let (tree_result, built_tree) = tree_result;
-
-        if built_tree {
-            let mut cache = self.files.file_check_cache.write().unwrap();
-            cache.refresh_progress.complete_directory();
-            drop(cache);
-            if let Some(state) = self.server.server() {
-                psf_guard_calibration::health::tree_published(&state, &self.key());
-            }
-        } else {
-            tracing::debug!(
-                "Directory tree cache became fresh while refresh waited for db={}",
-                self.id
-            );
-        }
-
-        progress_task.abort();
-
-        let stats = tree_result.stats();
-        if built_tree {
-            tracing::info!(
-                "Directory tree built for db={} with progress tracking: {} files, {} directories across {} roots (age: {})",
-                self.id,
-                stats.total_files,
-                stats.total_directories,
-                stats.roots.len(),
-                stats.format_age()
-            );
-        } else {
-            tracing::debug!(
-                "Reusing directory tree for db={}: {} files, {} directories across {} roots (age: {})",
-                self.id,
-                stats.total_files,
-                stats.total_directories,
-                stats.roots.len(),
-                stats.format_age()
-            );
-        }
-
-        Ok(tree_result)
-    }
-
     /// Point the cache, stacks and calibration masters all at one folder,
     /// for tests.
     #[doc(hidden)]
@@ -1127,10 +469,12 @@ impl std::ops::DerefMut for DatabaseContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_guard_catalog::files::{publish_file_check_cache, RefreshStatus};
     use psf_guard_core::scheduler_connection::{
         db_open_flags, open_scheduler_connection_with_flags,
     };
     use rusqlite::Connection;
+    use std::collections::HashMap;
 
     #[test]
     fn connection_reopen_invalidates_shared_project_exposure_cache() {
@@ -1371,9 +715,11 @@ mod tests {
         std::fs::write(image_dir.join("present.fit"), b"fits").unwrap();
         let ctx = build_ctx(tmp.path(), &db_path);
 
-        let (checked, found, missing, _) = ctx.refresh_cache_unified_internal().await.unwrap();
+        let counts = psf_guard_catalog::refresh::refresh_file_caches(&ctx)
+            .await
+            .unwrap();
 
-        assert_eq!((checked, found, missing), (4, 2, 2));
+        assert_eq!((counts.checked, counts.found, counts.missing), (4, 2, 2));
         let cache = ctx.files.file_check_cache.read().unwrap();
         assert_eq!(cache.projects_with_files.get(&1), Some(&true));
         assert_eq!(cache.project_latest_image_dates.get(&1), Some(&3000));
@@ -1438,8 +784,10 @@ mod tests {
             (vec![dirs[1].clone()], vec![dirs[0].clone()])
         );
         assert!(ctx.settings.remote_image_upload_dir.is_none());
-        let (checked, found, missing, _) = ctx.refresh_cache_unified_internal().await.unwrap();
-        assert_eq!((checked, found, missing), (4, 2, 2));
+        let counts = psf_guard_catalog::refresh::refresh_file_caches(&ctx)
+            .await
+            .unwrap();
+        assert_eq!((counts.checked, counts.found, counts.missing), (4, 2, 2));
     }
 
     #[test]
@@ -1490,13 +838,13 @@ mod tests {
 
         // Started because the cache had nothing yet: automatic.
         let expired = build_ctx(&tmp.path().join("expired"), &db_path);
-        expired.ensure_cache_available();
+        psf_guard_catalog::refresh::ensure_cache_available(&expired);
         let progress = expired.files.get_cache_refresh_progress().unwrap();
         assert!(!progress.requested);
 
         // Refresh, as the route and the reject archive ask for it.
         let forced = build_ctx(&tmp.path().join("forced"), &db_path);
-        forced.force_directory_tree_refresh();
+        psf_guard_catalog::refresh::force_directory_tree_refresh(&forced);
         assert!(forced.files.get_cache_refresh_progress().unwrap().requested);
         // The ask is spent on that refresh, not kept for the next expiry.
         assert!(
@@ -1510,7 +858,7 @@ mod tests {
 
         // A person who asks while an automatic refresh runs waits on it:
         // it is theirs from then on.
-        expired.request_cache_refresh();
+        psf_guard_catalog::refresh::request_cache_refresh(&expired);
         assert!(
             expired
                 .files

@@ -7,7 +7,7 @@ Last updated: 2026-10-22
 A person can delete a project from a catalog: its targets, exposure plans
 and frame rows, and what PSF Guard keeps about them. The image files stay
 on disk. The core is in `crates/frames/src/commands/project_removal.rs` and the routes are
-in `src/server/project_removal.rs`.
+in `crates/catalog/src/project_removal.rs`.
 
 ## Where to run it
 

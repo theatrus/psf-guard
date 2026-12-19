@@ -45,8 +45,7 @@ pub async fn get_project_calibration_report(
     Path((_db_id, project_id)): Path<(String, i32)>,
     Query(query): Query<CalibrationReportQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::ProjectCalibrationReport>>, AppError> {
-    let directory_tree = ctx
-        .get_directory_tree()
+    let directory_tree = psf_guard_catalog::refresh::directory_tree(&*ctx)
         .map_err(|error| AppError::InternalError(format!("indexing image folders: {error}")))?;
     let database_path = ctx.database_path.clone();
     let report = tokio::task::spawn_blocking(move || {
@@ -76,8 +75,7 @@ pub(super) async fn project_calibration_gaps(
     project_id: i32,
     nights: Option<psf_stacking::calibration::LightNightSplit>,
 ) -> Result<psf_stacking::calibration::ProjectCalibrationGaps, AppError> {
-    let directory_tree = ctx
-        .get_directory_tree()
+    let directory_tree = psf_guard_catalog::refresh::directory_tree(&*ctx.0)
         .map_err(|error| AppError::InternalError(format!("indexing image folders: {error}")))?;
     let database_path = ctx.database_path.clone();
     tokio::task::spawn_blocking(move || {

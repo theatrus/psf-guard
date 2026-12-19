@@ -208,7 +208,7 @@ pub(crate) fn run_server_export(state: &Arc<AppState>, run: ExportRun, stop: &St
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(|e| anyhow::anyhow!("opening {}: {e}", job_ctx.database_path))?;
-        let tree = job_ctx.get_directory_tree()?;
+        let tree = psf_guard_catalog::refresh::directory_tree(&*job_ctx)?;
         let plan = plan_export_in(&conn, &tree, &options)?;
         anyhow::ensure!(
             keep_going(),

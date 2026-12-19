@@ -11,7 +11,6 @@ pub mod catalog_files;
 pub mod catalog_install;
 pub mod catalog_jobs;
 pub mod catalog_refresh;
-pub mod catalog_upkeep;
 pub mod comets;
 pub mod database_context;
 mod director_host;
@@ -45,13 +44,11 @@ pub mod preview_queue;
 pub mod previews;
 pub mod processing_settings;
 pub mod processing_setups;
-pub mod project_removal;
 pub mod quality_arrival;
 pub mod quality_backfill;
 pub mod quality_scan_work;
 pub mod quality_scans;
 pub mod registry_edits;
-pub mod reject_removal;
 pub mod renamed_lights;
 mod routes;
 #[cfg(test)]
@@ -69,6 +66,7 @@ pub mod storage_settings;
 mod studio_documents_tests;
 #[cfg(test)]
 mod studio_home_tests;
+pub mod sync_deletions;
 pub mod sync_sequence;
 #[cfg(test)]
 mod ts_sync_tests;
@@ -554,7 +552,7 @@ async fn run_server_internal(
             })
             .unwrap_or_default();
         for path in paths {
-            crate::server::catalog_upkeep::start(
+            psf_guard_catalog::catalog_upkeep::start(
                 &state,
                 &psf_guard_core::catalog::CatalogKey::of(&path),
             );
@@ -581,7 +579,7 @@ async fn run_server_internal(
 
     // Kick off a background cache refresh for every configured database.
     for ctx in state.all_databases() {
-        let status = ctx.ensure_cache_available();
+        let status = psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
         match status {
             psf_guard_catalog::files::RefreshStatus::InProgressWait
             | psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {
