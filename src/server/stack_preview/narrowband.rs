@@ -984,6 +984,7 @@ mod tests {
     use crate::concurrency::Stop;
     #[cfg(unix)]
     use crate::server::stack_preview::color_calibration;
+    #[cfg(unix)]
     use crate::server::state::AppState;
     use crate::server::workers::Workers;
 
