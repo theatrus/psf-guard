@@ -27,11 +27,11 @@ fn run_sync_remote(args: SyncRemoteArgs) -> Result<()> {
         no_image_data,
         registry,
     } = args;
-    use crate::server::sync_client::{
-        print_remote_summary, sync_remote, RemoteDirection, RemoteSyncOptions,
-    };
     use psf_guard_core::db_registry::resolve_db_path;
     use psf_guard_core::db_registry::DbRegistry;
+    use psf_guard_sync::client::{
+        print_remote_summary, sync_remote, RemoteDirection, RemoteSyncOptions,
+    };
 
     let direction = match direction.as_str() {
         "pull" => RemoteDirection::Pull,

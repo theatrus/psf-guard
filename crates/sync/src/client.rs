@@ -14,7 +14,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
-use psf_guard_sync::bundle::{CatalogBundle, SyncOperation};
+use crate::bundle::{CatalogBundle, SyncOperation};
 
 pub mod remote;
 pub use remote::{
@@ -303,9 +303,9 @@ pub fn local_bundle(
     operation: SyncOperation,
     reviewed_only: bool,
     include_thumbnails: bool,
-    optional: psf_guard_sync::bundle::OptionalTables,
+    optional: crate::bundle::OptionalTables,
 ) -> Result<CatalogBundle> {
-    psf_guard_sync::bundle::export_bundle(
+    crate::bundle::export_bundle(
         database_path,
         catalog_id,
         operation,
@@ -319,16 +319,14 @@ pub fn local_bundle(
 /// local sync engine can read, borrowing DDL from `template_path` for any
 /// table the peer left out.
 pub fn materialize(bundle: &CatalogBundle, into: &Path, template_path: &Path) -> Result<()> {
-    psf_guard_sync::bundle::materialize_bundle(into, template_path, bundle)
+    crate::bundle::materialize_bundle(into, template_path, bundle)
 }
 
 /// Headers PSF Guard sends as a sync client. A PSF Guard catalog stores rows
 /// on the waiting N.I.N.A. profile as they are, so it asks for them
 /// unchanged, as an up-to-date Sync plugin does.
 fn peer_headers() -> reqwest::header::HeaderMap {
-    use psf_guard_sync::sync_plugin::{
-        PLUGIN_CAPABILITIES_HEADER, PLUGIN_WAITING_PROFILE_CAPABILITY,
-    };
+    use crate::sync_plugin::{PLUGIN_CAPABILITIES_HEADER, PLUGIN_WAITING_PROFILE_CAPABILITY};
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(
         PLUGIN_CAPABILITIES_HEADER,

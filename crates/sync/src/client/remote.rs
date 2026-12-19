@@ -16,9 +16,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::server::sync_client::{local_bundle, materialize, SyncClient};
+use crate::bundle::{OptionalTables, SyncOperation};
+use crate::client::{local_bundle, materialize, SyncClient};
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_sync::bundle::{OptionalTables, SyncOperation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteDirection {
@@ -61,7 +61,7 @@ pub struct RemoteSyncOptions {
     pub stop: psf_stacking::concurrency::Stop,
     /// For a pull: what may stop it from deleting a local project the
     /// peer's catalog deleted, including the deletions its preview listed.
-    pub deletions: psf_guard_sync::commands::sync::SourceDeletionRules,
+    pub deletions: crate::commands::sync::SourceDeletionRules,
 }
 
 pub struct RemoteSyncOutcome {
@@ -137,7 +137,7 @@ async fn pull_from(
     catalog: &str,
     options: &RemoteSyncOptions,
 ) -> Result<(BTreeMap<String, i64>, Vec<String>, Vec<String>)> {
-    use psf_guard_sync::commands::sync::{require_pull_capable, sync_pull, PullOptions};
+    use crate::commands::sync::{require_pull_capable, sync_pull, PullOptions};
 
     let bundle = client.export(catalog, SyncOperation::Merge, false).await?;
     let rows: usize = bundle.tables.values().map(|table| table.rows.len()).sum();
@@ -255,7 +255,7 @@ fn open_local(path: &Path, dry_run: bool) -> Result<Connection> {
     )
 }
 
-fn pull_summary(summary: &psf_guard_sync::commands::sync::PullSummary) -> BTreeMap<String, i64> {
+fn pull_summary(summary: &crate::commands::sync::PullSummary) -> BTreeMap<String, i64> {
     let mut counts = BTreeMap::from([
         ("total_inserted".into(), summary.total_inserted() as i64),
         ("total_updated".into(), summary.total_updated() as i64),

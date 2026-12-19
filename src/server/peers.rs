@@ -1,6 +1,6 @@
 //! Managing remote PSF Guard peers, and syncing with one from the UI.
 //!
-//! `remote_sync` is the receiving half of the protocol and `sync_client` the
+//! `remote_sync` is the receiving half of the protocol and `psf_guard_sync::client` the
 //! sending half; this is the surface that lets someone drive the sending half
 //! from a browser instead of a terminal.
 //!
@@ -22,13 +22,11 @@ use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
-use crate::{
-    server::state::AppState,
-    server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
-};
+use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, PeerEntry};
+use psf_guard_sync::client::{sync_remote, RemoteDirection, RemoteSyncOptions};
 
 /// A peer as the browser sees it: everything but the key.
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -279,7 +277,7 @@ pub async fn check_peer(
     Path(peer_id): Path<String>,
 ) -> Result<Json<ApiResponse<PeerCheck>>, AppError> {
     let peer = find_peer(&state, &peer_id)?;
-    let client = match crate::server::sync_client::SyncClient::new(&peer.base_url, &peer.token) {
+    let client = match psf_guard_sync::client::SyncClient::new(&peer.base_url, &peer.token) {
         Ok(client) => client,
         Err(error) => return Ok(Json(ApiResponse::success(unreachable(error)))),
     };
@@ -474,10 +472,10 @@ fn pairing_code(request: &UpsertPeerRequest) -> Option<&str> {
 async fn pair(
     base_url: &str,
     code: &str,
-) -> Result<crate::server::sync_client::RemotePairing, AppError> {
+) -> Result<psf_guard_sync::client::RemotePairing, AppError> {
     let client_name =
         psf_guard_workers::remote_work::machine_name().unwrap_or_else(|| "PSF Guard".into());
-    crate::server::sync_client::SyncClient::new(base_url, "")
+    psf_guard_sync::client::SyncClient::new(base_url, "")
         .map_err(|error| AppError::BadRequest(error.to_string()))?
         .pair(code, &client_name)
         .await

@@ -89,7 +89,6 @@ pub mod storage_settings;
 mod studio_documents_tests;
 #[cfg(test)]
 mod studio_home_tests;
-pub mod sync_client;
 pub mod sync_preview;
 pub mod sync_sequence;
 pub mod target_position;

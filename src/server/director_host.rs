@@ -197,7 +197,7 @@ impl Host for AppState {
         local_id: String,
         peer: &psf_guard_core::db_registry::PeerEntry,
     ) -> anyhow::Result<PlanningPush> {
-        use crate::server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions};
+        use psf_guard_sync::client::{sync_remote, RemoteDirection, RemoteSyncOptions};
         let outcome = sync_remote(RemoteSyncOptions {
             direction: RemoteDirection::PushPlanning,
             local_path,
