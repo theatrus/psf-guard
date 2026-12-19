@@ -576,6 +576,30 @@ What stays in core is what every part needs: the catalog and its key,
 the job line and host traits, scheduling, settings and the registries.
 The command-line commands go with the domain they run.
 
+By the end of 2026-12-19 core was 61,000 lines. The rest of the
+proposed cuts share frame identity, so they go in this order:
+
+1. **Frames** (`psf-guard-frames`): `frame_derivatives`,
+   `renamed_lights`, `imported_copies`, `template_repeats`, `ts_guids`,
+   and the removals (`project_removal`, `template_removal`,
+   `reject_removal`, `reject_archive`). Import and sync both use these.
+   Only their tests call sync's pull; those tests move to the sync
+   crate, so the dependency runs one way.
+2. **Sync** (`psf-guard-sync`): `scheduler_sync`, `sync_plugin`,
+   `sync_sequence`, `ts_sync`, `remote_audit` and `commands/sync`,
+   above frames. `scheduler_connection` stays in core, because a
+   catalog opens through it. The registry stores `ts_sync::Settings`,
+   so that type moves to core.
+3. **Imports and exports** (`psf-guard-import`): `commands/import`,
+   `commands/export`, `astrobin` and `wbpp_output`, above frames. The
+   registry stores scan rules, the import scope, the new-target choice,
+   the export layout and the outside run's options; those types move to
+   core first.
+
+After these, core holds the catalog, the registry and its settings
+types, the job line and host traits, scheduling, and the small shared
+helpers.
+
 Rules for each move:
 
 - Rewrite every caller to the new crate path. Leave no `pub use` at the
