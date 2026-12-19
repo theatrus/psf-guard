@@ -7,11 +7,12 @@ use crate::server::handlers::{require_registry_path, update_registry};
 use crate::server::stack_preview::automatic::{
     self, AutomationPolicy, MAX_DELAY_MINUTES, MAX_NEW_CHANNEL_WINDOW_DAYS,
 };
-use crate::server::stack_preview::{gpu, method, StackGpu, StackMethod};
+
 use crate::server::state::AppState;
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_stacking::stacking::{gpu, method, StackGpu, StackMethod};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -534,7 +535,7 @@ mod tests {
     #[test]
     fn a_chosen_method_is_stored_alone_and_survives_a_policy_change() {
         let draft = StackMethod {
-            final_pass: crate::server::stack_preview::StackFinalPass::Draft,
+            final_pass: psf_stacking::stacking::StackFinalPass::Draft,
             ..StackMethod::default()
         };
         let entry = stored(AutomationPolicy::default(), draft, StackGpu::default())
@@ -569,7 +570,7 @@ mod tests {
         // The method and automation routes rebuild the entry; the GPU choice
         // rides along.
         let draft = StackMethod {
-            final_pass: crate::server::stack_preview::StackFinalPass::Draft,
+            final_pass: psf_stacking::stacking::StackFinalPass::Draft,
             ..StackMethod::default()
         };
         let rebuilt = stored(AutomationPolicy::default(), draft, stored_gpu(Some(&entry))).unwrap();

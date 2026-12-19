@@ -7,10 +7,10 @@ use super::queue::ColorStop;
 use super::*;
 use crate::concurrency::Stop;
 use crate::server::stack_preview::{
-    LatestStackPreviewGroup, StackGroupState, StackGroupStatus, StackSkyOrientation,
-    SEIZA_COMPOSE_OUTPUT_VERSION,
+    LatestStackPreviewGroup, StackGroupState, StackGroupStatus, SEIZA_COMPOSE_OUTPUT_VERSION,
 };
 use crate::server::workers::Workers;
+use psf_stacking::stacking::StackSkyOrientation;
 use psf_studio_core::color::classify_filter;
 use seiza_background::{BackgroundConfig, CorrectionMode};
 
@@ -34,8 +34,8 @@ pub(super) fn source_group(filter_name: &str, index: usize) -> LatestStackPrevie
         job_id: format!("{index:064x}"),
         artifact_revision: format!("rev-{index}"),
         accepted_only: false,
-        order: crate::server::stack_preview::snr::StackFrameOrder::Capture,
-        scoring: crate::server::stack_preview::StackScoringSettings::default(),
+        order: psf_stacking::stacking::snr::StackFrameOrder::Capture,
+        scoring: psf_stacking::stacking::StackScoringSettings::default(),
         method: Default::default(),
         wbpp: None,
         osc: None,

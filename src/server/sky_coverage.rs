@@ -923,7 +923,7 @@ fn colour_grid(
 /// when it is solved, else any integrated frame's carried through the
 /// registration that placed it on the grid.
 fn grid_solution(
-    frames: &[super::stack_preview::StackFrameDecision],
+    frames: &[psf_stacking::stacking::StackFrameDecision],
     reference_image_id: Option<i32>,
     solution_for: &mut impl FnMut(i32) -> Option<crate::astrometry::AstrometrySolutionResponse>,
 ) -> Option<(
@@ -980,7 +980,7 @@ fn compose(
 /// registration that placed the frame and the affine that laid the stack
 /// out.
 fn preview_geometry(
-    orientation: Option<&super::stack_preview::StackSkyOrientation>,
+    orientation: Option<&psf_stacking::stacking::StackSkyOrientation>,
     solution: Option<&(
         crate::astrometry::AstrometrySolutionResponse,
         seiza_stacking::AffineTransform,
@@ -1124,8 +1124,8 @@ mod tests {
             catalog_version: None,
             capture_time: None,
         };
-        let orientation = super::super::stack_preview::StackSkyOrientation {
-            convention: super::super::stack_preview::SOURCE_ORIENTATION_NAME.into(),
+        let orientation = psf_stacking::stacking::StackSkyOrientation {
+            convention: psf_stacking::stacking::SOURCE_ORIENTATION_NAME.into(),
             version: seiza_stacking::SKY_ORIENTATION_VERSION,
             source: "test".into(),
             output_width: 100,

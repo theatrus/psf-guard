@@ -79,7 +79,7 @@ fn stack_caches_follow_seiza_stacking_output_not_its_version() {
         let next_minor = vec![locked[0], locked[1] + 1, 0];
         output <= locked || (git.is_some() && output <= next_minor)
     };
-    let output = psf_guard::server::stack_preview::SEIZA_STACKING_OUTPUT_VERSION;
+    let output = psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION;
     assert_eq!(output, seiza_stacking::OUTPUT_VERSION);
     assert!(covered(output, "seiza-stacking"));
     assert!(covered(seiza_stretch::OUTPUT_VERSION, "seiza-stretch"));

@@ -12,7 +12,8 @@ use crate::server::stack_preview::color::*;
 use crate::server::stack_preview::color_steps::{
     fit_channel_background, fit_uses_model, refit_channel_background,
 };
-use crate::server::stack_preview::{LatestStackPreviews, StackSkyOrientation};
+use crate::server::stack_preview::LatestStackPreviews;
+use psf_stacking::stacking::StackSkyOrientation;
 use seiza_background::{BackgroundConfig, CorrectionMode, FittedModel, ModelConfig};
 
 #[test]
@@ -274,7 +275,7 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
     let directory = PathBuf::from(std::env::var("PSF_GUARD_MOSAIC_CHANNEL_DIR").unwrap());
     let cache = tempfile::tempdir().unwrap();
     let root = cache.path();
-    crate::server::stack_preview::gpu::configure(crate::server::stack_preview::StackGpu {
+    psf_stacking::stacking::gpu::configure(psf_stacking::stacking::StackGpu {
         enabled: false,
         ..Default::default()
     });
@@ -306,13 +307,12 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
         source.group.target_id = -21;
         source.group.target_name = "Heart and Soul mosaic".into();
         source.group.reference_image_id = None;
-        source.group.sky_orientation = Some(
-            crate::server::stack_preview::StackSkyOrientation::source_frame(
+        source.group.sky_orientation =
+            Some(psf_stacking::stacking::StackSkyOrientation::source_frame(
                 image.width,
                 image.height,
                 "mosaic canvas",
-            ),
-        );
+            ));
         let path =
             crate::server::stack_preview::fits_path(root, &source.job_id, source.group.index);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

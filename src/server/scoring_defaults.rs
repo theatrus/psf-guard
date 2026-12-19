@@ -12,7 +12,6 @@
 use crate::db_registry::DbRegistry;
 use crate::server::handlers::{require_registry_path, update_registry};
 use crate::server::stack_preview::automatic::RefreshReason;
-use crate::server::stack_preview::StackScoringSettings;
 use crate::server::state::AppState;
 use crate::user_preferences::{
     MAX_HFR_REJECT_LIMIT, MAX_SCORING_PENALTY, MAX_STAR_COUNT_REJECT_LIMIT, SCORING_PENALTY_STEP,
@@ -23,6 +22,7 @@ use axum::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_stacking::stacking::StackScoringSettings;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, PoisonError, RwLock};
 

@@ -9,7 +9,7 @@
 //! depths a group build reads it at, and checks that sixteen frames land
 //! within reach of the quarter-noise that perfect averaging gives.
 
-use psf_guard::server::stack_preview::snr;
+use psf_stacking::stacking::snr;
 use std::io::Write as _;
 
 const STAR_POSITIONS: [(f64, f64); 9] = [

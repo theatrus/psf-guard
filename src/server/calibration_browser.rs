@@ -510,7 +510,7 @@ fn frame_job(
     let session = members.as_ref().map(|members| {
         let mut parts: Vec<String> = members
             .iter()
-            .map(|member| crate::server::stack_preview::source_fingerprint(member))
+            .map(|member| psf_stacking::stacking::source_fingerprint(member))
             .collect();
         parts.sort();
         let key = digest(&format!(
@@ -526,7 +526,7 @@ fn frame_job(
             },
         )
     });
-    let fingerprint = crate::server::stack_preview::source_fingerprint(&source);
+    let fingerprint = psf_stacking::stacking::source_fingerprint(&source);
     let kind = drawn.frame.kind;
     let path_for = |view: FrameView, size: FrameSize| {
         folder.join(format!(

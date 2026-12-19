@@ -3,7 +3,7 @@
 use super::*;
 use crate::server::stack_preview::color::tests::*;
 use crate::server::stack_preview::color::*;
-use crate::server::stack_preview::StackSkyOrientation;
+use psf_stacking::stacking::StackSkyOrientation;
 use seiza_background::{BackgroundConfig, CorrectionMode};
 
 #[test]

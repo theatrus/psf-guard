@@ -103,21 +103,20 @@ use psf_guard_api::response::ApiResponse;
 use psf_stacking::stacking::maps::{
     read_stack_maps, stack_maps_path_beside, write_stack_maps, StackMaps,
 };
-pub(crate) use psf_stacking::stacking::source_fingerprint;
+use psf_stacking::stacking::source_fingerprint;
 use psf_stacking::stacking::{
     channel, execution, integrate, mosaic, orientation_source, reference, resume, temporary_tag,
     write_clipped, PlacedCometSummary, PreparedComet, PreparedFrame, PreparedGroup,
 };
-pub use psf_stacking::stacking::{gpu, method, snr};
+use psf_stacking::stacking::{gpu, method, snr};
 #[cfg(test)]
 use psf_stacking::stacking::{
     half_turn, half_turn_decision, impulse_filter_for, is_half_turn, rejected_decision,
     OrientationVote, SessionCosmetics,
 };
-pub use psf_stacking::stacking::{
-    FinalPassProgress, StackFinalPass, StackFrameComet, StackFrameDecision, StackGpu, StackMethod,
-    StackReference, StackScoringSettings, StackSkyOrientation, StackWeighting,
-    SOURCE_ORIENTATION_NAME,
+use psf_stacking::stacking::{
+    FinalPassProgress, StackFinalPass, StackFrameDecision, StackGpu, StackMethod, StackReference,
+    StackScoringSettings, StackSkyOrientation,
 };
 
 /// The Seiza release whose stacking output this build reproduces. Stack
@@ -125,7 +124,7 @@ pub use psf_stacking::stacking::{
 /// rather than on the crate version, so a Seiza upgrade that changes no
 /// output keeps every stack and master. Seiza moves it when its stacking
 /// output changes, and holds it there with a test.
-pub use psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION;
+use psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION;
 
 /// The Seiza release whose color composition this build reproduces:
 /// palettes, LRGB, color calibration, narrowband balance and star layers.

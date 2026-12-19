@@ -77,7 +77,7 @@ pub fn config() -> Config {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone(),
-        crate::server::stack_preview::gpu::current().enabled,
+        psf_stacking::stacking::gpu::current().enabled,
     )
     .with_both_engines(BOTH_ENGINES.load(Ordering::Relaxed))
 }

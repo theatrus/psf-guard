@@ -426,7 +426,7 @@ impl SkyImageService {
         let client = reqwest::Client::builder()
             .timeout(FETCH_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("psf-guard/", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("psf-guard/{}", psf_guard_core::VERSION))
             .build()
             .expect("sky image HTTP client should build");
         Self {

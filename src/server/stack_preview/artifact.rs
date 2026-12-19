@@ -1457,7 +1457,7 @@ fn persist_artifact_job(stack_root: &FsPath, job: &ArtifactSearchJob) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::stack_preview::StackFrameDecision;
+    use psf_stacking::stacking::StackFrameDecision;
     use seiza_stacking::LinearImage;
 
     fn queued_search(state: &AppState, search_id: &str) -> PreparedSearch {

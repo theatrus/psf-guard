@@ -1101,8 +1101,7 @@ async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a
             label: "Stack".into(),
             person: true,
             needs: crate::server::workers::TaskNeeds::Stack {
-                stacking_version: crate::server::stack_preview::SEIZA_STACKING_OUTPUT_VERSION
-                    .into(),
+                stacking_version: psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION.into(),
                 release: env!("CARGO_PKG_VERSION").into(),
             },
             spec: serde_json::json!({}),
