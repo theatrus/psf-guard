@@ -21,6 +21,7 @@ pub mod image_previews;
 pub mod import_host;
 pub mod import_job;
 pub mod import_run;
+pub mod organization;
 pub mod organized;
 pub mod planning;
 pub mod preview_pregeneration;

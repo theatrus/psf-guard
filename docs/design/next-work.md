@@ -820,7 +820,11 @@ steps:
    schedule (`ImportJobs`), and lists the import catalogs and import
    previews. `CatalogHost` did not grow, and the crate's test host needs
    no import support.
-5. **Routes:** `handlers` and `organization`.
+5. **Routes:** `handlers` and `organization`. `organization` moved
+   (2026-12-19): its routes take a `RouteOrganizedCatalog`, and Apply
+   asks the host to refresh the automatic stacks. `OrganizedCatalog`
+   now builds on `StackedCatalog`, because a reorganized target's stack
+   previews move with it. The HTTP tests stay in the server.
 
 ### Split `crates/core` into domain crates
 

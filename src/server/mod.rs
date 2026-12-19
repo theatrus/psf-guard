@@ -29,7 +29,8 @@ pub(crate) mod listener;
 pub mod mcp;
 pub mod mosaic_scope;
 pub mod noise_model;
-pub mod organization;
+#[cfg(test)]
+mod organization_http_tests;
 pub mod page_build;
 #[cfg(test)]
 mod pixel_window;

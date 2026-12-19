@@ -11,11 +11,17 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/refresh-directory-cache",
             put(handlers::refresh_directory_tree_cache),
         )
-        .route("/organization/preview", post(organization::preview))
-        .route("/organization/apply", post(organization::apply))
+        .route(
+            "/organization/preview",
+            post(psf_guard_catalog::organization::preview),
+        )
+        .route(
+            "/organization/apply",
+            post(psf_guard_catalog::organization::apply::<AppState>),
+        )
         .route(
             "/organization/destinations",
-            get(organization::destinations),
+            get(psf_guard_catalog::organization::destinations),
         )
         .route("/plugin-history", get(sync_sequence::history))
         .route("/jobs/paused", get(catalog_jobs::get_paused))

@@ -164,7 +164,9 @@ pub async fn update_target_route(
     // transaction, so a refused move leaves the name and fields unchanged.
     let context = ctx.0.clone();
     let moved = tokio::task::spawn_blocking(move || {
-        crate::server::organization::move_target_to_project(&context, target_id, project_id, edit)
+        psf_guard_catalog::organization::move_target_to_project(
+            &*context, target_id, project_id, edit,
+        )
     })
     .await
     .map_err(|error| AppError::InternalError(format!("target move: {error}")))??;

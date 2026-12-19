@@ -43,6 +43,12 @@ pub trait StackedCatalog: FileCatalog {
     fn stack_catalog(&self) -> &dyn psf_guard_stack_preview::catalog::StackCatalog;
 }
 
+impl<T: StackedCatalog + ?Sized> StackedCatalog for Arc<T> {
+    fn stack_catalog(&self) -> &dyn psf_guard_stack_preview::catalog::StackCatalog {
+        (**self).stack_catalog()
+    }
+}
+
 /// A frame whose row a Target Scheduler pull changed, and whose file may
 /// arrive shortly after the row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

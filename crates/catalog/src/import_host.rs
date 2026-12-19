@@ -12,7 +12,7 @@ use crate::quality_catalog::QualityCatalog;
 
 /// A catalog that frames are imported into: its import record and lock,
 /// the scan rules for its folders, and the import Settings.
-pub trait ImportCatalog: QualityCatalog + crate::files::StackedCatalog {
+pub trait ImportCatalog: QualityCatalog {
     /// The newest import or import preview.
     fn import_job(&self) -> &SharedImportJob;
     /// Held while an import, a remote upload or calibrated-copy pairing
