@@ -73,6 +73,8 @@ pub trait ServerSettings: Send + Sync + 'static {
     fn database_management_allowed(&self) -> bool;
     /// The registry file the server was started with, if any.
     fn registry_path(&self) -> Option<std::path::PathBuf>;
+    /// The lock every edit of the registry file holds.
+    fn registry_lock(&self) -> &crate::db_registry::RegistryLock;
 }
 
 /// The server's registry file: a 400 when the server keeps no registry.
@@ -143,6 +145,9 @@ impl<H: ServerSettings> ServerSettings for Arc<H> {
     }
     fn registry_path(&self) -> Option<std::path::PathBuf> {
         (**self).registry_path()
+    }
+    fn registry_lock(&self) -> &crate::db_registry::RegistryLock {
+        H::registry_lock(self)
     }
 }
 

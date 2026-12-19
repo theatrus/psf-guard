@@ -45,6 +45,7 @@ pub struct TestJobs {
 #[derive(Default)]
 pub struct TestRegistry {
     pub path: RwLock<Option<PathBuf>>,
+    pub write: psf_guard_core::db_registry::RegistryLock,
 }
 
 impl TestRegistry {
@@ -163,6 +164,9 @@ impl ServerSettings for TestHost {
     }
     fn registry_path(&self) -> Option<PathBuf> {
         self.registry.path.read().unwrap().clone()
+    }
+    fn registry_lock(&self) -> &psf_guard_core::db_registry::RegistryLock {
+        &self.registry.write
     }
 }
 

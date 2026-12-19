@@ -635,7 +635,7 @@ fn switch<S: StudioFolders>(
     chosen: Option<PathBuf>,
 ) -> anyhow::Result<()> {
     let _stop_waits = state.shutdown().hold("a PSF Studio folder move");
-    let _registry = state.lock_registry_file();
+    let _registry = state.registry_lock().blocking_lock();
     let mut registry = DbRegistry::load_or_init(registry_path)?;
     let entry = registry
         .databases

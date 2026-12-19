@@ -70,6 +70,9 @@ impl ServerSettings for AppState {
     fn registry_path(&self) -> Option<std::path::PathBuf> {
         self.registry.path.read().unwrap().clone()
     }
+    fn registry_lock(&self) -> &psf_guard_core::db_registry::RegistryLock {
+        &self.registry.write
+    }
 }
 
 impl ServerRuntime for AppState {
@@ -182,9 +185,6 @@ impl StudioFolders for AppState {
     }
     fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
         crate::server::registry_edits::require_database_management_allowed(self)
-    }
-    fn lock_registry_file(&self) -> tokio::sync::MutexGuard<'_, ()> {
-        self.registry.write.blocking_lock()
     }
 }
 

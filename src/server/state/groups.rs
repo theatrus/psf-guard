@@ -16,7 +16,7 @@ pub struct RegistryFiles {
     /// it: the management CRUD routes and the pairing/revoke exchange all
     /// read the file, mutate, and save — two interleaved writers silently
     /// drop one write.
-    pub write: tokio::sync::Mutex<()>,
+    pub write: psf_guard_core::db_registry::RegistryLock,
     /// Serializes read-modify-write cycles on the processing-setups file that
     /// sits beside the registry. The file is tiny; a mutex beats a cache.
     pub processing_setups_write: Mutex<()>,
@@ -29,7 +29,7 @@ impl Default for RegistryFiles {
     fn default() -> Self {
         Self {
             path: RwLock::new(None),
-            write: tokio::sync::Mutex::new(()),
+            write: Default::default(),
             processing_setups_write: Mutex::new(()),
             user_preferences_write: Mutex::new(()),
         }
