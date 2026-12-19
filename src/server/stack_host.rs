@@ -187,7 +187,7 @@ impl StackCatalog for DatabaseContext {
         &self.astrometry_solve_mutex
     }
     fn quality_analysis_running(&self) -> bool {
-        crate::server::quality_backfill::snapshot(&self.quality_backfill).running
+        crate::server::quality_backfill::snapshot(&self.jobs.quality_backfill).running
     }
     fn find_frame_file(
         &self,
@@ -227,7 +227,7 @@ impl StackCatalog for DatabaseContext {
     fn running_wbpp_request(
         &self,
     ) -> Option<(crate::server::wbpp_run::StartWbppRunRequest, Option<u32>)> {
-        self.wbpp_run.read().unwrap().running_request()
+        self.jobs.wbpp_run.read().unwrap().running_request()
     }
 }
 

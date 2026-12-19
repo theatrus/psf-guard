@@ -392,7 +392,7 @@ pub async fn start_server_export_route(
     )?;
 
     let wbpp_options = req.wbpp.clone().unwrap_or_default();
-    let store = ctx.0.export_job.clone();
+    let store = ctx.0.jobs.export_job.clone();
     if !export_job::try_begin(&store, dest.display().to_string(), scope) {
         return Ok(Json(ApiResponse::success(
             crate::server::api::ExportStatusResponse {
@@ -439,7 +439,7 @@ pub async fn stop_server_export_route(
 pub async fn get_server_export_progress(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<crate::server::api::ExportStatusResponse>>, AppError> {
-    let progress = crate::server::export_job::progress_snapshot(&ctx.0.export_job);
+    let progress = crate::server::export_job::progress_snapshot(&ctx.0.jobs.export_job);
     Ok(Json(ApiResponse::success(
         crate::server::api::ExportStatusResponse {
             started: progress.running,

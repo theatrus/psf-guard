@@ -1950,7 +1950,7 @@ pub async fn import_wbpp_stacks<S: StackHost>(
     Json(request): Json<ImportWbppStacksRequest>,
 ) -> Result<Json<ApiResponse<wbpp_stacks::WbppImport>>, AppError> {
     let (output_dir, last_target) = {
-        let store = ctx.wbpp_run.read().unwrap();
+        let store = ctx.jobs.wbpp_run.read().unwrap();
         if store.progress.output_dir.is_empty() {
             return Err(AppError::BadRequest(
                 "No WBPP run to take stacks from".into(),

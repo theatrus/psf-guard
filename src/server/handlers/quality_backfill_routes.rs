@@ -26,7 +26,7 @@ pub async fn start_quality_backfill_route(
     );
     Ok(Json(ApiResponse::success(QualityBackfillStatusResponse {
         started,
-        progress: crate::server::quality_backfill::snapshot(&ctx.quality_backfill),
+        progress: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
         analyze_new_frames: ctx.analyze_new_frames.is_on(),
         paused: state
             .jobs
@@ -64,7 +64,7 @@ pub async fn get_quality_backfill_progress(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<QualityBackfillStatusResponse>>, AppError> {
-    let progress = crate::server::quality_backfill::snapshot(&ctx.quality_backfill);
+    let progress = crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill);
     Ok(Json(ApiResponse::success(QualityBackfillStatusResponse {
         started: progress.running,
         progress,

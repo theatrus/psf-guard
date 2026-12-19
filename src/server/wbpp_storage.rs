@@ -672,7 +672,7 @@ fn cleanup_with_usage(
 
 fn refresh_run_entries(state: &AppState, removed: &HashSet<PathBuf>) {
     for ctx in state.all_databases() {
-        let snapshot = ctx.wbpp_run.read().unwrap().progress.clone();
+        let snapshot = ctx.jobs.wbpp_run.read().unwrap().progress.clone();
         if snapshot.running || snapshot.work_dir.is_empty() {
             continue;
         }
@@ -684,7 +684,7 @@ fn refresh_run_entries(state: &AppState, removed: &HashSet<PathBuf>) {
             .map(|file| file.path.clone())
             .collect();
         let gone = !work.is_dir();
-        let mut current = ctx.wbpp_run.write().unwrap();
+        let mut current = ctx.jobs.wbpp_run.write().unwrap();
         if current.progress.work_dir != snapshot.work_dir || current.progress.running {
             continue;
         }

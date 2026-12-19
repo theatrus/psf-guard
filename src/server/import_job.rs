@@ -222,7 +222,7 @@ impl CatalogWork for Imports {
     fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<ImportRun> {
         match queue.pending.take() {
             Some(run) => {
-                queue.current = Some((Arc::clone(&run.ctx.import_job), run.claim));
+                queue.current = Some((Arc::clone(&run.ctx.jobs.import_job), run.claim));
                 Step::Run(run)
             }
             None => {
@@ -245,7 +245,7 @@ impl CatalogWork for Imports {
             queue
                 .pending
                 .take()
-                .map(|run| (Arc::clone(&run.ctx.import_job), run.claim))
+                .map(|run| (Arc::clone(&run.ctx.jobs.import_job), run.claim))
         });
         if let Some((store, claim)) = failed {
             finish(
@@ -260,7 +260,7 @@ impl CatalogWork for Imports {
 /// Stop the database's import: a preview, or a run that writes, which
 /// rolls back. False when none runs.
 pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
-    let progress = progress_snapshot(&ctx.import_job);
+    let progress = progress_snapshot(&ctx.jobs.import_job);
     if !progress.running {
         return false;
     }
@@ -276,7 +276,7 @@ pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
                 // A run its runner has not taken yet never starts.
                 if let Some(run) = queue.pending.take() {
                     finish(
-                        &run.ctx.import_job,
+                        &run.ctx.jobs.import_job,
                         run.claim,
                         Some("The import stopped before it started.".into()),
                     );

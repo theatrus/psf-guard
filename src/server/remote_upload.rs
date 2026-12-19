@@ -345,7 +345,7 @@ async fn receive_image(
     // One import per database at a time. The file is already here, so wait a
     // while for the one under way rather than make the client send it again;
     // only a long wait answers busy, which the client retries.
-    let _upload_guard = tokio::time::timeout(IMPORT_WAIT, ctx.image_import_mutex.lock())
+    let _upload_guard = tokio::time::timeout(IMPORT_WAIT, ctx.jobs.image_import_mutex.lock())
         .await
         .map_err(|_| {
             AppError::Busy("another image import is already running for this database".into())

@@ -41,7 +41,7 @@ pub(crate) fn spawn_import_job_with_trigger(
     if options.dry_run {
         return start_import_preview(state, ctx, dirs, options);
     }
-    let Some(claim) = job::try_begin(&ctx.import_job, dirs.clone(), false) else {
+    let Some(claim) = job::try_begin(&ctx.jobs.import_job, dirs.clone(), false) else {
         return false;
     };
     // The import replaces a preview under way: it was asked for after it.
@@ -49,7 +49,7 @@ pub(crate) fn spawn_import_job_with_trigger(
         .jobs
         .previews
         .stop(crate::server::previews::PreviewKind::Import, &ctx.id);
-    job::set_trigger(&ctx.import_job, claim, trigger);
+    job::set_trigger(&ctx.jobs.import_job, claim, trigger);
     tracing::info!(
         "Import queued for db={} ({} director{})",
         ctx.id,
@@ -87,7 +87,7 @@ fn start_import_preview(
         return false;
     };
     let label = format!("Previewing an import into {}", ctx.name);
-    let Some((claim, run)) = job::try_begin_preview(&ctx.import_job, dirs.clone(), || {
+    let Some((claim, run)) = job::try_begin_preview(&ctx.jobs.import_job, dirs.clone(), || {
         state
             .jobs
             .previews
@@ -96,12 +96,12 @@ fn start_import_preview(
     }) else {
         return false;
     };
-    job::set_trigger(&ctx.import_job, claim, "manual");
+    job::set_trigger(&ctx.jobs.import_job, claim, "manual");
     let state = Arc::clone(state);
     runtime.spawn(async move {
         // The rolled-back transaction still takes the catalog's write lock.
-        let _import_guard = ctx.image_import_mutex.lock().await;
-        let store = Arc::clone(&ctx.import_job);
+        let _import_guard = ctx.jobs.image_import_mutex.lock().await;
+        let store = Arc::clone(&ctx.jobs.import_job);
         if !job::is_current(&store, claim) {
             return;
         }
@@ -156,10 +156,10 @@ pub(crate) fn run_import(
         claim,
         automatic,
     } = run;
-    let job_store = Arc::clone(&ctx.import_job);
+    let job_store = Arc::clone(&ctx.jobs.import_job);
     let _person = (!automatic)
         .then(|| state.begin_named_interactive_job(format!("an import into {}", ctx.name)));
-    let _import_guard = ctx.image_import_mutex.blocking_lock();
+    let _import_guard = ctx.jobs.image_import_mutex.blocking_lock();
     tracing::info!("Import started for db={}", ctx.id);
     // The calibration frames before, so flat measuring is asked only for
     // the rigs this import touched.
@@ -326,10 +326,10 @@ pub(crate) fn run_import_blocking(
             dirs,
             &mut files,
         );
-        job::set_prefiltered(&ctx.import_job, claim, prefiltered);
+        job::set_prefiltered(&ctx.jobs.import_job, claim, prefiltered);
         if files.is_empty() {
             // Nothing new: no header reads, no transaction, no migration.
-            job::set_scan_totals(&ctx.import_job, claim, 0, 0);
+            job::set_scan_totals(&ctx.jobs.import_job, claim, 0, 0);
             let mut outcome = imp::ImportOutcome {
                 scanned: prefiltered,
                 skipped_existing: prefiltered,
@@ -342,9 +342,9 @@ pub(crate) fn run_import_blocking(
             return Ok(outcome);
         }
     }
-    job::set_scan_totals(&ctx.import_job, claim, files.len(), 0);
+    job::set_scan_totals(&ctx.jobs.import_job, claim, files.len(), 0);
 
-    let store = ctx.import_job.clone();
+    let store = ctx.jobs.import_job.clone();
     let frames: Option<Vec<imp::headers::FrameMeta>> = files
         .par_iter()
         .map(|path| {
@@ -362,7 +362,7 @@ pub(crate) fn run_import_blocking(
         return Err(stopped());
     }
 
-    job::set_stage(&ctx.import_job, claim, "importing");
+    job::set_stage(&ctx.jobs.import_job, claim, "importing");
     let mut conn = open_scheduler_connection_with_flags(
         &ctx.database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_URI,

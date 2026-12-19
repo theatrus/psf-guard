@@ -1032,6 +1032,6 @@ pub async fn create_database_route(
 
     Ok(Json(ApiResponse::success(CreateDatabaseResponse {
         database: summary_of(&state, &ctx),
-        import: crate::server::import_job::progress_snapshot(&ctx.import_job),
+        import: crate::server::import_job::progress_snapshot(&ctx.jobs.import_job),
     })))
 }

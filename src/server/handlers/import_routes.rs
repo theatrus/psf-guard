@@ -173,7 +173,7 @@ pub async fn start_import_route(
     );
     Ok(Json(ApiResponse::success(ImportStatusResponse {
         started,
-        progress: crate::server::import_job::progress_snapshot(&ctx.import_job),
+        progress: crate::server::import_job::progress_snapshot(&ctx.jobs.import_job),
     })))
 }
 
@@ -211,7 +211,7 @@ pub async fn run_autoimport_now(
     }
     Ok(Json(ApiResponse::success(ImportStatusResponse {
         started,
-        progress: crate::server::import_job::progress_snapshot(&ctx.import_job),
+        progress: crate::server::import_job::progress_snapshot(&ctx.jobs.import_job),
     })))
 }
 
@@ -231,7 +231,7 @@ pub async fn stop_import_route(
 pub async fn get_import_progress(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<ImportStatusResponse>>, AppError> {
-    let progress = crate::server::import_job::progress_snapshot(&ctx.import_job);
+    let progress = crate::server::import_job::progress_snapshot(&ctx.jobs.import_job);
     Ok(Json(ApiResponse::success(ImportStatusResponse {
         started: progress.running,
         progress,
@@ -334,7 +334,7 @@ mod renamed_file_tests {
         let scheduler = crate::server::autoimport::AutoImportScheduler::default();
         let run = || {
             let claim = crate::server::import_job::try_begin(
-                &ctx.import_job,
+                &ctx.jobs.import_job,
                 ctx.image_dirs.clone(),
                 false,
             )
@@ -349,7 +349,7 @@ mod renamed_file_tests {
                 &|| false,
             )
             .unwrap();
-            crate::server::import_job::finish(&ctx.import_job, claim, None);
+            crate::server::import_job::finish(&ctx.jobs.import_job, claim, None);
             outcome
         };
         let old = images.join("Jellyfish_Session_2026-10-27_0051.fits");

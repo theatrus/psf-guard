@@ -132,7 +132,7 @@ impl CatalogWork for Exports {
     fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<ExportRun> {
         match queue.pending.take() {
             Some(run) => {
-                queue.current = Some(Arc::clone(&run.ctx.export_job));
+                queue.current = Some(Arc::clone(&run.ctx.jobs.export_job));
                 Step::Run(run)
             }
             None => {
@@ -155,7 +155,7 @@ impl CatalogWork for Exports {
             queue
                 .pending
                 .take()
-                .map(|run| Arc::clone(&run.ctx.export_job))
+                .map(|run| Arc::clone(&run.ctx.jobs.export_job))
         });
         if let Some(store) = failed {
             finish(&store, Some("The export stopped unexpectedly.".into()));
@@ -165,7 +165,7 @@ impl CatalogWork for Exports {
 
 /// Stop the database's export before its next file. False when none runs.
 pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
-    if !progress_snapshot(&ctx.export_job).running {
+    if !progress_snapshot(&ctx.jobs.export_job).running {
         return false;
     }
     match state.jobs.catalogs.exports.existing(&ctx.key()) {
@@ -174,7 +174,7 @@ pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
                 // An export its runner has not taken yet never starts.
                 if let Some(run) = queue.pending.take() {
                     finish(
-                        &run.ctx.export_job,
+                        &run.ctx.jobs.export_job,
                         Some("The export stopped before it started.".into()),
                     );
                 }
@@ -199,7 +199,7 @@ pub(crate) fn run_server_export(state: &Arc<AppState>, run: ExportRun, stop: &St
         files,
         wbpp_options,
     } = run;
-    let job_store = Arc::clone(&job_ctx.export_job);
+    let job_store = Arc::clone(&job_ctx.jobs.export_job);
     let _person = state.begin_named_interactive_job(format!("an export from {}", job_ctx.name));
     let keep_going = || !stop.requested() && !state.shutdown.is_stopping();
     let run = || -> anyhow::Result<()> {

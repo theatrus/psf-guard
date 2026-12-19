@@ -127,7 +127,7 @@ impl CatalogWork for QualityScans {
             Item::Scan(scan) => run_person_scan(state, scan, stop),
             Item::Target(target) => run_analysis_target(state, job, target, stop),
             Item::AnalysisDone(ctx) => {
-                quality_backfill::finish(&ctx.quality_backfill);
+                quality_backfill::finish(&ctx.jobs.quality_backfill);
                 // Scores changed under the remembered stacks; refresh them.
                 state.jobs.auto_stacks.touch_database(
                     &ctx.id,
@@ -174,7 +174,7 @@ impl CatalogWork for QualityScans {
             spatial_scan::end_preparing(&scan.ctx.spatial_metrics);
         }
         if let Some(analysis) = queue.analysis.take() {
-            quality_backfill::finish(&analysis.ctx.quality_backfill);
+            quality_backfill::finish(&analysis.ctx.jobs.quality_backfill);
         }
         queue.analysis_running = false;
     }
@@ -301,7 +301,7 @@ pub(crate) fn queue_analysis(
         .quality_scans
         .request(state, &scanner(ctx), |queue| {
             if queue.analysis.is_some()
-                || !quality_backfill::try_begin(&ctx.quality_backfill, force, targets)
+                || !quality_backfill::try_begin(&ctx.jobs.quality_backfill, force, targets)
             {
                 return false;
             }
@@ -369,7 +369,7 @@ fn run_analysis_target(state: &Arc<AppState>, job: &Job, target: AnalysisTarget,
     } = target;
     let (ctx, runtime) = (&ctx, &runtime);
     let _shutdown_hold = hold_shutdown(state, ctx, target_id);
-    quality_backfill::begin_target(&ctx.quality_backfill, target_id);
+    quality_backfill::begin_target(&ctx.jobs.quality_backfill, target_id);
     let request = SpatialScanRequest {
         target_id,
         filter_name: None,
@@ -403,7 +403,7 @@ fn run_analysis_target(state: &Arc<AppState>, job: &Job, target: AnalysisTarget,
         }
         return;
     }
-    quality_backfill::finish_target(&ctx.quality_backfill);
+    quality_backfill::finish_target(&ctx.jobs.quality_backfill);
 }
 
 #[cfg(test)]

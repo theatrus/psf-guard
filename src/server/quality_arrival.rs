@@ -121,7 +121,7 @@ fn queue_scan(state: &Arc<AppState>, database_id: &str, job: &Job) {
     let retry = || job.queue().retry_at = Some(Instant::now() + RETRY);
     // A backfill or scan under way would refuse this one: wait for it
     // rather than read the whole catalog meanwhile.
-    if ctx.quality_backfill.read().unwrap().progress.running
+    if ctx.jobs.quality_backfill.read().unwrap().progress.running
         || ctx.spatial_metrics.read().unwrap().progress.running
     {
         retry();

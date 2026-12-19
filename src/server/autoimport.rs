@@ -139,7 +139,7 @@ impl AutoImportScheduler {
             }
             _ => None,
         };
-        let progress = crate::server::import_job::progress_snapshot(&ctx.import_job);
+        let progress = crate::server::import_job::progress_snapshot(&ctx.jobs.import_job);
         AutoImportStatus {
             settings,
             last_started_at: record.and_then(|record| record.last_started_unix),
@@ -312,7 +312,7 @@ pub fn start(
     // work may hold this lock. A tick lets it finish rather than queue
     // behind it and stall its next decisions. Run now, which a person
     // clicked, queues: the import runner waits for the lock.
-    if !matches!(reason, Reason::Manual) && ctx.image_import_mutex.try_lock().is_err() {
+    if !matches!(reason, Reason::Manual) && ctx.jobs.image_import_mutex.try_lock().is_err() {
         return Ok(false);
     }
     let options = ImportOptions {

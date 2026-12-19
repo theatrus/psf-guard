@@ -2171,7 +2171,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             name: ctx.name.clone(),
             refresh: ctx.get_cache_refresh_progress(),
             scan: crate::server::spatial_scan::progress_snapshot(&ctx.spatial_metrics).0,
-            backfill: crate::server::quality_backfill::snapshot(&ctx.quality_backfill),
+            backfill: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
             flats: crate::server::flat_measure::status(state, &ctx.key()),
             sites: crate::server::frame_sites::status(state, &ctx.key()),
             duplicates: crate::server::calibration_duplicates::status(state, &ctx.key()),
@@ -2183,11 +2183,11 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             flat_use: crate::server::flat_group_use::refreshing(state, &ctx.key()),
             upkeep: crate::server::catalog_upkeep::status(state, &ctx.key()),
             import: Some(crate::server::import_job::progress_snapshot(
-                &ctx.import_job,
+                &ctx.jobs.import_job,
             ))
             .filter(|progress| progress.running && !progress.preview),
             export: Some(crate::server::export_job::progress_snapshot(
-                &ctx.export_job,
+                &ctx.jobs.export_job,
             ))
             .filter(|progress| progress.running),
             pregeneration: crate::server::preview_pregeneration::status(state, &ctx.key()),

@@ -193,16 +193,25 @@ pub struct DatabaseContext {
     /// Per-DB spatial (occlusion) metrics store + scan progress; persisted
     /// under `cache_dir` as spatial_metrics.json.
     pub spatial_metrics: crate::server::spatial_scan::SharedSpatialStore,
-    /// Per-DB singleton FITS import job state (see `server::import_job`).
+    /// The catalog's import, export, outside stacking run and quality
+    /// analysis, each with the record its page polls.
+    pub jobs: CatalogJobRecords,
+}
+
+/// One catalog's jobs, each with the record its page polls. Clones share
+/// the records.
+#[derive(Clone, Default)]
+pub struct CatalogJobRecords {
+    /// The newest import or import preview (see `server::import_job`).
     pub import_job: crate::server::import_job::SharedImportJob,
-    /// Per-DB singleton export job state (see `server::export_job`).
+    /// The newest export (see `server::export_job`).
     pub export_job: crate::server::export_job::SharedExportJob,
-    /// Per-DB singleton WBPP run (see `server::wbpp_run`).
+    /// The newest outside stacking run (see `server::wbpp_run`).
     pub wbpp_run: crate::server::wbpp_run::SharedWbppRun,
-    /// Database-wide, low-priority quality analysis state.
+    /// The database-wide quality analysis.
     pub quality_backfill: crate::server::quality_backfill::SharedQualityBackfill,
-    /// Serializes publish/import for remotely posted images within one
-    /// database, keeping basename checks and database inserts coherent.
+    /// Held while a remotely posted image is published or imported, so
+    /// file name checks and inserts in one database do not interleave.
     pub image_import_mutex: Arc<TokioMutex<()>>,
 }
 
@@ -654,11 +663,7 @@ impl DatabaseContext {
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
             astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
-            import_job: Arc::new(RwLock::new(Default::default())),
-            export_job: Arc::new(RwLock::new(Default::default())),
-            wbpp_run: Arc::new(RwLock::new(Default::default())),
-            quality_backfill: Arc::new(RwLock::new(Default::default())),
-            image_import_mutex: Arc::new(TokioMutex::new(())),
+            jobs: CatalogJobRecords::default(),
         }
         .clearing_caches_on_reopen())
     }
@@ -800,7 +805,7 @@ impl DatabaseContext {
                 &self.key(),
                 Arc::clone(&tree),
                 self.pair_calibrated_copies.clone(),
-                Arc::clone(&self.image_import_mutex),
+                Arc::clone(&self.jobs.image_import_mutex),
             );
             crate::server::calibration_health::tree_published(&state, &self.key());
         }
@@ -1791,11 +1796,7 @@ impl DatabaseContext {
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
             astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
-            import_job: Arc::new(RwLock::new(Default::default())),
-            export_job: Arc::new(RwLock::new(Default::default())),
-            wbpp_run: Arc::new(RwLock::new(Default::default())),
-            quality_backfill: Arc::new(RwLock::new(Default::default())),
-            image_import_mutex: Arc::new(TokioMutex::new(())),
+            jobs: CatalogJobRecords::default(),
         }
         .clearing_caches_on_reopen()
     }
@@ -1833,11 +1834,7 @@ impl Clone for DatabaseContext {
             astrometry_solve_mutex: self.astrometry_solve_mutex.clone(),
             astrometry_evidence: self.astrometry_evidence.clone(),
             spatial_metrics: self.spatial_metrics.clone(),
-            import_job: self.import_job.clone(),
-            export_job: self.export_job.clone(),
-            wbpp_run: self.wbpp_run.clone(),
-            quality_backfill: self.quality_backfill.clone(),
-            image_import_mutex: self.image_import_mutex.clone(),
+            jobs: self.jobs.clone(),
         }
     }
 }
