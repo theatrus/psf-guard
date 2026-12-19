@@ -16,8 +16,8 @@ fn connect(a: &Activated) -> Connection {
     let mut registry = DbRegistry::default();
     registry
         .add(
-            context.name().to_string(),
-            context.database_path().to_string(),
+            context.catalog().name.clone(),
+            context.catalog().database_path.clone(),
             context.image_dirs.clone(),
             Some("rig".into()),
         )

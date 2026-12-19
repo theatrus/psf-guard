@@ -20,7 +20,7 @@ pub async fn context<S: Host>(
     let catalog = state
         .get_database(&selection.catalog)
         .ok_or(Error::Missing)?;
-    let path = catalog.database_path().to_string();
+    let path = catalog.catalog().database_path.clone();
     let instance = service.instance_id;
     let identity = blocking(move || identity_of(instance, &path)).await?;
     let (rig, source, import_id, digest) = (
@@ -55,7 +55,7 @@ fn rows(
     selection: &Selection,
 ) -> Result<Vec<evidence::SelectedRow>, Failure> {
     let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.database_path(),
+        catalog.catalog().database_path.as_str(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| invalid())?;
@@ -161,7 +161,7 @@ pub fn manifest(
 ) -> Result<Manifest, Failure> {
     let rows = rows(catalog, import, &request.selection)?;
     let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.database_path(),
+        catalog.catalog().database_path.as_str(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| invalid())?;
@@ -354,7 +354,7 @@ pub fn source_versions(
     selection: &Selection,
 ) -> Result<BTreeMap<Uuid, String>, Failure> {
     let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.database_path(),
+        catalog.catalog().database_path.as_str(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| invalid())?;
@@ -476,7 +476,7 @@ pub fn build(
         }
     }
     Ok(Package {
-        staging_root: catalog.cache_dir_path().join("transfers"),
+        staging_root: catalog.catalog().cache_dir_path.join("transfers"),
         owner: None,
         catalog_id,
         rig_id,
@@ -488,7 +488,7 @@ pub fn build(
             .name
             .clone()
             .unwrap_or_else(|| import.share().project_id.clone()),
-        catalog: catalog.id().to_string(),
+        catalog: catalog.catalog().id.clone(),
         manifest,
         guard,
         artifacts,

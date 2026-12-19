@@ -109,7 +109,7 @@ async fn a_paired_rig_uploads_through_the_databases_image_upload_setting() {
         image_dir: images.to_string_lossy().into_owned(),
         ..Default::default()
     };
-    let enabled = crate::server::database_context::DatabaseContext::new("rig".into(), current.name().to_string(), current.database_path().to_string(), crate::server::database_context::DatabaseFolders { image_dirs: // The receive folder is one of the database's image folders.
+    let enabled = crate::server::database_context::DatabaseContext::new("rig".into(), current.catalog().name.clone(), current.catalog().database_path.clone(), crate::server::database_context::DatabaseFolders { image_dirs: // The receive folder is one of the database's image folders.
         vec![images.to_string_lossy().into_owned()], remote_image_upload: Some(config), export_dir: None, process_dir: None }, a.f._dir.path().join("cache"))
     .unwrap();
     a.f.state

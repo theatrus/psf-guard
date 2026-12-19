@@ -109,7 +109,7 @@ pub fn current(
             continue;
         };
         let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            catalog.database_path(),
+            catalog.catalog().database_path.as_str(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(2))?;

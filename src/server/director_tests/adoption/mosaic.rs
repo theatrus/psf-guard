@@ -153,7 +153,9 @@ async fn mosaic_places_each_panels_stack_by_its_solve_and_names_the_rest() {
         a.f.state
             .get_database("rig")
             .unwrap()
-            .cache_dir_path()
+            .catalog()
+            .cache_dir_path
+            .as_path()
             .to_path_buf();
     write_stack(&cache, project_row, r1c1, false);
     let (_, unsolved) = call(&a.f.app, "GET", &path, Value::Null, None).await;
@@ -247,7 +249,9 @@ async fn a_linked_project_shows_its_stacks_without_an_activation() {
         a.f.state
             .get_database("rig")
             .unwrap()
-            .cache_dir_path()
+            .catalog()
+            .cache_dir_path
+            .as_path()
             .to_path_buf();
     let stacks = crate::server::storage::stacks(&cache);
     std::fs::create_dir_all(&stacks).unwrap();
@@ -511,7 +515,9 @@ async fn a_shot_panel_is_measured_from_its_frames_and_its_lock_holds_it() {
         a.f.state
             .get_database("rig")
             .unwrap()
-            .cache_dir_path()
+            .catalog()
+            .cache_dir_path
+            .as_path()
             .to_path_buf();
     for (id, n, angle) in [(101, 1, 26.0), (102, 2, 26.4)] {
         persist_solve(

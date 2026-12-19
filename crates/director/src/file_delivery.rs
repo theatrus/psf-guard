@@ -314,10 +314,10 @@ pub fn prepare(
     exposures: &[(i64, f64)],
 ) -> Option<Push> {
     let settings = context.ts_sync()?;
-    let endpoint = format!("ts:{}", context.id());
+    let endpoint = format!("ts:{}", context.catalog().id.as_str());
     let mut push = Push {
         peer_id: endpoint.clone(),
-        peer_name: format!("Target Scheduler ({})", context.name()),
+        peer_name: format!("Target Scheduler ({})", context.catalog().name.as_str()),
         applied: false,
         summary: BTreeMap::new(),
         error: None,
@@ -334,7 +334,7 @@ pub fn prepare(
         }),
     };
     let preview = || -> anyhow::Result<(SchedulerSyncResponse, String, Connection)> {
-        settings.validate(FilePath::new(&context.database_path()))?;
+        settings.validate(FilePath::new(&context.catalog().database_path.as_str()))?;
         // Read only the small planning tables in one transaction. The live
         // TS file is never opened for writing by an activation preview.
         let destination = planning_copy(&settings.source_path).map_err(anyhow::Error::msg)?;
@@ -360,7 +360,7 @@ pub fn prepare(
         let result = SchedulerSyncResponse {
             kind: SchedulerSyncKind::PushPlanning,
             dry_run: true,
-            source_db_id: context.id().to_string(),
+            source_db_id: context.catalog().id.clone(),
             destination_db_id: endpoint,
             exposuretemplate: (&summary.exposuretemplate).into(),
             project: (&summary.project).into(),
@@ -442,8 +442,8 @@ async fn send_inner<S: Host>(
 ) -> Push {
     let _guard = state.transfer_apply_lock().lock().await;
     let mut push = Push {
-        peer_id: format!("ts:{}", context.id()),
-        peer_name: format!("Target Scheduler ({})", context.name()),
+        peer_id: format!("ts:{}", context.catalog().id.as_str()),
+        peer_name: format!("Target Scheduler ({})", context.catalog().name.as_str()),
         applied: false,
         summary: BTreeMap::new(),
         error: None,
@@ -457,17 +457,17 @@ async fn send_inner<S: Host>(
         ts_sync: Some(delivery.clone()),
     };
     let send = async {
-        if automatic && (state.shutdown().is_stopping() || state.ts_sync_stopped(context.id())) {
+        if automatic && (state.shutdown().is_stopping() || state.ts_sync_stopped(context.catalog().id.as_str())) {
             return Err("TS planning delivery was stopped.".into());
         }
         let current = service.clone().query(move |store| Ok(store.activation(waiting.project)?.is_some_and(|a| a.revision == waiting.revision))).await
             .map_err(|e| format!("Could not check the activation: {e:?}"))?;
         if !current { return Err("A newer activation replaced this delivery. Refresh the plan.".into()); }
-        let connected = state.get_database(context.id()).filter(|c| is_current(c, &delivery))
+        let connected = state.get_database(context.catalog().id.as_str()).filter(|c| is_current(c, &delivery))
             .ok_or("This TS connection was removed or changed. Preview and activate again.")?;
         let preview_id = delivery.preview_id.as_ref().ok_or("TS was unavailable in the activation preview. Preview and activate again before sending planning.")?;
         let destination = PathBuf::from(&connected.ts_sync().unwrap().source_path);
-        state.send_ts_planning(context.id(), &push.peer_id, preview_id, destination).await
+        state.send_ts_planning(context.catalog().id.as_str(), &push.peer_id, preview_id, destination).await
     }.await;
     match send {
         Ok(result) => {
@@ -502,7 +502,7 @@ async fn send_inner<S: Host>(
         && push.applied
         && let Some(id) = delivery.preview_id
     {
-        state.discard_ts_planning(context.id(), &id);
+        state.discard_ts_planning(context.catalog().id.as_str(), &id);
     }
     if let Err(error) = recorded {
         tracing::warn!(?error, "Could not record TS activation delivery");
@@ -520,7 +520,11 @@ pub async fn retry_pending<S: Host>(state: &Arc<S>, slug: &str) -> anyhow::Resul
         return Ok(());
     };
     let endpoint = format!("ts:{slug}");
-    let catalog = identity_of(service.instance_id, context.database_path()).id;
+    let catalog = identity_of(
+        service.instance_id,
+        context.catalog().database_path.as_str(),
+    )
+    .id;
     let pending = service
         .clone()
         .query(move |store| {

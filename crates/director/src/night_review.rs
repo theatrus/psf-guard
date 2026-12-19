@@ -219,8 +219,8 @@ async fn review<S: Host>(
     };
     let frames = match catalog {
         Some(catalog) => {
-            let slug = catalog.id().to_string();
-            let path = catalog.database_path().to_string();
+            let slug = catalog.catalog().id.clone();
+            let path = catalog.catalog().database_path.clone();
             tokio::task::spawn_blocking(move || {
                 let reported = psf_guard_core::sync_plugin::reported_profile(&slug);
                 read_frames(&path, reported.as_deref(), span)

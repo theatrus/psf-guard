@@ -74,9 +74,9 @@ fn catalogs_key(catalogs: &[Arc<dyn Catalog>]) -> CatalogsKey {
         .iter()
         .map(|catalog| {
             (
-                catalog.id().to_string(),
-                catalog.name().to_string(),
-                catalog.database_path().to_string(),
+                catalog.catalog().id.clone(),
+                catalog.catalog().name.clone(),
+                catalog.catalog().database_path.clone(),
             )
         })
         .collect();
@@ -163,8 +163,8 @@ impl Service {
                                 .map(|(identity, catalog)| {
                                     (
                                         identity.id,
-                                        catalog.id().to_string(),
-                                        catalog.name().to_string(),
+                                        catalog.catalog().id.clone(),
+                                        catalog.catalog().name.clone(),
                                     )
                                 })
                                 .collect();

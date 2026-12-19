@@ -18,14 +18,8 @@ use std::time::Duration;
 
 /// A database as the planner reads it.
 pub trait Catalog: Send + Sync + 'static {
-    /// The slug the catalog is served under.
-    fn id(&self) -> &str;
-    /// The name the person gave it.
-    fn name(&self) -> &str;
-    /// The Target Scheduler database file.
-    fn database_path(&self) -> &str;
-    /// Where the catalog's per-image results and caches are kept.
-    fn cache_dir_path(&self) -> &Path;
+    /// The catalog's slug, name, file, folders and connection.
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog;
     /// How the catalog syncs with Target Scheduler, when it does.
     fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync::Settings>;
     /// Where remote clients upload frames, when they may.
@@ -35,8 +29,6 @@ pub trait Catalog: Send + Sync + 'static {
     fn astrometry_evidence(&self) -> &Arc<psf_guard_core::astrometry::AstrometryEvidenceCache>;
     /// Held while files in the image folders are moved or renamed.
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>>;
-    /// The catalog's shared connection, opened again when the file changed.
-    fn db(&self) -> Arc<std::sync::Mutex<rusqlite::Connection>>;
     /// The files in the image folders, from the last scan.
     fn get_directory_tree(
         &self,
@@ -88,17 +80,8 @@ pub struct StackOutput {
 /// A shared catalog is a catalog, so `&Arc<dyn Catalog>` passes where
 /// `&dyn Catalog` is wanted.
 impl<C: Catalog + ?Sized> Catalog for Arc<C> {
-    fn id(&self) -> &str {
-        (**self).id()
-    }
-    fn name(&self) -> &str {
-        (**self).name()
-    }
-    fn database_path(&self) -> &str {
-        (**self).database_path()
-    }
-    fn cache_dir_path(&self) -> &Path {
-        (**self).cache_dir_path()
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
+        (**self).catalog()
     }
     fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync::Settings> {
         (**self).ts_sync()
@@ -114,9 +97,6 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     }
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>> {
         (**self).organization_mutex()
-    }
-    fn db(&self) -> Arc<std::sync::Mutex<rusqlite::Connection>> {
-        (**self).db()
     }
     fn get_directory_tree(
         &self,

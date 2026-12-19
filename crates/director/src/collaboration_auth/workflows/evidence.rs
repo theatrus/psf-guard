@@ -206,8 +206,8 @@ pub async fn inputs<S: Host>(
     let catalogs = catalogs
         .into_iter()
         .map(|(_, c)| ReportCatalog {
-            id: c.id().to_string(),
-            name: c.name().to_string(),
+            id: c.catalog().id.clone(),
+            name: c.catalog().name.clone(),
         })
         .collect::<Vec<_>>();
     let id = b.id;
@@ -238,7 +238,7 @@ pub async fn candidates<S: Host>(
     observing_night: Option<&str>,
 ) -> Result<Value, Failure> {
     let catalog = state.get_database(slug).ok_or(Error::Missing)?;
-    let path = catalog.database_path().to_string();
+    let path = catalog.catalog().database_path.clone();
     let instance = service.instance_id;
     let identity = blocking(move || identity_of(instance, &path)).await?;
     let source = b.source().map_err(Error::from)?;
@@ -259,7 +259,7 @@ pub async fn candidates<S: Host>(
         .await?;
     let (start, end) = night_bounds(observing_night.unwrap_or(import.night()))?;
     blocking(move||{
-        let conn=psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(catalog.database_path(),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_|held())?;
+        let conn=psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(catalog.catalog().database_path.as_str(),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_|held())?;
         conn.busy_timeout(Duration::from_secs(2)).map_err(|_|held())?;
         let links=associations(&conn,import_id).map_err(|_|held())?;
         let tail=if links.is_empty() { "JOIN target t ON t.Id=ai.targetId WHERE ai.gradingStatus=1 AND ai.guid IS NOT NULL AND ai.acquireddate>=?1 AND ai.acquireddate<?2 ORDER BY ai.acquireddate,ai.Id LIMIT 4097" }
@@ -323,7 +323,7 @@ pub async fn review<S: Host>(
         .get_database(&selection.catalog)
         .ok_or(Error::Missing)?;
     let instance = service.instance_id;
-    let path = catalog.database_path().to_string();
+    let path = catalog.catalog().database_path.clone();
     let identity = blocking(move || identity_of(instance, &path)).await?;
     let import_id = selection.import_id;
     let rig = b.rig_id;
@@ -414,7 +414,7 @@ pub fn frames(
     selection: &Selection,
 ) -> Result<CatalogFrames, Failure> {
     let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.database_path(),
+        catalog.catalog().database_path.as_str(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| held())?;
@@ -439,7 +439,7 @@ pub fn frames(
         let filter = image.filter_name;
         let analysis = catalog
             .astrometry_evidence()
-            .evidence_for_source(catalog.cache_dir_path(), id, None)
+            .evidence_for_source(catalog.catalog().cache_dir_path.as_path(), id, None)
             .ok_or_else(held)?;
         if dunce::canonicalize(&analysis.source_fingerprint.canonical_path).map_err(|_| held())?
             != path
@@ -469,7 +469,7 @@ pub fn frames(
         let frame_colour = frame_is_colour(&frame_header);
         if catalog
             .astrometry_evidence()
-            .evidence_for_source(catalog.cache_dir_path(), id, None)
+            .evidence_for_source(catalog.catalog().cache_dir_path.as_path(), id, None)
             .is_none_or(|current| current.source_fingerprint != analysis.source_fingerprint)
         {
             return Err(held());

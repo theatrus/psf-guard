@@ -21,17 +21,8 @@ use psf_guard_director::host::{
 use psf_guard_director::Service;
 
 impl Catalog for DatabaseContext {
-    fn id(&self) -> &str {
-        &self.id
-    }
-    fn name(&self) -> &str {
-        &self.name
-    }
-    fn database_path(&self) -> &str {
-        &self.database_path
-    }
-    fn cache_dir_path(&self) -> &Path {
-        &self.cache_dir_path
+    fn catalog(&self) -> &crate::catalog::Catalog {
+        &self.catalog
     }
     fn ts_sync(&self) -> Option<&crate::ts_sync::Settings> {
         self.ts_sync.as_ref()
@@ -47,9 +38,6 @@ impl Catalog for DatabaseContext {
     }
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>> {
         &self.organization_mutex
-    }
-    fn db(&self) -> Arc<std::sync::Mutex<rusqlite::Connection>> {
-        self.catalog.db()
     }
     fn get_directory_tree(&self) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>> {
         DatabaseContext::get_directory_tree(self)

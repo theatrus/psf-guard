@@ -220,7 +220,7 @@ pub async fn evaluate<S: Host>(
         warnings.extend(found.duplicates.iter().cloned());
         for (identity, catalog) in found.iter() {
             if let Some(binding) = store.catalog_rig(identity.id)? {
-                names.insert(binding.rig.id, (binding.rig, catalog.name().to_string()));
+                names.insert(binding.rig.id, (binding.rig, catalog.catalog().name.clone()));
             }
         }
         let mut inputs = Vec::new();
@@ -633,7 +633,7 @@ fn accepted_frames(
     activated: &ActivatedRig,
 ) -> rusqlite::Result<BTreeMap<Uuid, BTreeMap<String, u32>>> {
     let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        FilePath::new(&context.database_path()),
+        FilePath::new(&context.catalog().database_path.as_str()),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     let panels: BTreeMap<Uuid, &str> = activated

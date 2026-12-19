@@ -151,13 +151,14 @@ pub async fn discover<S: Host>(
     let result = tokio::task::spawn_blocking(move || {
         // Cancellation keeps admission held until the SQLite read actually ends.
         let _permit = permit;
-        let (evidence, catalog_identity) = read_snapshot(Path::new(&catalog.database_path()))?;
+        let (evidence, catalog_identity) =
+            read_snapshot(Path::new(&catalog.catalog().database_path.as_str()))?;
         let bytes =
             serde_json::to_vec(&(&evidence, catalog_identity)).map_err(|_| Error::Internal)?;
         let snapshot_digest = digest(&bytes);
         Ok::<_, DiscoveryError>(Discovery {
-            catalog_slug: catalog.id().to_string(),
-            catalog_name: catalog.name().to_string(),
+            catalog_slug: catalog.catalog().id.clone(),
+            catalog_name: catalog.catalog().name.clone(),
             catalog_identity,
             snapshot_digest,
             evidence,

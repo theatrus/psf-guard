@@ -490,15 +490,17 @@ fn plugin_contacts<S: Host>(
         .iter()
         .filter_map(|catalog| {
             state
-                .sync_live(catalog.id(), now)
-                .map(|view| (catalog.id().to_string(), view))
+                .sync_live(catalog.catalog().id.as_str(), now)
+                .map(|view| (catalog.catalog().id.clone(), view))
         })
         .collect();
     let uploads = catalogs
         .iter()
         .filter_map(|catalog| {
-            let at = state.remote_audit().director_upload_at(catalog.id())?;
-            Some((catalog.id().to_string(), at.max(0) as u64))
+            let at = state
+                .remote_audit()
+                .director_upload_at(catalog.catalog().id.as_str())?;
+            Some((catalog.catalog().id.clone(), at.max(0) as u64))
         })
         .collect();
     (sync, uploads)
@@ -700,8 +702,8 @@ pub async fn statuses<S: Host>(
         .iter()
         .map(|catalog| {
             (
-                catalog.id().to_string(),
-                catalog.database_path().to_string(),
+                catalog.catalog().id.clone(),
+                catalog.catalog().database_path.clone(),
             )
         })
         .collect();
@@ -782,20 +784,21 @@ fn rig_reach<S: Host>(
     now: u64,
 ) -> super::rig_reach::RigReach {
     use super::rig_reach::{reach, ReachInputs, SyncPulls};
-    let catalog = entry
-        .catalog_slug
-        .as_ref()
-        .and_then(|slug| catalogs.iter().find(|catalog| catalog.id() == slug));
+    let catalog = entry.catalog_slug.as_ref().and_then(|slug| {
+        catalogs
+            .iter()
+            .find(|catalog| catalog.catalog().id.as_str() == slug)
+    });
     let sync_contacts = catalog
-        .map(|catalog| state.sync_contacts_for(catalog.id()))
+        .map(|catalog| state.sync_contacts_for(catalog.catalog().id.as_str()))
         .unwrap_or_default();
     let pulls = catalog
-        .map(|catalog| SyncPulls::read(state.remote_audit(), catalog.id()))
+        .map(|catalog| SyncPulls::read(state.remote_audit(), catalog.catalog().id.as_str()))
         .unwrap_or_default();
     let at = |contact: &Option<ContactView>| contact.as_ref().map(|contact| contact.at_ms);
     let director_active_ms = at(&contacts.status)
         .max(at(&contacts.check_in))
-        .max(catalog.and_then(|catalog| uploads.get(catalog.id()).copied()));
+        .max(catalog.and_then(|catalog| uploads.get(catalog.catalog().id.as_str()).copied()));
     let scheduling_applied_ms = service.scheduling_applied.get(entry.rig.id);
     let planning_changed_ms = extra
         .assignments

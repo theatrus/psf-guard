@@ -193,7 +193,7 @@ impl TsSaveView {
                 refused: Some(refused),
             };
         }
-        let mut files = vec![context.database_path().to_string()];
+        let mut files = vec![context.catalog().database_path.clone()];
         if let Some(sync) = &context.ts_sync() {
             files.push(sync.source_path.clone());
         }
@@ -361,12 +361,12 @@ fn write(context: &dyn Catalog, changes: &TsChanges) -> Result<Saved, Error> {
         .map(|connection| connection.transaction_with_behavior(TransactionBehavior::Immediate))
         .transpose()
         .map_err(source_error)?;
-    let connection = context.db();
+    let connection = context.catalog().db();
     let mut catalog = connection.lock().map_err(|_| Error::Internal)?;
     let catalog_tx = catalog
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(store_error)?;
-    let reported = psf_guard_core::sync_plugin::reported_profile(context.id());
+    let reported = psf_guard_core::sync_plugin::reported_profile(context.catalog().id.as_str());
     let profile = super::activation::resolve_profile(&catalog_tx, reported.as_deref())
         .map_err(store_error)?
         .ok_or_else(|| Error::Changed("The rig's database has no N.I.N.A. profile.".into()))?;
@@ -439,7 +439,7 @@ fn write(context: &dyn Catalog, changes: &TsChanges) -> Result<Saved, Error> {
     }
     catalog_tx.commit().map_err(store_error)?;
     drop(catalog);
-    let mut files = vec![context.database_path().to_string()];
+    let mut files = vec![context.catalog().database_path.clone()];
     if let (Some(tx), Some(sync)) = (source_tx, &context.ts_sync()) {
         tx.commit().map_err(|error| {
             tracing::warn!(%error, source = %sync.source_path, "Target Scheduler's database refused a commit the rig's database took");

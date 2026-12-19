@@ -496,7 +496,7 @@ fn read_contents(instance: Uuid, catalog: &dyn Catalog, notes: &mut Vec<String>)
     let failed = |identity, cause| Read::Failed { identity, cause };
     let Ok(mut connection) =
         psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            FilePath::new(&catalog.database_path()),
+            FilePath::new(&catalog.catalog().database_path.as_str()),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
     else {
@@ -516,8 +516,9 @@ fn read_contents(instance: Uuid, catalog: &dyn Catalog, notes: &mut Vec<String>)
         Err(catalog_identity::Error::Sqlite(_)) => return failed(None, "could not be read"),
         Err(_) => return failed(None, "has an identity table PSF Guard cannot read"),
     };
-    let identity =
-        saved.unwrap_or_else(|| super::derived_identity(instance, catalog.database_path()));
+    let identity = saved.unwrap_or_else(|| {
+        super::derived_identity(instance, catalog.catalog().database_path.as_str())
+    });
     let evidence = match catalog_discovery::read_evidence(&tx) {
         Ok(evidence) => evidence,
         Err(DiscoveryError::UnsupportedSchema) => {
@@ -547,10 +548,10 @@ fn read_contents(instance: Uuid, catalog: &dyn Catalog, notes: &mut Vec<String>)
     let (targets, facts) = match (target_progress(&tx), project_facts(&tx)) {
         (Ok(targets), Ok(facts)) => (targets, facts),
         (Err(error), _) | (_, Err(error)) => {
-            tracing::warn!(%error, catalog = %catalog.name(), "Plan list could not count frames");
+            tracing::warn!(%error, catalog = %catalog.catalog().name.as_str(), "Plan list could not count frames");
             notes.push(format!(
                 "{}: its targets and frames could not be read, so its plans show no progress",
-                catalog.name()
+                catalog.catalog().name.as_str()
             ));
             Default::default()
         }
@@ -566,7 +567,7 @@ fn read_contents(instance: Uuid, catalog: &dyn Catalog, notes: &mut Vec<String>)
         // Every listing reads it again, so a schema it cannot read is not
         // worth a warning each time.
         .inspect_err(|error| {
-            tracing::debug!(%error, catalog = %catalog.name(), "Plan list could not read planning rows")
+            tracing::debug!(%error, catalog = %catalog.catalog().name.as_str(), "Plan list could not read planning rows")
         })
         .ok();
     Read::Done {
@@ -590,11 +591,16 @@ fn read_sources(
     warnings: &mut Vec<String>,
 ) -> Vec<Source> {
     let mut sorted: Vec<&Arc<dyn Catalog>> = catalogs.iter().collect();
-    sorted.sort_by(|a, b| a.id().cmp(b.id()));
+    sorted.sort_by(|a, b| a.catalog().id.as_str().cmp(b.catalog().id.as_str()));
     let mut sources: Vec<Source> = Vec::new();
     for catalog in sorted {
-        let derived = || super::derived_identity(service.instance_id, catalog.database_path());
-        let path = catalog.database_path();
+        let derived = || {
+            super::derived_identity(
+                service.instance_id,
+                catalog.catalog().database_path.as_str(),
+            )
+        };
+        let path = catalog.catalog().database_path.as_str();
         let source = match read_contents(service.instance_id, catalog, warnings) {
             Read::Done { saved, contents } => {
                 let identity = saved.unwrap_or_else(derived);
@@ -612,7 +618,7 @@ fn read_sources(
                 }
             }
             Read::Unusable { saved, cause } => {
-                warnings.push(format!("{}: {cause}", catalog.name()));
+                warnings.push(format!("{}: {cause}", catalog.catalog().name.as_str()));
                 Source {
                     catalog: catalog.clone(),
                     identity: saved.unwrap_or_else(derived),
@@ -632,11 +638,11 @@ fn read_sources(
                 warnings.push(match &last {
                     Some(_) => format!(
                         "{}: {cause}, so the list shows it as last read",
-                        catalog.name()
+                        catalog.catalog().name.as_str()
                     ),
                     None => format!(
                         "{}: {cause}, so its plans show no rows or progress until it can be read",
-                        catalog.name()
+                        catalog.catalog().name.as_str()
                     ),
                 });
                 let (identity, contents) = match last {
@@ -656,7 +662,10 @@ fn read_sources(
             .iter()
             .find(|seen| seen.identity.id == source.identity.id)
         {
-            warnings.push(super::copy_warning(catalog.name(), first.catalog.name()));
+            warnings.push(super::copy_warning(
+                catalog.catalog().name.as_str(),
+                first.catalog.catalog().name.as_str(),
+            ));
             continue;
         }
         sources.push(source);
@@ -666,7 +675,7 @@ fn read_sources(
         memo.reads.retain(|path, _| {
             catalogs
                 .iter()
-                .any(|catalog| catalog.database_path() == path)
+                .any(|catalog| catalog.catalog().database_path.as_str() == path)
         });
     }
     sources
@@ -738,7 +747,7 @@ fn find_work(store: &MetaStore, sources: &[Source], management: bool) -> Work {
         let Some(contents) = source.contents.as_ref().filter(|_| source.fresh) else {
             continue;
         };
-        let name = &source.catalog.name();
+        let name = &source.catalog.catalog().name.as_str();
         let catalog = source.identity.id;
         let binding = match store.catalog_rig(catalog) {
             Ok(Some(binding)) => binding,
@@ -893,7 +902,10 @@ async fn bind(
     warnings: &mut Vec<String>,
 ) -> Result<(), Error> {
     let later = |indices: &[usize]| {
-        let names: Vec<&str> = indices.iter().map(|i| sources[*i].catalog.name()).collect();
+        let names: Vec<&str> = indices
+            .iter()
+            .map(|i| sources[*i].catalog.catalog().name.as_str())
+            .collect();
         format!(
             "{}: busy, so {} added to planning on a later listing",
             names.join(", "),
@@ -928,14 +940,14 @@ async fn bind(
                         || store
                             .bind_catalog_rig_after(
                                 source.identity,
-                                source.catalog.name(),
+                                source.catalog.catalog().name.as_str(),
                                 source.unwritten,
                                 || Ok(()),
                             )
                             .map_err(|error| {
                                 warnings.push(format!(
                                     "{}: could not be bound to a rig ({error})",
-                                    source.catalog.name()
+                                    source.catalog.catalog().name.as_str()
                                 ))
                             })
                             .is_ok();
@@ -983,15 +995,18 @@ fn write_identity(catalog: &dyn Catalog, identity: CatalogIdentity) -> Result<()
         if busy {
             format!(
                 "{}: busy, so its identity is written on a later listing",
-                catalog.name()
+                catalog.catalog().name.as_str()
             )
         } else {
-            format!("{}: its identity could not be written", catalog.name())
+            format!(
+                "{}: its identity could not be written",
+                catalog.catalog().name.as_str()
+            )
         }
     };
     let mut connection =
         psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            FilePath::new(&catalog.database_path()),
+            FilePath::new(&catalog.catalog().database_path.as_str()),
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(|_| failed(false))?;
@@ -1067,7 +1082,7 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
         let catalog = &source.catalog;
         let connection =
             psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                FilePath::new(&catalog.database_path()),
+                FilePath::new(&catalog.catalog().database_path.as_str()),
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
             )
             .and_then(|connection| {
@@ -1077,7 +1092,7 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
         let Ok(connection) = connection else {
             prepared.warnings.push(format!(
                 "{}: could not be opened, so its new plans are drafted on a later listing",
-                catalog.name()
+                catalog.catalog().name.as_str()
             ));
             imports.retain(|import| import.source != index);
             continue;
@@ -1121,10 +1136,10 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
         {
             Some(Ok(templates)) => Some(templates),
             Some(Err(error)) => {
-                tracing::warn!(?error, catalog = %catalog.name(), "Plan list could not read templates");
+                tracing::warn!(?error, catalog = %catalog.catalog().name.as_str(), "Plan list could not read templates");
                 prepared.warnings.push(format!(
                     "{}: its exposure templates could not be read, so its new plans are drafted on a later listing",
-                    catalog.name()
+                    catalog.catalog().name.as_str()
                 ));
                 None
             }
@@ -1148,11 +1163,11 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
                     // A plan read again was warned about when it came in.
                     let warnings = std::mem::take(&mut drafts.warnings);
                     if import.follow.is_none() {
-                        prepared.warnings.extend(
-                            warnings
-                                .into_iter()
-                                .map(|warning| format!("{}: {warning}", catalog.name())),
-                        );
+                        prepared
+                            .warnings
+                            .extend(warnings.into_iter().map(|warning| {
+                                format!("{}: {warning}", catalog.catalog().name.as_str())
+                            }));
                     }
                     if drafts.framing.is_some() || drafts.plan.is_some() {
                         prepared.drafts.push((import, drafts));
@@ -1160,7 +1175,7 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
                 }
                 Err(error) => prepared.warnings.push(format!(
                     "{}: {} could not be imported into Director ({error})",
-                    catalog.name(),
+                    catalog.catalog().name.as_str(),
                     import.label
                 )),
             }
@@ -1215,13 +1230,13 @@ fn record(
                 }
                 Err(error) => warnings.push(format!(
                     "{}: its projects could not be added to planning ({error})",
-                    source.catalog.name()
+                    source.catalog.catalog().name.as_str()
                 )),
             }
         }
     }
     for (mut import, drafts) in prepared.drafts {
-        let name = &sources[import.source].catalog.name();
+        let name = &sources[import.source].catalog.catalog().name.as_str();
         if let Some(follow) = import.follow.take() {
             if let Err(error) = import_drafts::refresh_drafts(store, follow, drafts) {
                 warnings.push(format!(
@@ -1309,7 +1324,7 @@ fn assemble(
         .collect();
     let mut total = 0;
     'sources: for source in sources {
-        let name = &source.catalog.name();
+        let name = &source.catalog.catalog().name.as_str();
         let binding = match store.catalog_rig(source.identity.id) {
             Ok(Some(binding)) => binding,
             Ok(None) => continue,
@@ -1359,7 +1374,7 @@ fn assemble(
                     .zip(row)
                     .and_then(|(contents, row)| contents.facts.get(&row.row));
                 links.entry(mapping.project_id).or_default().push(PlanLink {
-                    catalog_slug: source.catalog.id().to_string(),
+                    catalog_slug: source.catalog.catalog().id.clone(),
                     catalog_name: name.to_string(),
                     rig: rig.clone(),
                     source_project_guid: mapping.source_project_guid,

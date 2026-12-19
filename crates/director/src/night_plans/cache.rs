@@ -132,7 +132,7 @@ impl Inputs {
             .all_databases()
             .iter()
             .map(|catalog| {
-                let path = catalog.database_path();
+                let path = catalog.catalog().database_path.as_str();
                 let files = [format!("{path}-wal"), path.to_string()]
                     .into_iter()
                     .map(|file| {
@@ -147,9 +147,9 @@ impl Inputs {
                     })
                     .collect();
                 (
-                    catalog.id().to_string(),
+                    catalog.catalog().id.clone(),
                     Catalog {
-                        name: catalog.name().to_string(),
+                        name: catalog.catalog().name.clone(),
                         ts_source: catalog
                             .ts_sync()
                             .as_ref()

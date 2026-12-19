@@ -383,8 +383,8 @@ pub async fn rig_profiles<S: Host>(
                     .and_then(|optics| optics.value.field_of_view().ok());
                 summaries.push(RigProfileSummary {
                     rig: binding.rig,
-                    catalog_slug: catalog.id().to_string(),
-                    catalog_name: catalog.name().to_string(),
+                    catalog_slug: catalog.catalog().id.clone(),
+                    catalog_name: catalog.catalog().name.clone(),
                     default_exposure_seconds: default_exposures(
                         profile.as_ref(),
                         field_of_view.as_ref(),

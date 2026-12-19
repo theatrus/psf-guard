@@ -241,7 +241,7 @@ fn fallback_size(
 
 fn open_catalog(context: &dyn Catalog) -> Result<rusqlite::Connection, Error> {
     let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        FilePath::new(&context.database_path()),
+        FilePath::new(&context.catalog().database_path.as_str()),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(StoreError::from)?;
@@ -322,7 +322,7 @@ pub fn collect_for(
                      row: Option<(i64, String)>,
                      progress: Option<PanelProgress>| {
         let found = stacks
-            .entry(context.id().to_string())
+            .entry(context.catalog().id.clone())
             .or_insert_with(|| context.sky_stacks());
         let (target_id, target_name) = match row {
             Some((target_id, name)) => (Some(target_id), Some(name)),
@@ -336,8 +336,8 @@ pub fn collect_for(
         MosaicPanel {
             panel_id,
             rig: rig.clone(),
-            catalog_slug: Some(context.id().to_string()),
-            catalog_name: context.name().to_string(),
+            catalog_slug: Some(context.catalog().id.clone()),
+            catalog_name: context.catalog().name.clone(),
             target_guid,
             target_id,
             target_name,

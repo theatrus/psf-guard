@@ -206,7 +206,7 @@ fn selections_with_limit(
     max_frames: usize,
 ) -> Result<Vec<(String, Selection)>, Failure> {
     let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.database_path(),
+        catalog.catalog().database_path.as_str(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .map_err(|_| held())?;
@@ -279,7 +279,7 @@ fn selections_with_limit(
                 filter,
                 Selection {
                     import_id: import,
-                    catalog: catalog.id().to_string(),
+                    catalog: catalog.catalog().id.clone(),
                     panel,
                     image_guids,
                     source_digest: Some(source_digest),

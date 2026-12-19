@@ -458,7 +458,8 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       registers what a reopen clears. `DatabaseContext` holds a `Catalog`
       and dereferences to it. `StackCatalog` hands out the `Catalog` and
       keeps only the nine methods that reach server caches. Still to do:
-      the caches and jobs below, and the planner's `Catalog` trait.
+      the caches and jobs below. The planner's `Catalog` trait hands out
+      the `Catalog` too.
       **Split `DatabaseContext`** (45 fields) into:
       - `Catalog`, a struct in `crates/core`: the key, name, database
         path, folders and connection;

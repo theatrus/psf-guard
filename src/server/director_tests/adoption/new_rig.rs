@@ -498,7 +498,7 @@ async fn removing_one_of_two_names_for_a_file_keeps_its_rig() {
     let twin = crate::server::database_context::DatabaseContext::new(
         "twin".into(),
         "Same file".into(),
-        original.database_path().to_string(),
+        original.catalog().database_path.clone(),
         crate::server::database_context::DatabaseFolders::images(vec![path
             .to_string_lossy()
             .into()]),

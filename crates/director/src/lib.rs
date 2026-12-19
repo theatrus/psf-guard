@@ -718,11 +718,13 @@ fn reviewed_identity(
 /// The identity Planning knows the catalog `slug` by, or `None` when an
 /// earlier file with the same identity stands for it.
 fn planning_identity(instance: Uuid, catalogs: &[Arc<dyn Catalog>], slug: &str) -> Option<Uuid> {
-    let catalog = catalogs.iter().find(|catalog| catalog.id() == slug)?;
-    let identity = identity_of(instance, catalog.database_path()).id;
+    let catalog = catalogs
+        .iter()
+        .find(|catalog| catalog.catalog().id.as_str() == slug)?;
+    let identity = identity_of(instance, catalog.catalog().database_path.as_str()).id;
     identified_catalogs(catalogs, instance)
         .get(identity)
-        .is_some_and(|chosen| chosen.id() == slug)
+        .is_some_and(|chosen| chosen.catalog().id.as_str() == slug)
         .then_some(identity)
 }
 
@@ -747,26 +749,27 @@ pub fn identified_catalogs_read(
     instance: Uuid,
 ) -> (IdentifiedCatalogs, bool) {
     let mut sorted: Vec<&Arc<dyn Catalog>> = catalogs.iter().collect();
-    sorted.sort_by(|a, b| a.id().cmp(b.id()));
+    sorted.sort_by(|a, b| a.catalog().id.as_str().cmp(b.catalog().id.as_str()));
     let mut found = IdentifiedCatalogs {
         by_id: BTreeMap::new(),
         duplicates: Vec::new(),
     };
     let mut all_read = true;
     for context in sorted {
-        let identity = match read_identity_checked(context.database_path()) {
+        let identity = match read_identity_checked(context.catalog().database_path.as_str()) {
             Ok(Some(identity)) => identity,
-            Ok(None) => derived_identity(instance, context.database_path()),
+            Ok(None) => derived_identity(instance, context.catalog().database_path.as_str()),
             Err(()) => {
                 all_read = false;
-                derived_identity(instance, context.database_path())
+                derived_identity(instance, context.catalog().database_path.as_str())
             }
         };
         match found.by_id.get(&identity.id) {
             Some((_, first)) => {
-                found
-                    .duplicates
-                    .push(copy_warning(context.name(), first.name()));
+                found.duplicates.push(copy_warning(
+                    context.catalog().name.as_str(),
+                    first.catalog().name.as_str(),
+                ));
             }
             None => {
                 found.by_id.insert(identity.id, (identity, context.clone()));
@@ -1244,7 +1247,7 @@ async fn detach_project<S: Host>(
         .get_database(&request.catalog_slug)
         .ok_or(Error::Missing)?;
     let instance = service.instance_id;
-    let path = catalog.database_path().to_string();
+    let path = catalog.catalog().database_path.clone();
     let identity = blocking(move || identity_of(instance, &path)).await?;
     let name = request.name.trim().to_owned();
     if name.is_empty() || name.len() > 256 {
