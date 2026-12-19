@@ -357,12 +357,14 @@ to do it, in this order, a pull request each:
      take the catalog's slug, so image uploads no longer need the whole
      server. Opening a catalog's database (flags, lock wait, page cache,
      table upgrade) moved to `crates/core` (`scheduler_connection`).
+   - Done on 2026-12-18: `shutdown`, `forecast` and `remote_audit`, which
+     use nothing else in the server, moved to `crates/core`; the server
+     re-exports them at their old paths.
    - Next, the smaller modules the traits still name: `sync_sequence`,
-     `schedule`, `rig_plugins`, `remote_audit`, `stack_preview`'s
-     refresh reasons and stack groups, `sky_coverage`, `flat_history`,
-     `shutdown`, `storage`, `job_line` and `forecast`, and the two server
-     functions behind `shared_server()`: the plugin snapshot store and
-     file delivery.
+     `schedule`, `rig_plugins`, `stack_preview`'s refresh reasons and
+     stack groups, `sky_coverage`, `flat_history`, `storage` and
+     `job_line`, and the two server functions behind `shared_server()`:
+     the plugin snapshot store and file delivery.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left
