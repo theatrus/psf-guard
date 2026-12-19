@@ -24,7 +24,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
                 psf_guard_core::flat_history::MAX_BODY_BYTES,
             )),
         )
-        .route("/sync/v1/pair", post(pairing::pair_route))
+        .route("/sync/v1/pair", post(psf_guard_sync::pairing::pair_route))
         .route(
             "/sync/v1/star-detection/profile",
             post(star_detection_settings::plugin_profile).layer(DefaultBodyLimit::max(

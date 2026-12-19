@@ -148,7 +148,7 @@ impl Transfers {
 /// N.I.N.A. Sync plugin.
 pub struct RemoteClients {
     /// Outstanding one-time pairing codes (see `server::pairing`).
-    pub pairing: crate::server::pairing::PairingStore,
+    pub pairing: psf_guard_sync::pairing::PairingStore,
     /// Export bundles built for remote sync clients, capacity- and time-bound.
     pub exports: crate::server::remote_sync::ExportStore,
     /// Long-running remote preview builds requested with `Prefer: respond-async`.
@@ -167,7 +167,7 @@ impl RemoteClients {
     pub fn new(cache_dir: impl AsRef<std::path::Path>) -> Self {
         let cache_dir = cache_dir.as_ref();
         Self {
-            pairing: crate::server::pairing::PairingStore::new(),
+            pairing: psf_guard_sync::pairing::PairingStore::new(),
             exports: crate::server::remote_sync::ExportStore::new(),
             preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
             audit: psf_guard_sync::remote_audit::RemoteAuditLog::new(cache_dir),
@@ -180,7 +180,7 @@ impl RemoteClients {
     #[doc(hidden)]
     pub fn new_for_test(cache_dir: impl AsRef<std::path::Path>) -> Self {
         Self {
-            pairing: crate::server::pairing::PairingStore::new(),
+            pairing: psf_guard_sync::pairing::PairingStore::new(),
             exports: crate::server::remote_sync::ExportStore::new(),
             preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
             audit: psf_guard_sync::remote_audit::RemoteAuditLog::new(cache_dir.as_ref()),

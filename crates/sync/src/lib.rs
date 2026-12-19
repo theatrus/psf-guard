@@ -6,6 +6,8 @@
 pub mod commands;
 #[cfg(test)]
 mod frame_tests;
+pub mod host;
+pub mod pairing;
 pub mod remote_audit;
 pub mod scheduler_sync;
 pub mod sync_plugin;

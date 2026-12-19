@@ -10,9 +10,10 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use psf_guard::cli::PregenerationConfig;
-use psf_guard::server::{pairing, peers, remote_sync, state::AppState};
+use psf_guard::server::{peers, remote_sync, state::AppState};
 use psf_guard_core::db_registry::RemoteClientKind;
 use psf_guard_core::db_registry::{DbEntry, DbRegistry};
+use psf_guard_sync::pairing;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::path::PathBuf;

@@ -176,6 +176,36 @@ impl StudioHost for AppState {
     }
 }
 
+impl psf_guard_sync::host::SyncHost for AppState {
+    type Opened = Arc<crate::server::database_context::DatabaseContext>;
+
+    fn pairing(&self) -> &psf_guard_sync::pairing::PairingStore {
+        &self.remote.pairing
+    }
+    fn remote_audit(&self) -> &psf_guard_sync::remote_audit::RemoteAuditLog {
+        &self.remote.audit
+    }
+    fn database_is_open(&self, id: &str) -> bool {
+        self.databases.read().unwrap().contains_key(id)
+    }
+    fn open_database(
+        &self,
+        entry: &psf_guard_core::db_registry::DbEntry,
+    ) -> Result<Self::Opened, psf_guard_api::error::AppError> {
+        crate::server::database_context::DatabaseContext::from_entry(
+            entry,
+            self.storage_roots.clone(),
+        )
+        .map(Arc::new)
+        .map_err(|error| {
+            psf_guard_api::error::AppError::InternalError(format!("reopening database: {error}"))
+        })
+    }
+    fn use_database(self: &Arc<Self>, opened: Self::Opened) {
+        self.add_database(opened);
+    }
+}
+
 impl StudioFolders for AppState {
     fn studio_state(&self) -> &psf_guard_studio_pictures::StudioState {
         &self.studio

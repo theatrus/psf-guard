@@ -31,11 +31,11 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/databases/{db_id}/pairing-token",
-            post(pairing::issue_pairing_token_route),
+            post(psf_guard_sync::pairing::issue_pairing_token_route),
         )
         .route(
             "/databases/{db_id}/clients/{client_uuid}",
-            delete(pairing::revoke_client_route),
+            delete(psf_guard_sync::pairing::revoke_client_route),
         )
         .route(
             "/databases/{db_id}/sync/previews/{preview_id}/apply",
