@@ -16,7 +16,7 @@ pub struct RegistryFiles {
     /// it: the management CRUD routes and the pairing/revoke exchange all
     /// read the file, mutate, and save — two interleaved writers silently
     /// drop one write.
-    pub write: tokio::sync::Mutex<()>,
+    pub write: psf_guard_core::db_registry::RegistryLock,
     /// Serializes read-modify-write cycles on the processing-setups file that
     /// sits beside the registry. The file is tiny; a mutex beats a cache.
     pub processing_setups_write: Mutex<()>,
@@ -29,7 +29,7 @@ impl Default for RegistryFiles {
     fn default() -> Self {
         Self {
             path: RwLock::new(None),
-            write: tokio::sync::Mutex::new(()),
+            write: Default::default(),
             processing_setups_write: Mutex::new(()),
             user_preferences_write: Mutex::new(()),
         }
@@ -128,7 +128,7 @@ pub struct Installs {
 /// Transfers between databases, previewed before they apply.
 pub struct Transfers {
     /// Durable, preview-first database transfer state.
-    pub previews: crate::server::sync_preview::SyncPreviewManager,
+    pub previews: psf_guard_sync::previews::SyncPreviewManager,
     /// Serializes guarded transfer applies so one preview cannot invalidate
     /// another between its stale check and transaction.
     pub apply_lock: tokio::sync::Mutex<()>,
@@ -138,7 +138,7 @@ impl Transfers {
     /// Transfer state stored below `cache_dir`.
     pub fn new(cache_dir: impl AsRef<std::path::Path>) -> Self {
         Self {
-            previews: crate::server::sync_preview::SyncPreviewManager::new(cache_dir),
+            previews: psf_guard_sync::previews::SyncPreviewManager::new(cache_dir),
             apply_lock: tokio::sync::Mutex::new(()),
         }
     }
@@ -148,11 +148,11 @@ impl Transfers {
 /// N.I.N.A. Sync plugin.
 pub struct RemoteClients {
     /// Outstanding one-time pairing codes (see `server::pairing`).
-    pub pairing: crate::server::pairing::PairingStore,
+    pub pairing: psf_guard_sync::pairing::PairingStore,
     /// Export bundles built for remote sync clients, capacity- and time-bound.
-    pub exports: crate::server::remote_sync::ExportStore,
+    pub exports: psf_guard_sync::remote_sync::ExportStore,
     /// Long-running remote preview builds requested with `Prefer: respond-async`.
-    pub preview_jobs: crate::server::remote_sync::PreviewJobStore,
+    pub preview_jobs: psf_guard_sync::remote_sync::PreviewJobStore,
     /// Append-only record of remote sync actions, so an operator can tell
     /// afterwards which token-holder changed the scheduler database and when.
     pub audit: psf_guard_sync::remote_audit::RemoteAuditLog,
@@ -167,9 +167,9 @@ impl RemoteClients {
     pub fn new(cache_dir: impl AsRef<std::path::Path>) -> Self {
         let cache_dir = cache_dir.as_ref();
         Self {
-            pairing: crate::server::pairing::PairingStore::new(),
-            exports: crate::server::remote_sync::ExportStore::new(),
-            preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
+            pairing: psf_guard_sync::pairing::PairingStore::new(),
+            exports: psf_guard_sync::remote_sync::ExportStore::new(),
+            preview_jobs: psf_guard_sync::remote_sync::PreviewJobStore::new(),
             audit: psf_guard_sync::remote_audit::RemoteAuditLog::new(cache_dir),
             sync_sequences: Default::default(),
             sync_contacts: psf_guard_sync::sync_plugin::SyncContacts::new(cache_dir),
@@ -180,9 +180,9 @@ impl RemoteClients {
     #[doc(hidden)]
     pub fn new_for_test(cache_dir: impl AsRef<std::path::Path>) -> Self {
         Self {
-            pairing: crate::server::pairing::PairingStore::new(),
-            exports: crate::server::remote_sync::ExportStore::new(),
-            preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
+            pairing: psf_guard_sync::pairing::PairingStore::new(),
+            exports: psf_guard_sync::remote_sync::ExportStore::new(),
+            preview_jobs: psf_guard_sync::remote_sync::PreviewJobStore::new(),
             audit: psf_guard_sync::remote_audit::RemoteAuditLog::new(cache_dir.as_ref()),
             sync_sequences: Default::default(),
             sync_contacts: psf_guard_sync::sync_plugin::SyncContacts::in_memory(),
@@ -261,7 +261,7 @@ pub struct Jobs {
     pub backups: crate::server::backup_job::BackupManager,
     /// Target Scheduler imports and the automatic copies of a catalog's
     /// file.
-    pub ts_sync: crate::server::ts_sync::Manager,
+    pub ts_sync: psf_guard_sync::ts_sync_run::Manager,
     /// Runs waiting for their turn, across every database.
     pub wbpp_queue: crate::server::wbpp_queue::WbppQueue,
     /// The cleanup of old run folders when a volume fills.

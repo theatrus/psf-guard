@@ -71,8 +71,13 @@ pub trait ServerSettings: Send + Sync + 'static {
     fn astrometry(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryContext>;
     /// Whether this server lets people add, change and remove databases.
     fn database_management_allowed(&self) -> bool;
+    /// A 403 that explains how to allow database management, unless this
+    /// server allows it.
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError>;
     /// The registry file the server was started with, if any.
     fn registry_path(&self) -> Option<std::path::PathBuf>;
+    /// The lock every edit of the registry file holds.
+    fn registry_lock(&self) -> &crate::db_registry::RegistryLock;
 }
 
 /// The server's registry file: a 400 when the server keeps no registry.
@@ -141,8 +146,14 @@ impl<H: ServerSettings> ServerSettings for Arc<H> {
     fn database_management_allowed(&self) -> bool {
         (**self).database_management_allowed()
     }
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
+        (**self).require_database_management()
+    }
     fn registry_path(&self) -> Option<std::path::PathBuf> {
         (**self).registry_path()
+    }
+    fn registry_lock(&self) -> &crate::db_registry::RegistryLock {
+        H::registry_lock(self)
     }
 }
 

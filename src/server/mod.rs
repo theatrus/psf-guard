@@ -31,7 +31,8 @@ pub mod extract;
 pub mod flat_choices;
 pub mod flat_group_use;
 pub mod flat_groups;
-pub mod flat_history;
+#[cfg(test)]
+mod flat_history_tests;
 pub mod flat_measure;
 pub mod frame_files;
 pub mod frame_shapes;
@@ -50,8 +51,6 @@ pub mod mosaic_scope;
 pub mod noise_model;
 pub mod organization;
 pub mod page_build;
-pub mod pairing;
-pub mod peers;
 #[cfg(test)]
 mod pixel_window;
 pub mod preview_pregeneration;
@@ -66,16 +65,11 @@ pub mod quality_scan_work;
 pub mod quality_scans;
 pub mod registry_edits;
 pub mod reject_removal;
-pub mod remote_sync;
-pub mod remote_upload;
-pub mod remote_upload_layout;
 pub mod renamed_lights;
-pub mod rig_plugins;
 mod routes;
 #[cfg(test)]
 mod schedule;
 pub mod scheduler;
-pub mod scheduler_sync_run;
 pub mod scoring_defaults;
 pub mod sky_coverage;
 pub mod sky_map_admin;
@@ -90,12 +84,11 @@ pub mod storage_settings;
 mod studio_documents_tests;
 #[cfg(test)]
 mod studio_home_tests;
-pub mod sync_client;
-pub mod sync_preview;
 pub mod sync_sequence;
 pub mod target_position;
 pub mod target_positions;
-pub mod ts_sync;
+#[cfg(test)]
+mod ts_sync_tests;
 pub mod update_notice;
 pub mod user_admin;
 pub mod user_preferences;
@@ -434,7 +427,9 @@ async fn run_server_internal(
                     .unwrap_or_default(),
                 startup_storage.roots.cache.join("workers"),
             );
-            remote_upload::configure_keep_failed_uploads(config.keep_failed_uploads);
+            psf_guard_sync::remote_upload::configure_keep_failed_uploads(
+                config.keep_failed_uploads,
+            );
             if config.keep_failed_uploads {
                 tracing::info!(
                     "keep_failed_uploads is on: a failed remote upload leaves its staged file \
@@ -553,7 +548,7 @@ async fn run_server_internal(
 
     // Databases that asked for it import new frames on open and on schedule.
     crate::server::autoimport::spawn(Arc::clone(&state));
-    crate::server::ts_sync::spawn(Arc::clone(&state));
+    psf_guard_sync::ts_sync_run::spawn(Arc::clone(&state));
     // Periodic backups, when Settings turned them on.
     crate::server::backup_job::spawn(Arc::clone(&state));
     psf_guard_director::spawn_collaboration(Arc::clone(&state));

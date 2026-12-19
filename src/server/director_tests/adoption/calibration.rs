@@ -73,8 +73,8 @@ async fn calibration_keeps_completed_plan_recipes_and_round_trips_voids_without_
             |row| row.get(0),
         )
         .unwrap();
-    let _ = crate::server::flat_history::invalidate(
-        crate::server::extract::DbContext(ctx.clone()),
+    let _ = psf_guard_sync::flat_history::invalidate::<crate::server::state::AppState>(
+        psf_guard_sync::route_catalog::SyncRouteCatalog(ctx.clone()),
         Json(psf_guard_core::flat_history::InvalidateRequest {
             record_ids: vec![id.clone()],
             reason: "Panel reflection".into(),

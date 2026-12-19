@@ -17,16 +17,13 @@ use uuid::Uuid;
 
 use psf_guard_core::flat_history::*;
 
-use super::{
-    database_context::DatabaseContext,
-    extract::DbContext,
-    remote_sync::{authenticated_catalog, require_catalog},
-    state::AppState,
-};
+use crate::host::{RemoteSyncHost, SchedulerSyncHost, SyncCatalog};
+use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use crate::remote_sync::{authenticated_catalog, require_catalog};
+use crate::route_catalog::SyncRouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
 
 fn bad(message: &str) -> AppError {
     AppError::BadRequest(message.into())
@@ -70,7 +67,7 @@ fn identity(source_row_id: i64, fingerprint: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-fn validate_scope(scope: &Scope, ctx: &DatabaseContext) -> Result<(), AppError> {
+fn validate_scope<C: SyncCatalog + ?Sized>(scope: &Scope, ctx: &C) -> Result<(), AppError> {
     require_catalog(ctx, &scope.catalog_id)?;
     if scope.protocol_version != 1 {
         return Err(bad("unsupported flat-history protocol version"));
@@ -460,13 +457,13 @@ fn invalidate_records(
 
 /// Director uses the same explicit invalidation records as Sync, but its
 /// credential and profile scope are checked by the Director handler.
-pub(super) async fn director_exchange(
-    ctx: Arc<DatabaseContext>,
+pub async fn director_exchange<C: SyncCatalog + ?Sized>(
+    ctx: Arc<C>,
     snapshot: SnapshotRequest,
     results: Vec<AcknowledgeResult>,
 ) -> Result<(usize, usize, Vec<Decision>, Vec<Decision>), AppError> {
-    validate_scope(&snapshot.scope, &ctx)?;
-    database_task(ctx, true, move |conn| {
+    validate_scope(&snapshot.scope, &*ctx)?;
+    database_task(ctx.catalog().database_path.clone(), true, move |conn| {
         let now = chrono::Utc::now().timestamp();
         let scope = snapshot.scope.clone();
         let received = store_snapshot(conn, &snapshot, now)?;
@@ -491,7 +488,7 @@ pub(super) async fn director_exchange(
 }
 
 async fn database_task<T: Send + 'static>(
-    ctx: Arc<DatabaseContext>,
+    database_path: String,
     write: bool,
     task: impl FnOnce(&mut Connection) -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
@@ -501,16 +498,16 @@ async fn database_task<T: Send + 'static>(
         } else {
             OpenFlags::SQLITE_OPEN_READ_ONLY
         };
-        let mut conn = open_scheduler_connection_with_flags(&ctx.database_path, flags)
-            .map_err(AppError::db)?;
+        let mut conn =
+            open_scheduler_connection_with_flags(&database_path, flags).map_err(AppError::db)?;
         task(&mut conn)
     })
     .await
     .map_err(|_| AppError::InternalError("flat-history database task failed".into()))?
 }
 
-fn audit<T>(
-    state: &AppState,
+fn audit<S: RemoteSyncHost + ?Sized, T>(
+    state: &S,
     catalog_id: &str,
     scope: &Scope,
     action: AuditAction,
@@ -522,7 +519,7 @@ fn audit<T>(
         Err(AppError::DatabaseError(_) | AppError::InternalError(_)) => AuditOutcome::Failed,
         Err(_) => AuditOutcome::Refused,
     };
-    state.remote.audit.record(
+    state.remote_audit().record(
         catalog_id,
         action,
         outcome,
@@ -535,17 +532,17 @@ fn audit<T>(
     tracing::info!(catalog=catalog_id,origin=%scope.origin_id,operation,?outcome,"flat-history sync");
 }
 
-pub async fn snapshot(
-    State(state): State<Arc<AppState>>,
+pub async fn snapshot<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Json(request): Json<SnapshotRequest>,
 ) -> Result<Json<ApiResponse<SnapshotResponse>>, AppError> {
-    let ctx = authenticated_catalog(&state, &headers, AuditAction::FlatHistorySnapshot)?;
-    let catalog_id = ctx.id.clone();
+    let ctx = authenticated_catalog(&*state, &headers, AuditAction::FlatHistorySnapshot)?;
+    let catalog_id = ctx.catalog().id.clone();
     let scope = request.scope.clone();
     let result = async {
-        validate_scope(&scope, &ctx)?;
-        let received = database_task(ctx, true, move |conn| {
+        validate_scope(&scope, &*ctx)?;
+        let received = database_task(ctx.catalog().database_path.clone(), true, move |conn| {
             store_snapshot(conn, &request, chrono::Utc::now().timestamp())
         })
         .await?;
@@ -557,7 +554,7 @@ pub async fn snapshot(
     }
     .await;
     audit(
-        &state,
+        &*state,
         &catalog_id,
         &scope,
         AuditAction::FlatHistorySnapshot,
@@ -567,18 +564,20 @@ pub async fn snapshot(
     result
 }
 
-pub async fn pending(
-    State(state): State<Arc<AppState>>,
+pub async fn pending<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Json(request): Json<PendingRequest>,
 ) -> Result<Json<ApiResponse<PendingResponse>>, AppError> {
-    let ctx = authenticated_catalog(&state, &headers, AuditAction::FlatHistoryPending)?;
-    let catalog_id = ctx.id.clone();
+    let ctx = authenticated_catalog(&*state, &headers, AuditAction::FlatHistoryPending)?;
+    let catalog_id = ctx.catalog().id.clone();
     let scope = request.scope.clone();
     let result = async {
-        validate_scope(&scope, &ctx)?;
-        let decisions =
-            database_task(ctx, false, move |conn| pending_decisions(conn, &request)).await?;
+        validate_scope(&scope, &*ctx)?;
+        let decisions = database_task(ctx.catalog().database_path.clone(), false, move |conn| {
+            pending_decisions(conn, &request)
+        })
+        .await?;
         Ok(Json(ApiResponse::success(PendingResponse {
             catalog_id: scope.catalog_id.clone(),
             origin_id: scope.origin_id.clone(),
@@ -587,7 +586,7 @@ pub async fn pending(
     }
     .await;
     audit(
-        &state,
+        &*state,
         &catalog_id,
         &scope,
         AuditAction::FlatHistoryPending,
@@ -597,17 +596,17 @@ pub async fn pending(
     result
 }
 
-pub async fn acknowledge(
-    State(state): State<Arc<AppState>>,
+pub async fn acknowledge<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Json(request): Json<AcknowledgeRequest>,
 ) -> Result<Json<ApiResponse<AcknowledgeResponse>>, AppError> {
-    let ctx = authenticated_catalog(&state, &headers, AuditAction::FlatHistoryAcknowledge)?;
-    let catalog_id = ctx.id.clone();
+    let ctx = authenticated_catalog(&*state, &headers, AuditAction::FlatHistoryAcknowledge)?;
+    let catalog_id = ctx.catalog().id.clone();
     let scope = request.scope.clone();
     let result = async {
-        validate_scope(&scope, &ctx)?;
-        let acknowledged = database_task(ctx, true, move |conn| {
+        validate_scope(&scope, &*ctx)?;
+        let acknowledged = database_task(ctx.catalog().database_path.clone(), true, move |conn| {
             acknowledge_records(conn, &request, chrono::Utc::now().timestamp())
         })
         .await?;
@@ -619,7 +618,7 @@ pub async fn acknowledge(
     }
     .await;
     audit(
-        &state,
+        &*state,
         &catalog_id,
         &scope,
         AuditAction::FlatHistoryAcknowledge,
@@ -629,21 +628,23 @@ pub async fn acknowledge(
     result
 }
 
-pub async fn list(
-    ctx: DbContext,
+pub async fn list<S: SchedulerSyncHost>(
+    SyncRouteCatalog(ctx): SyncRouteCatalog<S>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ApiResponse<HistoryList>>, AppError> {
-    database_task(ctx.0, false, move |conn| list_records(conn, &query))
-        .await
-        .map(ApiResponse::success)
-        .map(Json)
+    database_task(ctx.catalog().database_path.clone(), false, move |conn| {
+        list_records(conn, &query)
+    })
+    .await
+    .map(ApiResponse::success)
+    .map(Json)
 }
 
-pub async fn invalidate(
-    ctx: DbContext,
+pub async fn invalidate<S: SchedulerSyncHost>(
+    SyncRouteCatalog(ctx): SyncRouteCatalog<S>,
     Json(request): Json<InvalidateRequest>,
 ) -> Result<Json<ApiResponse<InvalidateResponse>>, AppError> {
-    let invalidated = database_task(ctx.0, true, move |conn| {
+    let invalidated = database_task(ctx.catalog().database_path.clone(), true, move |conn| {
         invalidate_records(conn, &request, chrono::Utc::now().timestamp())
     })
     .await?;

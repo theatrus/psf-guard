@@ -777,8 +777,8 @@ pub async fn plugin_profile(
     body: Result<Json<PluginProfileRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<ApiResponse<PluginProfileResponse>>, AppError> {
     use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
-    let ctx = crate::server::remote_sync::authenticated_catalog(
-        &state,
+    let ctx = psf_guard_sync::remote_sync::authenticated_catalog(
+        &*state,
         &headers,
         AuditAction::StarDetectionProfile,
     )?;
@@ -788,7 +788,7 @@ pub async fn plugin_profile(
         let requested = request.catalog_id.as_deref().ok_or_else(|| {
             AppError::BadRequest("catalog_id is required: send the paired catalog's id".into())
         })?;
-        crate::server::remote_sync::require_catalog(&ctx, requested)?;
+        psf_guard_sync::remote_sync::require_catalog(&*ctx, requested)?;
         store_plugin_snapshot(
             &state,
             RecordSource::SyncPlugin,

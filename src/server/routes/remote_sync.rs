@@ -1,6 +1,7 @@
 //! The `/sync/v1` API that another PSF Guard server or the N.I.N.A. plugin calls.
 
 use crate::server::*;
+use psf_guard_sync::remote_sync;
 
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
@@ -8,23 +9,23 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/sync/v1/capabilities", get(remote_sync::capabilities))
         .route(
             "/sync/v1/flat-history/snapshot",
-            post(flat_history::snapshot).layer(DefaultBodyLimit::max(
+            post(psf_guard_sync::flat_history::snapshot).layer(DefaultBodyLimit::max(
                 psf_guard_core::flat_history::MAX_BODY_BYTES,
             )),
         )
         .route(
             "/sync/v1/flat-history/pending",
-            post(flat_history::pending).layer(DefaultBodyLimit::max(
+            post(psf_guard_sync::flat_history::pending).layer(DefaultBodyLimit::max(
                 psf_guard_core::flat_history::MAX_BODY_BYTES,
             )),
         )
         .route(
             "/sync/v1/flat-history/acknowledge",
-            post(flat_history::acknowledge).layer(DefaultBodyLimit::max(
+            post(psf_guard_sync::flat_history::acknowledge).layer(DefaultBodyLimit::max(
                 psf_guard_core::flat_history::MAX_BODY_BYTES,
             )),
         )
-        .route("/sync/v1/pair", post(pairing::pair_route))
+        .route("/sync/v1/pair", post(psf_guard_sync::pairing::pair_route))
         .route(
             "/sync/v1/star-detection/profile",
             post(star_detection_settings::plugin_profile).layer(DefaultBodyLimit::max(

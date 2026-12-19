@@ -7,7 +7,7 @@
 //! - [`sync_planning`] pushes project, target, template, plan, and rule settings
 //!   back to the telescope without changing capture history or grades.
 //!
-//! The server's `sync_client::remote` runs these against a remote PSF
+//! `crate::client::remote` runs these against a remote PSF
 //! Guard over HTTP instead of a second local file, so the two catalogs can
 //! live on different machines.
 //!

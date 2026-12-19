@@ -8,7 +8,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         .route("/images", get(handlers::get_images))
         .route(
             "/images/upload",
-            post(remote_upload::upload_image).layer(DefaultBodyLimit::max(
+            post(psf_guard_sync::remote_upload::upload_image).layer(DefaultBodyLimit::max(
                 psf_guard_import::remote_upload_response::MAX_MULTIPART_BYTES,
             )),
         )

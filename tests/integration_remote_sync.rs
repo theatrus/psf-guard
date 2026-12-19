@@ -12,9 +12,10 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::{
     cli::PregenerationConfig,
-    server::{handlers, remote_sync, state::AppState},
+    server::{handlers, state::AppState},
 };
 use psf_guard_core::db_registry::{DbEntry, RemoteImageUploadConfig};
+use psf_guard_sync::remote_sync;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tempfile::tempdir;
@@ -1144,9 +1145,9 @@ async fn capabilities_advertise_project_tombstones() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|value| value == remote_sync::PROJECT_TOMBSTONES_CAPABILITY));
+        .any(|value| value == psf_guard_sync::bundle::PROJECT_TOMBSTONES_CAPABILITY));
     assert_eq!(
-        remote_sync::PROJECT_TOMBSTONES_CAPABILITY,
+        psf_guard_sync::bundle::PROJECT_TOMBSTONES_CAPABILITY,
         "project_tombstones_v1"
     );
 }

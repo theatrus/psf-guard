@@ -11,7 +11,7 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::server::{
     auth::{self, ServerAuth},
-    exposure_groups, flat_history, handlers, organization,
+    exposure_groups, handlers, organization,
     state::AppState,
     user_admin,
 };
@@ -20,6 +20,7 @@ use psf_guard_core::{
     config::ServerAuthConfig,
 };
 use psf_guard_stack_preview::calibration_masters;
+use psf_guard_sync::flat_history;
 use rusqlite::Connection;
 use serde_json::Value;
 use std::sync::Arc;

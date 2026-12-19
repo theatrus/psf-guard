@@ -7,7 +7,6 @@ use std::sync::Arc;
 use psf_guard_api::error::AppError;
 
 use crate::server::database_context::DatabaseContext;
-use crate::server::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 use crate::server::state::AppState;
 use psf_guard_core::job_line::latest::LatestRun;
 use psf_guard_director::host::{
@@ -20,6 +19,7 @@ use psf_guard_quality::star_detection::plugin_snapshot::{
 use psf_guard_quality::star_detection::RecordSource;
 use psf_guard_stack_preview::automatic::RefreshReason;
 use psf_guard_sync::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
+use psf_guard_sync::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 
 impl Catalog for DatabaseContext {
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
@@ -118,7 +118,7 @@ impl Host for AppState {
         crate::server::auth::setup_owner(self, headers)
     }
     fn registered_peers(&self) -> Vec<psf_guard_core::db_registry::PeerEntry> {
-        crate::server::peers::registered_peers(self)
+        psf_guard_sync::peers::registered_peers(self)
     }
     fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
         &self.transfers.apply_lock
@@ -153,7 +153,7 @@ impl Host for AppState {
         results: Vec<psf_guard_core::flat_history::AcknowledgeResult>,
     ) -> Result<FlatExchange, AppError> {
         let catalog = AppState::get_database(self, slug).ok_or(AppError::NotFound)?;
-        crate::server::flat_history::director_exchange(catalog, snapshot, results).await
+        psf_guard_sync::flat_history::director_exchange(catalog, snapshot, results).await
     }
     async fn receive_director_image(
         self: &Arc<Self>,
@@ -162,7 +162,7 @@ impl Host for AppState {
         multipart: axum::extract::Multipart,
     ) -> Result<UploadAnswer, AppError> {
         let catalog = AppState::get_database(self, slug).ok_or(AppError::NotFound)?;
-        crate::server::remote_upload::receive_director_image(
+        psf_guard_sync::remote_upload::receive_director_image(
             self.clone(),
             catalog,
             headers,
@@ -197,7 +197,7 @@ impl Host for AppState {
         local_id: String,
         peer: &psf_guard_core::db_registry::PeerEntry,
     ) -> anyhow::Result<PlanningPush> {
-        use crate::server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions};
+        use psf_guard_sync::client::{sync_remote, RemoteDirection, RemoteSyncOptions};
         let outcome = sync_remote(RemoteSyncOptions {
             direction: RemoteDirection::PushPlanning,
             local_path,

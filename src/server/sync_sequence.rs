@@ -11,10 +11,11 @@ use std::sync::Arc;
 use axum::{extract::State, http::HeaderMap, Json};
 use serde::Serialize;
 
-use crate::server::{remote_sync::authenticated_catalog, state::AppState};
+use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_sync::remote_audit::AuditAction;
+use psf_guard_sync::remote_sync::authenticated_catalog;
 
 use psf_guard_sync::sync_sequence::*;
 
@@ -120,7 +121,7 @@ pub async fn report(
     headers: HeaderMap,
     Json(report): Json<SequenceReport>,
 ) -> Result<Json<ApiResponse<SequenceAnswer>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::SequenceStatus)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::SequenceStatus)?;
     let received_at_ms = now_ms();
     let status = report.into_status(received_at_ms)?;
     let accepted = state.remote.sync_sequences.record(&catalog.id, status);
@@ -175,7 +176,7 @@ mod tests {
         let router = axum::Router::new()
             .route(
                 "/api/sync/v1/capabilities",
-                get(crate::server::remote_sync::capabilities),
+                get(psf_guard_sync::remote_sync::capabilities),
             )
             .route("/api/sync/v1/sequence-status", post(super::report))
             .with_state(state.clone());

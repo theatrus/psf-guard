@@ -626,6 +626,23 @@ pub struct PeerEntry {
     pub catalog_id: Option<String>,
 }
 
+/// The lock every edit of the registry file holds. An edit loads the file,
+/// changes it and saves it; two edits at once would lose one of them.
+#[derive(Debug, Default)]
+pub struct RegistryLock(tokio::sync::Mutex<()>);
+
+impl RegistryLock {
+    pub async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.0.lock().await
+    }
+
+    /// As [`Self::lock`], for a job's own thread. Never call it from an
+    /// async task.
+    pub fn blocking_lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.0.blocking_lock()
+    }
+}
+
 /// Persisted shape of the database registry on disk (v2+).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DbRegistry {

@@ -2,8 +2,9 @@ use super::{
     activation::{activated, Activated},
     *,
 };
-use crate::server::{database_context::DatabaseContext, sync_preview::SyncPreviewManager};
+use crate::server::database_context::DatabaseContext;
 use psf_guard_core::{db_registry::DbRegistry, ts_sync_settings::Settings};
+use psf_guard_sync::previews::SyncPreviewManager;
 
 fn connect(a: &Activated) -> Connection {
     let source = a.f._dir.path().join("TargetScheduler.sqlite");
@@ -361,14 +362,14 @@ async fn retry_recovers_a_committed_ts_transfer_whose_receipt_was_interrupted() 
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
     let mut request = record.request.clone();
     request.dry_run = false;
-    crate::server::scheduler_sync_run::execute_scheduler_sync_paths(
+    psf_guard_sync::scheduler_sync_run::execute_scheduler_sync_paths(
         &a.f.state,
         source,
         a.f._dir.path().join("TargetScheduler.sqlite"),
         "rig".into(),
         "ts:rig".into(),
         request,
-        crate::server::scheduler_sync_run::SyncGuardMode::Apply {
+        psf_guard_sync::scheduler_sync_run::SyncGuardMode::Apply {
             destination_fingerprint: record.destination_fingerprint,
         },
     )
@@ -635,15 +636,16 @@ async fn grade_conflict_must_not_block_approved_planning_retry() {
     assert_eq!(status, StatusCode::OK, "{response}");
     assert_eq!(response["data"]["rigs"][0]["push"]["applied"], false);
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
-    crate::server::ts_sync::spawn(a.f.state.clone());
+    psf_guard_sync::ts_sync_run::spawn(a.f.state.clone());
     let mut finished = None;
     for _ in 0..200 {
-        let jobs = crate::server::ts_sync::status_route(axum::extract::State(a.f.state.clone()))
-            .await
-            .unwrap()
-            .0
-            .data
-            .unwrap();
+        let jobs =
+            psf_guard_sync::ts_sync_run::status_route(axum::extract::State(a.f.state.clone()))
+                .await
+                .unwrap()
+                .0
+                .data
+                .unwrap();
         if let Some(job) = jobs.into_iter().find(|j| j.id == "rig" && !j.running) {
             finished = Some(job);
             break;

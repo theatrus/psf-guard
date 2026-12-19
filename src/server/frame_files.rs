@@ -299,7 +299,7 @@ pub(crate) fn resolve_mapped_remote_image_with(
     canonical_roots: &[PathBuf],
     hash_file: impl FnOnce(&FsPath) -> Result<String, AppError>,
 ) -> Result<Option<PathBuf>, AppError> {
-    use crate::server::remote_upload::{resolve_mapped_light_file, MappedLightFile};
+    use psf_guard_sync::remote_upload::{resolve_mapped_light_file, MappedLightFile};
 
     let mapping = {
         let connection = ctx.db();

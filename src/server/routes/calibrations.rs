@@ -6,8 +6,11 @@ use crate::server::*;
 pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/calibrations", get(handlers::get_calibration_library))
-        .route("/flat-history", get(flat_history::list))
-        .route("/flat-history/invalidate", post(flat_history::invalidate))
+        .route("/flat-history", get(psf_guard_sync::flat_history::list))
+        .route(
+            "/flat-history/invalidate",
+            post(psf_guard_sync::flat_history::invalidate),
+        )
         .route(
             "/calibrations/details",
             get(handlers::get_calibration_library_details),

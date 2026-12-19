@@ -67,8 +67,14 @@ impl ServerSettings for AppState {
     fn database_management_allowed(&self) -> bool {
         self.access.database_management_allowed()
     }
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
+        crate::server::registry_edits::require_database_management_allowed(self)
+    }
     fn registry_path(&self) -> Option<std::path::PathBuf> {
         self.registry.path.read().unwrap().clone()
+    }
+    fn registry_lock(&self) -> &psf_guard_core::db_registry::RegistryLock {
+        &self.registry.write
     }
 }
 
@@ -173,18 +179,42 @@ impl StudioHost for AppState {
     }
 }
 
+impl psf_guard_sync::host::SyncHost for AppState {
+    type Opened = Arc<crate::server::database_context::DatabaseContext>;
+
+    fn pairing(&self) -> &psf_guard_sync::pairing::PairingStore {
+        &self.remote.pairing
+    }
+    fn remote_audit(&self) -> &psf_guard_sync::remote_audit::RemoteAuditLog {
+        &self.remote.audit
+    }
+    fn database_is_open(&self, id: &str) -> bool {
+        self.databases.read().unwrap().contains_key(id)
+    }
+    fn open_database(
+        &self,
+        entry: &psf_guard_core::db_registry::DbEntry,
+    ) -> Result<Self::Opened, psf_guard_api::error::AppError> {
+        crate::server::database_context::DatabaseContext::from_entry(
+            entry,
+            self.storage_roots.clone(),
+        )
+        .map(Arc::new)
+        .map_err(|error| {
+            psf_guard_api::error::AppError::InternalError(format!("opening database: {error}"))
+        })
+    }
+    fn use_database(self: &Arc<Self>, opened: Self::Opened) {
+        self.add_database(opened);
+    }
+}
+
 impl StudioFolders for AppState {
     fn studio_state(&self) -> &psf_guard_studio_pictures::StudioState {
         &self.studio
     }
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots {
         &self.storage_roots
-    }
-    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
-        crate::server::registry_edits::require_database_management_allowed(self)
-    }
-    fn lock_registry_file(&self) -> tokio::sync::MutexGuard<'_, ()> {
-        self.registry.write.blocking_lock()
     }
 }
 
@@ -356,5 +386,173 @@ impl DatabaseContext {
     /// The catalog, as stack previews see it.
     pub fn stack_catalog(self: &Arc<Self>) -> Arc<dyn StackCatalog> {
         Arc::clone(self) as Arc<dyn StackCatalog>
+    }
+}
+
+impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::DatabaseContext {
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
+        &self.catalog
+    }
+    fn register_remote_image_arrivals(
+        &self,
+        changed: &[psf_guard_sync::commands::sync::ChangedAcquiredImage],
+    ) {
+        crate::server::database_context::DatabaseContext::register_remote_image_arrivals(
+            self, changed,
+        );
+    }
+    fn ensure_cache_available(&self) {
+        let _ = crate::server::database_context::DatabaseContext::ensure_cache_available(self);
+    }
+    fn clear_directory_tree_cache(&self) {
+        crate::server::database_context::DatabaseContext::clear_directory_tree_cache(self);
+    }
+    fn remote_image_upload(&self) -> Option<&psf_guard_core::db_registry::RemoteImageUploadConfig> {
+        self.settings.remote_image_upload.as_ref()
+    }
+    fn remote_image_upload_dir(&self) -> Option<&std::path::Path> {
+        self.settings.remote_image_upload_dir.as_deref()
+    }
+    fn image_import_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.jobs.image_import_mutex
+    }
+    fn pairs_calibrated_copies(&self) -> bool {
+        self.settings.pair_calibrated_copies.is_on()
+    }
+    fn clear_remote_image_verification(&self, image_id: i32) {
+        crate::server::database_context::DatabaseContext::clear_remote_image_verification(
+            self, image_id,
+        );
+    }
+    fn invalidate_pixel_evidence(&self, image_id: i32) -> bool {
+        psf_guard_quality::spatial_scan::invalidate_image_source(
+            &self.spatial_metrics,
+            &self.cache_dir_path,
+            image_id,
+        )
+    }
+    fn clear_file_check_cache(&self) {
+        self.files.file_check_cache.write().unwrap().clear();
+    }
+}
+
+impl psf_guard_sync::host::SchedulerSyncHost for AppState {
+    type Catalog = crate::server::database_context::DatabaseContext;
+    type RigState = crate::server::flat_measure::RigState;
+
+    fn sync_catalog(&self, id: &str) -> Option<Arc<Self::Catalog>> {
+        self.get_database(id)
+    }
+    fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.transfers.apply_lock
+    }
+    fn deletion_rules(
+        &self,
+        planning_slug: Option<&str>,
+    ) -> impl std::future::Future<
+        Output = Result<
+            psf_guard_sync::commands::sync::SourceDeletionRules,
+            psf_guard_api::error::AppError,
+        >,
+    > + Send {
+        crate::server::project_removal::sync_deletion_rules(self, planning_slug)
+    }
+    fn forget_synced_deletions(
+        self: &Arc<Self>,
+        database: &str,
+        guids: &[String],
+    ) -> impl std::future::Future<Output = ()> + Send {
+        crate::server::project_removal::forget_synced_deletions(self, database, guids)
+    }
+    fn refresh_stacks_after_sync(&self, database: &str) {
+        self.jobs.auto_stacks.touch_database(
+            database,
+            psf_guard_stack_preview::automatic::RefreshReason::Sync,
+        );
+    }
+    fn note_synced_arrival(self: &Arc<Self>, database: &str) {
+        crate::server::quality_arrival::note_arrival(self, database);
+    }
+    fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
+        crate::server::calibration_quality::request(self, catalog);
+    }
+    fn queue_flat_measuring(
+        self: &Arc<Self>,
+        catalog: &psf_guard_core::catalog::CatalogKey,
+        scope: psf_stacking::calibration::flat_groups::job::Scope,
+    ) {
+        crate::server::flat_measure::queue(self, catalog, scope);
+    }
+    fn rig_state_at(catalog: &psf_guard_core::catalog::CatalogKey) -> Option<Self::RigState> {
+        crate::server::flat_measure::rig_state_at(catalog)
+    }
+    fn queue_synced_flat_measuring(
+        self: &Arc<Self>,
+        catalog: &psf_guard_core::catalog::CatalogKey,
+        before: Option<&Self::RigState>,
+        new_lights: bool,
+    ) {
+        crate::server::flat_measure::queue_change(self, catalog, before, new_lights);
+    }
+}
+
+impl psf_guard_sync::host::TsSyncHost for AppState {
+    fn ts_sync_jobs(&self) -> &psf_guard_sync::ts_sync_run::Manager {
+        &self.jobs.ts_sync
+    }
+    fn ts_sync_runners(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<
+        psf_guard_sync::ts_sync_run::TsSyncWork<Self>,
+    > {
+        &self.jobs.catalogs.ts_sync
+    }
+    fn retry_ts_planning(
+        self: &Arc<Self>,
+        slug: &str,
+    ) -> impl std::future::Future<Output = anyhow::Result<()>> + Send {
+        psf_guard_director::retry_ts_planning(self, slug)
+    }
+}
+
+impl psf_guard_sync::host::PeerSyncHost for AppState {
+    fn peer_sync_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String> {
+        &self.jobs.previews.peer_sync
+    }
+    fn peer_reached(self: &Arc<Self>, peer_id: &str) {
+        psf_guard_director::peer_reached(self, peer_id);
+    }
+}
+
+impl psf_guard_sync::host::RemoteSyncHost for AppState {
+    fn all_sync_catalogs(&self) -> Vec<Arc<Self::Catalog>> {
+        self.all_databases()
+    }
+    fn remote_preview_jobs(&self) -> &psf_guard_sync::remote_sync::PreviewJobStore {
+        &self.remote.preview_jobs
+    }
+    fn remote_exports(&self) -> &psf_guard_sync::remote_sync::ExportStore {
+        &self.remote.exports
+    }
+    fn sync_contacts(&self) -> &psf_guard_sync::sync_plugin::SyncContacts {
+        &self.remote.sync_contacts
+    }
+    fn transfer_previews(&self) -> &psf_guard_sync::previews::SyncPreviewManager {
+        &self.transfers.previews
+    }
+    fn incoming_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String> {
+        &self.jobs.previews.incoming
+    }
+}
+
+impl psf_guard_sync::host::RemoteUploadHost for AppState {
+    fn refresh_stacks_after_arrival(&self, database: &str) {
+        self.jobs.auto_stacks.touch_database(
+            database,
+            psf_guard_stack_preview::automatic::RefreshReason::Arrival,
+        );
+    }
+    fn note_calibration_upload(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
+        crate::server::calibration_quality::note_upload(self, catalog);
     }
 }

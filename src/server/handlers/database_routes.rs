@@ -537,7 +537,7 @@ async fn scan_remote_image_layout(
         return Ok(());
     };
     let detected = tokio::task::spawn_blocking(move || {
-        crate::server::remote_upload_layout::detect_catalog_directory_layout(
+        psf_guard_sync::remote_upload_layout::detect_catalog_directory_layout(
             &database_path,
             &receive_root,
         )
@@ -820,7 +820,7 @@ pub(super) fn apply_remote_image_upload_update(
 /// layout to its fallback and leaves a chosen one alone.
 pub(super) fn adopt_detected_layout(
     config: &mut psf_guard_core::db_registry::RemoteImageUploadConfig,
-    detected: Option<crate::server::remote_upload_layout::DetectedDirectoryLayout>,
+    detected: Option<psf_guard_sync::remote_upload_layout::DetectedDirectoryLayout>,
     layout_chosen: bool,
 ) {
     // The caller passes `layout_chosen = false` for an explicit rescan: the

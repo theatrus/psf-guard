@@ -5,7 +5,7 @@
 //! destination after taking SQLite's write lock, so it writes the same source
 //! data the user reviewed or refuses a stale destination.
 
-use psf_guard_sync::scheduler_sync::{SchedulerSyncRequest, SchedulerSyncResponse};
+use crate::scheduler_sync::{SchedulerSyncRequest, SchedulerSyncResponse};
 use psf_stacking::concurrency::Stop;
 
 use anyhow::{Context, Result};
@@ -32,8 +32,8 @@ const SNAPSHOT_OVERALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// errors. Preserve exhausted retry deadlines as a typed operational failure
 /// so the HTTP layer does not mislabel source contention as bad input.
 #[derive(Debug)]
-pub(crate) struct SyncSnapshotContention {
-    pub(crate) message: String,
+pub struct SyncSnapshotContention {
+    pub message: String,
 }
 
 impl std::fmt::Display for SyncSnapshotContention {
@@ -44,7 +44,7 @@ impl std::fmt::Display for SyncSnapshotContention {
 
 impl std::error::Error for SyncSnapshotContention {}
 
-pub(crate) fn error_is_sync_snapshot_contention(error: &anyhow::Error) -> bool {
+pub fn error_is_sync_snapshot_contention(error: &anyhow::Error) -> bool {
     error
         .chain()
         .any(|cause| cause.downcast_ref::<SyncSnapshotContention>().is_some())
@@ -529,10 +529,10 @@ fn snapshot_path(directory: &Path, filename: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use psf_guard_sync::scheduler_sync::{
+    use crate::scheduler_sync::{
         database_fingerprint, planning_destination_fingerprint, FingerprintQuery,
     };
-    use psf_guard_sync::scheduler_sync::{
+    use crate::scheduler_sync::{
         SchedulerSyncGradeCounts, SchedulerSyncKind, SchedulerSyncTableCounts,
     };
     use std::borrow::Cow;

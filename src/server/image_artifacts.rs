@@ -242,7 +242,7 @@ pub(crate) fn rendered_artifact_mapping_revision(
     ctx: &DatabaseContext,
     image: &psf_stacking::models::AcquiredImage,
 ) -> Result<Option<String>, AppError> {
-    use crate::server::remote_upload::{resolve_mapped_light_file, MappedLightFile};
+    use psf_guard_sync::remote_upload::{resolve_mapped_light_file, MappedLightFile};
 
     let mapping = {
         let connection = ctx.db();

@@ -1,6 +1,7 @@
 //! The list of databases, sync between them, Target Scheduler sync and peers.
 
 use crate::server::*;
+use psf_guard_sync::peers;
 
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
@@ -14,9 +15,15 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         // be updated/deleted (only POST collides, and POST /databases/create
         // is exactly this route).
         .route("/databases/create", post(handlers::create_database_route))
-        .route("/databases/import-ts", post(ts_sync::import_route))
-        .route("/ts-sync", get(ts_sync::status_route))
-        .route("/ts-sync/{job_id}/stop", post(ts_sync::stop_route))
+        .route(
+            "/databases/import-ts",
+            post(psf_guard_sync::ts_sync_run::import_route),
+        )
+        .route("/ts-sync", get(psf_guard_sync::ts_sync_run::status_route))
+        .route(
+            "/ts-sync/{job_id}/stop",
+            post(psf_guard_sync::ts_sync_run::stop_route),
+        )
         .route(
             "/databases/{db_id}/sync",
             post(handlers::sync_database_route),
@@ -31,11 +38,11 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/databases/{db_id}/pairing-token",
-            post(pairing::issue_pairing_token_route),
+            post(psf_guard_sync::pairing::issue_pairing_token_route),
         )
         .route(
             "/databases/{db_id}/clients/{client_uuid}",
-            delete(pairing::revoke_client_route),
+            delete(psf_guard_sync::pairing::revoke_client_route),
         )
         .route(
             "/databases/{db_id}/sync/previews/{preview_id}/apply",

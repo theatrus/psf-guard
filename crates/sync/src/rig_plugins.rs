@@ -1,5 +1,5 @@
 //! The N.I.N.A. plugins that serve a database: what the server knows of a
-//! rig's Sync plugin ([`psf_guard_sync::sync_plugin`], re-exported here), and how a
+//! rig's Sync plugin ([`crate::sync_plugin`], re-exported here), and how a
 //! catalog export treats rows on PSF Guard's waiting profile for a plugin
 //! that cannot place them.
 //!
@@ -10,23 +10,21 @@
 use axum::http::HeaderMap;
 use std::collections::BTreeMap;
 
-use crate::server::remote_sync::{
-    seal, BundleTable, CatalogBundle, SyncOperation, WireValue, WireValueKind,
-};
+use crate::bundle::{seal, BundleTable, CatalogBundle, SyncOperation, WireValue, WireValueKind};
 
-use psf_guard_sync::sync_plugin::*;
+use crate::sync_plugin::*;
 
 /// How an export treats rows on PSF Guard's waiting profile for the plugin
 /// asking: `None` when they go out as they are, else the profile to give
 /// them. A plugin that cannot place waiting rows gets them under a real
 /// profile: the one it reported, else the catalog's only one.
-pub(crate) struct WaitingRows {
+pub struct WaitingRows {
     reported: Option<String>,
     plugin_version: String,
 }
 
 impl WaitingRows {
-    pub(crate) fn for_export(
+    pub fn for_export(
         headers: &HeaderMap,
         operation: SyncOperation,
         catalog_id: &str,
@@ -40,7 +38,7 @@ impl WaitingRows {
     }
 
     /// Rewrite the bundle's waiting rows, and log what that did.
-    pub(crate) fn place(&self, bundle: &mut CatalogBundle, catalog_id: &str) -> anyhow::Result<()> {
+    pub fn place(&self, bundle: &mut CatalogBundle, catalog_id: &str) -> anyhow::Result<()> {
         let plugin_version = &self.plugin_version;
         match place_waiting_rows(bundle, self.reported.as_deref())? {
             Placement::Placed(profile) => tracing::info!(
@@ -60,7 +58,7 @@ impl WaitingRows {
 
 /// What [`place_waiting_rows`] did.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Placement {
+pub enum Placement {
     NothingWaiting,
     /// The waiting rows now carry this profile.
     Placed(String),
@@ -72,7 +70,7 @@ pub(crate) enum Placement {
 /// plugin that copies `profileId` as sent: `reported`, the profile the
 /// plugin last reported, else the bundle's only other profile. Keeps the
 /// bundle's spelling of that profile, and seals the bundle again.
-pub(crate) fn place_waiting_rows(
+pub fn place_waiting_rows(
     bundle: &mut CatalogBundle,
     reported: Option<&str>,
 ) -> anyhow::Result<Placement> {
@@ -147,9 +145,7 @@ pub(crate) fn place_waiting_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::remote_sync::{
-        digest_hex, BundleColumn, BundleRow, CatalogIdentity, PROTOCOL_VERSION,
-    };
+    use crate::bundle::{digest_hex, BundleColumn, BundleRow, CatalogIdentity, PROTOCOL_VERSION};
 
     fn waiting_bundle(profiles: &[&str]) -> CatalogBundle {
         let column = |name: &str| BundleColumn {

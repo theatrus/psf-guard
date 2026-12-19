@@ -1,5 +1,5 @@
 //! Syncing one database into another: preview, apply and the scheduler
-//! sync routes. Running a sync is in `server::scheduler_sync_run`.
+//! sync routes. Running a sync is in `psf_guard_sync::scheduler_sync_run`.
 
 use super::*;
 use psf_stacking::concurrency::Stop;
@@ -44,7 +44,7 @@ pub async fn preview_sync_database_route(
     Json(mut request): Json<SchedulerSyncRequest>,
 ) -> Result<Json<ApiResponse<SchedulerSyncPreviewResponse>>, AppError> {
     request.dry_run = true;
-    let (source_path, _destination_path) = sync_endpoint_paths(&state, &db_id, &request)?;
+    let (source_path, _destination_path) = sync_endpoint_paths(&*state, &db_id, &request)?;
     // A newer preview from this database's page stops this one.
     let run = state.jobs.previews.sync.start(
         state.as_ref(),
@@ -68,7 +68,7 @@ pub async fn preview_sync_database_route(
     .map_err(|error| AppError::InternalError(format!("sync snapshot task failed: {error}")))?
     .map_err(|error| {
         if error
-            .downcast_ref::<crate::server::sync_preview::SnapshotStopped>()
+            .downcast_ref::<psf_guard_sync::previews::SnapshotStopped>()
             .is_some()
         {
             replaced(&run).unwrap_or_else(|| {
@@ -184,7 +184,7 @@ pub async fn list_sync_database_previews_route(
         .into_iter()
         .map(|record| SchedulerSyncPreviewListEntry {
             preview_id: record.id,
-            kind: crate::server::remote_sync::kind_label(record.request.kind).to_string(),
+            kind: psf_guard_sync::remote_sync::kind_label(record.request.kind).to_string(),
             source: record.request.peer_db_id,
             created_at: record.created_at,
             expires_at: record.expires_at,

@@ -12,22 +12,18 @@
 //! would mean pinning a canonical JSON encoding, so reordering one struct
 //! field would reject every plugin already in the field.
 
-use anyhow::Context as _;
+use crate::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 use axum::{
     extract::{Path, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
-use base64::Engine as _;
 use chrono::{DateTime, SecondsFormat, Utc};
-use rusqlite::{
-    params_from_iter,
-    types::{Value, ValueRef},
-    Connection, OpenFlags,
+use psf_guard_core::scheduler_connection::{
+    error_has_sqlite_failure, error_is_sqlite_contention, error_is_sqlite_operational_failure,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path as FsPath, PathBuf},
@@ -35,27 +31,30 @@ use std::{
 };
 use uuid::Uuid;
 
-use crate::server::{
-    database_context::{
-        error_has_sqlite_failure, error_is_sqlite_contention, error_is_sqlite_operational_failure,
-        DatabaseContext,
-    },
-    rig_plugins::WaitingRows,
-    scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode},
-    state::AppState,
+use crate::bundle::{
+    digest_hex, error_has_live_destination_catalog_access, export_bundle, materialize_bundle,
+    require_protocol, validate_bundle, CatalogBundle, OptionalTables, SyncOperation,
+    FRAME_DERIVATIVES_CAPABILITY, PROJECT_TOMBSTONES_CAPABILITY, PROTOCOL_VERSION,
+    TEMPLATE_TOMBSTONES_CAPABILITY,
 };
-use psf_guard_api::error::AppError;
-use psf_guard_api::response::{ApiRefreshStatus, ApiResponse};
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
-use psf_guard_sync::scheduler_sync::{
+use crate::host::{RemoteSyncHost, SyncCatalog as _};
+use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use crate::rig_plugins::WaitingRows;
+use crate::scheduler_sync::{
     SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse, SchedulerSyncTableCounts,
 };
-use psf_guard_sync::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
+use crate::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::{ApiRefreshStatus, ApiResponse};
+
+/// The key of an incoming sync: a newer push from the same source replaces
+/// the older preview, and pushes from other sources run beside it. No
+/// catalog id contains a colon.
+pub fn incoming_key(catalog_id: &str, source_id: &str) -> String {
+    format!("{catalog_id}:{source_id}")
+}
 
 pub const MAX_SYNC_BODY_BYTES: usize = 512 * 1024 * 1024;
-const MAX_BUNDLE_ROWS: usize = 1_000_000;
-pub(crate) const PROTOCOL_VERSION: u32 = 1;
 /// How long a built export stays fetchable, matching the preview lifetime.
 const EXPORT_LIFETIME_SECS: i64 = 30 * 60;
 const MAX_RETAINED_EXPORTS: usize = 16;
@@ -63,164 +62,6 @@ const MAX_RETAINED_PREVIEW_JOBS: usize = 32;
 /// Stands in for the catalog in an audit entry written before the token
 /// identified one — a bad token names no database.
 const UNKNOWN_CATALOG: &str = "-";
-const PLANNING_TABLES: &[&str] = &[
-    "exposuretemplate",
-    "project",
-    "ruleweight",
-    "target",
-    "exposureplan",
-];
-const MERGE_TABLES: &[&str] = &[
-    "exposuretemplate",
-    "project",
-    "ruleweight",
-    "target",
-    "exposureplan",
-    "acquiredimage",
-    "imagedata",
-];
-/// PSF Guard tables a merge carries only when both ends know them. An
-/// older peer rejects a bundle naming a table it does not know, so a sender
-/// includes each only for a receiver that advertises its capability
-/// ([`FRAME_DERIVATIVES_CAPABILITY`], [`PROJECT_TOMBSTONES_CAPABILITY`],
-/// [`TEMPLATE_TOMBSTONES_CAPABILITY`]),
-/// and an export includes each only when the client asks for it. A
-/// receiver that gets none leaves its own records alone.
-const OPTIONAL_MERGE_TABLES: &[&str] = &[
-    FRAME_DERIVATIVES_TABLE,
-    PROJECT_TOMBSTONES_TABLE,
-    TEMPLATE_TOMBSTONES_TABLE,
-];
-/// PSF Guard tables a planning push carries only when both ends know them,
-/// on the same terms as [`OPTIONAL_MERGE_TABLES`].
-const OPTIONAL_PLANNING_TABLES: &[&str] = &[PROJECT_TOMBSTONES_TABLE, TEMPLATE_TOMBSTONES_TABLE];
-
-const FRAME_DERIVATIVES_TABLE: &str = "psf_guard_frame_derivative";
-/// Projects the sending catalog deleted, standing or allowed back. A
-/// bundle carries only the `project_guid` (a UUID), `name`, `removed_at`
-/// and `allowed_back_at` columns.
-const PROJECT_TOMBSTONES_TABLE: &str = "psf_guard_removed_project";
-/// The columns of [`PROJECT_TOMBSTONES_TABLE`] a bundle carries.
-const PROJECT_TOMBSTONE_COLUMNS: &[&str] =
-    &["project_guid", "name", "removed_at", "allowed_back_at"];
-/// Exposure templates the sending catalog deleted. A bundle carries only
-/// the `template_guid` (a UUID), `name` and `removed_at` columns.
-const TEMPLATE_TOMBSTONES_TABLE: &str = psf_guard_frames::commands::template_removal::TABLE;
-/// The columns of [`TEMPLATE_TOMBSTONES_TABLE`] a bundle carries.
-const TEMPLATE_TOMBSTONE_COLUMNS: &[&str] = &["template_guid", "name", "removed_at"];
-
-/// The capability that says a peer reads and writes pairing records.
-pub const FRAME_DERIVATIVES_CAPABILITY: &str = "frame_derivatives_v1";
-/// The capability that says a peer reads the projects a catalog deleted
-/// from merge and planning bundles, and deletes them in its own catalog
-/// when nothing was captured for them there.
-pub const PROJECT_TOMBSTONES_CAPABILITY: &str = "project_tombstones_v1";
-/// The capability that says a peer reads the exposure templates a catalog
-/// deleted from merge and planning bundles, and deletes them in its own
-/// catalog when no exposure plan there uses them.
-pub const TEMPLATE_TOMBSTONES_CAPABILITY: &str = "template_tombstones_v1";
-
-/// Which optional PSF Guard tables a bundle may carry: the ones the
-/// receiver can read.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct OptionalTables {
-    /// Pairing records of calibrated copies (merge only).
-    pub frame_derivatives: bool,
-    /// Projects the catalog deleted (merge and planning).
-    pub project_tombstones: bool,
-    /// Exposure templates the catalog deleted (merge and planning).
-    pub template_tombstones: bool,
-}
-
-impl OptionalTables {
-    /// Every optional table a peer with these capabilities reads.
-    pub fn from_capabilities(capabilities: &[String]) -> Self {
-        let has = |wanted: &str| capabilities.iter().any(|name| name == wanted);
-        Self {
-            frame_derivatives: has(FRAME_DERIVATIVES_CAPABILITY),
-            project_tombstones: has(PROJECT_TOMBSTONES_CAPABILITY),
-            template_tombstones: has(TEMPLATE_TOMBSTONES_CAPABILITY),
-        }
-    }
-
-    fn includes(self, table: &str) -> bool {
-        match table {
-            FRAME_DERIVATIVES_TABLE => self.frame_derivatives,
-            PROJECT_TOMBSTONES_TABLE => self.project_tombstones,
-            TEMPLATE_TOMBSTONES_TABLE => self.template_tombstones,
-            _ => false,
-        }
-    }
-}
-
-/// A grade push reads its source rows through the scheduler's own
-/// project/target join, so the bundle has to carry those two tables even
-/// though nothing in them is ever written. Without them the materialized
-/// source is not a Target Scheduler database and the read fails outright.
-const GRADE_TABLES: &[&str] = &["project", "target", "acquiredimage"];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SyncOperation {
-    Merge,
-    PushPlanning,
-    PushGrades,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CatalogIdentity {
-    pub id: String,
-    pub product: String,
-    pub product_version: String,
-    pub schema_version: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BundleColumn {
-    pub name: String,
-    pub declared_type: String,
-    pub not_null: bool,
-    pub primary_key: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BundleRow {
-    pub values: Vec<WireValue>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BundleTable {
-    pub columns: Vec<BundleColumn>,
-    pub rows: Vec<BundleRow>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WireValueKind {
-    Null,
-    Integer,
-    Real,
-    Text,
-    Blob,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WireValue {
-    pub kind: WireValueKind,
-    pub value: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CatalogBundle {
-    pub protocol_version: u32,
-    pub bundle_id: String,
-    pub created_at_utc: String,
-    pub operation: SyncOperation,
-    pub source: CatalogIdentity,
-    pub tables: BTreeMap<String, BundleTable>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payload_sha256: Option<String>,
-}
 
 #[derive(Debug, Deserialize)]
 pub struct CreatePreviewRequest {
@@ -514,11 +355,11 @@ impl ExportStore {
     }
 }
 
-pub async fn capabilities(
-    State(state): State<Arc<AppState>>,
+pub async fn capabilities<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<SyncCapabilities>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Capabilities)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Capabilities)?;
     let mut capabilities = vec![
         "merge",
         "push_planning",
@@ -541,37 +382,36 @@ pub async fn capabilities(
         PLUGIN_WAITING_PROFILE_CAPABILITY,
         // POST /sync/v1/sequence-status takes what N.I.N.A.'s sequence is
         // doing, for the Live page.
-        psf_guard_sync::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
+        crate::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
     ];
     if catalog
-        .settings
-        .remote_image_upload
+        .remote_image_upload()
         .as_ref()
         .is_some_and(|config| config.enabled)
-        && catalog.settings.remote_image_upload_dir.is_some()
+        && catalog.remote_image_upload_dir().is_some()
     {
         capabilities.push("image_upload");
     }
     Ok(Json(ApiResponse::success(SyncCapabilities {
         protocol_version: PROTOCOL_VERSION,
         product: "PSF Guard",
-        product_version: env!("CARGO_PKG_VERSION"),
+        product_version: psf_guard_core::VERSION,
         capabilities,
         catalogs: vec![SyncCatalogCapability {
-            id: catalog.id.clone(),
-            name: catalog.name.clone(),
+            id: catalog.catalog().id.clone(),
+            name: catalog.catalog().name.clone(),
             readable: true,
             writable: true,
         }],
     })))
 }
 
-pub async fn create_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn create_preview<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Json(request): Json<CreatePreviewRequest>,
 ) -> Result<Response, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Preview)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Preview)?;
     let respond_async = headers
         .get("prefer")
         .and_then(|value| value.to_str().ok())
@@ -586,11 +426,10 @@ pub async fn create_preview(
             .and_then(|value| value.to_str().ok())
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(|value| digest_hex(format!("{}:{value}", catalog.id).as_bytes()));
+            .map(|value| digest_hex(format!("{}:{value}", catalog.catalog().id).as_bytes()));
         let (job, started) = state
-            .remote
-            .preview_jobs
-            .start(catalog.id.clone(), idempotency_key)?;
+            .remote_preview_jobs()
+            .start(catalog.catalog().id.clone(), idempotency_key)?;
         if !started {
             return Ok((
                 StatusCode::ACCEPTED,
@@ -611,7 +450,9 @@ pub async fn create_preview(
                 Some(job_id.clone()),
             )
             .await;
-            background_state.remote.preview_jobs.finish(&job_id, result);
+            background_state
+                .remote_preview_jobs()
+                .finish(&job_id, result);
         });
         return Ok((
             StatusCode::ACCEPTED,
@@ -627,9 +468,9 @@ pub async fn create_preview(
     Ok(Json(ApiResponse::success(preview)).into_response())
 }
 
-async fn create_preview_inner(
-    state: Arc<AppState>,
-    catalog: Arc<DatabaseContext>,
+async fn create_preview_inner<S: RemoteSyncHost>(
+    state: Arc<S>,
+    catalog: Arc<S::Catalog>,
     request: CreatePreviewRequest,
     job_id: Option<String>,
 ) -> Result<SyncPreview, AppError> {
@@ -649,8 +490,8 @@ async fn create_preview_inner(
                  detail: Option<&str>,
                  preview_id: Option<&str>,
                  summary: BTreeMap<String, i64>| {
-        state.remote.audit.record(
-            &catalog.id,
+        state.remote_audit().record(
+            &catalog.catalog().id,
             AuditAction::Preview,
             outcome,
             AuditRecord {
@@ -668,7 +509,7 @@ async fn create_preview_inner(
         AppError::BadRequest(message)
     };
     require_protocol(request.protocol_version)?;
-    require_catalog(&catalog, &request.catalog_id)?;
+    require_catalog(&*catalog, &request.catalog_id)?;
     if operation != request.bundle.operation {
         return Err(refuse(
             "request operation does not match bundle operation".into(),
@@ -683,8 +524,8 @@ async fn create_preview_inner(
 
     // A newer push from the same source replaces this preview.
     // Another server asked for it: work here does not wait for it.
-    let run = state.jobs.previews.incoming.start_unattended(
-        crate::server::previews::incoming_key(&catalog.id, &source_id),
+    let run = state.incoming_previews().start_unattended(
+        incoming_key(&catalog.catalog().id, &source_id),
         format!("Previewing a sync from {source_id}"),
     );
     let replaced = || {
@@ -692,15 +533,13 @@ async fn create_preview_inner(
             "A newer sync from {source_id} replaced this preview."
         ))
     };
-    let destination_path = PathBuf::from(&catalog.database_path);
+    let destination_path = PathBuf::from(&catalog.catalog().database_path);
     let snapshot_file = state
-        .transfers
-        .previews
+        .transfer_previews()
         .create_empty_source_snapshot()
         .map_err(internal)?;
     let snapshot_path = state
-        .transfers
-        .previews
+        .transfer_previews()
         .source_snapshot_path_for_file(&snapshot_file)
         .map_err(internal)?;
     let materialize_path = snapshot_path.clone();
@@ -713,8 +552,7 @@ async fn create_preview_inner(
     .map_err(|error| AppError::InternalError(format!("bundle task failed: {error}")))?
     {
         state
-            .transfers
-            .previews
+            .transfer_previews()
             .remove_source_snapshot(&snapshot_file);
         let (outcome, app_error) = classify_materialize_failure(&error);
         let detail = detail_of(&app_error);
@@ -724,18 +562,17 @@ async fn create_preview_inner(
     let materialize_duration = started.elapsed();
     tracing::info!(
         "remote sync preview materialized catalog={} bundle={bundle_id}          operation={} rows={row_count} in {materialize_duration:.2?}",
-        catalog.id,
+        catalog.catalog().id,
         operation_label(operation),
     );
     if !run.is_latest() {
         state
-            .transfers
-            .previews
+            .transfer_previews()
             .remove_source_snapshot(&snapshot_file);
         return Err(replaced());
     }
     if let Some(job_id) = job_id.as_deref() {
-        state.remote.preview_jobs.set_phase(job_id, "comparing");
+        state.remote_preview_jobs().set_phase(job_id, "comparing");
     }
 
     let sync_request = scheduler_request(operation, source_id.clone(), true);
@@ -744,7 +581,7 @@ async fn create_preview_inner(
         snapshot_path,
         destination_path,
         source_id.clone(),
-        catalog.id.clone(),
+        catalog.catalog().id.clone(),
         sync_request.clone(),
         SyncGuardMode::Preview {
             stop: run.stop().clone(),
@@ -762,8 +599,7 @@ async fn create_preview_inner(
         Ok(_) => unreachable!("preview execution returns a fingerprint"),
         Err(error) => {
             state
-                .transfers
-                .previews
+                .transfer_previews()
                 .remove_source_snapshot(&snapshot_file);
             audit(
                 outcome_of(&error),
@@ -775,10 +611,9 @@ async fn create_preview_inner(
         }
     };
     let record = state
-        .transfers
-        .previews
+        .transfer_previews()
         .store(
-            catalog.id.clone(),
+            catalog.catalog().id.clone(),
             sync_request,
             snapshot_file.clone(),
             fingerprint,
@@ -786,8 +621,7 @@ async fn create_preview_inner(
         )
         .map_err(|error| {
             state
-                .transfers
-                .previews
+                .transfer_previews()
                 .remove_source_snapshot(&snapshot_file);
             internal(error)
         })?;
@@ -795,7 +629,7 @@ async fn create_preview_inner(
     audit(AuditOutcome::Ok, None, Some(&record.id), summary.clone());
     tracing::info!(
         "remote sync preview ready catalog={} bundle={bundle_id} operation={}          rows={row_count} compare={:.2?} total={:.2?} preview={}",
-        catalog.id,
+        catalog.catalog().id,
         operation_label(operation),
         started.elapsed().saturating_sub(materialize_duration),
         started.elapsed(),
@@ -809,32 +643,30 @@ async fn create_preview_inner(
     })
 }
 
-pub async fn get_preview_job(
-    State(state): State<Arc<AppState>>,
+pub async fn get_preview_job<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(job_id): Path<String>,
 ) -> Result<Json<ApiResponse<PreviewJob>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Preview)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Preview)?;
     let job = state
-        .remote
-        .preview_jobs
-        .get(&job_id, &catalog.id)?
+        .remote_preview_jobs()
+        .get(&job_id, &catalog.catalog().id)?
         .ok_or(AppError::NotFound)?;
     Ok(Json(ApiResponse::success(job)))
 }
 
-pub async fn get_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn get_preview<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(preview_id): Path<String>,
 ) -> Result<Json<ApiResponse<SyncPreview>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Preview)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Preview)?;
     let record = state
-        .transfers
-        .previews
+        .transfer_previews()
         .get(&preview_id)
         .map_err(internal)?
-        .filter(|record| record.local_db_id == catalog.id && !record.activation)
+        .filter(|record| record.local_db_id == catalog.catalog().id && !record.activation)
         .ok_or(AppError::NotFound)?;
     Ok(Json(ApiResponse::success(SyncPreview {
         preview_id: record.id,
@@ -844,15 +676,15 @@ pub async fn get_preview(
     })))
 }
 
-pub async fn apply_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn apply_preview<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(preview_id): Path<String>,
 ) -> Result<Json<ApiResponse<SyncApplyResult>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Apply)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Apply)?;
     let audit = |outcome, operation, detail: Option<&str>, summary| {
-        state.remote.audit.record(
-            &catalog.id,
+        state.remote_audit().record(
+            &catalog.catalog().id,
             AuditAction::Apply,
             outcome,
             AuditRecord {
@@ -864,11 +696,10 @@ pub async fn apply_preview(
             },
         );
     };
-    let _apply_guard = state.transfers.apply_lock.lock().await;
+    let _apply_guard = state.transfer_apply_lock().lock().await;
     let Some(record) = state
-        .transfers
-        .previews
-        .claim(&preview_id, &catalog.id)
+        .transfer_previews()
+        .claim(&preview_id, &catalog.catalog().id)
         .map_err(internal)?
     else {
         audit(
@@ -881,8 +712,7 @@ pub async fn apply_preview(
     };
     let operation = Some(kind_label(record.request.kind));
     let source_path = state
-        .transfers
-        .previews
+        .transfer_previews()
         .source_snapshot_path(&record)
         .map_err(internal)?;
     let mut request = record.request.clone();
@@ -890,9 +720,9 @@ pub async fn apply_preview(
     let result = execute_scheduler_sync_paths(
         &state,
         source_path,
-        PathBuf::from(&catalog.database_path),
+        PathBuf::from(&catalog.catalog().database_path),
         request.peer_db_id.clone(),
-        catalog.id.clone(),
+        catalog.catalog().id.clone(),
         request,
         SyncGuardMode::Apply {
             destination_fingerprint: record.destination_fingerprint.clone(),
@@ -908,7 +738,7 @@ pub async fn apply_preview(
             // data. Keep it: for a remote client, discarding it here means
             // re-uploading the whole bundle to get back to this point. A stale
             // destination is fixed by refreshing this same preview.
-            if let Err(restore_error) = state.transfers.previews.restore(&record) {
+            if let Err(restore_error) = state.transfer_previews().restore(&record) {
                 tracing::warn!("could not restore sync preview {preview_id}: {restore_error:#}");
             }
             audit(
@@ -921,8 +751,7 @@ pub async fn apply_preview(
         }
     };
     state
-        .transfers
-        .previews
+        .transfer_previews()
         .remove_source_snapshot(&record.source_snapshot_file);
     let summary = result_summary(&result);
     audit(AuditOutcome::Ok, operation, None, summary.clone());
@@ -938,15 +767,15 @@ pub async fn apply_preview(
 /// destination moved under a preview, and the client must review the merge
 /// again — but the source data is already on the server, so make it re-review
 /// that, not re-upload it.
-pub async fn refresh_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn refresh_preview<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(preview_id): Path<String>,
 ) -> Result<Json<ApiResponse<SyncPreview>>, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::PreviewRefresh)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::PreviewRefresh)?;
     let audit = |outcome, operation, detail: Option<&str>, summary| {
-        state.remote.audit.record(
-            &catalog.id,
+        state.remote_audit().record(
+            &catalog.catalog().id,
             AuditAction::PreviewRefresh,
             outcome,
             AuditRecord {
@@ -961,13 +790,12 @@ pub async fn refresh_preview(
     // Refresh rewrites a record an apply may be claiming, so it takes the same
     // lock, and takes it before reading. Creating a preview needs none of this
     // — that record is new and nothing else can be holding it.
-    let _apply_guard = state.transfers.apply_lock.lock().await;
+    let _apply_guard = state.transfer_apply_lock().lock().await;
     let Some(record) = state
-        .transfers
-        .previews
+        .transfer_previews()
         .get(&preview_id)
         .map_err(internal)?
-        .filter(|record| record.local_db_id == catalog.id && !record.activation)
+        .filter(|record| record.local_db_id == catalog.catalog().id && !record.activation)
     else {
         audit(
             AuditOutcome::Refused,
@@ -979,8 +807,7 @@ pub async fn refresh_preview(
     };
     let operation = Some(kind_label(record.request.kind));
     let source_path = state
-        .transfers
-        .previews
+        .transfer_previews()
         .source_snapshot_path(&record)
         .map_err(internal)?;
     let mut request = record.request.clone();
@@ -988,9 +815,9 @@ pub async fn refresh_preview(
     let execution = execute_scheduler_sync_paths(
         &state,
         source_path,
-        PathBuf::from(&catalog.database_path),
+        PathBuf::from(&catalog.catalog().database_path),
         request.peer_db_id.clone(),
-        catalog.id.clone(),
+        catalog.catalog().id.clone(),
         request,
         SyncGuardMode::Preview {
             stop: psf_stacking::concurrency::Stop::new(),
@@ -1011,8 +838,7 @@ pub async fn refresh_preview(
         }
     };
     let refreshed = state
-        .transfers
-        .previews
+        .transfer_previews()
         .refresh(&record, fingerprint, result.clone())
         .map_err(internal)?;
     let summary = result_summary(&result);
@@ -1047,17 +873,17 @@ fn export_response(export: SyncExport) -> Result<Response, AppError> {
         .map_err(|error| AppError::InternalError(format!("building export response: {error}")))
 }
 
-pub async fn create_export(
-    State(state): State<Arc<AppState>>,
+pub async fn create_export<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Json(request): Json<CreateExportRequest>,
 ) -> Result<Response, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Export)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Export)?;
     require_protocol(request.protocol_version)?;
-    require_catalog(&catalog, &request.catalog_id)?;
-    let database_path = PathBuf::from(&catalog.database_path);
+    require_catalog(&*catalog, &request.catalog_id)?;
+    let database_path = PathBuf::from(&catalog.catalog().database_path);
     let database_path_for_error = database_path.clone();
-    let catalog_id = catalog.id.clone();
+    let catalog_id = catalog.catalog().id.clone();
     let operation = request.operation;
     let reviewed_only = request.reviewed_only;
     let include_thumbnails = request.include_thumbnails;
@@ -1066,10 +892,10 @@ pub async fn create_export(
         project_tombstones: request.include_project_tombstones,
         template_tombstones: request.include_template_tombstones,
     };
-    let waiting = WaitingRows::for_export(&headers, operation, &catalog.id);
+    let waiting = WaitingRows::for_export(&headers, operation, &catalog.catalog().id);
     let audit = |outcome, detail: Option<&str>, summary| {
-        state.remote.audit.record(
-            &catalog.id,
+        state.remote_audit().record(
+            &catalog.catalog().id,
             AuditAction::Export,
             outcome,
             AuditRecord {
@@ -1117,23 +943,21 @@ pub async fn create_export(
         error: None,
     };
     state
-        .remote
-        .exports
-        .insert(catalog.id.clone(), export.clone())?;
+        .remote_exports()
+        .insert(catalog.catalog().id.clone(), export.clone())?;
     audit(AuditOutcome::Ok, Some(&export.export_id), summary);
     export_response(export)
 }
 
-pub async fn get_export(
-    State(state): State<Arc<AppState>>,
+pub async fn get_export<S: RemoteSyncHost>(
+    State(state): State<Arc<S>>,
     headers: HeaderMap,
     Path(export_id): Path<String>,
 ) -> Result<Response, AppError> {
-    let catalog = authenticated_catalog(&state, &headers, AuditAction::Export)?;
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::Export)?;
     let export = state
-        .remote
-        .exports
-        .get(&export_id, &catalog.id)?
+        .remote_exports()
+        .get(&export_id, &catalog.catalog().id)?
         .ok_or_else(|| {
             AppError::NotFoundMessage(
                 "no such export. Exports are kept for 30 minutes and capped, so \
@@ -1146,20 +970,18 @@ pub async fn get_export(
 
 /// Record a call from `holder` as the Sync plugin's contact with
 /// `catalog_id`.
-pub(crate) fn note_sync_contact(
-    state: &AppState,
+pub fn note_sync_contact<S: RemoteSyncHost + ?Sized>(
+    state: &S,
     catalog_id: &str,
     holder: &str,
     headers: &HeaderMap,
 ) {
     state
-        .remote
-        .sync_contacts
+        .sync_contacts()
         .note(catalog_id, holder, headers, |catalog_id, holder| {
-            state.get_database(catalog_id).is_some_and(|catalog| {
+            state.sync_catalog(catalog_id).is_some_and(|catalog| {
                 catalog
-                    .settings
-                    .remote_image_upload
+                    .remote_image_upload()
                     .as_ref()
                     .is_some_and(|config| {
                         config
@@ -1173,16 +995,19 @@ pub(crate) fn note_sync_contact(
         });
 }
 
-pub(super) fn authenticated_catalog(
-    state: &AppState,
+/// The catalog whose remote API token the request carries, once its sync
+/// grant allows remote sync. Every refusal is recorded in the remote audit
+/// log.
+pub fn authenticated_catalog<S: RemoteSyncHost + ?Sized>(
+    state: &S,
     headers: &HeaderMap,
     action: AuditAction,
-) -> Result<Arc<DatabaseContext>, AppError> {
+) -> Result<Arc<S::Catalog>, AppError> {
     // A caller who fails here has no catalog to attribute the attempt to, but
     // the attempt is exactly what an operator wants to see: a run of these is
     // what a guessed or stolen token looks like from the server side.
     let refuse = |catalog_id: &str, message: &str| {
-        state.remote.audit.record(
+        state.remote_audit().record(
             catalog_id,
             action,
             AuditOutcome::Refused,
@@ -1200,10 +1025,9 @@ pub(super) fn authenticated_catalog(
         .map(str::trim)
         .filter(|token| !token.is_empty())
         .ok_or_else(|| refuse(UNKNOWN_CATALOG, "Bearer token required"))?;
-    let mut matches = state.all_databases().into_iter().filter_map(|catalog| {
+    let mut matches = state.all_sync_catalogs().into_iter().filter_map(|catalog| {
         let holder = catalog
-            .settings
-            .remote_image_upload
+            .remote_image_upload()
             .as_ref()
             .filter(|config| config.token_is_configured())
             .and_then(|config| config.token_holder(token))?
@@ -1215,7 +1039,7 @@ pub(super) fn authenticated_catalog(
         .ok_or_else(|| refuse(UNKNOWN_CATALOG, "Invalid API token"))?;
     if matches.next().is_some() {
         return Err(refuse(
-            &catalog.id,
+            &catalog.catalog().id,
             "API token is configured for more than one database",
         ));
     }
@@ -1224,187 +1048,31 @@ pub(super) fn authenticated_catalog(
     // operator opts the database in. A paired Sync plugin has one grant;
     // a paired PSF Guard and the remote API key share another.
     if !catalog
-        .settings
-        .remote_image_upload
+        .remote_image_upload()
         .as_ref()
         .is_some_and(|config| config.sync_allowed_for(&holder))
     {
         return Err(refuse(
-            &catalog.id,
+            &catalog.catalog().id,
             "remote scheduler sync is disabled for this database",
         ));
     }
-    note_sync_contact(state, &catalog.id, &holder, headers);
+    note_sync_contact(state, &catalog.catalog().id, &holder, headers);
     Ok(catalog)
 }
 
-fn require_protocol(version: u32) -> Result<(), AppError> {
-    if version == PROTOCOL_VERSION {
-        Ok(())
-    } else {
-        Err(AppError::BadRequest(format!(
-            "unsupported sync protocol version {version}"
-        )))
-    }
-}
-
-pub(super) fn require_catalog(catalog: &DatabaseContext, requested: &str) -> Result<(), AppError> {
-    if catalog.id == requested {
+/// A 403 unless `catalog` is the one the request names.
+pub fn require_catalog<C: crate::host::SyncCatalog + ?Sized>(
+    catalog: &C,
+    requested: &str,
+) -> Result<(), AppError> {
+    if catalog.catalog().id == requested {
         Ok(())
     } else {
         Err(AppError::Forbidden(
             "API token does not grant access to the requested database".into(),
         ))
     }
-}
-
-fn validate_bundle(bundle: &CatalogBundle) -> Result<(), AppError> {
-    validate_bundle_within(bundle, MAX_BUNDLE_ROWS)
-}
-
-/// The row budget is a parameter so a test can exercise the limit without
-/// building a million rows.
-fn validate_bundle_within(bundle: &CatalogBundle, max_rows: usize) -> Result<(), AppError> {
-    require_protocol(bundle.protocol_version)?;
-    Uuid::parse_str(&bundle.bundle_id)
-        .map_err(|_| AppError::BadRequest("bundle_id must be a UUID".into()))?;
-    DateTime::parse_from_rfc3339(&bundle.created_at_utc)
-        .map_err(|_| AppError::BadRequest("created_at_utc must be RFC 3339".into()))?;
-    if bundle.source.schema_version < 22 {
-        return Err(AppError::BadRequest(
-            "Target Scheduler schema 22 or newer is required".into(),
-        ));
-    }
-    for required in required_tables(bundle.operation) {
-        if !bundle.tables.contains_key(*required) {
-            return Err(AppError::BadRequest(format!(
-                "bundle is missing the {required} table, which this operation needs"
-            )));
-        }
-    }
-
-    let allowed = allowed_tables(bundle.operation);
-    let optional = optional_tables(bundle.operation);
-    let mut row_count = 0usize;
-    for (name, table) in &bundle.tables {
-        if !(allowed.contains(&name.as_str()) || optional.contains(&name.as_str()))
-            || !valid_identifier(name)
-        {
-            return Err(AppError::BadRequest(format!(
-                "table {name} is not syncable for this operation"
-            )));
-        }
-        if table.columns.is_empty()
-            || table.columns.len() > 256
-            || table
-                .columns
-                .iter()
-                .any(|column| !valid_identifier(&column.name))
-        {
-            return Err(AppError::BadRequest(format!(
-                "table {name} has invalid columns"
-            )));
-        }
-        for row in &table.rows {
-            if row.values.len() != table.columns.len() {
-                return Err(AppError::BadRequest(format!(
-                    "table {name} contains a row with the wrong value count"
-                )));
-            }
-        }
-        row_count = row_count.saturating_add(table.rows.len());
-    }
-    if row_count > max_rows {
-        return Err(AppError::BadRequest(format!(
-            "bundle exceeds the {max_rows} row limit"
-        )));
-    }
-    Ok(())
-}
-
-pub(crate) fn materialize_bundle(
-    path: &FsPath,
-    template_path: &FsPath,
-    bundle: &CatalogBundle,
-) -> anyhow::Result<()> {
-    let mut connection = Connection::open(path)?;
-    // The snapshot is scratch state: on a crash it is discarded and the
-    // client re-uploads, so buying durability with fsyncs is pure waste.
-    connection.execute_batch(
-        "PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=OFF; PRAGMA synchronous=OFF;",
-    )?;
-    // One transaction for the whole snapshot. Row inserts outside a
-    // transaction each autocommit — a large grades bundle meant thousands
-    // of journal round-trips — and a failure mid-bundle left a partial
-    // snapshot file behind. Now it is one commit, and an error rolls the
-    // whole materialization back to an empty database.
-    let transaction = connection.transaction()?;
-    let mut template = None;
-    for table_name in allowed_tables(bundle.operation) {
-        if let Some(table) = bundle.tables.get(*table_name) {
-            create_bundle_table(&transaction, table_name, table)?;
-            insert_bundle_rows(&transaction, table_name, table)?;
-        } else {
-            // An omitted optional table still has to exist for the sync
-            // engine to read, so borrow the destination's own DDL. One
-            // connection serves every miss.
-            if template.is_none() {
-                template = Some(
-                    open_scheduler_connection_with_flags(
-                        template_path,
-                        OpenFlags::SQLITE_OPEN_READ_ONLY,
-                    )
-                    .with_context(|| LiveDestinationCatalogAccess {
-                        path: template_path.to_path_buf(),
-                        table: (*table_name).to_string(),
-                    })?,
-                );
-            }
-            let template = template.as_ref().expect("template connection is open");
-            create_empty_table_from_template(&transaction, template, table_name).with_context(
-                || LiveDestinationCatalogAccess {
-                    path: template_path.to_path_buf(),
-                    table: (*table_name).to_string(),
-                },
-            )?;
-        }
-    }
-    // Optional tables exist only when the sender sent them; the sync engine
-    // reads a missing one as "nothing to carry".
-    for table_name in optional_tables(bundle.operation) {
-        if let Some(table) = bundle.tables.get(*table_name) {
-            create_bundle_table(&transaction, table_name, table)?;
-            insert_bundle_rows(&transaction, table_name, table)?;
-        }
-    }
-    transaction.pragma_update(None, "user_version", bundle.source.schema_version)?;
-    transaction.commit()?;
-    Ok(())
-}
-
-#[derive(Debug)]
-struct LiveDestinationCatalogAccess {
-    path: PathBuf,
-    table: String,
-}
-
-impl std::fmt::Display for LiveDestinationCatalogAccess {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "reading omitted table {} from live destination scheduler database {}",
-            self.table,
-            self.path.display()
-        )
-    }
-}
-
-impl std::error::Error for LiveDestinationCatalogAccess {}
-
-fn error_has_live_destination_catalog_access(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<LiveDestinationCatalogAccess>()
-        .is_some()
 }
 
 fn classify_materialize_failure(error: &anyhow::Error) -> (AuditOutcome, AppError) {
@@ -1463,379 +1131,7 @@ fn classify_export_failure(
     }
 }
 
-fn create_bundle_table(
-    connection: &Connection,
-    name: &str,
-    table: &BundleTable,
-) -> anyhow::Result<()> {
-    let columns = table
-        .columns
-        .iter()
-        .map(|column| {
-            let mut sql = format!(
-                "{} {}",
-                quote_identifier(&column.name),
-                sqlite_affinity(&column.declared_type)
-            );
-            if column.primary_key {
-                sql.push_str(" PRIMARY KEY");
-            }
-            if column.not_null {
-                sql.push_str(" NOT NULL");
-            }
-            sql
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    connection.execute_batch(&format!(
-        "CREATE TABLE {} ({columns})",
-        quote_identifier(name)
-    ))?;
-    Ok(())
-}
-
-fn create_empty_table_from_template(
-    destination: &Connection,
-    template: &Connection,
-    name: &str,
-) -> anyhow::Result<()> {
-    let sql: String = template.query_row(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND lower(name)=lower(?1)",
-        [name],
-        |row| row.get(0),
-    )?;
-    destination.execute_batch(&sql)?;
-    Ok(())
-}
-
-fn insert_bundle_rows(
-    connection: &Connection,
-    name: &str,
-    table: &BundleTable,
-) -> anyhow::Result<()> {
-    let columns = table
-        .columns
-        .iter()
-        .map(|column| quote_identifier(&column.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let placeholders = (1..=table.columns.len())
-        .map(|index| format!("?{index}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let sql = format!(
-        "INSERT INTO {} ({columns}) VALUES ({placeholders})",
-        quote_identifier(name)
-    );
-    let mut statement = connection.prepare(&sql)?;
-    for row in &table.rows {
-        let values = row
-            .values
-            .iter()
-            .map(wire_to_sqlite)
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        statement.execute(params_from_iter(values))?;
-    }
-    Ok(())
-}
-
-fn wire_to_sqlite(value: &WireValue) -> anyhow::Result<Value> {
-    Ok(match value.kind {
-        WireValueKind::Null => Value::Null,
-        WireValueKind::Integer => Value::Integer(
-            value
-                .value
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("integer wire value is empty"))?
-                .parse()?,
-        ),
-        WireValueKind::Real => Value::Real(
-            value
-                .value
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("real wire value is empty"))?
-                .parse()?,
-        ),
-        WireValueKind::Text => Value::Text(value.value.clone().unwrap_or_default()),
-        WireValueKind::Blob => Value::Blob(
-            base64::engine::general_purpose::STANDARD.decode(
-                value
-                    .value
-                    .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("blob wire value is empty"))?,
-            )?,
-        ),
-    })
-}
-
-pub(crate) fn export_bundle(
-    database_path: &FsPath,
-    catalog_id: &str,
-    operation: SyncOperation,
-    reviewed_only: bool,
-    include_thumbnails: bool,
-    optional: OptionalTables,
-) -> anyhow::Result<CatalogBundle> {
-    let connection =
-        open_scheduler_connection_with_flags(database_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let schema_version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    anyhow::ensure!(
-        schema_version >= 22,
-        "Target Scheduler schema 22 or newer is required"
-    );
-    let mut tables = BTreeMap::new();
-    let mut row_count = 0usize;
-    for name in allowed_tables(operation) {
-        // Thumbnails are optional payload, not identity: the receiver's
-        // materializer creates an empty imagedata table and the merge is
-        // additive, so omitting them only skips copying blobs.
-        if *name == "imagedata" && !include_thumbnails {
-            continue;
-        }
-        // Only acquiredimage narrows: reviewed_only means "the rows I have
-        // actually graded". project and target ride along whole because the
-        // grade read joins against them.
-        // A planning export carries only the templates its plans use: a
-        // rig's N.I.N.A. lists every template it is given, and a template a
-        // catalog made for imported frames would only add clutter there.
-        let where_clause = if operation == SyncOperation::PushGrades
-            && reviewed_only
-            && *name == "acquiredimage"
-        {
-            Some("gradingStatus <> 0")
-        } else if operation == SyncOperation::PushPlanning && *name == "exposuretemplate" {
-            Some("Id IN (SELECT exposureTemplateId FROM exposureplan)")
-        } else {
-            None
-        };
-        let mut table = read_bundle_table(&connection, name, where_clause)?;
-        if *name == "acquiredimage" {
-            send_source_file_names(&connection, &mut table)?;
-        }
-        // Bound the export the same way we bound an import. A merge pulls
-        // every acquiredimage row and every imagedata blob, so an unbounded
-        // build is how the server runs itself out of memory answering one
-        // request.
-        row_count = row_count.saturating_add(table.rows.len());
-        anyhow::ensure!(
-            row_count <= MAX_BUNDLE_ROWS,
-            "this database exceeds the {MAX_BUNDLE_ROWS} row export limit; \
-             narrow the operation or sync in smaller pieces"
-        );
-        tables.insert((*name).to_string(), table);
-    }
-    for name in optional_tables(operation) {
-        if !optional.includes(name) {
-            continue;
-        }
-        let present: bool = connection.query_row(
-            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [name],
-            |row| row.get(0),
-        )?;
-        if !present {
-            continue;
-        }
-        let table = if *name == PROJECT_TOMBSTONES_TABLE {
-            // Deletions and their Allow again, so a receiver follows both.
-            // A receiver matches projects by GUID, so a row without a
-            // valid UUID tells it nothing.
-            let mut table = read_bundle_columns(
-                &connection,
-                name,
-                Some(PROJECT_TOMBSTONE_COLUMNS),
-                Some("project_guid IS NOT NULL"),
-            )?;
-            let guid = table
-                .columns
-                .iter()
-                .position(|column| column.name.eq_ignore_ascii_case("project_guid"));
-            table.rows.retain(|row| {
-                guid.and_then(|guid| row.values[guid].value.as_deref())
-                    .is_some_and(|value| Uuid::parse_str(value.trim()).is_ok())
-            });
-            table
-        } else if *name == TEMPLATE_TOMBSTONES_TABLE {
-            // A receiver matches templates by GUID, and the table stores
-            // only UUIDs; the filter guards a hand-edited row. A template
-            // made again with the GUID (activation can) is not deleted.
-            let standing = format!(
-                "template_guid IS NOT NULL AND {}",
-                psf_guard_frames::commands::template_removal::STANDING
-            );
-            let mut table = read_bundle_columns(
-                &connection,
-                name,
-                Some(TEMPLATE_TOMBSTONE_COLUMNS),
-                Some(&standing),
-            )?;
-            let guid = table
-                .columns
-                .iter()
-                .position(|column| column.name.eq_ignore_ascii_case("template_guid"));
-            table.rows.retain(|row| {
-                guid.and_then(|guid| row.values[guid].value.as_deref())
-                    .is_some_and(|value| Uuid::parse_str(value.trim()).is_ok())
-            });
-            table
-        } else {
-            read_bundle_table(&connection, name, None)?
-        };
-        row_count = row_count.saturating_add(table.rows.len());
-        anyhow::ensure!(
-            row_count <= MAX_BUNDLE_ROWS,
-            "this database exceeds the {MAX_BUNDLE_ROWS} row export limit; \
-             narrow the operation or sync in smaller pieces"
-        );
-        tables.insert((*name).to_string(), table);
-    }
-    let mut bundle = CatalogBundle {
-        protocol_version: PROTOCOL_VERSION,
-        bundle_id: Uuid::new_v4().to_string(),
-        created_at_utc: Utc::now().to_rfc3339_opts(SecondsFormat::AutoSi, true),
-        operation,
-        source: CatalogIdentity {
-            id: catalog_id.to_string(),
-            product: "PSF Guard / N.I.N.A. Target Scheduler".into(),
-            product_version: env!("CARGO_PKG_VERSION").into(),
-            schema_version,
-        },
-        tables,
-        payload_sha256: None,
-    };
-    seal(&mut bundle)?;
-    Ok(bundle)
-}
-
-/// Set the bundle's payload digest over its current contents.
-pub(crate) fn seal(bundle: &mut CatalogBundle) -> anyhow::Result<()> {
-    bundle.payload_sha256 = None;
-    let payload = serde_json::to_vec(&*bundle)?;
-    bundle.payload_sha256 = Some(digest_hex(&payload));
-    Ok(())
-}
-
-/// A light this catalog moved to a renamed file goes out under the name it
-/// had before, which is what a peer's own copy of the file has (#1020).
-fn send_source_file_names(connection: &Connection, table: &mut BundleTable) -> anyhow::Result<()> {
-    let renamed = psf_guard_frames::renamed_lights::renamed(connection)?;
-    if renamed.is_empty() {
-        return Ok(());
-    }
-    let position = |wanted: &str| {
-        table
-            .columns
-            .iter()
-            .position(|column| column.name.eq_ignore_ascii_case(wanted))
-    };
-    let (Some(guid), Some(metadata)) = (position("guid"), position("metadata")) else {
-        return Ok(());
-    };
-    for row in &mut table.rows {
-        let Some(renamed) = row.values[guid]
-            .value
-            .as_deref()
-            .and_then(|guid| renamed.get(guid))
-        else {
-            continue;
-        };
-        if let Some(sent) = row.values[metadata].value.as_deref()
-            && let Some(source) =
-                psf_guard_frames::renamed_lights::exported_metadata(connection, renamed, sent)?
-        {
-            row.values[metadata].value = Some(source);
-        }
-    }
-    Ok(())
-}
-
-fn read_bundle_table(
-    connection: &Connection,
-    name: &str,
-    where_clause: Option<&str>,
-) -> anyhow::Result<BundleTable> {
-    read_bundle_columns(connection, name, None, where_clause)
-}
-
-/// Read a table into a bundle, keeping only the named columns when `only`
-/// is set.
-fn read_bundle_columns(
-    connection: &Connection,
-    name: &str,
-    only: Option<&[&str]>,
-    where_clause: Option<&str>,
-) -> anyhow::Result<BundleTable> {
-    let mut schema_statement =
-        connection.prepare(&format!("PRAGMA table_info({})", quote_identifier(name)))?;
-    let columns = schema_statement
-        .query_map([], |row| {
-            Ok(BundleColumn {
-                name: row.get(1)?,
-                declared_type: row.get(2)?,
-                not_null: row.get::<_, i64>(3)? != 0,
-                primary_key: row.get::<_, i64>(5)? != 0,
-            })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?
-        .into_iter()
-        .filter(|column: &BundleColumn| {
-            only.is_none_or(|only| {
-                only.iter()
-                    .any(|wanted| column.name.eq_ignore_ascii_case(wanted))
-            })
-        })
-        .collect::<Vec<_>>();
-    anyhow::ensure!(!columns.is_empty(), "table {name} is missing");
-    let select = columns
-        .iter()
-        .map(|column| quote_identifier(&column.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let order = columns
-        .iter()
-        .find(|column| column.name.eq_ignore_ascii_case("Id"))
-        .map(|column| format!(" ORDER BY {}", quote_identifier(&column.name)))
-        .unwrap_or_default();
-    let sql = format!(
-        "SELECT {select} FROM {}{}{}",
-        quote_identifier(name),
-        where_clause
-            .map(|clause| format!(" WHERE {clause}"))
-            .unwrap_or_default(),
-        order
-    );
-    let mut statement = connection.prepare(&sql)?;
-    let column_count = columns.len();
-    let rows = statement
-        .query_map([], |row| {
-            let mut values = Vec::with_capacity(column_count);
-            for index in 0..column_count {
-                values.push(sqlite_to_wire(row.get_ref(index)?));
-            }
-            Ok(BundleRow { values })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(BundleTable { columns, rows })
-}
-
-fn sqlite_to_wire(value: ValueRef<'_>) -> WireValue {
-    let (kind, value) = match value {
-        ValueRef::Null => (WireValueKind::Null, None),
-        ValueRef::Integer(value) => (WireValueKind::Integer, Some(value.to_string())),
-        ValueRef::Real(value) => (WireValueKind::Real, Some(value.to_string())),
-        ValueRef::Text(value) => (
-            WireValueKind::Text,
-            Some(String::from_utf8_lossy(value).into_owned()),
-        ),
-        ValueRef::Blob(value) => (
-            WireValueKind::Blob,
-            Some(base64::engine::general_purpose::STANDARD.encode(value)),
-        ),
-    };
-    WireValue { kind, value }
-}
-
-pub(crate) fn scheduler_request(
+pub fn scheduler_request(
     operation: SyncOperation,
     source_id: String,
     dry_run: bool,
@@ -1856,7 +1152,7 @@ pub(crate) fn scheduler_request(
     }
 }
 
-pub(crate) fn result_summary(result: &SchedulerSyncResponse) -> BTreeMap<String, i64> {
+pub fn result_summary(result: &SchedulerSyncResponse) -> BTreeMap<String, i64> {
     let mut summary = BTreeMap::from([
         ("total_inserted".into(), result.total_inserted as i64),
         ("total_updated".into(), result.total_updated as i64),
@@ -1914,7 +1210,7 @@ fn add_table_summary(
     }
 }
 
-pub(crate) fn operation_label(operation: SyncOperation) -> &'static str {
+pub fn operation_label(operation: SyncOperation) -> &'static str {
     match operation {
         SyncOperation::Merge => "merge",
         SyncOperation::PushPlanning => "push_planning",
@@ -1924,7 +1220,7 @@ pub(crate) fn operation_label(operation: SyncOperation) -> &'static str {
 
 /// The stored preview keeps the engine's own `SchedulerSyncKind`, so map back
 /// to the protocol name the client used.
-pub(crate) fn kind_label(kind: SchedulerSyncKind) -> &'static str {
+pub fn kind_label(kind: SchedulerSyncKind) -> &'static str {
     match kind {
         SchedulerSyncKind::Pull => "merge",
         SchedulerSyncKind::PushPlanning => "push_planning",
@@ -1943,7 +1239,7 @@ fn unknown_preview() -> AppError {
 }
 
 /// Whether the server turned this request away on purpose, or broke.
-pub(crate) fn outcome_of(error: &AppError) -> AuditOutcome {
+pub fn outcome_of(error: &AppError) -> AuditOutcome {
     match error {
         AppError::BadRequest(_)
         | AppError::Conflict(_)
@@ -1955,7 +1251,7 @@ pub(crate) fn outcome_of(error: &AppError) -> AuditOutcome {
     }
 }
 
-pub(crate) fn detail_of(error: &AppError) -> String {
+pub fn detail_of(error: &AppError) -> String {
     match error {
         AppError::NotFound => "not found".into(),
         AppError::NotFoundMessage(message)
@@ -1968,75 +1264,6 @@ pub(crate) fn detail_of(error: &AppError) -> String {
         | AppError::InternalError(message) => message.clone(),
         AppError::NotImplemented => "not implemented".into(),
     }
-}
-
-/// Tables a bundle may carry for this operation beyond `allowed_tables`.
-/// A bundle from a client is accepted with any of them: a receiver that
-/// reads project tombstones deletes only projects with nothing captured in
-/// its catalog, so they are safe for a merge and a planning push alike.
-fn optional_tables(operation: SyncOperation) -> &'static [&'static str] {
-    match operation {
-        SyncOperation::Merge => OPTIONAL_MERGE_TABLES,
-        SyncOperation::PushPlanning => OPTIONAL_PLANNING_TABLES,
-        SyncOperation::PushGrades => &[],
-    }
-}
-
-fn allowed_tables(operation: SyncOperation) -> &'static [&'static str] {
-    match operation {
-        SyncOperation::Merge => MERGE_TABLES,
-        SyncOperation::PushPlanning => PLANNING_TABLES,
-        SyncOperation::PushGrades => GRADE_TABLES,
-    }
-}
-
-/// Tables without which the operation is a silent no-op. Anything else in
-/// `allowed_tables` may be omitted; the materializer creates it empty from the
-/// destination schema, and the sync engine then finds nothing to do.
-fn required_tables(operation: SyncOperation) -> &'static [&'static str] {
-    match operation {
-        SyncOperation::Merge => &["project", "target", "acquiredimage"],
-        SyncOperation::PushPlanning => &["project", "target", "exposureplan"],
-        SyncOperation::PushGrades => GRADE_TABLES,
-    }
-}
-
-fn sqlite_affinity(declared_type: &str) -> &'static str {
-    let upper = declared_type.to_ascii_uppercase();
-    if upper.contains("INT") {
-        "INTEGER"
-    } else if upper.contains("CHAR") || upper.contains("CLOB") || upper.contains("TEXT") {
-        "TEXT"
-    } else if upper.contains("BLOB") || upper.is_empty() {
-        "BLOB"
-    } else if upper.contains("REAL") || upper.contains("FLOA") || upper.contains("DOUB") {
-        "REAL"
-    } else {
-        "NUMERIC"
-    }
-}
-
-fn valid_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-}
-
-fn quote_identifier(value: &str) -> String {
-    format!("\"{}\"", value.replace('"', "\"\""))
-}
-
-pub(crate) fn digest_hex(value: &[u8]) -> String {
-    use std::fmt::Write as _;
-
-    let digest = Sha256::digest(value);
-    let mut result = String::with_capacity(64);
-    for byte in digest {
-        write!(&mut result, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    result
 }
 
 fn unix_seconds() -> i64 {
@@ -2059,6 +1286,8 @@ fn internal(error: impl std::fmt::Display) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bundle::*;
+    use rusqlite::Connection;
 
     fn wire_int(value: i64) -> WireValue {
         WireValue {
@@ -2522,13 +1751,13 @@ mod tests {
         drop(scheduler(&rig_path));
         let source = Connection::open(&staged).unwrap();
         let rig = Connection::open(&rig_path).unwrap();
-        let summary = psf_guard_sync::commands::sync::sync_planning(
+        let summary = crate::commands::sync::sync_planning(
             &source,
             &rig,
-            &psf_guard_sync::commands::sync::PlanningOptions {
+            &crate::commands::sync::PlanningOptions {
                 dry_run: false,
                 project_filter: None,
-                destination: psf_guard_sync::commands::sync::SyncDestination::Scheduler,
+                destination: crate::commands::sync::SyncDestination::Scheduler,
                 deletions: Default::default(),
             },
         )

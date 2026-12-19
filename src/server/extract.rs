@@ -8,7 +8,7 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
-use axum::extract::{FromRequestParts, RawPathParams};
+use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::StatusCode;
 
@@ -60,17 +60,7 @@ where
     type Rejection = (StatusCode, String);
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let raw = RawPathParams::from_request_parts(parts, state)
-            .await
-            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-        let db_id = raw
-            .iter()
-            .find(|(k, _)| *k == "db_id")
-            .map(|(_, v)| v.to_string())
-            .ok_or((
-                StatusCode::BAD_REQUEST,
-                "route is missing required {db_id} segment".to_string(),
-            ))?;
+        let db_id = psf_guard_core::route_database::database_id(parts, state).await?;
         state.get_database(&db_id).map(DbContext).ok_or((
             StatusCode::NOT_FOUND,
             format!("unknown database: {}", db_id),

@@ -1,6 +1,6 @@
 //! Managing remote PSF Guard peers, and syncing with one from the UI.
 //!
-//! `remote_sync` is the receiving half of the protocol and `sync_client` the
+//! The server's `remote_sync` is the receiving half of the protocol and `crate::client` the
 //! sending half; this is the surface that lets someone drive the sending half
 //! from a browser instead of a terminal.
 //!
@@ -22,10 +22,8 @@ use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
-use crate::{
-    server::state::AppState,
-    server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
-};
+use crate::client::{sync_remote, RemoteDirection, RemoteSyncOptions};
+use crate::host::{PeerSyncHost, SyncCatalog as _};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, PeerEntry};
@@ -83,7 +81,7 @@ pub struct PeerCheck {
 pub struct RemoteSyncRequest {
     pub peer_id: String,
     /// `pull`, `push_planning`, or `push_grades`.
-    #[ts(as = "psf_guard_sync::scheduler_sync::SchedulerSyncKind")]
+    #[ts(as = "crate::scheduler_sync::SchedulerSyncKind")]
     pub direction: String,
     #[serde(default = "default_true")]
     #[ts(optional, as = "Option<_>")]
@@ -121,8 +119,8 @@ pub struct RemoteSyncResult {
     pub deleted_templates: Vec<String>,
 }
 
-pub async fn list_peers(
-    State(state): State<Arc<AppState>>,
+pub async fn list_peers<S: psf_guard_core::host::ServerSettings>(
+    State(state): State<Arc<S>>,
 ) -> Result<Json<ApiResponse<Vec<PeerSummary>>>, AppError> {
     Ok(Json(ApiResponse::success(
         load_registry(&state)?
@@ -133,8 +131,8 @@ pub async fn list_peers(
     )))
 }
 
-pub async fn add_peer(
-    State(state): State<Arc<AppState>>,
+pub async fn add_peer<S: psf_guard_core::host::ServerSettings>(
+    State(state): State<Arc<S>>,
     Json(request): Json<UpsertPeerRequest>,
 ) -> Result<Json<ApiResponse<PeerSummary>>, AppError> {
     // Storing a credential and a URL this server will then send it to is
@@ -216,8 +214,8 @@ pub async fn add_peer(
     Ok(Json(ApiResponse::success(PeerSummary::from(&entry))))
 }
 
-pub async fn update_peer(
-    State(state): State<Arc<AppState>>,
+pub async fn update_peer<S: psf_guard_core::host::ServerSettings>(
+    State(state): State<Arc<S>>,
     Path(peer_id): Path<String>,
     Json(request): Json<UpsertPeerRequest>,
 ) -> Result<Json<ApiResponse<PeerSummary>>, AppError> {
@@ -257,8 +255,8 @@ pub async fn update_peer(
     Ok(Json(ApiResponse::success(summary)))
 }
 
-pub async fn remove_peer(
-    State(state): State<Arc<AppState>>,
+pub async fn remove_peer<S: psf_guard_core::host::ServerSettings>(
+    State(state): State<Arc<S>>,
     Path(peer_id): Path<String>,
 ) -> Result<Json<ApiResponse<bool>>, AppError> {
     let registry_path = require_registry_path(&state)?;
@@ -274,12 +272,12 @@ pub async fn remove_peer(
 
 /// Ask a peer who it is. Reachability is a normal answer, not an error: the
 /// UI shows the reason beside the peer rather than a failed request.
-pub async fn check_peer(
-    State(state): State<Arc<AppState>>,
+pub async fn check_peer<S: PeerSyncHost>(
+    State(state): State<Arc<S>>,
     Path(peer_id): Path<String>,
 ) -> Result<Json<ApiResponse<PeerCheck>>, AppError> {
     let peer = find_peer(&state, &peer_id)?;
-    let client = match crate::server::sync_client::SyncClient::new(&peer.base_url, &peer.token) {
+    let client = match crate::client::SyncClient::new(&peer.base_url, &peer.token) {
         Ok(client) => client,
         Err(error) => return Ok(Json(ApiResponse::success(unreachable(error)))),
     };
@@ -301,7 +299,7 @@ pub async fn check_peer(
     };
     // The peer answers again: an activation that missed it goes now.
     if check.reachable {
-        psf_guard_director::peer_reached(&state, &peer.id);
+        state.peer_reached(&peer.id);
     }
     Ok(Json(ApiResponse::success(check)))
 }
@@ -310,13 +308,15 @@ pub async fn check_peer(
 ///
 /// Defaults are the cautious ones — dry run, reviewed grades only — so an
 /// omitted field can never write more than the caller asked for.
-pub async fn sync_with_peer(
-    State(state): State<Arc<AppState>>,
+pub async fn sync_with_peer<S: PeerSyncHost>(
+    State(state): State<Arc<S>>,
     Path(db_id): Path<String>,
     Json(request): Json<RemoteSyncRequest>,
 ) -> Result<Json<ApiResponse<RemoteSyncResult>>, AppError> {
-    let context = state.get_database(&db_id).ok_or(AppError::NotFound)?;
-    let peer = find_peer(&state, &request.peer_id)?;
+    let context = state.sync_catalog(&db_id).ok_or(AppError::NotFound)?;
+    let context_id = context.catalog().id.clone();
+    let database_path = context.catalog().database_path.clone();
+    let peer = find_peer(&*state, &request.peer_id)?;
     let direction = match request.direction.as_str() {
         "pull" => RemoteDirection::Pull,
         "push_planning" => RemoteDirection::PushPlanning,
@@ -330,9 +330,9 @@ pub async fn sync_with_peer(
     // A dry run is the page's preview: a newer one from the same database
     // stops it. A sync that writes is a person's work.
     let preview = request.dry_run.then(|| {
-        state.jobs.previews.peer_sync.start(
+        state.peer_sync_previews().start(
             state.as_ref(),
-            context.id.clone(),
+            context_id.clone(),
             format!("Previewing a sync with {}", peer.name),
         )
     });
@@ -347,16 +347,14 @@ pub async fn sync_with_peer(
     let _guard = if request.dry_run {
         None
     } else {
-        Some(state.transfers.apply_lock.lock().await)
+        Some(state.transfer_apply_lock().lock().await)
     };
     // The calibration frames before a pull, so flat measuring is asked only
     // for the rigs it touched.
     let flats_before = if !request.dry_run && direction == RemoteDirection::Pull {
-        let path = context.database_path.clone();
+        let path = database_path.clone();
         tokio::task::spawn_blocking(move || {
-            crate::server::flat_measure::rig_state_at(&psf_guard_core::catalog::CatalogKey::of(
-                &path,
-            ))
+            S::rig_state_at(&psf_guard_core::catalog::CatalogKey::of(&path))
         })
         .await
         .ok()
@@ -367,8 +365,7 @@ pub async fn sync_with_peer(
     // What keeps a pull from deleting a local project the peer deleted.
     // An apply reads the peer again, so it holds to the preview's list.
     let deletions = if direction == RemoteDirection::Pull {
-        let mut rules =
-            crate::server::project_removal::sync_deletion_rules(&state, Some(&context.id)).await?;
+        let mut rules = state.deletion_rules(Some(&context_id)).await?;
         if !request.dry_run {
             rules.previewed = Some(
                 request
@@ -384,8 +381,8 @@ pub async fn sync_with_peer(
     };
     let sync = sync_remote(RemoteSyncOptions {
         direction,
-        local_path: std::path::PathBuf::from(&context.database_path),
-        local_id: context.id.clone(),
+        local_path: std::path::PathBuf::from(&database_path),
+        local_id: context_id.clone(),
         peer_url: peer.base_url.clone(),
         peer_token: peer.token.clone(),
         peer_catalog: peer.catalog_id.clone(),
@@ -416,34 +413,27 @@ pub async fn sync_with_peer(
         // A pull just wrote rows this database serves; drop the caches built
         // from the old contents.
         context.clear_directory_tree_cache();
-        let _ = context.ensure_cache_available();
+        context.ensure_cache_available();
         // Planning forgets each project the pull deleted because the peer's
         // catalog deleted it.
-        crate::server::project_removal::forget_synced_deletions(
-            &state,
-            &context.id,
-            &outcome.deleted_project_guids,
-        )
-        .await;
+        state
+            .forget_synced_deletions(&context_id, &outcome.deleted_project_guids)
+            .await;
     }
     // The peer answered; an activation that missed it goes once this sync
     // lets go of the apply lock. Not after a pull that wrote: the site's
     // rows may have replaced the activated ones here, and sending them back
     // would mark as sent an activation the site never got.
     if request.dry_run || direction != RemoteDirection::Pull {
-        psf_guard_director::peer_reached(&state, &peer.id);
+        state.peer_reached(&peer.id);
     }
     if !request.dry_run && direction == RemoteDirection::Pull {
-        state.jobs.auto_stacks.touch_database(
-            &context.id,
-            psf_guard_stack_preview::automatic::RefreshReason::Sync,
-        );
-        crate::server::quality_arrival::note_arrival(&state, &context.id);
-        crate::server::calibration_quality::request(&state, &context.key());
-        let (flat_state, path) = (Arc::clone(&state), context.database_path.clone());
+        state.refresh_stacks_after_sync(&context_id);
+        state.note_synced_arrival(&context_id);
+        state.grade_synced_calibration(&context.catalog().key());
+        let (flat_state, path) = (Arc::clone(&state), database_path.clone());
         let _ = tokio::task::spawn_blocking(move || {
-            crate::server::flat_measure::queue_change(
-                &flat_state,
+            flat_state.queue_synced_flat_measuring(
                 &psf_guard_core::catalog::CatalogKey::of(&path),
                 flats_before.as_ref(),
                 true,
@@ -471,13 +461,9 @@ fn pairing_code(request: &UpsertPeerRequest) -> Option<&str> {
 
 /// Exchange a pairing code at `base_url` for this server's credential
 /// there. The peer lists this server under its host name.
-async fn pair(
-    base_url: &str,
-    code: &str,
-) -> Result<crate::server::sync_client::RemotePairing, AppError> {
-    let client_name =
-        psf_guard_workers::remote_work::machine_name().unwrap_or_else(|| "PSF Guard".into());
-    crate::server::sync_client::SyncClient::new(base_url, "")
+async fn pair(base_url: &str, code: &str) -> Result<crate::client::RemotePairing, AppError> {
+    let client_name = psf_guard_core::machine::name().unwrap_or_else(|| "PSF Guard".into());
+    crate::client::SyncClient::new(base_url, "")
         .map_err(|error| AppError::BadRequest(error.to_string()))?
         .pair(code, &client_name)
         .await
@@ -496,7 +482,10 @@ fn unreachable(error: anyhow::Error) -> PeerCheck {
     }
 }
 
-fn find_peer(state: &AppState, peer_id: &str) -> Result<PeerEntry, AppError> {
+fn find_peer<S: psf_guard_core::host::ServerSettings + ?Sized>(
+    state: &S,
+    peer_id: &str,
+) -> Result<PeerEntry, AppError> {
     load_registry(state)?
         .peers
         .into_iter()
@@ -506,14 +495,10 @@ fn find_peer(state: &AppState, peer_id: &str) -> Result<PeerEntry, AppError> {
 
 /// Every registered peer, or none when this server keeps no registry. Director
 /// activation reads this to know which rig databases live on another PSF Guard.
-pub(crate) fn registered_peers(state: &AppState) -> Vec<PeerEntry> {
-    let Some(path) = state
-        .registry
-        .path
-        .read()
-        .ok()
-        .and_then(|path| path.clone())
-    else {
+pub fn registered_peers<S: psf_guard_core::host::ServerSettings + ?Sized>(
+    state: &S,
+) -> Vec<PeerEntry> {
+    let Some(path) = state.registry_path() else {
         return vec![];
     };
     DbRegistry::load_or_init(&path)
@@ -521,7 +506,9 @@ pub(crate) fn registered_peers(state: &AppState) -> Vec<PeerEntry> {
         .unwrap_or_default()
 }
 
-fn load_registry(state: &AppState) -> Result<DbRegistry, AppError> {
+fn load_registry<S: psf_guard_core::host::ServerSettings + ?Sized>(
+    state: &S,
+) -> Result<DbRegistry, AppError> {
     let path = require_registry_path(state)?;
     DbRegistry::load_or_init(&path)
         .map_err(|error| AppError::InternalError(format!("loading registry: {error}")))

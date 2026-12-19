@@ -86,7 +86,7 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Design proposed (2026-12-19): sync, calibration and catalog crates, in that order, after one shared catalog extractor in core |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; calibration and catalog crates next |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
@@ -606,13 +606,65 @@ tests, and the binaries.
 Each crate follows the pattern items 38 and 39 set: a host trait made of
 core's `InteractiveWork`, `ServerRuntime` and `ServerSettings` plus the
 few accessors the crate needs, routes generic over that trait, and one
-catalog extractor. Before the first move, one extractor in core should
-replace stack previews' `RouteCatalog` and Studio's `StudioCatalog`, so
-every crate opens a catalog from a route the same way.
+catalog extractor. Every extractor reads the slug with
+`psf_guard_core::route_database::database_id`, which answers 400 for a
+route mounted without `{db_id}`; the server's `DbContext`, stack
+previews' `RouteCatalog` and Studio's `StudioCatalog` do so since
+2026-12-19. One generic extractor in core cannot serve them all: a
+crate may not implement core's lookup trait for every host of its own
+(the orphan rule), so each crate keeps its own extractor around the
+shared reader.
 
 Order: sync first, since its crate exists and its edge is the cleanest;
 then calibration; then the catalog group, which is the largest and
 reads the most state. Each is one PR.
+
+The sync move started on 2026-12-19. The registry file's lock became
+`psf_guard_core::db_registry::RegistryLock`, reached through
+`ServerSettings::registry_lock`. Pairing moved to
+`psf_guard_sync::pairing` behind `psf_guard_sync::host::SyncHost`, which
+gives the pairing codes, the remote audit log, and opening a catalog
+from its registry entry before putting it in use.
+
+What remains reads Guard's follow-ups after frames arrive. Peer sync,
+Target Scheduler sync (`ts_sync`, `scheduler_sync_run`), remote upload
+and import each run some of these, in their own order and under their
+own conditions: clear the folder index, refresh stacks, note frames for
+quality scans, grade calibration, queue flat measuring (from the flat
+state before the sync), and forget projects the sync deleted. Merging
+them into one hook would change what each path does. Instead,
+`SyncHost` gains one method per follow-up, and a `SyncCatalog` trait,
+implemented by the server's `DatabaseContext`, gives the catalog's own
+steps (`clear_directory_tree_cache`, `ensure_cache_available`,
+`register_remote_image_arrivals`). Each path then calls the same steps
+in the same order as before.
+
+Moved so far: the catalog bundle's wire format (`psf_guard_sync::bundle`),
+the client that syncs with another server (`psf_guard_sync::client`),
+transfer previews (`psf_guard_sync::previews`), and the Target Scheduler
+sync run (`psf_guard_sync::scheduler_sync_run`). The run reaches the
+server through `psf_guard_sync::host::SchedulerSyncHost`, a trait apart
+from `SyncHost` with one method per follow-up, and its catalogs through
+`SyncCatalog`. The SQLite error checks it shares with remote sync are in
+`psf_guard_core::scheduler_connection`. The scheduled Target Scheduler
+syncs and imports (`psf_guard_sync::ts_sync_run`) reach the server
+through `TsSyncHost`: their job records and runners, the transfer lock,
+the director's planning retry, and flat measuring for every rig. The
+database-management check is `ServerSettings::require_database_management`.
+Peer sync (`psf_guard_sync::peers`) reaches the server through
+`PeerSyncHost`: the page's previews and the director's notice that a
+peer answered. The transfer lock is `SchedulerSyncHost::transfer_apply_lock`,
+shared by every sync that writes. The `/sync/v1` routes that remote
+clients call (`psf_guard_sync::remote_sync`, with `rig_plugins`) reach
+the server through `RemoteSyncHost`: every open catalog, and the stores
+of remote previews, exports, Sync plugin contacts and transfer previews.
+`SyncCatalog` gives a catalog's remote access settings. Remote upload
+(`psf_guard_sync::remote_upload`, `remote_upload_layout`) reaches the
+server through `RemoteUploadHost`, for the steps after an image arrives,
+and finds its catalog with `psf_guard_sync::route_catalog::SyncRouteCatalog`.
+Flat-history exchange (`psf_guard_sync::flat_history`) uses the same
+traits. With it the sync group is in the crate (2026-12-19). Next: the
+calibration crate, then the catalog group.
 
 ### Split `crates/core` into domain crates
 

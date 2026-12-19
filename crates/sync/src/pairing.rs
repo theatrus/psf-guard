@@ -22,11 +22,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::server::state::AppState;
+use crate::host::SyncHost;
+use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::RemoteClientKind;
-use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
 
 /// Pairing codes die after an hour, matching chatstronomy's TTL: long
 /// enough to walk to the telescope machine, short enough that a leaked
@@ -149,16 +149,16 @@ pub struct IssueQuery {
 
 /// `POST /api/databases/{db_id}/pairing-token[?kind=peer]` — operator-side,
 /// an editor's. Without `kind` the code pairs a Sync plugin, as before.
-pub async fn issue_pairing_token_route(
-    State(state): State<Arc<AppState>>,
+pub async fn issue_pairing_token_route<S: SyncHost>(
+    State(state): State<Arc<S>>,
     Path(db_id): Path<String>,
     Query(query): Query<IssueQuery>,
 ) -> Result<Json<ApiResponse<PairingCode>>, AppError> {
     require_registry_path(&state)?;
-    if !state.databases.read().unwrap().contains_key(&db_id) {
+    if !state.database_is_open(&db_id) {
         return Err(AppError::NotFound);
     }
-    let (pairing_token, expires_at) = state.remote.pairing.issue(&db_id, query.kind)?;
+    let (pairing_token, expires_at) = state.pairing().issue(&db_id, query.kind)?;
     Ok(Json(ApiResponse::success(PairingCode {
         pairing_token,
         expires_at,
@@ -196,16 +196,15 @@ pub struct PairResult {
 /// entire authorization: an editor minted it on this server, and it dies
 /// on first use. Each pairing mints its own credential — other paired
 /// clients keep working, and the operator revokes them one by one.
-pub async fn pair_route(
-    State(state): State<Arc<AppState>>,
+pub async fn pair_route<S: SyncHost>(
+    State(state): State<Arc<S>>,
     headers: axum::http::HeaderMap,
     Json(request): Json<PairRequest>,
 ) -> Result<Json<ApiResponse<PairResult>>, AppError> {
-    use crate::server::database_context::DatabaseContext;
     use psf_guard_core::db_registry::{DbRegistry, RemoteImageUploadConfig};
 
     let audit = |db_id: &str, outcome, detail: Option<&str>| {
-        state.remote.audit.record(
+        state.remote_audit().record(
             db_id,
             AuditAction::Pair,
             outcome,
@@ -227,13 +226,12 @@ pub async fn pair_route(
     // code's kind, as plugins older than this did.
     let caller = request.client_kind.or_else(|| {
         headers
-            .contains_key(psf_guard_sync::sync_plugin::PLUGIN_VERSION_HEADER)
+            .contains_key(crate::sync_plugin::PLUGIN_VERSION_HEADER)
             .then_some(RemoteClientKind::Plugin)
     });
-    if let (Some(caller), Some(issued_for)) = (
-        caller,
-        state.remote.pairing.kind_of(&request.pairing_token)?,
-    ) && caller != issued_for
+    if let (Some(caller), Some(issued_for)) =
+        (caller, state.pairing().kind_of(&request.pairing_token)?)
+        && caller != issued_for
     {
         audit(
             "-",
@@ -254,7 +252,7 @@ pub async fn pair_route(
             .into(),
         ));
     }
-    let Some((db_id, kind)) = state.remote.pairing.consume(&request.pairing_token)? else {
+    let Some((db_id, kind)) = state.pairing().consume(&request.pairing_token)? else {
         audit("-", AuditOutcome::Refused, Some("unknown or expired code"));
         return Err(AppError::Forbidden(
             "pairing code is unknown, expired, or already used".into(),
@@ -262,7 +260,7 @@ pub async fn pair_route(
     };
 
     let registry_path = require_registry_path(&state)?;
-    let _registry_guard = state.registry.write.lock().await;
+    let _registry_guard = state.registry_lock().lock().await;
     let mut registry = DbRegistry::load_or_init(&registry_path)
         .map_err(|error| AppError::InternalError(format!("loading registry: {error}")))?;
     let Some(entry) = registry
@@ -298,14 +296,11 @@ pub async fn pair_route(
     }
     let entry = entry.clone();
 
-    let context = Arc::new(
-        DatabaseContext::from_entry(&entry, state.storage_roots.clone())
-            .map_err(|error| AppError::InternalError(format!("reopening database: {error}")))?,
-    );
+    let opened = state.open_database(&entry)?;
     registry
         .save(&registry_path)
         .map_err(|error| AppError::InternalError(format!("persisting registry: {error}")))?;
-    state.add_database(context);
+    state.use_database(opened);
 
     audit(&db_id, AuditOutcome::Ok, Some(client_name));
     tracing::info!("remote client \"{client_name}\" paired with catalog {db_id}");
@@ -315,22 +310,21 @@ pub async fn pair_route(
         client_uuid,
         token,
         product: "PSF Guard",
-        product_version: env!("CARGO_PKG_VERSION"),
+        product_version: psf_guard_core::VERSION,
     })))
 }
 
 /// `DELETE /api/databases/{db_id}/clients/{client_uuid}` — revoke one
 /// paired client. An editor's, as issuing a code is. Other
 /// clients and the legacy manual key keep working.
-pub async fn revoke_client_route(
-    State(state): State<Arc<AppState>>,
+pub async fn revoke_client_route<S: SyncHost>(
+    State(state): State<Arc<S>>,
     Path((db_id, client_uuid)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<bool>>, AppError> {
-    use crate::server::database_context::DatabaseContext;
     use psf_guard_core::db_registry::DbRegistry;
 
     let registry_path = require_registry_path(&state)?;
-    let _registry_guard = state.registry.write.lock().await;
+    let _registry_guard = state.registry_lock().lock().await;
     let mut registry = DbRegistry::load_or_init(&registry_path)
         .map_err(|error| AppError::InternalError(format!("loading registry: {error}")))?;
     let Some(entry) = registry
@@ -348,14 +342,11 @@ pub async fn revoke_client_route(
         return Err(AppError::NotFound);
     }
     let entry = entry.clone();
-    let context = Arc::new(
-        DatabaseContext::from_entry(&entry, state.storage_roots.clone())
-            .map_err(|error| AppError::InternalError(format!("reopening database: {error}")))?,
-    );
+    let opened = state.open_database(&entry)?;
     registry
         .save(&registry_path)
         .map_err(|error| AppError::InternalError(format!("persisting registry: {error}")))?;
-    state.add_database(context);
+    state.use_database(opened);
     tracing::info!("revoked paired client {client_uuid} on catalog {db_id}");
     Ok(Json(ApiResponse::success(true)))
 }

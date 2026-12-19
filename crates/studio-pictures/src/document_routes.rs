@@ -48,17 +48,7 @@ impl<S: StudioHost> axum::extract::FromRequestParts<Arc<S>> for StudioCatalog {
         state: &Arc<S>,
     ) -> Result<Self, Self::Rejection> {
         use axum::http::StatusCode;
-        let raw = axum::extract::RawPathParams::from_request_parts(parts, state)
-            .await
-            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-        let id = raw
-            .iter()
-            .find(|(key, _)| *key == "db_id")
-            .map(|(_, value)| value.to_string())
-            .ok_or((
-                StatusCode::BAD_REQUEST,
-                "route is missing required {db_id} segment".to_string(),
-            ))?;
+        let id = psf_guard_core::route_database::database_id(parts, state).await?;
         let home = state
             .studio_home(&id)
             .ok_or((StatusCode::NOT_FOUND, format!("Database '{id}' not found")))?;

@@ -174,7 +174,7 @@ fn unambiguous_sample_path(
     let filename = sample.metadata_path.rsplit(['/', '\\']).next()?;
     let paths = tree.find_file(filename)?;
     let sanitized_target =
-        super::remote_upload::upload_directory_component(&sample.target, "Unknown Target");
+        crate::remote_upload::upload_directory_component(&sample.target, "Unknown Target");
     let mut candidates = paths
         .iter()
         .filter(|path| {
@@ -221,12 +221,12 @@ fn templates_from_sample(root: &Path, path: &Path, sample: &CatalogLayoutSample)
 
     for component in &components {
         let target_match = component.eq_ignore_ascii_case(&sample.target)
-            || component.eq_ignore_ascii_case(&super::remote_upload::upload_directory_component(
+            || component.eq_ignore_ascii_case(&crate::remote_upload::upload_directory_component(
                 &sample.target,
                 "Unknown Target",
             ));
         let project_match = component.eq_ignore_ascii_case(&sample.project)
-            || component.eq_ignore_ascii_case(&super::remote_upload::upload_directory_component(
+            || component.eq_ignore_ascii_case(&crate::remote_upload::upload_directory_component(
                 &sample.project,
                 "Unknown Project",
             ));
@@ -242,7 +242,7 @@ fn templates_from_sample(root: &Path, path: &Path, sample: &CatalogLayoutSample)
         } else if !sample.filter.trim().is_empty()
             && (component.eq_ignore_ascii_case(&sample.filter)
                 || component.eq_ignore_ascii_case(
-                    &super::remote_upload::upload_directory_component(&sample.filter, "NONE"),
+                    &crate::remote_upload::upload_directory_component(&sample.filter, "NONE"),
                 ))
         {
             vec![("%FILTER%".to_string(), false, false)]

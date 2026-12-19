@@ -3,9 +3,9 @@
 
 use super::activation::activated;
 use super::*;
-use crate::server::remote_sync;
 use axum::routing::{get, post};
 use psf_guard_core::db_registry::{DbEntry, DbRegistry, PeerEntry, RemoteImageUploadConfig};
+use psf_guard_sync::remote_sync;
 
 const TOKEN: &str = "observatory-key-long-enough-to-pass";
 
@@ -377,7 +377,7 @@ async fn a_site_offline_at_apply_is_not_sent_until_it_answers_then_gets_it_once(
     registry.peers[0].name = "observatory-pi".into();
     registry.save(&registry_path).unwrap();
     assert_eq!(projects(&peer_db), 0);
-    let checked = crate::server::peers::check_peer(
+    let checked = psf_guard_sync::peers::check_peer(
         axum::extract::State(a.f.state.clone()),
         axum::extract::Path("obs".to_string()),
     )
@@ -582,7 +582,7 @@ async fn a_peer_pull_deletes_only_what_its_preview_listed() {
     let sync = |body: Value| {
         let state = Arc::clone(&a.f.state);
         async move {
-            crate::server::peers::sync_with_peer(
+            psf_guard_sync::peers::sync_with_peer(
                 axum::extract::State(state),
                 axum::extract::Path("rig".to_string()),
                 axum::Json(serde_json::from_value(body).unwrap()),
