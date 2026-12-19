@@ -45,7 +45,6 @@ pub mod imported_copies;
 pub mod job_text;
 pub mod jobs;
 pub(crate) mod listener;
-pub mod master_cleanup;
 pub mod mcp;
 pub mod mosaic_scope;
 pub mod noise_model;

@@ -45,8 +45,6 @@ pub trait StackCatalogs: Send + Sync + 'static {
 pub trait StackUpkeep: Send + Sync + 'static {
     /// Whether a person paused the quality analysis of this catalog.
     fn quality_paused(&self, ctx: &dyn StackCatalog) -> bool;
-    /// Removes calibration master files left by interrupted builds.
-    fn sweep_masters(&self, ctx: &dyn StackCatalog, now: std::time::SystemTime) -> usize;
     /// Whether the Seiza noise model is installed, and its state.
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall;
 }

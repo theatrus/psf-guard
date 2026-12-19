@@ -670,6 +670,9 @@ The calibration move started on 2026-12-19. The folder layout below each
 catalog's roots (`storage`, with its `relocate` step) moved to
 `psf_guard_core::storage`, since the calibration and catalog crates both
 read it.
+`master_cleanup` went to the stack-preview crate rather than calibration:
+it removes the masters stack builds write and waits for the stack line's
+maintenance permit, so `StackUpkeep::sweep_masters` is gone.
 
 ### Split `crates/core` into domain crates
 

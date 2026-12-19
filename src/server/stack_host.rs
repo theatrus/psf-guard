@@ -303,13 +303,6 @@ impl StackUpkeep for AppState {
             })
     }
 
-    fn sweep_masters(&self, catalog: &dyn StackCatalog, now: std::time::SystemTime) -> usize {
-        self.get_database(catalog.catalog().id.as_str())
-            .map_or(0, |ctx| {
-                crate::server::master_cleanup::sweep(self, &ctx, now)
-            })
-    }
-
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
         crate::server::noise_model::install_state(self)
     }

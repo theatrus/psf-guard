@@ -20,6 +20,7 @@ mod janitor;
 pub mod journal;
 mod line_work;
 pub mod live;
+pub mod master_cleanup;
 pub use live::LiveStackPreview;
 pub(crate) mod canvas_astrometry;
 mod mono_build;
@@ -3026,7 +3027,7 @@ fn sweep_database<S: StackHost>(state: &S, ctx: &dyn StackCatalog) {
     state
         .stack_previews()
         .prune_cache(ctx.catalog().stack_root.as_path());
-    state.sweep_masters(ctx, std::time::SystemTime::now());
+    master_cleanup::sweep(state, ctx.catalog(), std::time::SystemTime::now());
 }
 
 /// Every `<prefix>*.json` index in a folder, or the first that could not be

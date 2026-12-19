@@ -35,8 +35,8 @@
 //!
 //! A removed master that is needed again is built again from its frames.
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
+use crate::host::StackHost;
+use psf_guard_core::catalog::Catalog;
 use psf_guard_core::storage;
 use psf_stacking::calibration::{self, RecordedMasterFile};
 use std::collections::{HashMap, HashSet};
@@ -63,7 +63,7 @@ pub struct MasterCandidate {
 
 /// Remove half-written files and replaced masters from one database's
 /// master folder. Returns how many files went.
-pub fn sweep(state: &AppState, ctx: &DatabaseContext, now: SystemTime) -> usize {
+pub fn sweep<H: StackHost>(state: &H, ctx: &Catalog, now: SystemTime) -> usize {
     let folder = storage::calibration_masters(&ctx.calibration_root);
     let debris: Vec<PathBuf> = std::fs::read_dir(&folder)
         .into_iter()
@@ -82,7 +82,7 @@ pub fn sweep(state: &AppState, ctx: &DatabaseContext, now: SystemTime) -> usize 
         return 0;
     }
     // A build reads masters and writes staged files: none may run meanwhile.
-    let Some(_no_build) = state.jobs.stack_previews.try_maintenance_permit() else {
+    let Some(_no_build) = state.stack_previews().try_maintenance_permit() else {
         return 0;
     };
     // A build may have reused one since it was chosen.
@@ -105,7 +105,7 @@ pub fn sweep(state: &AppState, ctx: &DatabaseContext, now: SystemTime) -> usize 
 
 /// Masters in `folder` that a newer master from the same frames replaced,
 /// unused for a day and named by no stack.
-fn replaced_masters(ctx: &DatabaseContext, folder: &Path, now: SystemTime) -> Vec<PathBuf> {
+fn replaced_masters(ctx: &Catalog, folder: &Path, now: SystemTime) -> Vec<PathBuf> {
     let Some(masters) = masters_in_folder(ctx, folder) else {
         return Vec::new();
     };
@@ -136,7 +136,7 @@ fn replaced_masters(ctx: &DatabaseContext, folder: &Path, now: SystemTime) -> Ve
 /// Masters of one database the disk limit may remove, least recently used
 /// first, those no stack names first of all. Only files in its master
 /// folder, recorded and rebuildable.
-pub fn lru_candidates(ctx: &DatabaseContext, now: SystemTime) -> Vec<MasterCandidate> {
+pub fn lru_candidates(ctx: &Catalog, now: SystemTime) -> Vec<MasterCandidate> {
     let folder = storage::calibration_masters(&ctx.calibration_root);
     let Some(masters) = masters_in_folder(ctx, &folder) else {
         return Vec::new();
@@ -167,10 +167,7 @@ pub fn lru_candidates(ctx: &DatabaseContext, now: SystemTime) -> Vec<MasterCandi
 /// (a content hash, so a moved folder still matches), with their records.
 /// `None` when nothing may be removed: the catalog cannot record a master
 /// again, cannot be read, or records none of the files here.
-fn masters_in_folder(
-    ctx: &DatabaseContext,
-    folder: &Path,
-) -> Option<Vec<(PathBuf, RecordedMasterFile)>> {
+fn masters_in_folder(ctx: &Catalog, folder: &Path) -> Option<Vec<(PathBuf, RecordedMasterFile)>> {
     {
         // The shared connection says whether a removed master could be
         // recorded again; it is only borrowed when free.
@@ -277,7 +274,7 @@ pub fn referenced_labels(stack_root: &Path) -> Option<HashSet<String>> {
 /// The projects whose latest stacks use each master, by file name: read
 /// from each project's latest-stack index as text. An index that cannot be
 /// read adds nothing.
-pub(crate) fn projects_by_label(stack_root: &Path) -> HashMap<String, Vec<i32>> {
+pub fn projects_by_label(stack_root: &Path) -> HashMap<String, Vec<i32>> {
     let mut projects: HashMap<String, Vec<i32>> = HashMap::new();
     let Ok(entries) = std::fs::read_dir(storage::stacks(stack_root)) else {
         return projects;
@@ -421,8 +418,8 @@ mod tests {
 
     struct Fixture {
         _temp: tempfile::TempDir,
-        state: AppState,
-        ctx: DatabaseContext,
+        state: crate::test_host::TestHost,
+        ctx: crate::test_host::TestCatalog,
         folder: PathBuf,
     }
 
@@ -438,13 +435,11 @@ mod tests {
         psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
         let images = temp.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
-        let ctx = DatabaseContext::new(
+        let ctx = crate::test_host::TestCatalog::new(
             "db".into(),
             "Db".into(),
             database.to_string_lossy().into_owned(),
-            crate::server::database_context::DatabaseFolders::images(vec![images
-                .to_string_lossy()
-                .into_owned()]),
+            vec![images.to_string_lossy().into_owned()],
             temp.path().join("cache"),
         )
         .unwrap();
@@ -486,7 +481,9 @@ mod tests {
                 aged(&path, 60);
             }
         }
-        let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+        let state = crate::test_host::TestHost::new_for_test(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
         Fixture {
             _temp: temp,
             state,

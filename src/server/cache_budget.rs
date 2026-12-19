@@ -561,11 +561,11 @@ struct Candidate {
 /// a week and rebuildable, least recently used first; masters a kept stack
 /// names come last.
 fn master_candidates(folders: &[Folder], device: u64, now: SystemTime) -> Vec<Candidate> {
-    let mut masters: Vec<crate::server::master_cleanup::MasterCandidate> = folders
+    let mut masters: Vec<psf_guard_stack_preview::master_cleanup::MasterCandidate> = folders
         .iter()
         .filter(|folder| folder.holds(StorageKind::Calibration))
         .filter_map(|folder| folder.context.as_ref())
-        .flat_map(|ctx| crate::server::master_cleanup::lru_candidates(ctx, now))
+        .flat_map(|ctx| psf_guard_stack_preview::master_cleanup::lru_candidates(ctx, now))
         // Only what lives on this volume frees space on it.
         .filter(|master| device_of(&master.path) == Some(device))
         .collect();

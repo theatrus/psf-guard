@@ -315,10 +315,6 @@ impl StackUpkeep for TestHost {
         self.quality_paused.load(Ordering::Relaxed)
     }
 
-    fn sweep_masters(&self, _ctx: &dyn StackCatalog, _now: std::time::SystemTime) -> usize {
-        0
-    }
-
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
         psf_guard_workers::seiza_install::SeizaInstall {
             installed: Default::default(),

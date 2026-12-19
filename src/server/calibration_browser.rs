@@ -946,7 +946,7 @@ pub async fn list_masters(
     };
     let ctx = Arc::clone(&ctx.0);
     let catalog = tokio::task::spawn_blocking(move || {
-        let projects = crate::server::master_cleanup::projects_by_label(&ctx.stack_root);
+        let projects = psf_guard_stack_preview::master_cleanup::projects_by_label(&ctx.stack_root);
         let masters = masters
             .into_iter()
             .filter(|master| {
