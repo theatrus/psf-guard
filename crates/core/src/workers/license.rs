@@ -23,7 +23,6 @@ use serde::Serialize;
 use super::board::WorkerIdentity;
 use crate::remote_work::protocol::{SideAnswer, SideKind, SideRequest};
 use crate::remote_work::rc_astro::{self, LicenseCheck};
-use crate::server::state::AppState;
 
 /// How long the server waits for a worker's answer: the check's own limit
 /// on the worker, and time for the worker to pick the request up.
@@ -200,15 +199,19 @@ impl LicenseChecks {
     }
 
     /// Start a check of this server's rc-astro and return at once. The
-    /// runner thread holds the interactive guard: a person started it.
-    pub fn start_local(self: &Arc<Self>, state: &Arc<AppState>) -> CheckStatus {
+    /// runner thread holds `guard`, the server's interactive job guard: a
+    /// person started it.
+    pub fn start_local<G: Send + 'static>(
+        self: &Arc<Self>,
+        guard: impl FnOnce() -> G,
+    ) -> CheckStatus {
         let key = server_key();
         let stop = match self.begin(&key, "this server", None) {
             Ok(stop) => stop,
             Err(running) => return *running,
         };
         let checks = Arc::clone(self);
-        let guard = state.begin_named_interactive_job("an RC-Astro license check");
+        let guard = guard();
         let thread_key = key.clone();
         let spawned = std::thread::Builder::new()
             .name("rc-astro-license".into())

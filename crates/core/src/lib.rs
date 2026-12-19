@@ -59,6 +59,7 @@ pub mod ts_sync;
 pub mod user_preferences;
 pub mod wbpp_output;
 pub mod web_step_defaults;
+pub mod workers;
 pub mod zero_point;
 pub use psf_studio_core::verified_download;
 

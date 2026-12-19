@@ -208,6 +208,7 @@ fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
 /// `Interactive`, automatic work at `Viewed`. An automatic run also waits,
 /// between tiles, while a person's work runs.
 fn lease_noise_model_threads(state: &Arc<AppState>) {
+    workers::set_local_stack_channel(stack_preview::remote_channel::execute);
     let waiting = Arc::downgrade(state);
     workers::set_local_yield(Arc::new(move |stop| {
         if let Some(state) = waiting.upgrade() {

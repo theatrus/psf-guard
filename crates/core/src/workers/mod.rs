@@ -10,7 +10,6 @@ pub mod board;
 pub mod license;
 mod local;
 pub mod rc_astro;
-pub mod routes;
 pub mod tokens;
 
 use std::path::PathBuf;
@@ -47,7 +46,7 @@ pub struct Workers {
 
 /// Finds the tools installed on this server: [`local_tools`], or a test's
 /// stand-ins.
-pub(crate) type ToolSource = Arc<dyn Fn() -> LocalTools + Send + Sync>;
+pub type ToolSource = Arc<dyn Fn() -> LocalTools + Send + Sync>;
 
 impl Default for Workers {
     fn default() -> Self {
@@ -57,7 +56,7 @@ impl Default for Workers {
 
 impl Workers {
     /// Workers on `board`, such as one with short leases.
-    pub(crate) fn with_board(board: Board) -> Self {
+    pub fn with_board(board: Board) -> Self {
         Self {
             board: Arc::new(board),
             tokens: RwLock::new(Vec::new()),
@@ -188,8 +187,8 @@ impl Workers {
     }
 
     /// Use `source` for this server's tools, in place of what is installed.
-    #[cfg(test)]
-    pub(crate) fn set_tool_source(&self, source: ToolSource) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_tool_source(&self, source: ToolSource) {
         *self
             .tools
             .write()
@@ -234,18 +233,33 @@ pub(crate) fn local_tools() -> LocalTools {
             .clone(),
         this_server: true,
         slots: 1,
-        stack_channel: Some(crate::server::stack_preview::remote_channel::execute),
+        stack_channel: *LOCAL_STACK_CHANNEL
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
     }
 }
 
 /// What runs Seiza's models on this server: Seiza, with the ONNX Runtime
 /// path and the GPU choice from Settings as they are now.
 fn local_seiza_models() -> Arc<dyn crate::remote_work::noise_model::Engine> {
-    crate::remote_work::noise_model::SeizaEngine::new(crate::server::noise_model::config())
+    crate::remote_work::noise_model::SeizaEngine::new(
+        crate::remote_work::noise_model::local_config(),
+    )
 }
 
 /// Grants this server's worker its threads from the server's shared budget.
 static LOCAL_COMPUTE: RwLock<Option<crate::remote_work::ComputeSource>> = RwLock::new(None);
+
+/// What stacks a channel on this server's worker; the server sets it.
+static LOCAL_STACK_CHANNEL: RwLock<Option<crate::remote_work::ChannelStacker>> = RwLock::new(None);
+
+/// Have this server's worker stack channels with `stacker`. A server sets
+/// it when it starts; until then this server's worker stacks nothing.
+pub fn set_local_stack_channel(stacker: crate::remote_work::ChannelStacker) {
+    *LOCAL_STACK_CHANNEL
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(stacker);
+}
 
 /// How this server's automatic model runs wait for a person's work.
 static LOCAL_YIELD: RwLock<Option<crate::remote_work::YieldHook>> = RwLock::new(None);

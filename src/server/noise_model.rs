@@ -9,7 +9,6 @@
 //! for it fails with what to click.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -50,37 +49,7 @@ impl NoiseModelSettingsRequest {
     }
 }
 
-static ONNXRUNTIME: RwLock<Option<PathBuf>> = RwLock::new(None);
-static BOTH_ENGINES: AtomicBool = AtomicBool::new(false);
-
-/// Use `settings` for every run and probe from now on. ONNX Runtime opens
-/// once per process, so a path changed after a run needs a restart; the
-/// capabilities say so.
-pub fn configure(settings: Option<&NoiseModelSettings>) {
-    *ONNXRUNTIME.write().unwrap_or_else(PoisonError::into_inner) = settings
-        .and_then(|settings| settings.onnxruntime.as_deref())
-        .map(str::trim)
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from);
-    BOTH_ENGINES.store(
-        settings.is_some_and(|settings| settings.both_engines),
-        Ordering::Relaxed,
-    );
-}
-
-/// Where this server's ONNX Runtime and models are, whether a model may
-/// use the GPU (Settings › GPU's main switch, as stacking reads it), and
-/// whether it runs on the GPU and the Neural Engine at once.
-pub fn config() -> Config {
-    Config::new(
-        ONNXRUNTIME
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone(),
-        psf_stacking::stacking::gpu::current().enabled,
-    )
-    .with_both_engines(BOTH_ENGINES.load(Ordering::Relaxed))
-}
+pub use crate::remote_work::noise_model::{configure_local as configure, local_config as config};
 
 /// What this server has installed for Seiza's models, and the download
 /// under way: one part of `GET /api/tools/processing`.

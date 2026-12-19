@@ -333,6 +333,23 @@ impl std::fmt::Display for Refusal {
     }
 }
 
+impl axum::response::IntoResponse for Refusal {
+    fn into_response(self) -> axum::response::Response {
+        let status = match self {
+            Refusal::UnknownSession => axum::http::StatusCode::NOT_FOUND,
+            Refusal::NotCurrent => axum::http::StatusCode::CONFLICT,
+            Refusal::Invalid(_) => axum::http::StatusCode::BAD_REQUEST,
+        };
+        (
+            status,
+            axum::Json(psf_guard_api::response::ApiResponse::<()>::error(
+                self.to_string(),
+            )),
+        )
+            .into_response()
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     sessions: HashMap<String, Session>,

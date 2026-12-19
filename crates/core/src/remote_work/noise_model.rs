@@ -196,6 +196,44 @@ impl super::steps::StepRunner for SeizaModelEngine {
     }
 }
 
+/// This server's ONNX Runtime path, from Settings.
+static LOCAL_ONNXRUNTIME: std::sync::RwLock<Option<std::path::PathBuf>> =
+    std::sync::RwLock::new(None);
+/// Whether this server's models run on the GPU and the Neural Engine at once.
+static LOCAL_BOTH_ENGINES: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Use `settings` for every run and probe on this server from now on. ONNX
+/// Runtime opens once per process, so a path changed after a run needs a
+/// restart; the capabilities say so.
+pub fn configure_local(settings: Option<&crate::db_registry::NoiseModelSettings>) {
+    *LOCAL_ONNXRUNTIME
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = settings
+        .and_then(|settings| settings.onnxruntime.as_deref())
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from);
+    LOCAL_BOTH_ENGINES.store(
+        settings.is_some_and(|settings| settings.both_engines),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// Where this server's ONNX Runtime and models are, whether a model may
+/// use the GPU (Settings › GPU's main switch, as stacking reads it), and
+/// whether it runs on the GPU and the Neural Engine at once.
+pub fn local_config() -> Config {
+    Config::new(
+        LOCAL_ONNXRUNTIME
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone(),
+        psf_stacking::stacking::gpu::current().enabled,
+    )
+    .with_both_engines(LOCAL_BOTH_ENGINES.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// Run the step: read `input`, run the model on `threads` threads, and write
 /// the result into `output_dir`.
 pub fn run(
