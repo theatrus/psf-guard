@@ -478,9 +478,14 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       `ServerRuntime`; the planner's `Host` and `StackHost` keep only what
       their feature alone needs. Still to do: one list of catalogs, once
       `StackCatalog` and the planner's `Catalog` shrink to `&Catalog`.
-   4. **Split `handlers`.** Finding a frame's file, the image and
-      artifact caches and the metric merges are not HTTP code; they move
-      to modules named for them, below the routes.
+   4. Done on 2026-12-18: **`handlers` holds only routes.** About 3,500
+      lines that are not HTTP code moved to modules below `server`:
+      `frame_files` (finding a frame's file), `image_artifacts` (cache
+      keys, copies and cached images), `quality_scan_work` (the scan and
+      its metric merges), `registry_edits`, `import_run`,
+      `scheduler_sync_run`, and `run_server_export` in `export_job`.
+      Other modules now reach `handlers` only to mount its routes and for
+      a few response types.
    5. Then the route handlers become generic and `stack_preview` moves to
       its own crate.
    Counted on 2026-12-18 after step 4, by the paths that name them:
