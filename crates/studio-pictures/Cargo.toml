@@ -15,6 +15,9 @@ psf-studio-core = { path = "../psf-studio-core", features = ["noise-model", "cal
 seiza-compose.workspace = true
 seiza-fits.workspace = true
 anyhow = "1.0"
+axum = { version = "0.8", features = ["multipart", "macros"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["full"] }
 rand = "0.10"
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }

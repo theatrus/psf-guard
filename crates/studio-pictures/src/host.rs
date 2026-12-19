@@ -15,4 +15,10 @@ pub trait StudioHost: Send + Sync + 'static {
         database: &str,
         home: &psf_guard_core::catalog::StudioHome,
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError>;
+    /// The Studio folder Settings chose for the open catalog with slug
+    /// `database`; `None` when no open catalog has that slug.
+    fn studio_home(&self, database: &str) -> Option<psf_guard_core::catalog::StudioHome>;
+    /// Deletes what the server prepared and rendered of a deleted picture.
+    /// Runs on a blocking thread.
+    fn forget_studio_renders(&self, database: &str, document_id: &str);
 }

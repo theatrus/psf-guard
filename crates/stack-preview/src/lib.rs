@@ -33,6 +33,7 @@ mod render;
 pub mod sky;
 pub mod stack_image;
 pub mod stretch;
+pub mod studio_flow;
 pub mod studio_render;
 pub mod studio_sources;
 #[cfg(test)]

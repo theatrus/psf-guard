@@ -702,7 +702,7 @@ async fn a_document_of_psf_guard_steps_reads_as_color_processing() {
     let processing: psf_guard_stack_preview::color::StackColorProcessing =
         serde_json::from_str(psf_guard_studio_pictures::processing_setups::DEFAULT_COLOR_SETTINGS)
             .unwrap();
-    let document = psf_guard::server::studio_flow::document_from_processing(
+    let document = psf_guard_stack_preview::studio_flow::document_from_processing(
         "Nebula",
         &processing,
         &[

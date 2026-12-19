@@ -7,40 +7,40 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route(
             "/studio-documents",
-            get(studio_documents::list_route)
-                .post(studio_documents::create_route)
+            get(psf_guard_studio_pictures::document_routes::list_route)
+                .post(psf_guard_studio_pictures::document_routes::create_route)
                 .layer(DefaultBodyLimit::max(
                     psf_guard_studio_pictures::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
                 )),
         )
         .route(
             "/studio-documents/files/{sha}",
-            get(studio_documents::file_route)
-                .head(studio_documents::file_route)
-                .put(studio_documents::upload_route)
+            get(psf_guard_studio_pictures::document_routes::file_route)
+                .head(psf_guard_studio_pictures::document_routes::file_route)
+                .put(psf_guard_studio_pictures::document_routes::upload_route)
                 .layer(DefaultBodyLimit::disable()),
         )
         .route(
             "/studio-documents/{id}",
-            get(studio_documents::record_route)
-                .put(studio_documents::save_route)
-                .patch(studio_documents::rename_route)
-                .delete(studio_documents::delete_route)
+            get(psf_guard_studio_pictures::document_routes::record_route)
+                .put(psf_guard_studio_pictures::document_routes::save_route)
+                .patch(psf_guard_studio_pictures::document_routes::rename_route)
+                .delete(psf_guard_studio_pictures::document_routes::delete_route)
                 .layer(DefaultBodyLimit::max(
                     psf_guard_studio_pictures::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
                 )),
         )
         .route(
             "/studio-documents/{id}/revisions/{revision}",
-            get(studio_documents::revision_route),
+            get(psf_guard_studio_pictures::document_routes::revision_route),
         )
         .route(
             "/studio-documents/{id}/exports",
-            post(studio_documents::export_route),
+            post(psf_guard_studio_pictures::document_routes::export_route),
         )
         .route(
             "/studio-documents/{id}/processing",
-            get(studio_documents::processing_route),
+            get(psf_guard_stack_preview::studio_flow::processing_route),
         )
         // The picture rendered on the server. A draft render and an export
         // are writes; the auth middleware allows them to an editor.

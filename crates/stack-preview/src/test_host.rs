@@ -276,6 +276,17 @@ impl StudioHost for TestHost {
         )
         .map_err(|error| AppError::BadRequest(error.to_string()))
     }
+
+    fn studio_home(&self, database: &str) -> Option<StudioHome> {
+        self.get_database(database)
+            .map(|ctx| ctx.studio_home.clone())
+    }
+
+    fn forget_studio_renders(&self, database: &str, document_id: &str) {
+        if let Some(ctx) = self.get_database(database) {
+            crate::studio_render::sweep::forget(&ctx.cache_dir_path, document_id);
+        }
+    }
 }
 
 impl StackCatalogs for TestHost {

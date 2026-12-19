@@ -4969,6 +4969,8 @@ name = "psf-guard-studio-pictures"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
+ "http-body-util",
  "psf-guard-api",
  "psf-guard-core",
  "psf-stacking",
@@ -4980,6 +4982,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
+ "tokio",
  "ts-rs",
  "uuid",
 ]

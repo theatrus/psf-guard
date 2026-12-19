@@ -87,8 +87,8 @@ pub mod static_file_service;
 pub mod storage;
 pub mod storage_settings;
 pub mod studio_connect;
-pub mod studio_documents;
-pub mod studio_flow;
+#[cfg(test)]
+mod studio_documents_tests;
 pub mod studio_home;
 pub mod sync_client;
 pub mod sync_preview;

@@ -3,11 +3,13 @@
 //! [`psf_studio_core::studio::document_from_color_setup`] works on the settings as
 //! JSON. This module is the typed side: it takes and returns
 //! [`StackColorProcessing`], so a document made here gives the color pipeline
-//! exactly the settings a saved setup would.
+//! exactly the settings a saved setup would. [`processing_route`] answers a
+//! saved picture as those settings.
 
-use psf_guard_stack_preview::color::{StackColorProcessing, StackColorRole};
+use axum::response::IntoResponse;
+
+use crate::color::{StackColorProcessing, StackColorRole};
 use psf_guard_studio_pictures::processing_setups::{ProcessingSetupKind, ProcessingSetupRecord};
-pub use psf_studio_core::color::role_name;
 use psf_studio_core::studio::{
     color_setup_from_document, document_from_color_setup, Document, StudioError,
 };
@@ -26,7 +28,7 @@ pub fn document_from_processing(
     let settings = serde_json::to_value(processing).map_err(refuse)?;
     let names = channels
         .iter()
-        .map(|role| role_name(*role))
+        .map(|role| psf_studio_core::color::role_name(*role))
         .collect::<Result<Vec<_>, _>>()?;
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     document_from_color_setup(name, &settings, &names)
@@ -54,6 +56,38 @@ pub fn document_from_setup(
 /// The color processing settings a document's steps hold.
 pub fn processing_from_document(document: &Document) -> Result<StackColorProcessing, StudioError> {
     serde_json::from_value(color_setup_from_document(document)?).map_err(refuse)
+}
+
+/// `GET /studio-documents/{id}/processing`: the current revision as
+/// PSF Guard's color processing settings, which a Color processing setup
+/// keeps. A document with a step PSF Guard's pipeline does not run is
+/// refused, with the reason.
+pub async fn processing_route<S: psf_guard_studio_pictures::host::StudioHost>(
+    axum::extract::State(state): axum::extract::State<std::sync::Arc<S>>,
+    ctx: psf_guard_studio_pictures::document_routes::StudioCatalog,
+    axum::extract::Path((_db, id)): axum::extract::Path<(String, String)>,
+) -> Result<axum::response::Response, psf_guard_api::error::AppError> {
+    let text = psf_guard_studio_pictures::document_routes::with_store(
+        &state,
+        &ctx,
+        psf_guard_studio_pictures::document_routes::Access::Read,
+        move |store| {
+            let Some(record) = store.record(&id)? else {
+                return Ok(None);
+            };
+            store.revision(&id, record.current().revision)
+        },
+    )
+    .await?
+    .ok_or(psf_guard_api::error::AppError::NotFound)?;
+    let document = psf_studio_core::studio::Document::from_json(&text)
+        .map_err(|error| psf_guard_api::error::AppError::BadRequest(error.to_string()))?;
+    let processing = processing_from_document(&document).map_err(|error| {
+        psf_guard_api::error::AppError::BadRequest(format!(
+            "This document cannot be a Color processing setup: {error}"
+        ))
+    })?;
+    Ok(axum::Json(psf_guard_api::response::ApiResponse::success(processing)).into_response())
 }
 
 #[cfg(test)]

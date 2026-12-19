@@ -162,6 +162,15 @@ impl StudioHost for AppState {
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError> {
         crate::server::studio_home::usable_folder(self, database, home)
     }
+    fn studio_home(&self, database: &str) -> Option<psf_guard_core::catalog::StudioHome> {
+        self.get_database(database)
+            .map(|ctx| ctx.studio_home.clone())
+    }
+    fn forget_studio_renders(&self, database: &str, document_id: &str) {
+        if let Some(ctx) = self.get_database(database) {
+            psf_guard_stack_preview::studio_render::sweep::forget(&ctx.cache_dir_path, document_id);
+        }
+    }
 }
 
 impl StackCatalogs for AppState {

@@ -6,6 +6,7 @@
 //! server is the `host::StudioHost` trait.
 
 pub mod connects;
+pub mod document_routes;
 pub mod home_moves;
 pub mod host;
 pub mod processing_setups;

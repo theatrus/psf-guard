@@ -97,7 +97,7 @@ this order after item 10's last step.
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
-| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Started (2026-12-19): core's Studio picture modules and the server's Studio state are in `crates/studio-pictures`; the server's Studio routes remain |
+| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Started (2026-12-19): the Studio picture modules, the server's Studio state and the picture routes are in `crates/studio-pictures`; the Studio folder and connect routes remain in the server |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -760,8 +760,17 @@ registry file and the storage roots. The plan:
 Step 1's state is done on 2026-12-19: `psf_guard_studio_pictures` keeps
 `StudioState`, with the connects waiting for approval (`connects`), the
 folder moves (`home_moves`) and the write lock, and their unit tests.
-The server's `AppState` holds one. The routes and the rest of the
-`StudioHost` trait are next.
+The server's `AppState` holds one.
+
+The picture routes followed the same day: `document_routes` in
+`psf_guard_studio_pictures` serves `/studio-documents` for any server
+that implements `StudioHost`, taking the catalog through its
+`StudioCatalog` extractor. `StudioHost` gained `studio_home` and
+`forget_studio_renders`. The route that answers a picture as color
+processing, and `studio_flow` with it, moved to the stack-preview crate,
+whose color types they use. Still in the server: `studio_home` (the
+Studio folder routes) and `studio_connect` (connecting PSF Studio),
+which need registry edits, storage folders and sign-in.
 
 ### Group the PSF Studio app's modules
 
