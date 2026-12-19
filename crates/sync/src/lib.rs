@@ -13,6 +13,7 @@ pub mod pairing;
 pub mod previews;
 pub mod remote_audit;
 pub mod scheduler_sync;
+pub mod scheduler_sync_run;
 pub mod sync_plugin;
 pub mod sync_sequence;
 pub mod ts_sync;

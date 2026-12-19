@@ -74,7 +74,6 @@ mod routes;
 #[cfg(test)]
 mod schedule;
 pub mod scheduler;
-pub mod scheduler_sync_run;
 pub mod scoring_defaults;
 pub mod sky_coverage;
 pub mod sky_map_admin;

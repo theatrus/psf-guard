@@ -388,3 +388,70 @@ impl DatabaseContext {
         Arc::clone(self) as Arc<dyn StackCatalog>
     }
 }
+
+impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::DatabaseContext {
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
+        &self.catalog
+    }
+    fn register_remote_image_arrivals(
+        &self,
+        changed: &[psf_guard_sync::commands::sync::ChangedAcquiredImage],
+    ) {
+        crate::server::database_context::DatabaseContext::register_remote_image_arrivals(
+            self, changed,
+        );
+    }
+    fn ensure_cache_available(&self) {
+        let _ = crate::server::database_context::DatabaseContext::ensure_cache_available(self);
+    }
+}
+
+impl psf_guard_sync::host::SchedulerSyncHost for AppState {
+    type Catalog = crate::server::database_context::DatabaseContext;
+    type RigState = crate::server::flat_measure::RigState;
+
+    fn sync_catalog(&self, id: &str) -> Option<Arc<Self::Catalog>> {
+        self.get_database(id)
+    }
+    fn deletion_rules(
+        &self,
+        planning_slug: Option<&str>,
+    ) -> impl std::future::Future<
+        Output = Result<
+            psf_guard_sync::commands::sync::SourceDeletionRules,
+            psf_guard_api::error::AppError,
+        >,
+    > + Send {
+        crate::server::project_removal::sync_deletion_rules(self, planning_slug)
+    }
+    fn forget_synced_deletions(
+        self: &Arc<Self>,
+        database: &str,
+        guids: &[String],
+    ) -> impl std::future::Future<Output = ()> + Send {
+        crate::server::project_removal::forget_synced_deletions(self, database, guids)
+    }
+    fn refresh_stacks_after_sync(&self, database: &str) {
+        self.jobs.auto_stacks.touch_database(
+            database,
+            psf_guard_stack_preview::automatic::RefreshReason::Sync,
+        );
+    }
+    fn note_synced_arrival(self: &Arc<Self>, database: &str) {
+        crate::server::quality_arrival::note_arrival(self, database);
+    }
+    fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
+        crate::server::calibration_quality::request(self, catalog);
+    }
+    fn rig_state_at(catalog: &psf_guard_core::catalog::CatalogKey) -> Option<Self::RigState> {
+        crate::server::flat_measure::rig_state_at(catalog)
+    }
+    fn queue_synced_flat_measuring(
+        self: &Arc<Self>,
+        catalog: &psf_guard_core::catalog::CatalogKey,
+        before: Option<&Self::RigState>,
+        new_lights: bool,
+    ) {
+        crate::server::flat_measure::queue_change(self, catalog, before, new_lights);
+    }
+}

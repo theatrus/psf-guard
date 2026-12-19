@@ -3,18 +3,18 @@
 
 use anyhow::Context as _;
 use psf_guard_core::host::require_registry_path;
+use psf_guard_core::scheduler_connection::{error_has_sqlite_failure, error_is_sqlite_contention};
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use crate::server::database_context::{error_has_sqlite_failure, error_is_sqlite_contention};
-use crate::server::state::AppState;
+use crate::host::{SchedulerSyncHost, SyncCatalog as _};
+use crate::scheduler_sync::*;
 use psf_guard_api::error::AppError;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_sync::scheduler_sync::*;
 use psf_stacking::concurrency::Stop;
 
-pub(crate) async fn execute_scheduler_sync(
-    state: &Arc<AppState>,
+pub async fn execute_scheduler_sync<S: SchedulerSyncHost>(
+    state: &Arc<S>,
     db_id: &str,
     req: SchedulerSyncRequest,
 ) -> Result<SchedulerSyncResponse, AppError> {
@@ -23,7 +23,7 @@ pub(crate) async fn execute_scheduler_sync(
         .map(|(response, _)| response)
 }
 
-pub(crate) enum SyncGuardMode {
+pub enum SyncGuardMode {
     None,
     /// A dry run, rolled back. Its stop interrupts the run's SQLite work.
     Preview {
@@ -54,7 +54,7 @@ impl SyncGuardMode {
 /// A preview stopped before it finished: a newer preview of the same sync
 /// replaced it, or a person stopped it.
 #[derive(Debug)]
-pub(crate) struct PreviewStopped;
+pub struct PreviewStopped;
 
 impl std::fmt::Display for PreviewStopped {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -65,7 +65,7 @@ impl std::fmt::Display for PreviewStopped {
 impl std::error::Error for PreviewStopped {}
 
 #[derive(Debug)]
-pub(crate) struct StaleSyncPreview;
+pub struct StaleSyncPreview;
 
 impl std::fmt::Display for StaleSyncPreview {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -75,8 +75,8 @@ impl std::fmt::Display for StaleSyncPreview {
 
 impl std::error::Error for StaleSyncPreview {}
 
-pub(crate) async fn execute_scheduler_sync_guarded(
-    state: &Arc<AppState>,
+pub async fn execute_scheduler_sync_guarded<S: SchedulerSyncHost>(
+    state: &Arc<S>,
     db_id: &str,
     req: SchedulerSyncRequest,
     source_override: Option<PathBuf>,
@@ -88,11 +88,12 @@ pub(crate) async fn execute_scheduler_sync_guarded(
         ));
     }
 
-    let local = state.get_database(db_id).ok_or(AppError::NotFound)?;
-    let (source_path, destination_path) = sync_endpoint_paths(state, db_id, &req)?;
+    let local = state.sync_catalog(db_id).ok_or(AppError::NotFound)?;
+    let (source_path, destination_path) = sync_endpoint_paths(&**state, db_id, &req)?;
+    let local_id = local.catalog().id.clone();
     let (source_id, destination_id) = match req.kind {
-        SchedulerSyncKind::Pull => (req.peer_db_id.clone(), local.id.clone()),
-        _ => (local.id.clone(), req.peer_db_id.clone()),
+        SchedulerSyncKind::Pull => (req.peer_db_id.clone(), local_id),
+        _ => (local_id, req.peer_db_id.clone()),
     };
     let source_path = source_override.unwrap_or(source_path);
     execute_scheduler_sync_paths(
@@ -108,7 +109,7 @@ pub(crate) async fn execute_scheduler_sync_guarded(
 }
 
 /// Cap a change-line list for transport; the tail line names the overflow.
-pub(crate) fn capped_change_lines(mut lines: Vec<String>) -> Vec<String> {
+pub fn capped_change_lines(mut lines: Vec<String>) -> Vec<String> {
     const MAX_CHANGE_LINES: usize = 400;
     if lines.len() > MAX_CHANGE_LINES {
         let more = lines.len() - MAX_CHANGE_LINES;
@@ -118,7 +119,7 @@ pub(crate) fn capped_change_lines(mut lines: Vec<String>) -> Vec<String> {
     lines
 }
 
-pub(crate) fn grade_label(status: i32) -> &'static str {
+pub fn grade_label(status: i32) -> &'static str {
     match status {
         1 => "Accepted",
         2 => "Rejected",
@@ -126,7 +127,7 @@ pub(crate) fn grade_label(status: i32) -> &'static str {
     }
 }
 
-pub(crate) fn open_scheduler_sync_connections(
+pub fn open_scheduler_sync_connections(
     source_path: &FsPath,
     destination_path: &FsPath,
 ) -> anyhow::Result<(rusqlite::Connection, rusqlite::Connection)> {
@@ -152,7 +153,7 @@ pub(crate) fn open_scheduler_sync_connections(
     Ok((source, destination))
 }
 
-pub(crate) fn classify_scheduler_sync_failure(
+pub fn classify_scheduler_sync_failure(
     error: &anyhow::Error,
     source_path: &str,
     destination_path: &str,
@@ -180,11 +181,11 @@ pub(crate) fn classify_scheduler_sync_failure(
     }
 }
 
-pub(crate) fn classify_sync_snapshot_failure(error: anyhow::Error, source_path: &str) -> AppError {
+pub fn classify_sync_snapshot_failure(error: anyhow::Error, source_path: &str) -> AppError {
     let message =
         format!("creating a scheduler sync snapshot from source database {source_path}: {error:#}");
     let contention = if error_is_sqlite_contention(&error)
-        || psf_guard_sync::previews::error_is_sync_snapshot_contention(&error)
+        || crate::previews::error_is_sync_snapshot_contention(&error)
     {
         "; the source scheduler database remained busy or locked after the lock wait expired"
     } else {
@@ -205,14 +206,14 @@ struct SyncRun {
     /// The destination fingerprint a preview recorded.
     fingerprint: Option<String>,
     /// Frames the sync inserted or updated, whose files may arrive later.
-    changed_images: Vec<psf_guard_sync::commands::sync::ChangedAcquiredImage>,
+    changed_images: Vec<crate::commands::sync::ChangedAcquiredImage>,
     /// GUIDs of the destination projects the sync deleted because the
     /// source catalog deleted them.
     deleted_projects: Vec<String>,
 }
 
-pub(crate) async fn execute_scheduler_sync_paths(
-    state: &Arc<AppState>,
+pub async fn execute_scheduler_sync_paths<S: SchedulerSyncHost>(
+    state: &Arc<S>,
     source_path: PathBuf,
     destination_path: PathBuf,
     source_id: String,
@@ -220,7 +221,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
     req: SchedulerSyncRequest,
     guard_mode: SyncGuardMode,
 ) -> Result<(SchedulerSyncResponse, Option<String>), AppError> {
-    use psf_guard_sync::commands::sync::{
+    use crate::commands::sync::{
         parse_status, sync_grades, sync_grades_in_transaction, sync_planning,
         sync_planning_in_transaction, sync_pull, sync_pull_in_transaction, PlanningOptions,
         PullOptions, SyncGradesOptions,
@@ -236,21 +237,21 @@ pub(crate) async fn execute_scheduler_sync_paths(
             "A planning guard requires a planning transfer.".into(),
         ));
     }
-    let fingerprint_queries = psf_guard_sync::scheduler_sync::fingerprint_queries(&req);
+    let fingerprint_queries = crate::scheduler_sync::fingerprint_queries(&req);
     // A planning push into a registered catalog writes a PSF Guard catalog,
     // which records a project it deletes as a tombstone. A push into a
     // Target Scheduler file (a `ts:` connection, Director file delivery)
     // writes no PSF Guard table there.
-    let destination_is_catalog = state.get_database(&destination_id).is_some();
+    let destination_is_catalog = state.sync_catalog(&destination_id).is_some();
     let planning_destination = if destination_is_catalog && !scoped_planning {
-        psf_guard_sync::commands::sync::SyncDestination::Catalog
+        crate::commands::sync::SyncDestination::Catalog
     } else {
-        psf_guard_sync::commands::sync::SyncDestination::Scheduler
+        crate::commands::sync::SyncDestination::Scheduler
     };
     // What keeps the sync from deleting a project its source deleted. A
     // grade push deletes nothing.
     let deletions = if matches!(req.kind, SchedulerSyncKind::PushGrades) {
-        psf_guard_sync::commands::sync::SourceDeletionRules::default()
+        crate::commands::sync::SourceDeletionRules::default()
     } else {
         // A `ts:<slug>` connection is the rig file of catalog `<slug>`,
         // whose projects Planning links: its collaborations protect them.
@@ -259,7 +260,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
         } else {
             destination_id.strip_prefix("ts:")
         };
-        crate::server::project_removal::sync_deletion_rules(state, planning_slug).await?
+        state.deletion_rules(planning_slug).await?
     };
     let kind = req.kind;
     let dry_run = req.dry_run;
@@ -284,9 +285,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
     let flats_before = if !dry_run && matches!(kind, SchedulerSyncKind::Pull) {
         let path = destination_path.display().to_string();
         tokio::task::spawn_blocking(move || {
-            crate::server::flat_measure::rig_state_at(&psf_guard_core::catalog::CatalogKey::of(
-                &path,
-            ))
+            S::rig_state_at(&psf_guard_core::catalog::CatalogKey::of(&path))
         })
         .await
         .ok()
@@ -321,7 +320,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
 
         let run = |transaction: Option<&Transaction<'_>>| -> anyhow::Result<(
             SchedulerSyncResponse,
-            Vec<psf_guard_sync::commands::sync::ChangedAcquiredImage>,
+            Vec<crate::commands::sync::ChangedAcquiredImage>,
             Vec<String>,
         )> {
             let (response, changed_image_ids, deleted_projects) = match kind {
@@ -494,15 +493,9 @@ pub(crate) async fn execute_scheduler_sync_paths(
 
         let fingerprint = |destination: &Connection| {
             if scoped_planning {
-                psf_guard_sync::scheduler_sync::planning_destination_fingerprint(
-                    &source,
-                    destination,
-                )
+                crate::scheduler_sync::planning_destination_fingerprint(&source, destination)
             } else {
-                psf_guard_sync::scheduler_sync::connection_fingerprint(
-                    destination,
-                    &fingerprint_queries,
-                )
+                crate::scheduler_sync::connection_fingerprint(destination, &fingerprint_queries)
             }
         };
         match guard_mode {
@@ -573,10 +566,10 @@ pub(crate) async fn execute_scheduler_sync_paths(
     } = response;
     let new_lights = !changed_images.is_empty();
     if !dry_run
-        && let Some(destination_ctx) = state.get_database(&destination_id_for_cache)
+        && let Some(destination_ctx) = state.sync_catalog(&destination_id_for_cache)
         && let Err(error) = tokio::task::spawn_blocking(move || {
             destination_ctx.register_remote_image_arrivals(&changed_images);
-            let _ = destination_ctx.ensure_cache_available();
+            destination_ctx.ensure_cache_available();
         })
         .await
     {
@@ -592,28 +585,24 @@ pub(crate) async fn execute_scheduler_sync_paths(
     if !dry_run && destination_is_catalog && !deleted_projects.is_empty() {
         // Planning forgets each project the sync deleted, after the commit,
         // as it does after Delete project in the Library.
-        crate::server::project_removal::forget_synced_deletions(
-            state,
-            &destination_id_for_cache,
-            &deleted_projects,
-        )
-        .await;
+        state
+            .forget_synced_deletions(&destination_id_for_cache, &deleted_projects)
+            .await;
     }
     if !dry_run {
-        state.jobs.auto_stacks.touch_database(
-            &destination_id_for_cache,
-            psf_guard_stack_preview::automatic::RefreshReason::Sync,
-        );
-        crate::server::quality_arrival::note_arrival(state, &destination_id_for_cache);
+        state.refresh_stacks_after_sync(&destination_id_for_cache);
+        state.note_synced_arrival(&destination_id_for_cache);
         // Synced calibration frames are graded, and then every project's
         // calibration health is judged again.
-        if let Some(destination) = state.get_database(&destination_id_for_cache) {
-            crate::server::calibration_quality::request(state, &destination.key());
+        if let Some(destination) = state.sync_catalog(&destination_id_for_cache) {
+            state.grade_synced_calibration(&destination.catalog().key());
             if matches!(kind, SchedulerSyncKind::Pull) {
-                let (state, path) = (Arc::clone(state), destination.database_path.clone());
+                let (state, path) = (
+                    Arc::clone(state),
+                    destination.catalog().database_path.clone(),
+                );
                 let _ = tokio::task::spawn_blocking(move || {
-                    crate::server::flat_measure::queue_change(
-                        &state,
+                    state.queue_synced_flat_measuring(
                         &psf_guard_core::catalog::CatalogKey::of(&path),
                         flats_before.as_ref(),
                         new_lights,
@@ -626,8 +615,8 @@ pub(crate) async fn execute_scheduler_sync_paths(
     Ok((response, fingerprint))
 }
 
-pub(crate) fn sync_endpoint_paths(
-    state: &AppState,
+pub fn sync_endpoint_paths<S: SchedulerSyncHost>(
+    state: &S,
     local_db_id: &str,
     request: &SchedulerSyncRequest,
 ) -> Result<(PathBuf, PathBuf), AppError> {
@@ -636,7 +625,7 @@ pub(crate) fn sync_endpoint_paths(
             "Choose two different databases to sync.".into(),
         ));
     }
-    let local = state.get_database(local_db_id).ok_or(AppError::NotFound)?;
+    let local = state.sync_catalog(local_db_id).ok_or(AppError::NotFound)?;
     let peer_path = if let Some(owner) = request.peer_db_id.strip_prefix("ts:") {
         let registry =
             psf_guard_core::db_registry::DbRegistry::load_or_init(&require_registry_path(state)?)
@@ -649,12 +638,13 @@ pub(crate) fn sync_endpoint_paths(
     } else {
         PathBuf::from(
             &state
-                .get_database(&request.peer_db_id)
+                .sync_catalog(&request.peer_db_id)
                 .ok_or(AppError::NotFound)?
+                .catalog()
                 .database_path,
         )
     };
-    let local_path = PathBuf::from(&local.database_path);
+    let local_path = PathBuf::from(&local.catalog().database_path);
     Ok(match request.kind {
         SchedulerSyncKind::Pull => (peer_path, local_path),
         _ => (local_path, peer_path),

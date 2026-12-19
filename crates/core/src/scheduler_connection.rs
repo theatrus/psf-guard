@@ -139,3 +139,80 @@ fn upgrade_psf_guard_tables(conn: &Connection, path: &str) {
         }
     }
 }
+
+/// Whether an operation exhausted SQLite's configured lock wait.
+///
+/// Database helpers add context before returning errors, so inspect the full
+/// chain rather than only the outermost cause. This classification belongs at
+/// the HTTP boundary: busy/locked is an operational database failure, not bad
+/// client input.
+pub fn error_is_sqlite_contention(err: &anyhow::Error) -> bool {
+    use rusqlite::ffi::ErrorCode;
+
+    err.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<rusqlite::Error>(),
+            Some(rusqlite::Error::SqliteFailure(sqlite, _))
+                if matches!(sqlite.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+        )
+    })
+}
+
+/// Whether an anyhow chain contains a SQLite engine failure. Callers use
+/// this to keep filesystem, I/O, corruption, and lock failures from being
+/// reported as malformed HTTP input while still classifying their own
+/// preflight validation errors separately.
+pub fn error_has_sqlite_failure(err: &anyhow::Error) -> bool {
+    err.chain()
+        .any(|cause| cause.downcast_ref::<rusqlite::Error>().is_some())
+}
+
+/// SQLite failures caused by the running host rather than invalid row data.
+/// Constraint/type/schema failures are deliberately excluded because remote
+/// bundle materialization uses those to reject malformed client input.
+pub fn error_is_sqlite_operational_failure(err: &anyhow::Error) -> bool {
+    use rusqlite::ffi::ErrorCode;
+
+    err.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<rusqlite::Error>(),
+            Some(rusqlite::Error::SqliteFailure(sqlite, _))
+                if matches!(
+                    sqlite.code,
+                    ErrorCode::DatabaseBusy
+                        | ErrorCode::DatabaseLocked
+                        | ErrorCode::PermissionDenied
+                        | ErrorCode::OutOfMemory
+                        | ErrorCode::ReadOnly
+                        | ErrorCode::OperationInterrupted
+                        | ErrorCode::SystemIoFailure
+                        | ErrorCode::DatabaseCorrupt
+                        | ErrorCode::DiskFull
+                        | ErrorCode::CannotOpen
+                        | ErrorCode::FileLockingProtocolFailed
+                        | ErrorCode::NotADatabase
+                )
+        )
+    })
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    #[test]
+    fn sqlite_contention_is_classified_through_context() {
+        use rusqlite::ffi::{Error as FfiError, SQLITE_BUSY, SQLITE_LOCKED};
+
+        for code in [SQLITE_BUSY, SQLITE_LOCKED] {
+            let contention = rusqlite::Error::SqliteFailure(FfiError::new(code), None);
+            let wrapped = anyhow::Error::new(contention)
+                .context("querying scheduler rows")
+                .context("creating remote export");
+            assert!(error_is_sqlite_contention(&wrapped));
+        }
+        assert!(!error_is_sqlite_contention(&anyhow::anyhow!(
+            "validation failed"
+        )));
+    }
+}

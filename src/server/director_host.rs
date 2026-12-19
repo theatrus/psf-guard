@@ -7,7 +7,6 @@ use std::sync::Arc;
 use psf_guard_api::error::AppError;
 
 use crate::server::database_context::DatabaseContext;
-use crate::server::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 use crate::server::state::AppState;
 use psf_guard_core::job_line::latest::LatestRun;
 use psf_guard_director::host::{
@@ -20,6 +19,7 @@ use psf_guard_quality::star_detection::plugin_snapshot::{
 use psf_guard_quality::star_detection::RecordSource;
 use psf_guard_stack_preview::automatic::RefreshReason;
 use psf_guard_sync::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
+use psf_guard_sync::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 
 impl Catalog for DatabaseContext {
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog {

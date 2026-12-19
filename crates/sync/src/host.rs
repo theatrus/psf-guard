@@ -25,3 +25,65 @@ pub trait SyncHost: ServerSettings {
     /// Puts an opened catalog in use in place of the one with its slug.
     fn use_database(self: &Arc<Self>, opened: Self::Opened);
 }
+
+/// An open catalog, as a Target Scheduler sync into it uses it.
+pub trait SyncCatalog: Send + Sync + 'static {
+    /// The catalog's slug, name and file.
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog;
+    /// Records the frames a sync added or changed, so their files are
+    /// awaited and their projects and targets show before the next scan.
+    fn register_remote_image_arrivals(
+        &self,
+        changed: &[crate::commands::sync::ChangedAcquiredImage],
+    );
+    /// Starts a scan of the image folders when the catalog has none yet.
+    fn ensure_cache_available(&self);
+}
+
+/// What a Target Scheduler sync needs from the server: its open catalogs,
+/// the rules that keep projects from deletion, and the work PSF Guard
+/// starts after a sync writes. Each follow-up is its own method, run in the
+/// order the sync gives.
+pub trait SchedulerSyncHost: ServerSettings {
+    type Catalog: SyncCatalog;
+    /// The calibration frames of a catalog by rig, read before a pull so
+    /// flat measuring is asked only for the rigs the pull changed.
+    type RigState: Send + 'static;
+
+    /// The open catalog with slug `id`.
+    fn sync_catalog(&self, id: &str) -> Option<Arc<Self::Catalog>>;
+    /// What keeps a sync from deleting a project its source deleted.
+    /// `planning_slug` is the catalog whose Planning projects are protected.
+    fn deletion_rules(
+        &self,
+        planning_slug: Option<&str>,
+    ) -> impl std::future::Future<
+        Output = Result<crate::commands::sync::SourceDeletionRules, AppError>,
+    > + Send;
+    /// Makes Planning forget the projects, by GUID, that a sync deleted
+    /// from catalog `database`.
+    fn forget_synced_deletions(
+        self: &Arc<Self>,
+        database: &str,
+        guids: &[String],
+    ) -> impl std::future::Future<Output = ()> + Send;
+    /// Marks catalog `database`'s automatic stacks for a refresh.
+    fn refresh_stacks_after_sync(&self, database: &str);
+    /// Starts quality analysis and alerts for the frames that arrived in
+    /// catalog `database`.
+    fn note_synced_arrival(self: &Arc<Self>, database: &str);
+    /// Grades the catalog's calibration frames, then judges every
+    /// project's calibration health again.
+    fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey);
+    /// The catalog's calibration frames by rig; `None` when they cannot be
+    /// read. Blocks.
+    fn rig_state_at(catalog: &psf_guard_core::catalog::CatalogKey) -> Option<Self::RigState>;
+    /// Queues flat measuring for the rigs whose calibration frames changed
+    /// since `before`, and for new lights. Blocks.
+    fn queue_synced_flat_measuring(
+        self: &Arc<Self>,
+        catalog: &psf_guard_core::catalog::CatalogKey,
+        before: Option<&Self::RigState>,
+        new_lights: bool,
+    );
+}
