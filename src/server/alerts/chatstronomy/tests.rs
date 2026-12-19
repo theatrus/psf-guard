@@ -267,7 +267,7 @@ fn a_debug_print_leaves_the_credential_out() {
 
 #[test]
 fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
-    use crate::server::preview_pregeneration::{MIDTONE, SHADOW};
+    use psf_guard_catalog::preview_pregeneration::{MIDTONE, SHADOW};
 
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("catalog.sqlite");

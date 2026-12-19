@@ -782,7 +782,9 @@ steps:
    2026-12-19, see below), the preview queue (done 2026-12-19: its
    enqueue, status and cache check are `PreviewQueue` methods that take
    the server for the interactive guard and worker lease), and
-   pre-generation.
+   pre-generation (done 2026-12-19: `PregenerationHost` adds the preview
+   settings, the pre-generation jobs and the storage check to
+   `CatalogHost`; the Pause and Resume test stays in the server).
    `cache_budget` moved to the stack-preview crate instead (2026-12-19):
    it covers every volume, not one catalog, and it removes stack-preview
    files (Studio renders, checkpoints and calibration masters) through

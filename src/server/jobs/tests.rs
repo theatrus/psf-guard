@@ -739,7 +739,7 @@ fn frame_sites_show_progress_and_the_next_pass() {
 
 #[test]
 fn preview_pregeneration_shows_a_pass_with_previews_to_write() {
-    use crate::server::preview_pregeneration::PregenerationStatus;
+    use psf_guard_catalog::preview_pregeneration::PregenerationStatus;
     let writing = PregenerationStatus {
         active: true,
         total: 4000,
@@ -1783,7 +1783,7 @@ fn catalog_upkeep_is_listed_while_it_runs() {
 /// progress its pass had reached.
 #[test]
 fn a_paused_job_keeps_a_row_with_resume() {
-    use crate::server::preview_pregeneration::PregenerationStatus;
+    use psf_guard_catalog::preview_pregeneration::PregenerationStatus;
     let rows = row_list(&with_db(DatabaseState {
         pregeneration: PregenerationStatus {
             total: 300,

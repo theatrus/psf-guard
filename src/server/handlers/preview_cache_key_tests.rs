@@ -87,8 +87,8 @@ fn pre_generation_warms_the_key_the_request_path_looks_up() {
             PreviewLook {
                 size: "screen",
                 stretch: true,
-                midtone: crate::server::preview_pregeneration::MIDTONE,
-                shadow: crate::server::preview_pregeneration::SHADOW,
+                midtone: psf_guard_catalog::preview_pregeneration::MIDTONE,
+                shadow: psf_guard_catalog::preview_pregeneration::SHADOW,
                 color,
             },
             None,

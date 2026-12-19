@@ -216,7 +216,7 @@ pub(super) async fn send(
 pub(super) fn cached_preview(ctx: &DatabaseContext, image: &AcquiredImage) -> Option<PathBuf> {
     use psf_guard_core::preview_format::{PreviewEncoding, PreviewFormat};
 
-    use crate::server::preview_pregeneration::{MIDTONE, SHADOW};
+    use psf_guard_catalog::preview_pregeneration::{MIDTONE, SHADOW};
 
     let file_only = serde_json::from_str::<serde_json::Value>(&image.metadata)
         .ok()?

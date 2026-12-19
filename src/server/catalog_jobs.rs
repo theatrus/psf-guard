@@ -27,7 +27,9 @@ pub struct CatalogJobRegistry {
     pub(crate) imports: psf_guard_catalog::import_host::ImportJobs<AppState>,
     pub(crate) exports: CatalogJobs<crate::server::export_job::Exports>,
     pub(crate) catalog_refresh: CatalogJobs<crate::server::catalog_refresh::CatalogRefresh>,
-    pub(crate) pregeneration: CatalogJobs<crate::server::preview_pregeneration::Pregeneration>,
+    pub(crate) pregeneration: CatalogJobs<
+        psf_guard_catalog::preview_pregeneration::Pregeneration<crate::server::state::AppState>,
+    >,
 }
 
 /// The automatic jobs a person can pause from the header. A pause holds the

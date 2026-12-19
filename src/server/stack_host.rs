@@ -776,3 +776,21 @@ impl psf_guard_calibration::host::CalibrationHost for AppState {
             .generation_status(self, preview.into())
     }
 }
+
+impl psf_guard_catalog::preview_pregeneration::PregenerationHost for AppState {
+    fn image_previews(&self) -> &psf_guard_catalog::image_previews::ImagePreviews {
+        &self.image_previews
+    }
+
+    fn pregeneration_jobs(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<
+        psf_guard_catalog::preview_pregeneration::Pregeneration<Self>,
+    > {
+        &self.jobs.catalogs.pregeneration
+    }
+
+    fn room_for_previews(&self, cache_dir: &std::path::Path) -> bool {
+        psf_guard_stack_preview::cache_budget::room_for_previews(&self.jobs.cache_budget, cache_dir)
+    }
+}

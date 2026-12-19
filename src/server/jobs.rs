@@ -389,7 +389,7 @@ pub struct DatabaseState {
     pub import: Option<psf_guard_catalog::import_job::ImportJobProgress>,
     /// An export into the export folder, while it runs.
     pub export: Option<crate::server::export_job::ExportJobProgress>,
-    pub pregeneration: crate::server::preview_pregeneration::PregenerationStatus,
+    pub pregeneration: psf_guard_catalog::preview_pregeneration::PregenerationStatus,
     /// The jobs a person paused for this database.
     pub paused: Vec<PausableJob>,
 }
@@ -951,7 +951,7 @@ fn export_row(db: &DatabaseState, export: &crate::server::export_job::ExportJobP
 /// not below the image folders are counted after the progress.
 fn pregeneration_row(db: &DatabaseState) -> JobRow {
     let pass = &db.pregeneration;
-    let mut label = crate::server::preview_pregeneration::label(pass.done, pass.total);
+    let mut label = psf_guard_catalog::preview_pregeneration::label(pass.done, pass.total);
     if pass.missing > 0 {
         use psf_guard_core::job_text::{grouped, plural};
         label.push_str(&format!(
@@ -2212,7 +2212,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
                 &ctx.jobs.export_job,
             ))
             .filter(|progress| progress.running),
-            pregeneration: crate::server::preview_pregeneration::status(state, &ctx.key()),
+            pregeneration: psf_guard_catalog::preview_pregeneration::status(&**state, &ctx.key()),
             paused: state.jobs.catalogs.paused_jobs(ctx),
         })
         .collect();

@@ -37,6 +37,10 @@ pub struct TestHost {
     /// The catalogs whose alerts were asked to be checked, in order.
     pub changes: Mutex<Vec<String>>,
     pub satellites: Arc<psf_guard_quality::satellites::SatelliteContext>,
+    pub image_previews: crate::image_previews::ImagePreviews,
+    pub pregeneration: psf_guard_core::job_line::catalog::CatalogJobs<
+        crate::preview_pregeneration::Pregeneration<TestHost>,
+    >,
 }
 
 impl TestHost {
@@ -62,6 +66,8 @@ impl TestHost {
                 )
                 .expect("a satellite cache in the temporary folder"),
             ),
+            image_previews: crate::image_previews::ImagePreviews::new(Default::default()),
+            pregeneration: Default::default(),
         }
     }
 
@@ -118,6 +124,16 @@ impl TestFileCatalog {
             analyze_new_frames: psf_stacking::concurrency::LiveSetting::new(false),
             scan_calibrated_copies: psf_stacking::concurrency::LiveSetting::new(false),
         }
+    }
+
+    /// The same catalog with its frames below `folders`.
+    pub fn with_images(mut self, folders: Vec<std::path::PathBuf>) -> Self {
+        self.catalog.image_dirs = folders
+            .iter()
+            .map(|folder| folder.to_string_lossy().into_owned())
+            .collect();
+        self.catalog.image_dir_paths = folders;
+        self
     }
 }
 
@@ -327,5 +343,24 @@ impl CatalogHost for TestHost {
 
     fn note_catalog_change(self: &Arc<Self>, id: &str) {
         self.changes.lock().unwrap().push(id.to_string());
+    }
+}
+
+impl crate::preview_pregeneration::PregenerationHost for TestHost {
+    fn image_previews(&self) -> &crate::image_previews::ImagePreviews {
+        &self.image_previews
+    }
+
+    fn pregeneration_jobs(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<
+        crate::preview_pregeneration::Pregeneration<Self>,
+    > {
+        &self.pregeneration
+    }
+
+    /// Tests run on disks of any fullness, so previews always have room.
+    fn room_for_previews(&self, _: &std::path::Path) -> bool {
+        true
     }
 }
