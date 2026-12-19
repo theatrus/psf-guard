@@ -477,38 +477,7 @@ pub async fn update_pixinsight_settings(
 // Runs
 // ----------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
-#[ts(optional_fields)]
-pub struct StartWbppRunRequest {
-    #[serde(default)]
-    pub project_id: Option<i32>,
-    #[serde(default)]
-    pub target_id: Option<i32>,
-    /// Count ungraded lights too. Rejects never go in.
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub include_pending: bool,
-    /// Restrict to one filter name (exact, case-insensitive).
-    #[serde(default)]
-    pub filter_name: Option<String>,
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub options: WbppOptions,
-    /// Further `name=value` WBPP automation parameters, passed as given.
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub extra_params: Vec<String>,
-    /// Display label for the progress line ("project Bubble").
-    #[serde(default)]
-    pub scope_label: Option<String>,
-    /// Where this run's folder goes, overriding the settings for one run.
-    #[serde(default)]
-    pub work_root: Option<String>,
-    /// Save the masters below the database's process directory when the run
-    /// finishes, in this folder (`<process_dir>/<folder>/master/`).
-    #[serde(default)]
-    pub publish_folder: Option<String>,
-}
+pub use crate::commands::export::wbpp::StartWbppRunRequest;
 
 #[derive(Debug, Deserialize)]
 pub struct PublishRequest {

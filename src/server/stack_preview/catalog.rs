@@ -49,7 +49,10 @@ pub trait StackCatalog: Send + Sync + 'static {
     /// The outside stacking run under way in the catalog, with its process id.
     fn running_wbpp_request(
         &self,
-    ) -> Option<(crate::server::wbpp_run::StartWbppRunRequest, Option<u32>)>;
+    ) -> Option<(
+        crate::commands::export::wbpp::StartWbppRunRequest,
+        Option<u32>,
+    )>;
 }
 
 /// Implements [`StackCatalog`] for a type that holds a catalog, by
@@ -117,7 +120,7 @@ macro_rules! forward_stack_catalog {
             }
             fn running_wbpp_request(
                 &self,
-            ) -> Option<(crate::server::wbpp_run::StartWbppRunRequest, Option<u32>)> {
+            ) -> Option<(crate::commands::export::wbpp::StartWbppRunRequest, Option<u32>)> {
                 let $this = self;
                 $catalog.running_wbpp_request()
             }

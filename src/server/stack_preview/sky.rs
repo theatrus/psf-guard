@@ -22,7 +22,7 @@ pub(crate) fn stacks_for(context: &dyn StackCatalog) -> HashMap<i32, Vec<SkyPrev
     };
     let mut solution_for = solution_lookup(context);
 
-    use crate::server::storage::{stack_folder, stack_kind, stacks};
+    use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     let stacks = stacks(&context.catalog().stack_root);
     let mono: Vec<StackGroupStatus> = super::read_latest_indices::<LatestStackPreviews>(&stacks)
         .into_iter()
@@ -215,7 +215,7 @@ pub(crate) fn colour_stack_solution(
     job: &super::color::StackColorJob,
 ) -> Option<StackSolution> {
     use super::LatestStackPreviews;
-    use crate::server::storage::stacks;
+    use psf_stacking::hosted::stacks;
     let mono: Vec<_> = super::read_latest_indices::<LatestStackPreviews>(&stacks(
         context.catalog().stack_root.as_path(),
     ))
@@ -232,7 +232,7 @@ pub(crate) fn colour_reference_image(
     job: &super::color::StackColorJob,
 ) -> Option<i32> {
     use super::LatestStackPreviews;
-    use crate::server::storage::stacks;
+    use psf_stacking::hosted::stacks;
     let source = colour_reference_source(job)?;
     super::read_latest_indices::<LatestStackPreviews>(&stacks(
         context.catalog().stack_root.as_path(),

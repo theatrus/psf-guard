@@ -38,13 +38,13 @@ pub trait StackHost:
     fn record_wbpp_cut_off(
         self: &Arc<Self>,
         db_id: &str,
-        request: &crate::server::wbpp_run::StartWbppRunRequest,
+        request: &crate::commands::export::wbpp::StartWbppRunRequest,
         pid: Option<u32>,
     );
     /// Puts back the WBPP runs that waited when the server stopped.
     fn restore_wbpp_queue(
         self: &Arc<Self>,
-        runs: Vec<(String, crate::server::wbpp_run::StartWbppRunRequest)>,
+        runs: Vec<(String, crate::commands::export::wbpp::StartWbppRunRequest)>,
     );
     /// Refuses a Studio write in a database whose Studio folder is moving.
     fn refuse_studio_write_during_move(
