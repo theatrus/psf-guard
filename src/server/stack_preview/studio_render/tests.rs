@@ -284,7 +284,12 @@ impl Server {
     }
 
     fn ask(&self, request: Request) -> Result<Asked, AppError> {
-        self.line().ask(&self.state, &self.ctx, request)
+        self.line().ask(
+            &self.state,
+            &(Arc::clone(&self.ctx)
+                as Arc<dyn crate::server::stack_preview::catalog::StackCatalog>),
+            request,
+        )
     }
 
     fn wait_idle(&self) {
@@ -367,7 +372,8 @@ impl Server {
         self.line()
             .status(
                 &self.state,
-                &self.ctx,
+                &(Arc::clone(&self.ctx)
+                    as Arc<dyn crate::server::stack_preview::catalog::StackCatalog>),
                 StatusQuery {
                     document_id: id,
                     wanted,
@@ -2041,7 +2047,7 @@ fn pictures_rendered_before_are_rendered_again_after_the_stacks_change() {
 
     server.cards[1].artifact_revision = "rev-2".into();
     server.publish();
-    super::after_stacks_changed(&server.state, &server.ctx, 1);
+    super::after_stacks_changed(&server.state, &server.ctx.catalog(), 1);
 
     let rows = server.line().rows();
     assert_eq!(rows.len(), 1, "{rows:?}");

@@ -20,6 +20,7 @@
 //! changes a document in memory, and the picture is rendered by the job
 //! the render route queues.
 
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -35,7 +36,6 @@ use uuid::Uuid;
 
 use super::picture::{self, Draft, Wanted};
 use crate::auth_registry::unix_now;
-use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::studio::{
     apply_edits, control_value, palettes_for, recipes_for, shown_controls, step_controls,
@@ -419,7 +419,7 @@ fn layer_edit(document: &Document, layer: &LayerRecord) -> RowEdit {
 /// the server cannot run, and a later tool that has not run or cannot.
 fn tool_notes<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     document_id: &str,
     wanted: &Wanted,
 ) -> Result<HashMap<Uuid, String>, AppError> {
@@ -663,7 +663,7 @@ fn kept_draft<S: StackHost>(
 /// request takes.
 fn record_of<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     id: &str,
 ) -> Result<DocumentRecord, AppError> {
     if !crate::studio_documents::valid_id(id) {
@@ -695,7 +695,7 @@ pub struct TreeQuery {
 /// The tree of the document a request names.
 fn tree<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     id: &str,
     revision: Option<u32>,
     draft: Option<&str>,
@@ -708,7 +708,7 @@ fn tree<S: StackHost>(
             ))
         }
         (None, Some(sha)) => (
-            Wanted::Draft(kept_draft(state, &ctx.id, id, sha)?),
+            Wanted::Draft(kept_draft(state, ctx.id(), id, sha)?),
             Base::Draft(sha.to_string()),
         ),
         (Some(revision), None) => (Wanted::Revision(revision), Base::Revision(revision)),
@@ -726,7 +726,7 @@ pub async fn tree_route<S: StackHost>(
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<TreeQuery>,
 ) -> Result<Json<ApiResponse<TreeAnswer>>, AppError> {
-    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.catalog()));
     let answer = off_the_runtime(move || {
         tree(
             job_state.as_ref(),
@@ -789,13 +789,13 @@ pub async fn edit_route<S: StackHost>(
         .map(EditCommand::from_json)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
-    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.catalog()));
     let answer = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
         let record = record_of(state.as_ref(), ctx, &id)?;
         let wanted = match &body.base {
             Base::Revision(revision) => Wanted::Revision(*revision),
-            Base::Draft(sha) => Wanted::Draft(kept_draft(state.as_ref(), &ctx.id, &id, sha)?),
+            Base::Draft(sha) => Wanted::Draft(kept_draft(state.as_ref(), ctx.id(), &id, sha)?),
         };
         let base = picture::load(state.as_ref(), ctx, &id, &wanted)?;
         let (edited, commands) = apply_edits(&base.document, commands)
@@ -804,7 +804,7 @@ pub async fn edit_route<S: StackHost>(
             state
                 .stack_previews()
                 .studio_renders
-                .keep_draft(&ctx.id, &id, Draft::new(edited));
+                .keep_draft(ctx.id(), &id, Draft::new(edited));
         let before = rows_of(&base.document, &HashMap::new());
         let notes = tool_notes(state.as_ref(), ctx, &id, &Wanted::Draft(draft.clone()));
         let tree = tree_of(
@@ -869,8 +869,8 @@ pub async fn save_route<S: StackHost>(
     Json(body): Json<SaveRequest>,
 ) -> Result<Response, AppError> {
     let by = saved_by(access);
-    let draft = kept_draft(state.as_ref(), &ctx.id, &id, &body.draft)?;
-    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let draft = kept_draft(state.as_ref(), ctx.id(), &id, &body.draft)?;
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.catalog()));
     let saved = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
         if !crate::studio_documents::valid_id(&id) {
@@ -883,7 +883,7 @@ pub async fn save_route<S: StackHost>(
             .documents_write
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.refuse_studio_write_during_move(&ctx.id)?;
+        state.refuse_studio_write_during_move(ctx.id())?;
         let store = picture::documents(state.as_ref(), ctx)?;
         let record = store
             .record(&id)

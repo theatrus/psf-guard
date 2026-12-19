@@ -28,7 +28,7 @@ pub(super) fn run_color_job<S: StackHost>(
         // A mono rebuild ahead in the shared queue may have replaced a
         // selected revision while this color job waited for the permit.
         let ctx = state
-            .get_database(&prepared.public.database_id)
+            .catalog(&prepared.public.database_id)
             .ok_or_else(|| "The color source database is no longer available".to_string())?;
         let latest = load_latest_stacks(&ctx, prepared.public.project_id)
             .map_err(|error| format!("Failed to validate color sources: {error:?}"))?;
@@ -68,7 +68,7 @@ pub(super) fn run_color_job<S: StackHost>(
                 // newer color follows that build, so this one is kept but
                 // does not take the card back.
                 let superseded = state
-                    .get_database(&completed.database_id)
+                    .catalog(&completed.database_id)
                     .and_then(|ctx| load_latest_stacks(&ctx, completed.project_id).ok())
                     .is_some_and(|latest| {
                         validate_current_color_sources(&completed, &latest).is_err()

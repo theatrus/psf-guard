@@ -4,6 +4,7 @@ use super::{
     color, LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState, StackPreviewJob,
 };
 use crate::file_body::file_body;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use axum::{
     extract::{Path, Query, State},
@@ -26,7 +27,6 @@ use std::{
 use crate::{
     calibration::{AppliedCalibration, CalibrationKind},
     server::{
-        database_context::DatabaseContext,
         extract::DbContext,
         handlers::GenerationStatusBatch,
         preview_queue::{GenJob, GenKind, GenerationState, GenerationStatus},
@@ -219,10 +219,10 @@ fn stale() -> AppError {
 
 fn matching_group(
     job: &StackPreviewJob,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     source: &MasterSource,
 ) -> Option<StackGroupStatus> {
-    if job.database_id != ctx.id
+    if job.database_id != ctx.id()
         || job.job_id != source.job_id
         || job.artifact_revision != source.artifact_revision
     {
@@ -236,7 +236,7 @@ fn matching_group(
 
 fn load_mono_group<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     source: &MasterSource,
 ) -> Result<StackGroupStatus, AppError> {
     validate_source(source)?;
@@ -244,17 +244,17 @@ fn load_mono_group<S: StackHost>(
     if let Some(job) = state
         .stack_previews()
         .get(&source.job_id)
-        .filter(|j| j.database_id == ctx.id && j.job_id == source.job_id)
+        .filter(|j| j.database_id == ctx.id() && j.job_id == source.job_id)
     {
         if let Some(group) = matching_group(&job, ctx, source) {
             return Ok(group);
         }
         project_id = Some(job.project_id);
     }
-    if let Ok(bytes) = std::fs::read(super::manifest_path(&ctx.stack_root, &source.job_id)) {
+    if let Ok(bytes) = std::fs::read(super::manifest_path(ctx.stack_root(), &source.job_id)) {
         let job: StackPreviewJob = serde_json::from_slice(&bytes)
             .map_err(|_| AppError::InternalError("Invalid stack manifest".into()))?;
-        if job.database_id != ctx.id || job.job_id != source.job_id {
+        if job.database_id != ctx.id() || job.job_id != source.job_id {
             return Err(AppError::NotFound);
         }
         if let Some(group) = matching_group(&job, ctx, source) {
@@ -265,10 +265,10 @@ fn load_mono_group<S: StackHost>(
     // A forced rebuild can replace the live job while the UI still shows the
     // previous completed artifact. Its durable latest entry owns that history.
     if let Some(project_id) = project_id {
-        if let Ok(bytes) = std::fs::read(super::latest_path(&ctx.stack_root, project_id)) {
+        if let Ok(bytes) = std::fs::read(super::latest_path(ctx.stack_root(), project_id)) {
             let latest: LatestStackPreviews = serde_json::from_slice(&bytes)
                 .map_err(|_| AppError::InternalError("Invalid latest stack index".into()))?;
-            if latest.database_id != ctx.id || latest.project_id != project_id {
+            if latest.database_id != ctx.id() || latest.project_id != project_id {
                 return Err(AppError::NotFound);
             }
             if let Some(entry) = latest.groups.into_iter().find(|entry| {
@@ -287,13 +287,13 @@ fn load_mono_group<S: StackHost>(
 
 fn load_color_job<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     source: &MasterSource,
 ) -> Result<color::StackColorJob, AppError> {
     validate_source(source)?;
     let mut project_id = None;
     let matches = |job: &color::StackColorJob| {
-        job.database_id == ctx.id
+        job.database_id == ctx.id()
             && job.job_id == source.job_id
             && job.artifact_revision == source.artifact_revision
             && job.state == StackJobState::Completed
@@ -301,15 +301,15 @@ fn load_color_job<S: StackHost>(
     if let Some(job) = state
         .stack_previews()
         .get_color(&source.job_id)
-        .filter(|j| j.database_id == ctx.id && j.job_id == source.job_id)
+        .filter(|j| j.database_id == ctx.id() && j.job_id == source.job_id)
     {
         if matches(&job) {
             return Ok(job);
         }
         project_id = Some(job.project_id);
     }
-    if let Ok(job) = color::load_persisted_color_job(&ctx.stack_root, &source.job_id) {
-        if job.database_id != ctx.id || job.job_id != source.job_id {
+    if let Ok(job) = color::load_persisted_color_job(ctx.stack_root(), &source.job_id) {
+        if job.database_id != ctx.id() || job.job_id != source.job_id {
             return Err(AppError::NotFound);
         }
         if matches(&job) {
@@ -453,7 +453,7 @@ fn add_calibration(
 
 fn recorded_masters<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     source: &MasterSource,
 ) -> Result<(Vec<RecordedMaster>, Vec<String>), AppError> {
     validate_source(source)?;
@@ -506,14 +506,14 @@ fn recorded_masters<S: StackHost>(
     Ok((masters.into_values().collect(), notes))
 }
 
-fn master_path(ctx: &DatabaseContext, master: &RecordedMaster) -> Result<PathBuf, AppError> {
+fn master_path(ctx: &dyn StackCatalog, master: &RecordedMaster) -> Result<PathBuf, AppError> {
     master_file(ctx, master.kind, &master.label)
 }
 
 /// A recorded master's file, which must sit in this database's master
 /// folder under a name of its kind.
 pub(crate) fn master_file(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     kind: CalibrationKind,
     label: &str,
 ) -> Result<PathBuf, AppError> {
@@ -522,9 +522,9 @@ pub(crate) fn master_file(
             "Invalid calibration master reference".into(),
         ));
     }
-    let base = std::fs::canonicalize(&ctx.calibration_root).map_err(|_| AppError::NotFound)?;
+    let base = std::fs::canonicalize(ctx.calibration_root()).map_err(|_| AppError::NotFound)?;
     let root = std::fs::canonicalize(crate::server::storage::calibration_masters(
-        &ctx.calibration_root,
+        ctx.calibration_root(),
     ))
     .map_err(|_| AppError::NotFound)?;
     let path = std::fs::canonicalize(root.join(label)).map_err(|_| AppError::NotFound)?;
@@ -534,17 +534,18 @@ pub(crate) fn master_file(
     Ok(path)
 }
 
-fn source_base(ctx: &DatabaseContext, source: &MasterSource) -> String {
+fn source_base(ctx: &dyn StackCatalog, source: &MasterSource) -> String {
     match source.kind {
         SourceKind::Mono => format!(
             "/api/db/{}/stack-previews/{}/{}/calibration-masters",
-            ctx.id,
+            ctx.id(),
             source.job_id,
             source.group_index.unwrap_or_default()
         ),
         SourceKind::Color => format!(
             "/api/db/{}/stack-previews/color/{}/calibration-masters",
-            ctx.id, source.job_id
+            ctx.id(),
+            source.job_id
         ),
     }
 }
@@ -552,7 +553,7 @@ fn source_base(ctx: &DatabaseContext, source: &MasterSource) -> String {
 /// `nights`: the catalog's nights, read by the first entry that needs them
 /// and kept for the rest.
 fn supplement_entry(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     entry: &mut MasterEntry,
     nights: &mut Option<crate::calibration::Nights>,
 ) {
@@ -563,7 +564,7 @@ fn supplement_entry(
         return;
     };
     let path =
-        crate::server::storage::calibration_masters(&ctx.calibration_root).join(&entry.label);
+        crate::server::storage::calibration_masters(ctx.calibration_root()).join(&entry.label);
     let row: Result<Option<(i64, String, String)>, _> = conn.query_row(
         "SELECT source_count, statistics_json, master_uuid FROM psf_guard_calibration_master WHERE cache_path = ?1",
         [path.to_string_lossy().as_ref()], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -630,7 +631,7 @@ fn master_sources(
 
 fn catalog<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     source: &MasterSource,
 ) -> Result<MasterCatalog, AppError> {
     let (recorded, notes) = recorded_masters(state, ctx, source)?;
@@ -679,7 +680,7 @@ fn catalog<S: StackHost>(
 
 fn resolve_master<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     source: &MasterSource,
     id: &str,
 ) -> Result<(RecordedMaster, PathBuf), AppError> {
@@ -694,7 +695,7 @@ fn resolve_master<S: StackHost>(
 }
 
 fn preview_job(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     master: &RecordedMaster,
     path: PathBuf,
     options: &DisplayOptions,
@@ -705,7 +706,7 @@ fn preview_job(
 /// The preview of one master file, keyed by `id`, its file and the display
 /// settings, cached below this database's previews.
 pub(crate) fn master_preview_job(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     id: &str,
     path: PathBuf,
     options: &DisplayOptions,
@@ -722,7 +723,7 @@ pub(crate) fn master_preview_job(
         )
         .as_bytes(),
     );
-    let base = std::fs::canonicalize(&ctx.cache_dir_path).map_err(|_| AppError::NotFound)?;
+    let base = std::fs::canonicalize(ctx.cache_dir_path()).map_err(|_| AppError::NotFound)?;
     let mut directory = base.clone();
     // Validate each existing ancestor before creating a child, including links.
     for component in ["previews", crate::server::storage::CALIBRATION_MASTERS] {

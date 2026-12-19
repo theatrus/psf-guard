@@ -7,6 +7,7 @@ use super::{
     emission, narrowband, LatestStackColorPreviews, StackColorJob, StackColorRcAstroResult,
     STACK_COLOR_CACHE_VERSION,
 };
+use crate::server::stack_preview::catalog::StackCatalog;
 use psf_studio_core::color::StackColorRole;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -199,7 +200,7 @@ pub(in crate::server::stack_preview) fn latest_color_rc_astro_ids(
 /// The card preview of a target's newest finished color preview, when it has
 /// one on disk.
 pub(crate) fn target_color_picture(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     target_id: i32,
 ) -> Option<PathBuf> {
@@ -209,7 +210,7 @@ pub(crate) fn target_color_picture(
         .into_iter()
         .filter(|job| job.target_id == target_id && job.state == StackJobState::Completed)
         .max_by_key(|job| job.created_unix_seconds)
-        .map(|job| color_preview_path(&ctx.stack_root, &job.job_id))
+        .map(|job| color_preview_path(ctx.stack_root(), &job.job_id))
         .filter(|path| path.is_file())
 }
 

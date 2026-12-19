@@ -308,7 +308,12 @@ fn a_late_request_does_not_take_a_newer_ones_turn() {
     let ask_of = |wanted: &Wanted| {
         let request = viewed(&server, &id, wanted);
         let looked = super::super::look(server.state.as_ref(), &server.ctx, &id, wanted).unwrap();
-        server.line().new_ask(&server.ctx, &looked, request)
+        server.line().new_ask(
+            &(Arc::clone(&server.ctx)
+                as Arc<dyn crate::server::stack_preview::catalog::StackCatalog>),
+            &looked,
+            request,
+        )
     };
     let (first, second) = (ask_of(&older), ask_of(&newer));
     assert!(second.replaces(&first) && !first.replaces(&second));
@@ -719,7 +724,8 @@ async fn an_export_that_was_not_kept_says_so() {
             .line()
             .status(
                 &server.state,
-                &server.ctx,
+                &(Arc::clone(&server.ctx)
+                    as Arc<dyn crate::server::stack_preview::catalog::StackCatalog>),
                 StatusQuery {
                     document_id: &id,
                     wanted: &Wanted::Newest,

@@ -725,7 +725,7 @@ pub(crate) fn stacks_for(context: &DatabaseContext) -> HashMap<i32, Vec<SkyPrevi
 
 /// Each frame's persisted plate solution, read once per frame.
 fn solution_lookup(
-    context: &DatabaseContext,
+    context: &dyn crate::server::stack_preview::catalog::StackCatalog,
 ) -> impl FnMut(i32) -> Option<crate::astrometry::AstrometrySolutionResponse> + '_ {
     let mut solutions: HashMap<i32, Option<crate::astrometry::AstrometrySolutionResponse>> =
         HashMap::new();
@@ -733,7 +733,7 @@ fn solution_lookup(
         solutions
             .entry(image_id)
             .or_insert_with(|| {
-                crate::astrometry::persisted_pixel_analysis(&context.cache_dir_path, image_id)
+                crate::astrometry::persisted_pixel_analysis(context.cache_dir_path(), image_id)
                     .and_then(|analysis| analysis.solution)
             })
             .clone()
@@ -784,7 +784,7 @@ impl StackSolution {
 /// The plate solution of a mono stack's output grid, from its reference
 /// frame's solution or any integrated frame's.
 pub(crate) fn mono_stack_solution(
-    context: &DatabaseContext,
+    context: &dyn crate::server::stack_preview::catalog::StackCatalog,
     group: &super::stack_preview::StackGroupStatus,
 ) -> Option<StackSolution> {
     let (width, height, wcs) = mono_grid(group, &mut solution_lookup(context));
@@ -794,13 +794,13 @@ pub(crate) fn mono_stack_solution(
 /// The plate solution of a colour stack's output grid, through any channel
 /// with a solved frame, as cropped.
 pub(crate) fn colour_stack_solution(
-    context: &DatabaseContext,
+    context: &dyn crate::server::stack_preview::catalog::StackCatalog,
     job: &super::stack_preview::color::StackColorJob,
 ) -> Option<StackSolution> {
     use super::stack_preview::LatestStackPreviews;
     use crate::server::storage::stacks;
     let mono: Vec<_> = super::stack_preview::read_latest_indices::<LatestStackPreviews>(&stacks(
-        &context.stack_root,
+        context.stack_root(),
     ))
     .into_iter()
     .flat_map(|index| index.groups.into_iter().map(|latest| latest.group))
@@ -811,13 +811,13 @@ pub(crate) fn colour_stack_solution(
 
 /// The frame a colour stack's reference channel was registered on.
 pub(crate) fn colour_reference_image(
-    context: &DatabaseContext,
+    context: &dyn crate::server::stack_preview::catalog::StackCatalog,
     job: &super::stack_preview::color::StackColorJob,
 ) -> Option<i32> {
     use super::stack_preview::LatestStackPreviews;
     use crate::server::storage::stacks;
     let source = colour_reference_source(job)?;
-    super::stack_preview::read_latest_indices::<LatestStackPreviews>(&stacks(&context.stack_root))
+    super::stack_preview::read_latest_indices::<LatestStackPreviews>(&stacks(context.stack_root()))
         .into_iter()
         .flat_map(|index| index.groups.into_iter().map(|latest| latest.group))
         .find(|group| group.target_id == job.target_id && group.filter_name == source.filter_name)?

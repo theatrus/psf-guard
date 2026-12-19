@@ -279,7 +279,7 @@ pub(super) fn prepare_at_turn<S: StackHost>(
             job.error = Some(error);
         });
     };
-    let Some(ctx) = state.get_database(&spec.database_id) else {
+    let Some(ctx) = state.catalog(&spec.database_id) else {
         fail("The database was removed while the build waited".into());
         return None;
     };

@@ -31,7 +31,7 @@ use super::{
 use crate::db::Database;
 use crate::models::AcquiredImage;
 use crate::server::api::ScoringOverrideQuery;
-use crate::server::database_context::DatabaseContext;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use psf_guard_api::error::AppError;
 use serde::{Deserialize, Serialize};
@@ -575,14 +575,14 @@ async fn tick<S: StackHost>(state: &Arc<S>) {
     }
     let mut remaining = due.into_iter();
     while let Some((key, pending)) = remaining.next() {
-        let Some(ctx) = state.get_database(&key.database_id) else {
+        let Some(ctx) = state.catalog(&key.database_id) else {
             continue;
         };
         // A quality scan rewrites the scores a refresh would stack by;
         // let it finish, and its end touches the database again. A paused
         // analysis rewrites nothing until Resume, so the refresh runs.
         let paused = state.quality_paused(&ctx);
-        if crate::server::quality_backfill::snapshot(&ctx.quality_backfill).running && !paused {
+        if ctx.quality_analysis_running() && !paused {
             refreshes.hold(key, pending);
             continue;
         }
@@ -686,7 +686,7 @@ enum RefreshOutcome {
 /// Projects whose cards this database shows: the cards the grid would show
 /// now, under the project's current exposure grouping. Cards kept aside for
 /// the other grouping are not followed.
-fn followed_projects(ctx: &DatabaseContext) -> Vec<i32> {
+fn followed_projects(ctx: &dyn StackCatalog) -> Vec<i32> {
     let mut projects = stacked_projects(ctx);
     if BUILD_NEW_CHANNELS.load(Ordering::Relaxed) {
         projects.extend(projects_with_recent_frames(ctx));
@@ -697,12 +697,12 @@ fn followed_projects(ctx: &DatabaseContext) -> Vec<i32> {
 }
 
 /// Projects whose cards this database shows now.
-fn stacked_projects(ctx: &DatabaseContext) -> Vec<i32> {
+fn stacked_projects(ctx: &dyn StackCatalog) -> Vec<i32> {
     let mut projects: Vec<i32> = read_latest_indices::<LatestStackPreviews>(
-        &crate::server::storage::stacks(&ctx.stack_root),
+        &crate::server::storage::stacks(ctx.stack_root()),
     )
     .into_iter()
-    .filter(|latest| latest.database_id == ctx.id)
+    .filter(|latest| latest.database_id == ctx.id())
     .filter_map(|latest| {
         let project_id = latest.project_id;
         match current_project_latest_stacks(ctx, project_id, latest) {
@@ -710,7 +710,7 @@ fn stacked_projects(ctx: &DatabaseContext) -> Vec<i32> {
             Ok(_) => None,
             Err(error) => {
                 tracing::warn!(
-                    db = %ctx.id,
+                    db = %ctx.id(),
                     project_id,
                     "could not read remembered stack previews: {error:?}"
                 );
@@ -727,7 +727,7 @@ fn stacked_projects(ctx: &DatabaseContext) -> Vec<i32> {
 /// Projects with a frame captured inside the new-channel window, or every
 /// project with a frame when any age will do: the only ones a refresh may
 /// start stacking from nothing.
-fn projects_with_recent_frames(ctx: &DatabaseContext) -> Vec<i32> {
+fn projects_with_recent_frames(ctx: &dyn StackCatalog) -> Vec<i32> {
     let since = new_channel_since();
     let conn = ctx.db();
     let Ok(conn) = conn.lock() else {
@@ -748,10 +748,10 @@ fn projects_with_recent_frames(ctx: &DatabaseContext) -> Vec<i32> {
 }
 
 fn read_latest(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
 ) -> Result<Option<LatestStackPreviews>, AppError> {
-    let bytes = match std::fs::read(latest_path(&ctx.stack_root, project_id)) {
+    let bytes = match std::fs::read(latest_path(ctx.stack_root(), project_id)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
@@ -768,7 +768,7 @@ fn read_latest(
 
 async fn refresh_project<S: StackHost>(
     state: &Arc<S>,
-    ctx: &Arc<DatabaseContext>,
+    ctx: &Arc<dyn StackCatalog>,
     project_id: i32,
     reason: RefreshReason,
 ) -> Result<RefreshOutcome, AppError> {
@@ -868,7 +868,7 @@ async fn refresh_project<S: StackHost>(
             break;
         }
         tracing::info!(
-            db = %ctx.id,
+            db = %ctx.id(),
             project_id,
             job_id,
             "Refreshing {} after {}",
@@ -881,7 +881,7 @@ async fn refresh_project<S: StackHost>(
             reason.label(),
         );
         let origin = super::journal::JournaledStackJob::mono(
-            &ctx.id,
+            ctx.id(),
             project_id,
             &request,
             &prepared.public,
@@ -912,7 +912,7 @@ async fn refresh_project<S: StackHost>(
 /// True when a render was queued.
 pub(super) async fn reuse_finished_build<S: StackHost>(
     state: &Arc<S>,
-    ctx: &Arc<DatabaseContext>,
+    ctx: &Arc<dyn StackCatalog>,
     finished: StackPreviewJob,
     request: &StackPreviewRequest,
 ) -> bool {
@@ -949,7 +949,7 @@ pub(super) async fn reuse_finished_build<S: StackHost>(
 /// preview gets its first one when its channels are stacked.
 pub(super) fn plan_automatic_refresh<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
 ) -> Result<Option<RefreshPlan>, AppError> {
     let Some(mut plan) = plan_refresh(ctx, project_id)? else {
@@ -1038,7 +1038,7 @@ fn warm_expected_channels<S: StackHost>(state: &Arc<S>) {
     let state = Arc::clone(state);
     tokio::task::spawn_blocking(move || {
         for refresh in waiting {
-            if let Some(ctx) = state.get_database(&refresh.database_id) {
+            if let Some(ctx) = state.catalog(&refresh.database_id) {
                 expected_channels(state.auto_stacks(), &ctx, &refresh);
             }
         }
@@ -1050,7 +1050,7 @@ fn warm_expected_channels<S: StackHost>(state: &Arc<S>) {
 /// do nothing.
 pub(super) fn expected_channels(
     refreshes: &AutomaticStackRefresh,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     refresh: &ScheduledRefresh,
 ) -> Vec<(String, String)> {
     if let Some(channels) = cached_expected_channels(refreshes, refresh) {
@@ -1075,7 +1075,7 @@ pub(super) fn expected_channels(
             match plan_refresh_mode(ctx, project_id, mosaic) {
                 Ok(plan) => plan,
                 Err(error) => {
-                    tracing::debug!(db = %ctx.id, project_id, "could not plan a refresh: {error:?}");
+                    tracing::debug!(db = %ctx.id(), project_id, "could not plan a refresh: {error:?}");
                     None
                 }
             }
@@ -1105,20 +1105,20 @@ pub(super) struct RefreshPlan {
 /// frames include one captured inside the window. `None` when there is
 /// nothing to stack.
 pub(super) fn plan_refresh(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
 ) -> Result<Option<RefreshPlan>, AppError> {
     plan_refresh_mode(ctx, project_id, false)
 }
 
 fn plan_refresh_mode(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     mosaic: bool,
 ) -> Result<Option<RefreshPlan>, AppError> {
     let mut latest = read_latest(ctx, project_id)?.unwrap_or_else(|| LatestStackPreviews {
         schema_version: 1,
-        database_id: ctx.id.clone(),
+        database_id: ctx.id().to_owned(),
         project_id,
         updated_unix_seconds: 0,
         groups: Vec::new(),
@@ -1139,7 +1139,7 @@ fn plan_refresh_mode(
         let images = Database::new(&conn)
             .get_images_by_project_id(project_id)
             .map_err(AppError::db)?;
-        let groups = crate::server::exposure_groups::cached_groups(ctx, &conn, project_id, mosaic)?;
+        let groups = ctx.exposure_groups(&conn, project_id, mosaic)?;
         (images, groups)
     };
     let key_of = |image: &AcquiredImage| StackChannelKey {
@@ -1399,7 +1399,7 @@ fn scoring_overrides(scoring: &StackScoringSettings) -> ScoringOverrideQuery {
 /// waits for that build, which composes it when it ends.
 pub(super) fn compose_colors_after<S: StackHost>(
     state: &Arc<S>,
-    ctx: &Arc<DatabaseContext>,
+    ctx: &Arc<dyn StackCatalog>,
     job: &StackPreviewJob,
 ) {
     // Every target the build touched: a channel that stopped or failed
@@ -1427,7 +1427,7 @@ pub(super) fn compose_colors_after<S: StackHost>(
             Ok(planned) => planned,
             Err(error) => {
                 tracing::warn!(
-                    db = %ctx.id,
+                    db = %ctx.id(),
                     project_id = job.project_id,
                     target_id,
                     "could not plan the color previews after a build: {error:?}"
@@ -1458,7 +1458,7 @@ pub(super) fn compose_colors_after<S: StackHost>(
 /// failure can be temporary.
 fn enqueue_color_after<S: StackHost>(
     state: &Arc<S>,
-    ctx: &Arc<DatabaseContext>,
+    ctx: &Arc<dyn StackCatalog>,
     project_id: i32,
     request: &StackColorRequest,
     automatic: bool,
@@ -1474,7 +1474,7 @@ fn enqueue_color_after<S: StackHost>(
         Ok(prepared) => prepared,
         Err(error) => {
             tracing::warn!(
-                db = %ctx.id,
+                db = %ctx.id(),
                 project_id,
                 "could not prepare a color preview after a build: {error:?}"
             );
@@ -1504,14 +1504,14 @@ fn enqueue_color_after<S: StackHost>(
         return;
     }
     tracing::info!(
-        db = %ctx.id,
+        db = %ctx.id(),
         project_id,
         job_id = color_id,
         "Composing the {} color preview after its channels were stacked",
         prepared.public.label
     );
     let origin = super::journal::JournaledStackJob::color(
-        &ctx.id,
+        ctx.id(),
         project_id,
         request,
         Some(&prepared.public.job_id),
@@ -1523,6 +1523,7 @@ fn enqueue_color_after<S: StackHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::database_context::DatabaseContext;
     use crate::server::state::AppState;
 
     fn minutes(count: u64) -> Duration {

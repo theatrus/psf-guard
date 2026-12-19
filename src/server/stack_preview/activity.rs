@@ -2,6 +2,7 @@
 //! Stacks page lists it, and the routes that move, stop or start it.
 
 use super::*;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 
 /// Cross-database view of stack builds still in flight. The manager is
@@ -92,11 +93,11 @@ pub(super) fn automatic_work_waits_for<S: StackHost>(
                 .then(|| "a quiet moment after your work".to_string())
         })
         .or_else(|| {
-            let ctx = state.get_database(database_id)?;
+            let ctx = state.catalog(database_id)?;
             // A paused analysis holds no refresh.
             let paused = state.quality_paused(&ctx);
-            (crate::server::quality_backfill::snapshot(&ctx.quality_backfill).running && !paused)
-                .then(|| format!("the quality analysis of {}", ctx.name))
+            (ctx.quality_analysis_running() && !paused)
+                .then(|| format!("the quality analysis of {}", ctx.name()))
         })
 }
 
@@ -190,7 +191,7 @@ pub(super) fn name_scheduled<S: StackHost>(
     scheduled
         .into_iter()
         .filter_map(|refresh| {
-            let ctx = state.get_database(&refresh.database_id)?;
+            let ctx = state.catalog(&refresh.database_id)?;
             let expected = match planning {
                 RefreshPlanning::Plan => Some(automatic::expected_channels(
                     state.auto_stacks(),
@@ -216,7 +217,7 @@ pub(super) fn name_scheduled<S: StackHost>(
             (fresh > 0 || unknown).then_some((refresh, channels))
         })
         .map(|(refresh, channels)| {
-            let ctx = state.get_database(&refresh.database_id);
+            let ctx = state.catalog(&refresh.database_id);
             let project_name = match (&ctx, refresh.project_id) {
                 // Not waiting for the shared connection: a busy one leaves
                 // the name out, and the row shows the project's number.
@@ -236,7 +237,7 @@ pub(super) fn name_scheduled<S: StackHost>(
                 .flatten();
             ScheduledRefreshView {
                 database_name: ctx
-                    .map(|ctx| ctx.name.clone())
+                    .map(|ctx| ctx.name().to_owned())
                     .unwrap_or_else(|| refresh.database_id.clone()),
                 database_id: refresh.database_id,
                 project_id: refresh.project_id,

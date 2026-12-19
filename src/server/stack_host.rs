@@ -1,15 +1,19 @@
 //! The server as its job lines and stack previews see it: [`LineHost`]
-//! and [`StackHost`] for [`AppState`].
+//! and [`StackHost`] for [`AppState`], and [`StackCatalog`] for each
+//! [`DatabaseContext`].
 
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::job_line::LineHost;
 use crate::server::database_context::DatabaseContext;
 use crate::server::stack_preview::automatic::AutomaticStackRefresh;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use crate::server::stack_preview::StackPreviewManager;
 use crate::server::state::{AppState, InteractiveJobGuard};
+use rusqlite::Connection;
 
 impl LineHost for AppState {
     type Guard = InteractiveJobGuard;
@@ -84,10 +88,12 @@ impl StackHost for AppState {
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError> {
         crate::server::studio_home::usable_folder(self, database, home)
     }
-    fn quality_paused(&self, ctx: &DatabaseContext) -> bool {
-        self.jobs
-            .catalogs
-            .paused(crate::server::catalog_jobs::PausableJob::Quality, ctx)
+    fn quality_paused(&self, catalog: &dyn StackCatalog) -> bool {
+        self.get_database(catalog.id()).is_some_and(|ctx| {
+            self.jobs
+                .catalogs
+                .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
+        })
     }
     fn protect_wbpp_output(
         &self,
@@ -101,11 +107,19 @@ impl StackHost for AppState {
     fn noise_model_install(&self) -> crate::server::noise_model::SeizaInstall {
         crate::server::noise_model::install_state(self)
     }
-    fn sweep_masters(&self, ctx: &DatabaseContext, now: std::time::SystemTime) -> usize {
-        crate::server::master_cleanup::sweep(self, ctx, now)
+    fn sweep_masters(&self, catalog: &dyn StackCatalog, now: std::time::SystemTime) -> usize {
+        self.get_database(catalog.id()).map_or(0, |ctx| {
+            crate::server::master_cleanup::sweep(self, &ctx, now)
+        })
     }
-    fn all_databases(&self) -> Vec<Arc<DatabaseContext>> {
+    fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>> {
         AppState::all_databases(self)
+            .into_iter()
+            .map(|ctx| ctx as Arc<dyn StackCatalog>)
+            .collect()
+    }
+    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
+        AppState::get_database(self, id).map(|ctx| ctx as Arc<dyn StackCatalog>)
     }
     fn worker_policy(&self) -> crate::concurrency::WorkerPolicy {
         AppState::worker_policy(self)
@@ -139,5 +153,94 @@ impl StackHost for AppState {
     }
     fn enqueue_preview(self: &Arc<Self>, job: crate::server::preview_queue::GenJob) {
         AppState::enqueue_preview(self, job)
+    }
+}
+
+impl StackCatalog for DatabaseContext {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn database_path(&self) -> &str {
+        &self.database_path
+    }
+    fn db(&self) -> Arc<Mutex<Connection>> {
+        DatabaseContext::db(self)
+    }
+    fn stack_root(&self) -> &Path {
+        &self.stack_root
+    }
+    fn cache_dir_path(&self) -> &Path {
+        &self.cache_dir_path
+    }
+    fn calibration_root(&self) -> &Path {
+        &self.calibration_root
+    }
+    fn image_dirs(&self) -> &[String] {
+        &self.image_dirs
+    }
+    fn image_dir_paths(&self) -> &[PathBuf] {
+        &self.image_dir_paths
+    }
+    fn studio_home(&self) -> &crate::server::studio_home::StudioHome {
+        &self.studio_home
+    }
+    fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
+        &self.astrometry_evidence
+    }
+    fn astrometry_solve_mutex(&self) -> &Arc<tokio::sync::Mutex<()>> {
+        &self.astrometry_solve_mutex
+    }
+    fn quality_analysis_running(&self) -> bool {
+        crate::server::quality_backfill::snapshot(&self.quality_backfill).running
+    }
+    fn find_frame_file(
+        &self,
+        image: &crate::models::AcquiredImage,
+        target_name: &str,
+        filename: &str,
+    ) -> Result<PathBuf, psf_guard_api::error::AppError> {
+        crate::server::handlers::find_fits_file(self, image, target_name, filename)
+    }
+    fn directory_tree(&self) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>> {
+        self.get_directory_tree()
+    }
+    fn exposure_groups(
+        &self,
+        conn: &Connection,
+        project_id: i32,
+        mosaic: bool,
+    ) -> Result<
+        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+        psf_guard_api::error::AppError,
+    > {
+        crate::server::exposure_groups::cached_groups(self, conn, project_id, mosaic)
+    }
+    fn project_exposure_groups(
+        &self,
+        conn: &Connection,
+        project_id: i32,
+    ) -> Result<
+        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+        psf_guard_api::error::AppError,
+    > {
+        crate::server::exposure_groups::cached_project_groups(self, conn, project_id)
+    }
+    fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore {
+        &self.spatial_metrics
+    }
+    fn running_wbpp_request(
+        &self,
+    ) -> Option<(crate::server::wbpp_run::StartWbppRunRequest, Option<u32>)> {
+        self.wbpp_run.read().unwrap().running_request()
+    }
+}
+
+impl DatabaseContext {
+    /// The catalog, as stack previews see it.
+    pub fn catalog(self: &Arc<Self>) -> Arc<dyn StackCatalog> {
+        Arc::clone(self) as Arc<dyn StackCatalog>
     }
 }

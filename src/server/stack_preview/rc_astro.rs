@@ -10,6 +10,7 @@
 //! linear source and the stars image is stored beside it — so each can be
 //! stretched on its own.
 
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use std::collections::BTreeMap;
 use std::path::Path as FsPath;
@@ -192,7 +193,7 @@ pub async fn download_rc_astro_fits(
     axum::extract::Query(query): axum::extract::Query<RcAstroDownloadQuery>,
 ) -> Result<axum::response::Response, AppError> {
     super::validate_job_id(&id)?;
-    let cached = std::fs::read(rc_astro_manifest_path(&ctx.stack_root, &id))
+    let cached = std::fs::read(rc_astro_manifest_path(ctx.stack_root(), &id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<CachedRcAstro>(&bytes).ok())
         .filter(|manifest| {
@@ -200,9 +201,9 @@ pub async fn download_rc_astro_fits(
         })
         .ok_or(AppError::NotFound)?;
     let path = if query.stars {
-        rc_astro_stars_path(&ctx.stack_root, &cached.rc_astro_id)
+        rc_astro_stars_path(ctx.stack_root(), &cached.rc_astro_id)
     } else {
-        rc_astro_fits_path(&ctx.stack_root, &cached.rc_astro_id)
+        rc_astro_fits_path(ctx.stack_root(), &cached.rc_astro_id)
     };
     let label = if query.stars { "stars" } else { "processed" };
     super::color::stream_artifact(

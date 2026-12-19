@@ -469,7 +469,9 @@ pub(crate) fn run_import(
     {
         job::set_stage(&job_store, claim, "wbpp");
         crate::server::stack_preview::wbpp_stacks::import_planned(
-            crate::server::stack_preview::wbpp_stacks::StackStore::from(&*ctx),
+            crate::server::stack_preview::wbpp_stacks::StackStore::from(
+                &*ctx as &dyn crate::server::stack_preview::catalog::StackCatalog,
+            ),
             &mut outcome.wbpp_masters,
         );
         let added = outcome

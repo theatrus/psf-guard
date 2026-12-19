@@ -4,6 +4,7 @@ use super::prepare::{composition_label, reference_role, required_roles};
 use super::storage::{color_input_dir, role_cache_name, write_json_atomic};
 use super::tools::ColorStep;
 use super::*;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 // The continuum settings are shared with PSF Studio.
 pub(crate) use psf_studio_core::color::{ContinuumMode, EmissionLineSettings, EmissionProcessing};
@@ -763,7 +764,7 @@ pub(super) async fn artifact<S: StackHost>(
         "sii" => StackColorRole::Sii,
         _ => return Err(AppError::NotFound),
     };
-    let job = artifact_job(state, &ctx.stack_root, &ctx.id, &job_id)?;
+    let job = artifact_job(state, ctx.stack_root(), ctx.id(), &job_id)?;
     let result = job
         .continuum
         .iter()
@@ -773,11 +774,11 @@ pub(super) async fn artifact<S: StackHost>(
     let id = result.cache_id.as_deref().ok_or(AppError::NotFound)?;
     super::super::validate_job_id(input)?;
     super::super::validate_job_id(id)?;
-    let directory = cache_dir(&ctx.stack_root, input, id);
+    let directory = cache_dir(ctx.stack_root(), input, id);
     if matches!(kind.as_str(), "flux" | "flux-report") {
         let id = result.flux_cache_id.as_deref().ok_or(AppError::NotFound)?;
         super::super::validate_job_id(id)?;
-        let directory = color_input_dir(&ctx.stack_root, input)
+        let directory = color_input_dir(ctx.stack_root(), input)
             .join("emission-flux")
             .join(id);
         return if kind == "flux" {

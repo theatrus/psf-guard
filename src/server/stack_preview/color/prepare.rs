@@ -19,6 +19,7 @@ use super::{
     StackColorSource, StackNarrowbandPalette, TargetSources, COLOR_CHANNEL_TOOLS_VERSION,
     SEIZA_BACKGROUND_VERSION, STACK_COLOR_CACHE_VERSION,
 };
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use psf_guard_api::error::AppError;
 use psf_studio_core::color::StackColorRole;
@@ -228,7 +229,7 @@ fn refused_rc_astro_steps(role: StackColorRole, follows_cards: bool, error: Stri
 
 pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: StackHost>(
     state: &S,
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     request: &StackColorRequest,
     priority: crate::concurrency::Priority,
@@ -259,7 +260,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: S
     else {
         return Ok(prepared);
     };
-    let path = super::super::fits_path(&ctx.stack_root, &reference.job_id, reference.group_index);
+    let path = super::super::fits_path(ctx.stack_root(), &reference.job_id, reference.group_index);
     match super::super::canvas_astrometry::ensure_in_job(state, &path, priority) {
         Ok(true) => prepare_color_job(
             ctx,
@@ -277,7 +278,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: S
 }
 
 pub(in crate::server::stack_preview) fn prepare_color_job(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     astrometry: &crate::astrometry::AstrometryContext,
     workers: &crate::server::workers::Workers,
     project_id: i32,
@@ -285,7 +286,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
 ) -> Result<PreparedColorJob, AppError> {
     let mut request = request.clone();
     let latest = load_latest_stacks(ctx, project_id)?;
-    let targets = collect_sources(&ctx.stack_root, &latest);
+    let targets = collect_sources(ctx.stack_root(), &latest);
     let target = targets.get(&request.target_id).ok_or_else(|| {
         AppError::BadRequest("No completed channel stacks are available for that target".into())
     })?;
@@ -297,7 +298,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
     if let Some(processing) = &mut request.processing
         && processing.input_processing == ColorInputProcessing::Channels
     {
-        followed_channel_processing = channel_card_processing(&ctx.stack_root, &sources)?;
+        followed_channel_processing = channel_card_processing(ctx.stack_root(), &sources)?;
         follow_channel_cards(processing, &followed_channel_processing);
     }
     if request.kind == StackColorKind::Narrowband
@@ -324,7 +325,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             ));
         }
         let (comet, plan) = comet::plan(
-            &ctx.id,
+            ctx.id(),
             workers,
             target,
             &sources,
@@ -413,7 +414,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
     } = request
         .processing
         .as_ref()
-        .map(|processing| channel_tools(&ctx.id, processing, &sources, &rc_astro_schemas))
+        .map(|processing| channel_tools(ctx.id(), processing, &sources, &rc_astro_schemas))
         .transpose()?
         .unwrap_or_default();
     let processed_channels = processed_channel_ids(&deconvolution_ids, &rc_astro_chains);
@@ -422,7 +423,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
         .as_ref()
         .map(|processing| {
             color_input_cache_id(
-                &ctx.id,
+                ctx.id(),
                 project_id,
                 request.target_id,
                 processing,
@@ -439,7 +440,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
         });
     let clipping_id = request
         .combination
-        .map(|_| emission::clipping_cache_revision(&ctx.stack_root, &sources));
+        .map(|_| emission::clipping_cache_revision(ctx.stack_root(), &sources));
     // A mapped residual changes the pixels supplied to color tools and SXT.
     // RGB star preparation remains independent of this nebula branch.
     let mapped_input_id = (request.combination
@@ -465,7 +466,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
     ) {
         (Some(config), Some(input_id)) => ColorRcAstroPlan {
             chain: color_rc_astro_chain_ids(
-                &ctx.id,
+                ctx.id(),
                 input_id,
                 color_channel_roles(request.kind, request.palette),
                 config,
@@ -507,7 +508,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             ))
             .map_err(|error| AppError::InternalError(error.to_string()))?;
             let nebula_chain = super::super::rc_astro::rc_astro_chain_ids(
-                &ctx.id,
+                ctx.id(),
                 &format!("narrowband-stars:{nebula_input}"),
                 &nebula_input,
                 &config,
@@ -531,7 +532,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
                             super::super::rc_astro::normalize_against_schemas(config, &schemas)
                                 .map_err(AppError::BadRequest)?;
                         let chain = super::super::rc_astro::rc_astro_chain_ids(
-                            &ctx.id,
+                            ctx.id(),
                             &format!("rgb-star-preparation:{input_id}"),
                             input_id,
                             &config,
@@ -554,7 +555,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             };
             let rgb_chain = if calibration.is_some() {
                 super::super::rc_astro::rc_astro_chain_ids(
-                    &ctx.id,
+                    ctx.id(),
                     // The chain reads the calibrated color picture, which
                     // Seiza's color composition makes.
                     &format!(
@@ -600,7 +601,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             .collect();
     }
     let base_job_id = color_job_id(&ColorJobIdentity {
-        database_id: &ctx.id,
+        database_id: ctx.id(),
         project_id,
         request: &request,
         label: &label,
@@ -683,7 +684,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             automatic: false,
             schema_version: 1,
             job_id: job_id.clone(),
-            database_id: ctx.id.clone(),
+            database_id: ctx.id().to_owned(),
             project_id,
             target_id: request.target_id,
             target_name: target.target_name.clone(),
@@ -738,11 +739,11 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             color_calibration: None,
             preview_url: format!(
                 "/api/db/{}/stack-previews/color/{job_id}/preview?v={artifact_revision}",
-                ctx.id
+                ctx.id()
             ),
             fits_url: format!(
                 "/api/db/{}/stack-previews/color/{job_id}/fits?v={artifact_revision}",
-                ctx.id
+                ctx.id()
             ),
             error: None,
             outdated: false,
@@ -750,7 +751,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
             preparing: None,
             replaced_by: Vec::new(),
         },
-        stack_root: ctx.stack_root.clone(),
+        stack_root: ctx.stack_root().to_path_buf(),
         background_regions,
         rc_astro_schemas,
         rc_astro_chains,
@@ -763,7 +764,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
 /// channel is registered to: its acquired reference frame's pixel solve,
 /// or its generated mosaic canvas's pixel solve, and the stack's sky layout.
 pub(super) fn plan_color_calibration(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     astrometry: &crate::astrometry::AstrometryContext,
     kind: StackColorKind,
     sources: &[StackColorSource],
@@ -776,8 +777,9 @@ pub(super) fn plan_color_calibration(
     let mosaic = super::super::canvas_astrometry::is_mosaic(
         reference.and_then(|source| source.sky_orientation.as_ref()),
     );
-    let canvas_path = reference
-        .map(|source| super::super::fits_path(&ctx.stack_root, &source.job_id, source.group_index));
+    let canvas_path = reference.map(|source| {
+        super::super::fits_path(ctx.stack_root(), &source.job_id, source.group_index)
+    });
     let solution = if mosaic {
         canvas_path
             .as_deref()
@@ -785,8 +787,8 @@ pub(super) fn plan_color_calibration(
     } else {
         reference_image_id
             .and_then(|image_id| {
-                ctx.astrometry_evidence
-                    .evidence_for_source(&ctx.cache_dir_path, image_id, None)
+                ctx.astrometry_evidence()
+                    .evidence_for_source(ctx.cache_dir_path(), image_id, None)
             })
             .and_then(|analysis| analysis.solution)
     };
@@ -826,7 +828,7 @@ pub(super) fn plan_color_calibration(
 /// The camera a frame's FITS file names, read once per frame: the plan is
 /// made again each time a card checks whether it is out of date.
 pub(in crate::server::stack_preview) fn reference_camera(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     image_id: i32,
 ) -> Option<String> {
     use std::collections::HashMap;
@@ -834,7 +836,7 @@ pub(in crate::server::stack_preview) fn reference_camera(
     /// Each frame's camera, by database and frame.
     type Cameras = HashMap<(String, i32), Option<String>>;
     static CAMERAS: LazyLock<Mutex<Cameras>> = LazyLock::new(Default::default);
-    let key = (ctx.id.clone(), image_id);
+    let key = (ctx.id().to_owned(), image_id);
     if let Some(known) = CAMERAS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -844,9 +846,7 @@ pub(in crate::server::stack_preview) fn reference_camera(
     }
     let camera = crate::server::handlers::resolve_image_meta(ctx, image_id)
         .ok()
-        .and_then(|(image, file, target)| {
-            crate::server::handlers::find_fits_file(ctx, &image, &target, &file).ok()
-        })
+        .and_then(|(image, file, target)| ctx.find_frame_file(&image, &target, &file).ok())
         .and_then(|path| crate::image_analysis::FitsImage::extract_camera_model(&path));
     CAMERAS
         .lock()
@@ -971,7 +971,7 @@ pub(super) fn reference_role(kind: StackColorKind) -> StackColorRole {
 }
 
 pub(super) fn resolve_background_protection(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     sources: &[StackColorSource],
 ) -> Result<BTreeMap<StackColorRole, ResolvedBackgroundProtection>, AppError> {
     let mut resolved = BTreeMap::new();
@@ -982,8 +982,8 @@ pub(super) fn resolve_background_protection(
         let Some(orientation) = source.sky_orientation.as_ref() else {
             continue;
         };
-        let Some(analysis) = ctx.astrometry_evidence.evidence_for_source(
-            &ctx.cache_dir_path,
+        let Some(analysis) = ctx.astrometry_evidence().evidence_for_source(
+            ctx.cache_dir_path(),
             reference_image_id,
             None,
         ) else {

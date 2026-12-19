@@ -418,17 +418,30 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
    (`crate::job_line`). A preview run (`job_line::latest`) holds the
    host's interactive job guard without naming its type, and the job
    line's own tests run on a small test host.
-3. Open: the other server modules `stack_preview` uses move below the
-   server or behind the trait, as they did for `director`; then the route
+3. Done on 2026-12-18: a `StackCatalog` trait
+   (`server/stack_preview/catalog.rs`) holds what stack previews read
+   from one catalog. Decided that day, in place of splitting
+   `DatabaseContext`. Stack previews hold `Arc<dyn StackCatalog>`, and
+   `DatabaseContext` implements the trait in `server/stack_host.rs`:
+   - the slug, name, database path and connection;
+   - the stack, cache and calibration folders, the image folders and
+     their scanned tree, and the Studio home;
+   - plate-solve results and their lock, and the spatial metrics;
+   - finding a frame's file, a project's exposure groups, whether the
+     quality analysis runs, and the running WBPP request.
+   `sky_coverage`'s stack solutions, `resolve_image_meta` and
+   `resolve_astrometry_input` take the trait. Host methods that need the
+   server's own context for a catalog look it up by slug. Only the route
+   handlers' extractor (`DbContext`) still holds a `DatabaseContext`.
+4. Open: the other server modules `stack_preview` uses move below the
+   server or behind the traits, as they did for `director`; then the route
    handlers become generic and `stack_preview` moves to its own crate.
-   Counted on 2026-12-18, by the paths that name them: `storage` (44),
-   `database_context` (44), `workers` (31), `state` (25),
-   `exposure_groups` (18), `handlers` (16), `extract` (13),
-   `pixel_window` (12), `cache_budget` (9), `sky_coverage` (8),
-   `preview_queue` (7), and 14 others with five or fewer.
-   `DatabaseContext` is the largest: it holds a catalog's caches and
-   refresh state and reaches a dozen server modules, so stack previews
-   likely need a catalog trait, as `director` has.
+   Counted on 2026-12-18 after step 3, by the paths that name them:
+   `storage` (44), `workers` (31), `state` (25), `exposure_groups` (17),
+   `handlers` (14), `extract` (14), `pixel_window` (12), `cache_budget`
+   (9), `sky_coverage` (8), `preview_queue` (7), and 13 others with six
+   or fewer. `database_context` (21) is named only by tests, which build
+   a context to run on.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

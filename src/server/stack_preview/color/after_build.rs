@@ -10,6 +10,7 @@ use super::{
     StackColorRequest, StackColorSource, StackColorSourceRef, StackNarrowbandPalette,
     TargetSources,
 };
+use crate::server::stack_preview::catalog::StackCatalog;
 use psf_guard_api::error::AppError;
 use psf_studio_core::color::StackColorRole;
 use std::collections::BTreeMap;
@@ -27,13 +28,13 @@ use std::path::Path as FsPath;
 /// L, R, G and B, else RGB, else the first narrowband palette its channels
 /// allow, from PSF Guard's own stacks.
 pub(in crate::server::stack_preview) fn requests_after_build(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     target_id: i32,
     defaults: Option<&StackColorProcessing>,
 ) -> Result<ColorAfterBuild, AppError> {
     let latest = load_latest_stacks(ctx, project_id)?;
-    let sources = collect_sources(&ctx.stack_root, &latest);
+    let sources = collect_sources(ctx.stack_root(), &latest);
     let Some(target) = sources.get(&target_id) else {
         return Ok(ColorAfterBuild::default());
     };
@@ -87,7 +88,7 @@ impl SourceFamily {
 /// A request that names none, or a stack the target no longer lists, has no
 /// family for that role.
 pub(in crate::server::stack_preview) fn named_families(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     request: &StackColorRequest,
 ) -> BTreeMap<StackColorRole, SourceFamily> {
@@ -97,7 +98,7 @@ pub(in crate::server::stack_preview) fn named_families(
     let Ok(latest) = load_latest_stacks(ctx, project_id) else {
         return BTreeMap::new();
     };
-    families_in(&ctx.stack_root, &latest, request)
+    families_in(ctx.stack_root(), &latest, request)
 }
 
 /// [`named_families`] in a latest index already read.
@@ -134,7 +135,7 @@ fn families_in(
 /// those builds made. A role whose family has no stack now keeps what it
 /// named, and preparing it says that stack is no longer current.
 pub(in crate::server::stack_preview) fn with_newest_sources(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     request: &StackColorRequest,
     families: &BTreeMap<StackColorRole, SourceFamily>,
@@ -145,7 +146,7 @@ pub(in crate::server::stack_preview) fn with_newest_sources(
     let Ok(latest) = load_latest_stacks(ctx, project_id) else {
         return request.clone();
     };
-    newest_sources_in(&ctx.stack_root, &latest, request, families)
+    newest_sources_in(ctx.stack_root(), &latest, request, families)
 }
 
 /// [`with_newest_sources`] in a latest index already read.

@@ -12,6 +12,7 @@ use super::{
     StackColorRequest, SEIZA_BACKGROUND_VERSION, STACK_COLOR_CACHE_VERSION,
 };
 use crate::concurrency::Stop;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use psf_guard_api::error::AppError;
 use serde::{Deserialize, Serialize};
@@ -114,7 +115,7 @@ pub(in crate::server::stack_preview) fn preparing_color_job(
 /// automatic work yield; one in the quick lane runs beside the builds.
 pub(in crate::server::stack_preview) fn start_prepared_color<S: StackHost>(
     state: &Arc<S>,
-    ctx: &Arc<crate::server::database_context::DatabaseContext>,
+    ctx: &Arc<dyn StackCatalog>,
     project_id: i32,
     request: &StackColorRequest,
     mut prepared: PreparedColorJob,
@@ -174,7 +175,7 @@ pub(in crate::server::stack_preview) fn start_prepared_color<S: StackHost>(
         )));
     }
     let origin = super::super::journal::JournaledStackJob::color(
-        &ctx.id,
+        ctx.id(),
         project_id,
         request,
         Some(&response.job_id),
@@ -388,7 +389,7 @@ fn prepare_color_at_turn<S: StackHost>(
             job.error = Some(error);
         });
     };
-    let Some(ctx) = state.get_database(&spec.database_id) else {
+    let Some(ctx) = state.catalog(&spec.database_id) else {
         fail("The database was removed while the composition waited".into());
         return None;
     };

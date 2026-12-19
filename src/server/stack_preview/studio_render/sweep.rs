@@ -32,6 +32,7 @@
 //! a render last read it, and a tool or a wait behind a person's work can
 //! outlast any age limit.
 
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -39,7 +40,6 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::picture::{self, FILES, FOLDER, RENDERS};
-use crate::server::database_context::DatabaseContext;
 
 /// How long a store stays after a render last read it, once its document
 /// has a newer one: an earlier revision may still be on someone's screen.
@@ -258,7 +258,7 @@ pub(crate) fn forget(cache_dir: &Path, document_id: &str) {
 
 /// The ids of the database's documents, or none when its Studio folder
 /// cannot be read: that says nothing of which documents are gone.
-fn live_documents<S: StackHost>(state: &S, ctx: &DatabaseContext) -> Option<HashSet<String>> {
+fn live_documents<S: StackHost>(state: &S, ctx: &dyn StackCatalog) -> Option<HashSet<String>> {
     let _one_at_a_time = state
         .studio()
         .documents_write
@@ -274,18 +274,18 @@ fn live_documents<S: StackHost>(state: &S, ctx: &DatabaseContext) -> Option<Hash
 /// keeping the new store, and removes the folders of deleted documents.
 pub(super) fn after_store<S: StackHost>(
     state: &Arc<S>,
-    ctx: &Arc<DatabaseContext>,
+    ctx: &Arc<dyn StackCatalog>,
     document_id: &str,
     store: &Path,
 ) {
     prune_document(
-        &picture::document_cache(&ctx.cache_dir_path, document_id),
+        &picture::document_cache(ctx.cache_dir_path(), document_id),
         Some(store),
         SystemTime::now(),
         &state.stack_previews().studio_renders.stores_in_use(),
     );
     if let Some(live) = live_documents(state.as_ref(), ctx) {
-        prune_deleted(&ctx.cache_dir_path, &live);
+        prune_deleted(ctx.cache_dir_path(), &live);
     }
 }
 
@@ -299,18 +299,18 @@ pub(super) fn after_store<S: StackHost>(
 /// list of stacks, and renders nothing.
 pub(crate) fn sweep_database<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     now: SystemTime,
 ) -> usize {
-    if !ctx.cache_dir_path.join(FOLDER).is_dir() {
+    if !ctx.cache_dir_path().join(FOLDER).is_dir() {
         return 0;
     }
     let Some(live) = live_documents(state, ctx) else {
         return 0;
     };
-    let mut removed = prune_deleted(&ctx.cache_dir_path, &live);
+    let mut removed = prune_deleted(ctx.cache_dir_path(), &live);
     for document_id in &live {
-        let folder = picture::document_cache(&ctx.cache_dir_path, document_id);
+        let folder = picture::document_cache(ctx.cache_dir_path(), document_id);
         if !folder.is_dir() {
             continue;
         }

@@ -2,10 +2,9 @@
 //! start. The server implements [`StackHost`] in `server/stack_host.rs`;
 //! stack previews take any `StackHost` rather than the server's whole state.
 
+use crate::server::stack_preview::catalog::StackCatalog;
 use std::sync::Arc;
 use std::time::Duration;
-
-use crate::server::database_context::DatabaseContext;
 
 /// The server, as stack previews see it.
 pub trait StackHost:
@@ -59,7 +58,7 @@ pub trait StackHost:
         home: &crate::server::studio_home::StudioHome,
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError>;
     /// Whether a person paused the quality analysis of this catalog.
-    fn quality_paused(&self, ctx: &DatabaseContext) -> bool;
+    fn quality_paused(&self, ctx: &dyn StackCatalog) -> bool;
     /// Keeps WBPP's storage cleanup away from `path` while the guard lives.
     fn protect_wbpp_output(&self, path: &std::path::Path)
         -> crate::server::wbpp_storage::Protected;
@@ -68,9 +67,11 @@ pub trait StackHost:
     /// Whether the Seiza noise model is installed, and its state.
     fn noise_model_install(&self) -> crate::server::noise_model::SeizaInstall;
     /// Removes calibration master files left by interrupted builds.
-    fn sweep_masters(&self, ctx: &DatabaseContext, now: std::time::SystemTime) -> usize;
-    /// Every open database.
-    fn all_databases(&self) -> Vec<Arc<DatabaseContext>>;
+    fn sweep_masters(&self, ctx: &dyn StackCatalog, now: std::time::SystemTime) -> usize;
+    /// Every open catalog.
+    fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>>;
+    /// The open catalog with slug `id`.
+    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>>;
     /// How many workers this computer gives heavy work.
     fn worker_policy(&self) -> crate::concurrency::WorkerPolicy;
     /// Workers for one job at `priority`, up to `wanted`.
