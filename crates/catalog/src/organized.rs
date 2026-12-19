@@ -11,7 +11,7 @@ use crate::refresh::CatalogRefresh;
 
 /// A catalog with what reorganizing its rows needs, on top of its file
 /// caches and their refresh.
-pub trait OrganizedCatalog: CatalogRefresh {
+pub trait OrganizedCatalog: CatalogRefresh + crate::files::StackedCatalog {
     /// Held while rows of the catalog are reorganized, so two changes do not
     /// interleave.
     fn organization_lock(&self) -> &Arc<Mutex<()>>;

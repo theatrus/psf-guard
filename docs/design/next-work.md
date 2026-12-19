@@ -782,7 +782,9 @@ steps:
    2026-12-19, see below), the preview queue (done 2026-12-19: its
    enqueue, status and cache check are `PreviewQueue` methods that take
    the server for the interactive guard and worker lease), and
-   pre-generation.
+   pre-generation (done 2026-12-19: `PregenerationHost` adds the preview
+   settings, the pre-generation jobs and the storage check to
+   `CatalogHost`; the Pause and Resume test stays in the server).
    `cache_budget` moved to the stack-preview crate instead (2026-12-19):
    it covers every volume, not one catalog, and it removes stack-preview
    files (Studio renders, checkpoints and calibration masters) through
@@ -799,20 +801,30 @@ steps:
    star-metadata fill moved from `import_run` to `quality_scan_work`,
    so the quality work no longer calls the import. `image_artifacts`
    (rendered-file keys and a light's copies) moved with it; checking a
-   cached preview against the queue stays in the server's
-   `preview_queue`. `alerts` stays in the server until its chat and
-   webhook senders have a home.
+   cached preview against the queue moved later with the queue.
+   `alerts` moved last (2026-12-19), with its chat and webhook senders
+   (`deliver`, `chatstronomy`) and the stacks message. An `AlertHost` is
+   a `CatalogHost` and a `StackHost`, whose stack jobs show which
+   projects are still stacking. Alerts read each catalog as a
+   `StackedCatalog`: a `FileCatalog` with its stack catalog, which
+   `ImportCatalog` now builds on. The settings routes stay in the
+   server as `handlers::alert_routes`.
    Imports (`import_run`, `import_job`, `autoimport`) moved next
    (2026-12-19). Each catalog is an `ImportCatalog`: a `QualityCatalog`
    with its import record and lock, its scan rules, the **Pair
    calibrated copies** and auto-import Settings, and its stack catalog
-   for imported master lights. An `ImportHost` is a `CatalogHost` and a
+   for imported master lights (since alerts moved, through
+   `StackedCatalog`). An `ImportHost` is a `CatalogHost` and a
    `CalibrationHost`, so an import queues calibration grading and flat
    measuring itself. It owns the import jobs and the auto-import
    schedule (`ImportJobs`), and lists the import catalogs and import
    previews. `CatalogHost` did not grow, and the crate's test host needs
    no import support.
-5. **Routes:** `handlers` and `organization`.
+5. **Routes:** `handlers` and `organization`. `organization` moved
+   (2026-12-19): its routes take a `RouteOrganizedCatalog`, and Apply
+   asks the host to refresh the automatic stacks. `OrganizedCatalog`
+   now builds on `StackedCatalog`, because a reorganized target's stack
+   previews move with it. The HTTP tests stay in the server.
 
 ### Split `crates/core` into domain crates
 

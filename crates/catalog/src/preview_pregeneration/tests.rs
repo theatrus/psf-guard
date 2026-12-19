@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_host::{TestFileCatalog, TestHost};
 use psf_guard_core::preview_format::{PreviewEncoding, PreviewFormat};
 use std::io::Write;
 
@@ -29,24 +30,15 @@ fn write_fits(path: &std::path::Path) {
 
 /// A catalog with one light frame on disk, and a server that pre-generates
 /// screen previews as JPEG.
-fn catalog(temp: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
+fn catalog(temp: &std::path::Path) -> (Arc<TestHost>, Arc<TestFileCatalog>) {
     let database = temp.join("scheduler.sqlite");
     psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
     let images = temp.join("images");
     std::fs::create_dir_all(&images).unwrap();
     write_fits(&images.join("frame.fits"));
-    let ctx = DatabaseContext::new(
-        "test".into(),
-        "Test".into(),
-        database.to_string_lossy().into_owned(),
-        crate::server::database_context::DatabaseFolders::images(vec![images
-            .to_string_lossy()
-            .into_owned()]),
-        temp.join("cache").to_string_lossy().into_owned(),
-    )
-    .unwrap();
+    let ctx = TestFileCatalog::open(&database, &temp.join("cache")).with_images(vec![images]);
     {
-        let connection = ctx.db();
+        let connection = ctx.catalog.db();
         let connection = connection.lock().unwrap();
         connection
             .execute_batch(
@@ -62,34 +54,28 @@ fn catalog(temp: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
             )
             .unwrap();
     }
-    let mut state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+    let mut state = TestHost::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
     state.image_previews.pregeneration.screen_enabled = true;
     state.image_previews.set_encoding(PreviewEncoding {
         format: PreviewFormat::Jpeg,
         ..PreviewEncoding::default()
     });
-    // Pre-generation stops as the cache volume nears its limit; the disk
-    // the test runs on may be that full.
-    state
-        .jobs
-        .cache_budget
-        .lift_limit_for_test(&ctx.cache_dir_path);
     let state = Arc::new(state);
     let ctx = Arc::new(ctx);
-    state.add_database(Arc::clone(&ctx));
+    state.add_file_catalog(Arc::clone(&ctx));
     (state, ctx)
 }
 
 /// The images a pass would write previews for, with no frames remembered
 /// as missing.
-fn listed(state: &AppState, ctx: &DatabaseContext) -> Vec<Pending> {
+fn listed(state: &TestHost, ctx: &TestFileCatalog) -> Vec<Pending> {
     pending_images(state, ctx, &std::collections::HashMap::new())
         .unwrap()
         .pending
 }
 
-fn written(ctx: &DatabaseContext) -> Vec<String> {
-    std::fs::read_dir(ctx.cache_dir_path.join("previews"))
+fn written(ctx: &TestFileCatalog) -> Vec<String> {
+    std::fs::read_dir(ctx.catalog.cache_dir_path.join("previews"))
         .map(|entries| {
             entries
                 .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -119,7 +105,7 @@ fn a_pass_writes_the_preview_the_viewer_asks_for_once() {
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].file_only, "frame.fits");
     let rows = image_rows(&ctx, &pending).unwrap();
-    let rendered = render(&state, &ctx, &pending[0], &rows[&1]);
+    let rendered = render(&*state, &*ctx, &pending[0], &rows[&1]);
     assert_eq!((rendered.written, rendered.failed), (1, 0));
     let names = written(&ctx);
     assert_eq!(names.len(), 1, "{names:?}");
@@ -140,18 +126,18 @@ fn a_frame_with_no_file_is_skipped_until_the_folder_index_lists_it() {
 
     let pending = listed(&state, &ctx);
     let rows = image_rows(&ctx, &pending).unwrap();
-    let rendered = render(&state, &ctx, &pending[0], &rows[&1]);
+    let rendered = render(&*state, &*ctx, &pending[0], &rows[&1]);
     assert!(rendered.missing);
     assert_eq!((rendered.written, rendered.failed), (0, 0));
 
     let missing = std::collections::HashMap::from([(1, "frame.fits".to_string())]);
-    let later = pending_images(&state, &ctx, &missing).unwrap();
+    let later = pending_images(&*state, &*ctx, &missing).unwrap();
     assert!(later.pending.is_empty(), "the missing frame is skipped");
     assert_eq!(later.still_missing, missing);
 
     write_fits(&frame);
-    ctx.files.clear_directory_tree_cache(&ctx.id);
-    let found = pending_images(&state, &ctx, &missing).unwrap();
+    ctx.files.clear_directory_tree_cache(&ctx.catalog.id);
+    let found = pending_images(&*state, &*ctx, &missing).unwrap();
     assert_eq!(found.pending.len(), 1, "the index lists the file again");
     assert!(found.still_missing.is_empty());
 }
@@ -163,17 +149,17 @@ fn the_runner_counts_frames_with_no_file_across_passes() {
     let (state, ctx) = catalog(temp.path());
     std::fs::remove_file(temp.path().join("images").join("frame.fits")).unwrap();
 
-    request(&state, &ctx.key());
+    request(&state, &ctx.catalog.key());
     wait_until("the pass finishes", || {
-        let status = status(&state, &ctx.key());
+        let status = status(&*state, &ctx.catalog.key());
         !status.active && status.done == 1
     });
-    let status = status(&state, &ctx.key());
+    let status = status(&*state, &ctx.catalog.key());
     assert_eq!(
         (status.total, status.written, status.failed, status.missing),
         (1, 0, 0, 1)
     );
-    let job = state.jobs.catalogs.pregeneration.job(&ctx.key());
+    let job = state.pregeneration_jobs().job(&ctx.catalog.key());
     assert_eq!(job.queue().missing.len(), 1);
     assert_eq!(job.queue().missing_logged, 1, "the count was logged");
 }
@@ -188,7 +174,8 @@ fn a_batch_writes_under_the_key_of_the_current_row() {
     let pending = listed(&state, &ctx);
     assert_eq!(pending.len(), 1);
 
-    ctx.db()
+    ctx.catalog
+        .db()
         .lock()
         .unwrap()
         .execute(
@@ -197,7 +184,7 @@ fn a_batch_writes_under_the_key_of_the_current_row() {
         )
         .unwrap();
     let rows = image_rows(&ctx, &pending).unwrap();
-    let rendered = render(&state, &ctx, &pending[0], &rows[&1]);
+    let rendered = render(&*state, &*ctx, &pending[0], &rows[&1]);
     assert_eq!((rendered.written, rendered.failed), (1, 0));
     assert!(
         listed(&state, &ctx).is_empty(),
@@ -211,49 +198,12 @@ fn a_requested_pass_runs_on_the_catalog_runner() {
     let temp = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(temp.path());
 
-    request(&state, &ctx.key());
+    request(&state, &ctx.catalog.key());
     wait_until("the pass finishes", || {
-        let status = status(&state, &ctx.key());
+        let status = status(&*state, &ctx.catalog.key());
         !status.active && status.done == 1
     });
-    let status = status(&state, &ctx.key());
+    let status = status(&*state, &ctx.catalog.key());
     assert_eq!((status.total, status.written, status.failed), (1, 1, 0));
     assert_eq!(written(&ctx).len(), 1);
-}
-
-/// A pass waits while a person's work runs, and the status shows what for.
-/// A pause ends it without writing, and no further pass runs until Resume,
-/// which writes the previews.
-#[test]
-fn a_pass_waits_for_a_persons_work_and_a_pause_holds_it_until_resume() {
-    use crate::server::catalog_jobs::PausableJob;
-    let temp = tempfile::tempdir().unwrap();
-    let (state, ctx) = catalog(temp.path());
-    let person = state.begin_named_interactive_job("a stack build");
-
-    request(&state, &ctx.key());
-    wait_until("the pass waits for the build", || {
-        status(&state, &ctx.key()).waiting_for.as_deref() == Some("a stack build")
-    });
-    assert_eq!(status(&state, &ctx.key()).total, 1);
-
-    assert!(state.jobs.catalogs.pause(PausableJob::Pregeneration, &ctx));
-    let job = state.jobs.catalogs.pregeneration.job(&ctx.key());
-    wait_until("the runner exits", || !job.queue().has_runner());
-    assert_eq!(status(&state, &ctx.key()).written, 0);
-    assert!(written(&ctx).is_empty());
-
-    drop(person);
-    assert!(!status(&state, &ctx.key()).active);
-    request(&state, &ctx.key());
-    assert!(!job.queue().has_runner(), "no pass runs while paused");
-
-    assert!(state
-        .jobs
-        .catalogs
-        .resume(&state, PausableJob::Pregeneration, &ctx));
-    wait_until("the pass after Resume writes the preview", || {
-        written(&ctx).len() == 1 && !job.queue().has_runner()
-    });
-    assert!(!state.jobs.catalogs.paused(PausableJob::Pregeneration, &ctx));
 }

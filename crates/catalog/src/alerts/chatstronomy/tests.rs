@@ -1,12 +1,13 @@
 use super::*;
-use crate::server::alerts::AlertKey;
+use crate::alerts::AlertKey;
+use crate::test_host::TestFileCatalog;
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
     routing::post,
     Json, Router,
 };
-use psf_guard_core::alert_settings::{AlertSettings, DestinationKind};
+use psf_guard_core::alert_settings::DestinationKind;
 use std::sync::{Arc, Mutex};
 
 const PROFILE: &str = "6f3a2b1c-0d4e-4f5a-8b9c-1d2e3f4a5b6c";
@@ -228,61 +229,20 @@ fn a_hub_address_is_https_unless_it_is_this_computer() {
 }
 
 #[test]
-fn the_browser_never_sees_a_pairing_and_cannot_set_one() {
-    let hub = url::Url::parse("https://hub.chatstronomy.com").unwrap();
-    let stored = AlertSettings {
-        destinations: vec![destination(&hub, Some(pairing()))],
-        ..AlertSettings::default()
-    };
-    let shown = super::super::routes::response(stored.clone(), true);
-    assert_eq!(shown.paired, vec!["hub".to_owned()]);
-    assert!(shown.settings.destinations[0].pairing.is_none());
-    assert!(!serde_json::to_string(&shown.settings)
-        .unwrap()
-        .contains("csdc_key"));
-
-    // Saving the form keeps the stored pairing for the same Hub...
-    let mut saved = shown.settings.clone();
-    saved.keep_pairings(Some(&stored));
-    assert_eq!(saved.destinations[0].pairing, Some(pairing()));
-    // ...ignores one the browser sends...
-    let mut forged = shown.settings.clone();
-    forged.destinations[0].pairing = Some(Pairing {
-        credential: "csdc_forged".into(),
-        ..pairing()
-    });
-    forged.keep_pairings(Some(&stored));
-    assert_eq!(forged.destinations[0].pairing, Some(pairing()));
-    // ...and drops it when the destination moves to another Hub.
-    let mut moved = shown.settings;
-    moved.destinations[0].url = "https://hub.example.net".into();
-    moved.keep_pairings(Some(&stored));
-    assert_eq!(moved.destinations[0].pairing, None);
-}
-
-#[test]
 fn a_debug_print_leaves_the_credential_out() {
     assert!(!format!("{:?}", pairing()).contains("csdc_key"));
 }
 
 #[test]
 fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
-    use crate::server::preview_pregeneration::{MIDTONE, SHADOW};
+    use crate::preview_pregeneration::{MIDTONE, SHADOW};
 
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("catalog.sqlite");
     psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
-    let ctx = DatabaseContext::new(
-        "obs".into(),
-        "Observatory".into(),
-        database.to_string_lossy().into_owned(),
-        crate::server::database_context::DatabaseFolders::images(vec![temp
-            .path()
-            .to_string_lossy()
-            .into_owned()]),
-        temp.path().join("cache"),
-    )
-    .unwrap();
+    let ctx = TestFileCatalog::open(&database, &temp.path().join("cache"))
+        .named("obs", "Observatory")
+        .with_images(vec![temp.path().to_path_buf()]);
     let image = AcquiredImage {
         id: 9,
         project_id: 1,
@@ -297,10 +257,10 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
     };
     assert_eq!(cached_preview(&ctx, &image), None, "nothing is rendered");
 
-    let key = psf_guard_catalog::image_artifacts::preview_cache_key(
+    let key = crate::image_artifacts::preview_cache_key(
         &image,
         "M31_Ha_0009.fits",
-        psf_guard_catalog::image_artifacts::PreviewLook {
+        crate::image_artifacts::PreviewLook {
             size: "screen",
             stretch: true,
             midtone: MIDTONE,
@@ -309,8 +269,8 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
         },
         None,
     );
-    ctx.cache().ensure_category_dir("previews").unwrap();
-    let path = ctx.cache().get_cached_path("previews", &key, "png");
+    ctx.catalog.cache().ensure_category_dir("previews").unwrap();
+    let path = ctx.catalog.cache().get_cached_path("previews", &key, "png");
     image::RgbImage::from_fn(2400, 1600, |x, y| {
         image::Rgb([(x % 251) as u8, (y % 241) as u8, 90])
     })

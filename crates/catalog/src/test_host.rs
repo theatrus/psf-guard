@@ -37,6 +37,10 @@ pub struct TestHost {
     /// The catalogs whose alerts were asked to be checked, in order.
     pub changes: Mutex<Vec<String>>,
     pub satellites: Arc<psf_guard_quality::satellites::SatelliteContext>,
+    pub image_previews: crate::image_previews::ImagePreviews,
+    pub pregeneration: psf_guard_core::job_line::catalog::CatalogJobs<
+        crate::preview_pregeneration::Pregeneration<TestHost>,
+    >,
 }
 
 impl TestHost {
@@ -62,6 +66,8 @@ impl TestHost {
                 )
                 .expect("a satellite cache in the temporary folder"),
             ),
+            image_previews: crate::image_previews::ImagePreviews::new(Default::default()),
+            pregeneration: Default::default(),
         }
     }
 
@@ -90,6 +96,8 @@ pub struct TestFileCatalog {
     pub quality_backfill: crate::quality_backfill::SharedQualityBackfill,
     pub analyze_new_frames: psf_stacking::concurrency::LiveSetting,
     pub scan_calibrated_copies: psf_stacking::concurrency::LiveSetting,
+    /// The same catalog as the stack-preview crate reads it.
+    pub stacks: TestCatalog,
 }
 
 impl TestFileCatalog {
@@ -98,19 +106,21 @@ impl TestFileCatalog {
     pub fn open(database_path: &std::path::Path, storage: &std::path::Path) -> Self {
         let conn = Connection::open(database_path).unwrap();
         let path = database_path.to_string_lossy().into_owned();
+        let catalog = psf_guard_core::catalog::Catalog {
+            id: "test".into(),
+            name: "Test".into(),
+            database_path: path.clone(),
+            image_dirs: vec![],
+            image_dir_paths: vec![],
+            cache_dir_path: storage.to_path_buf(),
+            stack_root: storage.to_path_buf(),
+            calibration_root: storage.to_path_buf(),
+            studio_home: Default::default(),
+            connection: psf_guard_core::catalog::CatalogConnection::new(conn, &path),
+        };
         Self {
-            catalog: psf_guard_core::catalog::Catalog {
-                id: "test".into(),
-                name: "Test".into(),
-                database_path: path.clone(),
-                image_dirs: vec![],
-                image_dir_paths: vec![],
-                cache_dir_path: storage.to_path_buf(),
-                stack_root: storage.to_path_buf(),
-                calibration_root: storage.to_path_buf(),
-                studio_home: Default::default(),
-                connection: psf_guard_core::catalog::CatalogConnection::new(conn, &path),
-            },
+            stacks: TestCatalog::with_catalog(catalog.clone()),
+            catalog,
             files: crate::files::CatalogFiles::new(),
             organization: Arc::default(),
             spatial_metrics: Arc::default(),
@@ -118,6 +128,28 @@ impl TestFileCatalog {
             analyze_new_frames: psf_stacking::concurrency::LiveSetting::new(false),
             scan_calibrated_copies: psf_stacking::concurrency::LiveSetting::new(false),
         }
+    }
+
+    /// The same catalog listed as `id` and shown as `name`.
+    pub fn named(mut self, id: &str, name: &str) -> Self {
+        for catalog in [&mut self.catalog, &mut self.stacks.catalog] {
+            catalog.id = id.into();
+            catalog.name = name.into();
+        }
+        self
+    }
+
+    /// The same catalog with its frames below `folders`.
+    pub fn with_images(mut self, folders: Vec<std::path::PathBuf>) -> Self {
+        let names: Vec<String> = folders
+            .iter()
+            .map(|folder| folder.to_string_lossy().into_owned())
+            .collect();
+        for catalog in [&mut self.catalog, &mut self.stacks.catalog] {
+            catalog.image_dirs = names.clone();
+            catalog.image_dir_paths = folders.clone();
+        }
+        self
     }
 }
 
@@ -130,6 +162,12 @@ impl crate::files::FileCatalog for TestFileCatalog {
     }
     fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
         crate::refresh::directory_tree(self)
+    }
+}
+
+impl crate::files::StackedCatalog for TestFileCatalog {
+    fn stack_catalog(&self) -> &dyn StackCatalog {
+        &self.stacks
     }
 }
 
@@ -327,5 +365,24 @@ impl CatalogHost for TestHost {
 
     fn note_catalog_change(self: &Arc<Self>, id: &str) {
         self.changes.lock().unwrap().push(id.to_string());
+    }
+}
+
+impl crate::preview_pregeneration::PregenerationHost for TestHost {
+    fn image_previews(&self) -> &crate::image_previews::ImagePreviews {
+        &self.image_previews
+    }
+
+    fn pregeneration_jobs(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<
+        crate::preview_pregeneration::Pregeneration<Self>,
+    > {
+        &self.pregeneration
+    }
+
+    /// Tests run on disks of any fullness, so previews always have room.
+    fn room_for_previews(&self, _: &std::path::Path) -> bool {
+        true
     }
 }

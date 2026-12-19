@@ -643,7 +643,7 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
     }
 
     fn note_catalog_change(self: &Arc<Self>, id: &str) {
-        crate::server::alerts::note_change(self, id);
+        psf_guard_catalog::alerts::note_change(self, id);
     }
 }
 
@@ -708,9 +708,6 @@ impl psf_guard_catalog::import_host::ImportCatalog for DatabaseContext {
     fn autoimport_settings(&self) -> Option<&psf_guard_core::db_registry::AutoImportSettings> {
         self.settings.autoimport.as_ref()
     }
-    fn stack_catalog(&self) -> &dyn psf_guard_stack_preview::catalog::StackCatalog {
-        self
-    }
 }
 
 impl psf_guard_catalog::import_host::ImportHost for AppState {
@@ -774,5 +771,53 @@ impl psf_guard_calibration::host::CalibrationHost for AppState {
         self.image_previews
             .queue
             .generation_status(self, preview.into())
+    }
+}
+
+impl psf_guard_catalog::preview_pregeneration::PregenerationHost for AppState {
+    fn image_previews(&self) -> &psf_guard_catalog::image_previews::ImagePreviews {
+        &self.image_previews
+    }
+
+    fn pregeneration_jobs(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<
+        psf_guard_catalog::preview_pregeneration::Pregeneration<Self>,
+    > {
+        &self.jobs.catalogs.pregeneration
+    }
+
+    fn room_for_previews(&self, cache_dir: &std::path::Path) -> bool {
+        psf_guard_stack_preview::cache_budget::room_for_previews(&self.jobs.cache_budget, cache_dir)
+    }
+}
+
+impl psf_guard_catalog::alerts::AlertHost for AppState {
+    fn stacked_catalog(
+        &self,
+        id: &str,
+    ) -> Option<Arc<dyn psf_guard_catalog::files::StackedCatalog>> {
+        self.get_database(id)
+            .map(|ctx| ctx as Arc<dyn psf_guard_catalog::files::StackedCatalog>)
+    }
+
+    fn stacked_catalogs(&self) -> Vec<Arc<dyn psf_guard_catalog::files::StackedCatalog>> {
+        self.all_databases()
+            .into_iter()
+            .map(|ctx| ctx as Arc<dyn psf_guard_catalog::files::StackedCatalog>)
+            .collect()
+    }
+
+    fn alert_jobs(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<psf_guard_catalog::alerts::Alerts<Self>>
+    {
+        &self.jobs.catalogs.alerts
+    }
+}
+
+impl psf_guard_catalog::files::StackedCatalog for DatabaseContext {
+    fn stack_catalog(&self) -> &dyn psf_guard_stack_preview::catalog::StackCatalog {
+        self
     }
 }

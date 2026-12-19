@@ -9,10 +9,10 @@ use psf_guard_core::alert_message::Delivery;
 /// How long one destination may take to accept a message.
 const TIMEOUT: Duration = Duration::from_secs(15);
 
-pub(super) fn client() -> reqwest::Client {
+pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(TIMEOUT)
-        .user_agent(concat!("psf-guard/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("psf-guard/{}", psf_guard_core::VERSION))
         .build()
         .expect("alerts HTTP client should build")
 }
@@ -44,7 +44,7 @@ pub(super) fn send_all(settings: &AlertSettings, alert: &Alert) -> Vec<Delivery>
 
 /// Send `alert` to every destination that is on, from the async runtime. No
 /// picture goes with it.
-pub(crate) async fn send_to_all(settings: &AlertSettings, alert: &Alert) -> Vec<Delivery> {
+pub async fn send_to_all(settings: &AlertSettings, alert: &Alert) -> Vec<Delivery> {
     let client = client();
     let mut deliveries = Vec::new();
     for destination in settings.destinations.iter().filter(|d| d.on) {

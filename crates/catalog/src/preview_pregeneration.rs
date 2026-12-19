@@ -27,19 +27,21 @@ use anyhow::Context;
 use rayon::prelude::*;
 use serde::Serialize;
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
-use psf_guard_catalog::preview_queue::{GenJob, GenKind};
+use crate::host::CatalogHost;
+use crate::preview_queue::{GenJob, GenKind};
+use crate::quality_catalog::QualityCatalog;
+use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime};
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::preview_generation::max_dimensions_for_size;
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
 use psf_stacking::models::AcquiredImage;
+use std::marker::PhantomData;
 
 /// The stretch pre-generation renders with. It matches the request path's
 /// defaults, because an artifact rendered with anything else is one the
 /// viewer never asks for.
-pub(crate) const MIDTONE: f64 = 0.2;
-pub(crate) const SHADOW: f64 = -2.8;
+pub const MIDTONE: f64 = 0.2;
+pub const SHADOW: f64 = -2.8;
 /// How often the timer requests a pass for each catalog.
 const PASS_EVERY: Duration = Duration::from_secs(300);
 /// How often a pass that waits for a person's work checks again.
@@ -51,7 +53,7 @@ const ANNOTATED_MAX_STARS: usize = 1000;
 
 /// A catalog's pending pass, and what its passes found.
 #[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     /// A pass waits to run.
     pending: bool,
     /// The frames whose file a pass did not find, by image id, with the
@@ -84,12 +86,27 @@ pub struct PregenerationStatus {
 
 /// Preview pre-generation, run on one thread per catalog. Catalogs are keyed
 /// by database id.
-pub(crate) struct Pregeneration;
+pub struct Pregeneration<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<Pregeneration>;
+type Job<H> = CatalogJob<Pregeneration<H>>;
 
-impl CatalogWork for Pregeneration {
-    type Host = AppState;
+/// The server that pre-generates previews: its preview settings, the
+/// pre-generation jobs, and how full each cache volume may get.
+pub trait PregenerationHost: CatalogHost {
+    /// The preview encoding, the colour default and the pre-generation
+    /// settings.
+    fn image_previews(&self) -> &crate::image_previews::ImagePreviews;
+    /// The pre-generation jobs, one per catalog.
+    fn pregeneration_jobs(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<Pregeneration<Self>>;
+    /// Whether background work may still write previews into `cache_dir`:
+    /// its volume is below the band the next storage pass would clear.
+    fn room_for_previews(&self, cache_dir: &std::path::Path) -> bool;
+}
+
+impl<H: PregenerationHost> CatalogWork for Pregeneration<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = PregenerationStatus;
     type Item = ();
@@ -98,7 +115,7 @@ impl CatalogWork for Pregeneration {
     /// left half written; no new batch starts.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("preview pre-generation");
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<()> {
+    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<()> {
         if std::mem::take(&mut queue.pending) {
             Step::Run(())
         } else {
@@ -106,7 +123,7 @@ impl CatalogWork for Pregeneration {
         }
     }
 
-    fn run(state: &Arc<AppState>, catalog: &str, job: &Job, (): (), stop: &Stop) {
+    fn run(state: &Arc<H>, catalog: &str, job: &Job<H>, (): (), stop: &Stop) {
         run_logged(state, catalog, job, stop);
     }
 
@@ -123,8 +140,8 @@ impl CatalogWork for Pregeneration {
 
 /// Request pre-generation for every catalog at start and every five minutes,
 /// when the server was started with it on.
-pub fn spawn(state: &Arc<AppState>) {
-    if !state.image_previews.pregeneration.is_enabled() {
+pub fn spawn<H: PregenerationHost>(state: &Arc<H>) {
+    if !state.image_previews().pregeneration.is_enabled() {
         return;
     }
     tracing::info!("Preview pre-generation is on");
@@ -133,8 +150,8 @@ pub fn spawn(state: &Arc<AppState>) {
         "preview pre-generation",
         psf_guard_core::schedule::Every::after(Duration::ZERO, PASS_EVERY),
         |state| async move {
-            for ctx in state.all_databases() {
-                request(&state, &ctx.key());
+            for ctx in state.quality_catalogs() {
+                request(&state, &ctx.catalog().key());
             }
         },
     );
@@ -143,11 +160,14 @@ pub fn spawn(state: &Arc<AppState>) {
 /// Request a pass for the catalog with database id `catalog`. Nothing
 /// happens while a pass runs. While the job is paused, the pass runs at
 /// Resume.
-pub fn request(state: &Arc<AppState>, catalog: &psf_guard_core::catalog::CatalogKey) {
-    if state.shutdown.is_stopping() {
+pub fn request<H: PregenerationHost>(
+    state: &Arc<H>,
+    catalog: &psf_guard_core::catalog::CatalogKey,
+) {
+    if state.shutdown().is_stopping() {
         return;
     }
-    let jobs = &state.jobs.catalogs.pregeneration;
+    let jobs = state.pregeneration_jobs();
     if jobs.job(catalog).queue().running() {
         return;
     }
@@ -155,14 +175,12 @@ pub fn request(state: &Arc<AppState>, catalog: &psf_guard_core::catalog::Catalog
 }
 
 /// Where the catalog's pre-generation stands.
-pub fn status(
-    state: &AppState,
+pub fn status<H: PregenerationHost>(
+    state: &H,
     catalog: &psf_guard_core::catalog::CatalogKey,
 ) -> PregenerationStatus {
     state
-        .jobs
-        .catalogs
-        .pregeneration
+        .pregeneration_jobs()
         .existing(catalog)
         .map(|job| job.status())
         .unwrap_or_default()
@@ -179,8 +197,12 @@ pub fn label(done: usize, total: usize) -> String {
     )
 }
 
-fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
-    let Some(ctx) = state.database_with_key(catalog) else {
+fn run_logged<H: PregenerationHost>(state: &Arc<H>, catalog: &str, job: &Job<H>, stop: &Stop) {
+    let Some(ctx) = state
+        .quality_catalogs()
+        .into_iter()
+        .find(|ctx| ctx.catalog().key().as_str() == catalog)
+    else {
         return;
     };
     let missing = job.queue().missing.len();
@@ -191,7 +213,7 @@ fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
             ..Default::default()
         }
     });
-    match run(state, &ctx, job, stop) {
+    match run(state, &*ctx, job, stop) {
         Ok(()) => {
             let status = job.status();
             if status.total > 0 {
@@ -199,18 +221,21 @@ fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
                     "Pre-generated previews for {} of {} images (db={}): {} written, {} failed{}",
                     status.done,
                     status.total,
-                    ctx.id,
+                    ctx.catalog().id,
                     status.written,
                     status.failed,
                     if stop.requested() { "; paused" } else { "" }
                 );
             }
         }
-        Err(error) => tracing::error!("Preview pre-generation failed (db={}): {error:#}", ctx.id),
+        Err(error) => tracing::error!(
+            "Preview pre-generation failed (db={}): {error:#}",
+            ctx.catalog().id
+        ),
     }
-    report_missing(&ctx, job);
+    report_missing(&*ctx, job);
     // Paused: a new pass runs at Resume and skips the previews written.
-    if stop.requested() && !state.shutdown.is_stopping() {
+    if stop.requested() && !state.shutdown().is_stopping() {
         job.queue().pending = true;
     }
     job.update(|status| {
@@ -219,23 +244,23 @@ fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
     });
 }
 
-fn run(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
-    job: &Job,
+fn run<H: PregenerationHost>(
+    state: &Arc<H>,
+    ctx: &dyn QualityCatalog,
+    job: &Job<H>,
     stop: &Stop,
 ) -> anyhow::Result<()> {
     // Previews written now would be culled by the next pass of the cache
     // budget and written again by the next pre-generation pass.
-    if !room_for_previews(state, ctx) {
+    if !state.room_for_previews(&ctx.catalog().cache_dir_path) {
         tracing::debug!(
             "Pre-generation skips this pass (db={}): the cache volume is near its limit",
-            ctx.id
+            ctx.catalog().id
         );
         return Ok(());
     }
     let remembered = job.queue().missing.clone();
-    let listed = pending_images(state, ctx, &remembered)?;
+    let listed = pending_images(&**state, ctx, &remembered)?;
     let missing = listed.still_missing.len();
     job.queue().missing = listed.still_missing;
     job.update(|status| status.missing = missing);
@@ -256,13 +281,13 @@ fn run(
     tracing::info!(
         "Pre-generating previews for {} images (db={}) — {}",
         pending.len(),
-        ctx.id,
+        ctx.catalog().id,
         budget.rationale
     );
     let batch_size = budget.workers.max(1) * 2;
     let mut pending: std::collections::VecDeque<Pending> = pending.into();
     while !pending.is_empty() {
-        if !may_continue(state, ctx, job, stop) {
+        if !may_continue(&**state, ctx, job, stop) {
             break;
         }
         let batch: Vec<Pending> = pending.drain(..batch_size.min(pending.len())).collect();
@@ -278,7 +303,7 @@ fn run(
                     // An image that has not started steps aside for a pause,
                     // a server stop, or a person's work.
                     if stop.requested()
-                        || state.shutdown.is_stopping()
+                        || state.shutdown().is_stopping()
                         || state.interactive_job_active()
                     {
                         return None;
@@ -286,7 +311,7 @@ fn run(
                     // An image deleted since the pass listed it needs no
                     // preview.
                     Some(match rows.get(&image.image_id) {
-                        Some(row) => render(state, ctx, image, row),
+                        Some(row) => render(&**state, ctx, image, row),
                         None => Rendered::default(),
                     })
                 })
@@ -325,20 +350,18 @@ fn run(
 /// runs, and ends on a pause, at server shutdown, or when the cache volume
 /// nears its limit. A batch in progress can still pass the limit by the
 /// previews it writes.
-fn may_continue(state: &AppState, ctx: &DatabaseContext, job: &Job, stop: &Stop) -> bool {
+fn may_continue<H: PregenerationHost>(
+    state: &H,
+    ctx: &dyn QualityCatalog,
+    job: &Job<H>,
+    stop: &Stop,
+) -> bool {
     let running = state.wait_for_interactive_work_unless(
         POLL,
         || stop.requested(),
         |waiting_for| job.update(|status| status.waiting_for = waiting_for.map(str::to_string)),
     );
-    running && !stop.requested() && room_for_previews(state, ctx)
-}
-
-fn room_for_previews(state: &AppState, ctx: &DatabaseContext) -> bool {
-    psf_guard_stack_preview::cache_budget::room_for_previews(
-        &state.jobs.cache_budget,
-        &ctx.cache_dir_path,
-    )
+    running && !stop.requested() && state.room_for_previews(&ctx.catalog().cache_dir_path)
 }
 
 /// An image with previews to write. Its database row is read again for its
@@ -360,14 +383,14 @@ struct Listed {
 /// the cache expiry. A frame in `missing` is left out while the folder
 /// index does not list its file name; a frame deleted from the catalog, or
 /// whose previews are written, is forgotten.
-fn pending_images(
-    state: &AppState,
-    ctx: &DatabaseContext,
+fn pending_images<H: PregenerationHost>(
+    state: &H,
+    ctx: &dyn QualityCatalog,
     missing: &std::collections::HashMap<i32, String>,
 ) -> anyhow::Result<Listed> {
     // `with_db` reopens the connection when the scheduler database was
     // replaced under it, so a pass after a replacement still runs.
-    let images = ctx.with_db(|db| {
+    let images = ctx.catalog().with_db(|db| {
         db.query_images(None, None, None, None)
             .context("listing images for preview pre-generation")
     })?;
@@ -376,7 +399,7 @@ fn pending_images(
     let tree = if missing.is_empty() {
         None
     } else {
-        psf_guard_catalog::refresh::directory_tree(ctx).ok()
+        crate::refresh::directory_tree(ctx).ok()
     };
     let mut pending = Vec::new();
     let mut still_missing = std::collections::HashMap::new();
@@ -409,7 +432,7 @@ fn pending_images(
 
 /// Log how many of the catalog's frames have no file, when that number
 /// changed since the server last logged it.
-fn report_missing(ctx: &DatabaseContext, job: &Job) {
+fn report_missing<H: PregenerationHost>(ctx: &dyn QualityCatalog, job: &Job<H>) {
     let mut queue = job.queue();
     let missing = queue.missing.len();
     if missing == queue.missing_logged {
@@ -419,14 +442,14 @@ fn report_missing(ctx: &DatabaseContext, job: &Job) {
     if missing == 0 {
         tracing::info!(
             "Every frame with previews to write has a file again (db={})",
-            ctx.id
+            ctx.catalog().id
         );
     } else {
         let frames = psf_guard_core::job_text::plural(missing, "frame has", "frames have");
         tracing::warn!(
             "{missing} {frames} no file below the image folders (db={}). Pre-generation \
              skips them until the folder index lists their files.",
-            ctx.id
+            ctx.catalog().id
         );
     }
 }
@@ -436,30 +459,29 @@ fn report_missing(ctx: &DatabaseContext, job: &Job) {
 /// ones the request path builds from the same row, so the viewer finds what
 /// this writes. They depend on the row's metadata, which a quality scan
 /// rewrites, so a batch builds them again from the row it reads.
-fn previews_to_write(
-    state: &AppState,
-    ctx: &DatabaseContext,
+fn previews_to_write<H: PregenerationHost>(
+    state: &H,
+    ctx: &dyn QualityCatalog,
     image: &AcquiredImage,
     file_only: &str,
 ) -> anyhow::Result<Vec<(PathBuf, GenKind)>> {
-    let config = &state.image_previews.pregeneration;
-    let encoding = state.image_previews.encoding();
+    let config = &state.image_previews().pregeneration;
+    let encoding = state.image_previews().encoding();
     // Warm whichever rendition this server serves by default.
-    let color = state.image_previews.color_default();
-    let revision =
-        match psf_guard_catalog::image_artifacts::rendered_artifact_mapping_revision(ctx, image) {
-            Ok(revision) => revision,
-            Err(error) => {
-                tracing::debug!(
-                    "Image {} (db={}) is left out of pre-generation: {error:?}",
-                    image.id,
-                    ctx.id
-                );
-                return Ok(Vec::new());
-            }
-        };
+    let color = state.image_previews().color_default();
+    let revision = match crate::image_artifacts::rendered_artifact_mapping_revision(ctx, image) {
+        Ok(revision) => revision,
+        Err(error) => {
+            tracing::debug!(
+                "Image {} (db={}) is left out of pre-generation: {error:?}",
+                image.id,
+                ctx.catalog().id
+            );
+            return Ok(Vec::new());
+        }
+    };
     let path = |category: &str, key: &str| {
-        psf_guard_core::image_artifacts::artifact_cache_path(ctx, category, key, encoding)
+        psf_guard_core::image_artifacts::artifact_cache_path(ctx.catalog(), category, key, encoding)
             .map_err(|error| anyhow::anyhow!("{error:?}"))
     };
     let sizes = [
@@ -469,10 +491,10 @@ fn previews_to_write(
     ];
     let mut previews = Vec::new();
     for (size, _) in sizes.iter().filter(|(_, enabled)| *enabled) {
-        let key = psf_guard_catalog::image_artifacts::preview_cache_key(
+        let key = crate::image_artifacts::preview_cache_key(
             image,
             file_only,
-            psf_guard_catalog::image_artifacts::PreviewLook {
+            crate::image_artifacts::PreviewLook {
                 size,
                 stretch: true,
                 midtone: MIDTONE,
@@ -495,7 +517,7 @@ fn previews_to_write(
         }
     }
     if config.annotated_enabled {
-        let key = psf_guard_catalog::image_artifacts::annotated_cache_key(
+        let key = crate::image_artifacts::annotated_cache_key(
             image,
             file_only,
             ANNOTATED_SIZE,
@@ -535,8 +557,8 @@ fn needs_writing(path: &std::path::Path, expiry: Duration) -> bool {
 /// The pixel count of the first pending frame on disk, found through the
 /// directory tree without reading pixels. `None` when no frame resolves;
 /// the budget then counts cores only.
-fn probe_frame_pixels(ctx: &DatabaseContext, pending: &[Pending]) -> Option<usize> {
-    let tree = psf_guard_catalog::refresh::directory_tree(ctx).ok()?;
+fn probe_frame_pixels(ctx: &dyn QualityCatalog, pending: &[Pending]) -> Option<usize> {
+    let tree = crate::refresh::directory_tree(ctx).ok()?;
     pending.iter().find_map(|image| {
         tree.find_file_first(&image.file_only)
             .and_then(|path| psf_stacking::concurrency::probe_frame_pixels(path))
@@ -554,11 +576,11 @@ struct Rendered {
 
 /// The database rows of a batch's images, by id.
 fn image_rows(
-    ctx: &DatabaseContext,
+    ctx: &dyn QualityCatalog,
     batch: &[Pending],
 ) -> anyhow::Result<std::collections::HashMap<i32, AcquiredImage>> {
     let ids: Vec<i32> = batch.iter().map(|image| image.image_id).collect();
-    let rows = ctx.with_db(|db| {
+    let rows = ctx.catalog().with_db(|db| {
         db.get_images_by_ids(&ids)
             .context("reading images for preview pre-generation")
     })?;
@@ -567,9 +589,9 @@ fn image_rows(
 
 /// Write the image's previews that are still missing, with cache paths
 /// built from its current row.
-fn render(
-    state: &AppState,
-    ctx: &DatabaseContext,
+fn render<H: PregenerationHost>(
+    state: &H,
+    ctx: &dyn QualityCatalog,
     image: &Pending,
     row: &AcquiredImage,
 ) -> Rendered {
@@ -580,7 +602,7 @@ fn render(
             tracing::warn!(
                 "Pre-generation could not place the previews of image {} (db={}): {error:#}",
                 image.image_id,
-                ctx.id
+                ctx.catalog().id
             );
             return Rendered {
                 failed: 1,
@@ -588,38 +610,34 @@ fn render(
             };
         }
     };
-    let fits_path = match psf_guard_catalog::frame_files::find_fits_file(
-        ctx,
-        row,
-        &image.target_name,
-        &image.file_only,
-    ) {
-        Ok(path) => path,
-        // Counted, and logged once for the catalog by `report_missing`.
-        Err(psf_guard_api::error::AppError::NotFound) => {
-            tracing::debug!(
-                "Pre-generation found no file for image {} (db={})",
-                image.image_id,
-                ctx.id
-            );
-            return Rendered {
-                missing: true,
-                ..Rendered::default()
-            };
-        }
-        Err(error) => {
-            tracing::warn!(
-                "Pre-generation could not look up the file of image {} (db={}): {error:?}",
-                image.image_id,
-                ctx.id
-            );
-            return Rendered {
-                failed: previews.len(),
-                ..Rendered::default()
-            };
-        }
-    };
-    let encoding = state.image_previews.encoding();
+    let fits_path =
+        match crate::frame_files::find_fits_file(ctx, row, &image.target_name, &image.file_only) {
+            Ok(path) => path,
+            // Counted, and logged once for the catalog by `report_missing`.
+            Err(psf_guard_api::error::AppError::NotFound) => {
+                tracing::debug!(
+                    "Pre-generation found no file for image {} (db={})",
+                    image.image_id,
+                    ctx.catalog().id
+                );
+                return Rendered {
+                    missing: true,
+                    ..Rendered::default()
+                };
+            }
+            Err(error) => {
+                tracing::warn!(
+                    "Pre-generation could not look up the file of image {} (db={}): {error:?}",
+                    image.image_id,
+                    ctx.catalog().id
+                );
+                return Rendered {
+                    failed: previews.len(),
+                    ..Rendered::default()
+                };
+            }
+        };
+    let encoding = state.image_previews().encoding();
     let mut rendered = Rendered::default();
     for (cache_path, kind) in previews {
         // Written to a temporary file and renamed, so a viewer's poll never
@@ -630,7 +648,7 @@ fn render(
             kind,
             encoding,
         };
-        match psf_guard_catalog::preview_queue::generate(&job) {
+        match crate::preview_queue::generate(&job) {
             Ok(()) => rendered.written += 1,
             Err(error) => {
                 rendered.failed += 1;
@@ -638,7 +656,7 @@ fn render(
                     "Pre-generation could not write {} for image {} (db={}): {error:#}",
                     cache_path.display(),
                     image.image_id,
-                    ctx.id
+                    ctx.catalog().id
                 );
             }
         }

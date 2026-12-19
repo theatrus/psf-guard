@@ -24,8 +24,6 @@ pub trait ImportCatalog: QualityCatalog {
     fn pair_calibrated_copies(&self) -> &LiveSetting;
     /// The automatic import's schedule, if the catalog has one.
     fn autoimport_settings(&self) -> Option<&psf_guard_core::db_registry::AutoImportSettings>;
-    /// The catalog's stacks, which imported master lights are added to.
-    fn stack_catalog(&self) -> &dyn psf_guard_stack_preview::catalog::StackCatalog;
 }
 
 /// The server that runs imports. It runs the calibration jobs that new

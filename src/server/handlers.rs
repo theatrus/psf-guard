@@ -53,6 +53,7 @@ use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::response::{ApiResponse, Updated};
+use psf_guard_catalog::api::*;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_sync::scheduler_sync::*;
 use psf_stacking::db::Database;
@@ -98,6 +99,7 @@ pub use project_routes::*;
 use psf_guard_api::error::AppError;
 pub use quality_backfill_routes::*;
 
+pub mod alert_routes;
 #[cfg(test)]
 mod coordinate_format_tests;
 mod export_routes;

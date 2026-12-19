@@ -20,14 +20,17 @@ pub struct CatalogJobRegistry {
         CatalogJobs<psf_guard_stack_preview::wbpp_storage::Cleanup<crate::server::state::AppState>>,
     pub(crate) calibration: psf_guard_calibration::host::CalibrationJobs<AppState>,
     pub(crate) catalog: psf_guard_catalog::host::CatalogJobs<AppState>,
-    pub(crate) alerts: CatalogJobs<crate::server::alerts::Alerts>,
+    pub(crate) alerts:
+        CatalogJobs<psf_guard_catalog::alerts::Alerts<crate::server::state::AppState>>,
     pub(crate) backups: CatalogJobs<crate::server::backup_job::Backups>,
     pub(crate) ts_sync:
         CatalogJobs<psf_guard_sync::ts_sync_run::TsSyncWork<crate::server::state::AppState>>,
     pub(crate) imports: psf_guard_catalog::import_host::ImportJobs<AppState>,
     pub(crate) exports: CatalogJobs<crate::server::export_job::Exports>,
     pub(crate) catalog_refresh: CatalogJobs<crate::server::catalog_refresh::CatalogRefresh>,
-    pub(crate) pregeneration: CatalogJobs<crate::server::preview_pregeneration::Pregeneration>,
+    pub(crate) pregeneration: CatalogJobs<
+        psf_guard_catalog::preview_pregeneration::Pregeneration<crate::server::state::AppState>,
+    >,
 }
 
 /// The automatic jobs a person can pause from the header. A pause holds the

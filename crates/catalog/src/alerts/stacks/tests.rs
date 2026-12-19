@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_host::TestFileCatalog;
 
 use psf_guard_core::alert_settings::{AlertSettings, Destination, StacksRefreshed};
 
@@ -8,7 +9,7 @@ const NIGHT: i64 = 1_800_000_000;
 
 struct Catalog {
     _temp: tempfile::TempDir,
-    ctx: DatabaseContext,
+    ctx: TestFileCatalog,
 }
 
 /// Project 1 "Autumn" (profile p) holds M31 (2) and M33 (3); project 4
@@ -17,18 +18,11 @@ fn catalog() -> Catalog {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("catalog.sqlite");
     psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
-    let ctx = DatabaseContext::new(
-        "obs".into(),
-        "Observatory".into(),
-        database.to_string_lossy().into_owned(),
-        crate::server::database_context::DatabaseFolders::images(vec![temp
-            .path()
-            .to_string_lossy()
-            .into_owned()]),
-        temp.path().join("cache"),
-    )
-    .unwrap();
-    ctx.db()
+    let ctx = TestFileCatalog::open(&database, &temp.path().join("cache"))
+        .named("obs", "Observatory")
+        .with_images(vec![temp.path().to_path_buf()]);
+    ctx.catalog
+        .db()
         .lock()
         .unwrap()
         .execute_batch(
@@ -44,6 +38,7 @@ fn catalog() -> Catalog {
 impl Catalog {
     fn add_frame(&self, id: i32, project: i32, target: i32, captured: i64) {
         self.ctx
+            .catalog
             .db()
             .lock()
             .unwrap()

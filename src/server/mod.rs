@@ -1,4 +1,3 @@
-pub mod alerts;
 pub mod api;
 #[cfg(test)]
 mod api_types;
@@ -30,11 +29,13 @@ pub(crate) mod listener;
 pub mod mcp;
 pub mod mosaic_scope;
 pub mod noise_model;
-pub mod organization;
+#[cfg(test)]
+mod organization_http_tests;
 pub mod page_build;
 #[cfg(test)]
 mod pixel_window;
-pub mod preview_pregeneration;
+#[cfg(test)]
+mod preview_pregeneration_tests;
 pub mod previews;
 pub mod processing_settings;
 pub mod processing_setups;
@@ -595,11 +596,11 @@ async fn run_server_internal(
     psf_guard_stack_preview::spawn_janitor(&state);
     // Scan newly arrived frames where a database asks for it.
     psf_guard_catalog::quality_arrival::note_start(&state);
-    alerts::note_start(&state);
+    psf_guard_catalog::alerts::note_start(&state);
     psf_guard_calibration::frame_sites::spawn_away_watch(&state);
 
     // Start preview pre-generation when the server was started with it on.
-    preview_pregeneration::spawn(&state);
+    psf_guard_catalog::preview_pregeneration::spawn(&state);
     // Start this server's own worker; it probes for rc-astro first.
     {
         let state = Arc::clone(&state);

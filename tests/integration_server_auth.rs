@@ -11,7 +11,7 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::server::{
     auth::{self, ServerAuth},
-    exposure_groups, handlers, organization,
+    exposure_groups, handlers,
     state::AppState,
     user_admin,
 };
@@ -84,9 +84,12 @@ fn app_with_management(config: ServerAuthConfig, allow_management: bool) -> Rout
         .route("/info", get(handlers::get_server_info))
         .route(
             "/db/{db_id}/organization/preview",
-            post(organization::preview),
+            post(psf_guard_catalog::organization::preview),
         )
-        .route("/db/{db_id}/organization/apply", post(organization::apply))
+        .route(
+            "/db/{db_id}/organization/apply",
+            post(psf_guard_catalog::organization::apply::<AppState>),
+        )
         .route(
             "/db/{db_id}/projects/{project_id}/processing-settings",
             get(exposure_groups::get_project_settings)

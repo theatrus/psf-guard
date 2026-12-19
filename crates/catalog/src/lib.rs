@@ -9,6 +9,8 @@
 //! `StackCatalog`. The server supplies what the jobs need through
 //! [`host::CatalogHost`].
 
+pub mod alerts;
+pub mod api;
 pub mod autoimport;
 pub mod catalog_upkeep;
 pub mod files;
@@ -20,8 +22,10 @@ pub mod image_previews;
 pub mod import_host;
 pub mod import_job;
 pub mod import_run;
+pub mod organization;
 pub mod organized;
 pub mod planning;
+pub mod preview_pregeneration;
 pub mod preview_queue;
 pub mod project_removal;
 pub mod quality_arrival;

@@ -13,8 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::{link, rfc3339, Alert, AlertKey, AlertSettings, DestinationKind, StacksMessages};
-use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
+use crate::files::StackedCatalog;
 use psf_guard_stack_preview::{self, Integration, TargetStacks};
 
 /// How long after a target's newest frame its stacks count as finished.
@@ -37,9 +36,9 @@ pub(crate) struct StackWork {
 }
 
 impl StackWork {
-    pub(super) fn of(state: &AppState, database_id: &str) -> Self {
+    pub(super) fn of<H: super::AlertHost>(state: &H, database_id: &str) -> Self {
         let mut work = Self::default();
-        for refresh in state.jobs.auto_stacks.scheduled() {
+        for refresh in state.auto_stacks().scheduled() {
             if refresh.database_id != database_id {
                 continue;
             }
@@ -50,7 +49,7 @@ impl StackWork {
                 None => work.whole_database = true,
             }
         }
-        for active in state.jobs.stack_previews.active() {
+        for active in state.stack_previews().active() {
             if active.database_id == database_id {
                 work.projects.insert(active.project_id);
             }
@@ -235,7 +234,7 @@ fn recent_captures(
 
 /// Check the stacks of one database. Returns the messages to send.
 pub(super) fn check(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     conn: &rusqlite::Connection,
     settings: &AlertSettings,
     memory: &mut StacksMemory,
@@ -243,13 +242,13 @@ pub(super) fn check(
     work: &StackWork,
 ) -> anyhow::Result<Vec<Alert>> {
     check_read(ctx, conn, settings, memory, now, work, |since| {
-        psf_guard_stack_preview::finished_target_stacks(ctx, since)
+        psf_guard_stack_preview::finished_target_stacks(ctx.stack_catalog(), since)
     })
 }
 
 /// [`check`] with the stack reader passed in, for tests.
 pub(super) fn check_read(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     conn: &rusqlite::Connection,
     settings: &AlertSettings,
     memory: &mut StacksMemory,
@@ -371,7 +370,7 @@ fn filters(mark: &TargetMark) -> String {
 
 fn stacks_link(
     settings: &AlertSettings,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     project_id: i32,
     target_id: i32,
 ) -> Option<String> {
@@ -384,19 +383,25 @@ fn stacks_link(
 }
 
 fn picture(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
     project_id: i32,
     target_id: i32,
 ) -> Option<std::path::PathBuf> {
     settings
         .sends_to(DestinationKind::Chatstronomy)
-        .then(|| psf_guard_stack_preview::target_stack_picture(ctx, project_id, target_id))
+        .then(|| {
+            psf_guard_stack_preview::target_stack_picture(
+                ctx.stack_catalog(),
+                project_id,
+                target_id,
+            )
+        })
         .flatten()
 }
 
 fn target_alert(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
     target_id: i32,
     mark: &TargetMark,
@@ -417,7 +422,7 @@ fn target_alert(
             amount(mark.total(), mark.by_time()),
             filters(mark)
         ),
-        database: ctx.name.clone(),
+        database: ctx.catalog().name.clone(),
         target: Some(mark.target_name.clone()),
         filter: None,
         link: stacks_link(settings, ctx, mark.project_id, target_id),
@@ -426,7 +431,7 @@ fn target_alert(
 }
 
 fn summary_alert(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
     grown: &[i32],
     memory: &StacksMemory,
@@ -463,7 +468,11 @@ fn summary_alert(
         .join("\n");
     let title = match marks.as_slice() {
         [(_, only)] => format!("{}: stacks refreshed", only.target_name),
-        _ => format!("{}: stacks refreshed for {} targets", ctx.name, marks.len()),
+        _ => format!(
+            "{}: stacks refreshed for {} targets",
+            ctx.catalog().name,
+            marks.len()
+        ),
     };
     // Chatstronomy posts in a telescope's channels when every target was
     // taken with the same profile.
@@ -487,7 +496,7 @@ fn summary_alert(
         event: "stacks_refreshed",
         title,
         message: lines,
-        database: ctx.name.clone(),
+        database: ctx.catalog().name.clone(),
         target: (marks.len() == 1).then(|| first.target_name.clone()),
         filter: None,
         link: stacks_link(settings, ctx, first.project_id, first_target),

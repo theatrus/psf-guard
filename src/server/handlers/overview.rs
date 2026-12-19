@@ -5,7 +5,7 @@ use super::*;
 // Overview API endpoints
 pub async fn get_projects_overview(
     ctx: DbContext,
-    Query(query): Query<crate::server::api::ProjectListQuery>,
+    Query(query): Query<psf_guard_catalog::api::ProjectListQuery>,
 ) -> Result<Json<ApiResponse<Vec<ProjectOverviewResponse>>>, AppError> {
     const RECENT_IMAGES_PER_PROJECT: usize = 6;
 

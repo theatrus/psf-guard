@@ -189,7 +189,7 @@ impl Host for AppState {
         settings: &psf_guard_core::alert_settings::AlertSettings,
         alert: &psf_guard_core::alert_message::Alert,
     ) -> Vec<psf_guard_core::alert_message::Delivery> {
-        crate::server::alerts::send_to_all(settings, alert).await
+        psf_guard_catalog::alerts::deliver::send_to_all(settings, alert).await
     }
     async fn push_planning(
         &self,

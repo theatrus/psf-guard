@@ -14,7 +14,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{Alert, Destination};
-use crate::server::database_context::DatabaseContext;
+use crate::files::StackedCatalog;
 use psf_guard_core::alert_message::Delivery;
 use psf_stacking::models::AcquiredImage;
 
@@ -39,7 +39,7 @@ fn endpoint(hub: &url::Url, path: &str) -> Result<url::Url, String> {
 }
 
 /// Exchange a one-time `code` from the Hub for a device credential.
-pub(super) async fn pair(
+pub async fn pair(
     client: &reqwest::Client,
     destination: &Destination,
     code: &str,
@@ -213,10 +213,10 @@ pub(super) async fn send(
 
 /// The cached screen preview of `image`, when PSF Guard has rendered one.
 /// Nothing is rendered for an alert.
-pub(super) fn cached_preview(ctx: &DatabaseContext, image: &AcquiredImage) -> Option<PathBuf> {
+pub(super) fn cached_preview(ctx: &dyn StackedCatalog, image: &AcquiredImage) -> Option<PathBuf> {
     use psf_guard_core::preview_format::{PreviewEncoding, PreviewFormat};
 
-    use crate::server::preview_pregeneration::{MIDTONE, SHADOW};
+    use crate::preview_pregeneration::{MIDTONE, SHADOW};
 
     let file_only = serde_json::from_str::<serde_json::Value>(&image.metadata)
         .ok()?
@@ -225,14 +225,13 @@ pub(super) fn cached_preview(ctx: &DatabaseContext, image: &AcquiredImage) -> Op
         .rsplit(['\\', '/'])
         .next()?
         .to_owned();
-    let revision =
-        psf_guard_catalog::image_artifacts::rendered_artifact_mapping_revision(ctx, image).ok()?;
-    let cache = ctx.cache();
+    let revision = crate::image_artifacts::rendered_artifact_mapping_revision(ctx, image).ok()?;
+    let cache = ctx.catalog().cache();
     for color in [false, true] {
-        let key = psf_guard_catalog::image_artifacts::preview_cache_key(
+        let key = crate::image_artifacts::preview_cache_key(
             image,
             &file_only,
-            psf_guard_catalog::image_artifacts::PreviewLook {
+            crate::image_artifacts::PreviewLook {
                 size: "screen",
                 stretch: true,
                 midtone: MIDTONE,
