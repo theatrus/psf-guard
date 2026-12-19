@@ -4688,6 +4688,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml_edit",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "ts-rs",

@@ -29,6 +29,7 @@ pub mod pixel_window;
 pub mod preview_format;
 pub mod preview_generation;
 pub mod remote_upload_template;
+pub mod route_database;
 pub mod scan_rules;
 pub mod schedule;
 pub mod scheduler_connection;

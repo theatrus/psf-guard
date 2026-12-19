@@ -86,7 +86,7 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Design proposed (2026-12-19): sync, calibration and catalog crates, in that order, after one shared catalog extractor in core |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id` |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
@@ -606,9 +606,14 @@ tests, and the binaries.
 Each crate follows the pattern items 38 and 39 set: a host trait made of
 core's `InteractiveWork`, `ServerRuntime` and `ServerSettings` plus the
 few accessors the crate needs, routes generic over that trait, and one
-catalog extractor. Before the first move, one extractor in core should
-replace stack previews' `RouteCatalog` and Studio's `StudioCatalog`, so
-every crate opens a catalog from a route the same way.
+catalog extractor. Every extractor reads the slug with
+`psf_guard_core::route_database::database_id`, which answers 400 for a
+route mounted without `{db_id}`; the server's `DbContext`, stack
+previews' `RouteCatalog` and Studio's `StudioCatalog` do so since
+2026-12-19. One generic extractor in core cannot serve them all: a
+crate may not implement core's lookup trait for every host of its own
+(the orphan rule), so each crate keeps its own extractor around the
+shared reader.
 
 Order: sync first, since its crate exists and its edge is the cleanest;
 then calibration; then the catalog group, which is the largest and
