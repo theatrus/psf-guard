@@ -208,7 +208,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::server::api::QualityScanScopeStatus>(),
             declaration::<crate::server::api::SpatialScanStatusQuery>(),
             declaration::<crate::server::api::SpatialScanRequest>(),
-            declaration::<crate::server::quality_backfill::QualityBackfillProgress>(),
+            declaration::<psf_guard_catalog::quality_backfill::QualityBackfillProgress>(),
             declaration::<crate::server::api::QualityBackfillStatusResponse>(),
             declaration::<crate::server::api::QualityBackfillRequest>(),
             declaration::<psf_guard_quality::sequence_analysis::SequenceSummary>(),

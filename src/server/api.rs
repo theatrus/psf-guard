@@ -1230,7 +1230,7 @@ pub struct QualityBackfillRequest {
 #[ts(rename = "QualityBackfillStatus")]
 pub struct QualityBackfillStatusResponse {
     pub started: bool,
-    pub progress: crate::server::quality_backfill::QualityBackfillProgress,
+    pub progress: psf_guard_catalog::quality_backfill::QualityBackfillProgress,
     /// Frames arriving by sync, upload or auto-import are analyzed too.
     pub analyze_new_frames: bool,
     /// A person paused the analysis: it resumes at Resume or the next

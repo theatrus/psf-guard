@@ -23,8 +23,8 @@ use std::time::Instant;
 
 use crate::server::api::SpatialScanRequest;
 use crate::server::database_context::DatabaseContext;
-use crate::server::quality_backfill;
 use crate::server::state::AppState;
+use psf_guard_catalog::quality_backfill;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_quality::spatial_scan;
 use psf_stacking::concurrency::{Priority, Stop};

@@ -316,7 +316,7 @@ impl StackCatalog for DatabaseContext {
         &self.astrometry_solve_mutex
     }
     fn quality_analysis_running(&self) -> bool {
-        crate::server::quality_backfill::snapshot(&self.jobs.quality_backfill).running
+        psf_guard_catalog::quality_backfill::snapshot(&self.jobs.quality_backfill).running
     }
     fn find_frame_file(
         &self,

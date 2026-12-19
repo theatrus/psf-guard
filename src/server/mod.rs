@@ -45,7 +45,6 @@ pub mod previews;
 pub mod processing_settings;
 pub mod processing_setups;
 pub mod quality_arrival;
-pub mod quality_backfill;
 pub mod quality_scan_work;
 pub mod quality_scans;
 pub mod registry_edits;

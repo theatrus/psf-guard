@@ -118,7 +118,7 @@ pub struct CatalogJobRecords {
     /// The newest outside stacking run (see `server::wbpp_run`).
     pub wbpp_run: psf_guard_stack_preview::wbpp_run::SharedWbppRun,
     /// The database-wide quality analysis.
-    pub quality_backfill: crate::server::quality_backfill::SharedQualityBackfill,
+    pub quality_backfill: psf_guard_catalog::quality_backfill::SharedQualityBackfill,
     /// Held while a remotely posted image is published or imported, so
     /// file name checks and inserts in one database do not interleave.
     pub image_import_mutex: Arc<TokioMutex<()>>,
