@@ -385,7 +385,7 @@ fn pruning_touches_only_the_schedules_own_archives() {
 
     let removed = prune(
         &destination,
-        schedule::Retention::Count { count: 2 },
+        crate::backup_settings::Retention::Count { count: 2 },
         Some(&destination.join(&scheduled[3])),
         moment(4 * 86_400).timestamp(),
     )
@@ -403,7 +403,7 @@ fn pruning_touches_only_the_schedules_own_archives() {
     // when it is old too.
     let removed = prune(
         &destination,
-        schedule::Retention::Age { days: 1 },
+        crate::backup_settings::Retention::Age { days: 1 },
         Some(&destination.join(&scheduled[3])),
         moment(30 * 86_400).timestamp(),
     )
@@ -439,7 +439,7 @@ fn the_archive_just_written_survives_a_prune() {
     .unwrap();
     prune(
         &destination,
-        schedule::Retention::Count { count: 1 },
+        crate::backup_settings::Retention::Count { count: 1 },
         Some(&newer.path),
         moment(20).timestamp(),
     )
@@ -603,7 +603,7 @@ fn two_installs_sharing_a_folder_keep_their_own_archives() {
     .unwrap();
     prune(
         &shared,
-        schedule::Retention::Count { count: 1 },
+        crate::backup_settings::Retention::Count { count: 1 },
         Some(&theirs.path),
         moment(120).timestamp(),
     )
@@ -727,7 +727,7 @@ fn an_archive_holding_a_catalog_the_new_one_lacks_is_kept() {
         .any(|problem| problem.contains("catalog imaging-rig")));
     let pruned = prune(
         &destination,
-        schedule::Retention::Count { count: 1 },
+        crate::backup_settings::Retention::Count { count: 1 },
         Some(&partial.path),
         moment(86_400).timestamp(),
     )
@@ -753,7 +753,7 @@ fn an_archive_holding_a_catalog_the_new_one_lacks_is_kept() {
     .unwrap();
     let pruned = prune(
         &destination,
-        schedule::Retention::Count { count: 1 },
+        crate::backup_settings::Retention::Count { count: 1 },
         Some(&later.path),
         moment(2 * 86_400).timestamp(),
     )

@@ -29,10 +29,8 @@ use chrono::{DateTime, TimeZone, Utc};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::backup::{
-    self, schedule::BackupSettings, secrets::SecretsSummary, BackupScope, Listing, Locations,
-    Trigger,
-};
+use psf_guard_core::backup::{self, secrets::SecretsSummary, Listing, Locations, Trigger};
+use psf_guard_core::backup_settings::{self, BackupScope, BackupSettings};
 use psf_guard_core::db_registry::DbRegistry;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use psf_stacking::concurrency::Stop;
@@ -398,7 +396,7 @@ impl BackupManager {
         let last = newest
             .max(held)
             .and_then(|s| Utc.timestamp_opt(s, 0).single());
-        let next = backup::schedule::next_run(settings, last, now, &chrono::Local)?.timestamp();
+        let next = backup_settings::next_run(settings, last, now, &chrono::Local)?.timestamp();
         Some(retry.map_or(next, |retry| next.max(retry)))
     }
 

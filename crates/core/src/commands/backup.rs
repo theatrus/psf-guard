@@ -1,7 +1,8 @@
 //! `psf-guard backup`: the archive Settings › Backups makes, from the
 //! command line. It shares [`crate::backup`] with the server.
 
-use crate::backup::{self, BackupScope, Hooks, Locations, Trigger};
+use crate::backup::{self, Hooks, Locations, Trigger};
+use crate::backup_settings::BackupScope;
 use crate::db_registry::DbRegistry;
 use anyhow::{Context, Result};
 use std::path::PathBuf;

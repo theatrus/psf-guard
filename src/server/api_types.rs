@@ -865,12 +865,12 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
     (
         "backups.ts",
         &[&[
-            declaration::<psf_guard_core::backup::BackupScope>(),
+            declaration::<psf_guard_core::backup_settings::BackupScope>(),
             declaration::<psf_guard_core::backup::Trigger>(),
             declaration::<psf_guard_core::backup::SecretsMode>(),
-            declaration::<psf_guard_core::backup::schedule::Frequency>(),
-            declaration::<psf_guard_core::backup::schedule::Retention>(),
-            declaration::<psf_guard_core::backup::schedule::BackupSettings>(),
+            declaration::<psf_guard_core::backup_settings::Frequency>(),
+            declaration::<psf_guard_core::backup_settings::Retention>(),
+            declaration::<psf_guard_core::backup_settings::BackupSettings>(),
             declaration::<psf_guard_core::backup::secrets::SecretsSummary>(),
             declaration::<psf_guard_core::backup::Listing>(),
             declaration::<crate::server::backup_job::Location>(),

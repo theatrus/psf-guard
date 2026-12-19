@@ -250,8 +250,8 @@ pub struct BackupArgs {
 
     /// What to back up: `meta` for the settings alone, `full` for the
     /// settings and every catalog.
-    #[arg(long, value_enum, default_value_t = psf_guard_core::backup::BackupScope::Full)]
-    pub scope: psf_guard_core::backup::BackupScope,
+    #[arg(long, value_enum, default_value_t = psf_guard_core::backup_settings::BackupScope::Full)]
+    pub scope: psf_guard_core::backup_settings::BackupScope,
 
     /// Keep peer keys, collaboration tokens and server tokens in the
     /// archive, in the clear.

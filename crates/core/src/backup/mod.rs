@@ -11,11 +11,11 @@
 //! The CLI's `psf-guard backup` and the server's backup job share this
 //! module. See `docs/BACKUPS.md`.
 
-pub mod schedule;
 pub mod secrets;
 pub mod sqlite_copy;
 pub mod studio;
 
+use crate::backup_settings::BackupScope;
 use crate::db_registry::DbRegistry;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
@@ -39,27 +39,6 @@ const MANIFEST: &str = "manifest.json";
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 /// Pause between online-backup steps, so writers get the catalog back.
 pub const SQLITE_STEP_PAUSE: Duration = Duration::from_millis(20);
-
-/// What a backup holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, clap::ValueEnum)]
-#[serde(rename_all = "snake_case")]
-#[derive(ts_rs::TS)]
-pub enum BackupScope {
-    /// PSF Guard's settings, accounts and stores: small.
-    Meta,
-    /// The settings and every registered catalog.
-    #[default]
-    Full,
-}
-
-impl BackupScope {
-    pub fn label(self) -> &'static str {
-        match self {
-            BackupScope::Meta => "meta",
-            BackupScope::Full => "full",
-        }
-    }
-}
 
 /// Who asked for a backup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1108,7 +1087,7 @@ pub fn list(dir: &Path) -> Vec<Listing> {
 /// Returns what it removed, and what it kept for the catalogs `keep` lacks.
 pub fn prune(
     dir: &Path,
-    retention: schedule::Retention,
+    retention: crate::backup_settings::Retention,
     keep: Option<&Path>,
     now_unix: i64,
 ) -> Result<Pruned> {
@@ -1134,10 +1113,10 @@ pub fn prune(
         })
         .collect();
     let doomed: Vec<&Listing> = match retention {
-        schedule::Retention::Count { count } => {
+        crate::backup_settings::Retention::Count { count } => {
             scheduled.iter().skip(count.max(1) as usize).collect()
         }
-        schedule::Retention::Age { days } => {
+        crate::backup_settings::Retention::Age { days } => {
             let cutoff = now_unix - i64::from(days) * 86_400;
             scheduled
                 .iter()

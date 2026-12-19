@@ -892,7 +892,7 @@ fn duplicate_checks_and_repairs_show_their_stage() {
 fn backup_job(trigger: psf_guard_core::backup::Trigger) -> BackupJob {
     BackupJob {
         trigger,
-        scope: psf_guard_core::backup::BackupScope::Full,
+        scope: psf_guard_core::backup_settings::BackupScope::Full,
         include_secrets: false,
         destination: "/backups".into(),
         location: Location::Elsewhere,
@@ -931,7 +931,7 @@ fn backups_show_their_progress_and_trigger() {
 
     let scheduled = Snapshot {
         backup: Some(BackupJob {
-            scope: psf_guard_core::backup::BackupScope::Meta,
+            scope: psf_guard_core::backup_settings::BackupScope::Meta,
             waiting_for: Some("a stack build".into()),
             ..backup_job(psf_guard_core::backup::Trigger::Schedule)
         }),

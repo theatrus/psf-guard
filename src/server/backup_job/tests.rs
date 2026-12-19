@@ -250,7 +250,7 @@ fn a_due_schedule_runs_once_then_waits_for_its_next_slot() {
             time: "00:00".into(),
             destination: Some(folder.display().to_string()),
             since: Some(now.timestamp() - 3 * 86_400),
-            retention: backup::schedule::Retention::Count { count: 1 },
+            retention: backup_settings::Retention::Count { count: 1 },
             ..Default::default()
         },
     );
@@ -503,7 +503,7 @@ async fn saving_a_schedule_validates_and_stamps_it() {
     assert!(settings.since.is_some());
     assert_eq!(
         settings.retention,
-        backup::schedule::Retention::Age { days: 14 }
+        backup_settings::Retention::Age { days: 14 }
     );
 }
 
@@ -522,7 +522,7 @@ fn a_partial_scheduled_backup_keeps_the_last_complete_one() {
             time: "00:00".into(),
             destination: Some(folder.display().to_string()),
             since: Some(now.timestamp() - 3 * 86_400),
-            retention: backup::schedule::Retention::Count { count: 1 },
+            retention: backup_settings::Retention::Count { count: 1 },
             ..Default::default()
         },
     );
@@ -922,7 +922,7 @@ fn an_unreachable_catalog_does_not_stop_pruning() {
             time: "00:00".into(),
             destination: Some(folder.display().to_string()),
             since: Some(now.timestamp() - 3 * 86_400),
-            retention: backup::schedule::Retention::Count { count: 1 },
+            retention: backup_settings::Retention::Count { count: 1 },
             ..Default::default()
         },
     );

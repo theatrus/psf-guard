@@ -5,9 +5,29 @@
 //! time. A server that was off at that moment runs once when it comes back;
 //! it does not run every slot it missed.
 
-use super::BackupScope;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
+
+/// What a backup holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+#[derive(ts_rs::TS)]
+pub enum BackupScope {
+    /// PSF Guard's settings, accounts and stores: small.
+    Meta,
+    /// The settings and every registered catalog.
+    #[default]
+    Full,
+}
+
+impl BackupScope {
+    pub fn label(self) -> &'static str {
+        match self {
+            BackupScope::Meta => "meta",
+            BackupScope::Full => "full",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]

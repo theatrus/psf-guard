@@ -699,7 +699,7 @@ pub struct DbRegistry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub backups: Option<crate::backup::schedule::BackupSettings>,
+    pub backups: Option<crate::backup_settings::BackupSettings>,
     /// The server's scoring defaults, edited in Settings › Review: what every
     /// view's scoring starts from and automatic stack builds use. Absent
     /// until first saved, which means the built-in values. A block this

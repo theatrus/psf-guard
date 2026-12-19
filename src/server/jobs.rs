@@ -1580,7 +1580,7 @@ fn backup_row(job: &BackupJob) -> JobRow {
             } else {
                 "Backing up"
             },
-            if job.scope == psf_guard_core::backup::BackupScope::Full {
+            if job.scope == psf_guard_core::backup_settings::BackupScope::Full {
                 "Settings and catalogs"
             } else {
                 "Settings"

@@ -727,7 +727,7 @@ mod tests {
                 ..
             }) => {
                 assert_eq!(destination, "/backups");
-                assert_eq!(scope, psf_guard_core::backup::BackupScope::Meta);
+                assert_eq!(scope, psf_guard_core::backup_settings::BackupScope::Meta);
                 assert!(!include_secrets);
                 assert!(dry_run);
                 assert_eq!(registry.as_deref(), Some("/tmp/registry.json"));
@@ -738,7 +738,7 @@ mod tests {
         assert!(matches!(
             cli.command,
             Commands::Backup(BackupArgs {
-                scope: psf_guard_core::backup::BackupScope::Full,
+                scope: psf_guard_core::backup_settings::BackupScope::Full,
                 ..
             })
         ));
