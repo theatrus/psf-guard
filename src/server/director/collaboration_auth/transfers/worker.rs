@@ -21,11 +21,11 @@ pub(super) fn spawn<S: Host>(state: Arc<S>) {
         };
         // When the next automatic scan is due, across runs.
         let next_scan = Arc::new(std::sync::Mutex::new(Instant::now()));
-        crate::server::schedule::every_until(
+        crate::schedule::every_until(
             &state,
             state.shutdown(),
             "collaboration transfers",
-            crate::server::schedule::Every::after(Duration::ZERO, Duration::from_secs(2)),
+            crate::schedule::Every::after(Duration::ZERO, Duration::from_secs(2)),
             move |state| {
                 let (service, next_scan) = (service.clone(), Arc::clone(&next_scan));
                 async move {

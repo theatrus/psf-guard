@@ -54,11 +54,11 @@ pub(crate) fn spawn<S: Host>(state: Arc<S>) {
     if state.director().is_none() {
         return;
     }
-    crate::server::schedule::every_until(
+    crate::schedule::every_until(
         &state,
         state.shutdown(),
         "collaboration refresh",
-        crate::server::schedule::Every::after(Duration::ZERO, Duration::from_secs(30)),
+        crate::schedule::Every::after(Duration::ZERO, Duration::from_secs(30)),
         |state| async move {
             if let Err(error) = sweep(&state).await {
                 tracing::warn!(reason = error.1, "Collaboration background refresh failed");

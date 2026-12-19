@@ -32,6 +32,7 @@ pub mod remote_upload_template;
 pub mod remote_work;
 pub mod renamed_lights;
 pub mod satellites;
+pub mod schedule;
 pub mod scheduler_connection;
 pub mod sequence_analysis;
 pub mod server_files;

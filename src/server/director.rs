@@ -266,11 +266,11 @@ pub(crate) fn spawn_site_forecasts<S: Host>(state: &Arc<S>) {
 
 /// Keep the night plans someone read lately current.
 pub(crate) fn spawn_night_plan_refresh<S: Host>(state: &Arc<S>) {
-    crate::server::schedule::every_until(
+    crate::schedule::every_until(
         state,
         state.shutdown(),
         "night plan refresh",
-        crate::server::schedule::Every::period(night_plans::REFRESH_EVERY),
+        crate::schedule::Every::period(night_plans::REFRESH_EVERY),
         night_plans::refresh_kept::<S>,
     );
 }
@@ -278,11 +278,11 @@ pub(crate) fn spawn_night_plan_refresh<S: Host>(state: &Arc<S>) {
 /// Send each rig's plan for tonight before dusk at its site, while that
 /// alert is on.
 pub(crate) fn spawn_tonights_plan_alerts<S: Host>(state: &Arc<S>) {
-    crate::server::schedule::every_until(
+    crate::schedule::every_until(
         state,
         state.shutdown(),
         "tonight's plan alerts",
-        crate::server::schedule::Every::period(night_plans::tonights_plan::LOOK_EVERY),
+        crate::schedule::Every::period(night_plans::tonights_plan::LOOK_EVERY),
         night_plans::tonights_plan::look::<S>,
     );
 }
