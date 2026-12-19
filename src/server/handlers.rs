@@ -1,22 +1,12 @@
 use crate::server::registry_edits::*;
-pub use annotated::{
-    get_annotated_image, get_psf_visualization, post_generation_status, GenStatusItem,
-    GenerationStatusRequest, PsfMultiOptions,
-};
 use axum::{
     extract::{Extension, Path, Query, State},
-    http::{
-        header::{CACHE_CONTROL, CONTENT_TYPE},
-        HeaderMap, StatusCode,
-    },
-    response::{IntoResponse, Response},
     Json,
 };
 pub use export_routes::{
     export_archive_route, export_local_route, get_server_export_progress,
     start_server_export_route, stop_server_export_route, CalibrationReportQuery, NightsQuery,
 };
-pub use image_files::{get_image_preview, get_image_stars, get_image_window};
 use image_routes::apply_grades;
 pub use image_routes::{batch_update_image_grades, get_image, get_images, update_image_grade};
 pub use import_routes::{
@@ -29,7 +19,6 @@ use psf_guard_catalog::frame_files::*;
 use psf_guard_catalog::image_artifacts::*;
 use psf_guard_catalog::import_run::*;
 use psf_guard_core::image_artifacts::*;
-use psf_guard_quality::nina_metadata::filename_from_metadata;
 use psf_guard_quality::quality_merge::*;
 use psf_guard_stack_preview::catalog::resolve_astrometry_input;
 use psf_guard_sync::scheduler_sync_run::*;
@@ -43,8 +32,6 @@ pub use sync_routes::{
     get_sync_database_preview_route, list_sync_database_previews_route,
     preview_sync_database_route, refresh_sync_database_preview_route, sync_database_route,
 };
-use tokio::fs::File;
-use tokio::io::AsyncReadExt;
 
 use crate::server::api::*;
 use crate::server::database_context::DatabaseContext;
@@ -81,7 +68,6 @@ fn format_coordinates(ra: Option<f64>, dec: Option<f64>) -> Option<String> {
     }
 }
 
-mod annotated;
 mod astrometry_routes;
 mod calibration_routes;
 mod database_routes;
@@ -99,7 +85,6 @@ pub mod alert_routes;
 #[cfg(test)]
 mod coordinate_format_tests;
 mod export_routes;
-mod image_files;
 mod image_routes;
 mod import_routes;
 mod overview;

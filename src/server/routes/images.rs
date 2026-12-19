@@ -31,25 +31,31 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/images/generation-status",
-            post(handlers::post_generation_status),
+            post(psf_guard_catalog::routes::annotated::post_generation_status::<AppState>),
         )
         .route(
             "/images/{image_id}/preview",
-            get(handlers::get_image_preview),
+            get(psf_guard_catalog::routes::image_files::get_image_preview::<AppState>),
         )
-        .route("/images/{image_id}/stars", get(handlers::get_image_stars))
-        .route("/images/{image_id}/window", get(handlers::get_image_window))
+        .route(
+            "/images/{image_id}/stars",
+            get(psf_guard_catalog::routes::image_files::get_image_stars),
+        )
+        .route(
+            "/images/{image_id}/window",
+            get(psf_guard_catalog::routes::image_files::get_image_window),
+        )
         .route(
             "/images/{image_id}/calibration",
             get(handlers::get_image_calibration),
         )
         .route(
             "/images/{image_id}/annotated",
-            get(handlers::get_annotated_image),
+            get(psf_guard_catalog::routes::annotated::get_annotated_image::<AppState>),
         )
         .route(
             "/images/{image_id}/psf",
-            get(handlers::get_psf_visualization),
+            get(psf_guard_catalog::routes::annotated::get_psf_visualization),
         )
         .route(
             "/images/{image_id}/grade",

@@ -774,11 +774,13 @@ impl psf_guard_calibration::host::CalibrationHost for AppState {
     }
 }
 
-impl psf_guard_catalog::preview_pregeneration::PregenerationHost for AppState {
+impl psf_guard_catalog::image_previews::PreviewHost for AppState {
     fn image_previews(&self) -> &psf_guard_catalog::image_previews::ImagePreviews {
         &self.image_previews
     }
+}
 
+impl psf_guard_catalog::preview_pregeneration::PregenerationHost for AppState {
     fn pregeneration_jobs(
         &self,
     ) -> &psf_guard_core::job_line::catalog::CatalogJobs<

@@ -1,14 +1,28 @@
 //! Image previews, a frame's pixels for the reviewer's readout, and its
 //! detected stars. Finding the frame's file is in `server::frame_files`.
 
-use super::*;
+use crate::api::*;
+use crate::frame_files::*;
+use crate::image_artifacts::*;
+use crate::image_previews::PreviewHost;
+use crate::organized::RouteCatalog;
+use axum::{
+    extract::{Path, Query, State},
+    http::HeaderMap,
+    response::Response,
+    Json,
+};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
+use psf_guard_core::image_artifacts::*;
+use psf_stacking::db::Database;
+use std::sync::Arc;
 
 // Image preview endpoint. Cache hit → 200 PNG; miss → enqueue on the bounded
 // interactive queue and return 202 (never generates inside the request).
-#[axum::debug_handler(state = Arc<AppState>)]
-pub async fn get_image_preview(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_image_preview<H: PreviewHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(options): Query<PreviewOptions>,
     headers: HeaderMap,
@@ -19,9 +33,9 @@ pub async fn get_image_preview(
     let shadow = options.shadow.unwrap_or(-2.8);
     let color = options
         .color
-        .unwrap_or_else(|| state.image_previews.color_default());
+        .unwrap_or_else(|| state.image_previews().color_default());
 
-    let (image, file_only, target_name) = resolve_image_meta(&ctx, image_id)?;
+    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
     let mapping_revision = rendered_artifact_mapping_revision(&*ctx.0, &image)?;
     let copy = resolve_copy_async(&ctx.0, &image, options.copy.as_deref()).await?;
     let cache_key = with_copy(
@@ -40,21 +54,21 @@ pub async fn get_image_preview(
         copy.as_ref(),
     );
     let cache_path = artifact_cache_path(
-        &ctx,
+        ctx.catalog(),
         "previews",
         &cache_key,
-        state.image_previews.encoding(),
+        state.image_previews().encoding(),
     )?;
     if let Some(copy) = copy {
         if cache_path.exists() {
             return serve_cached_png(&cache_path, &headers).await;
         }
-        state.image_previews.queue.enqueue(
+        state.image_previews().queue.enqueue(
             &state,
-            psf_guard_catalog::preview_queue::GenJob {
+            crate::preview_queue::GenJob {
                 fits_path: copy.path,
                 cache_path,
-                kind: psf_guard_catalog::preview_queue::GenKind::Preview {
+                kind: crate::preview_queue::GenKind::Preview {
                     midtone,
                     shadow,
                     max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(
@@ -62,79 +76,77 @@ pub async fn get_image_preview(
                     ),
                     color,
                 },
-                encoding: state.image_previews.encoding(),
+                encoding: state.image_previews().encoding(),
             },
         );
         return Ok(generating_response());
     }
 
-    let delayed_probe = ctx.files.delayed_file_probe(image.id);
-    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::NotPending
-        && cache_path.exists()
-    {
+    let delayed_probe = ctx.files().delayed_file_probe(image.id);
+    if delayed_probe == crate::files::DelayedFileProbe::NotPending && cache_path.exists() {
         return serve_cached_png(&cache_path, &headers).await;
     }
 
     // Miss: resolve the source (404 if truly missing), hand generation to the
     // bounded interactive queue, and tell the client to poll.
-    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Wait {
+    if delayed_probe == crate::files::DelayedFileProbe::Wait {
         return Ok(generating_response());
     }
-    let source = if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
+    let source = if delayed_probe == crate::files::DelayedFileProbe::Probe {
         find_fits_file_cached_async(&ctx.0, &image, &target_name, &file_only).await
     } else {
         find_fits_file_async(&ctx.0, &image, &target_name, &file_only).await
     };
     let fits_path = match source {
         Ok(path) => path,
-        Err(AppError::NotFound)
-            if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe =>
-        {
+        Err(AppError::NotFound) if delayed_probe == crate::files::DelayedFileProbe::Probe => {
             return Ok(generating_response());
         }
         Err(error) => return Err(error),
     };
-    if !ctx.files.delayed_source_is_stable(image.id, &fits_path) {
+    if !ctx.files().delayed_source_is_stable(image.id, &fits_path) {
         return Ok(generating_response());
     }
-    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe
+    if delayed_probe == crate::files::DelayedFileProbe::Probe
         && state
-            .image_previews
+            .image_previews()
             .queue
             .tracked_cache_matches_source(&cache_path, &fits_path)?
     {
-        if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
+        if ctx
+            .files()
+            .complete_delayed_file_probe(image.id, &fits_path)
+        {
             return serve_cached_png(&cache_path, &headers).await;
         }
         return Ok(generating_response());
     }
-    state.image_previews.queue.enqueue(
+    state.image_previews().queue.enqueue(
         &state,
-        psf_guard_catalog::preview_queue::GenJob {
+        crate::preview_queue::GenJob {
             fits_path,
             cache_path,
-            kind: psf_guard_catalog::preview_queue::GenKind::Preview {
+            kind: crate::preview_queue::GenKind::Preview {
                 midtone,
                 shadow,
                 max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
                 color,
             },
-            encoding: state.image_previews.encoding(),
+            encoding: state.image_previews().encoding(),
         },
     );
     Ok(generating_response())
 }
 
-#[axum::debug_handler(state = Arc<AppState>)]
 /// GET …/images/{id}/window: a rectangle of the frame's file, or of one of
 /// its copies, for the image reviewer's pointer readout.
 pub async fn get_image_window(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(copy_query): Query<CopyQuery>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
-    let (image, file_only, target_name) = resolve_image_meta(&ctx, image_id)?;
+    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
     let path = match resolve_copy_async(&ctx.0, &image, copy_query.copy.as_deref()).await? {
         Some(copy) => copy.path,
         None => find_fits_file_async(&ctx.0, &image, &target_name, &file_only).await?,
@@ -143,7 +155,7 @@ pub async fn get_image_window(
 }
 
 pub async fn get_image_stars(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(copy_query): Query<CopyQuery>,
 ) -> Result<Json<ApiResponse<StarDetectionResponse>>, AppError> {
@@ -153,7 +165,7 @@ pub async fn get_image_stars(
 
     // Get image metadata from database
     let (image, file_only, target_name) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
@@ -205,7 +217,7 @@ pub async fn get_image_stars(
     // detector picks a telescope-class preset from the frame's headers, so
     // v1 entries (fixed defaults) are stale for wide/long rigs.
     let cache_key = star_detection_cache_key(&image, &file_only, &source_token);
-    let cache_manager = ctx.cache();
+    let cache_manager = ctx.catalog().cache();
     cache_manager
         .ensure_category_dir("stars")
         .map_err(|e| AppError::InternalError(format!("Failed to create cache directory: {}", e)))?;
@@ -220,8 +232,7 @@ pub async fn get_image_stars(
             // The tilt analysis is derived, cheap, and versionless: compute
             // it on serve rather than trusting what an older build cached.
             if let (Some(width), Some(height)) = (response.width, response.height) {
-                let (cells, tilt) =
-                    psf_guard_catalog::api::tilt_analysis(&response.stars, width, height);
+                let (cells, tilt) = crate::api::tilt_analysis(&response.stars, width, height);
                 response.cells = cells;
                 response.tilt = Some(tilt);
             }
@@ -287,7 +298,7 @@ pub async fn get_image_stars(
         .map_err(|e| AppError::InternalError(format!("Star detection task panicked: {}", e)))?
         .map_err(|e| AppError::InternalError(format!("Failed to detect stars: {}", e)))?;
 
-    let (cells, tilt) = psf_guard_catalog::api::tilt_analysis(&stars, frame_width, frame_height);
+    let (cells, tilt) = crate::api::tilt_analysis(&stars, frame_width, frame_height);
     let response = StarDetectionResponse {
         detected_stars: detected_count,
         average_hfr,
