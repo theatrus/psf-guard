@@ -759,7 +759,9 @@ steps:
    astrometry settings, sits below core. The frame-sites job
    (`frame_sites`) reads the site of each calibration frame and hands on
    to flat measuring, so it moved to the calibration crate instead, and
-   `CalibrationHost` lost `queue_frame_sites`.
+   `CalibrationHost` lost `queue_frame_sites`. `catalog_files` serves the
+   star-catalog and model files to PSF Studio, so it is not part of this
+   crate either; it belongs beside the Studio code.
 3. **Refresh the directory tree and file caches from the crate** (done
    2026-12-19): `psf_guard_catalog::refresh` holds the code that was on
    `DatabaseContext`, generic over `CatalogRefresh`, a `FileCatalog` that
@@ -774,7 +776,6 @@ steps:
    and the frames collaborations report), catalog upkeep
    (`catalog_upkeep`, done 2026-12-19; `watch_catalog` is now core's
    `CatalogWatch`, shared with `CalibrationHost`), `project_removal`,
-   `catalog_files`,
    `cache_budget`, the preview queue and pre-generation, quality scans,
    and imports. `CatalogHost` takes core's small traits as supertraits and
    adds only what no other crate needs.
