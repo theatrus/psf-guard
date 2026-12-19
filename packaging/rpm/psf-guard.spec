@@ -8,7 +8,7 @@
 %global rustflags_debuginfo 0
 
 Name:           psf-guard
-Version:        0.16.3
+Version:        0.16.4
 Release:        1%{?dist}
 Summary:        Astronomical image analysis and quality assessment tool for N.I.N.A.
 
@@ -105,6 +105,16 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
+* Fri Dec 18 2026 Yann Ramin <github@theatr.us> - 0.16.4-1
+- Stop grading darks as stray light or noisy when their level drifts a few ADU
+- Update to Seiza 0.73; stacks and masters are made again, update remote workers
+- Dither each filter at its own template interval under Director
+- Use each rig's own step times in night forecasts
+- Set Target Scheduler flats handling for every project on a rig
+- Show each rig as a card on the Live rigs page, with planning and pairing problems
+- List every light and every project, including projects with no frames yet
+- Fix every target's stored position at once from the Databases settings
+
 * Tue Dec 15 2026 Yann Ramin <github@theatr.us> - 0.16.3-1
 - Add WBPP master lights from folder imports as WBPP stacks of their target
 - List each master, its target and how the target was found in the import preview
