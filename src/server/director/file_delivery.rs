@@ -7,9 +7,9 @@ use super::{
     *,
 };
 use crate::commands::sync::{sync_planning, PlanningOptions};
+use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse};
 use crate::server::director::Host;
 use crate::server::{
-    api::{SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse},
     handlers::{execute_scheduler_sync_paths, SyncGuardMode},
     sync_preview::{connection_fingerprint, fingerprint_queries, planning_destination_fingerprint},
 };

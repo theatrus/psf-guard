@@ -21,9 +21,10 @@ use tokio::io::AsyncWriteExt;
 use crate::calibration::{self, CalibrationKind};
 use crate::commands::import::{self, ImportOptions, ImportOutcome};
 use crate::db_registry::RemoteImageUploadPlacement;
-use crate::server::api::{
-    ApiResponse, RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
+use crate::remote_upload_response::{
+    RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
 };
+use crate::server::api::ApiResponse;
 use crate::server::database_context::open_scheduler_connection_with_flags;
 use crate::server::extract::DbContext;
 use crate::server::handlers::AppError;

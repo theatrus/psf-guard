@@ -6,7 +6,7 @@
 //! data the user reviewed or refuses a stale destination.
 
 use crate::concurrency::Stop;
-use crate::server::api::{SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse};
+use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse};
 use crate::server::database_context::{
     open_scheduler_connection_with_flags, SCHEDULER_BUSY_TIMEOUT,
 };
@@ -751,7 +751,7 @@ fn snapshot_path(directory: &Path, filename: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::api::{
+    use crate::scheduler_sync::{
         SchedulerSyncGradeCounts, SchedulerSyncKind, SchedulerSyncTableCounts,
     };
     use tempfile::tempdir;

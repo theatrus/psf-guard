@@ -35,11 +35,11 @@ use std::{
 };
 use uuid::Uuid;
 
+use crate::scheduler_sync::{
+    SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse, SchedulerSyncTableCounts,
+};
 use crate::server::{
-    api::{
-        ApiRefreshStatus, ApiResponse, SchedulerSyncKind, SchedulerSyncRequest,
-        SchedulerSyncResponse, SchedulerSyncTableCounts,
-    },
+    api::{ApiRefreshStatus, ApiResponse},
     database_context::{
         error_has_sqlite_failure, error_is_sqlite_contention, error_is_sqlite_operational_failure,
         open_scheduler_connection_with_flags, DatabaseContext,

@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::server::director::Host;
-use crate::server::sky_coverage::SkyPreview;
+use crate::sky_preview::SkyPreview;
 use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelSize};
 use psf_guard_director_meta::framing::FramingDraft;
 use rusqlite::{OpenFlags, OptionalExtension};

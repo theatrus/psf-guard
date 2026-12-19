@@ -1,8 +1,8 @@
 //! Calibration recipes are settings, never an allocation or permission to move.
 //! Flat coverage shares the operator invalidation UI and replay rules with Sync.
 use super::*;
+use crate::flat_history::{self, AcknowledgeResult, CaptureRecord, Scope, SnapshotRequest};
 use crate::server::director::Host;
-use crate::server::flat_history::{self, AcknowledgeResult, CaptureRecord, Scope, SnapshotRequest};
 use axum::http::{header::AUTHORIZATION, HeaderMap};
 
 pub(super) fn routes<S: Host>() -> Router<Arc<S>> {

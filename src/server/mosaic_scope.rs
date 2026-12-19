@@ -12,7 +12,8 @@
 use super::api::ApiResponse;
 use super::extract::DbContext;
 use super::handlers::AppError;
-use super::sky_coverage::{previews_for, SkyPreview};
+use super::sky_coverage::previews_for;
+use crate::sky_preview::SkyPreview;
 use axum::{extract::Path, Json};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;

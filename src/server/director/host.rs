@@ -54,9 +54,7 @@ pub(crate) trait Catalog: Send + Sync + 'static {
         std::path::PathBuf,
     )>;
     /// The stacks drawn on the sky, by target.
-    fn sky_stacks(
-        &self,
-    ) -> std::collections::HashMap<i32, Vec<crate::server::sky_coverage::SkyPreview>>;
+    fn sky_stacks(&self) -> std::collections::HashMap<i32, Vec<crate::sky_preview::SkyPreview>>;
     /// Clean up after the planner removed a project: its frames' derived
     /// files and the server's caches.
     fn after_project_removal(
@@ -119,9 +117,7 @@ impl Catalog for DatabaseContext {
     )> {
         crate::server::stack_preview::contribution_outputs(self, project, target)
     }
-    fn sky_stacks(
-        &self,
-    ) -> std::collections::HashMap<i32, Vec<crate::server::sky_coverage::SkyPreview>> {
+    fn sky_stacks(&self) -> std::collections::HashMap<i32, Vec<crate::sky_preview::SkyPreview>> {
         crate::server::sky_coverage::stacks_for(self)
     }
     fn after_project_removal(
@@ -188,9 +184,7 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     )> {
         (**self).contribution_outputs(project, target)
     }
-    fn sky_stacks(
-        &self,
-    ) -> std::collections::HashMap<i32, Vec<crate::server::sky_coverage::SkyPreview>> {
+    fn sky_stacks(&self) -> std::collections::HashMap<i32, Vec<crate::sky_preview::SkyPreview>> {
         (**self).sky_stacks()
     }
     fn after_project_removal(
@@ -208,8 +202,8 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
 pub(crate) type FlatExchange = (
     usize,
     usize,
-    Vec<crate::server::flat_history::Decision>,
-    Vec<crate::server::flat_history::Decision>,
+    Vec<crate::flat_history::Decision>,
+    Vec<crate::flat_history::Decision>,
 );
 
 /// The server the planner runs in.
@@ -283,8 +277,8 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn flat_history_exchange(
         &self,
         slug: &str,
-        snapshot: crate::server::flat_history::SnapshotRequest,
-        results: Vec<crate::server::flat_history::AcknowledgeResult>,
+        snapshot: crate::flat_history::SnapshotRequest,
+        results: Vec<crate::flat_history::AcknowledgeResult>,
     ) -> impl std::future::Future<Output = Result<FlatExchange, AppError>> + Send;
     /// Take a frame a rig's Sync plugin uploads into database `slug`.
     fn receive_director_image(
@@ -295,7 +289,9 @@ pub(crate) trait Host: Send + Sync + 'static {
     ) -> impl std::future::Future<
         Output = Result<
             axum::Json<
-                psf_guard_api::response::ApiResponse<crate::server::api::RemoteImageUploadResponse>,
+                psf_guard_api::response::ApiResponse<
+                    crate::remote_upload_response::RemoteImageUploadResponse,
+                >,
             >,
             AppError,
         >,
@@ -410,8 +406,8 @@ impl Host for AppState {
     async fn flat_history_exchange(
         &self,
         slug: &str,
-        snapshot: crate::server::flat_history::SnapshotRequest,
-        results: Vec<crate::server::flat_history::AcknowledgeResult>,
+        snapshot: crate::flat_history::SnapshotRequest,
+        results: Vec<crate::flat_history::AcknowledgeResult>,
     ) -> Result<FlatExchange, AppError> {
         let catalog = AppState::get_database(self, slug).ok_or(AppError::NotFound)?;
         crate::server::flat_history::director_exchange(catalog, snapshot, results).await
@@ -423,7 +419,9 @@ impl Host for AppState {
         multipart: axum::extract::Multipart,
     ) -> Result<
         axum::Json<
-            psf_guard_api::response::ApiResponse<crate::server::api::RemoteImageUploadResponse>,
+            psf_guard_api::response::ApiResponse<
+                crate::remote_upload_response::RemoteImageUploadResponse,
+            >,
         >,
         AppError,
     > {
@@ -538,8 +536,8 @@ impl<H: Host> Host for Arc<H> {
     fn flat_history_exchange(
         &self,
         slug: &str,
-        snapshot: crate::server::flat_history::SnapshotRequest,
-        results: Vec<crate::server::flat_history::AcknowledgeResult>,
+        snapshot: crate::flat_history::SnapshotRequest,
+        results: Vec<crate::flat_history::AcknowledgeResult>,
     ) -> impl std::future::Future<Output = Result<FlatExchange, AppError>> + Send {
         (**self).flat_history_exchange(slug, snapshot, results)
     }
@@ -551,7 +549,9 @@ impl<H: Host> Host for Arc<H> {
     ) -> impl std::future::Future<
         Output = Result<
             axum::Json<
-                psf_guard_api::response::ApiResponse<crate::server::api::RemoteImageUploadResponse>,
+                psf_guard_api::response::ApiResponse<
+                    crate::remote_upload_response::RemoteImageUploadResponse,
+                >,
             >,
             AppError,
         >,

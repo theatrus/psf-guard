@@ -76,6 +76,7 @@ use tokio::io::AsyncReadExt;
 
 use crate::db::Database;
 use crate::models::{GradingStatus, OverallDesiredStats, ProjectDesiredStats};
+use crate::scheduler_sync::*;
 use crate::server::api::*;
 use crate::server::database_context::{
     error_has_sqlite_failure, error_is_sqlite_contention, open_scheduler_connection_with_flags,

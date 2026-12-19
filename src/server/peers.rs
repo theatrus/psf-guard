@@ -84,7 +84,7 @@ pub struct PeerCheck {
 pub struct RemoteSyncRequest {
     pub peer_id: String,
     /// `pull`, `push_planning`, or `push_grades`.
-    #[ts(as = "crate::server::api::SchedulerSyncKind")]
+    #[ts(as = "crate::scheduler_sync::SchedulerSyncKind")]
     pub direction: String,
     #[serde(default = "default_true")]
     #[ts(optional, as = "Option<_>")]

@@ -255,9 +255,9 @@ async fn a_sync_that_deletes_an_activated_project_takes_it_out_of_its_plan() {
         rig_path.into(),
         "deleted-there".into(),
         "rig".into(),
-        crate::server::api::SchedulerSyncRequest {
+        crate::scheduler_sync::SchedulerSyncRequest {
             peer_db_id: "deleted-there".into(),
-            kind: crate::server::api::SchedulerSyncKind::Pull,
+            kind: crate::scheduler_sync::SchedulerSyncKind::Pull,
             dry_run: false,
             with_image_data: Some(false),
             project: None,
@@ -308,9 +308,9 @@ async fn a_planning_push_into_a_ts_file_deletes_without_a_tombstone() {
         ts_path,
         "rig".into(),
         "ts:rig".into(),
-        crate::server::api::SchedulerSyncRequest {
+        crate::scheduler_sync::SchedulerSyncRequest {
             peer_db_id: "ts:rig".into(),
-            kind: crate::server::api::SchedulerSyncKind::PushPlanning,
+            kind: crate::scheduler_sync::SchedulerSyncKind::PushPlanning,
             dry_run: false,
             with_image_data: None,
             project: None,
@@ -394,9 +394,9 @@ async fn a_planning_push_into_a_ts_file_keeps_a_collaborations_project() {
         ts_path,
         "rig".into(),
         "ts:rig".into(),
-        crate::server::api::SchedulerSyncRequest {
+        crate::scheduler_sync::SchedulerSyncRequest {
             peer_db_id: "ts:rig".into(),
-            kind: crate::server::api::SchedulerSyncKind::PushPlanning,
+            kind: crate::scheduler_sync::SchedulerSyncKind::PushPlanning,
             dry_run: false,
             with_image_data: None,
             project: None,
