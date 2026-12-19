@@ -687,6 +687,25 @@ for the domain crates: each trait covers one need, such as
 `InteractiveWork` or `ComputeBudget`. No trait collects every need of a
 crate. A shared handle is a named type, not a bare `Arc`.
 
+`StackHost` is the first to divide. On 2026-12-19 it had 18 methods;
+outside its tests the crate calls most of them from one or two files:
+
+| Group | Methods | Where the crate calls them |
+|---|---|---|
+| The crate's own state | `stack_previews`, `auto_stacks`, `workers` | throughout (305, 18 and 21 calls) |
+| Studio pictures | `lock_studio_documents`, `refuse_studio_write_during_move`, `studio_folder` | `studio_render` (9 calls in 6 files) |
+| Outside stacking runs | `record_wbpp_cut_off`, `restore_wbpp_queue`, `wbpp_journal_entries` | `wbpp_stacks` and its queue (3) |
+| Previews | `preview_encoding`, `preview_status`, `queue_master_preview` | `calibration_masters` and `stretch` (3) |
+| Catalogs | `all_databases`, `catalog` | the janitor, the extractor and sweeps |
+| Maintenance | `quality_paused`, `sweep_masters`, `noise_model_install` | `automatic`, the janitor and `rc_astro` (4) |
+
+The plan: `StackHost` keeps the first group. The Studio group becomes a
+trait in `crates/studio-pictures`, which the server's Studio routes use
+too once item 39 moves them there. The outside stacking run's methods
+become a trait beside its queue entries in core. The others become small
+traits in `crates/core/src/host.rs`. Each function names the traits it
+uses, so a change to one group rebuilds and retests only its callers.
+
 ### Divide PSF Studio and PSF Guard in the repository
 
 On 2026-12-19 PSF Studio's code was in four places: the `studio/`
