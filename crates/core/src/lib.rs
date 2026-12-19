@@ -45,6 +45,7 @@ pub mod star_detection;
 pub mod studio_documents;
 pub mod studio_home;
 pub mod sync_plugin;
+pub mod sync_sequence;
 pub mod template_repeats;
 pub mod ts_guids;
 pub mod ts_sync;

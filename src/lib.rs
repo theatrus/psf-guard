@@ -13,8 +13,8 @@ pub use psf_guard_core::{
     remote_upload_template, remote_work, renamed_lights, satellites, schedule,
     scheduler_connection, sequence_analysis, server_files, shutdown, sky_map_install, sky_maps,
     slug, spatial_analysis, star_detection, studio_documents, studio_home, sync_plugin,
-    template_repeats, ts_guids, ts_sync, user_preferences, wbpp_output, web_step_defaults,
-    zero_point,
+    sync_sequence, template_repeats, ts_guids, ts_sync, user_preferences, wbpp_output,
+    web_step_defaults, zero_point,
 };
 pub use psf_studio_core::verified_download;
 
