@@ -1,5 +1,6 @@
 use super::*;
-use crate::server::alerts::{AlertKey, AlertSettings, DestinationKind};
+use crate::alert_settings::{AlertSettings, DestinationKind};
+use crate::server::alerts::AlertKey;
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},

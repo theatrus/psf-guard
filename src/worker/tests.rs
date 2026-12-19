@@ -1025,7 +1025,7 @@ async fn a_worker_stacks_a_channel_to_the_same_pixels_as_this_server() {
         // them out.
         server.state.jobs.workers.board.set_placement(
             crate::remote_work::protocol::TaskKind::StackChannel,
-            crate::server::workers::board::WorkPlacement::WorkersOnly,
+            crate::db_registry::WorkPlacement::WorkersOnly,
         );
         let work = tempfile::tempdir().unwrap();
         let (stop, worker) = start_worker_taking(
@@ -1092,7 +1092,7 @@ async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a
     let server = server().await;
     server.state.jobs.workers.board.set_placement(
         crate::remote_work::protocol::TaskKind::StackChannel,
-        crate::server::workers::board::WorkPlacement::WorkersOnly,
+        crate::db_registry::WorkPlacement::WorkersOnly,
     );
     let ticket = server.state.jobs.workers.board.ticket().unwrap();
     ticket
@@ -1101,8 +1101,7 @@ async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a
             label: "Stack".into(),
             person: true,
             needs: crate::server::workers::TaskNeeds::Stack {
-                stacking_version: crate::server::stack_preview::SEIZA_STACKING_OUTPUT_VERSION
-                    .into(),
+                stacking_version: psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION.into(),
                 release: env!("CARGO_PKG_VERSION").into(),
             },
             spec: serde_json::json!({}),
@@ -1219,7 +1218,7 @@ async fn a_worker_stacks_a_mosaic_to_the_same_pixels_as_this_server() {
         let server = server().await;
         server.state.jobs.workers.board.set_placement(
             crate::remote_work::protocol::TaskKind::StackChannel,
-            crate::server::workers::board::WorkPlacement::WorkersOnly,
+            crate::db_registry::WorkPlacement::WorkersOnly,
         );
         let work = tempfile::tempdir().unwrap();
         let (stop, worker) = start_worker_taking(
@@ -1274,7 +1273,7 @@ async fn a_paused_worker_takes_no_new_task_until_it_resumes_and_lists_the_one_it
     let server = server().await;
     server.state.jobs.workers.board.set_placement(
         crate::remote_work::protocol::TaskKind::StackChannel,
-        crate::server::workers::board::WorkPlacement::WorkersOnly,
+        crate::db_registry::WorkPlacement::WorkersOnly,
     );
     let control = WorkerControl::default();
     control.set_paused(true);

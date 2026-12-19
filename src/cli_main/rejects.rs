@@ -488,7 +488,7 @@ pub(super) fn removal_entry(
 pub(super) fn planned_project_guids(
     registry: &std::path::Path,
 ) -> Result<std::collections::BTreeSet<String>> {
-    let path = crate::server::director::default_meta_path(registry);
+    let path = psf_guard_director::default_meta_path(registry);
     if !path.exists() {
         return Ok(Default::default());
     }
@@ -504,7 +504,7 @@ pub(super) fn planned_project_guids(
 pub(super) fn reported_image_guids(
     registry: &std::path::Path,
 ) -> Result<std::collections::BTreeSet<String>> {
-    let path = crate::server::director::default_meta_path(registry);
+    let path = psf_guard_director::default_meta_path(registry);
     if !path.exists() {
         return Ok(Default::default());
     }

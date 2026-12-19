@@ -18,7 +18,7 @@ keywords = ["astronomy", "telescope", "imaging", "analysis", "nina"]
 categories = ["command-line-utilities", "science"]
 
 [workspace]
-members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/psf-video-encoder", "crates/psf-stacking", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner", "crates/api", "crates/core"]
+members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/psf-video-encoder", "crates/psf-stacking", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner", "crates/api", "crates/core", "crates/director"]
 default-members = ["."]
 resolver = "3"
 
@@ -57,6 +57,8 @@ psf-guard-director-core = { path = "crates/director-core", features = ["ts"] }
 psf-guard-director-meta = { path = "crates/director-meta", features = ["ts"] }
 psf-guard-director-interop = { path = "crates/director-interop" }
 psf-guard-ts-planner = { path = "crates/ts-planner", features = ["ts"] }
+# The planner, served through this server.
+psf-guard-director = { path = "crates/director" }
 clap = { version = "4", features = ["derive"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
@@ -192,6 +194,7 @@ windows-sys = { version = "0.101", features = [
 [dev-dependencies]
 psf-stacking = { path = "crates/psf-stacking", features = ["test-support"] }
 psf-guard-core = { path = "crates/core", features = ["test-support"] }
+psf-guard-director = { path = "crates/director", features = ["test-support"] }
 
 [features]
 default = []

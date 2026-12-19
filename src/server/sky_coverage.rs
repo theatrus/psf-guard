@@ -18,10 +18,11 @@ use axum::Json;
 use rusqlite::Connection;
 use serde::Serialize;
 
-use super::api::ApiResponse;
 use super::database_context::DatabaseContext;
 use super::extract::DbContext;
-use super::handlers::AppError;
+use crate::sky_preview::{SkyPreview, SkyTanWcs};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "SkyCoverage")]
@@ -97,45 +98,6 @@ pub struct SkyFootprint {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub vertices: Option<Vec<[f64; 2]>>,
-}
-
-/// The latest stack preview of a target, to draw inside its field.
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
-pub struct SkyPreview {
-    /// Same-origin URL of the preview PNG.
-    pub url: String,
-    /// The pixel grid the preview covers, in the stack's output orientation.
-    pub width: usize,
-    pub height: usize,
-    /// `color` or `mono`.
-    #[ts(type = "'color' | 'mono'")]
-    pub kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub filter: Option<String>,
-    /// Which stack this is, the same across rebuilds: `color:<composition>`
-    /// or `mono:<filter>`.
-    pub key: String,
-    /// The composition (`RGB`, `SHO`) or the filter, as the picker names it.
-    pub label: String,
-    /// A TAN solution for that grid, composed from the reference frame's
-    /// plate solution and the stack's orientation, when the cache has one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub wcs: Option<SkyTanWcs>,
-}
-
-/// A TAN projection on a zero-based pixel grid, CD matrix in degrees per pixel.
-#[derive(Debug, Clone, Copy, Serialize, ts_rs::TS)]
-pub struct SkyTanWcs {
-    pub crpix1: f64,
-    pub crpix2: f64,
-    pub crval1: f64,
-    pub crval2: f64,
-    pub cd11: f64,
-    pub cd12: f64,
-    pub cd21: f64,
-    pub cd22: f64,
 }
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -252,7 +214,7 @@ fn load_lights(conn: &Connection) -> rusqlite::Result<Vec<LightRow>> {
             seconds: super::exposure_groups::exposure_seconds_from_metadata(&metadata)
                 .unwrap_or(0.0),
             profile: row.get(6)?,
-            file_name: super::handlers::filename_from_metadata(&metadata),
+            file_name: crate::nina_metadata::filename_from_metadata(&metadata),
         })
     })?;
     rows.collect()
@@ -270,7 +232,7 @@ pub use psf_stacking::hosted::{catalog_night_boundary, night_boundary, night_of}
 pub fn cached_night_boundary(
     ctx: &super::database_context::DatabaseContext,
     conn: &rusqlite::Connection,
-) -> Result<i64, super::handlers::AppError> {
+) -> Result<i64, psf_guard_api::error::AppError> {
     use super::exposure_groups::CatalogRevision;
     let revision = CatalogRevision::read(conn)?;
     let mut cache = ctx
@@ -297,7 +259,7 @@ pub fn cached_light_nights(
     ctx: &super::database_context::DatabaseContext,
     conn: &rusqlite::Connection,
     view: Option<crate::calibration::LightNightSplit>,
-) -> Result<std::sync::Arc<crate::calibration::LightNights>, super::handlers::AppError> {
+) -> Result<std::sync::Arc<crate::calibration::LightNights>, psf_guard_api::error::AppError> {
     use super::exposure_groups::CatalogRevision;
     let revision = CatalogRevision::read(conn)?;
     let rules = crate::calibration::rule_book().digest();
@@ -961,7 +923,7 @@ fn colour_grid(
 /// when it is solved, else any integrated frame's carried through the
 /// registration that placed it on the grid.
 fn grid_solution(
-    frames: &[super::stack_preview::StackFrameDecision],
+    frames: &[psf_stacking::stacking::StackFrameDecision],
     reference_image_id: Option<i32>,
     solution_for: &mut impl FnMut(i32) -> Option<crate::astrometry::AstrometrySolutionResponse>,
 ) -> Option<(
@@ -1018,7 +980,7 @@ fn compose(
 /// registration that placed the frame and the affine that laid the stack
 /// out.
 fn preview_geometry(
-    orientation: Option<&super::stack_preview::StackSkyOrientation>,
+    orientation: Option<&psf_stacking::stacking::StackSkyOrientation>,
     solution: Option<&(
         crate::astrometry::AstrometrySolutionResponse,
         seiza_stacking::AffineTransform,
@@ -1162,8 +1124,8 @@ mod tests {
             catalog_version: None,
             capture_time: None,
         };
-        let orientation = super::super::stack_preview::StackSkyOrientation {
-            convention: super::super::stack_preview::SOURCE_ORIENTATION_NAME.into(),
+        let orientation = psf_stacking::stacking::StackSkyOrientation {
+            convention: psf_stacking::stacking::SOURCE_ORIENTATION_NAME.into(),
             version: seiza_stacking::SKY_ORIENTATION_VERSION,
             source: "test".into(),
             output_width: 100,

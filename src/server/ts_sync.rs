@@ -4,8 +4,7 @@
 //! backup API.
 
 use super::{
-    api::ApiResponse,
-    handlers::{require_database_management_allowed, require_registry_path, AppError},
+    handlers::{require_database_management_allowed, require_registry_path},
     state::AppState,
 };
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
@@ -19,6 +18,8 @@ use axum::{
     http::StatusCode,
     Json,
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -446,7 +447,7 @@ pub fn spawn(state: Arc<AppState>) {
     crate::server::schedule::every(
         &state,
         "Target Scheduler sync",
-        crate::server::schedule::Every::after(Duration::ZERO, Duration::from_secs(10)),
+        crate::schedule::Every::after(Duration::ZERO, Duration::from_secs(10)),
         move |state| {
             let observed = Arc::clone(&observed);
             async move {
@@ -695,7 +696,7 @@ fn run_sync(
         // Grade conflicts and capture errors do not revoke a separate,
         // already reviewed planning delivery.
         current_settings(state, job_id, &entry.db_path, settings)?;
-        let planning = runtime.block_on(super::director::retry_ts_planning(state, &entry.id));
+        let planning = runtime.block_on(psf_guard_director::retry_ts_planning(state, &entry.id));
         if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job_id) {
             return Err(crate::backup::Cancelled.into());
         }
@@ -744,7 +745,7 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
         .ts_sync
         .update(job, |j| j.stage = "syncing".into());
     let snapshot = Connection::open_with_flags(copied, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut local = super::database_context::open_scheduler_connection(catalog)?;
+    let mut local = crate::scheduler_connection::open_scheduler_connection(catalog)?;
     if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
         return Err(crate::backup::Cancelled.into());
     }
@@ -755,7 +756,7 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
     let current = current_settings(state, job, catalog, settings)?;
     let writer = if current.writeback {
         Some(
-            super::database_context::open_scheduler_connection_with_flags(
+            crate::scheduler_connection::open_scheduler_connection_with_flags(
                 &settings.source_path,
                 OpenFlags::SQLITE_OPEN_READ_WRITE,
             ),

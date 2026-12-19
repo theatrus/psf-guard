@@ -180,7 +180,7 @@ fn masters_in_folder(
             return None;
         }
     }
-    let connection = crate::server::database_context::open_scheduler_connection_with_flags(
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         &ctx.database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )

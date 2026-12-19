@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
-pub use crate::db_registry::WorkPlacement;
+use crate::db_registry::WorkPlacement;
 use crate::remote_work::protocol::{
     Assignment, Completion, ExchangeProbe, FailureCause, FileAccess, FileMode, InputFile, Offers,
     OutputFile, ProbeAnswer, ProbeResult, Progress, ProgressReply, Registration, TaskKind,

@@ -13,15 +13,15 @@ use serde_json::{json, Value};
 use super::picture::{self, Draft};
 use super::web_edit::{self, Base, EditRequest, SaveRequest, TreeQuery};
 use crate::auth_registry::{AccessRole, TokenScope};
-use crate::server::auth::RequestAccess;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
 use crate::studio::{tree_rows, Document, Row, TreeFolds};
 use crate::studio_documents::{
     FileUse, NewDocument, Saved, StudioDocuments, HISTORY_ROLE, SAVED_FROM_WEB,
 };
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::error::AppError;
 use psf_studio_core::color::StackColorRole;
 
 struct Server {

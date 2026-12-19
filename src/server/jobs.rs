@@ -25,8 +25,6 @@ use axum::Json;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::server::api::ApiResponse;
-use crate::server::auth::RequestAccess;
 use crate::server::backup_job::{JobStatus as BackupJob, Location};
 use crate::server::calibration_duplicates::DuplicateJobStatus;
 use crate::server::catalog_install::{CatalogInstallPreset, CatalogInstallProgress};
@@ -44,6 +42,8 @@ use crate::server::stack_preview::{
 };
 use crate::server::state::{AppState, RefreshProgress, RefreshStage};
 use crate::server::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::response::ApiResponse;
 
 /// Where a job stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -2222,7 +2222,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         osc_splits: state.jobs.stack_previews.osc_splits_under_way(),
         studio_pictures: state.jobs.stack_previews.studio_rows(),
         planning_pushes: if manages {
-            crate::server::director::resends_under_way(state)
+            psf_guard_director::resends_under_way(state)
         } else {
             Vec::new()
         },
@@ -2349,31 +2349,28 @@ pub async fn get_jobs(
         access.as_ref().map(|Extension(access)| access),
         state.access.database_management_allowed(),
     );
-    let transfers = match tokio::time::timeout(
-        TRANSFERS_WAIT,
-        crate::server::director::transfer_jobs(&state),
-    )
-    .await
-    {
-        Ok(transfers) => {
-            *state
+    let transfers =
+        match tokio::time::timeout(TRANSFERS_WAIT, psf_guard_director::transfer_jobs(&state)).await
+        {
+            Ok(transfers) => {
+                *state
+                    .jobs
+                    .route_cache
+                    .transfers
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = transfers.clone();
+                transfers
+            }
+            // The Director's store is busy: the transfer rows of the last
+            // poll stand in.
+            Err(_) => state
                 .jobs
                 .route_cache
                 .transfers
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = transfers.clone();
-            transfers
-        }
-        // The Director's store is busy: the transfer rows of the last
-        // poll stand in.
-        Err(_) => state
-            .jobs
-            .route_cache
-            .transfers
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone(),
-    };
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+        };
     let response = tokio::task::spawn_blocking(move || build(&state, transfers, manages))
         .await
         .unwrap_or_else(|error| {

@@ -18,11 +18,12 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::remote_work::noise_model::{self, install, Config, Installed, Model};
-use crate::server::api::ApiResponse;
-use crate::server::handlers::{require_database_management_allowed, update_registry, AppError};
+use crate::server::handlers::{require_database_management_allowed, update_registry};
 use crate::server::state::{AppState, InteractiveJobGuard};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
-pub use crate::db_registry::NoiseModelSettings;
+use crate::db_registry::NoiseModelSettings;
 
 /// `PUT /api/settings/noise-model`. An absent `onnxruntime` clears the
 /// path; an absent `both_engines` keeps the saved choice, so a client from
@@ -76,7 +77,7 @@ pub fn config() -> Config {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone(),
-        crate::server::stack_preview::gpu::current().enabled,
+        psf_stacking::stacking::gpu::current().enabled,
     )
     .with_both_engines(BOTH_ENGINES.load(Ordering::Relaxed))
 }

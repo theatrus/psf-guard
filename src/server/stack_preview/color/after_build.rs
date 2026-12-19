@@ -10,7 +10,7 @@ use super::{
     StackColorRequest, StackColorSource, StackColorSourceRef, StackNarrowbandPalette,
     TargetSources,
 };
-use crate::server::handlers::AppError;
+use psf_guard_api::error::AppError;
 use psf_studio_core::color::StackColorRole;
 use std::collections::BTreeMap;
 use std::path::Path as FsPath;

@@ -9,13 +9,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::directory_tree::DirectoryTree;
-use crate::server::database_context::open_scheduler_connection_with_flags;
+use crate::scheduler_connection::open_scheduler_connection_with_flags;
 
 const MAX_LAYOUT_SAMPLES: i64 = 2_000;
 
-pub use crate::remote_upload_template::{
-    validate_directory_template, DIRECTORY_TEMPLATE_TOKENS, MAX_DIRECTORY_TEMPLATE_BYTES,
-};
+use crate::remote_upload_template::validate_directory_template;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetectedDirectoryLayout {

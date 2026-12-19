@@ -13,11 +13,12 @@
 
 use crate::astrometry::AstrometryEvidenceCache;
 use crate::db::Database;
-use crate::server::api::ApiResponse;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{matching_pixel_analysis, AppError};
+use crate::server::handlers::matching_pixel_analysis;
 use axum::extract::Path as AxumPath;
 use axum::Json;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

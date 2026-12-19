@@ -12,8 +12,8 @@ use super::{
     StackColorRequest, SEIZA_BACKGROUND_VERSION, STACK_COLOR_CACHE_VERSION,
 };
 use crate::concurrency::Stop;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;

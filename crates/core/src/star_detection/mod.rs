@@ -25,6 +25,7 @@
 
 pub mod hocus_focus;
 pub mod nina_profile;
+pub mod plugin_snapshot;
 #[cfg(test)]
 mod synthetic_tests;
 

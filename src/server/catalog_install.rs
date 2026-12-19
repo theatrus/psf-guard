@@ -349,7 +349,7 @@ impl CatalogInstallManager {
         output_dir: PathBuf,
         one_folder: bool,
         guard: InteractiveJobGuard,
-        shutdown: &Arc<crate::server::shutdown::Shutdown>,
+        shutdown: &Arc<crate::shutdown::Shutdown>,
     ) -> CatalogInstallStatus {
         let hold = shutdown.hold("a star catalog installation");
         let shutdown = Arc::clone(shutdown);
@@ -373,7 +373,7 @@ impl CatalogInstallManager {
         cells: Vec<u16>,
         output_dir: PathBuf,
         guard: InteractiveJobGuard,
-        shutdown: &Arc<crate::server::shutdown::Shutdown>,
+        shutdown: &Arc<crate::shutdown::Shutdown>,
     ) -> CatalogInstallStatus {
         let hold = shutdown.hold("a Gaia DR4 installation");
         let shutdown = Arc::clone(shutdown);

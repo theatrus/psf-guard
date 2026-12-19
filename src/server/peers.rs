@@ -24,12 +24,10 @@ use std::{collections::BTreeMap, sync::Arc};
 use crate::{
     db_registry::{DbRegistry, PeerEntry},
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
-    server::{
-        api::ApiResponse,
-        handlers::{require_registry_path, AppError},
-        state::AppState,
-    },
+    server::{handlers::require_registry_path, state::AppState},
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// A peer as the browser sees it: everything but the key.
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -84,7 +82,7 @@ pub struct PeerCheck {
 pub struct RemoteSyncRequest {
     pub peer_id: String,
     /// `pull`, `push_planning`, or `push_grades`.
-    #[ts(as = "crate::server::api::SchedulerSyncKind")]
+    #[ts(as = "crate::scheduler_sync::SchedulerSyncKind")]
     pub direction: String,
     #[serde(default = "default_true")]
     #[ts(optional, as = "Option<_>")]
@@ -302,7 +300,7 @@ pub async fn check_peer(
     };
     // The peer answers again: an activation that missed it goes now.
     if check.reachable {
-        crate::server::director::peer_reached(&state, &peer.id);
+        psf_guard_director::peer_reached(&state, &peer.id);
     }
     Ok(Json(ApiResponse::success(check)))
 }
@@ -428,7 +426,7 @@ pub async fn sync_with_peer(
     // rows may have replaced the activated ones here, and sending them back
     // would mark as sent an activation the site never got.
     if request.dry_run || direction != RemoteDirection::Pull {
-        crate::server::director::peer_reached(&state, &peer.id);
+        psf_guard_director::peer_reached(&state, &peer.id);
     }
     if !request.dry_run && direction == RemoteDirection::Pull {
         state.jobs.auto_stacks.touch_database(

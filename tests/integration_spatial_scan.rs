@@ -145,7 +145,7 @@ fn stored_entry(image_id: i32, filename: &str, dead: f64, bg_spread: f64) -> Sto
         image_id,
         filename: filename.to_string(),
         source_revision: None,
-        detector: psf_guard::server::spatial_scan::QUALITY_DETECTOR.to_string(),
+        detector: psf_guard::frame_stars::QUALITY_DETECTOR.to_string(),
         detector_version: psf_guard::server::spatial_scan::QUALITY_DETECTOR_VERSION,
         detection: Some(Default::default()),
         frame: Default::default(),

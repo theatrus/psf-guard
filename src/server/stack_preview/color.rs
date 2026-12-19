@@ -77,7 +77,7 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
+use psf_guard_api::error::AppError;
 // Shared with PSF Studio.
 use crate::server::state::AppState;
 use calibrate::RGB_ROLES;

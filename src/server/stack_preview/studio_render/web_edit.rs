@@ -34,11 +34,8 @@ use uuid::Uuid;
 
 use super::picture::{self, Draft, Wanted};
 use crate::auth_registry::unix_now;
-use crate::server::api::ApiResponse;
-use crate::server::auth::RequestAccess;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
 use crate::studio::{
     apply_edits, control_value, palettes_for, recipes_for, shown_controls, step_controls,
@@ -46,6 +43,9 @@ use crate::studio::{
     StepControls, StepKind, StepRecord, TreeFolds, TreeSection, DEFAULT_HDR_KNEE, RANGE_BRIGHTEST,
 };
 use crate::studio_documents::{DocumentRecord, Save, Saved, SAVED_FROM_WEB};
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// A control a row has here, by its id in the control schema, with the
 /// value it shows.

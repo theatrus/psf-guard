@@ -750,7 +750,7 @@ pub fn spawn(state: &Arc<AppState>) {
     super::schedule::every(
         state,
         "WBPP storage",
-        super::schedule::Every::after(Duration::from_secs(60), Duration::from_secs(300)),
+        crate::schedule::Every::after(Duration::from_secs(60), Duration::from_secs(300)),
         |state| async move {
             request(&state);
         },

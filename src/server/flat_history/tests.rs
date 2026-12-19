@@ -522,7 +522,7 @@ fn http_fixture() -> (tempfile::TempDir, Arc<AppState>, Router) {
     let directory = tempfile::tempdir().unwrap();
     let state = AppState::new_for_test(Connection::open_in_memory().unwrap());
     let mut state = state;
-    state.remote.audit = super::super::remote_audit::RemoteAuditLog::new(directory.path());
+    state.remote.audit = crate::remote_audit::RemoteAuditLog::new(directory.path());
     let state = Arc::new(state);
     let mut databases = state.databases.write().unwrap();
     databases.clear();

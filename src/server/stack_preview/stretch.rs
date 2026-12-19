@@ -28,10 +28,10 @@ use std::fmt::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use crate::server::api::ApiResponse;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 // Shared with PSF Studio.
 pub use psf_studio_core::color::{StackStretchRequest, STRETCH_ANALYSIS_SAMPLES};
 
@@ -1950,7 +1950,7 @@ fn short_id(stretch_id: &str) -> &str {
 struct ProcessingTicket {
     token: InFlightToken,
     cancel: Stop,
-    work: crate::server::shutdown::WorkGuard,
+    work: crate::shutdown::WorkGuard,
 }
 
 /// Takes a run out of the activity list and the line when it ends, however
@@ -1975,7 +1975,7 @@ impl Drop for ProcessingRegistration {
 /// run stops at its next check, before deconvolution or before each tool.
 pub(super) struct RunStop {
     cancel: Stop,
-    shutdown: Arc<crate::server::shutdown::Shutdown>,
+    shutdown: Arc<crate::shutdown::Shutdown>,
 }
 
 impl RunStop {

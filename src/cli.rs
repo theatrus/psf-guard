@@ -9,9 +9,10 @@ mod server;
 mod studio;
 mod sync;
 
-pub use crate::commands::noise_model::NoiseModelAction;
-pub use crate::commands::rc_astro::RcAstroAction;
-pub use crate::commands::sky_maps::SkyMapsCommand;
+use crate::commands::noise_model::NoiseModelAction;
+use crate::commands::rc_astro::RcAstroAction;
+use crate::commands::sky_maps::SkyMapsCommand;
+use crate::commands::users::UserCommand;
 pub use analysis::*;
 pub use catalog::*;
 pub use rejects::*;
@@ -650,6 +651,7 @@ impl PregenerationConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::users::UserRoleArg;
 
     #[test]
     fn version_flag_reports_package_version() {

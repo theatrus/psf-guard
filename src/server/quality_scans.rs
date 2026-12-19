@@ -330,7 +330,7 @@ fn hold_shutdown(
     state: &AppState,
     ctx: &DatabaseContext,
     target_id: i32,
-) -> crate::server::shutdown::WorkGuard {
+) -> crate::shutdown::WorkGuard {
     state.shutdown.hold(format!(
         "quality scan for target {target_id} (db={})",
         ctx.id

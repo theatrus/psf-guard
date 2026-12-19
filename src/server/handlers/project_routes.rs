@@ -232,7 +232,7 @@ pub async fn list_projects(
         crate::server::state::RefreshStatus::InProgressWait => {
             // No initial data available, return loading status
             tracing::debug!("Cache empty, returning loading status");
-            return Ok(Json(crate::server::api::ApiResponse::loading()));
+            return Ok(Json(psf_guard_api::response::ApiResponse::loading()));
         }
         crate::server::state::RefreshStatus::InProgressServeStale => {
             tracing::debug!("Serving stale data while refresh in progress");
@@ -302,7 +302,7 @@ pub async fn list_projects(
     // Get current status for response
     let api_status = {
         let cache = ctx.file_check_cache.read().unwrap();
-        crate::server::api::ApiRefreshStatus::from(cache.get_refresh_status())
+        psf_guard_api::response::ApiRefreshStatus::from(cache.get_refresh_status())
     };
 
     Ok(Json(ApiResponse::success_with_status(response, api_status)))
@@ -321,7 +321,7 @@ pub async fn list_targets(
         crate::server::state::RefreshStatus::InProgressWait => {
             // No initial data available, return loading status
             tracing::debug!("Target cache empty, returning loading status");
-            return Ok(Json(crate::server::api::ApiResponse::loading()));
+            return Ok(Json(psf_guard_api::response::ApiResponse::loading()));
         }
         crate::server::state::RefreshStatus::InProgressServeStale => {
             tracing::debug!("Serving stale target data while refresh in progress");
@@ -375,7 +375,7 @@ pub async fn list_targets(
     // Get current status for response
     let api_status = {
         let cache = ctx.file_check_cache.read().unwrap();
-        crate::server::api::ApiRefreshStatus::from(cache.get_refresh_status())
+        psf_guard_api::response::ApiRefreshStatus::from(cache.get_refresh_status())
     };
 
     Ok(Json(ApiResponse::success_with_status(response, api_status)))
@@ -416,7 +416,7 @@ pub async fn list_all_targets(
 
     let api_status = {
         let cache = ctx.file_check_cache.read().unwrap();
-        crate::server::api::ApiRefreshStatus::from(cache.get_refresh_status())
+        psf_guard_api::response::ApiRefreshStatus::from(cache.get_refresh_status())
     };
 
     Ok(Json(ApiResponse::success_with_status(response, api_status)))

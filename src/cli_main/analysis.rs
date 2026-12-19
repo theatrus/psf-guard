@@ -159,9 +159,9 @@ pub(super) fn run_stack_snr(args: StackSnrArgs) -> Result<()> {
         csv,
         detector_threads: threads,
         weighting: if weight_by_noise {
-            crate::server::stack_preview::StackWeighting::Noise
+            psf_stacking::stacking::StackWeighting::Noise
         } else {
-            crate::server::stack_preview::StackWeighting::Equal
+            psf_stacking::stacking::StackWeighting::Equal
         },
     };
     crate::commands::stack_snr(&paths, &options)

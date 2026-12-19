@@ -107,6 +107,7 @@ fn a_record_without_an_exposure_reads_as_zero() {
     }
 }
 use super::*;
+use psf_stacking::stacking::{StackWeighting, SOURCE_ORIENTATION_NAME};
 
 #[test]
 fn an_unreadable_processing_selection_keeps_every_stretch() {

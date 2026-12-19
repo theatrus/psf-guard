@@ -29,18 +29,17 @@ use crate::calibration::browse::{
     RecordedLibraryMaster, SessionPage, SessionPageAt, MIN_COMPARE_FLATS,
 };
 use crate::calibration::{CalibrationFrameSummary, CalibrationKind, FrameSpan};
-use crate::server::api::ApiResponse;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{
-    generating_response, serve_cached_png, AppError, GenerationStatusBatch,
-};
+use crate::server::handlers::{generating_response, serve_cached_png, GenerationStatusBatch};
 use crate::server::preview_queue::{GenJob, GenKind, GenerationState, GenerationStatus};
 use crate::server::stack_preview::calibration_masters::{
     self as stack_masters, DisplayOptions, MasterUsage,
 };
 use crate::server::state::AppState;
 use crate::server::storage::CALIBRATION_PREVIEWS;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use render::{ExtraOutput, FrameSize, FrameStretch, FrameView, RenderSpec, SessionSource};
 
 /// Preview requests one status poll may carry.
@@ -120,7 +119,7 @@ impl ListQuery {
         if let Some(group) = self.group.clone().filter(|group| !group.is_empty()) {
             let path = ctx.database_path.clone();
             let sessions = tokio::task::spawn_blocking(move || {
-                let conn = crate::server::database_context::open_scheduler_connection_with_flags(
+                let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
                     &path,
                     rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
                         | rusqlite::OpenFlags::SQLITE_OPEN_URI,
@@ -511,7 +510,7 @@ fn frame_job(
     let session = members.as_ref().map(|members| {
         let mut parts: Vec<String> = members
             .iter()
-            .map(|member| crate::server::stack_preview::source_fingerprint(member))
+            .map(|member| psf_stacking::stacking::source_fingerprint(member))
             .collect();
         parts.sort();
         let key = digest(&format!(
@@ -527,7 +526,7 @@ fn frame_job(
             },
         )
     });
-    let fingerprint = crate::server::stack_preview::source_fingerprint(&source);
+    let fingerprint = psf_stacking::stacking::source_fingerprint(&source);
     let kind = drawn.frame.kind;
     let path_for = |view: FrameView, size: FrameSize| {
         folder.join(format!(

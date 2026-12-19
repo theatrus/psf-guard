@@ -11,9 +11,6 @@ use crate::remote_work::protocol::TaskKind;
 use crate::remote_work::rc_astro::{self as task, StepResult};
 use crate::remote_work::steps::{self, Category, Remedy, StepOffer};
 
-pub use crate::remote_work::noise_model::NOT_INSTALLED as NOISE_MODEL_NOT_INSTALLED;
-pub use crate::remote_work::rc_astro::NOT_INSTALLED;
-
 /// Where processing steps run, and at what priority.
 #[derive(Clone, Copy)]
 pub struct RcAstroRunner<'a> {
@@ -421,6 +418,7 @@ pub(crate) fn run_on_board(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::remote_work::rc_astro::NOT_INSTALLED;
 
     fn offer(licensed: bool, message: Option<&str>) -> StepOffer {
         StepOffer::of(

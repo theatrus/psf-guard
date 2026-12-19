@@ -52,7 +52,7 @@ fn fixture(frames: usize) -> Fixture {
     entries.save(&registry).unwrap();
     let state = AppState::from_databases(
         vec![],
-        crate::server::storage::StorageRoots::single(root.join("cache")),
+        crate::config::StorageRoots::single(root.join("cache")),
         crate::cli::PregenerationConfig::default(),
     )
     .unwrap();

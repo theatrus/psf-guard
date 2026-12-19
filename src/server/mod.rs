@@ -21,7 +21,9 @@ pub mod catalog_refresh;
 pub mod catalog_upkeep;
 pub mod comets;
 pub mod database_context;
-pub mod director;
+mod director_host;
+#[cfg(test)]
+mod director_tests;
 pub mod embedded_static;
 pub mod export_job;
 pub mod export_settings;
@@ -32,7 +34,6 @@ pub mod flat_group_use;
 pub mod flat_groups;
 pub mod flat_history;
 pub mod flat_measure;
-pub use crate::forecast;
 pub mod frame_shapes;
 pub mod frame_sites;
 pub mod handlers;
@@ -61,7 +62,6 @@ pub mod quality_arrival;
 pub mod quality_backfill;
 pub mod quality_scans;
 pub mod reject_removal;
-pub use crate::remote_audit;
 pub mod remote_sync;
 pub mod remote_upload;
 pub mod remote_upload_layout;
@@ -71,7 +71,6 @@ mod routes;
 pub mod schedule;
 pub mod scheduler;
 pub mod scoring_defaults;
-pub use crate::shutdown;
 pub mod sky_coverage;
 pub mod sky_map_admin;
 pub mod spatial_scan;
@@ -126,7 +125,7 @@ pub struct ServerConfig {
     pub static_dir: Option<String>,
     /// Storage folders the config file or command line fixes, and the
     /// default cache. Settings choose the rest.
-    pub storage: storage::StorageConfig,
+    pub storage: crate::config::StorageConfig,
     pub host: String,
     pub port: u16,
     pub pregeneration_config: PregenerationConfig,
@@ -165,7 +164,7 @@ pub struct ServerConfig {
     /// The server's stop, when the caller wants to see what a stop waits
     /// for: the desktop app does, to say why a restart is taking long.
     /// `None` makes a new one.
-    pub shutdown: Option<Arc<shutdown::Shutdown>>,
+    pub shutdown: Option<Arc<crate::shutdown::Shutdown>>,
     /// The TOML file the server started with, which a backup copies.
     pub config_path: Option<PathBuf>,
 }
@@ -201,7 +200,7 @@ fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
     cache_budget::configure(registry.storage.as_ref());
     noise_model::configure(registry.noise_model.as_ref());
     sky_map_admin::configure(registry.sky_maps.as_ref());
-    alerts::configure(registry.alerts.as_ref());
+    crate::alert_settings::configure(registry.alerts.as_ref());
 }
 
 /// Have this server's Seiza model runs lease their threads from the shared
@@ -272,7 +271,7 @@ fn check_management_needs_a_login(
 /// authorization layers.
 pub fn api_router(state: Arc<AppState>) -> Router {
     let api_routes = routes::server_routes()
-        .nest("/director/v1", director::routes())
+        .nest("/director/v1", psf_guard_director::routes())
         .merge(backup_job::routes())
         .nest("/workers/v1", workers::routes::worker_routes())
         .merge(workers::routes::settings_routes())
@@ -308,15 +307,15 @@ async fn run_server_internal(
         config.auth.is_some(),
     )?;
 
-    let director_meta = director::resolve_meta_path(
+    let director_meta = psf_guard_director::resolve_meta_path(
         config.director_meta.as_deref(),
         config.registry_path.as_deref(),
     );
-    director::validate_registry_separation(
+    psf_guard_director::validate_registry_separation(
         director_meta.as_deref(),
         config.registry_path.as_deref(),
     )?;
-    let director = director::Service::configured_or_off(director_meta.as_deref());
+    let director = psf_guard_director::Service::configured_or_off(director_meta.as_deref());
     if let (Some(path), Some(_)) = (&director_meta, &director) {
         tracing::info!("Director meta store: {}", path.display());
     }
@@ -405,9 +404,7 @@ async fn run_server_internal(
                 .access
                 .set_database_management(config.allow_database_management);
             state.access.set_site_banner(config.site_banner.clone());
-            state.set_forecast_client(crate::server::forecast::ForecastClient::new(
-                &config.forecasts,
-            ));
+            state.set_forecast_client(crate::forecast::ForecastClient::new(&config.forecasts));
             state.access.set_server_auth(config.auth.clone());
             if let (Some(auth), Some(registry_path)) = (&config.auth, &config.registry_path) {
                 user_preferences::forget_removed_users(auth, registry_path);
@@ -547,10 +544,10 @@ async fn run_server_internal(
     crate::server::ts_sync::spawn(Arc::clone(&state));
     // Periodic backups, when Settings turned them on.
     crate::server::backup_job::spawn(Arc::clone(&state));
-    crate::server::director::spawn_collaboration(Arc::clone(&state));
-    crate::server::director::spawn_site_forecasts(&state);
-    crate::server::director::spawn_night_plan_refresh(&state);
-    crate::server::director::spawn_tonights_plan_alerts(&state);
+    psf_guard_director::spawn_collaboration(Arc::clone(&state));
+    psf_guard_director::spawn_site_forecasts(&state);
+    psf_guard_director::spawn_night_plan_refresh(&state);
+    psf_guard_director::spawn_tonights_plan_alerts(&state);
 
     // Each catalog's upkeep (query indexes, then readout modes) on its
     // runner, off the request path and before cache refreshes start

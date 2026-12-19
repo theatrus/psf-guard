@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); `director` reaches the server through a `Host` trait of single reads and calls, and imports errors, sign-in and API types from `crates/api` (2026-12-18); the modules below the server are `crates/core` and catalogs are a trait (2026-12-18); the smaller server modules remain before its own crate; `stack_preview` still uses `AppState` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); the modules below the server are `crates/core`, and `director` is `crates/director`, which reaches the server through its `Host` and `Catalog` traits (2026-12-18); `stack_preview` still uses `AppState` |
 | 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -277,9 +277,10 @@ no longer import from the server either.
 
 Open:
 
-- `director` and `stack_preview` still use `AppState`. Its groups
+- `stack_preview` still uses `AppState`. Its groups
   ([Group the server's shared state](#group-the-servers-shared-state))
-  are the units a crate could take in place of the whole state.
+  are the units a crate could take in place of the whole state, or a
+  trait as `director` has.
 
 Measured on 2026-12-18, before any of this is started. `director` has
 107 route handlers that take the whole `AppState` and 49 helpers that
@@ -364,12 +365,31 @@ to do it, in this order, a pull request each:
      reported profile and contacts (`sync_plugin`); its sequence reports
      and `SyncLive` (`sync_sequence`); and the file name and rotator angle
      from image metadata (`nina_metadata`).
-   - Next, what is left: `stack_preview`'s refresh reasons and stack
-     groups, `sky_coverage::SkyPreview`, `flat_history`'s exchange types,
-     `comets`' search, `alerts`, `star_detection_settings`, the upload
-     size limits, `storage::StorageRoots`, `job_line::latest`, and the
-     two server functions behind `shared_server()`: the plugin snapshot
-     store and file delivery.
+   - Done on 2026-12-18: the rest. The plain types the planner exchanges
+     with the server moved to `crates/core`: flat history's records and
+     decisions, `SkyPreview`, the upload response and size limits, the
+     scheduler sync request and response with the database fingerprints,
+     the plugin snapshot body, comet marks and the comet search, and one
+     alert message with its delivery result. Where the planner called a
+     server function, `Host` has a method in its place: refreshing stacks
+     after a sync, starting a night plan computation, sending an alert,
+     storing a plugin snapshot, a reviewed planning push to a peer, and
+     staging, sending and forgetting a Target Scheduler planning transfer.
+     `shared_server()` is gone, and a catalog's finished stacks come back
+     as `StackOutput`.
+   - Done on 2026-12-18: `director` is `crates/director`
+     (`psf-guard-director`). The server implements `Host` and `Catalog` in
+     `server/director_host.rs`. The planner's tests that run it in a
+     server (about 27,000 lines) moved to `server/director_tests`; its
+     other tests stayed in the crate. Those tests use the planner's
+     modules, so most of its items are `pub`, and the helpers and type
+     lists they use are behind the crate's `test-support` feature.
+   - Done on 2026-12-18: the server modules no longer re-export what moved
+     to `crates/core` and `crates/api`. The server imports each item from
+     the crate root (`crate::config::StorageRoots`,
+     `crate::sync_plugin::SyncContact`) or from `psf_guard_api`
+     (`psf_guard_api::error::AppError`), and from `psf_stacking` for the
+     stacking types `stack_preview` used to re-export.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

@@ -22,13 +22,13 @@ use crate::calibration::{
     HealthCode, HealthLevel, HealthLibrary, JudgedLight, KeptHeader, ProjectHealth, ProjectLight,
 };
 use crate::concurrency::{ComputePool, Priority, Stop};
-use crate::server::api::ApiResponse;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::Json;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -356,7 +356,7 @@ pub fn tree_published(state: &Arc<AppState>, path: &str) {
 
 fn read_only(path: &str) -> anyhow::Result<Connection> {
     Ok(
-        crate::server::database_context::open_scheduler_connection_with_flags(
+        crate::scheduler_connection::open_scheduler_connection_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )?,

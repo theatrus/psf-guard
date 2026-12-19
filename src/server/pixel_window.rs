@@ -12,8 +12,8 @@ use axum::Json;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
-use super::api::ApiResponse;
-use super::handlers::AppError;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// The largest edge of a window. The readout asks for 64-pixel tiles.
 pub(crate) const MAX_WINDOW_EDGE: usize = 256;

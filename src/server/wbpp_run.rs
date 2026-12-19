@@ -35,16 +35,15 @@ use crate::db_registry::{DbRegistry, PixInsightSettings};
 use crate::pixinsight::{
     self, detect, display_plan, Detection, DisplayPlan, OutputFile, PixInsightInstall,
 };
+use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::wbpp_queue::QueuedRun;
 use crate::server::{
-    api::ApiResponse,
-    database_context::open_scheduler_connection_with_flags,
     extract::DbContext,
-    handlers::{
-        require_database_management_allowed, require_registry_path, update_registry, AppError,
-    },
+    handlers::{require_database_management_allowed, require_registry_path, update_registry},
     state::AppState,
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// How many log lines the status carries.
 const LOG_TAIL: usize = 40;

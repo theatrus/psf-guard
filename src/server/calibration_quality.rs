@@ -19,12 +19,12 @@
 
 use crate::calibration::{GradeOutcome, MeasureOutcome};
 use crate::concurrency::{ComputePool, Priority, Stop};
-use crate::server::api::ApiResponse;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::state::AppState;
 use axum::Json;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
@@ -310,7 +310,7 @@ pub async fn get_progress(
     let counts = tokio::task::spawn_blocking({
         let path = path.clone();
         move || {
-            let conn = crate::server::database_context::open_scheduler_connection_with_flags(
+            let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
                 &path,
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
             )?;

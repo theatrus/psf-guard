@@ -170,8 +170,9 @@ fn build_app(state: Arc<AppState>) -> Router {
     Router::new()
         .route(
             "/api/db/{db_id}/images/upload",
-            post(remote_upload::upload_image)
-                .layer(DefaultBodyLimit::max(remote_upload::MAX_MULTIPART_BYTES)),
+            post(remote_upload::upload_image).layer(DefaultBodyLimit::max(
+                psf_guard::remote_upload_response::MAX_MULTIPART_BYTES,
+            )),
         )
         .with_state(state)
 }

@@ -26,12 +26,12 @@ use std::sync::Arc;
 
 use crate::server::{
     extract::DbContext,
-    handlers::AppError,
     sky_coverage,
     stack_preview::{LatestStackPreviews, StackGroupStatus, StackPreviewJob},
     state::AppState,
 };
 use api::{Caller, Reply};
+use psf_guard_api::error::AppError;
 
 mod api;
 mod stacks;

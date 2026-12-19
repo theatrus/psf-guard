@@ -13,12 +13,14 @@ use std::{path::PathBuf, sync::Arc};
 use crate::{
     auth_registry::{AccessRole, AuthRegistry},
     server::{
-        api::ApiResponse,
-        auth::{AuthTokenSummary, AuthUserSummary, MintedToken, RequestAccess, ServerAuth},
-        handlers::{require_registry_path, AppError},
+        auth::{AuthTokenSummary, AuthUserSummary, MintedToken, ServerAuth},
+        handlers::require_registry_path,
         state::AppState,
     },
 };
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Deserialize, ts_rs::TS)]
 #[ts(rename = "CreateAuthUserRequest", optional_fields)]

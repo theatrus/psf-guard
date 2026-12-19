@@ -26,7 +26,8 @@ use tokio::sync::Mutex as TokioMutex;
 use crate::concurrency::{LiveSetting, Stop};
 use crate::directory_tree::DirectoryTree;
 use crate::frame_derivatives::FileStamp;
-use crate::server::database_context::{db_open_flags, INDEX_BUILD_BUSY_TIMEOUT};
+use crate::scheduler_connection::db_open_flags;
+use crate::server::database_context::INDEX_BUILD_BUSY_TIMEOUT;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 

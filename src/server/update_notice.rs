@@ -98,7 +98,7 @@ impl UpdateNoticeManager {
         crate::server::schedule::every(
             state,
             "update notice",
-            crate::server::schedule::Every::period(CACHE_TTL),
+            crate::schedule::Every::period(CACHE_TTL),
             |state| async move { state.update_notices.refresh_in_background_if_stale() },
         );
     }

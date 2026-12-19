@@ -22,7 +22,7 @@ use crate::frame_stars::{
     aperture_flux, measure_unsaturated_stars, StarPoint, ANNULUS_INNER_HFR, ANNULUS_OUTER_HFR,
     APERTURE_HFR,
 };
-pub use crate::frame_stars::{
+use crate::frame_stars::{
     measure_frame_stars, FrameStars, FALLBACK_DETECTOR, PRIMARY_HOCUS_FOCUS_DETECTOR,
     QUALITY_DETECTOR,
 };

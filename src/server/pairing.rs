@@ -22,12 +22,10 @@ use std::{
 };
 
 use crate::db_registry::RemoteClientKind;
-use crate::server::{
-    api::ApiResponse,
-    handlers::{require_registry_path, AppError},
-    remote_audit::{AuditAction, AuditOutcome, AuditRecord},
-    state::AppState,
-};
+use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use crate::server::{handlers::require_registry_path, state::AppState};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// Pairing codes die after an hour, matching chatstronomy's TTL: long
 /// enough to walk to the telescope machine, short enough that a leaked
@@ -228,7 +226,7 @@ pub async fn pair_route(
     // code's kind, as plugins older than this did.
     let caller = request.client_kind.or_else(|| {
         headers
-            .contains_key(crate::server::rig_plugins::PLUGIN_VERSION_HEADER)
+            .contains_key(crate::sync_plugin::PLUGIN_VERSION_HEADER)
             .then_some(RemoteClientKind::Plugin)
     });
     if let (Some(caller), Some(issued_for)) = (

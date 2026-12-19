@@ -22,13 +22,14 @@ use crate::astrobin::{
     AstroBinDetail, AstroBinExport, AstroBinExportRequest, AstroBinFilterEntry, SeenFilter,
 };
 use crate::db_registry::{AstroBinSettings, DbRegistry};
+use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::{
-    api::ApiResponse,
-    database_context::open_scheduler_connection_with_flags,
     extract::DbContext,
-    handlers::{require_registry_path, update_registry, AppError},
+    handlers::{require_registry_path, update_registry},
     state::AppState,
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "AstroBinSettings")]

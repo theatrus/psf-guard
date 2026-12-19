@@ -14,9 +14,10 @@ use super::{
     MIN_BAD_FRAMES,
 };
 use crate::db_registry::DbRegistry;
-use crate::server::api::ApiResponse;
-use crate::server::handlers::{require_registry_path, update_registry, AppError};
+use crate::server::handlers::{require_registry_path, update_registry};
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Serialize, schemars::JsonSchema, ts_rs::TS)]
 pub struct AlertSettingsResponse {
@@ -169,7 +170,7 @@ pub struct TestAlertRequest {
 pub async fn send_test_alert(
     State(state): State<Arc<AppState>>,
     Json(request): Json<TestAlertRequest>,
-) -> Result<Json<ApiResponse<deliver::Delivery>>, AppError> {
+) -> Result<Json<ApiResponse<crate::alert_message::Delivery>>, AppError> {
     let mut checked = AlertSettings {
         destinations: vec![request.destination],
         server_address: request.server_address,

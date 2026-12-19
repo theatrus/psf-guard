@@ -5,7 +5,7 @@ use super::*;
 
 // ---------------- Spatial (occlusion) metrics scan ----------------
 
-pub(crate) use crate::nina_metadata::{
+use crate::nina_metadata::{
     filename_from_metadata, filename_from_value, rotator_position_from_metadata,
 };
 
@@ -248,7 +248,7 @@ pub(crate) fn merge_spatial_metrics(
         let current_detector = crate::server::spatial_scan::detection_is_current(&entry, fwhm);
         // Only the stand-in where N.I.N.A.'s detector found nothing; Hocus
         // Focus as the rig's own detector scores in full.
-        let fallback = entry.detector == crate::server::spatial_scan::FALLBACK_DETECTOR;
+        let fallback = entry.detector == crate::frame_stars::FALLBACK_DETECTOR;
         // Measured on calibrated pixels: bias and dark removed, flat
         // divided. Such a frame is scored only against others like it.
         if entry.source_revision.as_deref().is_some_and(|revision| {

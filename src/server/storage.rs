@@ -46,7 +46,7 @@ pub fn stack_processing(stack_root: &Path) -> PathBuf {
     stack_root.join(STACK_PROCESSING)
 }
 
-pub use crate::config::{FolderSource, StorageConfig, StorageKind, StorageRoots};
+use crate::config::{FolderSource, StorageConfig, StorageKind, StorageRoots};
 
 /// The folders `kind` owns below each database's slug folder. The cache
 /// owns everything the other two do not.

@@ -17,7 +17,7 @@ use super::{
     TargetSources, COLOR_CHANNEL_TOOLS_VERSION, SEIZA_BACKGROUND_VERSION,
     STACK_COLOR_CACHE_VERSION,
 };
-use crate::server::handlers::AppError;
+use psf_guard_api::error::AppError;
 use psf_studio_core::color::{classify_filter, StackColorRole};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path as FsPath;

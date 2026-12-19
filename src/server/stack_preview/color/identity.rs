@@ -10,7 +10,7 @@ use super::{
     StackColorSource, StackNarrowbandPalette, COLOR_CHANNEL_TOOLS_VERSION,
     COLOR_INPUT_CACHE_VERSION, SEIZA_BACKGROUND_VERSION, STACK_COLOR_CACHE_VERSION,
 };
-use crate::server::handlers::AppError;
+use psf_guard_api::error::AppError;
 use psf_studio_core::color::StackColorRole;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;

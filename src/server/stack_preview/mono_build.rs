@@ -453,7 +453,7 @@ pub(super) fn run_group(
     // tables. Opening it raw is how a stack came to read a catalog whose
     // calibration tables predated a column the query names.
     let calibration_conn =
-        crate::server::database_context::open_scheduler_connection(&ctx.database_path)
+        crate::scheduler_connection::open_scheduler_connection(&ctx.database_path)
             .map_err(|error| format!("Opening calibration catalog: {error}"))?;
     let directory_tree = ctx
         .get_directory_tree()

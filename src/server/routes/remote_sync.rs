@@ -8,22 +8,24 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/sync/v1/capabilities", get(remote_sync::capabilities))
         .route(
             "/sync/v1/flat-history/snapshot",
-            post(flat_history::snapshot).layer(DefaultBodyLimit::max(flat_history::MAX_BODY_BYTES)),
+            post(flat_history::snapshot)
+                .layer(DefaultBodyLimit::max(crate::flat_history::MAX_BODY_BYTES)),
         )
         .route(
             "/sync/v1/flat-history/pending",
-            post(flat_history::pending).layer(DefaultBodyLimit::max(flat_history::MAX_BODY_BYTES)),
+            post(flat_history::pending)
+                .layer(DefaultBodyLimit::max(crate::flat_history::MAX_BODY_BYTES)),
         )
         .route(
             "/sync/v1/flat-history/acknowledge",
             post(flat_history::acknowledge)
-                .layer(DefaultBodyLimit::max(flat_history::MAX_BODY_BYTES)),
+                .layer(DefaultBodyLimit::max(crate::flat_history::MAX_BODY_BYTES)),
         )
         .route("/sync/v1/pair", post(pairing::pair_route))
         .route(
             "/sync/v1/star-detection/profile",
             post(star_detection_settings::plugin_profile).layer(DefaultBodyLimit::max(
-                star_detection_settings::MAX_PLUGIN_BODY_BYTES,
+                crate::star_detection::plugin_snapshot::MAX_PLUGIN_BODY_BYTES,
             )),
         )
         .route(
