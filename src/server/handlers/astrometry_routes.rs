@@ -321,26 +321,3 @@ pub async fn predict_image_satellites(
     .map_err(AppError::BadRequest)?;
     Ok(Json(ApiResponse::success(prediction)))
 }
-
-pub(crate) async fn resolve_astrometry_input(
-    ctx: &Arc<dyn crate::server::stack_preview::catalog::StackCatalog>,
-    image_id: i32,
-) -> Result<(PathBuf, Option<(f64, f64)>), AppError> {
-    let (image, file_only, target_name) = resolve_image_meta(&**ctx, image_id)?;
-    let expected_target = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        crate::acquisition_context::load(&conn, &image)
-            .map_err(AppError::db)?
-            .expected_for_grading()
-    };
-    let catalog = Arc::clone(ctx);
-    let fits_path = tokio::task::spawn_blocking(move || {
-        catalog.find_frame_file(&image, &target_name, &file_only)
-    })
-    .await
-    .map_err(|error| {
-        AppError::InternalError(format!("FITS source resolution task failed: {error}"))
-    })??;
-    Ok((fits_path, expected_target))
-}
