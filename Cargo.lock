@@ -4671,6 +4671,7 @@ dependencies = [
 name = "psf-guard-catalog"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "axum",
  "chrono",
  "psf-guard-api",
@@ -4678,6 +4679,7 @@ dependencies = [
  "psf-guard-frames",
  "psf-guard-quality",
  "psf-guard-stack-preview",
+ "psf-guard-sync",
  "psf-stacking",
  "rusqlite",
  "seiza-fits",
@@ -4685,6 +4687,7 @@ dependencies = [
  "seiza-stacking",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "tokio",
  "tracing",

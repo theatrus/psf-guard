@@ -158,7 +158,7 @@ pub async fn get_image_calibration(
     Query(query): Query<NightsQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationExplanation>>, AppError> {
     let (image, filename, target_name) = resolve_image_meta(&ctx, image_id)?;
-    let path = find_fits_file(&ctx, &image, &target_name, &filename)?;
+    let path = find_fits_file(&*ctx.0, &image, &target_name, &filename)?;
     // The light's night as the grid names it, so the panel's same-night
     // flats and nights apart count from the night the light was opened in.
     let light_night = {

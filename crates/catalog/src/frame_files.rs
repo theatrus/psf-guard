@@ -7,19 +7,18 @@ use std::io::Read as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use crate::server::database_context::DatabaseContext;
+use crate::files::{remote_image_file_identity, FileCatalog};
 use psf_guard_api::error::AppError;
-use psf_guard_catalog::files::remote_image_file_identity;
 
 /// The file of frame `image`, under the database's image folders or a
 /// remote upload, checked against the frame's headers.
-pub fn find_fits_file(
-    ctx: &DatabaseContext,
+pub fn find_fits_file<C: FileCatalog + ?Sized>(
+    ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
 ) -> Result<std::path::PathBuf, AppError> {
-    let policy = if ctx.files.requires_delayed_file_identity(image.id) {
+    let policy = if ctx.files().requires_delayed_file_identity(image.id) {
         FileResolutionPolicy::DelayedRemote
     } else {
         FileResolutionPolicy::Ordinary
@@ -30,8 +29,8 @@ pub fn find_fits_file(
 /// Resolve a source on Tokio's blocking pool. A durable remote-upload mapping
 /// can require one full-file SHA-256 on a cold process, which must not run on
 /// an async request worker.
-pub(crate) async fn find_fits_file_async(
-    ctx: &Arc<DatabaseContext>,
+pub async fn find_fits_file_async<C: FileCatalog + ?Sized + 'static>(
+    ctx: &Arc<C>,
     image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
@@ -39,8 +38,8 @@ pub(crate) async fn find_fits_file_async(
     find_fits_file_on_blocking_pool(ctx, image, target_name, filename, false).await
 }
 
-pub(crate) async fn find_fits_file_cached_async(
-    ctx: &Arc<DatabaseContext>,
+pub async fn find_fits_file_cached_async<C: FileCatalog + ?Sized + 'static>(
+    ctx: &Arc<C>,
     image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
@@ -48,8 +47,8 @@ pub(crate) async fn find_fits_file_cached_async(
     find_fits_file_on_blocking_pool(ctx, image, target_name, filename, true).await
 }
 
-pub(crate) async fn find_fits_file_on_blocking_pool(
-    ctx: &Arc<DatabaseContext>,
+pub async fn find_fits_file_on_blocking_pool<C: FileCatalog + ?Sized + 'static>(
+    ctx: &Arc<C>,
     image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
@@ -78,13 +77,13 @@ pub(crate) async fn find_fits_file_on_blocking_pool(
 /// Under either policy, several files of one capture are copies of the frame
 /// (a copy between image folders, for example), and the largest is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FileResolutionPolicy {
+pub enum FileResolutionPolicy {
     Ordinary,
     DelayedRemote,
 }
 
-pub(crate) fn find_fits_file_cached(
-    ctx: &DatabaseContext,
+pub fn find_fits_file_cached<C: FileCatalog + ?Sized>(
+    ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
@@ -100,8 +99,8 @@ pub(crate) fn find_fits_file_cached(
     )
 }
 
-pub(crate) fn find_fits_file_cached_with_roots(
-    ctx: &DatabaseContext,
+pub fn find_fits_file_cached_with_roots<C: FileCatalog + ?Sized>(
+    ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
@@ -118,8 +117,8 @@ pub(crate) fn find_fits_file_cached_with_roots(
     )
 }
 
-pub(crate) fn find_fits_file_inner(
-    ctx: &DatabaseContext,
+pub fn find_fits_file_inner<C: FileCatalog + ?Sized>(
+    ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
@@ -134,7 +133,7 @@ pub(crate) fn find_fits_file_inner(
         image.id,
         filename,
         target_name,
-        ctx.image_dirs
+        ctx.catalog().image_dirs
     );
     let owned_canonical_roots = shared_canonical_roots
         .is_none()
@@ -149,7 +148,8 @@ pub(crate) fn find_fits_file_inner(
             path = %path.display(),
             "Resolved image through durable remote-upload provenance"
         );
-        ctx.files.record_resolved_image_file(&ctx.id, image, &path);
+        ctx.files()
+            .record_resolved_image_file(&ctx.catalog().id, image, &path);
         return Ok(path);
     }
 
@@ -165,7 +165,7 @@ pub(crate) fn find_fits_file_inner(
     {
         let date_str = acquired_date.format("%Y-%m-%d").to_string();
         tracing::debug!("Date string for image {}: {}", image.id, date_str);
-        for base_dir in &ctx.image_dirs {
+        for base_dir in &ctx.catalog().image_dirs {
             all_possible_paths.extend(get_possible_paths(
                 base_dir,
                 &date_str,
@@ -184,11 +184,11 @@ pub(crate) fn find_fits_file_inner(
         "Checking {} possible paths for image {} across {} directories",
         all_possible_paths.len(),
         image.id,
-        ctx.image_dirs.len()
+        ctx.catalog().image_dirs.len()
     );
 
     // Verify all base directories exist (they were checked during startup)
-    for base_dir in &ctx.image_dirs {
+    for base_dir in &ctx.catalog().image_dirs {
         tracing::debug!("Base directory exists: {}", base_dir);
     }
 
@@ -199,7 +199,8 @@ pub(crate) fn find_fits_file_inner(
                 tracing::info!("Found file at path {}: {:?}", idx + 1, path);
                 let path =
                     most_complete_of_listed_copies(ctx, image, filename, path, canonical_roots);
-                ctx.files.record_resolved_image_file(&ctx.id, image, &path);
+                ctx.files()
+                    .record_resolved_image_file(&ctx.catalog().id, image, &path);
                 return Ok(path);
             }
         }
@@ -225,9 +226,14 @@ pub(crate) fn find_fits_file_inner(
     // root. Treat those as basename candidates, never exact-path hits. Several
     // candidates count as copies of the frame only when their capture headers
     // say so; a delayed remote lookup requires matching headers even for one.
-    resolution_candidates.extend(ctx.image_dir_paths.iter().map(|root| root.join(filename)));
+    resolution_candidates.extend(
+        ctx.catalog()
+            .image_dir_paths
+            .iter()
+            .map(|root| root.join(filename)),
+    );
     if !allow_tree_build {
-        let cache = ctx.files.directory_tree_cache.read().unwrap();
+        let cache = ctx.files().directory_tree_cache.read().unwrap();
         if let Some(tree) = cache.as_ref()
             && let Some(candidates) = tree.find_file(filename)
         {
@@ -243,7 +249,7 @@ pub(crate) fn find_fits_file_inner(
     // Try directory tree cache lookup as fallback
     let search_start = std::time::Instant::now();
     let tree_candidates = if allow_tree_build {
-        let tree = ctx.get_directory_tree().map_err(|e| {
+        let tree = ctx.directory_tree().map_err(|e| {
             tracing::error!("Failed to get directory tree cache: {}", e);
             AppError::InternalError("Directory cache error".to_string())
         })?;
@@ -273,7 +279,8 @@ pub(crate) fn find_fits_file_inner(
             search_start.elapsed(),
             path
         );
-        ctx.files.record_resolved_image_file(&ctx.id, image, &path);
+        ctx.files()
+            .record_resolved_image_file(&ctx.catalog().id, image, &path);
         return Ok(path);
     }
 
@@ -286,16 +293,16 @@ pub(crate) fn find_fits_file_inner(
     Err(AppError::NotFound)
 }
 
-pub(crate) fn resolve_mapped_remote_image(
-    ctx: &DatabaseContext,
+pub fn resolve_mapped_remote_image<C: FileCatalog + ?Sized>(
+    ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
     canonical_roots: &[PathBuf],
 ) -> Result<Option<PathBuf>, AppError> {
     resolve_mapped_remote_image_with(ctx, image, canonical_roots, mapped_file_sha256)
 }
 
-pub(crate) fn resolve_mapped_remote_image_with(
-    ctx: &DatabaseContext,
+pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
+    ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
     canonical_roots: &[PathBuf],
     hash_file: impl FnOnce(&FsPath) -> Result<String, AppError>,
@@ -303,7 +310,7 @@ pub(crate) fn resolve_mapped_remote_image_with(
     use psf_guard_sync::remote_upload::{resolve_mapped_light_file, MappedLightFile};
 
     let mapping = {
-        let connection = ctx.db();
+        let connection = ctx.catalog().db();
         let connection = connection.lock().map_err(AppError::db)?;
         resolve_mapped_light_file(&connection, canonical_roots, image)?
     };
@@ -324,7 +331,7 @@ pub(crate) fn resolve_mapped_remote_image_with(
     };
 
     let observed_identity = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
-    if ctx.files.remote_image_verification_is_current(
+    if ctx.files().remote_image_verification_is_current(
         image.id,
         &observed_identity,
         &expected_sha256,
@@ -333,7 +340,7 @@ pub(crate) fn resolve_mapped_remote_image_with(
     }
 
     let verification_lock = ctx
-        .files
+        .files()
         .remote_image_verification_lock(&observed_identity, &expected_sha256);
     let _verification_guard = verification_lock
         .lock()
@@ -344,23 +351,23 @@ pub(crate) fn resolve_mapped_remote_image_with(
     // lock keyed for different bytes.
     let before = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
     if before != observed_identity {
-        ctx.files.clear_remote_image_verification(image.id);
+        ctx.files().clear_remote_image_verification(image.id);
         return Err(AppError::Conflict(format!(
             "mapped remote image {} changed while its upload identity was being verified",
             path.display()
         )));
     }
     if ctx
-        .files
+        .files()
         .remote_image_verification_is_current(image.id, &before, &expected_sha256)
     {
         return Ok(Some(path));
     }
     if ctx
-        .files
+        .files()
         .remote_image_verification_is_known(&before, &expected_sha256)
     {
-        ctx.files
+        ctx.files()
             .record_remote_image_verification(image.id, before, &expected_sha256);
         return Ok(Some(path));
     }
@@ -368,26 +375,26 @@ pub(crate) fn resolve_mapped_remote_image_with(
     let actual_sha256 = hash_file(&path)?;
     let after = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
     if before != after {
-        ctx.files.clear_remote_image_verification(image.id);
+        ctx.files().clear_remote_image_verification(image.id);
         return Err(AppError::Conflict(format!(
             "mapped remote image {} changed while its upload identity was being verified",
             path.display()
         )));
     }
     if !actual_sha256.eq_ignore_ascii_case(&expected_sha256) {
-        ctx.files.clear_remote_image_verification(image.id);
+        ctx.files().clear_remote_image_verification(image.id);
         return Err(AppError::Conflict(format!(
             "mapped remote image {} no longer matches the content accepted during upload",
             path.display()
         )));
     }
 
-    ctx.files
+    ctx.files()
         .record_remote_image_verification(image.id, after, &expected_sha256);
     Ok(Some(path))
 }
 
-pub(crate) fn mapped_file_sha256(path: &FsPath) -> Result<String, AppError> {
+pub fn mapped_file_sha256(path: &FsPath) -> Result<String, AppError> {
     let mut file = std::fs::File::open(path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             AppError::NotFound
@@ -420,9 +427,9 @@ pub(crate) fn mapped_file_sha256(path: &FsPath) -> Result<String, AppError> {
     Ok(encoded)
 }
 
-pub(crate) const CAPTURE_IDENTITY_TIME_TOLERANCE_SECS: u64 = 2;
+pub const CAPTURE_IDENTITY_TIME_TOLERANCE_SECS: u64 = 2;
 
-pub(crate) fn metadata_file_name(image: &psf_stacking::models::AcquiredImage) -> Option<String> {
+pub fn metadata_file_name(image: &psf_stacking::models::AcquiredImage) -> Option<String> {
     serde_json::from_str::<serde_json::Value>(&image.metadata)
         .ok()?
         .get("FileName")?
@@ -430,7 +437,7 @@ pub(crate) fn metadata_file_name(image: &psf_stacking::models::AcquiredImage) ->
         .map(str::to_string)
 }
 
-pub(crate) fn metadata_exposure_start(image: &psf_stacking::models::AcquiredImage) -> Option<i64> {
+pub fn metadata_exposure_start(image: &psf_stacking::models::AcquiredImage) -> Option<i64> {
     serde_json::from_str::<serde_json::Value>(&image.metadata)
         .ok()?
         .get("ExposureStartTime")?
@@ -441,8 +448,8 @@ pub(crate) fn metadata_exposure_start(image: &psf_stacking::models::AcquiredImag
 /// Candidate paths made only from safe suffixes of a remote scheduler path.
 /// At least one parent component is retained: basename-only discovery belongs
 /// to the header-validated fallback below.
-pub(crate) fn metadata_suffix_candidates(
-    ctx: &DatabaseContext,
+pub fn metadata_suffix_candidates<C: FileCatalog + ?Sized>(
+    ctx: &C,
     metadata_path: &str,
     filename: &str,
 ) -> Vec<PathBuf> {
@@ -474,7 +481,7 @@ pub(crate) fn metadata_suffix_candidates(
         if suffix.iter().any(|component| component.contains(':')) {
             continue;
         }
-        for root in &ctx.image_dir_paths {
+        for root in &ctx.catalog().image_dir_paths {
             let mut candidate = root.clone();
             for component in suffix {
                 candidate.push(component);
@@ -487,7 +494,7 @@ pub(crate) fn metadata_suffix_candidates(
     candidates
 }
 
-pub(crate) fn existing_file_under_configured_root(
+pub fn existing_file_under_configured_root(
     candidate: &FsPath,
     canonical_roots: &[PathBuf],
 ) -> Option<PathBuf> {
@@ -497,14 +504,15 @@ pub(crate) fn existing_file_under_configured_root(
     canonical_file_under_roots(candidate, canonical_roots)
 }
 
-pub(crate) fn canonical_image_roots(ctx: &DatabaseContext) -> Vec<PathBuf> {
-    ctx.image_dir_paths
+pub fn canonical_image_roots<C: FileCatalog + ?Sized>(ctx: &C) -> Vec<PathBuf> {
+    ctx.catalog()
+        .image_dir_paths
         .iter()
         .filter_map(|root| std::fs::canonicalize(root).ok())
         .collect()
 }
 
-pub(crate) fn canonical_file_under_roots(
+pub fn canonical_file_under_roots(
     candidate: &FsPath,
     canonical_roots: &[PathBuf],
 ) -> Option<PathBuf> {
@@ -610,15 +618,15 @@ fn most_complete_copy(image_id: i32, filename: &str, copies: Vec<PathBuf>) -> Op
 /// complete file is still in the folder it is copied from. Files of a
 /// different capture are left out: a file in the frame's own target folder
 /// is better evidence than a name.
-fn most_complete_of_listed_copies(
-    ctx: &DatabaseContext,
+fn most_complete_of_listed_copies<C: FileCatalog + ?Sized>(
+    ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
     filename: &str,
     found: PathBuf,
     canonical_roots: &[PathBuf],
 ) -> PathBuf {
     let listed: Vec<PathBuf> = {
-        let cache = ctx.files.directory_tree_cache.read().unwrap();
+        let cache = ctx.files().directory_tree_cache.read().unwrap();
         cache
             .as_ref()
             .and_then(|tree| tree.find_file(filename))
@@ -658,7 +666,7 @@ fn most_complete_of_listed_copies(
 /// they all record the same capture; then the most complete copy is used.
 /// Several files of different captures that neither rule tells apart are
 /// refused, since showing the wrong frame is worse than showing none.
-pub(crate) fn contained_frame_file(
+pub fn contained_frame_file(
     image: &psf_stacking::models::AcquiredImage,
     filename: &str,
     candidates: Vec<PathBuf>,
@@ -695,7 +703,7 @@ pub(crate) fn contained_frame_file(
 /// Resolve a delayed remote row's candidates: only files whose capture
 /// headers match the image count. Several such files are copies of the
 /// frame, and the most complete copy is used.
-pub(crate) fn header_matched_frame_file(
+pub fn header_matched_frame_file(
     image: &psf_stacking::models::AcquiredImage,
     filename: &str,
     candidates: Vec<PathBuf>,
@@ -718,10 +726,7 @@ pub(crate) fn header_matched_frame_file(
     Ok(most_complete_copy(image.id, filename, copies))
 }
 
-pub(crate) fn basename_headers_match(
-    path: &FsPath,
-    image: &psf_stacking::models::AcquiredImage,
-) -> bool {
+pub fn basename_headers_match(path: &FsPath, image: &psf_stacking::models::AcquiredImage) -> bool {
     let headers = psf_stacking::frame_headers::read_frame_meta(path);
     if !headers.readable {
         return false;
@@ -757,5 +762,3 @@ pub(crate) fn basename_headers_match(
         _ => false,
     }
 }
-
-pub(crate) use psf_guard_stack_preview::catalog::resolve_astrometry_input;

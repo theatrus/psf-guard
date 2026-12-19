@@ -12,6 +12,30 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex as TokioMutex;
 
+/// A catalog as the file lookups read it: its paths and connection, what it
+/// knows about its files, and its directory tree.
+pub trait FileCatalog: Send + Sync {
+    /// The catalog's paths and connection.
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog;
+    /// What the catalog knows about its files.
+    fn files(&self) -> &CatalogFiles;
+    /// The folders and files below the image folders, as last scanned. A
+    /// stale tree is returned while a rescan runs.
+    fn directory_tree(&self) -> anyhow::Result<Arc<DirectoryTree>>;
+}
+
+impl<T: FileCatalog + ?Sized> FileCatalog for Arc<T> {
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
+        (**self).catalog()
+    }
+    fn files(&self) -> &CatalogFiles {
+        (**self).files()
+    }
+    fn directory_tree(&self) -> anyhow::Result<Arc<DirectoryTree>> {
+        (**self).directory_tree()
+    }
+}
+
 /// A frame whose row a Target Scheduler pull changed, and whose file may
 /// arrive shortly after the row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

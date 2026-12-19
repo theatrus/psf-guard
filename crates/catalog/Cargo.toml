@@ -13,12 +13,16 @@ test-support = []
 
 [dependencies]
 psf-guard-api = { path = "../api" }
+anyhow = "1.0"
+sha2 = "0.11"
 psf-guard-core = { path = "../core" }
 psf-guard-frames = { path = "../frames" }
 psf-guard-quality = { path = "../quality" }
 psf-guard-stack-preview = { path = "../stack-preview" }
+psf-guard-sync = { path = "../sync" }
 psf-stacking = { path = "../psf-stacking", features = ["ts"] }
 seiza-image-io.workspace = true
+chrono = { version = "0.4", features = ["serde"] }
 axum = { version = "0.8", features = ["multipart", "macros"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1.0", features = ["derive", "rc"] }

@@ -26,7 +26,6 @@ pub mod extract;
 mod flat_history_tests;
 #[cfg(test)]
 mod flat_measure_tests;
-pub mod frame_files;
 pub mod frame_sites;
 pub mod handlers;
 pub mod image_artifacts;

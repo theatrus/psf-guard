@@ -324,7 +324,7 @@ impl StackCatalog for DatabaseContext {
         target_name: &str,
         filename: &str,
     ) -> Result<PathBuf, psf_guard_api::error::AppError> {
-        crate::server::frame_files::find_fits_file(self, image, target_name, filename)
+        psf_guard_catalog::frame_files::find_fits_file(self, image, target_name, filename)
     }
     fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
         self.get_directory_tree()
@@ -370,6 +370,18 @@ impl StackCatalog for DatabaseContext {
     }
     fn process_dir(&self) -> Option<&std::path::Path> {
         self.settings.process_dir.as_deref()
+    }
+}
+
+impl psf_guard_catalog::files::FileCatalog for DatabaseContext {
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
+        &self.catalog
+    }
+    fn files(&self) -> &psf_guard_catalog::files::CatalogFiles {
+        &self.files
+    }
+    fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
+        self.get_directory_tree()
     }
 }
 

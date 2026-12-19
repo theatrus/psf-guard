@@ -739,8 +739,13 @@ steps:
    delayed probes for frames that arrive after their rows, and the checks
    on remote uploads. The server's refresh runs and `frame_files` call it
    through `ctx.files`. A Target Scheduler pull reports its changed rows
-   as `RemoteArrival`, so the catalog crate does not depend on sync.
-   The frame sizes for thumbnails (`frame_shapes`) moved with it. Still
+   as `RemoteArrival`, with `i32` ids. The frame sizes for thumbnails
+   (`frame_shapes`) and finding a frame's file (`frame_files`) moved with
+   it. `frame_files` reads a catalog through the crate's `FileCatalog`
+   trait (the catalog, its files and its directory tree), which the
+   server implements for `DatabaseContext`. It reads remote-upload
+   mappings through the sync crate, so the catalog crate depends on sync
+   for now; moving those reads to the frames crate is a follow-up. Still
    in the server: building and publishing the directory tree, and the
    file-cache refresh, which start jobs.
 2. **Work with no server state** (done 2026-12-19): the sky coverage map

@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use crate::server::api::*;
 use crate::server::database_context::DatabaseContext;
-use crate::server::frame_files::find_fits_file;
 use crate::server::image_artifacts::{
     rendered_artifact_mapping_revision, resolve_copy, ResolvedCopy,
 };
 use crate::server::import_run::fill_missing_star_metadata;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
+use psf_guard_catalog::frame_files::find_fits_file;
 use psf_guard_core::image_artifacts::source_file_cache_token;
 use psf_guard_quality::nina_metadata::filename_from_metadata;
 use psf_stacking::db::Database;
