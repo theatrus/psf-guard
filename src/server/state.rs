@@ -347,7 +347,7 @@ impl AppState {
         let id = ctx.id.clone();
         self.databases.write().unwrap().insert(id.clone(), ctx);
         psf_guard_catalog::catalog_upkeep::start(self, &key);
-        crate::server::alerts::note_database(self, &id);
+        psf_guard_catalog::alerts::note_database(self, &id);
     }
 
     /// Link every context of `catalog` to this server, so a

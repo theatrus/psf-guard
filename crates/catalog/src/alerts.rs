@@ -17,9 +17,8 @@
 //! sent on a timer from the night plans
 //! (`psf_guard_director::night_plans::tonights_plan`).
 
-mod chatstronomy;
-pub(crate) mod deliver;
-pub mod routes;
+pub mod chatstronomy;
+pub mod deliver;
 mod stacks;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -29,14 +28,13 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
+use crate::files::StackedCatalog;
+use crate::host::CatalogHost;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use psf_guard_quality::sequence_analysis::{ImageQualityResult, IssueCategory};
 use psf_stacking::concurrency::Stop;
 use psf_stacking::db::Database;
-
-pub(crate) use deliver::send_to_all;
+use std::marker::PhantomData;
 
 /// How long the job waits after the last change, so a batch of frames is
 /// checked once.
@@ -67,13 +65,25 @@ use psf_guard_core::alert_settings::*;
 // ----------------------------------------------------------------------
 
 /// The alerts checks of one database, on one runner thread.
-pub(crate) struct Alerts;
+pub struct Alerts<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<Alerts>;
+type Job<H> = CatalogJob<Alerts<H>>;
+
+/// The server that checks catalogs for alerts: a catalog host whose stack
+/// jobs show which projects are still stacking, and which keeps one alerts
+/// job for each database.
+pub trait AlertHost: CatalogHost + psf_guard_stack_preview::host::StackHost {
+    /// The catalog listed as `id`, if the server serves it.
+    fn stacked_catalog(&self, id: &str) -> Option<Arc<dyn StackedCatalog>>;
+    /// Every catalog the server serves.
+    fn stacked_catalogs(&self) -> Vec<Arc<dyn StackedCatalog>>;
+    /// The alerts jobs, one per database.
+    fn alert_jobs(&self) -> &psf_guard_core::job_line::catalog::CatalogJobs<Alerts<Self>>;
+}
 
 /// Why a check runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Check {
+pub enum Check {
     /// Frames arrived or their scores changed: check.
     Changes,
     /// The regular look: check when the catalog changed since the last.
@@ -81,15 +91,15 @@ pub(crate) enum Check {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     changes: Settling,
     look_at: Option<Instant>,
     /// The catalog as the last check saw it.
     seen: Option<CatalogMark>,
 }
 
-impl CatalogWork for Alerts {
-    type Host = AppState;
+impl<H: AlertHost> CatalogWork for Alerts<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = ();
     type Item = Check;
@@ -98,11 +108,11 @@ impl CatalogWork for Alerts {
     /// memory, atomically.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, now: Instant) -> Step<Check> {
+    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<Check> {
         next_check(queue, now)
     }
 
-    fn run(state: &Arc<AppState>, database_id: &str, job: &Job, check: Check, stop: &Stop) {
+    fn run(state: &Arc<H>, database_id: &str, job: &Job<H>, check: Check, stop: &Stop) {
         let settings = current();
         if !settings.catalog_alerts_on() {
             // Nothing to send: the runner exits, and turning an alert on
@@ -110,7 +120,7 @@ impl CatalogWork for Alerts {
             job.queue().look_at = None;
             return;
         }
-        let Some(ctx) = state.get_database(database_id) else {
+        let Some(ctx) = state.stacked_catalog(database_id) else {
             // The database was removed: stop looking at it.
             job.queue().look_at = None;
             return;
@@ -123,7 +133,7 @@ impl CatalogWork for Alerts {
         ) {
             return;
         }
-        let mark = catalog_mark(&ctx);
+        let mark = catalog_mark(&*ctx);
         // Stacks finish after the last frame arrives, so their check runs
         // at every look; the frame and goal checks only when the catalog
         // changed.
@@ -131,8 +141,8 @@ impl CatalogWork for Alerts {
         if !catalog_changed && !settings.stacks_refreshed.on {
             return;
         }
-        let stack_work = stacks::StackWork::of(state, database_id);
-        let memory_path = ctx.cache_dir_path.join(MEMORY_FILE);
+        let stack_work = stacks::StackWork::of(&**state, database_id);
+        let memory_path = ctx.catalog().cache_dir_path.join(MEMORY_FILE);
         let before = Memory::load(&memory_path);
         let mut memory = before.clone();
         let now = unix_now();
@@ -140,7 +150,7 @@ impl CatalogWork for Alerts {
             catalog_changed,
             stack_work: &stack_work,
         };
-        let alerts = match check_catalog(&ctx, &settings, &mut memory, now, looked) {
+        let alerts = match check_catalog(&*ctx, &settings, &mut memory, now, looked) {
             Ok(alerts) => alerts,
             Err(error) => {
                 tracing::warn!(db = %database_id, %error, "Alerts check could not read the catalog");
@@ -180,13 +190,17 @@ impl CatalogWork for Alerts {
     }
 
     fn has_work(queue: &Queue) -> bool {
-        queue.changes.is_pending() || queue.look_at.is_some()
+        has_work(queue)
     }
 
     fn runner_failed(queue: &mut Queue, _: &mut ()) {
         queue.look_at = None;
         queue.changes = Settling::default();
     }
+}
+
+fn has_work(queue: &Queue) -> bool {
+    queue.changes.is_pending() || queue.look_at.is_some()
 }
 
 fn next_check(queue: &mut Queue, now: Instant) -> Step<Check> {
@@ -208,40 +222,32 @@ fn next_check(queue: &mut Queue, now: Instant) -> Step<Check> {
 
 /// Frames arrived in a database, or its scores changed. Cheap: the check
 /// runs once changes settle, and only while an alert is on.
-pub fn note_change(state: &Arc<AppState>, database_id: &str) {
+pub fn note_change<H: AlertHost>(state: &Arc<H>, database_id: &str) {
     if !current().catalog_alerts_on() {
         return;
     }
-    state
-        .jobs
-        .catalogs
-        .alerts
-        .request(state, database_id, |queue| {
-            queue.changes.touch(Instant::now())
-        });
+    state.alert_jobs().request(state, database_id, |queue| {
+        queue.changes.touch(Instant::now())
+    });
 }
 
 /// Start the regular look of every database while an alert is on. At
 /// server start and after the settings are saved.
-pub fn note_start(state: &Arc<AppState>) {
-    for ctx in state.all_databases() {
-        note_database(state, &ctx.id);
+pub fn note_start<H: AlertHost>(state: &Arc<H>) {
+    for ctx in state.stacked_catalogs() {
+        note_database(state, &ctx.catalog().id);
     }
 }
 
 /// Start the regular look of one database while an alert is on: one the
 /// server serves from now on.
-pub fn note_database(state: &Arc<AppState>, database_id: &str) {
+pub fn note_database<H: AlertHost>(state: &Arc<H>, database_id: &str) {
     if !current().catalog_alerts_on() {
         return;
     }
-    state
-        .jobs
-        .catalogs
-        .alerts
-        .request(state, database_id, |queue| {
-            queue.look_at.get_or_insert_with(Instant::now);
-        });
+    state.alert_jobs().request(state, database_id, |queue| {
+        queue.look_at.get_or_insert_with(Instant::now);
+    });
 }
 
 // ----------------------------------------------------------------------
@@ -256,14 +262,14 @@ struct CatalogMark {
     plans: (i64, i64, i64),
 }
 
-fn open_read_only(ctx: &DatabaseContext) -> rusqlite::Result<rusqlite::Connection> {
+fn open_read_only(ctx: &dyn StackedCatalog) -> rusqlite::Result<rusqlite::Connection> {
     psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        &ctx.database_path,
+        &ctx.catalog().database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
 }
 
-fn catalog_mark(ctx: &DatabaseContext) -> Option<CatalogMark> {
+fn catalog_mark(ctx: &dyn StackedCatalog) -> Option<CatalogMark> {
     let conn = open_read_only(ctx).ok()?;
     let frames = conn
         .query_row(
@@ -359,7 +365,7 @@ struct Looked<'a> {
 
 /// Check one database and update `memory`. Returns the alerts to send.
 fn check_catalog(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
     memory: &mut Memory,
     now: i64,
@@ -396,7 +402,7 @@ fn check_catalog(
 }
 
 fn check_frames(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     conn: &rusqlite::Connection,
     settings: &AlertSettings,
     memory: &mut Memory,
@@ -432,8 +438,12 @@ fn check_frames(
         if images.is_empty() {
             continue;
         }
-        let scores = psf_guard_stack_preview::build_set::score_with_defaults(ctx, conn, &images)
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        let scores = psf_guard_stack_preview::build_set::score_with_defaults(
+            ctx.stack_catalog(),
+            conn,
+            &images,
+        )
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let scores: HashMap<i32, ImageQualityResult> = scores
             .into_iter()
             .map(|result| (result.image_id, result))
@@ -599,12 +609,12 @@ fn short_reason(reason: &str) -> String {
 
 fn link(
     settings: &AlertSettings,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     page: &str,
     query: &str,
 ) -> Option<String> {
     let address = settings.server_address.as_deref()?;
-    let db = url::form_urlencoded::byte_serialize(ctx.id.as_bytes()).collect::<String>();
+    let db = url::form_urlencoded::byte_serialize(ctx.catalog().id.as_bytes()).collect::<String>();
     Some(format!("{address}/#/{page}?db={db}&{query}"))
 }
 
@@ -614,7 +624,7 @@ fn bad_frames_key(target_id: i32, filter: &str) -> String {
 }
 
 fn bad_frames_alert(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
     (project_id, project_name): (i32, &str),
     (target_id, target_name): (i32, &str),
@@ -645,7 +655,7 @@ fn bad_frames_alert(
              The newest was captured {when}.",
             streak.count
         ),
-        database: ctx.name.clone(),
+        database: ctx.catalog().name.clone(),
         target: Some(target_name.to_owned()),
         filter: Some(filter.to_owned()),
         link: link(
@@ -746,7 +756,7 @@ fn target_goals(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<TargetGoal>
 }
 
 fn check_goals(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
     targets: &[TargetGoal],
     memory: &mut Memory,
@@ -777,7 +787,7 @@ fn check_goals(
 }
 
 fn goal_alert(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
     target: &TargetGoal,
     now: i64,
@@ -804,7 +814,7 @@ fn goal_alert(
             "{} ({}) has every accepted frame its plans ask for: {plans}.",
             target.target_name, target.project_name
         ),
-        database: ctx.name.clone(),
+        database: ctx.catalog().name.clone(),
         target: Some(target.target_name.clone()),
         filter: None,
         link: link(

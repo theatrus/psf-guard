@@ -4673,6 +4673,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.23.1",
  "chrono",
  "humantime",
  "image",
@@ -4688,6 +4689,7 @@ dependencies = [
  "psf-stacking",
  "psf-studio-core",
  "rayon",
+ "reqwest",
  "rusqlite",
  "seiza-fits",
  "seiza-image-io",
@@ -4699,6 +4701,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ts-rs",
+ "url",
  "uuid",
  "windows-sys 0.101.0",
 ]

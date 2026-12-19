@@ -32,15 +32,16 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/settings/alerts",
-            get(alerts::routes::get_alert_settings).put(alerts::routes::update_alert_settings),
+            get(crate::server::handlers::alert_routes::get_alert_settings)
+                .put(crate::server::handlers::alert_routes::update_alert_settings),
         )
         .route(
             "/settings/alerts/test",
-            axum::routing::post(alerts::routes::send_test_alert),
+            axum::routing::post(crate::server::handlers::alert_routes::send_test_alert),
         )
         .route(
             "/settings/alerts/pair",
-            axum::routing::post(alerts::routes::pair_alert_destination),
+            axum::routing::post(crate::server::handlers::alert_routes::pair_alert_destination),
         )
         .route(
             "/settings/export",

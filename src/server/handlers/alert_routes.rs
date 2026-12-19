@@ -10,13 +10,14 @@ use std::sync::Arc;
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 
-use super::{
-    deliver, Alert, AlertSettings, Destination, MAX_BAD_FRAMES, MAX_MINUTES_BEFORE_DUSK,
-    MIN_BAD_FRAMES,
-};
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_catalog::alerts::deliver;
+use psf_guard_core::alert_message::{Alert, AlertKey};
+use psf_guard_core::alert_settings::{
+    AlertSettings, Destination, MAX_BAD_FRAMES, MAX_MINUTES_BEFORE_DUSK, MIN_BAD_FRAMES,
+};
 use psf_guard_core::db_registry::DbRegistry;
 use psf_guard_core::host::update_registry;
 
@@ -66,7 +67,7 @@ pub async fn get_alert_settings(
 ) -> Result<Json<ApiResponse<AlertSettingsResponse>>, AppError> {
     if require_registry_path(&state).is_err() {
         return Ok(Json(ApiResponse::success(response(
-            super::current(),
+            psf_guard_core::alert_settings::current(),
             false,
         ))));
     }
@@ -89,11 +90,11 @@ pub async fn update_alert_settings(
         registry.alerts = (settings != AlertSettings::default()).then(|| settings.clone());
         // Under the registry's lock, so two saves cannot leave the server
         // using one and the registry holding the other.
-        super::configure(registry.alerts.as_ref());
+        psf_guard_core::alert_settings::configure(registry.alerts.as_ref());
         Ok(settings)
     })
     .await?;
-    super::note_start(&state);
+    psf_guard_catalog::alerts::note_start(&state);
     Ok(Json(ApiResponse::success(response(saved, true))))
 }
 
@@ -116,7 +117,9 @@ pub async fn pair_alert_destination(
         .destinations
         .iter()
         .find(|destination| destination.id == request.destination_id)
-        .filter(|destination| destination.kind == super::DestinationKind::Chatstronomy)
+        .filter(|destination| {
+            destination.kind == psf_guard_core::alert_settings::DestinationKind::Chatstronomy
+        })
         .cloned()
     else {
         return Err(AppError::BadRequest(
@@ -129,7 +132,7 @@ pub async fn pair_alert_destination(
         .as_ref()
         .map(|pairing| pairing.installation_id)
         .unwrap_or_else(uuid::Uuid::new_v4);
-    let pairing = super::chatstronomy::pair(
+    let pairing = psf_guard_catalog::alerts::chatstronomy::pair(
         &deliver::client(),
         &destination,
         &request.code,
@@ -150,7 +153,7 @@ pub async fn pair_alert_destination(
         };
         entry.pairing = Some(pairing);
         registry.alerts = Some(settings.clone());
-        super::configure(registry.alerts.as_ref());
+        psf_guard_core::alert_settings::configure(registry.alerts.as_ref());
         Ok(settings)
     })
     .await?;
@@ -180,11 +183,13 @@ pub async fn send_test_alert(
     .checked()
     .map_err(AppError::BadRequest)?;
     // A Chatstronomy test uses the saved pairing for the same Hub.
-    let saved = stored(&state).ok().or_else(|| Some(super::current()));
+    let saved = stored(&state)
+        .ok()
+        .or_else(|| Some(psf_guard_core::alert_settings::current()));
     checked.keep_pairings(saved.as_ref());
     let destination = &checked.destinations[0];
     let alert = Alert {
-        key: super::AlertKey::Test,
+        key: AlertKey::Test,
         profile_id: None,
         preview: None,
         event: "test",
@@ -198,9 +203,68 @@ pub async fn send_test_alert(
         target: None,
         filter: None,
         link: checked.server_address.clone(),
-        at: super::rfc3339(super::unix_now()),
+        at: psf_guard_core::alert_message::rfc3339(psf_guard_core::alert_message::unix_now()),
     };
     Ok(Json(ApiResponse::success(
         deliver::send_one(destination, &alert).await,
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use psf_guard_core::alert_settings::{DestinationKind, Pairing};
+
+    fn destination(hub: &url::Url, pairing: Option<Pairing>) -> Destination {
+        Destination {
+            id: "hub".into(),
+            name: "Observatory Discord".into(),
+            kind: DestinationKind::Chatstronomy,
+            url: hub.to_string(),
+            token: None,
+            on: true,
+            pairing,
+        }
+    }
+
+    fn pairing() -> Pairing {
+        Pairing {
+            installation_id: uuid::Uuid::from_u128(7),
+            credential: "csdc_key".into(),
+            device_id: 42,
+        }
+    }
+
+    #[test]
+    fn the_browser_never_sees_a_pairing_and_cannot_set_one() {
+        let hub = url::Url::parse("https://hub.chatstronomy.com").unwrap();
+        let stored = AlertSettings {
+            destinations: vec![destination(&hub, Some(pairing()))],
+            ..AlertSettings::default()
+        };
+        let shown = response(stored.clone(), true);
+        assert_eq!(shown.paired, vec!["hub".to_owned()]);
+        assert!(shown.settings.destinations[0].pairing.is_none());
+        assert!(!serde_json::to_string(&shown.settings)
+            .unwrap()
+            .contains("csdc_key"));
+
+        // Saving the form keeps the stored pairing for the same Hub...
+        let mut saved = shown.settings.clone();
+        saved.keep_pairings(Some(&stored));
+        assert_eq!(saved.destinations[0].pairing, Some(pairing()));
+        // ...ignores one the browser sends...
+        let mut forged = shown.settings.clone();
+        forged.destinations[0].pairing = Some(Pairing {
+            credential: "csdc_forged".into(),
+            ..pairing()
+        });
+        forged.keep_pairings(Some(&stored));
+        assert_eq!(forged.destinations[0].pairing, Some(pairing()));
+        // ...and drops it when the destination moves to another Hub.
+        let mut moved = shown.settings;
+        moved.destinations[0].url = "https://hub.example.net".into();
+        moved.keep_pairings(Some(&stored));
+        assert_eq!(moved.destinations[0].pairing, None);
+    }
 }

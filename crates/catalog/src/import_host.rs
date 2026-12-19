@@ -12,7 +12,7 @@ use crate::quality_catalog::QualityCatalog;
 
 /// A catalog that frames are imported into: its import record and lock,
 /// the scan rules for its folders, and the import Settings.
-pub trait ImportCatalog: QualityCatalog {
+pub trait ImportCatalog: QualityCatalog + crate::files::StackedCatalog {
     /// The newest import or import preview.
     fn import_job(&self) -> &SharedImportJob;
     /// Held while an import, a remote upload or calibrated-copy pairing
@@ -24,8 +24,6 @@ pub trait ImportCatalog: QualityCatalog {
     fn pair_calibrated_copies(&self) -> &LiveSetting;
     /// The automatic import's schedule, if the catalog has one.
     fn autoimport_settings(&self) -> Option<&psf_guard_core::db_registry::AutoImportSettings>;
-    /// The catalog's stacks, which imported master lights are added to.
-    fn stack_catalog(&self) -> &dyn psf_guard_stack_preview::catalog::StackCatalog;
 }
 
 /// The server that runs imports. It runs the calibration jobs that new

@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_host::TestFileCatalog;
 
 fn destination(kind: DestinationKind, url: &str) -> Destination {
     Destination {
@@ -235,12 +236,12 @@ fn changes_settle_before_a_check_and_the_look_repeats() {
         next_check(&mut queue, start + LOOK_EVERY),
         Step::Run(Check::Look)
     );
-    assert!(!Alerts::has_work(&queue));
+    assert!(!has_work(&queue));
 }
 
 struct Catalog {
     _temp: tempfile::TempDir,
-    ctx: DatabaseContext,
+    ctx: TestFileCatalog,
 }
 
 fn catalog() -> Catalog {
@@ -249,17 +250,11 @@ fn catalog() -> Catalog {
     psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
     let images = temp.path().join("images");
     std::fs::create_dir_all(&images).unwrap();
-    let ctx = DatabaseContext::new(
-        "obs".into(),
-        "Observatory".into(),
-        database.to_string_lossy().into_owned(),
-        crate::server::database_context::DatabaseFolders::images(vec![images
-            .to_string_lossy()
-            .into_owned()]),
-        temp.path().join("cache"),
-    )
-    .unwrap();
-    ctx.db()
+    let ctx = TestFileCatalog::open(&database, &temp.path().join("cache"))
+        .named("obs", "Observatory")
+        .with_images(vec![images]);
+    ctx.catalog
+        .db()
         .lock()
         .unwrap()
         .execute_batch(
@@ -276,6 +271,7 @@ impl Catalog {
     /// A Ha frame captured at `captured`, rejected when `rejected`.
     fn add_frame(&self, id: i32, captured: i64, rejected: bool) {
         self.ctx
+            .catalog
             .db()
             .lock()
             .unwrap()
@@ -481,6 +477,7 @@ fn goals_are_read_from_the_exposure_plans() {
     let catalog = catalog();
     catalog
         .ctx
+        .catalog
         .db()
         .lock()
         .unwrap()

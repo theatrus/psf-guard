@@ -1,4 +1,3 @@
-pub mod alerts;
 pub mod api;
 #[cfg(test)]
 mod api_types;
@@ -596,7 +595,7 @@ async fn run_server_internal(
     psf_guard_stack_preview::spawn_janitor(&state);
     // Scan newly arrived frames where a database asks for it.
     psf_guard_catalog::quality_arrival::note_start(&state);
-    alerts::note_start(&state);
+    psf_guard_catalog::alerts::note_start(&state);
     psf_guard_calibration::frame_sites::spawn_away_watch(&state);
 
     // Start preview pre-generation when the server was started with it on.

@@ -853,7 +853,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<psf_guard_core::alert_settings::StacksRefreshed>(),
             declaration::<psf_guard_core::alert_settings::TonightsPlan>(),
             declaration::<psf_guard_core::alert_settings::AlertSettings>(),
-            declaration::<crate::server::alerts::routes::AlertSettingsResponse>(),
+            declaration::<crate::server::handlers::alert_routes::AlertSettingsResponse>(),
             declaration::<psf_guard_core::alert_message::Delivery>(),
         ]],
     ),

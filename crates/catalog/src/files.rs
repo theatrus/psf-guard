@@ -36,6 +36,13 @@ impl<T: FileCatalog + ?Sized> FileCatalog for Arc<T> {
     }
 }
 
+/// A catalog whose automatic stacks can be read: its stack files, scores
+/// and pictures.
+pub trait StackedCatalog: FileCatalog {
+    /// The same catalog as the stack-preview crate reads it.
+    fn stack_catalog(&self) -> &dyn psf_guard_stack_preview::catalog::StackCatalog;
+}
+
 /// A frame whose row a Target Scheduler pull changed, and whose file may
 /// arrive shortly after the row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

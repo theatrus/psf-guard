@@ -98,6 +98,7 @@ pub use project_routes::*;
 use psf_guard_api::error::AppError;
 pub use quality_backfill_routes::*;
 
+pub mod alert_routes;
 #[cfg(test)]
 mod coordinate_format_tests;
 mod export_routes;
