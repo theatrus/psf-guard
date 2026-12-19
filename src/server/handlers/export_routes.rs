@@ -452,21 +452,3 @@ pub async fn get_server_export_progress(
         },
     )))
 }
-
-#[derive(Debug, Deserialize)]
-pub struct CalibrationReportQuery {
-    /// Count rejected lights too; the report leaves them out by default.
-    #[serde(default)]
-    pub include_rejected: bool,
-    /// The view's night split, `rig` or `catalog`, over the `light_nights`
-    /// setting, so the report names the nights the view groups by.
-    #[serde(default)]
-    pub nights: Option<String>,
-}
-
-/// A view's night split from its link, over the `light_nights` setting.
-#[derive(Debug, Default, Deserialize)]
-pub struct NightsQuery {
-    #[serde(default)]
-    pub nights: Option<String>,
-}

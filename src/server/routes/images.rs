@@ -25,7 +25,8 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/images/{image_id}/astrometry",
-            get(handlers::get_image_astrometry).post(handlers::solve_image_astrometry),
+            get(psf_guard_catalog::routes::astrometry::get_image_astrometry::<AppState>)
+                .post(psf_guard_catalog::routes::astrometry::solve_image_astrometry::<AppState>),
         )
         .route(
             "/images/{image_id}/rig",
@@ -33,7 +34,8 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/images/{image_id}/satellites",
-            get(handlers::get_image_satellites).post(handlers::predict_image_satellites),
+            get(psf_guard_catalog::routes::astrometry::get_image_satellites::<AppState>)
+                .post(psf_guard_catalog::routes::astrometry::predict_image_satellites::<AppState>),
         )
         .route(
             "/images/generation-status",
@@ -53,7 +55,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/images/{image_id}/calibration",
-            get(handlers::get_image_calibration),
+            get(psf_guard_catalog::routes::calibration::get_image_calibration),
         )
         .route(
             "/images/{image_id}/annotated",

@@ -2,7 +2,9 @@
 //! segment as a [`crate::organized::RouteCatalog`].
 
 pub mod annotated;
+pub mod astrometry;
 pub mod cache;
+pub mod calibration;
 pub mod image_files;
 pub mod images;
 pub mod newest_lights;

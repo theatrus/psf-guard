@@ -14,7 +14,7 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{database_context::DatabaseContext, handlers, state::AppState};
+use psf_guard::server::{database_context::DatabaseContext, state::AppState};
 use psf_guard_calibration::quality;
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -137,7 +137,7 @@ fn server() -> Server {
         )
         .route(
             "/api/db/{db_id}/calibrations/masters",
-            delete(handlers::clear_calibration_masters),
+            delete(psf_guard_catalog::routes::calibration::clear_calibration_masters::<AppState>),
         )
         .with_state(Arc::clone(&state));
     state.access.set_database_management(true);
