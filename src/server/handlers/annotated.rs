@@ -52,17 +52,17 @@ pub async fn get_annotated_image(
         return Ok(generating_response());
     }
 
-    let delayed_probe = ctx.delayed_file_probe(image.id);
-    if delayed_probe == crate::server::database_context::DelayedFileProbe::NotPending
+    let delayed_probe = ctx.files.delayed_file_probe(image.id);
+    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::NotPending
         && cache_path.exists()
     {
         return serve_cached_png(&cache_path, &headers).await;
     }
 
-    if delayed_probe == crate::server::database_context::DelayedFileProbe::Wait {
+    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Wait {
         return Ok(generating_response());
     }
-    let source = if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe {
+    let source = if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
         find_fits_file_cached_async(&ctx.0, &image, &target_name, &file_only).await
     } else {
         find_fits_file_async(&ctx.0, &image, &target_name, &file_only).await
@@ -70,19 +70,19 @@ pub async fn get_annotated_image(
     let fits_path = match source {
         Ok(path) => path,
         Err(AppError::NotFound)
-            if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe =>
+            if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe =>
         {
             return Ok(generating_response());
         }
         Err(error) => return Err(error),
     };
-    if !ctx.delayed_source_is_stable(image.id, &fits_path) {
+    if !ctx.files.delayed_source_is_stable(image.id, &fits_path) {
         return Ok(generating_response());
     }
-    if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe
+    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe
         && tracked_cache_matches_source(&state, &cache_path, &fits_path)?
     {
-        if ctx.complete_delayed_file_probe(image.id, &fits_path) {
+        if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
             return serve_cached_png(&cache_path, &headers).await;
         }
         return Ok(generating_response());
@@ -141,18 +141,18 @@ pub(super) struct GenerationStatusLookup<'a> {
 }
 
 pub(super) fn consume_delayed_batch_probe(
-    probes: &HashMap<i32, crate::server::database_context::DelayedFileProbe>,
+    probes: &HashMap<i32, psf_guard_catalog::files::DelayedFileProbe>,
     image_id: i32,
     consumed_probe_ids: &mut std::collections::HashSet<i32>,
-) -> crate::server::database_context::DelayedFileProbe {
+) -> psf_guard_catalog::files::DelayedFileProbe {
     let probe = probes
         .get(&image_id)
         .copied()
-        .unwrap_or(crate::server::database_context::DelayedFileProbe::NotPending);
-    if probe == crate::server::database_context::DelayedFileProbe::Probe
+        .unwrap_or(psf_guard_catalog::files::DelayedFileProbe::NotPending);
+    if probe == psf_guard_catalog::files::DelayedFileProbe::Probe
         && !consumed_probe_ids.insert(image_id)
     {
-        crate::server::database_context::DelayedFileProbe::Wait
+        psf_guard_catalog::files::DelayedFileProbe::Wait
     } else {
         probe
     }
@@ -199,8 +199,9 @@ pub async fn post_generation_status(
         )
     };
 
-    let delayed_probes =
-        ctx.delayed_file_probes_for_batch(&ids, MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH);
+    let delayed_probes = ctx
+        .files
+        .delayed_file_probes_for_batch(&ids, MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH);
     let ctx = Arc::clone(&ctx.0);
     let requests = req.requests;
     let statuses = tokio::task::spawn_blocking(move || {
@@ -250,7 +251,7 @@ pub(super) fn status_for_item(
     ctx: &DatabaseContext,
     item: &GenStatusItem,
     lookup: &GenerationStatusLookup<'_>,
-    delayed_probe: crate::server::database_context::DelayedFileProbe,
+    delayed_probe: psf_guard_catalog::files::DelayedFileProbe,
     canonical_roots: &mut Option<Vec<PathBuf>>,
 ) -> psf_guard_core::preview_generation::GenerationStatus {
     use crate::server::preview_queue::{GenJob, GenKind};
@@ -297,7 +298,7 @@ pub(super) fn status_for_item(
         None => None,
     };
     let delayed_probe = if copy.is_some() {
-        crate::server::database_context::DelayedFileProbe::NotPending
+        psf_guard_catalog::files::DelayedFileProbe::NotPending
     } else {
         delayed_probe
     };
@@ -366,8 +367,7 @@ pub(super) fn status_for_item(
     if let Some(status) = state.image_previews.queue.status(&cache_path) {
         match status.state {
             GenerationState::Ready
-                if delayed_probe
-                    == crate::server::database_context::DelayedFileProbe::NotPending =>
+                if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::NotPending =>
             {
                 return status;
             }
@@ -376,14 +376,14 @@ pub(super) fn status_for_item(
         }
     }
 
-    if delayed_probe == crate::server::database_context::DelayedFileProbe::Wait {
+    if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Wait {
         return generating();
     }
 
     // Neither cached, in-flight, nor errored: ensure it's enqueued to generate.
     let source = if let Some(copy) = &copy {
         Ok(copy.path.clone())
-    } else if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe {
+    } else if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
         let canonical_roots = canonical_roots.get_or_insert_with(|| canonical_image_roots(ctx));
         find_fits_file_cached_with_roots(ctx, image, target_name, &file_only, canonical_roots)
     } else {
@@ -391,13 +391,13 @@ pub(super) fn status_for_item(
     };
     match source {
         Ok(fits_path) => {
-            if !ctx.delayed_source_is_stable(image.id, &fits_path) {
+            if !ctx.files.delayed_source_is_stable(image.id, &fits_path) {
                 return generating();
             }
-            if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe {
+            if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
                 match tracked_cache_matches_source(state, &cache_path, &fits_path) {
                     Ok(true) => {
-                        if ctx.complete_delayed_file_probe(image.id, &fits_path) {
+                        if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
                             return state
                                 .image_previews
                                 .queue
@@ -416,7 +416,7 @@ pub(super) fn status_for_item(
                 .status_for_source(&cache_path, &fits_path)
             {
                 if status.state == GenerationState::Error
-                    && delayed_probe == crate::server::database_context::DelayedFileProbe::Probe
+                    && delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe
                 {
                     return generating();
                 }
@@ -432,7 +432,7 @@ pub(super) fn status_for_item(
         }
         Err(AppError::Conflict(message)) => err(&message),
         Err(AppError::NotFound)
-            if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe =>
+            if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe =>
         {
             generating()
         }

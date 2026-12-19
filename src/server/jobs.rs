@@ -32,11 +32,12 @@ use crate::server::frame_sites::FrameSitesStatus;
 use crate::server::previews::{PreviewKind, PreviewRun};
 use crate::server::quality_backfill::QualityBackfillProgress;
 use crate::server::reject_removal::RemovalJobStatus;
-use crate::server::state::{AppState, RefreshProgress, RefreshStage};
+use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_calibration::duplicates::DuplicateJobStatus;
 use psf_guard_calibration::flat_measure::FlatMeasureStatus;
+use psf_guard_catalog::files::{RefreshProgress, RefreshStage};
 use psf_guard_quality::spatial_scan::SpatialScanProgress;
 use psf_guard_stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
 use psf_guard_stack_preview::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
@@ -2187,7 +2188,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         .map(|ctx| DatabaseState {
             id: ctx.id.clone(),
             name: ctx.name.clone(),
-            refresh: ctx.get_cache_refresh_progress(),
+            refresh: ctx.files.get_cache_refresh_progress(),
             scan: psf_guard_quality::spatial_scan::progress_snapshot(&ctx.spatial_metrics).0,
             backfill: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
             flats: psf_guard_calibration::flat_measure::status(&**state, &ctx.key()),

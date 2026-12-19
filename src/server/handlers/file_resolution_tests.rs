@@ -4,7 +4,7 @@ use super::{
     resolve_mapped_remote_image_with, with_copy, AppError, DatabaseContext, PreviewLook,
 };
 use crate::server::quality_scan_work::quality_scan_source;
-use psf_guard_sync::commands::sync::ChangedAcquiredImage;
+use psf_guard_catalog::files::RemoteArrival;
 use psf_stacking::models::AcquiredImage;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -556,7 +556,7 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     let (ctx, image_root) = context(&temp);
 
     ctx.get_directory_tree().unwrap();
-    let tree_age_before = ctx.get_directory_tree_stats().unwrap().age;
+    let tree_age_before = ctx.files.get_directory_tree_stats().unwrap().age;
     let file_cache_updated_at = {
         let mut cache = ctx.files.file_check_cache.write().unwrap();
         cache.has_initial_data = true;
@@ -654,10 +654,10 @@ fn expired_remote_arrival_stops_polling_but_keeps_strict_identity() {
     );
     ctx.get_directory_tree().unwrap();
     let image = image(r"C:\remote\remote.fits", "Ha");
-    ctx.register_remote_image_arrivals(&[ChangedAcquiredImage {
-        id: i64::from(image.id),
-        project_id: i64::from(image.project_id),
-        target_id: i64::from(image.target_id),
+    ctx.files.register_remote_image_arrivals(&[RemoteArrival {
+        id: image.id,
+        project_id: image.project_id,
+        target_id: image.target_id,
         acquired_date: image.acquired_date,
     }]);
 
@@ -666,17 +666,17 @@ fn expired_remote_arrival_stops_polling_but_keeps_strict_identity() {
         Err(AppError::NotFound)
     ));
     assert_eq!(
-        ctx.delayed_file_probe(image.id),
-        crate::server::database_context::DelayedFileProbe::Probe,
+        ctx.files.delayed_file_probe(image.id),
+        psf_guard_catalog::files::DelayedFileProbe::Probe,
         "strict resolution must not consume the preview probe"
     );
 
-    ctx.expire_delayed_remote_image_for_test(image.id);
+    ctx.files.expire_delayed_remote_image_for_test(image.id);
     assert_eq!(
-        ctx.delayed_file_probe(image.id),
-        crate::server::database_context::DelayedFileProbe::NotPending
+        ctx.files.delayed_file_probe(image.id),
+        psf_guard_catalog::files::DelayedFileProbe::NotPending
     );
-    assert!(ctx.requires_delayed_file_identity(image.id));
+    assert!(ctx.files.requires_delayed_file_identity(image.id));
     assert!(matches!(
         find_fits_file(&ctx, &image, "M 31", "remote.fits"),
         Err(AppError::NotFound)

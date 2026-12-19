@@ -230,18 +230,18 @@ pub async fn list_projects(
     let refresh_status = ctx.ensure_cache_available();
 
     match refresh_status {
-        crate::server::state::RefreshStatus::InProgressWait => {
+        psf_guard_catalog::files::RefreshStatus::InProgressWait => {
             // No initial data available, return loading status
             tracing::debug!("Cache empty, returning loading status");
             return Ok(Json(psf_guard_api::response::ApiResponse::loading()));
         }
-        crate::server::state::RefreshStatus::InProgressServeStale => {
+        psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {
             tracing::debug!("Serving stale data while refresh in progress");
         }
-        crate::server::state::RefreshStatus::NotNeeded => {
+        psf_guard_catalog::files::RefreshStatus::NotNeeded => {
             tracing::debug!("Cache is fresh");
         }
-        crate::server::state::RefreshStatus::NeedsRefresh => {
+        psf_guard_catalog::files::RefreshStatus::NeedsRefresh => {
             // This shouldn't happen since ensure_cache_available should have started refresh
             tracing::warn!("Unexpected NeedsRefresh status after ensure_cache_available");
         }
@@ -319,18 +319,18 @@ pub async fn list_targets(
     let refresh_status = ctx.ensure_cache_available();
 
     match refresh_status {
-        crate::server::state::RefreshStatus::InProgressWait => {
+        psf_guard_catalog::files::RefreshStatus::InProgressWait => {
             // No initial data available, return loading status
             tracing::debug!("Target cache empty, returning loading status");
             return Ok(Json(psf_guard_api::response::ApiResponse::loading()));
         }
-        crate::server::state::RefreshStatus::InProgressServeStale => {
+        psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {
             tracing::debug!("Serving stale target data while refresh in progress");
         }
-        crate::server::state::RefreshStatus::NotNeeded => {
+        psf_guard_catalog::files::RefreshStatus::NotNeeded => {
             tracing::debug!("Target cache is fresh");
         }
-        crate::server::state::RefreshStatus::NeedsRefresh => {
+        psf_guard_catalog::files::RefreshStatus::NeedsRefresh => {
             // This shouldn't happen since ensure_cache_available should have started refresh
             tracing::warn!("Unexpected NeedsRefresh status after ensure_cache_available");
         }

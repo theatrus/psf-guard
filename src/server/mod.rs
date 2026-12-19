@@ -589,14 +589,14 @@ async fn run_server_internal(
     for ctx in state.all_databases() {
         let status = ctx.ensure_cache_available();
         match status {
-            crate::server::state::RefreshStatus::InProgressWait
-            | crate::server::state::RefreshStatus::InProgressServeStale => {
+            psf_guard_catalog::files::RefreshStatus::InProgressWait
+            | psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {
                 tracing::info!("Cache refresh started at server startup (db={})", ctx.id);
             }
-            crate::server::state::RefreshStatus::NotNeeded => {
+            psf_guard_catalog::files::RefreshStatus::NotNeeded => {
                 tracing::info!("Cache is already available at startup (db={})", ctx.id);
             }
-            crate::server::state::RefreshStatus::NeedsRefresh => {
+            psf_guard_catalog::files::RefreshStatus::NeedsRefresh => {
                 tracing::warn!(
                     "Cache refresh needed but not started for db={} - this shouldn't happen",
                     ctx.id

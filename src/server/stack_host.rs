@@ -388,15 +388,25 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
         &self,
         changed: &[psf_guard_sync::commands::sync::ChangedAcquiredImage],
     ) {
-        crate::server::database_context::DatabaseContext::register_remote_image_arrivals(
-            self, changed,
-        );
+        // Rows whose ids do not fit an i32 are not frames this server shows.
+        let arrivals: Vec<_> = changed
+            .iter()
+            .filter_map(|image| {
+                Some(psf_guard_catalog::files::RemoteArrival {
+                    id: i32::try_from(image.id).ok()?,
+                    project_id: i32::try_from(image.project_id).ok()?,
+                    target_id: i32::try_from(image.target_id).ok()?,
+                    acquired_date: image.acquired_date,
+                })
+            })
+            .collect();
+        self.files.register_remote_image_arrivals(&arrivals);
     }
     fn ensure_cache_available(&self) {
         let _ = crate::server::database_context::DatabaseContext::ensure_cache_available(self);
     }
     fn clear_directory_tree_cache(&self) {
-        crate::server::database_context::DatabaseContext::clear_directory_tree_cache(self);
+        self.files.clear_directory_tree_cache(&self.id);
     }
     fn remote_image_upload(&self) -> Option<&psf_guard_core::db_registry::RemoteImageUploadConfig> {
         self.settings.remote_image_upload.as_ref()
@@ -411,9 +421,7 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
         self.settings.pair_calibrated_copies.is_on()
     }
     fn clear_remote_image_verification(&self, image_id: i32) {
-        crate::server::database_context::DatabaseContext::clear_remote_image_verification(
-            self, image_id,
-        );
+        self.files.clear_remote_image_verification(image_id);
     }
     fn invalidate_pixel_evidence(&self, image_id: i32) -> bool {
         psf_guard_quality::spatial_scan::invalidate_image_source(

@@ -7,8 +7,9 @@ use std::io::Read as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use crate::server::database_context::{remote_image_file_identity, DatabaseContext};
+use crate::server::database_context::DatabaseContext;
 use psf_guard_api::error::AppError;
+use psf_guard_catalog::files::remote_image_file_identity;
 
 /// The file of frame `image`, under the database's image folders or a
 /// remote upload, checked against the frame's headers.
@@ -18,7 +19,7 @@ pub fn find_fits_file(
     target_name: &str,
     filename: &str,
 ) -> Result<std::path::PathBuf, AppError> {
-    let policy = if ctx.requires_delayed_file_identity(image.id) {
+    let policy = if ctx.files.requires_delayed_file_identity(image.id) {
         FileResolutionPolicy::DelayedRemote
     } else {
         FileResolutionPolicy::Ordinary
@@ -148,7 +149,7 @@ pub(crate) fn find_fits_file_inner(
             path = %path.display(),
             "Resolved image through durable remote-upload provenance"
         );
-        ctx.record_resolved_image_file(image, &path);
+        ctx.files.record_resolved_image_file(&ctx.id, image, &path);
         return Ok(path);
     }
 
@@ -198,7 +199,7 @@ pub(crate) fn find_fits_file_inner(
                 tracing::info!("Found file at path {}: {:?}", idx + 1, path);
                 let path =
                     most_complete_of_listed_copies(ctx, image, filename, path, canonical_roots);
-                ctx.record_resolved_image_file(image, &path);
+                ctx.files.record_resolved_image_file(&ctx.id, image, &path);
                 return Ok(path);
             }
         }
@@ -272,7 +273,7 @@ pub(crate) fn find_fits_file_inner(
             search_start.elapsed(),
             path
         );
-        ctx.record_resolved_image_file(image, &path);
+        ctx.files.record_resolved_image_file(&ctx.id, image, &path);
         return Ok(path);
     }
 
@@ -323,12 +324,17 @@ pub(crate) fn resolve_mapped_remote_image_with(
     };
 
     let observed_identity = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
-    if ctx.remote_image_verification_is_current(image.id, &observed_identity, &expected_sha256) {
+    if ctx.files.remote_image_verification_is_current(
+        image.id,
+        &observed_identity,
+        &expected_sha256,
+    ) {
         return Ok(Some(path));
     }
 
-    let verification_lock =
-        ctx.remote_image_verification_lock(&observed_identity, &expected_sha256);
+    let verification_lock = ctx
+        .files
+        .remote_image_verification_lock(&observed_identity, &expected_sha256);
     let _verification_guard = verification_lock
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -338,38 +344,46 @@ pub(crate) fn resolve_mapped_remote_image_with(
     // lock keyed for different bytes.
     let before = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
     if before != observed_identity {
-        ctx.clear_remote_image_verification(image.id);
+        ctx.files.clear_remote_image_verification(image.id);
         return Err(AppError::Conflict(format!(
             "mapped remote image {} changed while its upload identity was being verified",
             path.display()
         )));
     }
-    if ctx.remote_image_verification_is_current(image.id, &before, &expected_sha256) {
+    if ctx
+        .files
+        .remote_image_verification_is_current(image.id, &before, &expected_sha256)
+    {
         return Ok(Some(path));
     }
-    if ctx.remote_image_verification_is_known(&before, &expected_sha256) {
-        ctx.record_remote_image_verification(image.id, before, &expected_sha256);
+    if ctx
+        .files
+        .remote_image_verification_is_known(&before, &expected_sha256)
+    {
+        ctx.files
+            .record_remote_image_verification(image.id, before, &expected_sha256);
         return Ok(Some(path));
     }
 
     let actual_sha256 = hash_file(&path)?;
     let after = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
     if before != after {
-        ctx.clear_remote_image_verification(image.id);
+        ctx.files.clear_remote_image_verification(image.id);
         return Err(AppError::Conflict(format!(
             "mapped remote image {} changed while its upload identity was being verified",
             path.display()
         )));
     }
     if !actual_sha256.eq_ignore_ascii_case(&expected_sha256) {
-        ctx.clear_remote_image_verification(image.id);
+        ctx.files.clear_remote_image_verification(image.id);
         return Err(AppError::Conflict(format!(
             "mapped remote image {} no longer matches the content accepted during upload",
             path.display()
         )));
     }
 
-    ctx.record_remote_image_verification(image.id, after, &expected_sha256);
+    ctx.files
+        .record_remote_image_verification(image.id, after, &expected_sha256);
     Ok(Some(path))
 }
 

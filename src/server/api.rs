@@ -1,4 +1,3 @@
-use crate::server::state::RefreshStatus;
 use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
 use psf_guard_quality::sequence_analysis::{
     ImageQualityResult, NormalizedMetrics, ReferenceValues, ScoredSequence, SequenceSummary,
@@ -6,19 +5,6 @@ use psf_guard_quality::sequence_analysis::{
 };
 use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
 use serde::{Deserialize, Serialize};
-
-use psf_guard_api::response::ApiRefreshStatus;
-
-impl From<RefreshStatus> for ApiRefreshStatus {
-    fn from(status: RefreshStatus) -> Self {
-        match status {
-            RefreshStatus::NotNeeded => ApiRefreshStatus::Ready,
-            RefreshStatus::InProgressServeStale => ApiRefreshStatus::Refreshing,
-            RefreshStatus::InProgressWait => ApiRefreshStatus::Loading,
-            RefreshStatus::NeedsRefresh => ApiRefreshStatus::Loading,
-        }
-    }
-}
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "Project")]

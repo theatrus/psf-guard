@@ -4531,6 +4531,7 @@ dependencies = [
  "psf-guard-api",
  "psf-guard-backup",
  "psf-guard-calibration",
+ "psf-guard-catalog",
  "psf-guard-core",
  "psf-guard-director",
  "psf-guard-director-core",
@@ -4664,6 +4665,19 @@ dependencies = [
  "tracing",
  "ts-rs",
  "uuid",
+]
+
+[[package]]
+name = "psf-guard-catalog"
+version = "0.1.0"
+dependencies = [
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-stacking",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

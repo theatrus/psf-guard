@@ -1,7 +1,7 @@
 use super::*;
+use psf_guard_catalog::files::RemoteArrival;
 use psf_guard_core::db_registry::DbEntry;
 use psf_guard_core::preview_generation::GenerationState;
-use psf_guard_sync::commands::sync::ChangedAcquiredImage;
 use rusqlite::Connection;
 use std::io::Write;
 use std::path::Path as FsPath;
@@ -113,10 +113,10 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
     let targets = HashMap::from([(TARGET_ID, "Target".to_string())]);
 
     for kind in ["preview", "annotated"] {
-        ctx.register_remote_image_arrivals(&[ChangedAcquiredImage {
-            id: i64::from(IMAGE_ID),
-            project_id: i64::from(PROJECT_ID),
-            target_id: i64::from(TARGET_ID),
+        ctx.files.register_remote_image_arrivals(&[RemoteArrival {
+            id: IMAGE_ID,
+            project_id: PROJECT_ID,
+            target_id: TARGET_ID,
             acquired_date: Some(CAPTURE_TIME),
         }]);
         let cache_path = if kind == "annotated" {
@@ -152,9 +152,10 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
             .image_previews
             .queue
             .remember_completed_source_for_test(cache_path, &source);
-        assert!(!ctx.delayed_source_is_stable(IMAGE_ID, &source));
+        assert!(!ctx.files.delayed_source_is_stable(IMAGE_ID, &source));
 
         let delayed_probe = ctx
+            .files
             .delayed_file_probes_for_batch(&[IMAGE_ID], MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH)
             [&IMAGE_ID];
         let mut canonical_roots = None;
@@ -185,8 +186,8 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
         assert_eq!(status.state, GenerationState::Ready);
         assert!(canonical_roots.is_some());
         assert_eq!(
-            ctx.delayed_file_probe(IMAGE_ID),
-            crate::server::database_context::DelayedFileProbe::NotPending
+            ctx.files.delayed_file_probe(IMAGE_ID),
+            psf_guard_catalog::files::DelayedFileProbe::NotPending
         );
 
         let options = PreviewOptions {
@@ -225,7 +226,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
 
 #[test]
 fn delayed_duplicate_descriptors_consume_one_probe_observation() {
-    use crate::server::database_context::DelayedFileProbe;
+    use psf_guard_catalog::files::DelayedFileProbe;
 
     let probes = HashMap::from([(IMAGE_ID, DelayedFileProbe::Probe)]);
     let mut consumed = std::collections::HashSet::new();

@@ -724,6 +724,33 @@ of `CalibrationHost`, and a light's file comes from
 stack line, so a duplicate repair cannot wait for a stack build. Next:
 the catalog crate.
 
+#### The catalog crate (design, 2026-12-19)
+
+Every module of the catalog group reads `DatabaseContext`. The type stays
+in the server: it implements the director's `Catalog`, stack previews'
+`StackCatalog` and sync's `SyncCatalog`, and Rust allows those impls only
+in the crate that defines the type. The catalog crate holds the parts
+`DatabaseContext` is built from, and the catalog modules read them. Four
+steps:
+
+1. **The catalog's files** (done 2026-12-19). `CatalogFiles` moved to
+   `psf_guard_catalog::files` with its own logic: the directory tree
+   cache, which projects and targets have files, refresh progress, the
+   delayed probes for frames that arrive after their rows, and the checks
+   on remote uploads. The server's refresh runs and `frame_files` call it
+   through `ctx.files`. A Target Scheduler pull reports its changed rows
+   as `RemoteArrival`, so the catalog crate does not depend on sync.
+   Still in the server: building and publishing the directory tree, and
+   the file-cache refresh, which start jobs.
+2. **Work with no server state:** `sky_coverage`, `target_position` and
+   `catalog_install`.
+3. **Work through a `CatalogHost`:** `target_positions`, `frame_sites`,
+   `reject_removal`, `project_removal`, `catalog_upkeep`, `catalog_files`,
+   `cache_budget`, the preview queue and pre-generation, quality scans,
+   and imports. `CatalogHost` takes core's small traits as supertraits and
+   adds only what no other crate needs.
+4. **Routes:** `handlers` and `organization`.
+
 ### Split `crates/core` into domain crates
 
 Item 10 moves shared pieces into `crates/core`, so it grew from 94,900

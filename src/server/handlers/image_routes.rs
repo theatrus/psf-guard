@@ -110,7 +110,7 @@ pub async fn get_images(
                     .and_then(|name| name.split(&['\\', '/'][..]).next_back())
                     .filter(|name| !name.is_empty());
                 if let Some(file_name) = file_name
-                    && !ctx.requires_delayed_file_identity(img.id)
+                    && !ctx.files.requires_delayed_file_identity(img.id)
                 {
                     let frames = candidates.entry(setup.clone()).or_default();
                     if frames.len() < 3 {
@@ -253,23 +253,22 @@ pub async fn get_image(
     }; // Database connection is dropped here
 
     // Try to resolve the filesystem path for the FITS file
-    let delayed_probe = ctx.delayed_file_probe(image.id);
+    let delayed_probe = ctx.files.delayed_file_probe(image.id);
     let resolved_fits_path = if let Some(filename) = metadata["FileName"].as_str() {
         let file_only = filename.split(&['\\', '/'][..]).next_back();
-        if delayed_probe == crate::server::database_context::DelayedFileProbe::Wait {
+        if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Wait {
             None
         } else if let Some(file_only) = file_only {
-            let resolved =
-                if delayed_probe == crate::server::database_context::DelayedFileProbe::Probe {
-                    find_fits_file_cached_async(&ctx.0, &image, &target_name, file_only).await
-                } else {
-                    find_fits_file_async(&ctx.0, &image, &target_name, file_only).await
-                };
+            let resolved = if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
+                find_fits_file_cached_async(&ctx.0, &image, &target_name, file_only).await
+            } else {
+                find_fits_file_async(&ctx.0, &image, &target_name, file_only).await
+            };
             // Detail metadata remains usable for a missing or ambiguous
             // source; preview generation-status carries the terminal message.
             resolved.ok().filter(|path| {
-                delayed_probe != crate::server::database_context::DelayedFileProbe::Probe
-                    || ctx.delayed_source_is_stable(image.id, path)
+                delayed_probe != psf_guard_catalog::files::DelayedFileProbe::Probe
+                    || ctx.files.delayed_source_is_stable(image.id, path)
             })
         } else {
             None

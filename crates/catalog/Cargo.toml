@@ -1,0 +1,25 @@
+[package]
+name = "psf-guard-catalog"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "One catalog's own state: what it knows about its files, the directory tree and the progress of a refresh"
+
+[features]
+# Helpers other crates' tests use.
+test-support = []
+
+[dependencies]
+psf-guard-api = { path = "../api" }
+psf-guard-core = { path = "../core" }
+psf-stacking = { path = "../psf-stacking", features = ["ts"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tempfile = "3.27"
