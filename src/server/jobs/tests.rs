@@ -1007,7 +1007,7 @@ fn catalog_installs_show_bytes_or_files() {
 
 #[test]
 fn an_import_shows_its_header_reads_and_stop() {
-    let import = crate::server::import_job::ImportJobProgress {
+    let import = psf_guard_catalog::import_job::ImportJobProgress {
         running: true,
         stage: "scanning".into(),
         total_files: 400,
@@ -1032,7 +1032,7 @@ fn an_import_shows_its_header_reads_and_stop() {
     );
 
     let rows = row_list(&with_db(DatabaseState {
-        import: Some(crate::server::import_job::ImportJobProgress {
+        import: Some(psf_guard_catalog::import_job::ImportJobProgress {
             stage: "importing".into(),
             trigger: "manual".into(),
             ..import

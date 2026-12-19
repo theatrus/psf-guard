@@ -89,7 +89,7 @@ fn setup() -> (
                 processing_overrides: None,
             }],
             temp.path().join("cache").to_string_lossy().into_owned(),
-            crate::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );

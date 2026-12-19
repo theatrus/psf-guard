@@ -9,7 +9,7 @@ fn planning_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
     let mut state = AppState::from_databases(
         vec![],
         dir.path().join("cache"),
-        crate::cli::PregenerationConfig::default(),
+        psf_guard_catalog::image_previews::PregenerationConfig::default(),
     )
     .unwrap();
     state.access.set_database_management(true);
@@ -853,7 +853,7 @@ fn backup_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
     let state = AppState::from_databases(
         vec![],
         dir.path().join("cache"),
-        crate::cli::PregenerationConfig::default(),
+        psf_guard_catalog::image_previews::PregenerationConfig::default(),
     )
     .unwrap();
     state.registry.set_path(Some(registry));
@@ -1196,7 +1196,7 @@ fn comet_state(dir: &tempfile::TempDir) -> Arc<AppState> {
     let mut state = AppState::from_databases(
         vec![],
         dir.path().join("cache"),
-        crate::cli::PregenerationConfig::default(),
+        psf_guard_catalog::image_previews::PregenerationConfig::default(),
     )
     .unwrap();
     let comets = dir.path().join("minor-bodies.bin");

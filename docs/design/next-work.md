@@ -778,9 +778,15 @@ steps:
    `CatalogWatch`, shared with `CalibrationHost`), project removal
    (`project_removal`, done 2026-12-19; Planning is the crate's
    `PlanningLinks` trait, and the sync's deletion rules stay in the
-   server's `sync_deletions`), the quality scans (done 2026-12-19, see
-   below), `cache_budget`, the preview queue and pre-generation, and
-   imports. `CatalogHost` takes core's small traits as supertraits and
+   server's `sync_deletions`), the quality scans and imports (done
+   2026-12-19, see below), the preview queue (done 2026-12-19: its
+   enqueue, status and cache check are `PreviewQueue` methods that take
+   the server for the interactive guard and worker lease), and
+   pre-generation.
+   `cache_budget` moved to the stack-preview crate instead (2026-12-19):
+   it covers every volume, not one catalog, and it removes stack-preview
+   files (Studio renders, checkpoints and calibration masters) through
+   `StackHost`, which now has `cache_budget()`. `CatalogHost` takes core's small traits as supertraits and
    adds only what no other crate needs.
    The quality work moved as one group (2026-12-19): `quality_scans`
    (the per-catalog scanner), `quality_scan_work` (scanning a target),
@@ -796,12 +802,16 @@ steps:
    cached preview against the queue stays in the server's
    `preview_queue`. `alerts` stays in the server until its chat and
    webhook senders have a home.
-   Imports (`import_run`, `import_job`, `autoimport`) come next. Each
-   catalog becomes an `ImportCatalog`: a `QualityCatalog` with its import
-   record and lock, its scan rules, and the **Pair calibrated copies**
-   and auto-import Settings. `CatalogHost` gains the import previews, the
-   auto-import scheduler, and one call that tells the server calibration
-   frames changed, so the catalog crate never holds the calibration jobs.
+   Imports (`import_run`, `import_job`, `autoimport`) moved next
+   (2026-12-19). Each catalog is an `ImportCatalog`: a `QualityCatalog`
+   with its import record and lock, its scan rules, the **Pair
+   calibrated copies** and auto-import Settings, and its stack catalog
+   for imported master lights. An `ImportHost` is a `CatalogHost` and a
+   `CalibrationHost`, so an import queues calibration grading and flat
+   measuring itself. It owns the import jobs and the auto-import
+   schedule (`ImportJobs`), and lists the import catalogs and import
+   previews. `CatalogHost` did not grow, and the crate's test host needs
+   no import support.
 5. **Routes:** `handlers` and `organization`.
 
 ### Split `crates/core` into domain crates

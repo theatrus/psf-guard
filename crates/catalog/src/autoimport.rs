@@ -15,9 +15,9 @@
 //! database's import lock, or while the user has an interactive job running;
 //! it waits for the next tick.
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
+use crate::import_host::{ImportCatalog, ImportHost};
 use psf_guard_core::db_registry::AutoImportSettings;
+use psf_guard_core::host::InteractiveWork;
 use psf_guard_core::scan_rules::{LeftOutReason, LightFilter};
 use psf_guard_import::commands::import::ImportOptions;
 use serde::Serialize;
@@ -70,7 +70,7 @@ pub struct AutoImportStatus {
     pub next_run_at: Option<i64>,
     /// The import job's state when its last run was automatic; the UI
     /// describes it the way it describes a manual import.
-    pub progress: Option<crate::server::import_job::ImportJobProgress>,
+    pub progress: Option<crate::import_job::ImportJobProgress>,
 }
 
 /// Decide whether a run is due, given the settings and what the scheduler
@@ -130,16 +130,16 @@ impl AutoImportScheduler {
             .retain(|id, _| ids.iter().any(|open| open == id));
     }
 
-    pub fn status(&self, ctx: &DatabaseContext) -> AutoImportStatus {
-        let record = self.records.lock().unwrap().get(&ctx.id).cloned();
-        let settings = ctx.settings.autoimport.clone();
+    pub fn status(&self, ctx: &dyn ImportCatalog) -> AutoImportStatus {
+        let record = self.records.lock().unwrap().get(&ctx.catalog().id).cloned();
+        let settings = ctx.autoimport_settings().cloned();
         let next_run_at = match (&settings, &record) {
             (Some(settings), Some(record)) if settings.enabled && settings.interval_minutes > 0 => {
                 Some(record.anchor_unix + i64::from(settings.interval_minutes) * 60)
             }
             _ => None,
         };
-        let progress = crate::server::import_job::progress_snapshot(&ctx.jobs.import_job);
+        let progress = crate::import_job::progress_snapshot(ctx.import_job());
         AutoImportStatus {
             settings,
             last_started_at: record.and_then(|record| record.last_started_unix),
@@ -169,7 +169,7 @@ struct LeftOutFiles {
 /// light filters whose file has not changed since, and return them with
 /// their reasons. Files under `dirs` that the walk no longer found are
 /// forgotten.
-pub(crate) fn take_left_out(
+pub fn take_left_out(
     scheduler: &AutoImportScheduler,
     database_path: &str,
     filter: &LightFilter,
@@ -205,7 +205,7 @@ pub(crate) fn take_left_out(
 }
 
 /// Remember the lights a run left out under `filter`.
-pub(crate) fn remember_left_out(
+pub fn remember_left_out(
     scheduler: &AutoImportScheduler,
     database_path: &str,
     filter: &LightFilter,
@@ -228,7 +228,7 @@ pub(crate) fn remember_left_out(
 }
 
 /// Run the scheduler until the server stops.
-pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
+pub fn spawn<H: ImportHost>(state: Arc<H>) -> tokio::task::JoinHandle<()> {
     psf_guard_core::schedule::every(
         &state,
         "automatic import",
@@ -239,46 +239,49 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
 
 /// One pass over the open databases. `now` is a parameter so a test can
 /// move the clock.
-pub async fn tick(state: &Arc<AppState>, now: Instant) {
-    let databases = state.all_databases();
+pub async fn tick<H: ImportHost>(state: &Arc<H>, now: Instant) {
+    let databases = state.import_catalogs();
     let ids = databases
         .iter()
-        .map(|ctx| ctx.id.clone())
+        .map(|ctx| ctx.catalog().id.clone())
         .collect::<Vec<_>>();
-    state.jobs.autoimport.retain(&ids);
+    state.import_jobs().autoimport.retain(&ids);
     for ctx in databases {
-        let Some(settings) = ctx.settings.autoimport.clone() else {
+        let Some(settings) = ctx.autoimport_settings().cloned() else {
             continue;
         };
         let reason = {
-            let records = state.jobs.autoimport.records.lock().unwrap();
-            due(&settings, records.get(&ctx.id), now)
+            let records = state.import_jobs().autoimport.records.lock().unwrap();
+            due(&settings, records.get(&ctx.catalog().id), now)
         };
         let Some(reason) = reason else {
             // A schedule counts from the first tick that saw it enabled. A
             // database turned on later is "first seen" then, so an on-open
             // run follows within a tick of enabling it.
             if settings.enabled {
-                state.jobs.autoimport.note_seen(&ctx.id, now);
+                state
+                    .import_jobs()
+                    .autoimport
+                    .note_seen(&ctx.catalog().id, now);
             }
             continue;
         };
         if state.interactive_job_active() {
             tracing::debug!(
                 "⏸️ Automatic import for db={} waits: interactive job running",
-                ctx.id
+                ctx.catalog().id
             );
             continue;
         }
-        match start(state, &ctx, &settings, reason, now) {
+        match start(state, Arc::clone(&ctx), &settings, reason, now) {
             Ok(true) => {}
             Ok(false) => tracing::debug!(
                 "⏸️ Automatic import for db={} waits: an import is already running",
-                ctx.id
+                ctx.catalog().id
             ),
             Err(error) => tracing::warn!(
                 "Automatic import for db={} did not start: {error:#}",
-                ctx.id
+                ctx.catalog().id
             ),
         }
     }
@@ -286,25 +289,25 @@ pub async fn tick(state: &Arc<AppState>, now: Instant) {
 
 /// Start one run now. Returns `Ok(false)` when the database's import job is
 /// busy, or for a scheduled or on-open run, when its import lock is.
-pub fn start(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
+pub fn start<H: ImportHost>(
+    state: &Arc<H>,
+    ctx: Arc<dyn ImportCatalog>,
     settings: &AutoImportSettings,
     reason: Reason,
     now: Instant,
 ) -> anyhow::Result<bool> {
-    if ctx.image_dirs.is_empty() {
+    if ctx.catalog().image_dirs.is_empty() {
         anyhow::bail!("the database has no image directories");
     }
     // A missing folder is skipped; the rest are imported.
-    let (dirs, missing) = ctx.split_image_dirs();
+    let (dirs, missing) = ctx.catalog().split_image_dirs();
     if dirs.is_empty() {
         anyhow::bail!("image directory not found: {}", missing.join(", "));
     }
     if !missing.is_empty() {
         tracing::warn!(
             "Automatic import for db={} skips missing image directories: {}",
-            ctx.id,
+            ctx.catalog().id,
             missing.join(", ")
         );
     }
@@ -312,7 +315,7 @@ pub fn start(
     // work may hold this lock. A tick lets it finish rather than queue
     // behind it and stall its next decisions. Run now, which a person
     // clicked, queues: the import runner waits for the lock.
-    if !matches!(reason, Reason::Manual) && ctx.jobs.image_import_mutex.try_lock().is_err() {
+    if !matches!(reason, Reason::Manual) && ctx.import_lock().try_lock().is_err() {
         return Ok(false);
     }
     let options = ImportOptions {
@@ -322,9 +325,9 @@ pub fn start(
         new_targets: settings.new_targets,
         ..ImportOptions::default()
     };
-    let started = crate::server::import_run::spawn_import_job_with_trigger(
+    let started = crate::import_run::spawn_import_job_with_trigger(
         state,
-        Arc::clone(ctx),
+        Arc::clone(&ctx),
         dirs,
         options,
         settings.backfill,
@@ -336,14 +339,17 @@ pub fn start(
     if started {
         tracing::info!(
             "Automatic import started for db={} ({})",
-            ctx.id,
+            ctx.catalog().id,
             match reason {
                 Reason::Open => "on open",
                 Reason::Schedule => "scheduled",
                 Reason::Manual => "run now",
             }
         );
-        state.jobs.autoimport.note_started(&ctx.id, now);
+        state
+            .import_jobs()
+            .autoimport
+            .note_started(&ctx.catalog().id, now);
     }
     Ok(started)
 }

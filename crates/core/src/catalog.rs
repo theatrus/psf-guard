@@ -30,6 +30,16 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    /// The image folders that exist now, in their configured order, and the
+    /// ones that do not. A missing folder is skipped by an import of the
+    /// database's folders rather than failing it.
+    pub fn split_image_dirs(&self) -> (Vec<String>, Vec<String>) {
+        self.image_dirs
+            .iter()
+            .cloned()
+            .partition(|dir| std::path::Path::new(dir).is_dir())
+    }
+
     /// This catalog's per-image cache files.
     pub fn cache(&self) -> crate::cache::CacheManager {
         crate::cache::CacheManager::new(&self.cache_dir_path)

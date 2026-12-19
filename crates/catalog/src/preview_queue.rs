@@ -10,7 +10,7 @@
 //! It reuses PR #149's machinery: the pool is sized by
 //! [`psf_stacking::concurrency::plan_workers`] at [`Priority::Interactive`] (memory-
 //! bounded via a frame probe), and every job holds an
-//! [`AppState::begin_interactive_job`] guard for its lifetime, so background
+//! [`InteractiveWork::begin_named_interactive_job`] guard for its lifetime, so background
 //! pre-generation yields cores + memory to user-driven preview work.
 //!
 //! Because readiness is now observed by a *different* request (via
@@ -25,7 +25,7 @@ use std::time::SystemTime;
 
 use tokio::sync::Semaphore;
 
-use crate::server::state::AppState;
+use psf_guard_core::host::{ComputeBudget, InteractiveWork};
 use psf_stacking::concurrency::{self, Priority, WorkerPolicy};
 
 /// What to generate for a job.
@@ -93,26 +93,6 @@ impl From<psf_guard_core::preview_generation::MasterPreview> for GenJob {
     }
 }
 
-/// The preview's status, queueing it when it is neither drawn nor queued.
-pub(crate) fn generation_status(
-    state: &Arc<AppState>,
-    job: GenJob,
-) -> psf_guard_core::preview_generation::GenerationStatus {
-    use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
-    if let Some(status) = state
-        .image_previews
-        .queue
-        .status_for_source(&job.cache_path, &job.fits_path)
-    {
-        return status;
-    }
-    state.enqueue_preview(job);
-    GenerationStatus {
-        state: GenerationState::Generating,
-        error: None,
-    }
-}
-
 /// Recent-error map cap, so a run of unresolvable frames can't grow it forever.
 const MAX_RECENT_ERRORS: usize = 512;
 const GENERATION_ERROR_MESSAGE: &str =
@@ -153,12 +133,12 @@ struct QueueInner {
     completed_sources: HashMap<PathBuf, SourceFingerprint>,
 }
 
-/// Process-global interactive preview/annotated generation queue. Held on
-/// [`AppState`]; the actual dispatch lives in [`AppState::enqueue_preview`] so
-/// it can take an interactive-job guard from the same `AppState`.
+/// Process-global interactive preview/annotated generation queue, held by
+/// the server. [`PreviewQueue::enqueue`] takes an interactive-job guard from
+/// the server for each job.
 #[derive(Default)]
 pub struct PreviewQueue {
-    inner: Mutex<QueueInner>,
+    inner: Arc<Mutex<QueueInner>>,
     /// Sized lazily on first job (needs a real frame to probe for the memory
     /// ceiling); reused thereafter.
     semaphore: Mutex<Option<Arc<Semaphore>>>,
@@ -179,12 +159,8 @@ impl PreviewQueue {
             .remove(cache_path);
     }
 
-    #[cfg(test)]
-    pub(crate) fn remember_completed_source_for_test(
-        &self,
-        cache_path: PathBuf,
-        source_path: &Path,
-    ) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn remember_completed_source_for_test(&self, cache_path: PathBuf, source_path: &Path) {
         self.inner.lock().unwrap().completed_sources.insert(
             cache_path,
             source_fingerprint(source_path).expect("test source fingerprint"),
@@ -257,17 +233,17 @@ impl PreviewQueue {
     }
 }
 
-impl AppState {
+impl PreviewQueue {
     /// Enqueue a preview/annotated generation job on the bounded interactive
     /// pool. Idempotent: a `cache_path` already present or already in-flight is
     /// a no-op, so the same artifact is never generated twice concurrently and
     /// re-requests are cheap.
-    pub fn enqueue_preview(self: &Arc<Self>, job: GenJob) {
+    pub fn enqueue<H: InteractiveWork + ComputeBudget>(&self, state: &Arc<H>, job: GenJob) {
         let current_source = source_fingerprint(&job.fits_path);
         // Dedup + claim the slot under the lock. `insert` returns false when
         // the path was already in-flight.
         {
-            let mut inner = self.image_previews.queue.inner.lock().unwrap();
+            let mut inner = self.inner.lock().unwrap();
             if job.cache_path.exists()
                 || inner
                     .recent_errors
@@ -282,11 +258,9 @@ impl AppState {
             inner.recent_errors.remove(&job.cache_path);
         }
 
-        let sem = self
-            .image_previews
-            .queue
-            .semaphore(&self.worker_policy(), &job.fits_path);
-        let state = Arc::clone(self);
+        let sem = self.semaphore(&state.worker_policy(), &job.fits_path);
+        let state = Arc::clone(state);
+        let queue = Arc::clone(&self.inner);
         tokio::spawn(async move {
             // Mark interactive-active for the whole job so background pregen
             // yields; drops even if the task is cancelled/panics.
@@ -307,7 +281,7 @@ impl AppState {
                 tokio::task::spawn_blocking(move || generate_with_fingerprint(&job, worker_source))
                     .await;
 
-            let mut inner = state.image_previews.queue.inner.lock().unwrap();
+            let mut inner = queue.lock().unwrap();
             inner.in_flight.remove(&cache_path);
             match outcome {
                 Ok(Ok(())) => {
@@ -333,6 +307,50 @@ impl AppState {
                 ),
             }
         });
+    }
+
+    /// The preview's status, queueing it when it is neither drawn nor queued.
+    pub fn generation_status<H: InteractiveWork + ComputeBudget>(
+        &self,
+        state: &Arc<H>,
+        job: GenJob,
+    ) -> psf_guard_core::preview_generation::GenerationStatus {
+        use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
+        if let Some(status) = self.status_for_source(&job.cache_path, &job.fits_path) {
+            return status;
+        }
+        self.enqueue(state, job);
+        GenerationStatus {
+            state: GenerationState::Generating,
+            error: None,
+        }
+    }
+
+    /// Whether the cached preview at `cache_path` was drawn from the file at
+    /// `source_path` as it is now. A preview of an older file is deleted, and
+    /// the queue forgets it.
+    pub fn tracked_cache_matches_source(
+        &self,
+        cache_path: &std::path::Path,
+        source_path: &std::path::Path,
+    ) -> Result<bool, psf_guard_api::error::AppError> {
+        if !cache_path.is_file() {
+            return Ok(false);
+        }
+        if self.cached_source_matches(cache_path, source_path) {
+            return Ok(true);
+        }
+        if let Err(error) = std::fs::remove_file(cache_path) {
+            tracing::warn!(
+                "Could not invalidate a preview whose delayed source changed: {}",
+                error
+            );
+            return Err(psf_guard_api::error::AppError::InternalError(
+                "Cached preview could not be refreshed".to_string(),
+            ));
+        }
+        self.forget_completed_source(cache_path);
+        Ok(false)
     }
 }
 
@@ -441,40 +459,6 @@ fn generate_preview(
         Some(output.to_string_lossy().into_owned()),
         render,
     )
-}
-
-/// Whether the cached preview at `cache_path` was drawn from the file at
-/// `source_path` as it is now. A preview of an older file is deleted, and
-/// the queue forgets it.
-pub(crate) fn tracked_cache_matches_source(
-    state: &crate::server::state::AppState,
-    cache_path: &std::path::Path,
-    source_path: &std::path::Path,
-) -> Result<bool, psf_guard_api::error::AppError> {
-    if !cache_path.is_file() {
-        return Ok(false);
-    }
-    if state
-        .image_previews
-        .queue
-        .cached_source_matches(cache_path, source_path)
-    {
-        return Ok(true);
-    }
-    if let Err(error) = std::fs::remove_file(cache_path) {
-        tracing::warn!(
-            "Could not invalidate a preview whose delayed source changed: {}",
-            error
-        );
-        return Err(psf_guard_api::error::AppError::InternalError(
-            "Cached preview could not be refreshed".to_string(),
-        ));
-    }
-    state
-        .image_previews
-        .queue
-        .forget_completed_source(cache_path);
-    Ok(false)
 }
 
 #[cfg(test)]

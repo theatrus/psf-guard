@@ -157,7 +157,7 @@ async fn capabilities_and_validation_report_a_partial_data_directory() {
                 .join("cache")
                 .to_string_lossy()
                 .into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
             Some(AstrometryConfig {
                 data_dir: Some(directory.path().to_string_lossy().into_owned()),
                 ..Default::default()
@@ -229,7 +229,7 @@ async fn missing_catalog_is_a_successful_diagnostic_response() {
                 .join("cache")
                 .to_string_lossy()
                 .into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
             Some(AstrometryConfig {
                 objects: Some(
                     directory
@@ -261,7 +261,7 @@ async fn catalog_install_reports_idle_until_started() {
                 .join("cache")
                 .to_string_lossy()
                 .into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
             Some(AstrometryConfig {
                 data_dir: Some(
                     directory

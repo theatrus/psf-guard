@@ -49,17 +49,22 @@ pub async fn get_image_preview(
         if cache_path.exists() {
             return serve_cached_png(&cache_path, &headers).await;
         }
-        state.enqueue_preview(crate::server::preview_queue::GenJob {
-            fits_path: copy.path,
-            cache_path,
-            kind: crate::server::preview_queue::GenKind::Preview {
-                midtone,
-                shadow,
-                max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
-                color,
+        state.image_previews.queue.enqueue(
+            &state,
+            psf_guard_catalog::preview_queue::GenJob {
+                fits_path: copy.path,
+                cache_path,
+                kind: psf_guard_catalog::preview_queue::GenKind::Preview {
+                    midtone,
+                    shadow,
+                    max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(
+                        size,
+                    ),
+                    color,
+                },
+                encoding: state.image_previews.encoding(),
             },
-            encoding: state.image_previews.encoding(),
-        });
+        );
         return Ok(generating_response());
     }
 
@@ -93,28 +98,30 @@ pub async fn get_image_preview(
         return Ok(generating_response());
     }
     if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe
-        && crate::server::preview_queue::tracked_cache_matches_source(
-            &state,
-            &cache_path,
-            &fits_path,
-        )?
+        && state
+            .image_previews
+            .queue
+            .tracked_cache_matches_source(&cache_path, &fits_path)?
     {
         if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
             return serve_cached_png(&cache_path, &headers).await;
         }
         return Ok(generating_response());
     }
-    state.enqueue_preview(crate::server::preview_queue::GenJob {
-        fits_path,
-        cache_path,
-        kind: crate::server::preview_queue::GenKind::Preview {
-            midtone,
-            shadow,
-            max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
-            color,
+    state.image_previews.queue.enqueue(
+        &state,
+        psf_guard_catalog::preview_queue::GenJob {
+            fits_path,
+            cache_path,
+            kind: psf_guard_catalog::preview_queue::GenKind::Preview {
+                midtone,
+                shadow,
+                max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
+                color,
+            },
+            encoding: state.image_previews.encoding(),
         },
-        encoding: state.image_previews.encoding(),
-    });
+    );
     Ok(generating_response())
 }
 

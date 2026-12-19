@@ -4,9 +4,7 @@ pub mod api;
 mod api_types;
 pub mod astrobin_export;
 pub mod auth;
-pub mod autoimport;
 pub mod backup_job;
-pub mod cache_budget;
 pub mod catalog_files;
 pub mod catalog_install;
 pub mod catalog_jobs;
@@ -26,8 +24,6 @@ mod flat_history_tests;
 #[cfg(test)]
 mod flat_measure_tests;
 pub mod handlers;
-pub mod import_job;
-pub mod import_run;
 pub mod imported_copies;
 pub mod jobs;
 pub(crate) mod listener;
@@ -39,7 +35,6 @@ pub mod page_build;
 #[cfg(test)]
 mod pixel_window;
 pub mod preview_pregeneration;
-pub mod preview_queue;
 pub mod previews;
 pub mod processing_settings;
 pub mod processing_setups;
@@ -86,8 +81,8 @@ use crate::server::embedded_static::serve_embedded_file;
 use crate::server::page_build::PageBuild;
 use crate::server::static_file_service::StaticFileService;
 
-use crate::cli::PregenerationConfig;
 use crate::server::state::AppState;
+use psf_guard_catalog::image_previews::PregenerationConfig;
 use tokio::sync::oneshot;
 
 #[derive(Debug, Clone)]
@@ -170,7 +165,7 @@ fn apply_registry_settings(registry: &psf_guard_core::db_registry::DbRegistry) {
     psf_guard_stack_preview::automatic::configure_from_registry(registry.stacking.as_ref());
     psf_guard_core::scoring_defaults::configure(registry.scoring.as_ref());
     psf_guard_quality::star_detection::configure(registry.star_detection.as_ref());
-    cache_budget::configure(registry.storage.as_ref());
+    psf_guard_stack_preview::cache_budget::configure(registry.storage.as_ref());
     noise_model::configure(registry.noise_model.as_ref());
     sky_map_admin::configure(registry.sky_maps.as_ref());
     psf_guard_core::alert_settings::configure(registry.alerts.as_ref());
@@ -522,7 +517,7 @@ async fn run_server_internal(
     }
 
     // Databases that asked for it import new frames on open and on schedule.
-    crate::server::autoimport::spawn(Arc::clone(&state));
+    psf_guard_catalog::autoimport::spawn(Arc::clone(&state));
     psf_guard_sync::ts_sync_run::spawn(Arc::clone(&state));
     // Periodic backups, when Settings turned them on.
     crate::server::backup_job::spawn(Arc::clone(&state));
@@ -595,7 +590,7 @@ async fn run_server_internal(
     }
 
     // Keep the cache's volume under its limit, culling previews first.
-    cache_budget::spawn(&state);
+    psf_guard_stack_preview::cache_budget::spawn(&state);
     // Remove superseded stacks in every database, not only those building.
     psf_guard_stack_preview::spawn_janitor(&state);
     // Scan newly arrived frames where a database asks for it.

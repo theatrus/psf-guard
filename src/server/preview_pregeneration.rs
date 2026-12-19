@@ -28,8 +28,8 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::server::database_context::DatabaseContext;
-use crate::server::preview_queue::{GenJob, GenKind};
 use crate::server::state::AppState;
+use psf_guard_catalog::preview_queue::{GenJob, GenKind};
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::preview_generation::max_dimensions_for_size;
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
@@ -335,7 +335,10 @@ fn may_continue(state: &AppState, ctx: &DatabaseContext, job: &Job, stop: &Stop)
 }
 
 fn room_for_previews(state: &AppState, ctx: &DatabaseContext) -> bool {
-    crate::server::cache_budget::room_for_previews(&state.jobs.cache_budget, &ctx.cache_dir_path)
+    psf_guard_stack_preview::cache_budget::room_for_previews(
+        &state.jobs.cache_budget,
+        &ctx.cache_dir_path,
+    )
 }
 
 /// An image with previews to write. Its database row is read again for its
@@ -627,7 +630,7 @@ fn render(
             kind,
             encoding,
         };
-        match crate::server::preview_queue::generate(&job) {
+        match psf_guard_catalog::preview_queue::generate(&job) {
             Ok(()) => rendered.written += 1,
             Err(error) => {
                 rendered.failed += 1;

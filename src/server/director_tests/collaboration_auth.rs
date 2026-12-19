@@ -24,7 +24,7 @@ pub(super) async fn fixture() -> (tempfile::TempDir, Arc<AppState>, Router, Uuid
     let mut state = AppState::from_databases(
         vec![],
         dir.path().join("cache"),
-        crate::cli::PregenerationConfig::default(),
+        psf_guard_catalog::image_previews::PregenerationConfig::default(),
     )
     .unwrap();
     state

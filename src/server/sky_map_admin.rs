@@ -329,7 +329,7 @@ fn view(state: &AppState) -> SkyMapsView {
         })
         .collect();
     SkyMapsView {
-        free_bytes: crate::server::cache_budget::available_bytes(existing(&own)),
+        free_bytes: psf_guard_stack_preview::cache_budget::available_bytes(existing(&own)),
         sets: install::SETS
             .iter()
             .map(|set: &Set| SetView {
@@ -735,7 +735,7 @@ mod tests {
                 .path()
                 .to_string_lossy()
                 .into_owned(),
-            crate::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap();
         let access = |role| {

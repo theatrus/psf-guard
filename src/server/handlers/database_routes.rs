@@ -182,7 +182,7 @@ mod studio_folder_rename_tests {
             AppState::from_databases(
                 vec![],
                 folder.join("cache").to_string_lossy().into_owned(),
-                crate::cli::PregenerationConfig::default(),
+                psf_guard_catalog::image_previews::PregenerationConfig::default(),
             )
             .unwrap(),
         );
@@ -1043,6 +1043,6 @@ pub async fn create_database_route(
 
     Ok(Json(ApiResponse::success(CreateDatabaseResponse {
         database: summary_of(&state, &ctx),
-        import: crate::server::import_job::progress_snapshot(&ctx.jobs.import_job),
+        import: psf_guard_catalog::import_job::progress_snapshot(&ctx.jobs.import_job),
     })))
 }

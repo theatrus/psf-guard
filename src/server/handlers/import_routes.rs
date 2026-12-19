@@ -173,7 +173,7 @@ pub async fn start_import_route(
     );
     Ok(Json(ApiResponse::success(ImportStatusResponse {
         started,
-        progress: crate::server::import_job::progress_snapshot(&ctx.jobs.import_job),
+        progress: psf_guard_catalog::import_job::progress_snapshot(&ctx.jobs.import_job),
     })))
 }
 
@@ -182,9 +182,9 @@ pub async fn start_import_route(
 pub async fn get_autoimport_status(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-) -> Result<Json<ApiResponse<crate::server::autoimport::AutoImportStatus>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_catalog::autoimport::AutoImportStatus>>, AppError> {
     Ok(Json(ApiResponse::success(
-        state.jobs.autoimport.status(&ctx),
+        state.jobs.catalogs.imports.autoimport.status(&*ctx.0),
     )))
 }
 
@@ -196,11 +196,11 @@ pub async fn run_autoimport_now(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<ImportStatusResponse>>, AppError> {
     let settings = ctx.settings.autoimport.clone().unwrap_or_default();
-    let started = crate::server::autoimport::start(
+    let started = psf_guard_catalog::autoimport::start(
         &state,
-        &ctx.0,
+        ctx.0.clone(),
         &settings,
-        crate::server::autoimport::Reason::Manual,
+        psf_guard_catalog::autoimport::Reason::Manual,
         std::time::Instant::now(),
     )
     .map_err(|error| AppError::BadRequest(error.to_string()))?;
@@ -211,7 +211,7 @@ pub async fn run_autoimport_now(
     }
     Ok(Json(ApiResponse::success(ImportStatusResponse {
         started,
-        progress: crate::server::import_job::progress_snapshot(&ctx.jobs.import_job),
+        progress: psf_guard_catalog::import_job::progress_snapshot(&ctx.jobs.import_job),
     })))
 }
 
@@ -222,8 +222,8 @@ pub async fn stop_import_route(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<bool>> {
-    Json(ApiResponse::success(crate::server::import_job::stop(
-        &state, &ctx,
+    Json(ApiResponse::success(psf_guard_catalog::import_job::stop(
+        &*state, &*ctx.0,
     )))
 }
 
@@ -231,7 +231,7 @@ pub async fn stop_import_route(
 pub async fn get_import_progress(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<ImportStatusResponse>>, AppError> {
-    let progress = crate::server::import_job::progress_snapshot(&ctx.jobs.import_job);
+    let progress = psf_guard_catalog::import_job::progress_snapshot(&ctx.jobs.import_job);
     Ok(Json(ApiResponse::success(ImportStatusResponse {
         started: progress.running,
         progress,
@@ -331,9 +331,9 @@ mod renamed_file_tests {
             only_new: true,
             ..Default::default()
         };
-        let scheduler = crate::server::autoimport::AutoImportScheduler::default();
+        let scheduler = psf_guard_catalog::autoimport::AutoImportScheduler::default();
         let run = || {
-            let claim = crate::server::import_job::try_begin(
+            let claim = psf_guard_catalog::import_job::try_begin(
                 &ctx.jobs.import_job,
                 ctx.image_dirs.clone(),
                 false,
@@ -349,7 +349,7 @@ mod renamed_file_tests {
                 &|| false,
             )
             .unwrap();
-            crate::server::import_job::finish(&ctx.jobs.import_job, claim, None);
+            psf_guard_catalog::import_job::finish(&ctx.jobs.import_job, claim, None);
             outcome
         };
         let old = images.join("Jellyfish_Session_2026-10-27_0051.fits");

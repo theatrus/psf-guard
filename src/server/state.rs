@@ -1,6 +1,6 @@
-use crate::cli::PregenerationConfig;
 use crate::server::database_context::DatabaseContext;
 use anyhow::Result;
+use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::DbEntry;
 use psf_guard_core::slug::compute_default_slug;
 use rusqlite::Connection;
@@ -41,8 +41,8 @@ pub struct AppState {
     /// interactive jobs running now (see [`groups::Work`]).
     pub(crate) work: psf_guard_core::compute::Compute,
     /// How previews are encoded and warmed, and the queue that makes them
-    /// on request (see [`groups::ImagePreviews`]).
-    pub image_previews: groups::ImagePreviews,
+    /// on request (see [`psf_guard_catalog::image_previews::ImagePreviews`]).
+    pub image_previews: psf_guard_catalog::image_previews::ImagePreviews,
     /// The managers of the server's jobs: stacks, workers, imports,
     /// backups, syncs and catalog jobs (see [`groups::Jobs`]).
     pub jobs: groups::Jobs,
@@ -155,7 +155,9 @@ impl AppState {
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
             work: psf_guard_core::compute::Compute::default(),
-            image_previews: groups::ImagePreviews::new(pregeneration_config),
+            image_previews: psf_guard_catalog::image_previews::ImagePreviews::new(
+                pregeneration_config,
+            ),
             jobs: groups::Jobs::default(),
             registry: groups::RegistryFiles::default(),
             access: groups::Access::default(),
@@ -385,7 +387,9 @@ impl AppState {
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
             work: psf_guard_core::compute::Compute::default(),
-            image_previews: groups::ImagePreviews::new(crate::cli::PregenerationConfig::default()),
+            image_previews: psf_guard_catalog::image_previews::ImagePreviews::new(
+                psf_guard_catalog::image_previews::PregenerationConfig::default(),
+            ),
             jobs: groups::Jobs::default(),
             registry: groups::RegistryFiles::default(),
             access: groups::Access::default(),

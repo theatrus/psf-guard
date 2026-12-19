@@ -90,7 +90,7 @@ async fn server_info_exposes_the_configured_site_banner() {
         AppState::from_databases(
             vec![],
             dir.path().join("cache").to_string_lossy().into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );
@@ -129,7 +129,7 @@ async fn crud_lifecycle_adds_uses_and_removes_a_database() {
         AppState::from_databases(
             vec![],
             cache_dir.to_string_lossy().into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );
@@ -328,7 +328,7 @@ async fn add_database_with_invalid_slug_is_rejected() {
         AppState::from_databases(
             vec![],
             cache_dir.to_string_lossy().into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );
@@ -369,7 +369,7 @@ async fn cache_dir_is_per_slug_and_follows_rename() {
         AppState::from_databases(
             vec![],
             cache_root.to_string_lossy().into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );
@@ -437,7 +437,7 @@ async fn crud_returns_403_when_management_flag_is_off() {
         AppState::from_databases(
             vec![],
             cache_dir.to_string_lossy().into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );
@@ -498,7 +498,7 @@ async fn crud_is_disabled_when_no_registry_path_configured() {
         AppState::from_databases(
             vec![],
             cache_dir.to_string_lossy().into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );
@@ -548,7 +548,7 @@ async fn project_lists_include_projects_without_frames() {
         AppState::from_databases(
             vec![],
             cache_root.to_string_lossy().into_owned(),
-            psf_guard::cli::PregenerationConfig::default(),
+            psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .unwrap(),
     );

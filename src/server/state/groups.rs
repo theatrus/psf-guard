@@ -190,57 +190,6 @@ impl RemoteClients {
     }
 }
 
-/// How the server encodes and warms image previews, and the queue that
-/// makes them when a page asks.
-pub struct ImagePreviews {
-    /// How generated previews are encoded. PNG unless the TOML `[server]`
-    /// section asks for JPEG.
-    encoding: RwLock<psf_guard_core::preview_format::PreviewEncoding>,
-    /// Whether previews default to colour when a request does not say. Also
-    /// decides which rendition background pre-generation warms, so the warmed
-    /// cache and the default view stay the same artifact.
-    color_default: RwLock<bool>,
-    /// Which previews background pre-generation makes ahead of a visit.
-    pub pregeneration: crate::cli::PregenerationConfig,
-    /// Bounded, interactive-priority queue for on-demand preview and
-    /// annotated PNG generation (see `preview_queue`). Process-global, so
-    /// total concurrent generation is bounded however many databases are
-    /// loaded.
-    pub queue: crate::server::preview_queue::PreviewQueue,
-}
-
-impl ImagePreviews {
-    pub fn new(pregeneration: crate::cli::PregenerationConfig) -> Self {
-        Self {
-            encoding: RwLock::new(psf_guard_core::preview_format::PreviewEncoding::default()),
-            color_default: RwLock::new(true),
-            pregeneration,
-            queue: crate::server::preview_queue::PreviewQueue::default(),
-        }
-    }
-
-    /// Set how generated previews are encoded (from the TOML `[server]`
-    /// config).
-    pub fn set_encoding(&self, encoding: psf_guard_core::preview_format::PreviewEncoding) {
-        *self.encoding.write().unwrap() = encoding;
-    }
-
-    /// How new previews will be encoded. Artifacts already cached keep the
-    /// format they were written in — see `PreviewFormat::of_path`.
-    pub fn encoding(&self) -> psf_guard_core::preview_format::PreviewEncoding {
-        *self.encoding.read().unwrap()
-    }
-
-    pub fn set_color_default(&self, color: bool) {
-        *self.color_default.write().unwrap() = color;
-    }
-
-    /// Whether a request that says nothing about colour gets it.
-    pub fn color_default(&self) -> bool {
-        *self.color_default.read().unwrap()
-    }
-}
-
 /// The managers of the server's jobs. Each keeps the jobs of one kind: what
 /// runs now, what waits, and what the last run left.
 #[derive(Default)]
@@ -254,8 +203,6 @@ pub struct Jobs {
     /// Workers that run tasks for this server, this server's own included,
     /// and the tasks waiting for one.
     pub workers: crate::server::workers::Workers,
-    /// When each database's automatic import last ran, for the schedule.
-    pub autoimport: crate::server::autoimport::AutoImportScheduler,
     /// Backups from Settings and on a schedule: the run under way and the
     /// last one.
     pub backups: crate::server::backup_job::BackupManager,
@@ -271,7 +218,7 @@ pub struct Jobs {
     /// Previews a person waits for, where the newest request wins.
     pub previews: crate::server::previews::Previews,
     /// What the storage passes keep between passes.
-    pub cache_budget: crate::server::cache_budget::CacheBudget,
+    pub cache_budget: psf_guard_stack_preview::cache_budget::CacheBudget,
     /// What the jobs route keeps between polls.
     pub route_cache: crate::server::jobs::JobsCache,
 }

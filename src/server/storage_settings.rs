@@ -3,7 +3,6 @@
 //! chooses where the cache, stacks and calibration masters go from the next
 //! start on.
 
-use crate::server::cache_budget::{self, VolumeReport};
 use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use axum::{extract::State, Json};
@@ -13,6 +12,7 @@ use psf_guard_core::config::{FolderSource, StorageKind};
 use psf_guard_core::db_registry::{DbRegistry, StorageSettings};
 use psf_guard_core::host::require_registry_path;
 use psf_guard_core::host::update_registry;
+use psf_guard_stack_preview::cache_budget::{self, VolumeReport};
 use psf_stacking::hosted::{overlaps, same_folder};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -188,7 +188,7 @@ pub async fn update_storage_settings(
     cache_budget::configure(storage.as_ref());
     let state_for_pass = Arc::clone(&state);
     let reports = tokio::task::spawn_blocking(move || {
-        let reports = cache_budget::pass_after_limit_change(&state_for_pass);
+        let reports = cache_budget::pass_after_limit_change(&*state_for_pass);
         // WBPP uses the resolved cap on shared volumes. Invalidate older
         // cleanup plans after resolving the new limits and before responding.
         psf_guard_stack_preview::wbpp_storage::policy_changed(&state_for_pass);

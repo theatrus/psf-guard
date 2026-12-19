@@ -1,6 +1,6 @@
 //! Tests of the planner (`psf_guard_director`) running in this server.
+use crate::server::auth;
 use crate::server::state::AppState;
-use crate::{cli::PregenerationConfig, server::auth};
 use axum::{
     body::{to_bytes, Body},
     http::Request,
@@ -13,6 +13,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::auth_registry::{AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord};
 use psf_guard_director::host::Catalog;
 use psf_guard_director::*;

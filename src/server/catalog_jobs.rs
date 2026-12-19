@@ -24,7 +24,7 @@ pub struct CatalogJobRegistry {
     pub(crate) backups: CatalogJobs<crate::server::backup_job::Backups>,
     pub(crate) ts_sync:
         CatalogJobs<psf_guard_sync::ts_sync_run::TsSyncWork<crate::server::state::AppState>>,
-    pub(crate) imports: CatalogJobs<crate::server::import_job::Imports>,
+    pub(crate) imports: psf_guard_catalog::import_host::ImportJobs<AppState>,
     pub(crate) exports: CatalogJobs<crate::server::export_job::Exports>,
     pub(crate) catalog_refresh: CatalogJobs<crate::server::catalog_refresh::CatalogRefresh>,
     pub(crate) pregeneration: CatalogJobs<crate::server::preview_pregeneration::Pregeneration>,
