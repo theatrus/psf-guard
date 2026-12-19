@@ -17,11 +17,12 @@ use axum::extract::State;
 use axum::Json;
 use serde::Deserialize;
 
-use crate::server::registry_edits::{require_database_management_allowed, update_registry};
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::compute::InteractiveJobGuard;
+use psf_guard_core::host::update_registry;
 use psf_guard_workers::remote_work::noise_model::{self, install, Config};
 
 use psf_guard_core::db_registry::NoiseModelSettings;

@@ -29,13 +29,12 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use crate::server::{
-    extract::DbContext,
-    registry_edits::{require_database_management_allowed, update_registry},
-    state::AppState,
+    extract::DbContext, registry_edits::require_database_management_allowed, state::AppState,
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, PixInsightSettings};
+use psf_guard_core::host::update_registry;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_core::wbpp_options::QueuedRun;
 use psf_guard_core::wbpp_options::{WbppFiles, WbppOptions, WbppRun};

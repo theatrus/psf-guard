@@ -26,10 +26,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::server::{extract::DbContext, registry_edits::update_registry, state::AppState};
+use crate::server::{extract::DbContext, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};
+use psf_guard_core::host::update_registry;
 use psf_stacking::calibration::overscan::{OverscanLevel, RigOverscan, SensorRegion};
 use psf_stacking::calibration::rig_filters::RigFilters;
 use psf_stacking::calibration::rules::{self, FieldSpec, RuleValues, SettingKey};

@@ -10,10 +10,11 @@ use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::server::{registry_edits::update_registry, state::AppState};
+use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, ExportSettings};
+use psf_guard_core::host::update_registry;
 use psf_guard_core::wbpp_options::WbppOptions;
 use psf_stacking::hosted::ExportLayout;
 

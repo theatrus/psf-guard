@@ -14,11 +14,11 @@ use super::{
     deliver, Alert, AlertSettings, Destination, MAX_BAD_FRAMES, MAX_MINUTES_BEFORE_DUSK,
     MIN_BAD_FRAMES,
 };
-use crate::server::registry_edits::update_registry;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_core::host::update_registry;
 
 #[derive(Debug, Serialize, schemars::JsonSchema, ts_rs::TS)]
 pub struct AlertSettingsResponse {

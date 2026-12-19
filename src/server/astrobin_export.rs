@@ -19,10 +19,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::server::{extract::DbContext, registry_edits::update_registry, state::AppState};
+use crate::server::{extract::DbContext, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{AstroBinSettings, DbRegistry};
+use psf_guard_core::host::update_registry;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_import::astrobin::{
     AstroBinDetail, AstroBinExport, AstroBinExportRequest, AstroBinFilterEntry, SeenFilter,

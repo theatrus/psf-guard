@@ -3,25 +3,6 @@
 
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
-use psf_guard_core::host::require_registry_path;
-
-/// Load the registry, let `change` edit it, and save it. The registry write
-/// lock is held throughout, so two settings saves never lose one another's
-/// edit. An error from `change` saves nothing.
-pub(crate) async fn update_registry<T>(
-    state: &AppState,
-    change: impl FnOnce(&mut psf_guard_core::db_registry::DbRegistry) -> Result<T, AppError>,
-) -> Result<T, AppError> {
-    let path = require_registry_path(state)?;
-    let _registry_guard = state.registry.write.lock().await;
-    let mut registry = psf_guard_core::db_registry::DbRegistry::load_or_init(&path)
-        .map_err(|error| AppError::InternalError(error.to_string()))?;
-    let value = change(&mut registry)?;
-    registry
-        .save(&path)
-        .map_err(|error| AppError::InternalError(error.to_string()))?;
-    Ok(value)
-}
 
 /// Gate for endpoints that let a caller name a server filesystem path:
 /// registry CRUD, database creation, local export, and folder import. Those

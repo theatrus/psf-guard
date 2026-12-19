@@ -4,7 +4,7 @@
 //! start on.
 
 use crate::server::cache_budget::{self, VolumeReport};
-use crate::server::registry_edits::{require_database_management_allowed, update_registry};
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
@@ -12,6 +12,7 @@ use psf_guard_api::response::ApiResponse;
 use psf_guard_core::config::{FolderSource, StorageKind};
 use psf_guard_core::db_registry::{DbRegistry, StorageSettings};
 use psf_guard_core::host::require_registry_path;
+use psf_guard_core::host::update_registry;
 use psf_stacking::hosted::{overlaps, same_folder};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
