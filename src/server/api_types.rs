@@ -163,7 +163,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<psf_stacking::calibration::ExplainedLight>(),
             declaration::<psf_stacking::calibration::MeasuredAlike>(),
             declaration::<psf_stacking::calibration::RefusedFrames>(),
-            declaration::<crate::server::frame_shapes::FrameSize>(),
+            declaration::<psf_guard_catalog::frame_shapes::FrameSize>(),
             declaration::<psf_guard_quality::sequence_analysis::IssueCategory>(),
             declaration::<psf_guard_quality::sequence_analysis::NormalizedMetrics>(),
             declaration::<psf_guard_quality::sequence_analysis::PointingQuality>(),

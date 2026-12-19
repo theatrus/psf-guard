@@ -172,7 +172,7 @@ pub struct ImageResponse {
     /// (see `frame_shapes`), for shaping its thumbnail. Absent until known.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub frame_size: Option<crate::server::frame_shapes::FrameSize>,
+    pub frame_size: Option<psf_guard_catalog::frame_shapes::FrameSize>,
 }
 
 /// One calibrated or registered copy of a light.

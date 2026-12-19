@@ -71,7 +71,7 @@ pub struct DatabaseContext {
         Arc<Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>>,
     /// Frame sizes by camera setup, for the grid's thumbnails. A setup's
     /// size does not change with the catalog, so a reopen keeps them.
-    pub(crate) frame_shapes: Arc<Mutex<crate::server::frame_shapes::FrameShapes>>,
+    pub(crate) frame_shapes: Arc<Mutex<psf_guard_catalog::frame_shapes::FrameShapes>>,
     pub(crate) organization_mutex: Arc<Mutex<()>>,
     /// What the catalog knows about its files: the folder index, file
     /// checks, and remote-upload verifications.

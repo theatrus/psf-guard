@@ -18,6 +18,7 @@ psf-guard-frames = { path = "../frames" }
 psf-guard-quality = { path = "../quality" }
 psf-guard-stack-preview = { path = "../stack-preview" }
 psf-stacking = { path = "../psf-stacking", features = ["ts"] }
+seiza-image-io.workspace = true
 axum = { version = "0.8", features = ["multipart", "macros"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
@@ -30,6 +31,8 @@ tracing = "0.1"
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
+seiza-fits.workspace = true
+seiza-stacking.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 psf-guard-stack-preview = { path = "../stack-preview", features = ["test-support"] }
 psf-stacking = { path = "../psf-stacking", features = ["ts", "test-support"] }

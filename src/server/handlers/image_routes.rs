@@ -6,7 +6,7 @@ pub async fn get_images(
     ctx: DbContext,
     Query(params): Query<ImageQuery>,
 ) -> Result<Json<ApiResponse<Vec<ImageResponse>>>, AppError> {
-    use crate::server::frame_shapes::{Candidate, SetupKey};
+    use psf_guard_catalog::frame_shapes::{Candidate, SetupKey};
 
     // Read the catalog under the connection's lock, then let it go before
     // any file is touched for the frames' sizes.
@@ -160,7 +160,7 @@ pub async fn get_images(
 
     // One header per camera setup, kept for the life of the server.
     let resolver_ctx = std::sync::Arc::clone(&ctx.0);
-    let sizes = crate::server::frame_shapes::sizes_for(
+    let sizes = psf_guard_catalog::frame_shapes::sizes_for(
         &ctx.frame_shapes,
         candidates,
         move |frame: &Candidate| {
@@ -178,7 +178,7 @@ pub async fn get_images(
         image.frame_size = sizes
             .get(setup)
             .cloned()
-            .map(crate::server::frame_shapes::FrameSize::for_viewer);
+            .map(psf_guard_catalog::frame_shapes::FrameSize::for_viewer);
     }
 
     Ok(Json(ApiResponse::success(response)))
@@ -284,8 +284,8 @@ pub async fn get_image(
     // overscan; one header read tells which.
     let frame_size = match resolved_fits_path.clone() {
         Some(path) => tokio::task::spawn_blocking(move || {
-            crate::server::frame_shapes::read_frame_size(&path)
-                .map(crate::server::frame_shapes::FrameSize::for_viewer)
+            psf_guard_catalog::frame_shapes::read_frame_size(&path)
+                .map(psf_guard_catalog::frame_shapes::FrameSize::for_viewer)
         })
         .await
         .ok()

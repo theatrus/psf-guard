@@ -740,8 +740,9 @@ steps:
    on remote uploads. The server's refresh runs and `frame_files` call it
    through `ctx.files`. A Target Scheduler pull reports its changed rows
    as `RemoteArrival`, so the catalog crate does not depend on sync.
-   Still in the server: building and publishing the directory tree, and
-   the file-cache refresh, which start jobs.
+   The frame sizes for thumbnails (`frame_shapes`) moved with it. Still
+   in the server: building and publishing the directory tree, and the
+   file-cache refresh, which start jobs.
 2. **Work with no server state** (done 2026-12-19): the sky coverage map
    (`sky_coverage`) and fixing a target's position from its frames'
    solves (`target_position`). Both read a catalog through stack
