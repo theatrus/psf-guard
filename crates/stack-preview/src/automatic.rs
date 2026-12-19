@@ -1145,7 +1145,11 @@ fn plan_refresh_mode(
         (images, groups)
     };
     let key_of = |image: &AcquiredImage| StackChannelKey {
-        target_id: if mosaic { -project_id } else { image.target_id.get() },
+        target_id: if mosaic {
+            -project_id
+        } else {
+            image.target_id.get()
+        },
         filter_name: image.filter_name.clone(),
         exposure_group_key: exposure_groups
             .by_image

@@ -557,7 +557,9 @@ fn prepare_search(
         }
         let mut sources = Vec::with_capacity(decisions.len());
         for decision in decisions {
-            let image = images.get(&psf_stacking::ids::ImageId(decision.image_id)).ok_or(AppError::NotFound)?;
+            let image = images
+                .get(&psf_stacking::ids::ImageId(decision.image_id))
+                .ok_or(AppError::NotFound)?;
             let filename =
                 psf_guard_quality::nina_metadata::filename_from_metadata(&image.metadata)
                     .ok_or_else(|| {

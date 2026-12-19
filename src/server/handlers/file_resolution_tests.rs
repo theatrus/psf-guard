@@ -678,7 +678,8 @@ fn expired_remote_arrival_stops_polling_but_keeps_strict_identity() {
         "strict resolution must not consume the preview probe"
     );
 
-    ctx.files.expire_delayed_remote_image_for_test(image.id.get());
+    ctx.files
+        .expire_delayed_remote_image_for_test(image.id.get());
     assert_eq!(
         ctx.files.delayed_file_probe(image.id.get()),
         psf_guard_catalog::files::DelayedFileProbe::NotPending

@@ -348,7 +348,7 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
         // so the refresh never rescans the whole image table per target.
         let images = {
             let db = psf_stacking::db::Database::new(&refresh_conn);
-            db.get_images_by_project_id(project.id).map_err(|e| {
+            db.get_images_by_project_id(project.id.get()).map_err(|e| {
                 anyhow::anyhow!("Failed to get images for project {}: {}", project.id, e)
             })?
         };
@@ -357,7 +357,7 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
             .filter_map(|(image, _, _)| image.acquired_date)
             .max()
         {
-            project_latest_image_updates.insert(project.id, latest);
+            project_latest_image_updates.insert(project.id.get(), latest);
         }
 
         // target_id -> (files found, files missing)
@@ -388,7 +388,7 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
         if project_has_files {
             projects_with_files += 1;
         }
-        project_cache_updates.insert(project.id, project_has_files);
+        project_cache_updates.insert(project.id.get(), project_has_files);
 
         {
             let mut cache = c.files().file_check_cache.write().unwrap();

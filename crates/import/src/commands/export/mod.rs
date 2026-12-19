@@ -533,8 +533,12 @@ pub fn plan_export_in(
     let mut missing_calibration = std::collections::BTreeSet::new();
 
     for (image, _project_name, target_name) in rows {
-        if options.project_id.is_some_and(|id| image.project_id != psf_stacking::ids::ProjectId(id))
-            || options.target_id.is_some_and(|id| image.target_id != psf_stacking::ids::TargetId(id))
+        if options
+            .project_id
+            .is_some_and(|id| image.project_id != psf_stacking::ids::ProjectId(id))
+            || options
+                .target_id
+                .is_some_and(|id| image.target_id != psf_stacking::ids::TargetId(id))
         {
             continue;
         }
@@ -604,7 +608,8 @@ pub fn plan_export_in(
             }
             if let Some(choice) = calibration.flat_choice {
                 flat_changes.insert(choice.change.clone());
-                plan.flat_choices.push((image.id.get(), basename.clone(), choice));
+                plan.flat_choices
+                    .push((image.id.get(), basename.clone(), choice));
             }
             calibration_items.extend(calibration.items);
             plan.kept_out.extend(calibration.kept_out);

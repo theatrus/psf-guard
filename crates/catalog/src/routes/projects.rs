@@ -282,7 +282,11 @@ pub async fn list_projects(
     let projects = projects
         .into_iter()
         .filter(|(project, _)| {
-            listed_project(query.with_frames, &file_existence_map, project.project.id)
+            listed_project(
+                query.with_frames,
+                &file_existence_map,
+                project.project.id.get(),
+            )
         })
         .collect::<Vec<_>>();
     let response: Vec<ProjectResponse> = projects
@@ -293,18 +297,18 @@ pub async fn list_projects(
                 display_project_name(&project.name, &project.profile_id, &ambiguous_names);
 
             ProjectResponse {
-                id: project.id,
+                id: project.id.get(),
                 profile_id: project.profile_id.clone(),
                 profile_name: project_with_profile.profile_name.clone(),
                 name: project.name.clone(),
                 display_name,
                 description: project.description.clone(),
                 has_files: file_existence_map
-                    .get(&project.id)
+                    .get(&project.id.get())
                     .copied()
                     .unwrap_or(false),
                 state,
-                latest_image_date: latest_image_dates.get(&project.id).copied(),
+                latest_image_date: latest_image_dates.get(&project.id.get()).copied(),
                 guid: project.guid.clone(),
             }
         })
@@ -367,7 +371,7 @@ pub async fn list_targets(
     let response: Vec<TargetResponse> = targets
         .into_iter()
         .map(|(target, img_count, accepted, rejected)| TargetResponse {
-            id: target.id,
+            id: target.id.get(),
             name: target.name,
             ra: target.ra,
             dec: target.dec,
@@ -375,7 +379,10 @@ pub async fn list_targets(
             image_count: img_count,
             accepted_count: accepted,
             rejected_count: rejected,
-            has_files: file_existence_map.get(&target.id).copied().unwrap_or(false),
+            has_files: file_existence_map
+                .get(&target.id.get())
+                .copied()
+                .unwrap_or(false),
         })
         .collect();
 
@@ -417,13 +424,16 @@ pub async fn list_all_targets(
 
     let response = targets
         .into_iter()
-        .filter(|target| !cache_ready || file_existence_map.contains_key(&target.id))
+        .filter(|target| !cache_ready || file_existence_map.contains_key(&target.id.get()))
         .map(|target| TargetNavigationResponse {
-            id: target.id,
-            project_id: target.project_id,
+            id: target.id.get(),
+            project_id: target.project_id.get(),
             name: target.name,
             active: target.active,
-            has_files: file_existence_map.get(&target.id).copied().unwrap_or(false),
+            has_files: file_existence_map
+                .get(&target.id.get())
+                .copied()
+                .unwrap_or(false),
         })
         .collect();
 

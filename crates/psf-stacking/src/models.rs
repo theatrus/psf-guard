@@ -8,7 +8,7 @@ pub struct Profile {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Project {
-    pub id: i32,
+    pub id: crate::ids::ProjectId,
     pub profile_id: String,
     pub name: String,
     pub description: Option<String>,
@@ -30,12 +30,12 @@ pub struct ProjectNavigationMetadata {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Target {
-    pub id: i32,
+    pub id: crate::ids::TargetId,
     pub name: String,
     pub active: bool,
     pub ra: Option<f64>,
     pub dec: Option<f64>,
-    pub project_id: i32,
+    pub project_id: crate::ids::ProjectId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guid: Option<String>,
 }
@@ -46,8 +46,8 @@ pub struct Target {
 /// reading coordinates, GUIDs, or the much larger acquisition table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TargetNavigation {
-    pub id: i32,
-    pub project_id: i32,
+    pub id: crate::ids::TargetId,
+    pub project_id: crate::ids::ProjectId,
     pub name: String,
     pub active: bool,
 }
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn test_project_serialization() {
         let project = Project {
-            id: 1,
+            id: crate::ids::ProjectId(1),
             profile_id: "test-profile".to_string(),
             name: "Test Project".to_string(),
             description: Some("A test project".to_string()),
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn test_project_guid_not_serialized_when_none() {
         let project = Project {
-            id: 1,
+            id: crate::ids::ProjectId(1),
             profile_id: "test".to_string(),
             name: "Test".to_string(),
             description: None,
@@ -288,12 +288,12 @@ mod tests {
     #[test]
     fn test_target_with_guid() {
         let target = Target {
-            id: 1,
+            id: crate::ids::TargetId(1),
             name: "M42".to_string(),
             active: true,
             ra: Some(83.8221),
             dec: Some(-5.3911),
-            project_id: 1,
+            project_id: crate::ids::ProjectId(1),
             guid: Some("target-guid-789".to_string()),
         };
 

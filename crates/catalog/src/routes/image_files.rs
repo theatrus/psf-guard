@@ -104,7 +104,10 @@ pub async fn get_image_preview<H: PreviewHost>(
         }
         Err(error) => return Err(error),
     };
-    if !ctx.files().delayed_source_is_stable(image.id.get(), &fits_path) {
+    if !ctx
+        .files()
+        .delayed_source_is_stable(image.id.get(), &fits_path)
+    {
         return Ok(generating_response());
     }
     if delayed_probe == crate::files::DelayedFileProbe::Probe

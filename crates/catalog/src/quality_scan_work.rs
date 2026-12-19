@@ -277,15 +277,12 @@ pub fn scan_target<H: CatalogHost>(
     } else {
         let checks: Vec<_> = candidates
             .iter()
-            .filter(|(img, _, _)| {
-                mapped_sources
-                    .quality_revision(img.id)
-                    .is_none()
-            })
+            .filter(|(img, _, _)| mapped_sources.quality_revision(img.id).is_none())
             .filter_map(|(img, target_name, _)| {
                 let file_only = filename_from_metadata(&img.metadata)?;
                 let measured_from =
-                    scan::valid_entry(ctx.spatial_metrics(), img.id.get(), &file_only)?.source_revision?;
+                    scan::valid_entry(ctx.spatial_metrics(), img.id.get(), &file_only)?
+                        .source_revision?;
                 // Only own-file and calibrated-copy measurements can go stale
                 // this way; a mapped upload has its own revision check.
                 if !(measured_from.starts_with("file:")
@@ -322,9 +319,7 @@ pub fn scan_target<H: CatalogHost>(
                 img.id.get(),
                 file_only.clone(),
                 img.metadata.clone(),
-                mapped_sources
-                    .quality_revision(img.id)
-                    .map(str::to_owned),
+                mapped_sources.quality_revision(img.id).map(str::to_owned),
             ));
         }
         let spatial_cached = !force_spatial

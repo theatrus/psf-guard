@@ -98,7 +98,10 @@ pub async fn get_annotated_image<H: PreviewHost>(
         }
         Err(error) => return Err(error),
     };
-    if !ctx.files().delayed_source_is_stable(image.id.get(), &fits_path) {
+    if !ctx
+        .files()
+        .delayed_source_is_stable(image.id.get(), &fits_path)
+    {
         return Ok(generating_response());
     }
     if delayed_probe == crate::files::DelayedFileProbe::Probe
@@ -223,7 +226,7 @@ pub async fn post_generation_status<H: PreviewHost>(
         )?;
         (
             images.into_iter().map(|i| (i.id.get(), i)).collect(),
-            targets.into_iter().map(|t| (t.id, t.name)).collect(),
+            targets.into_iter().map(|t| (t.id.get(), t.name)).collect(),
             mapped_sources,
         )
     };
@@ -308,10 +311,7 @@ fn status_for_item<H: PreviewHost>(
     let Some(file_only) = filename_from_metadata(&image.metadata) else {
         return err("no filename in metadata");
     };
-    if lookup
-        .mapped_sources
-        .is_invalid(image.id)
-    {
+    if lookup.mapped_sources.is_invalid(image.id) {
         return err("remote image provenance is invalid");
     }
     let mapping_revision = lookup
@@ -420,7 +420,10 @@ fn status_for_item<H: PreviewHost>(
     };
     match source {
         Ok(fits_path) => {
-            if !ctx.files().delayed_source_is_stable(image.id.get(), &fits_path) {
+            if !ctx
+                .files()
+                .delayed_source_is_stable(image.id.get(), &fits_path)
+            {
                 return generating();
             }
             if delayed_probe == crate::files::DelayedFileProbe::Probe {

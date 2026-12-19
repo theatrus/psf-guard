@@ -249,7 +249,13 @@ pub async fn get_image(
 
         // Get project and target names
         let scoped_images = db
-            .query_images_scoped(None, Some(image.project_id.get()), Some(image.target_id.get()), None, 0)
+            .query_images_scoped(
+                None,
+                Some(image.project_id.get()),
+                Some(image.target_id.get()),
+                None,
+                0,
+            )
             .map_err(AppError::db)?;
 
         let (_, proj_name, target_name) = scoped_images
@@ -518,7 +524,10 @@ fn note_grade_changes<H: GradingHost>(
     // light changes none.
     psf_guard_calibration::health::request(state, &ctx.catalog().key());
     let projects: std::collections::HashSet<i32> = match db.get_images_by_ids(image_ids) {
-        Ok(images) => images.into_iter().map(|image| image.project_id.get()).collect(),
+        Ok(images) => images
+            .into_iter()
+            .map(|image| image.project_id.get())
+            .collect(),
         Err(error) => {
             tracing::warn!("could not find the projects of regraded images: {error}");
             return;

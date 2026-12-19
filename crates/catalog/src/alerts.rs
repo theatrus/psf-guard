@@ -454,7 +454,10 @@ fn check_frames(
             let Some(captured) = image.acquired_date else {
                 continue;
             };
-            names.insert(image.target_id.get(), (project_name.clone(), target_name.clone()));
+            names.insert(
+                image.target_id.get(),
+                (project_name.clone(), target_name.clone()),
+            );
             // A rejected frame counts as bad: Target Scheduler's grader
             // rejects frames as they are captured.
             let reason = if image.grading_status == 2 {

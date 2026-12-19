@@ -1901,8 +1901,7 @@ pub(super) fn quality_results(
         for image in group {
             let mut value = extract_light_metrics(image);
             let mapped_source = mapped_sources.get(&image.id.get());
-            let mapped_source_revision =
-                mapped_sources.quality_revision(image.id);
+            let mapped_source_revision = mapped_sources.quality_revision(image.id);
             let framing = framing_by_image.get(&image.id).copied().unwrap_or_default();
             psf_guard_quality::quality_merge::merge_spatial_metrics(
                 &mut value,
@@ -1921,8 +1920,7 @@ pub(super) fn quality_results(
                     // Rotation skew and left out, as in the Sequence view.
                     planned_rotation_deg: framing.planned_rotation,
                     mapped_source_path: mapped_source.map(|source| source.path.as_path()),
-                    mapped_source_invalid: mapped_sources
-                        .is_invalid(image.id),
+                    mapped_source_invalid: mapped_sources.is_invalid(image.id),
                 },
             );
             entries.push(psf_guard_quality::quality_merge::stored_entry_for(

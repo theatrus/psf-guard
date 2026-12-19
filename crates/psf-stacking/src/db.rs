@@ -553,7 +553,7 @@ impl<'a> Database<'a> {
                         active: row.get(2)?,
                         ra: row.get(3)?,
                         dec: row.get(4)?,
-                        project_id,
+                        project_id: crate::ids::ProjectId(project_id),
                         guid,
                     },
                     row.get::<_, i32>(offset)?,     // image_count
@@ -607,7 +607,7 @@ impl<'a> Database<'a> {
                         active: row.get(2)?,
                         ra: row.get(3)?,
                         dec: row.get(4)?,
-                        project_id,
+                        project_id: crate::ids::ProjectId(project_id),
                         guid,
                     },
                     row.get::<_, i32>(offset)?,     // image_count
@@ -1931,8 +1931,10 @@ mod tests {
         .unwrap();
 
         let after = db.get_images_by_ids(&[1, 2, 3]).unwrap();
-        let by_id: std::collections::HashMap<i32, _> =
-            after.into_iter().map(|image| (image.id.get(), image)).collect();
+        let by_id: std::collections::HashMap<i32, _> = after
+            .into_iter()
+            .map(|image| (image.id.get(), image))
+            .collect();
         assert_eq!(by_id[&1].grading_status, 2);
         assert_eq!(by_id[&1].reject_reason.as_deref(), Some("Poor stars"));
         assert_eq!(by_id[&2].grading_status, 2);
@@ -2279,14 +2281,14 @@ mod tests {
             targets,
             vec![
                 TargetNavigation {
-                    id: 10,
-                    project_id: 1,
+                    id: crate::ids::TargetId(10),
+                    project_id: crate::ids::ProjectId(1),
                     name: "Alpha Field".into(),
                     active: true,
                 },
                 TargetNavigation {
-                    id: 20,
-                    project_id: 2,
+                    id: crate::ids::TargetId(20),
+                    project_id: crate::ids::ProjectId(2),
                     name: "Zeta Field".into(),
                     active: false,
                 },

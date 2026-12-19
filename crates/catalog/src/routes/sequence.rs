@@ -55,7 +55,7 @@ pub async fn analyze_sequence(
                 db.get_targets_with_images(project_id)
                     .map_err(AppError::db)?
                     .into_iter()
-                    .map(|(target, _, _, _)| target.id)
+                    .map(|(target, _, _, _)| target.id.get())
                     .collect(),
             ),
             (None, None, true) => None,
@@ -173,8 +173,7 @@ pub async fn analyze_sequence(
         for (img, _project_name, target_name) in &images_data {
             let mut metrics = extract_light_metrics(img);
             let mapped_source = mapped_sources.get(&img.id.get());
-            let mapped_source_revision =
-                mapped_sources.quality_revision(img.id);
+            let mapped_source_revision = mapped_sources.quality_revision(img.id);
             merge_spatial_metrics(
                 &mut metrics,
                 &spatial_store,
@@ -190,8 +189,7 @@ pub async fn analyze_sequence(
                     expected_target: expected_by_image.get(&img.id).copied().flatten(),
                     planned_rotation_deg: planned_rotation_by_image.get(&img.id).copied().flatten(),
                     mapped_source_path: mapped_source.map(|source| source.path.as_path()),
-                    mapped_source_invalid: mapped_sources
-                        .is_invalid(img.id),
+                    mapped_source_invalid: mapped_sources.is_invalid(img.id),
                 },
             );
             // Key on the normalized filter so case or whitespace variants of
@@ -395,8 +393,7 @@ pub async fn get_image_quality(
         for (img, _, _) in &all_filter_images {
             let mut m = extract_light_metrics(img);
             let mapped_source = mapped_sources.get(&img.id.get());
-            let mapped_source_revision =
-                mapped_sources.quality_revision(img.id);
+            let mapped_source_revision = mapped_sources.quality_revision(img.id);
             merge_spatial_metrics(
                 &mut m,
                 &spatial_store,
@@ -412,8 +409,7 @@ pub async fn get_image_quality(
                     expected_target: expected_by_image.get(&img.id).copied().flatten(),
                     planned_rotation_deg: planned_rotation_by_image.get(&img.id).copied().flatten(),
                     mapped_source_path: mapped_source.map(|source| source.path.as_path()),
-                    mapped_source_invalid: mapped_sources
-                        .is_invalid(img.id),
+                    mapped_source_invalid: mapped_sources.is_invalid(img.id),
                 },
             );
             entries.push(stored_entry_for(
