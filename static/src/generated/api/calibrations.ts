@@ -63,6 +63,11 @@ export type CalibrationListFilters = {
   night_from?: string;
   night_to?: string;
   grade?: CalibrationGradeFilter;
+  /**
+   * Keep only frames graded for this reason: the code of the grade's
+   * main finding, such as `dim`.
+   */
+  reason?: string;
   kept_out?: boolean;
   /**
    * Keep only frames shot at this rotator angle, in degrees.
@@ -1368,6 +1373,11 @@ export type CalibrationFacets = {
    * The flats' rotator angles, whole degrees, one per angle.
    */
   rotations: Array<number>;
+  /**
+   * The codes of the main findings that graded frames suspect or poor,
+   * such as `dim`, each once.
+   */
+  reasons: Array<string>;
 };
 
 /**

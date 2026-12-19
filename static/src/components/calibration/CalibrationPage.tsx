@@ -624,6 +624,16 @@ function CalibrationFrames({
       });
     }
   };
+  // Keeping out every frame a filter shows needs a grade or a reason in
+  // the filters, so one click never reaches a whole library.
+  const shownFrames = sessions.data?.frames ?? 0;
+  const canKeepOutAll = canManage && shownFrames > 0 && filters.keptOut !== true
+    && (filters.grade !== undefined || filters.reason !== undefined);
+  const keepOutAll = () => {
+    if (window.confirm(`Keep out ${plural(shownFrames, 'frame')}? They stay in the library. Masters built from them are built again without them.`)) {
+      actions.keepOutMatching.mutate({ filters: listed, expected: shownFrames });
+    }
+  };
   const frameBrowser = (
     <CalibrationFrameBrowser
       dbId={dbId}
@@ -703,7 +713,15 @@ function CalibrationFrames({
                 {sessions.data
                   ? `${plural(sessions.data.total, 'session')} · ${plural(sessions.data.frames, 'frame')}`
                   : 'Loading…'}
+                {canKeepOutAll && (
+                  <button type="button" className="tool-button calibration-count-action"
+                    disabled={actions.pending || sessions.isPlaceholderData || sessions.isFetching}
+                    title="Keep every frame shown out of masters" onClick={keepOutAll}>
+                    Keep out all
+                  </button>
+                )}
               </p>
+              {actions.keepOutError && <p className="calibration-error" role="alert">{actions.keepOutError}</p>}
               {sessions.data && sessions.data.total === 0 && (
                 <p className="calibration-empty">No frames match these filters.</p>
               )}

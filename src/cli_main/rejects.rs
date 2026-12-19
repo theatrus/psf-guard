@@ -17,6 +17,7 @@ pub(super) fn run_move_rejects(args: MoveRejectsArgs) -> Result<()> {
         project,
         target,
         verbose,
+        calibration,
     } = args;
     use crate::commands::reject_archive::{
         ensure_archive_schema, move_rejects, require_target_scheduler_guid, resolve_config,
@@ -48,6 +49,36 @@ pub(super) fn run_move_rejects(args: MoveRejectsArgs) -> Result<()> {
 
     let conn = Connection::open(&entry.db_path)
         .with_context(|| format!("opening database at {}", entry.db_path))?;
+    if calibration {
+        use crate::commands::calibration_archive::{ensure_schema, move_kept_out, MoveOptions};
+        if !dry_run {
+            ensure_schema(&conn)?;
+        }
+        let options = MoveOptions {
+            config: resolve_config(
+                entry.reject_archive.as_ref(),
+                reject_segment.as_deref(),
+                reject_depth,
+                sidecar_exts.as_deref(),
+            )?,
+            dry_run,
+            source_db_slug: entry.id.clone(),
+            verbose,
+        };
+        let summary = move_kept_out(&conn, &entry.image_dirs, &options)?;
+        println!(
+            "\nCalibration archive {}: planned={}, archived={}, already_archived={}, not_found={}, outside_folders={}, occupied={}, errors={}",
+            if dry_run { "(dry-run)" } else { "(live)" },
+            summary.planned,
+            summary.archived,
+            summary.already_archived,
+            summary.not_found_on_disk,
+            summary.outside_folders,
+            summary.occupied,
+            summary.errors,
+        );
+        return Ok(());
+    }
     require_target_scheduler_guid(&conn)?;
     // Dry-run must not write to the DB — defer table creation to live
     // runs. move_rejects tolerates a missing table in dry-run mode.
@@ -97,6 +128,7 @@ pub(super) fn run_restore_rejects(args: RestoreRejectsArgs) -> Result<()> {
         dry_run,
         registry,
         verbose,
+        calibration,
     } = args;
     use crate::commands::reject_archive::{
         require_target_scheduler_guid, restore_rejects, RestoreRejectsOptions,
@@ -120,6 +152,27 @@ pub(super) fn run_restore_rejects(args: RestoreRejectsArgs) -> Result<()> {
 
     let conn = Connection::open(&entry.db_path)
         .with_context(|| format!("opening database at {}", entry.db_path))?;
+    if calibration {
+        use crate::commands::calibration_archive::{restore, RestoreOptions};
+        let summary = restore(
+            &conn,
+            &RestoreOptions {
+                restore_all: all,
+                dry_run,
+            },
+        )?;
+        println!(
+            "\nRestore calibration {}: planned={}, restored={} (with_suffix={}), skipped_still_kept_out={}, missing_archive={}, errors={}",
+            if dry_run { "(dry-run)" } else { "(live)" },
+            summary.planned,
+            summary.restored,
+            summary.restored_with_suffix,
+            summary.skipped_still_kept_out,
+            summary.missing_archive,
+            summary.errors,
+        );
+        return Ok(());
+    }
     require_target_scheduler_guid(&conn)?;
 
     let options = RestoreRejectsOptions {

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
+import type { CalibrationListFilters } from '../../api/types';
 
 export type ValidityChoice = 'both' | 'forward' | 'backward';
 export type QualityChoice = 'use' | 'exclude' | 'clear';
@@ -21,6 +22,11 @@ export function useCalibrationActions(dbId: string) {
       apiClient.setCalibrationQualityOverride(dbId, input.frameUuids, input.choice),
     onSuccess: refresh,
   });
+  const keepOutMatching = useMutation({
+    mutationFn: (input: { filters: CalibrationListFilters; expected: number }) =>
+      apiClient.setMatchingCalibrationQualityOverride(dbId, input.filters, 'exclude', input.expected),
+    onSuccess: refresh,
+  });
   const mark = useMutation({
     mutationFn: (input: { frameUuids: string[]; direction: ValidityChoice }) =>
       apiClient.setCalibrationValidity(dbId, input.frameUuids, input.direction),
@@ -38,12 +44,17 @@ export function useCalibrationActions(dbId: string) {
     onSuccess: refresh,
   });
   const error = choose.error || mark.error || forget.error || clearMasters.error;
+  const keepOutError = keepOutMatching.error;
   return {
     choose,
+    /** Keep out every frame the filters show, on every page. Its error
+     *  shows beside the list, not in a frame's panel. */
+    keepOutMatching,
+    keepOutError: keepOutError instanceof Error ? keepOutError.message : keepOutError ? String(keepOutError) : null,
     mark,
     forget,
     clearMasters,
-    pending: choose.isPending || mark.isPending || forget.isPending || clearMasters.isPending,
+    pending: choose.isPending || keepOutMatching.isPending || mark.isPending || forget.isPending || clearMasters.isPending,
     error: error instanceof Error ? error.message : error ? String(error) : null,
   };
 }

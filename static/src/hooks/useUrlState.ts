@@ -341,6 +341,7 @@ export const CALIBRATION_PARAMS = [
   'calFrom',
   'calTo',
   'calGrade',
+  'calReason',
   'calKept',
   'calMissing',
   'calDupes',

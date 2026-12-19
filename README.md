@@ -972,6 +972,16 @@ psf-guard restore-rejects --db my-db --all
 Archive moves include sidecars and record each source path. Restore never
 overwrites an existing file. See [reject archives](docs/design/reject-archive.md).
 
+Add `--calibration` to move the files of calibration frames you kept out by
+hand, and to bring them back. The frames stay in the library, kept out:
+
+```bash
+psf-guard move-rejects --db my-db --calibration --dry-run
+psf-guard move-rejects --db my-db --calibration
+# After you clear a frame's Keep out, restore its file:
+psf-guard restore-rejects --db my-db --calibration
+```
+
 <a id="syncing-between-machines"></a>
 ## 🔄 Syncing between machines
 
@@ -1134,7 +1144,9 @@ psf-guard export my-db --dest ./stacking --target "M 31" --link  # hardlinks
 
 # Reject archival
 psf-guard move-rejects --db <slug> [--dry-run] [--project NAME] [--target NAME]
+psf-guard move-rejects --db <slug> --calibration [--dry-run]
 psf-guard restore-rejects --db <slug> [--all] [--image-id N] [--dry-run]
+psf-guard restore-rejects --db <slug> --calibration [--all] [--dry-run]
 psf-guard remove-rejects --db <slug> [--days 7] [--project-id N] [--target-id N] [--apply]
 psf-guard restore-removed --db <slug> (--batch ID | --guid GUID...)
 psf-guard list-removed --db <slug>

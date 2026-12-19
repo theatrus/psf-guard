@@ -110,6 +110,18 @@
   font-size: 0.8rem;
 }
 
+/* Keep out all sits at the end of the count line. */
+.calibration-count:has(.calibration-count-action) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.calibration-count-action {
+  flex: none;
+}
+
 /* The sidebar sticks to the top of the page's scroll area at no more than
    its height (the page measures it): its list takes what the toggle, count
    and pager leave and scrolls on its own. */
