@@ -428,7 +428,7 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
      their scanned tree, and the Studio home;
    - plate-solve results and their lock, and the spatial metrics;
    - finding a frame's file, a project's exposure groups, whether the
-     quality analysis runs, and the running outside stacking run.
+     quality analysis runs, and the outside stacking run under way.
    `sky_coverage`'s stack solutions, `resolve_image_meta` and
    `resolve_astrometry_input` take the trait. Host methods that need the
    server's own context for a catalog look it up by slug. Only the route
@@ -465,8 +465,8 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
         path, folders and connection;
       - the catalog's caches: file checks, directory tree, exposure
         groups, frame shapes, plate solves, spatial metrics;
-      - the catalog's jobs: import, export, outside stacking runs, quality backfill and
-        their locks.
+      - the catalog's jobs: import, export, outside stacking runs,
+        quality backfill and their locks.
       The planner and stack previews then take `&Catalog`; `StackCatalog`
       and the planner's `Catalog` trait keep only what reaches a server
       cache, or go when the caches move below the server.
