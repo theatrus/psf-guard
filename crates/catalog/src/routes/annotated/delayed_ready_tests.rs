@@ -8,9 +8,9 @@ use rusqlite::Connection;
 use std::io::Write;
 use std::path::Path as FsPath;
 
-const IMAGE_ID: i32 = 700;
-const PROJECT_ID: i32 = 7;
-const TARGET_ID: i32 = 70;
+const IMAGE_ID: psf_stacking::ids::ImageId = psf_stacking::ids::ImageId(700);
+const PROJECT_ID: psf_stacking::ids::ProjectId = psf_stacking::ids::ProjectId(7);
+const TARGET_ID: psf_stacking::ids::TargetId = psf_stacking::ids::TargetId(70);
 const CAPTURE_TIME: i64 = 1_784_869_200;
 
 fn write_header(path: &FsPath) {
@@ -82,7 +82,7 @@ fn setup() -> (
         let connection = ctx.catalog.db();
         let connection = connection.lock().unwrap();
         Database::new(&connection)
-            .get_images_by_ids(&[psf_stacking::ids::ImageId(IMAGE_ID)])
+            .get_images_by_ids(&[IMAGE_ID])
             .unwrap()
             .pop()
             .unwrap()
@@ -99,8 +99,8 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
     for kind in ["preview", "annotated"] {
         ctx.files.register_remote_image_arrivals(&[RemoteArrival {
             id: IMAGE_ID,
-            project_id: psf_stacking::ids::ProjectId(PROJECT_ID),
-            target_id: psf_stacking::ids::TargetId(TARGET_ID),
+            project_id: PROJECT_ID,
+            target_id: TARGET_ID,
             acquired_date: Some(CAPTURE_TIME),
         }]);
         let cache_path = if kind == "annotated" {
@@ -136,11 +136,11 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
             .image_previews()
             .queue
             .remember_completed_source_for_test(cache_path, &source);
-        assert!(!ctx.files.delayed_source_is_stable(psf_stacking::ids::ImageId(IMAGE_ID), &source));
+        assert!(!ctx.files.delayed_source_is_stable(IMAGE_ID, &source));
 
         let delayed_probe = ctx
             .files
-            .delayed_file_probes_for_batch(&[psf_stacking::ids::ImageId(IMAGE_ID)], MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH)
+            .delayed_file_probes_for_batch(&[IMAGE_ID], MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH)
             [&IMAGE_ID];
         let mut canonical_roots = None;
         let mapped_sources = psf_guard_frames::remote_mappings::MappedLightSources::default();
@@ -153,7 +153,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
             &state,
             &*ctx,
             &GenStatusItem {
-                image_id: psf_stacking::ids::ImageId(IMAGE_ID),
+                image_id: IMAGE_ID,
                 copy: None,
                 kind: Some(kind.to_string()),
                 size: Some("screen".to_string()),
@@ -170,7 +170,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
         assert_eq!(status.state, GenerationState::Ready);
         assert!(canonical_roots.is_some());
         assert_eq!(
-            ctx.files.delayed_file_probe(psf_stacking::ids::ImageId(IMAGE_ID)),
+            ctx.files.delayed_file_probe(IMAGE_ID),
             crate::files::DelayedFileProbe::NotPending
         );
 
@@ -215,11 +215,11 @@ fn delayed_duplicate_descriptors_consume_one_probe_observation() {
     let probes = HashMap::from([(IMAGE_ID, DelayedFileProbe::Probe)]);
     let mut consumed = std::collections::HashSet::new();
     assert_eq!(
-        consume_delayed_batch_probe(&probes, psf_stacking::ids::ImageId(IMAGE_ID), &mut consumed),
+        consume_delayed_batch_probe(&probes, IMAGE_ID, &mut consumed),
         DelayedFileProbe::Probe
     );
     assert_eq!(
-        consume_delayed_batch_probe(&probes, psf_stacking::ids::ImageId(IMAGE_ID), &mut consumed),
+        consume_delayed_batch_probe(&probes, IMAGE_ID, &mut consumed),
         DelayedFileProbe::Wait
     );
 }

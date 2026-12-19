@@ -179,7 +179,7 @@ fn default_true() -> bool {
 /// reads as off.
 pub fn project_scheduling_flags(
     conn: &Connection,
-) -> rusqlite::Result<std::collections::HashMap<i32, (i32, bool)>> {
+) -> rusqlite::Result<std::collections::HashMap<psf_stacking::ids::ProjectId, (i32, bool)>> {
     let column = |name: &str| {
         if has_column(conn, "project", name) {
             format!("COALESCE({name}, 0)")
@@ -503,16 +503,16 @@ fn plans_for_target(
 
 pub async fn get_project_scheduler(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectSchedulerResponse>>, AppError> {
     let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let mut project = project_details(&conn, psf_stacking::ids::ProjectId(project_id))
+    let mut project = project_details(&conn, project_id)
         .map_err(AppError::db)?
         .ok_or_else(|| AppError::BadRequest(format!("project {project_id} not found")))?;
     project.exposure_templates =
-        templates_for_project(&conn, &project.profile_id, psf_stacking::ids::ProjectId(project_id)).map_err(AppError::db)?;
-    project.targets = targets_for_project(&conn, psf_stacking::ids::ProjectId(project_id)).map_err(AppError::db)?;
+        templates_for_project(&conn, &project.profile_id, project_id).map_err(AppError::db)?;
+    project.targets = targets_for_project(&conn, project_id).map_err(AppError::db)?;
     Ok(Json(ApiResponse::success(project)))
 }
 
@@ -717,7 +717,7 @@ pub fn update_target_fields(
 
 pub async fn create_exposure_plan(
     ctx: RouteCatalog,
-    Path((_db_id, target_id)): Path<(String, i32)>,
+    Path((_db_id, target_id)): Path<(String, psf_stacking::ids::TargetId)>,
     Json(req): Json<CreateExposurePlanRequest>,
 ) -> Result<Json<ApiResponse<ExposurePlanResponse>>, AppError> {
     let filter_name = req.filter_name.as_deref().unwrap_or_default().trim();
@@ -843,7 +843,7 @@ pub async fn create_exposure_plan(
     let plan_id = tx.last_insert_rowid() as i32;
     tx.commit().map_err(AppError::db)?;
 
-    let plan = plans_for_target(&conn, psf_stacking::ids::TargetId(target_id))
+    let plan = plans_for_target(&conn, target_id)
         .map_err(AppError::db)?
         .into_iter()
         .find(|plan| plan.id == plan_id)
@@ -1141,11 +1141,11 @@ mod tests {
         assert!(!details.smart_exposure_order);
         // The overview's flags read the same columns, and off when absent.
         assert_eq!(
-            project_scheduling_flags(&conn).unwrap().get(&1),
+            project_scheduling_flags(&conn).unwrap().get(&psf_stacking::ids::ProjectId(1)),
             Some(&(100, false))
         );
         assert_eq!(
-            project_scheduling_flags(&old).unwrap().get(&1),
+            project_scheduling_flags(&old).unwrap().get(&psf_stacking::ids::ProjectId(1)),
             Some(&(0, false))
         );
     }

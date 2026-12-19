@@ -555,7 +555,7 @@ pub struct UpdateTargetRequest {
 /// Body of `POST /api/db/{db_id}/projects/{project_id}/merge`.
 #[derive(Debug, Deserialize)]
 pub struct MergeProjectRequest {
-    pub into_project_id: i32,
+    pub into_project_id: psf_stacking::ids::ProjectId,
 }
 
 /// Result of a merge: how much moved.

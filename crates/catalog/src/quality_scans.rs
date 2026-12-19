@@ -73,7 +73,7 @@ pub struct PersonScan {
 /// The database-wide analysis: the targets it has left to scan.
 pub struct Analysis {
     ctx: Arc<dyn QualityCatalog>,
-    targets: VecDeque<i32>,
+    targets: VecDeque<psf_stacking::ids::TargetId>,
     force: bool,
     fill_metadata: bool,
     runtime: tokio::runtime::Handle,
@@ -137,7 +137,7 @@ impl<H: CatalogHost> CatalogWork for QualityScans<H> {
                 queue.analysis_running = true;
                 Step::Run(Item::Target(AnalysisTarget {
                     ctx: Arc::clone(&analysis.ctx),
-                    target_id: psf_stacking::ids::TargetId(target_id),
+                    target_id: target_id,
                     force: analysis.force,
                     fill_metadata: analysis.fill_metadata,
                     runtime: analysis.runtime.clone(),

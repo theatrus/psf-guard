@@ -8,7 +8,7 @@ fn delayed_arrival_probe_backs_off_expires_and_requires_stability() {
     let tmp = tempfile::tempdir().unwrap();
     let files = CatalogFiles::new();
     files.register_remote_image_arrivals(&[RemoteArrival {
-        id: 500,
+        id: psf_stacking::ids::ImageId(500),
         project_id: psf_stacking::ids::ProjectId(42),
         target_id: psf_stacking::ids::TargetId(84),
         acquired_date: Some(12_345),
@@ -47,24 +47,24 @@ fn delayed_batch_claim_is_bounded_fair_and_does_not_advance_deferred_ids() {
     let files = CatalogFiles::new();
     let changed: Vec<_> = (1..=10)
         .map(|id| RemoteArrival {
-            id,
+            id: ImageId(id),
             project_id: psf_stacking::ids::ProjectId(42),
             target_id: psf_stacking::ids::TargetId(84),
             acquired_date: Some(12_345 + i64::from(id)),
         })
         .collect();
     files.register_remote_image_arrivals(&changed);
-    let ids: Vec<i32> = (1..=10).collect();
+    let ids: Vec<ImageId> = (1..=10).map(ImageId).collect();
 
     let first = files.delayed_file_probes_for_batch(&ids, 8);
-    let first_probes: HashSet<i32> = first
+    let first_probes: HashSet<ImageId> = first
         .iter()
         .filter_map(|(&id, &probe)| (probe == DelayedFileProbe::Probe).then_some(id))
         .collect();
     assert_eq!(first_probes.len(), 8);
 
     let second = files.delayed_file_probes_for_batch(&ids, 8);
-    let second_probes: HashSet<i32> = second
+    let second_probes: HashSet<ImageId> = second
         .iter()
         .filter_map(|(&id, &probe)| (probe == DelayedFileProbe::Probe).then_some(id))
         .collect();
@@ -77,7 +77,7 @@ fn delayed_completion_does_not_remove_a_concurrently_reregistered_arrival() {
     let tmp = tempfile::tempdir().unwrap();
     let files = CatalogFiles::new();
     let changed = [RemoteArrival {
-        id: 500,
+        id: psf_stacking::ids::ImageId(500),
         project_id: psf_stacking::ids::ProjectId(42),
         target_id: psf_stacking::ids::TargetId(84),
         acquired_date: Some(12_345),
@@ -98,7 +98,7 @@ fn delayed_completion_stops_polling_but_retains_identity_marker() {
     let tmp = tempfile::tempdir().unwrap();
     let files = CatalogFiles::new();
     let changed = [RemoteArrival {
-        id: 500,
+        id: psf_stacking::ids::ImageId(500),
         project_id: psf_stacking::ids::ProjectId(42),
         target_id: psf_stacking::ids::TargetId(84),
         acquired_date: Some(12_345),
@@ -124,9 +124,9 @@ fn old_refresh_cannot_publish_after_organization() {
     publish_file_check_cache(
         &cache,
         &additions,
-        HashMap::from([(1, true)]),
-        HashMap::from([(1, 99)]),
-        HashMap::from([(1, true)]),
+        HashMap::from([(psf_stacking::ids::ProjectId(1), true)]),
+        HashMap::from([(psf_stacking::ids::ProjectId(1), 99)]),
+        HashMap::from([(psf_stacking::ids::TargetId(1), true)]),
         0,
     );
     let mut cache = cache.write().unwrap();
@@ -157,7 +157,7 @@ fn cache_publication_keeps_live_late_additions_only() {
 
     let file_cache = RwLock::new(FileCheckCache::new());
     let file_additions = RwLock::new(HashMap::from([(
-        (7, 3),
+        (psf_stacking::ids::ProjectId(7), psf_stacking::ids::TargetId(3)),
         FileCheckAddition {
             has_files: true,
             latest_image_date: Some(99),
@@ -166,9 +166,9 @@ fn cache_publication_keeps_live_late_additions_only() {
     publish_file_check_cache(
         &file_cache,
         &file_additions,
-        HashMap::from([(7, false)]),
+        HashMap::from([(psf_stacking::ids::ProjectId(7), false)]),
         HashMap::new(),
-        HashMap::from([(3, false)]),
+        HashMap::from([(psf_stacking::ids::TargetId(3), false)]),
         0,
     );
     let file_cache = file_cache.read().unwrap();
@@ -241,7 +241,7 @@ fn remote_image_verifications_are_bounded() {
         let mut image_identity = identity.clone();
         image_identity.len = image_id as u64;
         files.record_remote_image_verification(
-            image_id as i32,
+            ImageId(image_id as i32),
             image_identity,
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         );

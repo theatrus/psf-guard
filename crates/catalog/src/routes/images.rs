@@ -231,7 +231,7 @@ struct FrameStatistics {
 
 pub async fn get_image(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
 ) -> Result<Json<ApiResponse<ImageResponse>>, AppError> {
     use psf_guard_quality::image_analysis::FitsImage;
 
@@ -243,7 +243,7 @@ pub async fn get_image(
 
         let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
 
-        let images = db.get_images_by_ids(&[psf_stacking::ids::ImageId(image_id)]).map_err(AppError::db)?;
+        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
 
         let image = images.into_iter().next().ok_or(AppError::NotFound)?;
 
@@ -260,7 +260,7 @@ pub async fn get_image(
 
         let (_, proj_name, target_name) = scoped_images
             .into_iter()
-            .find(|(img, _, _)| img.id == psf_stacking::ids::ImageId(image_id))
+            .find(|(img, _, _)| img.id == image_id)
             .ok_or(AppError::NotFound)?;
 
         let metadata: serde_json::Value = serde_json::from_str(&image.metadata)
@@ -489,7 +489,7 @@ pub(super) async fn image_copies_on_disk(
 pub async fn update_image_grade<H: GradingHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
     Json(request): Json<UpdateGradeRequest>,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     let conn = ctx.catalog().db();
@@ -503,9 +503,9 @@ pub async fn update_image_grade<H: GradingHost>(
         _ => return Err(AppError::BadRequest("Invalid status".to_string())),
     };
 
-    db.update_grading_status(psf_stacking::ids::ImageId(image_id), status, request.reason.as_deref())
+    db.update_grading_status(image_id, status, request.reason.as_deref())
         .map_err(AppError::db)?;
-    note_grade_changes(&state, &*ctx, &db, &[psf_stacking::ids::ImageId(image_id)]);
+    note_grade_changes(&state, &*ctx, &db, &[image_id]);
 
     Ok(Json(ApiResponse::success(())))
 }
@@ -523,10 +523,10 @@ fn note_grade_changes<H: GradingHost>(
     // pass works out only the projects whose key changed, and accepting a
     // light changes none.
     psf_guard_calibration::health::request(state, &ctx.catalog().key());
-    let projects: std::collections::HashSet<i32> = match db.get_images_by_ids(image_ids) {
+    let projects: std::collections::HashSet<psf_stacking::ids::ProjectId> = match db.get_images_by_ids(image_ids) {
         Ok(images) => images
             .into_iter()
-            .map(|image| image.project_id.get())
+            .map(|image| image.project_id)
             .collect(),
         Err(error) => {
             tracing::warn!("could not find the projects of regraded images: {error}");
@@ -594,7 +594,7 @@ pub async fn batch_update_image_grades<H: GradingHost>(
 pub fn apply_grades<H: GradingHost>(
     state: &Arc<H>,
     ctx: &dyn OrganizedCatalog,
-    updates: &[(i32, GradingStatus, Option<String>)],
+    updates: &[(psf_stacking::ids::ImageId, GradingStatus, Option<String>)],
 ) -> Result<BatchGradeResponse, AppError> {
     if updates.is_empty() {
         return Ok(BatchGradeResponse {
@@ -608,7 +608,7 @@ pub fn apply_grades<H: GradingHost>(
 
     // Record what the batch replaces before writing. Chunk the reads to
     // stay far below SQLite's bound-variable limit.
-    let ids: Vec<i32> = updates.iter().map(|(id, _, _)| *id).collect();
+    let ids: Vec<psf_stacking::ids::ImageId> = updates.iter().map(|(id, _, _)| *id).collect();
     let mut previous = Vec::with_capacity(ids.len());
     for chunk in ids.chunks(500) {
         for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {
@@ -622,7 +622,7 @@ pub fn apply_grades<H: GradingHost>(
 
     db.batch_update_grading_status(updates)
         .map_err(AppError::db)?;
-    let changed: Vec<i32> = previous.iter().map(|entry| entry.image_id).collect();
+    let changed: Vec<psf_stacking::ids::ImageId> = previous.iter().map(|entry| entry.image_id).collect();
     note_grade_changes(state, ctx, &db, &changed);
 
     Ok(BatchGradeResponse {

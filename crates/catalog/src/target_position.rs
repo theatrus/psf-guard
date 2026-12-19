@@ -111,7 +111,7 @@ pub struct TargetPositionPreview {
     pub off_target_kept: usize,
     /// The frames counted in `off_target_rejects`.
     #[serde(skip)]
-    pub returning: Vec<i32>,
+    pub returning: Vec<psf_stacking::ids::ImageId>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -228,7 +228,7 @@ pub fn assess(
     stored: Option<SkyPosition>,
     frames: usize,
     solves: &[FrameSolve],
-    off_target: &[i32],
+    off_target: &[psf_stacking::ids::ImageId],
 ) -> TargetPositionPreview {
     let found = agreement(solves);
     let move_arcsec = found
@@ -249,13 +249,13 @@ pub fn assess(
         Some(_) => RepairStatus::Ready,
     };
     // Only a frame that points where the target moves stops being off target.
-    let returning: Vec<i32> = off_target
+    let returning: Vec<psf_stacking::ids::ImageId> = off_target
         .iter()
         .copied()
         .filter(|id| {
             found
                 .as_ref()
-                .is_some_and(|found| found.agreeing.contains(psf_stacking::ids::ImageId(id)))
+                .is_some_and(|found| found.agreeing.contains(id))
         })
         .collect();
     TargetPositionPreview {
@@ -518,10 +518,10 @@ fn current_preview(
 /// target's solved frames place it, and what a move would change.
 pub async fn get_preview(
     ctx: RouteCatalog,
-    AxumPath((_db, target_id)): AxumPath<(String, i32)>,
+    AxumPath((_db, target_id)): AxumPath<(String, psf_stacking::ids::TargetId)>,
 ) -> Result<Json<ApiResponse<TargetPositionPreview>>, AppError> {
     let context = ctx.0.clone();
-    let preview = tokio::task::spawn_blocking(move || current_preview(&*context, psf_stacking::ids::TargetId(target_id)))
+    let preview = tokio::task::spawn_blocking(move || current_preview(&*context, target_id))
         .await
         .map_err(|error| AppError::InternalError(error.to_string()))??;
     Ok(Json(ApiResponse::success(preview)))
@@ -531,12 +531,12 @@ pub async fn get_preview(
 /// stored and measured positions the preview showed.
 pub async fn move_target(
     ctx: RouteCatalog,
-    AxumPath((_db, target_id)): AxumPath<(String, i32)>,
+    AxumPath((_db, target_id)): AxumPath<(String, psf_stacking::ids::TargetId)>,
     Json(request): Json<MoveRequest>,
 ) -> Result<Json<ApiResponse<MoveOutcome>>, AppError> {
     let context = ctx.0.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        let current = current_preview(&*context, psf_stacking::ids::TargetId(target_id))?;
+        let current = current_preview(&*context, target_id)?;
         let applied = {
             let conn = context.catalog().db();
             let conn = conn.lock().map_err(AppError::db)?;
@@ -546,7 +546,7 @@ pub async fn move_target(
             Some(outcome) => Ok::<_, AppError>(outcome),
             // The target moved while its solves were read.
             None => Ok(MoveOutcome::Changed {
-                preview: current_preview(&*context, psf_stacking::ids::TargetId(target_id))?,
+                preview: current_preview(&*context, target_id)?,
             }),
         }
     })

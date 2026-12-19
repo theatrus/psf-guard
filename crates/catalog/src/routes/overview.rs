@@ -37,7 +37,7 @@ pub async fn get_projects_overview(
     let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
 
     // Get file existence map
-    let file_existence_map: std::collections::HashMap<i32, bool> = {
+    let file_existence_map: std::collections::HashMap<psf_stacking::ids::ProjectId, bool> = {
         let cache = ctx.files().file_check_cache.read().unwrap();
         cache.projects_with_files.clone()
     };
@@ -167,7 +167,7 @@ pub async fn get_targets_overview(
     };
 
     // Get file existence map
-    let file_existence_map: std::collections::HashMap<i32, bool> = {
+    let file_existence_map: std::collections::HashMap<psf_stacking::ids::TargetId, bool> = {
         let cache = ctx.files().file_check_cache.read().unwrap();
         cache.targets_with_files.clone()
     };

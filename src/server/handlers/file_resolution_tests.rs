@@ -287,7 +287,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
             )
             .unwrap();
         let images = psf_stacking::db::Database::new(&connection)
-            .get_images_by_ids(&[42])
+            .get_images_by_ids(&[psf_stacking::ids::ImageId(42)])
             .unwrap();
         psf_guard_frames::remote_mappings::mapped_light_sources(
             &connection,
@@ -301,9 +301,9 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
     };
 
     ctx.spatial_metrics.write().unwrap().metrics.insert(
-        42,
+        psf_stacking::ids::ImageId(42),
         psf_guard_quality::spatial_scan::StoredSpatialMetrics {
-            image_id: 42,
+            image_id: psf_stacking::ids::ImageId(42),
             filename: "repeated.fits".into(),
             source_revision: Some(old_revision.clone()),
             detector: psf_guard_quality::frame_stars::QUALITY_DETECTOR.into(),
@@ -335,7 +335,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
         },
     );
     let pending = vec![(
-        42,
+        psf_stacking::ids::ImageId(42),
         "repeated.fits".to_string(),
         metadata.clone(),
         Some(old_revision),
@@ -567,11 +567,11 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     let file_cache_updated_at = {
         let mut cache = ctx.files.file_check_cache.write().unwrap();
         cache.has_initial_data = true;
-        cache.projects_with_files.insert(7, false);
-        cache.targets_with_files.insert(3, false);
+        cache.projects_with_files.insert(psf_stacking::ids::ProjectId(7), false);
+        cache.targets_with_files.insert(psf_stacking::ids::TargetId(3), false);
         cache
             .project_latest_image_dates
-            .insert(7, CAPTURE_TIME - 60);
+            .insert(psf_stacking::ids::ProjectId(7), CAPTURE_TIME - 60);
         cache.last_updated
     };
     std::thread::sleep(Duration::from_millis(5));
@@ -591,10 +591,10 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     }
 
     let cache = ctx.files.file_check_cache.read().unwrap();
-    assert_eq!(cache.projects_with_files.get(&7), Some(&true));
-    assert_eq!(cache.targets_with_files.get(&3), Some(&true));
+    assert_eq!(cache.projects_with_files.get(&psf_stacking::ids::ProjectId(7)), Some(&true));
+    assert_eq!(cache.targets_with_files.get(&psf_stacking::ids::TargetId(3)), Some(&true));
     assert_eq!(
-        cache.project_latest_image_dates.get(&7),
+        cache.project_latest_image_dates.get(&psf_stacking::ids::ProjectId(7)),
         Some(&CAPTURE_TIME)
     );
     assert_eq!(cache.last_updated, file_cache_updated_at);

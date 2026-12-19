@@ -58,7 +58,7 @@ impl StackWork {
     }
 
     #[cfg(test)]
-    pub(super) fn for_projects(projects: impl IntoIterator<Item = i32>) -> Self {
+    pub(super) fn for_projects(projects: impl IntoIterator<Item = psf_stacking::ids::ProjectId>) -> Self {
         Self {
             whole_database: false,
             projects: projects.into_iter().collect(),
@@ -159,13 +159,13 @@ impl TargetMark {
 impl StacksMemory {
     /// Put the announcement of `targets` back as it was `before`, keeping
     /// what this check read.
-    pub(super) fn forget(&mut self, targets: &[i32], before: &StacksMemory) {
+    pub(super) fn forget(&mut self, targets: &[psf_stacking::ids::StackTarget], before: &StacksMemory) {
         self.summary_at = before.summary_at;
         for target in targets {
-            let Some(mark) = self.targets.get_mut(psf_stacking::ids::StackTarget(target)) else {
+            let Some(mark) = self.targets.get_mut(target) else {
                 continue;
             };
-            match before.targets.get(psf_stacking::ids::StackTarget(target)) {
+            match before.targets.get(target) {
                 Some(old) => {
                     mark.announced = old.announced.clone();
                     mark.announced_at = old.announced_at;
@@ -212,7 +212,7 @@ struct Capture {
 fn recent_captures(
     conn: &rusqlite::Connection,
     since: i64,
-) -> rusqlite::Result<BTreeMap<i32, Capture>> {
+) -> rusqlite::Result<BTreeMap<psf_stacking::ids::StackTarget, Capture>> {
     let mut statement = conn.prepare(
         "SELECT ai.targetId, MAX(ai.acquireddate), p.name, p.profileId
          FROM acquiredimage ai JOIN project p ON p.Id = ai.projectId
@@ -221,7 +221,7 @@ fn recent_captures(
     )?;
     let rows = statement.query_map([since], |row| {
         Ok((
-            row.get::<_, i32>(0)?,
+            psf_stacking::ids::StackTarget::from(row.get::<_, psf_stacking::ids::TargetId>(0)?),
             Capture {
                 newest: row.get(1)?,
                 project_name: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
@@ -294,7 +294,7 @@ pub(super) fn check_read(
                 if !settled {
                     continue;
                 }
-                alerts.push(target_alert(ctx, settings, psf_stacking::ids::TargetId(target_id), mark, capture, now));
+                alerts.push(target_alert(ctx, settings, target_id, mark, capture, now));
                 mark.announce(now);
             }
         }
@@ -372,7 +372,7 @@ fn stacks_link(
     settings: &AlertSettings,
     ctx: &dyn StackedCatalog,
     project_id: psf_stacking::ids::ProjectId,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: psf_stacking::ids::StackTarget,
 ) -> Option<String> {
     link(
         settings,
@@ -386,7 +386,7 @@ fn picture(
     ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
     project_id: psf_stacking::ids::ProjectId,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: psf_stacking::ids::StackTarget,
 ) -> Option<std::path::PathBuf> {
     settings
         .sends_to(DestinationKind::Chatstronomy)
@@ -403,7 +403,7 @@ fn picture(
 fn target_alert(
     ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: psf_stacking::ids::StackTarget,
     mark: &TargetMark,
     capture: &Capture,
     now: i64,
@@ -433,14 +433,14 @@ fn target_alert(
 fn summary_alert(
     ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
-    grown: &[i32],
+    grown: &[psf_stacking::ids::StackTarget],
     memory: &StacksMemory,
     captures: &BTreeMap<psf_stacking::ids::StackTarget, Capture>,
     now: i64,
 ) -> Alert {
-    let mut marks: Vec<(i32, &TargetMark)> = grown
+    let mut marks: Vec<(psf_stacking::ids::StackTarget, &TargetMark)> = grown
         .iter()
-        .filter_map(|target_id| Some((*target_id, memory.targets.get(psf_stacking::ids::StackTarget(target_id))?)))
+        .filter_map(|target_id| Some((*target_id, memory.targets.get(target_id)?)))
         .collect();
     // The target that gained the most comes first and gives the picture.
     marks.sort_by(|a, b| {
@@ -453,7 +453,7 @@ fn summary_alert(
         .iter()
         .map(|(target_id, mark)| {
             let project = captures
-                .get(psf_stacking::ids::StackTarget(target_id))
+                .get(target_id)
                 .map(|capture| capture.project_name.as_str())
                 .unwrap_or_default();
             format!(
@@ -480,7 +480,7 @@ fn summary_alert(
         .iter()
         .map(|(target_id, _)| {
             captures
-                .get(psf_stacking::ids::StackTarget(target_id))
+                .get(target_id)
                 .and_then(|capture| capture.profile_id.as_ref())
         })
         .collect();
@@ -492,14 +492,14 @@ fn summary_alert(
     Alert {
         key: AlertKey::Stacks(grown.to_vec()),
         profile_id,
-        preview: picture(ctx, settings, first.project_id, psf_stacking::ids::TargetId(first_target)),
+        preview: picture(ctx, settings, first.project_id, first_target),
         event: "stacks_refreshed",
         title,
         message: lines,
         database: ctx.catalog().name.clone(),
         target: (marks.len() == 1).then(|| first.target_name.clone()),
         filter: None,
-        link: stacks_link(settings, ctx, first.project_id, psf_stacking::ids::TargetId(first_target)),
+        link: stacks_link(settings, ctx, first.project_id, first_target),
         at: rfc3339(now),
     }
 }

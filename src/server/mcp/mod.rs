@@ -2294,11 +2294,15 @@ fn text_result(value: &Value) -> CallToolResult {
 fn capture_times(
     ctx: &DbContext,
     group: &StackGroupStatus,
-) -> Result<(std::collections::HashMap<i32, stacks::Capture>, i64), AppError> {
+) -> Result<(std::collections::HashMap<psf_stacking::ids::ImageId, stacks::Capture>, i64), AppError> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
     let db = psf_stacking::db::Database::new(&conn);
-    let ids: Vec<i32> = group.frames.iter().map(|frame| frame.image_id).collect();
+    let ids: Vec<psf_stacking::ids::ImageId> = group
+        .frames
+        .iter()
+        .map(|frame| psf_stacking::ids::ImageId::from(frame.image_id))
+        .collect();
     let mut captures = std::collections::HashMap::new();
     for chunk in ids.chunks(500) {
         for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {

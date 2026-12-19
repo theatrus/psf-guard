@@ -263,7 +263,7 @@ pub fn scan_target<H: CatalogHost>(
     // once the scan has measurements, they are written back to the DB —
     // unless the caller opted out of metadata writes.
     let fill_metadata = req.fill_metadata.unwrap_or(true);
-    let mut star_fill: Vec<(i32, String, String, Option<String>)> = Vec::new();
+    let mut star_fill: Vec<(psf_stacking::ids::ImageId, String, String, Option<String>)> = Vec::new();
     let mut skipped_cached = 0usize;
     let force_spatial = req.force || req.force_spatial;
     let force_astrometry = req.force || req.force_astrometry;
@@ -738,11 +738,11 @@ pub fn scan_target<H: CatalogHost>(
 /// read is left alone.
 pub fn fill_missing_star_metadata(
     ctx: &dyn QualityCatalog,
-    pending: &[(i32, String, String, Option<String>)],
+    pending: &[(psf_stacking::ids::ImageId, String, String, Option<String>)],
 ) -> usize {
     use psf_guard_quality::spatial_scan as scan;
 
-    let patches: Vec<(i32, &String, String, Option<String>)> = pending
+    let patches: Vec<(psf_stacking::ids::ImageId, &String, String, Option<String>)> = pending
         .iter()
         .filter_map(|(image_id, filename, metadata, mapped_source_revision)| {
             let entry = scan::valid_quality_entry_for_source(
@@ -838,7 +838,7 @@ pub fn fill_missing_star_metadata(
         let db = Database::new(&transaction);
         let mut filled = 0usize;
         for (image_id, expected, updated, expected_mapped_source) in &patches {
-            if mapped_sources.quality_revision(psf_stacking::ids::ImageId(*image_id))
+            if mapped_sources.quality_revision(*image_id)
                 != expected_mapped_source.as_deref()
             {
                 continue;

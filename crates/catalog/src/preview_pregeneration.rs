@@ -373,7 +373,7 @@ struct Pending {
 /// earlier pass found no file for that are still not in the folder index.
 struct Listed {
     pending: Vec<Pending>,
-    still_missing: std::collections::HashMap<i32, String>,
+    still_missing: std::collections::HashMap<psf_stacking::ids::ImageId, String>,
 }
 
 /// The catalog's images whose enabled previews are missing or older than
@@ -575,13 +575,13 @@ struct Rendered {
 fn image_rows(
     ctx: &dyn QualityCatalog,
     batch: &[Pending],
-) -> anyhow::Result<std::collections::HashMap<i32, AcquiredImage>> {
-    let ids: Vec<i32> = batch.iter().map(|image| image.image_id).collect();
+) -> anyhow::Result<std::collections::HashMap<psf_stacking::ids::ImageId, AcquiredImage>> {
+    let ids: Vec<psf_stacking::ids::ImageId> = batch.iter().map(|image| image.image_id).collect();
     let rows = ctx.catalog().with_db(|db| {
         db.get_images_by_ids(&ids)
             .context("reading images for preview pre-generation")
     })?;
-    Ok(rows.into_iter().map(|row| (row.id.get(), row)).collect())
+    Ok(rows.into_iter().map(|row| (row.id, row)).collect())
 }
 
 /// Write the image's previews that are still missing, with cache paths

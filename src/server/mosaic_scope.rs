@@ -13,7 +13,7 @@ use std::collections::HashMap;
 /// GET /api/db/{db}/projects/{project_id}/mosaic
 pub async fn get_project_mosaic(
     ctx: DbContext,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectMosaicResponse>>, AppError> {
     let mosaic = {
         let conn = ctx.db();
@@ -35,8 +35,11 @@ pub async fn get_project_mosaic(
     })))
 }
 
-fn attach_previews(mosaic: &mut ProjectMosaic, mut previews: HashMap<i32, SkyPreview>) {
+fn attach_previews(
+    mosaic: &mut ProjectMosaic,
+    mut previews: HashMap<psf_stacking::ids::StackTarget, SkyPreview>,
+) {
     for panel in &mut mosaic.panels {
-        panel.preview = previews.remove(&panel.target_id);
+        panel.preview = previews.remove(&psf_stacking::ids::StackTarget::from(panel.target_id));
     }
 }

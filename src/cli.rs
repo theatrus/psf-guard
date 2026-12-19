@@ -245,7 +245,7 @@ pub enum Commands {
     /// Manually update the grading status of an image
     UpdateGrade {
         /// Image ID to update
-        id: i32,
+        id: psf_stacking::ids::ImageId,
 
         /// New grading status (pending, accepted, rejected)
         status: String,

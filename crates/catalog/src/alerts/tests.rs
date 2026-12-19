@@ -140,7 +140,7 @@ fn frame(captured: i64, reason: Option<&str>) -> Frame {
     Frame {
         captured,
         reason: reason.map(str::to_owned),
-        image_id: captured as i32,
+        image_id: psf_stacking::ids::ImageId(captured as i32),
     }
 }
 
@@ -517,7 +517,7 @@ fn memory_survives_a_restart() {
     assert_eq!(Memory::load(&path), Memory::default());
     let memory = Memory {
         goals_checked_at: Some(7),
-        complete: [3].into_iter().collect(),
+        complete: [psf_stacking::ids::TargetId(3)].into_iter().collect(),
         bad: [(
             "2:Ha".to_owned(),
             BadAlert {
@@ -552,9 +552,9 @@ fn an_alert_no_destination_took_is_tried_again() {
     // A goal forgotten is announced again.
     let mut goals = Memory {
         goals_checked_at: Some(now),
-        complete: [2].into_iter().collect(),
+        complete: [psf_stacking::ids::TargetId(2)].into_iter().collect(),
         ..Memory::default()
     };
-    goals.forget(&AlertKey::Goal(2), &Memory::default());
+    goals.forget(&AlertKey::Goal(psf_stacking::ids::TargetId(2)), &Memory::default());
     assert!(goals.complete.is_empty());
 }

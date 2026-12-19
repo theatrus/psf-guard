@@ -115,7 +115,7 @@ async fn a_persons_scans_run_before_the_analysis_targets() {
     let mut queue = Queue {
         analysis: Some(Analysis {
             ctx: ctx.clone(),
-            targets: VecDeque::from([1, 2]),
+            targets: VecDeque::from([1, 2].map(psf_stacking::ids::TargetId)),
             force: false,
             fill_metadata: false,
             runtime: runtime.clone(),
@@ -161,7 +161,7 @@ async fn an_analysis_target_stopped_for_a_persons_scan_goes_back_to_the_front() 
     let job = Job::<TestHost>::default();
     job.queue().analysis = Some(Analysis {
         ctx: ctx.clone(),
-        targets: VecDeque::from([2]),
+        targets: VecDeque::from([2].map(psf_stacking::ids::TargetId)),
         force: false,
         fill_metadata: false,
         runtime: runtime.clone(),
@@ -178,7 +178,7 @@ async fn an_analysis_target_stopped_for_a_persons_scan_goes_back_to_the_front() 
     run_analysis_target(&state, &job, target(), &stop);
     assert_eq!(
         job.queue().analysis.as_ref().unwrap().targets,
-        VecDeque::from([1, 2]),
+        VecDeque::from([1, 2].map(psf_stacking::ids::TargetId)),
         "scanned again after the person's scan"
     );
     assert_eq!(
@@ -213,7 +213,7 @@ async fn a_failed_runner_finishes_the_progress_it_left_running() {
         }]),
         analysis: Some(Analysis {
             ctx: ctx.clone(),
-            targets: VecDeque::from([2]),
+            targets: VecDeque::from([2].map(psf_stacking::ids::TargetId)),
             force: false,
             fill_metadata: false,
             runtime,

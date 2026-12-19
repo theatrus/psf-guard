@@ -2912,7 +2912,7 @@ pub fn spawn_janitor<S: StackHost>(state: &Arc<S>) {
 
 /// Move a merged project's stacks onto the project it merged into, so the
 /// sweep does not take them as a gone project's.
-pub fn move_project_stacks(ctx: &dyn StackCatalog, from: i32, to: i32) {
+pub fn move_project_stacks(ctx: &dyn StackCatalog, from: psf_stacking::ids::ProjectId, to: psf_stacking::ids::ProjectId) {
     janitor::move_project_indices(ctx.catalog().stack_root.as_path(), from, to);
 }
 

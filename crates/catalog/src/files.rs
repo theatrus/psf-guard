@@ -54,7 +54,7 @@ impl<T: StackedCatalog + ?Sized> StackedCatalog for Arc<T> {
 /// arrive shortly after the row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteArrival {
-    pub id: i32,
+    pub id: ImageId,
     pub project_id: psf_stacking::ids::ProjectId,
     pub target_id: psf_stacking::ids::TargetId,
     pub acquired_date: Option<i64>,
@@ -250,7 +250,7 @@ pub fn publish_directory_tree_cache(
 
 pub fn publish_file_check_cache(
     cache: &RwLock<FileCheckCache>,
-    additions: &RwLock<HashMap<(i32, i32), FileCheckAddition>>,
+    additions: &RwLock<HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), FileCheckAddition>>,
     projects_with_files: HashMap<psf_stacking::ids::ProjectId, bool>,
     project_latest_image_dates: HashMap<psf_stacking::ids::ProjectId, i64>,
     targets_with_files: HashMap<psf_stacking::ids::TargetId, bool>,
@@ -272,12 +272,12 @@ pub fn publish_file_check_cache(
         if addition.has_files {
             cache.record_resolved_image(project_id, target_id, addition.latest_image_date);
         } else {
-            cache.projects_with_files.entry(psf_stacking::ids::ProjectId(project_id)).or_insert(false);
-            cache.targets_with_files.entry(psf_stacking::ids::TargetId(target_id)).or_insert(false);
+            cache.projects_with_files.entry(project_id).or_insert(false);
+            cache.targets_with_files.entry(target_id).or_insert(false);
             if let Some(acquired_date) = addition.latest_image_date {
                 cache
                     .project_latest_image_dates
-                    .entry(psf_stacking::ids::ProjectId(project_id))
+                    .entry(project_id)
                     .and_modify(|latest| *latest = (*latest).max(acquired_date))
                     .or_insert(acquired_date);
             }
@@ -582,7 +582,7 @@ pub struct CatalogFiles {
     /// merges these just before publishing so it cannot overwrite a late hit.
     pub directory_tree_additions: Arc<RwLock<HashSet<PathBuf>>>,
     /// Navigation facts proven since the current file-cache refresh began.
-    pub file_check_additions: Arc<RwLock<HashMap<(i32, i32), FileCheckAddition>>>,
+    pub file_check_additions: Arc<RwLock<HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), FileCheckAddition>>>,
     /// Images changed by a scheduler pull whose source files may arrive
     /// shortly afterwards. Status polling advances each entry through a
     /// bounded, nonblocking probe schedule; expired entries remain as strict
@@ -856,8 +856,8 @@ impl CatalogFiles {
         if changed_images.is_empty() {
             return;
         }
-        let mut navigation: HashMap<(i32, i32), Option<i64>> = HashMap::new();
-        let mut candidate_dates: HashMap<i32, i64> = HashMap::new();
+        let mut navigation: HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), Option<i64>> = HashMap::new();
+        let mut candidate_dates: HashMap<ImageId, i64> = HashMap::new();
         let mut newest = BinaryHeap::with_capacity(MAX_DELAYED_REMOTE_IMAGES + 1);
         for image in changed_images {
             let (image_id, project_id, target_id) = (image.id, image.project_id, image.target_id);
@@ -901,12 +901,12 @@ impl CatalogFiles {
                             latest_image_date: acquired_date,
                         });
                 }
-                cache.projects_with_files.entry(psf_stacking::ids::ProjectId(project_id)).or_insert(false);
-                cache.targets_with_files.entry(psf_stacking::ids::TargetId(target_id)).or_insert(false);
+                cache.projects_with_files.entry(project_id).or_insert(false);
+                cache.targets_with_files.entry(target_id).or_insert(false);
                 if let Some(acquired_date) = acquired_date {
                     cache
                         .project_latest_image_dates
-                        .entry(psf_stacking::ids::ProjectId(project_id))
+                        .entry(project_id)
                         .and_modify(|latest| *latest = (*latest).max(acquired_date))
                         .or_insert(acquired_date);
                 }
@@ -917,7 +917,7 @@ impl CatalogFiles {
         let mut pending = self.delayed_remote_images.lock().unwrap();
         for Reverse((_, image_id)) in newest {
             pending.insert(
-                ImageId(image_id),
+                image_id,
                 DelayedRemoteImage {
                     expires_at: now + DELAYED_REMOTE_IMAGE_GRACE,
                     next_probe_at: now,
@@ -990,15 +990,15 @@ impl CatalogFiles {
         &self,
         image_ids: &[psf_stacking::ids::ImageId],
         limit: usize,
-    ) -> HashMap<i32, DelayedFileProbe> {
+    ) -> HashMap<ImageId, DelayedFileProbe> {
         let now = Instant::now();
-        let requested: HashSet<i32> = image_ids.iter().copied().collect();
+        let requested: HashSet<ImageId> = image_ids.iter().copied().collect();
         let mut pending = self.delayed_remote_images.lock().unwrap();
 
         let mut result = HashMap::with_capacity(requested.len());
         let mut due = Vec::new();
         for image_id in requested {
-            match pending.get(&ImageId(image_id)) {
+            match pending.get(&image_id) {
                 None => {
                     result.insert(image_id, DelayedFileProbe::NotPending);
                 }
@@ -1016,7 +1016,7 @@ impl CatalogFiles {
         }
         due.sort_unstable();
         for (_, image_id) in due.into_iter().take(limit) {
-            if let Some(arrival) = pending.get_mut(&ImageId(image_id)) {
+            if let Some(arrival) = pending.get_mut(&image_id) {
                 advance_delayed_probe(arrival, now);
                 result.insert(image_id, DelayedFileProbe::Probe);
             }

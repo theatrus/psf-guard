@@ -225,8 +225,8 @@ async fn scoped_status_reports_new_and_outdated_quality_work() {
         let mut store = ctx.spatial_metrics.write().unwrap();
         for i in 0..3i32 {
             store.metrics.insert(
-                i + 1,
-                stored_entry(i + 1, &format!("frame_{i:04}.fits"), 0.02, 0.05),
+                psf_stacking::ids::ImageId(i + 1),
+                stored_entry(psf_stacking::ids::ImageId(i + 1), &format!("frame_{i:04}.fits"), 0.02, 0.05),
             );
         }
     }
@@ -238,7 +238,7 @@ async fn scoped_status_reports_new_and_outdated_quality_work() {
     {
         let ctx = state.get_database("test").unwrap();
         let mut store = ctx.spatial_metrics.write().unwrap();
-        store.metrics.get_mut(&2).unwrap().detector_version =
+        store.metrics.get_mut(&psf_stacking::ids::ImageId(2)).unwrap().detector_version =
             psf_guard_quality::spatial_scan::QUALITY_DETECTOR_VERSION.saturating_sub(1);
     }
 
@@ -435,8 +435,8 @@ async fn scanned_metrics_merge_into_sequence_analysis() {
                 8 => 0.35,
                 _ => 0.02,
             };
-            let entry = stored_entry(i + 1, &format!("frame_{:04}.fits", i), dead, 0.05);
-            store.metrics.insert(i + 1, entry);
+            let entry = stored_entry(psf_stacking::ids::ImageId(i + 1), &format!("frame_{:04}.fits", i), dead, 0.05);
+            store.metrics.insert(psf_stacking::ids::ImageId(i + 1), entry);
         }
     }
 
@@ -503,12 +503,12 @@ async fn legacy_detector_cache_keeps_scheduler_star_metrics() {
         let mut store = ctx.spatial_metrics.write().unwrap();
         for i in 0..10i32 {
             let dead = if matches!(i, 7 | 8) { 0.40 } else { 0.02 };
-            let mut entry = stored_entry(i + 1, &format!("frame_{:04}.fits", i), dead, 0.05);
+            let mut entry = stored_entry(psf_stacking::ids::ImageId(i + 1), &format!("frame_{:04}.fits", i), dead, 0.05);
             entry.detector.clear();
             entry.detector_version = 0;
             entry.star_count = 1;
             entry.avg_hfr = 99.0;
-            store.metrics.insert(i + 1, entry);
+            store.metrics.insert(psf_stacking::ids::ImageId(i + 1), entry);
         }
     }
 
@@ -635,7 +635,7 @@ async fn stale_filename_entries_are_ignored() {
         let mut store = ctx.spatial_metrics.write().unwrap();
         store
             .metrics
-            .insert(1, stored_entry(1, "old_name.fits", 0.9, 0.5));
+            .insert(psf_stacking::ids::ImageId(1), stored_entry(psf_stacking::ids::ImageId(1), "old_name.fits", 0.9, 0.5));
     }
 
     let (status, json) = get_json(app, "/api/db/test/analysis/sequence?target_id=1").await;

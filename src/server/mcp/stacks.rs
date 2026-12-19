@@ -12,7 +12,7 @@ use psf_guard_stack_preview::StackGroupStatus;
 pub(super) struct StackSummary {
     pub job_id: String,
     pub group_index: usize,
-    pub target_id: psf_stacking::ids::TargetId,
+    pub target_id: psf_stacking::ids::StackTarget,
     pub target_name: String,
     pub filter_name: String,
     pub exposure: Option<String>,
@@ -218,7 +218,7 @@ pub(super) fn camera_temp(metadata: &str) -> Option<f64> {
 
 pub(super) fn frame_rows(
     group: &StackGroupStatus,
-    captures: &HashMap<i32, Capture>,
+    captures: &HashMap<psf_stacking::ids::ImageId, Capture>,
     night_of: impl Fn(i64) -> String,
 ) -> Vec<FrameRow> {
     let mut rows: Vec<FrameRow> = group
@@ -226,10 +226,11 @@ pub(super) fn frame_rows(
         .iter()
         .map(|frame| {
             let transform = frame.registered_mapping.as_ref().map(|map| map.transform());
-            let capture = captures.get(&frame.image_id).copied().unwrap_or_default();
+            let image_id = psf_stacking::ids::ImageId::from(frame.image_id);
+            let capture = captures.get(&image_id).copied().unwrap_or_default();
             let at = capture.at;
             FrameRow {
-                image_id: frame.image_id,
+                image_id,
                 night: at.map(&night_of),
                 acquired_unix_seconds: at,
                 camera_temp_c: capture.camera_temp_c,
@@ -461,7 +462,7 @@ mod tests {
 
     fn row(night: &str, at: i64, x: f64, y: f64) -> FrameRow {
         FrameRow {
-            image_id: at as i32,
+            image_id: psf_stacking::ids::ImageId(at as i32),
             night: Some(night.into()),
             acquired_unix_seconds: Some(at),
             camera_temp_c: None,

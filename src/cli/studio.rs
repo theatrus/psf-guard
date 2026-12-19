@@ -20,11 +20,11 @@ pub struct StudioSourcesArgs {
 
     /// The project's ID
     #[arg(long)]
-    pub project: i32,
+    pub project: psf_stacking::ids::ProjectId,
 
     /// The target's ID
     #[arg(long)]
-    pub target: i32,
+    pub target: psf_stacking::ids::TargetId,
 
     /// The channels to take, reference first, such as red,green,blue.
     /// Without this, every channel the target has
@@ -96,11 +96,11 @@ pub struct StudioArgs {
 
     /// The project's ID
     #[arg(long)]
-    pub project: Option<i32>,
+    pub project: Option<psf_stacking::ids::ProjectId>,
 
     /// The target's ID
     #[arg(long)]
-    pub target: Option<i32>,
+    pub target: Option<psf_stacking::ids::TargetId>,
 
     /// With --server: the channels to take, reference first. Without
     /// this, every channel the target has

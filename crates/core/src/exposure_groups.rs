@@ -295,8 +295,8 @@ fn project_key(conn: &Connection, project_id: psf_stacking::ids::ProjectId) -> R
 /// source project has none stored.
 pub fn copy_project_settings(
     conn: &Connection,
-    from_project: i32,
-    to_project: i32,
+    from_project: psf_stacking::ids::ProjectId,
+    to_project: psf_stacking::ids::ProjectId,
 ) -> Result<(), AppError> {
     let exists: bool = conn
         .query_row(
@@ -308,8 +308,8 @@ pub fn copy_project_settings(
     if !exists {
         return Ok(());
     }
-    let from_key = project_key(conn, psf_stacking::ids::ProjectId(from_project))?;
-    let to_key = project_key(conn, psf_stacking::ids::ProjectId(to_project))?;
+    let from_key = project_key(conn, from_project)?;
+    let to_key = project_key(conn, to_project)?;
     let mut statement = conn
         .prepare("PRAGMA table_info(psf_guard_project_processing)")
         .map_err(AppError::db)?;

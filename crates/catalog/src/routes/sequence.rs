@@ -164,11 +164,11 @@ pub async fn analyze_sequence(
 
         // Group by target and filter so project analysis preserves the same
         // comparison boundaries as one-target Sequence analysis.
-        let mut by_group: std::collections::HashMap<(i32, String, String), Vec<_>> =
+        let mut by_group: std::collections::HashMap<(psf_stacking::ids::TargetId, String, String), Vec<_>> =
             std::collections::HashMap::new();
-        let mut entries_by_group: std::collections::HashMap<(i32, String, String), Vec<_>> =
+        let mut entries_by_group: std::collections::HashMap<(psf_stacking::ids::TargetId, String, String), Vec<_>> =
             std::collections::HashMap::new();
-        let mut display_filter_names: std::collections::HashMap<(i32, String, String), String> =
+        let mut display_filter_names: std::collections::HashMap<(psf_stacking::ids::TargetId, String, String), String> =
             std::collections::HashMap::new();
         for (img, _project_name, target_name) in &images_data {
             let mut metrics = extract_light_metrics(img);
@@ -228,7 +228,7 @@ pub async fn analyze_sequence(
                 .unwrap_or_else(|| filter.clone());
             let (scored, rollup) = analyzer.analyze_with_target_filter_rollup(
                 &metrics,
-                psf_stacking::ids::TargetId(target_id),
+                target_id,
                 &target_name,
                 &display_filter,
             );
@@ -275,7 +275,7 @@ pub async fn analyze_sequence(
 
 pub async fn get_image_quality(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
     Query(overrides): Query<psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery>,
 ) -> Result<Json<ApiResponse<crate::api::ImageQualityContextResponse>>, AppError> {
     use psf_guard_quality::sequence_analysis::{
@@ -295,7 +295,7 @@ pub async fn get_image_quality(
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
-        let images = db.get_images_by_ids(&[psf_stacking::ids::ImageId(image_id)]).map_err(AppError::db)?;
+        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
         let target_image = images.into_iter().next().ok_or(AppError::NotFound)?;
 
         // Get target name
@@ -360,7 +360,7 @@ pub async fn get_image_quality(
     if all_filter_images.is_empty() {
         return Ok(Json(ApiResponse::success(
             crate::api::ImageQualityContextResponse {
-                image_id: psf_stacking::ids::ImageId(image_id),
+                image_id: image_id,
                 quality: None,
                 sequence_target_id: None,
                 sequence_filter_name: None,
@@ -434,10 +434,10 @@ pub async fn get_image_quality(
 
     // Find our image in the results
     for seq in &result {
-        if let Some(quality) = seq.images.iter().find(|r| r.image_id == psf_stacking::ids::ImageId(image_id)) {
+        if let Some(quality) = seq.images.iter().find(|r| r.image_id == image_id) {
             return Ok(Json(ApiResponse::success(
                 crate::api::ImageQualityContextResponse {
-                    image_id: psf_stacking::ids::ImageId(image_id),
+                    image_id: image_id,
                     quality: Some(quality.clone()),
                     sequence_target_id: Some(seq.target_id),
                     sequence_filter_name: Some(seq.filter_name.clone()),
@@ -451,7 +451,7 @@ pub async fn get_image_quality(
     // Image was not in any scored sequence (too short, etc.)
     Ok(Json(ApiResponse::success(
         crate::api::ImageQualityContextResponse {
-            image_id: psf_stacking::ids::ImageId(image_id),
+            image_id: image_id,
             quality: None,
             sequence_target_id: Some(seq_target_id),
             sequence_filter_name: Some(filter_name),

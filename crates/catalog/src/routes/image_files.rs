@@ -23,7 +23,7 @@ use std::sync::Arc;
 pub async fn get_image_preview<H: PreviewHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
     Query(options): Query<PreviewOptions>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
@@ -35,7 +35,7 @@ pub async fn get_image_preview<H: PreviewHost>(
         .color
         .unwrap_or_else(|| state.image_previews().color_default());
 
-    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), psf_stacking::ids::ImageId(image_id))?;
+    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
     let mapping_revision = rendered_artifact_mapping_revision(&*ctx.0, &image)?;
     let copy = resolve_copy_async(&ctx.0, &image, options.copy.as_deref()).await?;
     let cache_key = with_copy(
@@ -145,11 +145,11 @@ pub async fn get_image_preview<H: PreviewHost>(
 /// its copies, for the image reviewer's pointer readout.
 pub async fn get_image_window(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
     Query(copy_query): Query<CopyQuery>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
-    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), psf_stacking::ids::ImageId(image_id))?;
+    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
     let path = match resolve_copy_async(&ctx.0, &image, copy_query.copy.as_deref()).await? {
         Some(copy) => copy.path,
         None => find_fits_file_async(&ctx.0, &image, &target_name, &file_only).await?,
@@ -159,7 +159,7 @@ pub async fn get_image_window(
 
 pub async fn get_image_stars(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
     Query(copy_query): Query<CopyQuery>,
 ) -> Result<Json<ApiResponse<StarDetectionResponse>>, AppError> {
     use psf_guard_quality::image_analysis::FitsImage;
@@ -172,7 +172,7 @@ pub async fn get_image_stars(
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
-        let images = db.get_images_by_ids(&[psf_stacking::ids::ImageId(image_id)]).map_err(AppError::db)?;
+        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
 
         let image = images.into_iter().next().ok_or(AppError::NotFound)?;
 

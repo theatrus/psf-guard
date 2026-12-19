@@ -33,14 +33,14 @@ use tokio::io::AsyncReadExt;
 pub async fn get_annotated_image<H: PreviewHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
     Query(options): Query<PreviewOptions>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let size = options.size.as_deref().unwrap_or("screen");
     let max_stars = options.max_stars.unwrap_or(1000) as usize;
 
-    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), psf_stacking::ids::ImageId(image_id))?;
+    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
     let mapping_revision = rendered_artifact_mapping_revision(&*ctx.0, &image)?;
     let copy = resolve_copy_async(&ctx.0, &image, options.copy.as_deref()).await?;
     let cache_key = with_copy(
@@ -175,7 +175,7 @@ pub(super) struct GenerationStatusLookup<'a> {
 }
 
 pub(super) fn consume_delayed_batch_probe(
-    probes: &HashMap<i32, crate::files::DelayedFileProbe>,
+    probes: &HashMap<psf_stacking::ids::ImageId, crate::files::DelayedFileProbe>,
     image_id: psf_stacking::ids::ImageId,
     consumed_probe_ids: &mut std::collections::HashSet<psf_stacking::ids::ImageId>,
 ) -> crate::files::DelayedFileProbe {
@@ -207,10 +207,10 @@ pub async fn post_generation_status<H: PreviewHost>(
     // next poll tick — so a transient lock never collapses into a permanent
     // per-tile "error"; only an id genuinely absent from the results is
     // terminal.
-    let ids: Vec<i32> = req.requests.iter().map(|r| r.image_id).collect();
+    let ids: Vec<psf_stacking::ids::ImageId> = req.requests.iter().map(|r| r.image_id).collect();
     let (images_by_id, target_names, mapped_sources): (
-        HashMap<i32, psf_stacking::models::AcquiredImage>,
-        HashMap<i32, String>,
+        HashMap<psf_stacking::ids::ImageId, psf_stacking::models::AcquiredImage>,
+        HashMap<psf_stacking::ids::TargetId, String>,
         psf_guard_frames::remote_mappings::MappedLightSources,
     ) = {
         let conn = ctx.catalog().db();
@@ -225,8 +225,8 @@ pub async fn post_generation_status<H: PreviewHost>(
             images.iter(),
         )?;
         (
-            images.into_iter().map(|i| (i.id.get(), i)).collect(),
-            targets.into_iter().map(|t| (t.id.get(), t.name)).collect(),
+            images.into_iter().map(|i| (i.id, i)).collect(),
+            targets.into_iter().map(|t| (t.id, t.name)).collect(),
             mapped_sources,
         )
     };
@@ -495,7 +495,7 @@ pub struct PsfMultiOptions {
 
 pub async fn get_psf_visualization(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
     Query(options): Query<PsfMultiOptions>,
 ) -> Result<impl IntoResponse, AppError> {
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -510,7 +510,7 @@ pub async fn get_psf_visualization(
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
-        let images = db.get_images_by_ids(&[psf_stacking::ids::ImageId(image_id)]).map_err(AppError::db)?;
+        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
 
         let image = images.into_iter().next().ok_or(AppError::NotFound)?;
 

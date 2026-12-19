@@ -28,7 +28,7 @@ fn dithered_from(first: i32, center: SkyPosition, count: usize) -> Vec<FrameSolv
         .map(|i| {
             let step = (i as f64 - count as f64 / 2.0) * 4.0 / 3600.0;
             solve(
-                psf_stacking::ids::ImageId(first) + i as i32,
+                psf_stacking::ids::ImageId(first + i as i32),
                 center.ra_deg + step,
                 center.dec_deg - step / 2.0,
             )
@@ -46,7 +46,7 @@ fn the_frames_agree_on_their_center_and_leave_an_outlier_out() {
     let mut solves = dithered(FRAMES, 9);
     solves.push(solve(psf_stacking::ids::ImageId(10), FRAMES.ra_deg + 1.0, FRAMES.dec_deg));
     let found = agreement(&solves).unwrap();
-    assert_eq!(found.agreeing, (1..=9).collect::<Vec<_>>());
+    assert_eq!(found.agreeing, (1..=9).map(psf_stacking::ids::ImageId).collect::<Vec<_>>());
     assert!(separation_arcsec(found.center, FRAMES) < 5.0, "{found:?}");
     assert!(found.spread_arcsec < 30.0, "{found:?}");
     assert_eq!(found.short_side_arcsec, SHORT_SIDE);
@@ -77,7 +77,7 @@ fn a_target_stored_where_the_mount_said_is_offered_a_move_to_its_frames() {
         12,
         &dithered(FRAMES, 10),
         // Frame 11 has no solve, so nothing shows it is on target.
-        &[1, 2, 3, 4, 11],
+        &[1, 2, 3, 4, 11].map(psf_stacking::ids::ImageId),
     );
     assert_eq!(preview.status, RepairStatus::Ready);
     assert_eq!(
@@ -131,7 +131,7 @@ fn frames_that_point_at_several_places_name_no_center() {
 
 #[test]
 fn a_target_without_solves_cannot_be_measured() {
-    let preview = assess(psf_stacking::ids::TargetId(7), "M".into(), Some(MOUNT), 10, &[], &[1, 2, 3]);
+    let preview = assess(psf_stacking::ids::TargetId(7), "M".into(), Some(MOUNT), 10, &[], &[psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3)]);
     assert_eq!(preview.status, RepairStatus::NoSolves);
     assert_eq!(preview.measured, None);
     assert_eq!(preview.move_arcsec, None);
@@ -159,7 +159,7 @@ fn catalog() -> Connection {
 
 fn ready(conn: &Connection) -> TargetPositionPreview {
     let (name, stored) = stored_target(conn, psf_stacking::ids::TargetId(7)).unwrap().unwrap();
-    assess(psf_stacking::ids::TargetId(7), name, stored, 4, &dithered(FRAMES, 4), &[1])
+    assess(psf_stacking::ids::TargetId(7), name, stored, 4, &dithered(FRAMES, 4), &[psf_stacking::ids::ImageId(1)])
 }
 
 fn grades(conn: &Connection) -> Vec<(i32, i32, Option<String>)> {
@@ -216,7 +216,7 @@ fn a_frame_rejected_as_off_target_that_points_elsewhere_keeps_its_reject() {
     // that agree.
     let mut solves = dithered_from(2, FRAMES, 8);
     solves.push(solve(psf_stacking::ids::ImageId(1), FRAMES.ra_deg + 1.0, FRAMES.dec_deg));
-    let preview = assess(psf_stacking::ids::TargetId(7), name, stored, 9, &solves, &[1]);
+    let preview = assess(psf_stacking::ids::TargetId(7), name, stored, 9, &solves, &[psf_stacking::ids::ImageId(1)]);
     assert_eq!(preview.status, RepairStatus::Ready);
     assert_eq!(
         (preview.off_target_rejects, preview.off_target_kept),
@@ -280,7 +280,7 @@ fn a_target_edited_while_its_solves_were_read_is_measured_again() {
 fn a_target_already_at_its_frames_is_not_moved() {
     let conn = catalog();
     let (name, _) = stored_target(&conn, psf_stacking::ids::TargetId(7)).unwrap().unwrap();
-    let preview = assess(psf_stacking::ids::TargetId(7), name, Some(FRAMES), 4, &dithered(FRAMES, 4), &[1]);
+    let preview = assess(psf_stacking::ids::TargetId(7), name, Some(FRAMES), 4, &dithered(FRAMES, 4), &[psf_stacking::ids::ImageId(1)]);
     let request = MoveRequest {
         from: preview.stored,
         to: preview.measured.unwrap(),

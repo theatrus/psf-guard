@@ -58,7 +58,7 @@ impl Catalog for DatabaseContext {
         project: psf_stacking::ids::ProjectId,
         target: psf_stacking::ids::TargetId,
     ) -> Vec<StackOutput> {
-        psf_guard_stack_preview::contribution_outputs(self, project, target)
+        psf_guard_stack_preview::contribution_outputs(self, project, psf_stacking::ids::StackTarget::from(target))
             .into_iter()
             .map(|(output, path)| StackOutput {
                 group: serde_json::to_value(&output.group).unwrap_or_default(),

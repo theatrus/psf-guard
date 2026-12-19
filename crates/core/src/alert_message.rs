@@ -12,9 +12,9 @@ pub enum AlertKey {
     /// A target and filter's bad frames: `target:filter`.
     BadFrames(String),
     /// A target's goal.
-    Goal(i32),
+    Goal(psf_stacking::ids::TargetId),
     /// The targets a stacks-refreshed message announced.
-    Stacks(Vec<i32>),
+    Stacks(Vec<psf_stacking::ids::StackTarget>),
     /// A rig's plan for tonight. Its memory is the timer's own.
     TonightsPlan,
     Test,

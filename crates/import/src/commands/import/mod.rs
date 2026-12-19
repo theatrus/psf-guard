@@ -304,9 +304,9 @@ pub struct ImportOutcome {
     pub attach_summaries: Vec<AttachSummary>,
     /// Target row ids created by this import (live runs only). An opt-in
     /// database quality job can scan these after the import completes.
-    pub created_target_ids: Vec<i32>,
+    pub created_target_ids: Vec<psf_stacking::ids::TargetId>,
     /// Existing target ids that gained frames (live runs only).
-    pub attached_target_ids: Vec<i32>,
+    pub attached_target_ids: Vec<psf_stacking::ids::TargetId>,
 }
 
 /// The key a rig is told apart by when the catalog learns it.
@@ -798,7 +798,7 @@ pub fn import_frames(
                 continue;
             }
             outcome.attached += attached.frames;
-            outcome.attached_target_ids.push(target.id as i32);
+            outcome.attached_target_ids.push(psf_stacking::ids::TargetId(target.id as i32));
             outcome.attach_summaries.push(AttachSummary {
                 project: target.project_name.clone(),
                 target: target.name.clone(),
@@ -872,7 +872,7 @@ pub fn import_frames(
         for target in &project.targets {
             let target_id = insert_target(&tx, target, project_id)?;
             outcome.targets_created += 1;
-            outcome.created_target_ids.push(target_id as i32);
+            outcome.created_target_ids.push(psf_stacking::ids::TargetId(target_id as i32));
 
             // One plan per template and length: two groups of lights that
             // land on one template, as two gains on a template left at the
@@ -3442,7 +3442,7 @@ mod tests {
         assert_eq!(outcome.attach_summaries.len(), 1);
         assert_eq!(outcome.attach_summaries[0].matched_by, "name");
         assert_eq!(outcome.attach_summaries[0].target, "M31");
-        assert_eq!(outcome.attached_target_ids, vec![20]);
+        assert_eq!(outcome.attached_target_ids, [psf_stacking::ids::TargetId(20)]);
 
         let (project_id, target_id, profile): (i64, i64, String) = conn
             .query_row(

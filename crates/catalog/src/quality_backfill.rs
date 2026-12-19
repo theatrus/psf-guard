@@ -13,7 +13,7 @@ pub struct QualityBackfillProgress {
     pub force: bool,
     pub total_targets: usize,
     pub processed_targets: usize,
-    pub current_target_id: Option<i32>,
+    pub current_target_id: Option<psf_stacking::ids::TargetId>,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
 }

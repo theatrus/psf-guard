@@ -330,7 +330,7 @@ impl Memory {
                 }
             },
             AlertKey::Goal(target_id) => {
-                self.complete.remove(psf_stacking::ids::TargetId(target_id));
+                self.complete.remove(target_id);
             }
             AlertKey::Stacks(targets) => self.stacks.forget(targets, &before.stacks),
             AlertKey::TonightsPlan | AlertKey::Test => {}
@@ -411,7 +411,7 @@ fn check_frames(
     let mut statement = conn.prepare(
         "SELECT DISTINCT projectId, targetId FROM acquiredimage WHERE acquireddate >= ?",
     )?;
-    let recent: Vec<(i32, i32)> = statement
+    let recent: Vec<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId)> = statement
         .query_map([now - NIGHT], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     memory
@@ -420,7 +420,7 @@ fn check_frames(
     if recent.is_empty() {
         return Ok(Vec::new());
     }
-    let mut targets_by_project: BTreeMap<i32, BTreeSet<i32>> = BTreeMap::new();
+    let mut targets_by_project: BTreeMap<psf_stacking::ids::ProjectId, BTreeSet<psf_stacking::ids::TargetId>> = BTreeMap::new();
     for (project_id, target_id) in recent {
         targets_by_project
             .entry(project_id)
@@ -431,7 +431,7 @@ fn check_frames(
     let mut alerts = Vec::new();
     for (project_id, targets) in targets_by_project {
         let images: Vec<_> = db
-            .get_images_by_project_id(psf_stacking::ids::ProjectId(project_id))?
+            .get_images_by_project_id(project_id)?
             .into_iter()
             .filter(|(image, _, _)| targets.contains(&image.target_id))
             .collect();
@@ -448,8 +448,8 @@ fn check_frames(
             .into_iter()
             .map(|result| (result.image_id, result))
             .collect();
-        let mut frames: BTreeMap<(i32, String), Vec<Frame>> = BTreeMap::new();
-        let mut names: HashMap<i32, (String, String)> = HashMap::new();
+        let mut frames: BTreeMap<(psf_stacking::ids::TargetId, String), Vec<Frame>> = BTreeMap::new();
+        let mut names: HashMap<psf_stacking::ids::TargetId, (String, String)> = HashMap::new();
         for (image, project_name, target_name) in &images {
             let Some(captured) = image.acquired_date else {
                 continue;
@@ -485,7 +485,7 @@ fn check_frames(
             if now - streak.newest > FRESH {
                 continue;
             }
-            let key = bad_frames_key(psf_stacking::ids::TargetId(target_id), &filter);
+            let key = bad_frames_key(target_id, &filter);
             let repeat = memory.bad.get(&key).is_some_and(|last| {
                 // A streak that began at or before the last alert's newest
                 // frame had no passing frame since: it is the same streak.
@@ -629,8 +629,8 @@ fn bad_frames_key(target_id: psf_stacking::ids::TargetId, filter: &str) -> Strin
 fn bad_frames_alert(
     ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
-    (project_id, project_name): (i32, &str),
-    (target_id, target_name): (i32, &str),
+    (project_id, project_name): (psf_stacking::ids::ProjectId, &str),
+    (target_id, target_name): (psf_stacking::ids::TargetId, &str),
     filter: &str,
     streak: &Streak,
     now: i64,
@@ -648,7 +648,7 @@ fn bad_frames_alert(
         format!("{minutes_ago} minutes ago")
     };
     Alert {
-        key: AlertKey::BadFrames(bad_frames_key(psf_stacking::ids::TargetId(target_id), filter)),
+        key: AlertKey::BadFrames(bad_frames_key(target_id, filter)),
         profile_id: None,
         preview: None,
         event: "frames_turning_bad",
@@ -719,9 +719,9 @@ fn target_goals(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<TargetGoal>
     ))?;
     let rows = statement.query_map([], |row| {
         Ok((
-            row.get::<_, i32>(0)?,
+            row.get::<_, psf_stacking::ids::TargetId>(0)?,
             row.get::<_, String>(1)?,
-            row.get::<_, i32>(2)?,
+            row.get::<_, psf_stacking::ids::ProjectId>(2)?,
             row.get::<_, String>(3)?,
             row.get::<_, String>(4)?,
             row.get::<_, i32>(5)?,
@@ -742,13 +742,13 @@ fn target_goals(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<TargetGoal>
             profile_id,
         ) = row?;
         match targets.last_mut() {
-            Some(target) if target.target_id == psf_stacking::ids::TargetId(target_id) => {
+            Some(target) if target.target_id == target_id => {
                 target.plans.push((filter, desired, accepted));
             }
             _ => targets.push(TargetGoal {
-                target_id: psf_stacking::ids::TargetId(target_id),
+                target_id,
                 target_name,
-                project_id: psf_stacking::ids::ProjectId(project_id),
+                project_id,
                 project_name,
                 profile_id,
                 plans: vec![(filter, desired, accepted)],
@@ -768,7 +768,7 @@ fn check_goals(
     let complete: BTreeSet<psf_stacking::ids::TargetId> = targets
         .iter()
         .filter(|target| target.complete())
-        .map(|target| target.target_id.get())
+        .map(|target| target.target_id)
         .collect();
     let baseline = memory
         .goals_checked_at

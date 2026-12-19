@@ -38,7 +38,7 @@ fn write_stack(cache: &std::path::Path, project_row: i64, target_id: i64, solved
     // A north-up, east-left solve one arcsecond per pixel, centered near the panel.
     let analysis = AstrometryAnalysis {
         camera: None,
-        image_id: 42,
+        image_id: psf_stacking::ids::ImageId(42),
         status: AstrometryAnalysisStatus::Solved,
         mode: Some(AstrometrySolveMode::Hinted),
         hint_source: None,
@@ -525,7 +525,7 @@ async fn a_shot_panel_is_measured_from_its_frames_and_its_lock_holds_it() {
     for (id, n, angle) in [(101, 1, 26.0), (102, 2, 26.4)] {
         persist_solve(
             &cache,
-            id,
+            psf_stacking::ids::ImageId(id),
             &dir.join(format!("frame-{n}.fits")),
             (200, 150),
             36.0,
@@ -577,7 +577,7 @@ async fn a_shot_panel_is_measured_from_its_frames_and_its_lock_holds_it() {
     // the body still has the old one.
     persist_solve(
         &cache,
-        102,
+        psf_stacking::ids::ImageId(102),
         &dir.join("frame-2.fits"),
         (200, 150),
         36.0,

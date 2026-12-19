@@ -79,10 +79,10 @@ impl Catalog {
     }
 }
 
-fn stacks(project_id: psf_stacking::ids::ProjectId, target_id: psf_stacking::ids::TargetId, name: &str, filters: &[(&str, f64)]) -> TargetStacks {
+fn stacks(project_id: i32, target_id: i32, name: &str, filters: &[(&str, f64)]) -> TargetStacks {
     TargetStacks {
-        project_id,
-        target_id,
+        project_id: psf_stacking::ids::ProjectId(project_id),
+        target_id: psf_stacking::ids::StackTarget(target_id),
         target_name: name.into(),
         filters: filters
             .iter()
@@ -135,7 +135,7 @@ fn a_targets_night_is_announced_once_its_stacks_settle() {
     };
     let newest = NIGHT + 4 * HOUR;
     // A refresh is still queued for the project: wait.
-    let busy = StackWork::for_projects([1]);
+    let busy = StackWork::for_projects([psf_stacking::ids::ProjectId(1)]);
     assert!(catalog
         .check(
             StacksMessages::EachTarget,
@@ -251,7 +251,7 @@ fn a_summary_lists_every_target_once_the_whole_database_settles() {
             send,
             &mut memory,
             NIGHT + 5 * HOUR,
-            &StackWork::for_projects([4]),
+            &StackWork::for_projects([psf_stacking::ids::ProjectId(4)]),
             grown
         )
         .is_empty());
@@ -268,7 +268,7 @@ fn a_summary_lists_every_target_once_the_whole_database_settles() {
     // Two profiles: no single telescope to post in.
     assert_eq!(summary.profile_id, None);
     assert_eq!(summary.target, None);
-    assert_eq!(summary.key, AlertKey::Stacks(vec![2, 3, 5]));
+    assert_eq!(summary.key, AlertKey::Stacks([2, 3, 5].map(psf_stacking::ids::StackTarget).to_vec()));
     assert!(catalog
         .check(send, &mut memory, NIGHT + 6 * HOUR, &idle(), vec![])
         .is_empty());

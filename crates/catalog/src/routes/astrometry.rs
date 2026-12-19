@@ -17,16 +17,16 @@ use std::sync::Arc;
 pub async fn get_image_astrometry<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
 ) -> Result<Json<ApiResponse<psf_guard_quality::astrometry::AstrometryAnalysis>>, AppError> {
-    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, psf_stacking::ids::ImageId(image_id)).await?;
+    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, image_id).await?;
     let cache_dir = ctx.catalog().cache_dir_path.clone();
     let astrometry = Arc::clone(state.astrometry());
     let guard = state.begin_named_interactive_job("a plate solve");
     let analysis = tokio::task::spawn_blocking(move || {
         let _guard = guard;
         astrometry
-            .analyze_image(psf_stacking::ids::ImageId(image_id), &fits_path, expected_target)
+            .analyze_image(image_id, &fits_path, expected_target)
             .map(|analysis| astrometry.with_cached_solution(&cache_dir, analysis))
             .map(
                 |analysis| psf_guard_quality::astrometry::AstrometryAnalysis {
@@ -53,22 +53,22 @@ pub async fn get_image_astrometry<H: CatalogHost>(
 pub async fn solve_image_astrometry<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
 ) -> Result<Json<ApiResponse<psf_guard_quality::astrometry::AstrometryAnalysis>>, AppError> {
     let _solve_guard = ctx.astrometry_solve_mutex().lock().await;
-    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, psf_stacking::ids::ImageId(image_id)).await?;
+    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, image_id).await?;
     let cache_dir = ctx.catalog().cache_dir_path.clone();
     let astrometry = Arc::clone(state.astrometry());
     let guard = state.begin_named_interactive_job("a plate solve");
     let analysis = tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        let fresh = astrometry.analyze_image(psf_stacking::ids::ImageId(image_id), &fits_path, expected_target)?;
+        let fresh = astrometry.analyze_image(image_id, &fits_path, expected_target)?;
         let cached = astrometry.with_cached_solution(&cache_dir, fresh);
         let (analysis, newly_solved) = if cached.solution.is_some() {
             (cached, false)
         } else {
             (
-                astrometry.solve_image(psf_stacking::ids::ImageId(image_id), &fits_path, expected_target)?,
+                astrometry.solve_image(image_id, &fits_path, expected_target)?,
                 true,
             )
         };
@@ -100,19 +100,19 @@ pub async fn solve_image_astrometry<H: CatalogHost>(
 pub async fn get_image_satellites<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
 ) -> Result<Json<ApiResponse<psf_guard_quality::satellites::SatelliteAnalysisStatus>>, AppError> {
-    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, psf_stacking::ids::ImageId(image_id)).await?;
+    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, image_id).await?;
     let cache_dir = ctx.catalog().cache_dir_path.clone();
     let astrometry = Arc::clone(state.astrometry());
     let guard = state.begin_named_interactive_job("a satellite prediction");
     let analysis = tokio::task::spawn_blocking(move || {
         let _guard = guard;
         astrometry
-            .analyze_image(psf_stacking::ids::ImageId(image_id), &fits_path, expected_target)
+            .analyze_image(image_id, &fits_path, expected_target)
             .map(|analysis| astrometry.with_cached_solution(&cache_dir, analysis))
             .map(|astrometry| {
-                psf_guard_quality::satellites::persisted_analysis(&cache_dir, psf_stacking::ids::ImageId(image_id), &astrometry)
+                psf_guard_quality::satellites::persisted_analysis(&cache_dir, image_id, &astrometry)
             })
     })
     .await
@@ -135,9 +135,9 @@ pub async fn get_image_satellites<H: CatalogHost>(
 pub async fn predict_image_satellites<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
 ) -> Result<Json<ApiResponse<psf_guard_quality::satellites::SatelliteAnalysis>>, AppError> {
-    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, psf_stacking::ids::ImageId(image_id)).await?;
+    let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, image_id).await?;
     let cache_dir = ctx.catalog().cache_dir_path.clone();
     let astrometry = Arc::clone(state.astrometry());
     let guard = state.begin_named_interactive_job("a satellite prediction");
@@ -155,13 +155,13 @@ pub async fn predict_image_satellites<H: CatalogHost>(
         let solve_path = fits_path.clone();
         let solve_cache = cache_dir.clone();
         tokio::task::spawn_blocking(move || {
-            let fresh = astrometry.analyze_image(psf_stacking::ids::ImageId(image_id), &solve_path, expected_target)?;
+            let fresh = astrometry.analyze_image(image_id, &solve_path, expected_target)?;
             let cached = astrometry.with_cached_solution(&solve_cache, fresh);
             let (analysis, newly_solved) = if cached.solution.is_some() {
                 (cached, false)
             } else {
                 (
-                    astrometry.solve_image(psf_stacking::ids::ImageId(image_id), &solve_path, expected_target)?,
+                    astrometry.solve_image(image_id, &solve_path, expected_target)?,
                     true,
                 )
             };
@@ -196,7 +196,7 @@ pub async fn predict_image_satellites<H: CatalogHost>(
             .cached_for_exposure(&prediction_path)?
             .ok_or_else(|| "no cached satellite elements are available".to_string())?;
         let analysis = psf_guard_quality::satellites::predict_tracks(
-            psf_stacking::ids::ImageId(image_id),
+            image_id,
             &prediction_path,
             &astrometry_analysis,
             &snapshot,

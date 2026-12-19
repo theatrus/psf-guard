@@ -475,7 +475,7 @@ mod tests {
             psf_guard_core::exposure_groups::cached_project_groups(
                 &ctx.exposure_groups_cache,
                 &conn,
-                1,
+                psf_stacking::ids::ProjectId(1),
             )
             .unwrap()
         };
@@ -487,7 +487,7 @@ mod tests {
             psf_guard_core::exposure_groups::cached_project_groups(
                 &shared.exposure_groups_cache,
                 &conn,
-                1,
+                psf_stacking::ids::ProjectId(1),
             )
             .unwrap()
         };
@@ -707,12 +707,12 @@ mod tests {
 
         assert_eq!((counts.checked, counts.found, counts.missing), (4, 2, 2));
         let cache = ctx.files.file_check_cache.read().unwrap();
-        assert_eq!(cache.projects_with_files.get(&1), Some(&true));
-        assert_eq!(cache.project_latest_image_dates.get(&1), Some(&3000));
+        assert_eq!(cache.projects_with_files.get(&psf_stacking::ids::ProjectId(1)), Some(&true));
+        assert_eq!(cache.project_latest_image_dates.get(&psf_stacking::ids::ProjectId(1)), Some(&3000));
         assert_eq!(cache.targets_with_files.len(), 3);
-        assert_eq!(cache.targets_with_files.get(&10), Some(&true));
-        assert_eq!(cache.targets_with_files.get(&20), Some(&false));
-        assert_eq!(cache.targets_with_files.get(&30), Some(&false));
+        assert_eq!(cache.targets_with_files.get(&psf_stacking::ids::TargetId(10)), Some(&true));
+        assert_eq!(cache.targets_with_files.get(&psf_stacking::ids::TargetId(20)), Some(&false));
+        assert_eq!(cache.targets_with_files.get(&psf_stacking::ids::TargetId(30)), Some(&false));
     }
 
     /// #1019: a folder that was moved, or a drive that is not mounted, does
@@ -783,9 +783,9 @@ mod tests {
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
         let changed = [psf_guard_catalog::files::RemoteArrival {
-            id: 500,
-            project_id: 42,
-            target_id: 84,
+            id: psf_stacking::ids::ImageId(500),
+            project_id: psf_stacking::ids::ProjectId(42),
+            target_id: psf_stacking::ids::TargetId(84),
             acquired_date: Some(12_345),
         }];
 
@@ -794,9 +794,9 @@ mod tests {
         {
             let cache = ctx.files.file_check_cache.read().unwrap();
             assert!(!cache.has_initial_data);
-            assert_eq!(cache.projects_with_files.get(&42), Some(&false));
-            assert_eq!(cache.targets_with_files.get(&84), Some(&false));
-            assert_eq!(cache.project_latest_image_dates.get(&42), Some(&12_345));
+            assert_eq!(cache.projects_with_files.get(&psf_stacking::ids::ProjectId(42)), Some(&false));
+            assert_eq!(cache.targets_with_files.get(&psf_stacking::ids::TargetId(84)), Some(&false));
+            assert_eq!(cache.project_latest_image_dates.get(&psf_stacking::ids::ProjectId(42)), Some(&12_345));
             assert_eq!(cache.get_refresh_status(), RefreshStatus::NeedsRefresh);
         }
 
@@ -809,9 +809,9 @@ mod tests {
             0,
         );
         let cache = ctx.files.file_check_cache.read().unwrap();
-        assert_eq!(cache.projects_with_files.get(&42), Some(&false));
-        assert_eq!(cache.targets_with_files.get(&84), Some(&false));
-        assert_eq!(cache.project_latest_image_dates.get(&42), Some(&12_345));
+        assert_eq!(cache.projects_with_files.get(&psf_stacking::ids::ProjectId(42)), Some(&false));
+        assert_eq!(cache.targets_with_files.get(&psf_stacking::ids::TargetId(84)), Some(&false));
+        assert_eq!(cache.project_latest_image_dates.get(&psf_stacking::ids::ProjectId(42)), Some(&12_345));
     }
 
     /// The refresh's task is spawned on this single-threaded runtime and

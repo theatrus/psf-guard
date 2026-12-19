@@ -413,9 +413,9 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
             .iter()
             .filter_map(|image| {
                 Some(psf_guard_catalog::files::RemoteArrival {
-                    id: i32::try_from(image.id).ok()?,
-                    project_id: i32::try_from(image.project_id).ok()?,
-                    target_id: i32::try_from(image.target_id).ok()?,
+                    id: psf_stacking::ids::ImageId::try_from(image.id).ok()?,
+                    project_id: psf_stacking::ids::ProjectId::try_from(image.project_id).ok()?,
+                    target_id: psf_stacking::ids::TargetId::try_from(image.target_id).ok()?,
                     acquired_date: image.acquired_date,
                 })
             })
@@ -441,7 +441,7 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
         self.settings.pair_calibrated_copies.is_on()
     }
     fn clear_remote_image_verification(&self, image_id: psf_stacking::ids::ImageId) {
-        self.files.clear_remote_image_verification(psf_stacking::ids::ImageId(image_id));
+        self.files.clear_remote_image_verification(image_id);
     }
     fn invalidate_pixel_evidence(&self, image_id: psf_stacking::ids::ImageId) -> bool {
         psf_guard_quality::spatial_scan::invalidate_image_source(

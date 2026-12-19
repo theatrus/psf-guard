@@ -693,7 +693,7 @@ impl CatalogFiles {
         }
         let tx = conn.unchecked_transaction()?;
         let mut projects = HashMap::new();
-        let mut dates = HashMap::<i32, i64>::new();
+        let mut dates = HashMap::<psf_stacking::ids::ProjectId, i64>::new();
         let mut targets = HashMap::new();
         let mut stmt = tx.prepare(
             "SELECT ai.projectId, ai.targetId, ai.acquireddate, ai.metadata

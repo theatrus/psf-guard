@@ -176,7 +176,7 @@ pub struct RowLink {
     pub db: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub project: Option<i32>,
+    pub project: Option<psf_stacking::ids::ProjectId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub target: Option<i32>,
@@ -499,7 +499,7 @@ impl Default for Snapshot {
 }
 
 /// The project of a target in a database, or `None` when it is unknown.
-pub type ProjectOf<'a> = &'a dyn Fn(&str, i32) -> Option<i32>;
+pub type ProjectOf<'a> = &'a dyn Fn(&str, psf_stacking::ids::TargetId) -> Option<psf_stacking::ids::ProjectId>;
 
 // ---------------------------------------------------------------------------
 // Text helpers, shared by several rows.
@@ -526,25 +526,25 @@ fn last_part(path: &str) -> &str {
 fn target_link(
     view: LinkView,
     db: &str,
-    target: Option<i32>,
-    project: Option<i32>,
+    target: Option<psf_stacking::ids::TargetId>,
+    project: Option<psf_stacking::ids::ProjectId>,
     project_of: ProjectOf,
 ) -> RowLink {
     let project = project.or_else(|| target.and_then(|target| project_of(db, target)));
     match project {
         Some(project) => RowLink {
             project: Some(project),
-            target,
+            target: target.map(|target| target.get()),
             ..RowLink::view(view, db)
         },
         None => RowLink::view(LinkView::Grid, db),
     }
 }
 
-fn stacks_link(db: &str, project: i32, target: Option<i32>) -> RowLink {
+fn stacks_link(db: &str, project: psf_stacking::ids::ProjectId, target: Option<psf_stacking::ids::StackTarget>) -> RowLink {
     RowLink {
         project: Some(project),
-        target,
+        target: target.map(|target| target.get()),
         ..RowLink::view(LinkView::Stacks, db)
     }
 }
@@ -2274,7 +2274,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
 pub struct JobsCache {
     /// Projects of targets read before, by database id and target id. A
     /// target's project never changes.
-    target_projects: std::sync::Mutex<HashMap<(String, i32), i32>>,
+    target_projects: std::sync::Mutex<HashMap<(String, psf_stacking::ids::TargetId), psf_stacking::ids::ProjectId>>,
     /// The transfer list of the last poll that read it in time.
     transfers: std::sync::Mutex<Vec<Value>>,
 }
@@ -2287,8 +2287,8 @@ const TRANSFERS_WAIT: std::time::Duration = std::time::Duration::from_millis(500
 /// read from the database's `target` table only when the shared connection
 /// is free: the header's poll never waits for other work. A row whose
 /// project is not known links to the database's images instead.
-fn project_lookup(state: &AppState, snapshot: &Snapshot) -> HashMap<(String, i32), i32> {
-    let mut wanted: Vec<(String, i32)> = Vec::new();
+fn project_lookup(state: &AppState, snapshot: &Snapshot) -> HashMap<(String, psf_stacking::ids::TargetId), psf_stacking::ids::ProjectId> {
+    let mut wanted: Vec<(String, psf_stacking::ids::TargetId)> = Vec::new();
     for db in &snapshot.databases {
         for target in [db.scan.target_id, db.backfill.current_target_id]
             .into_iter()
@@ -2334,7 +2334,7 @@ fn project_lookup(state: &AppState, snapshot: &Snapshot) -> HashMap<(String, i32
             .query_row(
                 "SELECT projectid FROM target WHERE id = ?1",
                 [target],
-                |row| row.get::<_, i32>(0),
+                |row| row.get::<_, psf_stacking::ids::ProjectId>(0),
             )
             .ok();
         if let Some(project) = project {
@@ -2351,7 +2351,7 @@ fn project_lookup(state: &AppState, snapshot: &Snapshot) -> HashMap<(String, i32
 fn build(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> JobsResponse {
     let snapshot = snapshot(state, transfers, manages);
     let projects = project_lookup(state, &snapshot);
-    let project_of = |db: &str, target: i32| projects.get(&(db.to_string(), target)).copied();
+    let project_of = |db: &str, target: psf_stacking::ids::TargetId| projects.get(&(db.to_string(), target)).copied();
     JobsResponse {
         jobs: rows(&snapshot, &project_of),
         databases: databases(&snapshot, &project_of),

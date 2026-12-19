@@ -47,7 +47,7 @@ pub async fn clear_calibration_masters<H: psf_guard_stack_preview::host::StackHo
 /// it is, and whether each night has its own flats.
 pub async fn get_project_calibration_report(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
     Query(query): Query<CalibrationReportQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::ProjectCalibrationReport>>, AppError> {
     let directory_tree = crate::refresh::directory_tree(&*ctx)
@@ -61,7 +61,7 @@ pub async fn get_project_calibration_report(
         .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
         psf_stacking::calibration::project_calibration_report(
             &conn,
-            psf_stacking::ids::ProjectId(project_id),
+            project_id,
             &directory_tree,
             query.include_rejected,
             crate::routes::nights_view(query.nights.as_deref()),
@@ -106,13 +106,13 @@ async fn project_calibration_gaps(
 /// library cannot calibrate it properly, with a digest naming the list.
 pub async fn get_project_calibration_gaps(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
     Query(query): Query<NightsQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::ProjectCalibrationGaps>>, AppError> {
     Ok(Json(ApiResponse::success(
         project_calibration_gaps(
             &*ctx,
-            psf_stacking::ids::ProjectId(project_id),
+            project_id,
             crate::routes::nights_view(query.nights.as_deref()),
         )
         .await?,
@@ -131,11 +131,11 @@ pub struct RejectUncalibratedRequest {
 pub async fn reject_uncalibrated_lights<H: crate::routes::images::GradingHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
     Json(request): Json<RejectUncalibratedRequest>,
 ) -> Result<Json<ApiResponse<BatchGradeResponse>>, AppError> {
     // The digest is the same whichever split names the nights.
-    let gaps = project_calibration_gaps(&*ctx, psf_stacking::ids::ProjectId(project_id), None).await?;
+    let gaps = project_calibration_gaps(&*ctx, project_id, None).await?;
     if gaps.digest != request.digest {
         return Err(AppError::Conflict(
             "The lights that cannot be calibrated changed since the check; check again".into(),
@@ -162,10 +162,10 @@ pub async fn reject_uncalibrated_lights<H: crate::routes::images::GradingHost>(
 /// matching but unused, or refused with the readings that disagree.
 pub async fn get_image_calibration(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
     Query(query): Query<NightsQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationExplanation>>, AppError> {
-    let (image, filename, target_name) = resolve_image_meta(ctx.catalog(), psf_stacking::ids::ImageId(image_id))?;
+    let (image, filename, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
     let path = find_fits_file(&*ctx, &image, &target_name, &filename)?;
     // The light's night as the grid names it, so the panel's same-night
     // flats and nights apart count from the night the light was opened in.

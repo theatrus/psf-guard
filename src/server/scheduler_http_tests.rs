@@ -105,7 +105,7 @@ async fn a_project_saves_smart_exposure_order_and_refuses_unknown_settings() {
     let flags = psf_guard_catalog::routes::scheduler::project_scheduling_flags(
         &rusqlite::Connection::open(&path).unwrap(),
     );
-    assert_eq!(flags.unwrap().get(&1), Some(&(0, true)));
+    assert_eq!(flags.unwrap().get(&psf_stacking::ids::ProjectId(1)), Some(&(0, true)));
 
     let request = Request::builder()
         .method("PUT")

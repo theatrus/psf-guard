@@ -18,10 +18,10 @@ use std::sync::Arc;
 /// `PUT /api/db/{db_id}/projects/{project_id}` — update scheduler fields.
 pub async fn update_project_route(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
     Json(req): Json<UpdateProjectRequest>,
 ) -> Result<Json<ApiResponse<Updated>>, AppError> {
-    crate::routes::scheduler::update_project(ctx, psf_stacking::ids::ProjectId(project_id), req)?;
+    crate::routes::scheduler::update_project(ctx, project_id, req)?;
     Ok(Json(ApiResponse::success(Updated::YES)))
 }
 
@@ -101,7 +101,7 @@ pub async fn fill_guids_route(
 pub async fn update_target_route<H: crate::host::CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, target_id)): Path<(String, i32)>,
+    Path((_db_id, target_id)): Path<(String, psf_stacking::ids::TargetId)>,
     Json(req): Json<UpdateTargetRequest>,
 ) -> Result<Json<ApiResponse<TargetUpdated>>, AppError> {
     if req.name.is_none()
@@ -131,14 +131,14 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
     let edit = move |conn: &rusqlite::Connection| -> Result<(), AppError> {
         let db = Database::new(conn);
         if let Some(name) = &name
-            && !db.rename_target(psf_stacking::ids::TargetId(target_id), name).map_err(AppError::db)?
+            && !db.rename_target(target_id, name).map_err(AppError::db)?
         {
             return Err(AppError::BadRequest(format!(
                 "target {} not found",
                 target_id
             )));
         }
-        crate::routes::scheduler::update_target_fields(&db, psf_stacking::ids::TargetId(target_id), &req)
+        crate::routes::scheduler::update_target_fields(&db, target_id, &req)
     };
 
     let current_project = {
@@ -176,7 +176,7 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
     // transaction, so a refused move leaves the name and fields unchanged.
     let context = ctx.0.clone();
     let moved = tokio::task::spawn_blocking(move || {
-        crate::organization::move_target_to_project(&*context, psf_stacking::ids::TargetId(target_id), project_id, edit)
+        crate::organization::move_target_to_project(&*context, target_id, project_id, edit)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("target move: {error}")))??;
@@ -203,7 +203,7 @@ pub struct TargetUpdated {
 pub async fn merge_project_route<H: crate::host::CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
     Json(req): Json<MergeProjectRequest>,
 ) -> Result<Json<ApiResponse<MergeProjectResponse>>, AppError> {
     let (targets_moved, images_moved) = {
@@ -327,7 +327,7 @@ pub async fn list_projects(
 
 pub async fn list_targets(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
 ) -> Result<Json<ApiResponse<Vec<TargetResponse>>>, AppError> {
     tracing::debug!("Listing targets for project {}", project_id);
 
@@ -364,7 +364,7 @@ pub async fn list_targets(
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
-        db.get_targets_with_images(psf_stacking::ids::ProjectId(project_id))
+        db.get_targets_with_images(project_id)
             .map_err(AppError::db)?
     };
 
@@ -410,7 +410,7 @@ pub async fn list_all_targets(
     // the first file scan runs. Navigation itself needs only the target table.
     crate::refresh::ensure_cache_available(&*ctx);
 
-    let (file_existence_map, cache_ready): (HashMap<i32, bool>, bool) = {
+    let (file_existence_map, cache_ready): (HashMap<psf_stacking::ids::TargetId, bool>, bool) = {
         let cache = ctx.files().file_check_cache.read().unwrap();
         (cache.targets_with_files.clone(), cache.has_initial_data)
     };
@@ -449,7 +449,7 @@ pub async fn list_all_targets(
 /// `with_frames` only those the file scan found frames for. A scheduler pull
 /// adds a project it changed to `scanned` as known but without files, so it
 /// stays in that list.
-fn listed_project(with_frames: bool, scanned: &HashMap<i32, bool>, id: psf_stacking::ids::ProjectId) -> bool {
+fn listed_project(with_frames: bool, scanned: &HashMap<psf_stacking::ids::ProjectId, bool>, id: psf_stacking::ids::ProjectId) -> bool {
     !with_frames || scanned.contains_key(&id)
 }
 
@@ -459,8 +459,8 @@ mod listed_project_tests {
 
     #[test]
     fn every_project_is_listed_unless_frames_are_asked_for() {
-        let scanned = HashMap::from([(1, true), (2, false)]);
-        for id in [1, 2, 3] {
+        let scanned = HashMap::from([(psf_stacking::ids::ProjectId(1), true), (psf_stacking::ids::ProjectId(2), false)]);
+        for id in [1, 2, 3].map(psf_stacking::ids::ProjectId) {
             assert!(listed_project(false, &scanned, id));
         }
         assert!(listed_project(true, &scanned, psf_stacking::ids::ProjectId(1)));

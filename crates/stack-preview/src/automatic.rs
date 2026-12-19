@@ -324,7 +324,7 @@ impl AutomaticStackRefresh {
     pub fn touch_projects(
         &self,
         database_id: &str,
-        projects: impl IntoIterator<Item = i32>,
+        projects: impl IntoIterator<Item = psf_stacking::ids::ProjectId>,
         reason: RefreshReason,
     ) {
         let now = Instant::now();
@@ -332,7 +332,7 @@ impl AutomaticStackRefresh {
             self.touch(
                 RefreshKey {
                     database_id: database_id.to_string(),
-                    project_id: Some(psf_stacking::ids::ProjectId(project_id)),
+                    project_id: Some(project_id),
                 },
                 reason,
                 now,
@@ -1570,8 +1570,8 @@ mod tests {
             ..AutomationPolicy::default()
         });
         let refresh = AutomaticStackRefresh::default();
-        refresh.touch_projects("db-a", [7, 8], RefreshReason::Arrival);
-        refresh.touch_projects("db-a", [9], RefreshReason::Grade);
+        refresh.touch_projects("db-a", [7, 8].map(psf_stacking::ids::ProjectId), RefreshReason::Arrival);
+        refresh.touch_projects("db-a", [9].map(psf_stacking::ids::ProjectId), RefreshReason::Grade);
         let scheduled = refresh.scheduled();
         assert_eq!(scheduled.len(), 3);
         // Arrivals settle sooner than grades, so they lead.
@@ -1948,7 +1948,7 @@ mod tests {
         let person = state.begin_named_interactive_job("a quality scan");
         state
             .auto_stacks()
-            .touch_projects(&ctx.id, [1], RefreshReason::Arrival);
+            .touch_projects(&ctx.id, [1].map(psf_stacking::ids::ProjectId), RefreshReason::Arrival);
         let key = RefreshKey {
             database_id: ctx.id.clone(),
             project_id: Some(psf_stacking::ids::ProjectId(1)),
@@ -2148,7 +2148,7 @@ mod tests {
     fn a_refresh_being_started_is_still_listed_and_listed_once() {
         let _policy = enabled(5, 15);
         let refresh = AutomaticStackRefresh::default();
-        refresh.touch_projects("db-a", [7], RefreshReason::Arrival);
+        refresh.touch_projects("db-a", [7].map(psf_stacking::ids::ProjectId), RefreshReason::Arrival);
         let key = RefreshKey {
             database_id: "db-a".into(),
             project_id: Some(psf_stacking::ids::ProjectId(7)),
@@ -2179,7 +2179,7 @@ mod tests {
     fn a_settling_refresh_is_not_waiting() {
         let _policy = enabled(5, 15);
         let refresh = AutomaticStackRefresh::default();
-        refresh.touch_projects("db-a", [7], RefreshReason::Arrival);
+        refresh.touch_projects("db-a", [7].map(psf_stacking::ids::ProjectId), RefreshReason::Arrival);
         let scheduled = refresh.scheduled();
         assert!(!scheduled[0].waiting, "still settling");
         assert!(scheduled[0].due_in_seconds > 0);
