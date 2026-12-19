@@ -60,7 +60,7 @@ pub trait StackHost:
     /// Whether a person paused the quality analysis of this catalog.
     fn quality_paused(&self, ctx: &dyn StackCatalog) -> bool;
     /// The WBPP runs waiting in line, for the job journal.
-    fn wbpp_journal_entries(&self) -> Vec<crate::server::wbpp_queue::QueuedRun>;
+    fn wbpp_journal_entries(&self) -> Vec<crate::commands::export::wbpp::QueuedRun>;
     /// Whether the Seiza noise model is installed, and its state.
     fn noise_model_install(&self) -> crate::seiza_install::SeizaInstall;
     /// Removes calibration master files left by interrupted builds.

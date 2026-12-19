@@ -12,55 +12,13 @@ use std::sync::{
     Arc,
 };
 
-use serde::{Deserialize, Serialize};
-
 use super::state::AppState;
 use super::wbpp_run::StartWbppRunRequest;
+pub use crate::commands::export::wbpp::{QueuedRun, QueuedRunSummary};
 use crate::concurrency::{Priority, Stop};
 use crate::job_line::{
     DispatchRules, Entry, JobLine, KeyHold, Lane, Lease, Task, TaskFuture, Turn, Worker,
 };
-
-/// One run waiting to start. The line stores it as the run's tracked
-/// journal record.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct QueuedRun {
-    pub id: String,
-    pub db_id: String,
-    /// Display label ("project Bubble"), as the run will show it.
-    pub scope: String,
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
-    pub queued_at: i64,
-    pub request: StartWbppRunRequest,
-}
-
-/// What a client sees of a queued run: its place in the whole line, since
-/// runs from every database share it.
-#[derive(Debug, Clone, Serialize, PartialEq, ts_rs::TS)]
-#[ts(rename = "WbppQueuedRun")]
-pub struct QueuedRunSummary {
-    pub id: String,
-    pub scope: String,
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
-    /// 1 is next.
-    pub position: usize,
-    pub queued_at: i64,
-}
-
-impl QueuedRun {
-    fn summary(&self, position: usize) -> QueuedRunSummary {
-        QueuedRunSummary {
-            id: self.id.clone(),
-            scope: self.scope.clone(),
-            project_id: self.project_id,
-            target_id: self.target_id,
-            position,
-            queued_at: self.queued_at,
-        }
-    }
-}
 
 #[derive(Default)]
 pub struct WbppQueue {

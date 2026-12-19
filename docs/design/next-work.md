@@ -537,6 +537,26 @@ Item 10 comes first: it moves the shared pieces that every part uses
 into `crates/core`. The exact division and crate names need a design
 before code moves.
 
+#### Split `crates/core`
+
+Item 10 moves shared pieces into `crates/core`, so it grows: 94,900 lines
+on `main` on 2026-12-18, and 99,500 on the item 10 branch that day. Most
+of it falls into a few groups that could each be a crate:
+
+| Group | Modules | Lines |
+|---|---|---|
+| Commands | `commands` (import 5,900, export 4,700, sync 4,900 and the rest) | 32,400 |
+| Quality evidence | `sequence_analysis`, `star_detection`, `spatial_analysis`, `spatial_scan`, `quality_merge`, `photometry`, `astrometry`, `grading`, `frame_stars`, `frame_derivatives`, `image_analysis` | 23,100 |
+| Workers | `workers`, `remote_work` | 8,400 |
+| Sync | `scheduler_sync`, `sync_plugin`, `sync_sequence`, `ts_sync`, `renamed_lights`, `scheduler_connection`, and `commands/sync` | 8,700 |
+
+What stays in core is what every part needs: the catalog and its key,
+the job line and host traits, scheduling, settings and the registries.
+The sync group is the base of item 34's sync crate. The commands would
+follow the part they serve, such as import with Guard and
+`commands/sync` with sync. Split core only after item 10, so that the
+pieces it moves land in their final crate once.
+
 ### Group the PSF Studio app's modules
 
 Done on 2026-12-15. `studio/app/src` had 84 files in one folder. 77 of them

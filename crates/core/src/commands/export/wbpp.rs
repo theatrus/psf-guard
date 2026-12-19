@@ -217,6 +217,47 @@ pub struct StartWbppRunRequest {
     pub publish_folder: Option<String>,
 }
 
+/// One run waiting to start. The line stores it as the run's tracked
+/// journal record.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueuedRun {
+    pub id: String,
+    pub db_id: String,
+    /// Display label ("project Bubble"), as the run will show it.
+    pub scope: String,
+    pub project_id: Option<i32>,
+    pub target_id: Option<i32>,
+    pub queued_at: i64,
+    pub request: StartWbppRunRequest,
+}
+
+/// What a client sees of a queued run: its place in the whole line, since
+/// runs from every database share it.
+#[derive(Debug, Clone, Serialize, PartialEq, ts_rs::TS)]
+#[ts(rename = "WbppQueuedRun")]
+pub struct QueuedRunSummary {
+    pub id: String,
+    pub scope: String,
+    pub project_id: Option<i32>,
+    pub target_id: Option<i32>,
+    /// 1 is next.
+    pub position: usize,
+    pub queued_at: i64,
+}
+
+impl QueuedRun {
+    pub fn summary(&self, position: usize) -> QueuedRunSummary {
+        QueuedRunSummary {
+            id: self.id.clone(),
+            scope: self.scope.clone(),
+            project_id: self.project_id,
+            target_id: self.target_id,
+            position,
+            queued_at: self.queued_at,
+        }
+    }
+}
+
 /// The number of stars WBPP's own maximum-quality preset lets local
 /// normalization use.
 const LN_MAX_STARS: u32 = 24576;
