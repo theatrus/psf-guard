@@ -238,7 +238,7 @@ pub fn scan_target<H: CatalogHost>(
                 .map_err(AppError::db)?;
             let mut candidates = Vec::new();
             for (img, _, _) in all_images.into_iter().filter(|(img, _, _)| {
-                img.target_id == psf_stacking::ids::TargetId(req.target_id)
+                img.target_id == req.target_id
                     && req.filter_name.as_ref().is_none_or(|f| {
                         psf_stacking::utils::filter_names_match(&img.filter_name, f)
                     })
@@ -272,7 +272,7 @@ pub fn scan_target<H: CatalogHost>(
     // arriving when it was scanned, a frame replaced — does not describe the
     // pixels there now, so it is measured again. Each check reads the file's
     // metadata, which can wait on a network mount.
-    let changed_sources: std::collections::HashSet<i32> = if force_spatial {
+    let changed_sources: std::collections::HashSet<psf_stacking::ids::ImageId> = if force_spatial {
         Default::default()
     } else {
         let checks: Vec<_> = candidates

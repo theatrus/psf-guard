@@ -79,7 +79,7 @@ impl Catalog {
     }
 }
 
-fn stacks(project_id: i32, target_id: i32, name: &str, filters: &[(&str, f64)]) -> TargetStacks {
+fn stacks(project_id: psf_stacking::ids::ProjectId, target_id: psf_stacking::ids::TargetId, name: &str, filters: &[(&str, f64)]) -> TargetStacks {
     TargetStacks {
         project_id,
         target_id,

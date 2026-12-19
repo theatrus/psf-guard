@@ -385,8 +385,8 @@ async fn receive_image<S: RemoteUploadHost>(
         && let Some(resolution) = published.response.resolution.as_ref()
         && let Ok(image_id) = i32::try_from(resolution.image_id)
     {
-        ctx.clear_remote_image_verification(image_id);
-        if ctx.invalidate_pixel_evidence(image_id) {
+        ctx.clear_remote_image_verification(psf_stacking::ids::ImageId(image_id));
+        if ctx.invalidate_pixel_evidence(psf_stacking::ids::ImageId(image_id)) {
             tracing::info!(
                 db = %ctx.catalog().id,
                 image_id,

@@ -145,7 +145,7 @@ async fn post_json(app: Router, uri: &str, body: &Value) -> (StatusCode, Value) 
     (status, serde_json::from_slice(&body).unwrap())
 }
 
-fn stored_entry(image_id: i32, filename: &str, dead: f64, bg_spread: f64) -> StoredSpatialMetrics {
+fn stored_entry(image_id: psf_stacking::ids::ImageId, filename: &str, dead: f64, bg_spread: f64) -> StoredSpatialMetrics {
     let cells = 8 * 6;
     let dead_cells = (dead * cells as f64).round() as usize;
     let star_dead_cells: Vec<bool> = (0..cells).map(|cell| cell < dead_cells).collect();

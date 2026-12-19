@@ -38,7 +38,7 @@ impl SequenceAnalyzer {
     pub fn analyze(
         &self,
         images: &[ImageMetrics],
-        target_id: i32,
+        target_id: psf_stacking::ids::TargetId,
         target_name: &str,
         filter_name: &str,
     ) -> Vec<ScoredSequence> {
@@ -51,7 +51,7 @@ impl SequenceAnalyzer {
         &self,
         images: &[ImageMetrics],
         context: &TargetContext,
-        target_id: i32,
+        target_id: psf_stacking::ids::TargetId,
         target_name: &str,
         filter_name: &str,
     ) -> Vec<ScoredSequence> {
@@ -75,7 +75,7 @@ impl SequenceAnalyzer {
     pub fn analyze_with_target_filter_rollup(
         &self,
         images: &[ImageMetrics],
-        target_id: i32,
+        target_id: psf_stacking::ids::TargetId,
         target_name: &str,
         filter_name: &str,
     ) -> (Vec<ScoredSequence>, Option<TargetFilterRollup>) {
@@ -88,12 +88,12 @@ impl SequenceAnalyzer {
         if sequences.len() < 2 {
             return (sequences, None);
         }
-        let session_evidence: HashMap<i32, ImageQualityResult> = sequences
+        let session_evidence: HashMap<psf_stacking::ids::ImageId, ImageQualityResult> = sequences
             .iter()
             .flat_map(|sequence| sequence.images.iter().cloned())
             .map(|result| (result.image_id, result))
             .collect();
-        let session_by_image: HashMap<i32, usize> = sequences
+        let session_by_image: HashMap<psf_stacking::ids::ImageId, usize> = sequences
             .iter()
             .enumerate()
             .flat_map(|(session_index, sequence)| {
@@ -113,7 +113,7 @@ impl SequenceAnalyzer {
                 .push(image.clone());
         }
 
-        let timestamps: HashMap<i32, i64> = images
+        let timestamps: HashMap<psf_stacking::ids::ImageId, i64> = images
             .iter()
             .filter_map(|image| image.timestamp.map(|timestamp| (image.image_id, timestamp)))
             .collect();
@@ -194,7 +194,7 @@ impl SequenceAnalyzer {
         }
         // The soft-stars cap scales with each frame's HFR, so it is applied
         // again from the measurement rather than read off its flag.
-        let image_by_id: HashMap<i32, &ImageMetrics> =
+        let image_by_id: HashMap<psf_stacking::ids::ImageId, &ImageMetrics> =
             images.iter().map(|image| (image.image_id, image)).collect();
         for result in &mut rollup_images {
             if let Some(image) = image_by_id.get(&result.image_id) {
@@ -294,7 +294,7 @@ impl SequenceAnalyzer {
     fn score_sequence(
         &self,
         images: Vec<ImageMetrics>,
-        target_id: i32,
+        target_id: psf_stacking::ids::TargetId,
         target_name: &str,
         filter_name: &str,
         context: &TargetContext,
@@ -312,7 +312,7 @@ impl SequenceAnalyzer {
     fn score_group(
         &self,
         images: Vec<ImageMetrics>,
-        target_id: i32,
+        target_id: psf_stacking::ids::TargetId,
         target_name: &str,
         filter_name: &str,
         scope: ScoreScope,

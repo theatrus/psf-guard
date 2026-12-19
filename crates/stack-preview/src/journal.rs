@@ -76,7 +76,7 @@ impl StopRecord {
 pub enum JournaledStackJob {
     Mono {
         database_id: String,
-        project_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
         automatic: bool,
         request: Box<StackPreviewRequest>,
         /// One build per channel (Build stacks): a request still being
@@ -97,7 +97,7 @@ pub enum JournaledStackJob {
     },
     Color {
         database_id: String,
-        project_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
         automatic: bool,
         request: Box<StackColorRequest>,
         /// The id the browser follows: the composition's, or the one a
@@ -114,7 +114,7 @@ pub enum JournaledStackJob {
     /// left open finds it again.
     Processing {
         database_id: String,
-        project_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
         /// The stack build and channel group it processes.
         job_id: String,
         group_index: usize,
@@ -158,7 +158,7 @@ impl JournaledStackJob {
     /// rebuilds the same job even if the server's method has changed.
     pub fn mono(
         database_id: &str,
-        project_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
         request: &StackPreviewRequest,
         job: &StackPreviewJob,
         automatic: bool,
@@ -181,7 +181,7 @@ impl JournaledStackJob {
     /// method is the one the server has when it is prepared.
     pub fn requested(
         database_id: &str,
-        project_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
         request: &StackPreviewRequest,
         split: bool,
         job_id: &str,
@@ -201,7 +201,7 @@ impl JournaledStackJob {
 
     pub fn color(
         database_id: &str,
-        project_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
         request: &StackColorRequest,
         job_id: Option<&str>,
         automatic: bool,
@@ -296,7 +296,7 @@ impl JournaledStackJob {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JournaledRefresh {
     pub database_id: String,
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
     pub reason: RefreshReason,
     pub due_unix: i64,
 }
@@ -743,7 +743,7 @@ mod tests {
     fn mono(running: bool, attempts: u32) -> JournaledStackJob {
         JournaledStackJob::Mono {
             database_id: "db-a".into(),
-            project_id: 7,
+            project_id: psf_stacking::ids::ProjectId(7),
             automatic: true,
             request: serde_json::from_value(serde_json::json!({
                 "image_ids": [1, 2, 3],
@@ -760,7 +760,7 @@ mod tests {
     fn processing(running: bool, attempts: u32) -> JournaledStackJob {
         JournaledStackJob::Processing {
             database_id: "db-a".into(),
-            project_id: 7,
+            project_id: psf_stacking::ids::ProjectId(7),
             job_id: "a".repeat(64),
             group_index: 1,
             revision: "revision-1".into(),
@@ -889,7 +889,7 @@ mod tests {
             wbpp: vec![JournaledWbppRun {
                 db_id: "db-b".into(),
                 request: StartWbppRunRequest {
-                    project_id: Some(3),
+                    project_id: Some(psf_stacking::ids::ProjectId(3)),
                     ..Default::default()
                 },
                 cut_off: true,

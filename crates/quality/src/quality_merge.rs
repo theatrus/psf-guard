@@ -19,7 +19,7 @@ pub fn row_facts(metadata_json: &str) -> Option<(String, crate::star_detection::
 /// Fetch the filename-validated stored scan entry for an image, if any.
 pub fn stored_entry_for(
     store: &crate::spatial_scan::SharedSpatialStore,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     metadata_json: &str,
     mapped_source_revision: Option<&str>,
 ) -> Option<crate::spatial_scan::StoredSpatialMetrics> {

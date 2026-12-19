@@ -178,8 +178,8 @@ pub(crate) fn latest_color_rc_astro_ids(stack_root: &FsPath) -> Vec<String> {
 /// one on disk.
 pub fn target_color_picture(
     ctx: &dyn StackCatalog,
-    project_id: i32,
-    target_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
+    target_id: psf_stacking::ids::StackTarget,
 ) -> Option<PathBuf> {
     load_latest_colors(ctx, project_id)
         .ok()?
@@ -191,7 +191,7 @@ pub fn target_color_picture(
         .filter(|path| path.is_file())
 }
 
-pub(super) fn latest_color_path(stack_root: &FsPath, project_id: i32) -> PathBuf {
+pub(super) fn latest_color_path(stack_root: &FsPath, project_id: psf_stacking::ids::ProjectId) -> PathBuf {
     psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR)
         .join(format!("latest-project-{project_id}.json"))
 }

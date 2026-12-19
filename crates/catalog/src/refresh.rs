@@ -361,7 +361,7 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
         }
 
         // target_id -> (files found, files missing)
-        let mut per_target: std::collections::HashMap<i32, (usize, usize)> =
+        let mut per_target: std::collections::HashMap<psf_stacking::ids::TargetId, (usize, usize)> =
             std::collections::HashMap::new();
         for (image, _project_name, _target_name) in &images {
             let entry = per_target.entry(image.target_id).or_insert((0, 0));
@@ -702,8 +702,8 @@ impl CatalogFiles {
         )?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            let project_id: i32 = row.get(0)?;
-            let target_id: i32 = row.get(1)?;
+            let project_id: psf_stacking::ids::ProjectId = row.get(0)?;
+            let target_id: psf_stacking::ids::TargetId = row.get(1)?;
             let acquired_date: Option<i64> = row.get(2)?;
             let metadata: String = row.get(3)?;
             let found = tree.as_ref().is_some_and(|tree| {

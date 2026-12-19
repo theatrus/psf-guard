@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "Project")]
 pub struct ProjectResponse {
-    pub id: i32,
+    pub id: psf_stacking::ids::ProjectId,
     pub profile_id: String,
     pub profile_name: String,
     pub name: String,
@@ -29,7 +29,7 @@ pub struct ProjectResponse {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "ProjectOverview")]
 pub struct ProjectOverviewResponse {
-    pub id: i32,
+    pub id: psf_stacking::ids::ProjectId,
     pub profile_id: String,
     pub profile_name: String,
     pub name: String,
@@ -62,7 +62,7 @@ pub struct ProjectOverviewResponse {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "Target")]
 pub struct TargetResponse {
-    pub id: i32,
+    pub id: psf_stacking::ids::TargetId,
     pub name: String,
     pub ra: Option<f64>,
     pub dec: Option<f64>,
@@ -76,8 +76,8 @@ pub struct TargetResponse {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "TargetNavigation")]
 pub struct TargetNavigationResponse {
-    pub id: i32,
-    pub project_id: i32,
+    pub id: psf_stacking::ids::TargetId,
+    pub project_id: psf_stacking::ids::ProjectId,
     pub name: String,
     pub active: bool,
     pub has_files: bool,
@@ -86,12 +86,12 @@ pub struct TargetNavigationResponse {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "TargetOverview")]
 pub struct TargetOverviewResponse {
-    pub id: i32,
+    pub id: psf_stacking::ids::TargetId,
     pub name: String,
     pub ra: Option<f64>,
     pub dec: Option<f64>,
     pub active: bool,
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     pub project_name: String,
     pub image_count: i32,
     pub accepted_count: i32,
@@ -146,12 +146,12 @@ pub struct RecentActivity {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "Image")]
 pub struct ImageResponse {
-    pub id: i32,
+    pub id: psf_stacking::ids::ImageId,
     pub exposure_group: Option<psf_guard_core::exposure_groups::ExposureGroup>,
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     pub project_name: String,
     pub project_display_name: String,
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     pub target_name: String,
     pub acquired_date: Option<i64>,
     /// The observing night the light belongs to, `YYYY-MM-DD`, split at its
@@ -219,8 +219,8 @@ pub struct ImageQuery {
     #[serde(default)]
     #[ts(optional, as = "Option<_>")]
     pub mosaic: bool,
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     #[ts(optional, type = "'pending' | 'accepted' | 'rejected'")]
     pub status: Option<String>,
     /// Only this filter's frames, matched without regard to case; paging
@@ -248,7 +248,7 @@ pub struct UpdateGradeRequest {
 /// statuses so an undo can restore a mixed selection in one request.
 #[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
 pub struct BatchGradeEntry {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     #[ts(type = "'pending' | 'accepted' | 'rejected'")]
     pub status: String, // "accepted", "rejected", "pending"
     /// Absent in a request: no reason.
@@ -537,7 +537,7 @@ pub struct UpdateTargetRequest {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
     #[serde(default)]
     pub active: Option<bool>,
     #[serde(default)]
@@ -618,7 +618,7 @@ pub struct TargetFilterStats {
 #[derive(Debug, Serialize)]
 pub struct MissingFileInfo {
     pub filename: String,
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     pub project_name: String,
     pub target_name: String,
     pub filter_name: Option<String>,
@@ -627,7 +627,7 @@ pub struct MissingFileInfo {
 
 #[derive(Debug, Serialize)]
 pub struct FileStatusResponse {
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     pub project_name: String,
     pub total_images: usize,
     pub files_found: usize,
@@ -652,10 +652,10 @@ pub struct ProjectListQuery {
 #[ts(rename = "SequenceAnalysisRequest", optional_fields)]
 pub struct SequenceAnalysisQuery {
     /// Analyze one target. Exactly one scope must be supplied.
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     /// Analyze every target with images in one project. This lets grid views
     /// load quality results in one request instead of one request per card.
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
     /// Analyze every target/filter group in this database. Scores remain
     /// relative to their own target/filter sequence; this does not start a
     /// FITS quality scan.
@@ -720,14 +720,14 @@ impl SequenceAnalysisQuery {
 #[ts(rename = "SpatialScanStatusRequest")]
 #[ts(optional_fields)]
 pub struct SpatialScanStatusQuery {
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     pub filter_name: Option<String>,
 }
 
 /// Cached pixel-quality work left in a target/filter scope.
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct QualityScanScopeStatus {
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     pub filter_name: Option<String>,
     pub total_frames: usize,
     pub pending_frames: usize,
@@ -780,7 +780,7 @@ pub struct QualityBackfillStatusResponse {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "ScoredSequence")]
 pub struct ScoredSequenceResponse {
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     pub target_name: String,
     pub filter_name: String,
     pub session_start: Option<i64>,
@@ -810,7 +810,7 @@ impl From<ScoredSequence> for ScoredSequenceResponse {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "TargetFilterScore")]
 pub struct TargetFilterScoreResponse {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     pub quality_score: f64,
     pub normalized_metrics: NormalizedMetrics,
     pub details: Option<String>,
@@ -819,7 +819,7 @@ pub struct TargetFilterScoreResponse {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "TargetFilterRollup")]
 pub struct TargetFilterRollupResponse {
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     pub target_name: String,
     pub filter_name: String,
     pub session_start: Option<i64>,
@@ -859,9 +859,9 @@ impl From<TargetFilterRollup> for TargetFilterRollupResponse {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "ImageQualityResponse")]
 pub struct ImageQualityContextResponse {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     pub quality: Option<ImageQualityResult>,
-    pub sequence_target_id: Option<i32>,
+    pub sequence_target_id: Option<psf_stacking::ids::TargetId>,
     pub sequence_filter_name: Option<String>,
     pub sequence_image_count: Option<usize>,
     pub reference_values: Option<ReferenceValues>,

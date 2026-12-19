@@ -300,7 +300,7 @@ struct Memory {
     goals_checked_at: Option<i64>,
     /// The targets that had reached their goal at that check.
     #[serde(default)]
-    complete: BTreeSet<i32>,
+    complete: BTreeSet<psf_stacking::ids::TargetId>,
     /// The last bad-frames alert of each target and filter.
     #[serde(default)]
     bad: BTreeMap<String, BadAlert>,
@@ -330,7 +330,7 @@ impl Memory {
                 }
             },
             AlertKey::Goal(target_id) => {
-                self.complete.remove(target_id);
+                self.complete.remove(psf_stacking::ids::TargetId(target_id));
             }
             AlertKey::Stacks(targets) => self.stacks.forget(targets, &before.stacks),
             AlertKey::TonightsPlan | AlertKey::Test => {}
@@ -431,7 +431,7 @@ fn check_frames(
     let mut alerts = Vec::new();
     for (project_id, targets) in targets_by_project {
         let images: Vec<_> = db
-            .get_images_by_project_id(project_id)?
+            .get_images_by_project_id(psf_stacking::ids::ProjectId(project_id))?
             .into_iter()
             .filter(|(image, _, _)| targets.contains(&image.target_id))
             .collect();
@@ -444,7 +444,7 @@ fn check_frames(
             &images,
         )
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        let scores: HashMap<i32, ImageQualityResult> = scores
+        let scores: HashMap<psf_stacking::ids::ImageId, ImageQualityResult> = scores
             .into_iter()
             .map(|result| (result.image_id, result))
             .collect();
@@ -485,7 +485,7 @@ fn check_frames(
             if now - streak.newest > FRESH {
                 continue;
             }
-            let key = bad_frames_key(target_id, &filter);
+            let key = bad_frames_key(psf_stacking::ids::TargetId(target_id), &filter);
             let repeat = memory.bad.get(&key).is_some_and(|last| {
                 // A streak that began at or before the last alert's newest
                 // frame had no passing frame since: it is the same streak.
@@ -518,7 +518,7 @@ fn check_frames(
             let newest = images
                 .iter()
                 .map(|(image, _, _)| image)
-                .find(|image| image.id == psf_stacking::ids::ImageId(streak.newest_image_id));
+                .find(|image| image.id == streak.newest_image_id);
             alert.profile_id = newest.and_then(|image| image.profile_id.clone());
             if settings.sends_to(DestinationKind::Chatstronomy) {
                 alert.preview = newest.and_then(|image| chatstronomy::cached_preview(ctx, image));
@@ -533,7 +533,7 @@ struct Frame {
     captured: i64,
     /// Why the frame is bad; `None` when it passes.
     reason: Option<String>,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
 }
 
 /// A rejected frame's reason, as Target Scheduler or a person wrote it.
@@ -549,7 +549,7 @@ fn rejected_reason(reject_reason: Option<&str>) -> String {
 struct Streak {
     count: usize,
     newest: i64,
-    newest_image_id: i32,
+    newest_image_id: psf_stacking::ids::ImageId,
     oldest: i64,
     /// The reason most of the frames share.
     reason: String,
@@ -622,7 +622,7 @@ fn link(
 }
 
 /// A target and filter's entry in the memory of bad-frames alerts.
-fn bad_frames_key(target_id: i32, filter: &str) -> String {
+fn bad_frames_key(target_id: psf_stacking::ids::TargetId, filter: &str) -> String {
     format!("{target_id}:{filter}")
 }
 
@@ -648,7 +648,7 @@ fn bad_frames_alert(
         format!("{minutes_ago} minutes ago")
     };
     Alert {
-        key: AlertKey::BadFrames(bad_frames_key(target_id, filter)),
+        key: AlertKey::BadFrames(bad_frames_key(psf_stacking::ids::TargetId(target_id), filter)),
         profile_id: None,
         preview: None,
         event: "frames_turning_bad",
@@ -674,9 +674,9 @@ fn bad_frames_alert(
 /// One target's plans.
 #[derive(Debug, Clone, PartialEq)]
 struct TargetGoal {
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
     target_name: String,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     project_name: String,
     /// The project's N.I.N.A. profile.
     profile_id: Option<String>,
@@ -742,13 +742,13 @@ fn target_goals(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<TargetGoal>
             profile_id,
         ) = row?;
         match targets.last_mut() {
-            Some(target) if target.target_id == target_id => {
+            Some(target) if target.target_id == psf_stacking::ids::TargetId(target_id) => {
                 target.plans.push((filter, desired, accepted));
             }
             _ => targets.push(TargetGoal {
-                target_id,
+                target_id: psf_stacking::ids::TargetId(target_id),
                 target_name,
-                project_id,
+                project_id: psf_stacking::ids::ProjectId(project_id),
                 project_name,
                 profile_id,
                 plans: vec![(filter, desired, accepted)],
@@ -765,10 +765,10 @@ fn check_goals(
     memory: &mut Memory,
     now: i64,
 ) -> Vec<Alert> {
-    let complete: BTreeSet<i32> = targets
+    let complete: BTreeSet<psf_stacking::ids::TargetId> = targets
         .iter()
         .filter(|target| target.complete())
-        .map(|target| target.target_id)
+        .map(|target| target.target_id.get())
         .collect();
     let baseline = memory
         .goals_checked_at

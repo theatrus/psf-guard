@@ -150,8 +150,8 @@ pub async fn update_astrobin_filters(
 
 #[derive(Debug, Deserialize)]
 pub struct AstroBinExportQuery {
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     /// Count ungraded lights too. Rejects never count.
     #[serde(default)]
     pub include_pending: bool,

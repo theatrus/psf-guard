@@ -285,7 +285,7 @@ pub(super) fn prune(stack_root: &Path, keep: &KeepSet, stacking_version: &str) {
 
 /// Remove one project's stack indices. The stacks they name are pruned once
 /// nothing else references them.
-pub(super) fn drop_project_indices(stack_root: &Path, project_id: i32) -> usize {
+pub(super) fn drop_project_indices(stack_root: &Path, project_id: psf_stacking::ids::ProjectId) -> usize {
     use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     [
         (stacks(stack_root), "latest-project-"),
@@ -567,7 +567,7 @@ fn entry_identity(entry: &serde_json::Value) -> String {
 }
 
 /// The project ID in an index file name, such as 7 in `latest-project-7.json`.
-fn index_project(name: &str, prefix: &str) -> Option<i32> {
+fn index_project(name: &str, prefix: &str) -> Option<psf_stacking::ids::ProjectId> {
     name.strip_prefix(prefix)?
         .strip_suffix(".json")?
         .parse()
@@ -580,13 +580,23 @@ fn index_project(name: &str, prefix: &str) -> Option<i32> {
 /// identity (see [`entry_identity`]), the index keeps the one built later.
 /// An index that cannot be read is left as it is. Returns how many entries
 /// left the source.
-pub fn move_target_indices(stack_root: &Path, target_id: i32, from: i32, to: i32) -> usize {
+pub fn move_target_indices(
+    stack_root: &Path,
+    target_id: psf_stacking::ids::TargetId,
+    from: psf_stacking::ids::ProjectId,
+    to: psf_stacking::ids::ProjectId,
+) -> usize {
     super::with_index_lock(stack_root, || {
         move_target_indices_locked(stack_root, target_id, from, to)
     })
 }
 
-fn move_target_indices_locked(stack_root: &Path, target_id: i32, from: i32, to: i32) -> usize {
+fn move_target_indices_locked(
+    stack_root: &Path,
+    target_id: psf_stacking::ids::TargetId,
+    from: psf_stacking::ids::ProjectId,
+    to: psf_stacking::ids::ProjectId,
+) -> usize {
     use serde_json::Value;
     let read =
         |path: &Path| -> Option<Value> { serde_json::from_slice(&std::fs::read(path).ok()?).ok() };
@@ -629,7 +639,7 @@ fn move_target_indices_locked(stack_root: &Path, target_id: i32, from: i32, to: 
         for entry in &mut moving {
             // A color job records its project too.
             if let Some(project) = entry.get_mut("project_id") {
-                *project = to.into();
+                *project = to.get().into();
             }
         }
         let mut destination = if destination_path.exists() {
@@ -644,7 +654,7 @@ fn move_target_indices_locked(stack_root: &Path, target_id: i32, from: i32, to: 
             destination
         } else {
             let mut empty = source.clone();
-            empty["project_id"] = to.into();
+            empty["project_id"] = to.get().into();
             empty[list] = Value::Array(Vec::new());
             empty
         };
@@ -692,7 +702,11 @@ fn move_target_indices_locked(stack_root: &Path, target_id: i32, from: i32, to: 
 /// The target no longer exists, so its stacks have no card to show, and
 /// the catalog can give its ID to a new target later. Returns how many
 /// entries were removed.
-pub fn drop_target_entries(stack_root: &Path, project: i32, target_id: i32) -> usize {
+pub fn drop_target_entries(
+    stack_root: &Path,
+    project: psf_stacking::ids::ProjectId,
+    target_id: psf_stacking::ids::TargetId,
+) -> usize {
     super::with_index_lock(stack_root, || {
         let mut removed = 0;
         for (folder, prefix, list, target_of) in index_kinds(stack_root) {
@@ -707,7 +721,7 @@ pub fn drop_target_entries(stack_root: &Path, project: i32, target_id: i32) -> u
                 continue;
             };
             let before = entries.len();
-            entries.retain(|entry| target_of(entry) != Some(i64::from(target_id)));
+            entries.retain(|entry| target_of(entry) != Some(i64::from(target_id.get())));
             let dropped = before - entries.len();
             if dropped == 0 {
                 continue;
@@ -743,7 +757,7 @@ pub fn drop_target_entries(stack_root: &Path, project: i32, target_id: i32) -> u
 /// entries moved.
 pub(super) fn rehome_moved_target_entries(
     stack_root: &Path,
-    targets: &std::collections::HashMap<i32, (i32, String)>,
+    targets: &std::collections::HashMap<psf_stacking::ids::TargetId, (psf_stacking::ids::ProjectId, String)>,
 ) -> usize {
     let mut moves = std::collections::BTreeSet::new();
     for (folder, prefix, list, target_of) in index_kinds(stack_root) {
@@ -762,7 +776,7 @@ pub(super) fn rehome_moved_target_entries(
                 continue;
             };
             for entry in index[list].as_array().into_iter().flatten() {
-                let Some(target) = target_of(entry).and_then(|id| i32::try_from(id).ok()) else {
+                let Some(target) = target_of(entry).and_then(|id| psf_stacking::ids::TargetId::try_from(id).ok()) else {
                     continue;
                 };
                 if let Some((current, name)) = targets.get(&target)
@@ -1227,7 +1241,12 @@ mod tests {
             ],
         );
 
-        let moved = move_target_indices(cache.path(), 7, 2, 5);
+        let moved = move_target_indices(
+            cache.path(),
+            psf_stacking::ids::TargetId(7),
+            psf_stacking::ids::ProjectId(2),
+            psf_stacking::ids::ProjectId(5),
+        );
 
         assert_eq!(moved, 4);
         assert_eq!(
@@ -1260,7 +1279,12 @@ mod tests {
 
         // An unreadable destination leaves the source as it was.
         fs::write(stacks.join("latest-project-6.json"), "{not json").unwrap();
-        assert_eq!(move_target_indices(cache.path(), 8, 2, 6), 1);
+        assert_eq!(move_target_indices(
+            cache.path(),
+            psf_stacking::ids::TargetId(8),
+            psf_stacking::ids::ProjectId(2),
+            psf_stacking::ids::ProjectId(6),
+        ), 1);
         assert_eq!(
             jobs(&stacks.join("latest-project-2.json"), "groups"),
             ["a/L"]
@@ -1282,7 +1306,12 @@ mod tests {
             "groups",
             vec![mono("first", 0, 7, "L", 100)],
         );
-        move_target_indices(cache.path(), 7, 1, 2);
+        move_target_indices(
+            cache.path(),
+            psf_stacking::ids::TargetId(7),
+            psf_stacking::ids::ProjectId(1),
+            psf_stacking::ids::ProjectId(2),
+        );
         // A build that started before the move finishes into project 1.
         write_index(
             &stacks.join("latest-project-1.json"),
@@ -1297,7 +1326,12 @@ mod tests {
             "groups",
             vec![mono("first", 0, 7, "L", 100), mono("ha", 0, 7, "Ha", 150)],
         );
-        assert_eq!(move_target_indices(cache.path(), 7, 2, 1), 2);
+        assert_eq!(move_target_indices(
+            cache.path(),
+            psf_stacking::ids::TargetId(7),
+            psf_stacking::ids::ProjectId(2),
+            psf_stacking::ids::ProjectId(1),
+        ), 2);
         assert_eq!(
             jobs(&stacks.join("latest-project-1.json"), "groups"),
             ["late/L", "ha/Ha"],
@@ -1332,8 +1366,8 @@ mod tests {
             ],
         );
         let targets = std::collections::HashMap::from([
-            (7, (2, "Target 7".to_string())),
-            (8, (1, "Target 8".to_string())),
+            (psf_stacking::ids::TargetId(7), (psf_stacking::ids::ProjectId(2), "Target 7".to_string())),
+            (psf_stacking::ids::TargetId(8), (psf_stacking::ids::ProjectId(1), "Target 8".to_string())),
         ]);
 
         assert_eq!(rehome_moved_target_entries(cache.path(), &targets), 2);
@@ -1367,7 +1401,10 @@ mod tests {
             "groups",
             vec![mono("old", 0, 50, "L", 100)],
         );
-        let targets = std::collections::HashMap::from([(50, (2, "NGC 891".to_string()))]);
+        let targets = std::collections::HashMap::from([(
+            psf_stacking::ids::TargetId(50),
+            (psf_stacking::ids::ProjectId(2), "NGC 891".to_string()),
+        )]);
         assert_eq!(rehome_moved_target_entries(cache.path(), &targets), 0);
         assert_eq!(
             jobs(&stacks.join("latest-project-1.json"), "groups"),
@@ -1395,12 +1432,12 @@ mod tests {
                 serde_json::json!({"job_id": "rgb", "project_id": 1, "target_id": 7, "kind": "rgb"}),
             ],
         );
-        assert_eq!(drop_target_entries(cache.path(), 1, 7), 2);
+        assert_eq!(drop_target_entries(cache.path(), psf_stacking::ids::ProjectId(1), psf_stacking::ids::TargetId(7)), 2);
         assert_eq!(
             jobs(&stacks.join("latest-project-1.json"), "groups"),
             ["kept/L"]
         );
         assert!(jobs(&stacks.join("color/latest-project-1.json"), "jobs").is_empty());
-        assert_eq!(drop_target_entries(cache.path(), 1, 7), 0);
+        assert_eq!(drop_target_entries(cache.path(), psf_stacking::ids::ProjectId(1), psf_stacking::ids::TargetId(7)), 0);
     }
 }

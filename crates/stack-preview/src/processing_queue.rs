@@ -20,8 +20,8 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProcessingScope {
     pub database_id: String,
-    pub project_id: i32,
-    pub target_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
+    pub target_id: psf_stacking::ids::StackTarget,
     pub target_name: String,
     /// The channel's filter, such as `R`.
     pub channel: String,
@@ -248,7 +248,7 @@ impl<S: StackHost> StackPreviewManager<S> {
     pub(super) fn automatic_processing_ids(
         &self,
         database_id: &str,
-        project_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
     ) -> Vec<String> {
         self.processing
             .lock()
@@ -455,7 +455,7 @@ impl<S: StackHost> StackPreviewManager<S> {
 pub(super) fn test_origin(run_id: &str) -> super::journal::JournaledStackJob {
     super::journal::JournaledStackJob::Processing {
         database_id: "db-test".into(),
-        project_id: 7,
+        project_id: psf_stacking::ids::ProjectId(7),
         job_id: "e".repeat(64),
         group_index: 0,
         revision: "revision".into(),
@@ -477,8 +477,8 @@ mod tests {
     fn scope(channel: &str) -> ProcessingScope {
         ProcessingScope {
             database_id: "db-test".into(),
-            project_id: 7,
-            target_id: 42,
+            project_id: psf_stacking::ids::ProjectId(7),
+            target_id: psf_stacking::ids::StackTarget(42),
             target_name: "M44".into(),
             channel: channel.into(),
             exposure: None,

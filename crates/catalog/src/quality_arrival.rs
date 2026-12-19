@@ -191,7 +191,7 @@ fn unmeasured_frames(ctx: &dyn QualityCatalog) -> Option<Vec<(i32, i32)>> {
                 let (filename, fwhm) = psf_guard_quality::quality_merge::row_facts(&metadata)?;
                 psf_guard_quality::spatial_scan::valid_quality_entry(
                     ctx.spatial_metrics(),
-                    image_id,
+                    psf_stacking::ids::ImageId(image_id),
                     &filename,
                     fwhm,
                 )

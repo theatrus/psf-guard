@@ -61,7 +61,7 @@ pub async fn get_project_calibration_report(
         .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
         psf_stacking::calibration::project_calibration_report(
             &conn,
-            project_id,
+            psf_stacking::ids::ProjectId(project_id),
             &directory_tree,
             query.include_rejected,
             crate::routes::nights_view(query.nights.as_deref()),
@@ -77,7 +77,7 @@ pub async fn get_project_calibration_report(
 /// a read-only connection, as the report does.
 async fn project_calibration_gaps(
     ctx: &dyn OrganizedCatalog,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     nights: Option<psf_stacking::calibration::LightNightSplit>,
 ) -> Result<psf_stacking::calibration::ProjectCalibrationGaps, AppError> {
     let directory_tree = crate::refresh::directory_tree(ctx)
@@ -112,7 +112,7 @@ pub async fn get_project_calibration_gaps(
     Ok(Json(ApiResponse::success(
         project_calibration_gaps(
             &*ctx,
-            project_id,
+            psf_stacking::ids::ProjectId(project_id),
             crate::routes::nights_view(query.nights.as_deref()),
         )
         .await?,
@@ -135,7 +135,7 @@ pub async fn reject_uncalibrated_lights<H: crate::routes::images::GradingHost>(
     Json(request): Json<RejectUncalibratedRequest>,
 ) -> Result<Json<ApiResponse<BatchGradeResponse>>, AppError> {
     // The digest is the same whichever split names the nights.
-    let gaps = project_calibration_gaps(&*ctx, project_id, None).await?;
+    let gaps = project_calibration_gaps(&*ctx, psf_stacking::ids::ProjectId(project_id), None).await?;
     if gaps.digest != request.digest {
         return Err(AppError::Conflict(
             "The lights that cannot be calibrated changed since the check; check again".into(),
@@ -165,7 +165,7 @@ pub async fn get_image_calibration(
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(query): Query<NightsQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationExplanation>>, AppError> {
-    let (image, filename, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
+    let (image, filename, target_name) = resolve_image_meta(ctx.catalog(), psf_stacking::ids::ImageId(image_id))?;
     let path = find_fits_file(&*ctx, &image, &target_name, &filename)?;
     // The light's night as the grid names it, so the panel's same-night
     // flats and nights apart count from the night the light was opened in.

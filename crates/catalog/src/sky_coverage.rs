@@ -53,7 +53,7 @@ pub struct SkyTotals {
 pub struct SkyTarget {
     pub id: i32,
     pub name: String,
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     pub project_name: String,
     pub ra_deg: Option<f64>,
     pub dec_deg: Option<f64>,
@@ -104,7 +104,7 @@ pub struct SkyFootprint {
 pub struct SkyNight {
     /// The civil date the night began on, `YYYY-MM-DD`.
     pub night: String,
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     pub filter: String,
     pub frames: i64,
     pub accepted_frames: i64,
@@ -115,7 +115,7 @@ pub struct SkyNight {
 /// A light as the coverage pass needs it.
 struct LightRow {
     id: i32,
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
     captured_at: Option<i64>,
     filter: String,
     accepted: bool,
@@ -127,7 +127,7 @@ struct LightRow {
 struct TargetRow {
     id: i32,
     name: String,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     project_name: String,
     ra_hours: Option<f64>,
     dec_deg: Option<f64>,
@@ -241,10 +241,10 @@ fn assemble(
     }
 
     let mut filters_seen: Vec<String> = Vec::new();
-    let mut per_target: HashMap<i32, Tally> = HashMap::new();
-    let mut per_target_filter: HashMap<i32, BTreeMap<String, Tally>> = HashMap::new();
-    let mut per_target_nights: HashMap<i32, HashSet<String>> = HashMap::new();
-    let mut per_target_span: HashMap<i32, (i64, i64)> = HashMap::new();
+    let mut per_target: HashMap<psf_stacking::ids::TargetId, Tally> = HashMap::new();
+    let mut per_target_filter: HashMap<psf_stacking::ids::TargetId, BTreeMap<String, Tally>> = HashMap::new();
+    let mut per_target_nights: HashMap<psf_stacking::ids::TargetId, HashSet<String>> = HashMap::new();
+    let mut per_target_span: HashMap<psf_stacking::ids::TargetId, (i64, i64)> = HashMap::new();
     let mut nights: BTreeMap<(String, i32, String), Tally> = BTreeMap::new();
     let boundary = night_boundary(lights.iter().filter_map(|light| light.captured_at));
     let mut totals = SkyTotals {
@@ -299,8 +299,8 @@ fn assemble(
     let targets = targets
         .into_iter()
         .map(|target| {
-            let tally = per_target.remove(&target.id).unwrap_or_default();
-            let span = per_target_span.get(&target.id).copied();
+            let tally = per_target.remove(&psf_stacking::ids::TargetId(target.id)).unwrap_or_default();
+            let span = per_target_span.get(&psf_stacking::ids::TargetId(target.id)).copied();
             let (ra_deg, dec_deg) = match (target.ra_hours, target.dec_deg) {
                 (Some(ra), Some(dec)) => {
                     psf_guard_quality::astrometry::target_scheduler_coordinates(ra, dec)
@@ -323,12 +323,12 @@ fn assemble(
                 seconds: tally.seconds,
                 accepted_seconds: tally.accepted_seconds,
                 nights: per_target_nights
-                    .get(&target.id)
+                    .get(&psf_stacking::ids::TargetId(target.id))
                     .map_or(0, |nights| nights.len() as i64),
                 first_capture: span.map(|(first, _)| first),
                 last_capture: span.map(|(_, last)| last),
                 filters: per_target_filter
-                    .remove(&target.id)
+                    .remove(&psf_stacking::ids::TargetId(target.id))
                     .unwrap_or_default()
                     .into_iter()
                     .map(|(filter, tally)| SkyFilterTotal {
@@ -349,7 +349,7 @@ fn assemble(
             .into_iter()
             .map(|((night, target_id, filter), tally)| SkyNight {
                 night,
-                target_id,
+                target_id: psf_stacking::ids::TargetId(target_id),
                 filter,
                 frames: tally.frames,
                 accepted_frames: tally.accepted_frames,
@@ -435,7 +435,7 @@ fn footprints_for(
             let candidate = lights
                 .iter()
                 .rev()
-                .filter(|light| light.target_id == target.id && solved.contains(&light.id))
+                .filter(|light| light.target_id == psf_stacking::ids::TargetId(target.id) && solved.contains(&light.id))
                 .max_by_key(|light| (light.accepted, light.captured_at));
             let Some(light) = candidate else {
                 continue;
@@ -483,7 +483,7 @@ fn footprints_for(
         // The profile most of this target's frames were shot under, and the
         // newest frame under it whose file can be found.
         let mut profile_counts: HashMap<Option<String>, usize> = HashMap::new();
-        for light in lights.iter().filter(|light| light.target_id == target.id) {
+        for light in lights.iter().filter(|light| light.target_id == psf_stacking::ids::TargetId(target.id)) {
             *profile_counts.entry(light.profile.clone()).or_default() += 1;
         }
         let Some((profile, _)) = profile_counts.into_iter().max_by_key(|(_, count)| *count) else {
@@ -493,7 +493,7 @@ fn footprints_for(
             lights
                 .iter()
                 .rev()
-                .filter(|light| light.target_id == target.id && light.profile == profile)
+                .filter(|light| light.target_id == psf_stacking::ids::TargetId(target.id) && light.profile == profile)
                 .filter_map(|light| light.file_name.as_deref())
                 .filter_map(|name| tree.find_file_first(name).cloned())
                 .take(3)
@@ -739,7 +739,7 @@ mod tests {
             TargetRow {
                 id: 1,
                 name: "M 31".into(),
-                project_id: 1,
+                project_id: psf_stacking::ids::ProjectId(1),
                 project_name: "Autumn".into(),
                 ra_hours: Some(0.712),
                 dec_deg: Some(41.27),
@@ -748,7 +748,7 @@ mod tests {
             TargetRow {
                 id: 2,
                 name: "Nothing yet".into(),
-                project_id: 1,
+                project_id: psf_stacking::ids::ProjectId(1),
                 project_name: "Autumn".into(),
                 ra_hours: None,
                 dec_deg: None,
@@ -757,7 +757,7 @@ mod tests {
         ];
         let light = |id, at, filter: &str, accepted, seconds| LightRow {
             id,
-            target_id: 1,
+            target_id: psf_stacking::ids::TargetId(1),
             captured_at: Some(at),
             filter: filter.into(),
             accepted,

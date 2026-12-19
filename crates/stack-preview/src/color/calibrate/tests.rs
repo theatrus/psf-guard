@@ -109,7 +109,7 @@ fn a_calibration_that_cannot_run_leaves_the_channels_alone() {
     // No solve or no catalog is known when the job is prepared.
     let no_solve = plan(
         settings,
-        Some(41),
+        Some(psf_stacking::ids::ImageId(41)),
         Some(&layout),
         None,
         catalog.clone(),
@@ -123,7 +123,7 @@ fn a_calibration_that_cannot_run_leaves_the_channels_alone() {
     // A catalog that has gone by the time the job runs.
     let ready = plan(
         settings,
-        Some(41),
+        Some(psf_stacking::ids::ImageId(41)),
         Some(&layout),
         Some(&solution),
         catalog.clone(),
@@ -147,7 +147,7 @@ fn a_calibration_that_cannot_run_leaves_the_channels_alone() {
     let mismatched = stack_orientation(640, 480, seiza_stacking::AffineTransform::IDENTITY);
     let stale = plan(
         settings,
-        Some(41),
+        Some(psf_stacking::ids::ImageId(41)),
         Some(&mismatched),
         Some(&solution),
         catalog,

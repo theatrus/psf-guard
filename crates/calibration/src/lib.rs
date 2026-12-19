@@ -29,12 +29,12 @@ pub mod test_host;
 pub mod test_library;
 
 /// The catalog's project names by id; none when it has no project table.
-pub fn project_names(conn: &rusqlite::Connection) -> std::collections::HashMap<i32, String> {
+pub fn project_names(conn: &rusqlite::Connection) -> std::collections::HashMap<psf_stacking::ids::ProjectId, String> {
     conn.prepare("SELECT Id, name FROM project")
         .and_then(|mut statement| {
             statement
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<rusqlite::Result<std::collections::HashMap<i32, String>>>()
+                .collect::<rusqlite::Result<std::collections::HashMap<psf_stacking::ids::ProjectId, String>>>()
         })
         .unwrap_or_default()
 }

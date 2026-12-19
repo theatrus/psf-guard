@@ -91,7 +91,7 @@ pub async fn get_images(
                 psf_guard_core::exposure_groups::cached_groups(
                     ctx.stack_catalog().exposure_groups_cache(),
                     &conn,
-                    project_id.get(),
+                    project_id,
                     params.mosaic,
                 )?,
             );
@@ -243,7 +243,7 @@ pub async fn get_image(
 
         let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
 
-        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
+        let images = db.get_images_by_ids(&[psf_stacking::ids::ImageId(image_id)]).map_err(AppError::db)?;
 
         let image = images.into_iter().next().ok_or(AppError::NotFound)?;
 
@@ -503,9 +503,9 @@ pub async fn update_image_grade<H: GradingHost>(
         _ => return Err(AppError::BadRequest("Invalid status".to_string())),
     };
 
-    db.update_grading_status(image_id, status, request.reason.as_deref())
+    db.update_grading_status(psf_stacking::ids::ImageId(image_id), status, request.reason.as_deref())
         .map_err(AppError::db)?;
-    note_grade_changes(&state, &*ctx, &db, &[image_id]);
+    note_grade_changes(&state, &*ctx, &db, &[psf_stacking::ids::ImageId(image_id)]);
 
     Ok(Json(ApiResponse::success(())))
 }
@@ -517,7 +517,7 @@ fn note_grade_changes<H: GradingHost>(
     state: &Arc<H>,
     ctx: &dyn OrganizedCatalog,
     db: &Database,
-    image_ids: &[i32],
+    image_ids: &[psf_stacking::ids::ImageId],
 ) {
     // A rejected light leaves the lights calibration health judges. The
     // pass works out only the projects whose key changed, and accepting a
@@ -526,7 +526,7 @@ fn note_grade_changes<H: GradingHost>(
     let projects: std::collections::HashSet<i32> = match db.get_images_by_ids(image_ids) {
         Ok(images) => images
             .into_iter()
-            .map(|image| image.project_id)
+            .map(|image| image.project_id.get())
             .collect(),
         Err(error) => {
             tracing::warn!("could not find the projects of regraded images: {error}");

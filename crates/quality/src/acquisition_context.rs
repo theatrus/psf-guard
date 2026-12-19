@@ -69,7 +69,7 @@ impl AcquisitionContext {
 /// mounted) scheduler databases.
 pub struct FramingResolver {
     target_query: String,
-    by_target: std::collections::HashMap<i32, Option<ExpectedFraming>>,
+    by_target: std::collections::HashMap<psf_stacking::ids::TargetId, Option<ExpectedFraming>>,
 }
 
 impl FramingResolver {

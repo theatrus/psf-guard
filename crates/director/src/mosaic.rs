@@ -283,7 +283,10 @@ pub fn collect_for(
         layout_revision.is_some_and(|revision| revision > activation.framing_revision)
     });
     // One stack index read per rig database, however many panels it owns.
-    let mut stacks: BTreeMap<String, std::collections::HashMap<i32, Vec<SkyPreview>>> =
+    let mut stacks: BTreeMap<
+        String,
+        std::collections::HashMap<psf_stacking::ids::StackTarget, Vec<SkyPreview>>,
+    > =
         BTreeMap::new();
     let mut panels = Vec::new();
     let mut warnings = Vec::new();
@@ -329,8 +332,8 @@ pub fn collect_for(
             None => (None, None),
         };
         let list = target_id
-            .and_then(|target_id| i32::try_from(target_id).ok())
-            .and_then(|target_id| found.get(&target_id).cloned())
+            .and_then(|target_id| psf_stacking::ids::TargetId::try_from(target_id).ok())
+            .and_then(|target| found.get(&psf_stacking::ids::StackTarget::from(target)).cloned())
             .unwrap_or_default();
         let preview = list.first().cloned();
         MosaicPanel {

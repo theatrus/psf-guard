@@ -40,7 +40,7 @@ fn catalog(directory: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>)
     (state, ctx)
 }
 
-fn request(target_id: i32) -> SpatialScanRequest {
+fn request(target_id: psf_stacking::ids::TargetId) -> SpatialScanRequest {
     SpatialScanRequest {
         target_id,
         filter_name: None,

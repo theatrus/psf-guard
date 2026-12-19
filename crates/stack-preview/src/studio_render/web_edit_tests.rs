@@ -1042,11 +1042,11 @@ fn a_scratch_server_is_given_real_stacks_and_a_picture() {
         roles.push(role);
     }
     super::super::stretch::write_json_atomic(
-        &latest_path(&stack_root, 1),
+        &latest_path(&stack_root, psf_stacking::ids::ProjectId(1)),
         &LatestStackPreviews {
             schema_version: 2,
             database_id: database,
-            project_id: 1,
+            project_id: psf_stacking::ids::ProjectId(1),
             updated_unix_seconds: 1,
             groups,
         },

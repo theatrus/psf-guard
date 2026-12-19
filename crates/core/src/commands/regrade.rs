@@ -180,7 +180,7 @@ fn perform_statistical_grading(
                 }
             } else {
                 // Build updates list
-                let updates: Vec<(i32, GradingStatus, Option<String>)> = rejections
+                let updates: Vec<(psf_stacking::ids::ImageId, GradingStatus, Option<String>)> = rejections
                     .iter()
                     .map(|r| {
                         (

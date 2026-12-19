@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn make_image(id: i32, ts: i64, stars: f64, hfr: f64) -> ImageMetrics {
     ImageMetrics {
         pixel_domain: PixelDomain::Raw,
-        image_id: id,
+        image_id: psf_stacking::ids::ImageId(id),
         timestamp: Some(ts),
         session_id: None,
         capture_profile: None,
@@ -52,7 +52,7 @@ pub(super) fn make_full_image(
 ) -> ImageMetrics {
     ImageMetrics {
         pixel_domain: PixelDomain::Raw,
-        image_id: id,
+        image_id: psf_stacking::ids::ImageId(id),
         timestamp: Some(ts),
         session_id: None,
         capture_profile: None,
@@ -92,7 +92,7 @@ pub(super) fn make_spatial_image(
 ) -> ImageMetrics {
     ImageMetrics {
         pixel_domain: PixelDomain::Raw,
-        image_id: id,
+        image_id: psf_stacking::ids::ImageId(id),
         timestamp: Some(ts),
         session_id: None,
         capture_profile: None,
@@ -170,7 +170,7 @@ pub(super) fn two_scale_nights() -> Vec<ImageMetrics> {
 
 pub(super) fn assert_all_good(images: &[ImageMetrics]) {
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
-    let sequence = &analyzer.analyze(images, 1, "target", "Ha")[0];
+    let sequence = &analyzer.analyze(images, psf_stacking::ids::TargetId(1), "target", "Ha")[0];
     for result in &sequence.images {
         assert!(
             result.quality_score > 0.9,

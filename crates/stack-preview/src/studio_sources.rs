@@ -64,7 +64,7 @@ impl Server {
     /// The plate solve of one frame: the one the server has, or a new one
     /// when it has none, with the camera the frame's file names. `None`
     /// when the frame cannot be solved; the reason is the server's.
-    pub async fn frame_solve(&self, image_id: i32) -> Result<Option<FrameSolve>> {
+    pub async fn frame_solve(&self, image_id: psf_stacking::ids::ImageId) -> Result<Option<FrameSolve>> {
         let url = format!("{}/images/{image_id}/astrometry", self.database_url);
         let known: serde_json::Value = self.data(url.clone()).await?;
         // Only a solve of the pixels shows where the stars are; a WCS from
@@ -127,8 +127,8 @@ impl Server {
     /// first, then the one with the most frames, then the first listed.
     pub async fn channel_stacks(
         &self,
-        project_id: i32,
-        target_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
+        target_id: psf_stacking::ids::TargetId,
     ) -> Result<(String, Vec<StackColorSource>)> {
         let catalog: serde_json::Value = self
             .data(format!(
@@ -141,7 +141,7 @@ impl Server {
             .and_then(|targets| {
                 targets
                     .iter()
-                    .find(|target| target["target_id"] == target_id)
+                    .find(|target| target["target_id"] == target_id.get())
             })
             .ok_or_else(|| {
                 anyhow!("project {project_id} has no channel stacks for target {target_id}")

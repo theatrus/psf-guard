@@ -38,7 +38,7 @@ use std::sync::Mutex;
 const MATCH_TOLERANCE_SECS: i64 = 600;
 /// A catalog light a frame may match: its id, capture time, expected
 /// target, and the rotation planned for its target.
-type RegradeAstrometryMatch = (i32, Option<i64>, Option<(f64, f64)>, Option<f64>);
+type RegradeAstrometryMatch = (psf_stacking::ids::ImageId, Option<i64>, Option<(f64, f64)>, Option<f64>);
 
 #[derive(Debug, Clone)]
 pub struct ScreenOptions {
@@ -383,7 +383,7 @@ fn enrich_astrometry_for_regrade(
     let prediction_cache = Path::new(&options.cache_dir).join(database_slug);
     // Match first so the progress denominator reflects real solve work, then
     // solve the unambiguous matches serially (solving is memory-heavy).
-    type MatchedRecord = (usize, i32, Option<(f64, f64)>, Option<f64>);
+    type MatchedRecord = (usize, psf_stacking::ids::ImageId, Option<(f64, f64)>, Option<f64>);
     let matched: Vec<MatchedRecord> = records
         .iter()
         .enumerate()
@@ -515,7 +515,7 @@ fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions
     // seconds written by N.I.N.A. for the same capture (observed skew ~1s);
     // 10 minutes absorbs exposure-length/save-time differences while
     // rejecting same-basename rows from other sessions.
-    let mut updates: Vec<(i32, GradingStatus, Option<String>)> = Vec::new();
+    let mut updates: Vec<(psf_stacking::ids::ImageId, GradingStatus, Option<String>)> = Vec::new();
     let mut unmatched = 0usize;
     let mut ambiguous = 0usize;
     let mut already_rejected = 0usize;
@@ -569,7 +569,7 @@ fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions
                     .unwrap_or_default(),
             )
         });
-        updates.push((id, GradingStatus::Rejected, Some(reason)));
+        updates.push((psf_stacking::ids::ImageId(id), GradingStatus::Rejected, Some(reason)));
     }
 
     println!(
@@ -933,7 +933,7 @@ fn score_records(
                     )
                 });
                 ImageMetrics {
-                    image_id: idx as i32,
+                    image_id: psf_stacking::ids::ImageId(idx as i32),
                     pixel_domain: psf_guard_quality::sequence_analysis::PixelDomain::Raw,
                     timestamp: r.timestamp,
                     session_id: None,
@@ -980,9 +980,9 @@ fn score_records(
             }
         }
 
-        for seq in analyzer.analyze(&metrics, 0, "screen", filter) {
+        for seq in analyzer.analyze(&metrics, psf_stacking::ids::TargetId(0), "screen", filter) {
             for img in seq.images {
-                let idx = img.image_id as usize;
+                let idx = img.image_id.get() as usize;
                 if let Some(res) = results[idx].as_mut() {
                     res.quality_score = Some(img.quality_score);
                     res.category = img.category.clone();

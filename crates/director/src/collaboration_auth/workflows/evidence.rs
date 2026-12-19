@@ -439,7 +439,7 @@ pub fn frames(
         let filter = image.filter_name;
         let analysis = catalog
             .astrometry_evidence()
-            .evidence_for_source(catalog.catalog().cache_dir_path.as_path(), id.get(), None)
+            .evidence_for_source(catalog.catalog().cache_dir_path.as_path(), id, None)
             .ok_or_else(held)?;
         if dunce::canonicalize(&analysis.source_fingerprint.canonical_path).map_err(|_| held())?
             != path
@@ -469,7 +469,7 @@ pub fn frames(
         let frame_colour = frame_is_colour(&frame_header);
         if catalog
             .astrometry_evidence()
-            .evidence_for_source(catalog.catalog().cache_dir_path.as_path(), id.get(), None)
+            .evidence_for_source(catalog.catalog().cache_dir_path.as_path(), id, None)
             .is_none_or(|current| current.source_fingerprint != analysis.source_fingerprint)
         {
             return Err(held());

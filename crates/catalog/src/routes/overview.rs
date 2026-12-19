@@ -41,7 +41,7 @@ pub async fn get_projects_overview(
         let cache = ctx.files().file_check_cache.read().unwrap();
         cache.projects_with_files.clone()
     };
-    let mut recent_images_by_project: HashMap<i32, Vec<psf_stacking::models::RecentImageSummary>> =
+    let mut recent_images_by_project: HashMap<psf_stacking::ids::ProjectId, Vec<psf_stacking::models::RecentImageSummary>> =
         HashMap::new();
     for image in db
         .get_recent_images_by_project(RECENT_IMAGES_PER_PROJECT)

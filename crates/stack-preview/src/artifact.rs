@@ -74,7 +74,7 @@ pub enum ArtifactMorphology {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct ArtifactSearchResult {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     pub filter_name: String,
     pub acquired_unix_seconds: Option<i64>,
     pub grading_status: i32,
@@ -116,7 +116,7 @@ pub struct ArtifactSearchJob {
 
 #[derive(Clone)]
 struct SearchSource {
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     filter_name: String,
     acquired_unix_seconds: Option<i64>,
     grading_status: i32,
@@ -303,11 +303,11 @@ pub async fn get_artifact_crop<S: StackHost>(
     validate_search_id(&search_id)?;
     let job = load_artifact_job(&state, &ctx, &search_id)?;
     if job.database_id != ctx.catalog().id.as_str()
-        || !job.results.iter().any(|result| result.image_id == image_id)
+        || !job.results.iter().any(|result| result.image_id == psf_stacking::ids::ImageId(image_id))
     {
         return Err(AppError::NotFound);
     }
-    let path = artifact_crop_path(ctx.catalog().stack_root.as_path(), &search_id, image_id);
+    let path = artifact_crop_path(ctx.catalog().stack_root.as_path(), &search_id, psf_stacking::ids::ImageId(image_id));
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| AppError::NotFound)?;
@@ -389,7 +389,7 @@ fn refresh_result_grades(ctx: &RouteCatalog, job: &mut ArtifactSearchJob) -> Res
         .map(|image| (image.id, image.grading_status))
         .collect::<HashMap<_, _>>();
     for result in &mut job.results {
-        if let Some(grading_status) = grades.get(&psf_stacking::ids::ImageId(result.image_id)) {
+        if let Some(grading_status) = grades.get(&result.image_id) {
             result.grading_status = *grading_status;
         }
     }
@@ -538,7 +538,7 @@ fn prepare_search(
         }
         let ids = decisions
             .iter()
-            .map(|frame| frame.image_id)
+            .map(|frame| psf_stacking::ids::ImageId::from(frame.image_id))
             .collect::<Vec<_>>();
         let images = {
             let conn = ctx.catalog().db();
@@ -1428,7 +1428,7 @@ fn artifact_manifest_path(stack_root: &FsPath, search_id: &str) -> PathBuf {
     artifact_dir(stack_root, search_id).join("manifest.json")
 }
 
-fn artifact_crop_path(stack_root: &FsPath, search_id: &str, image_id: i32) -> PathBuf {
+fn artifact_crop_path(stack_root: &FsPath, search_id: &str, image_id: psf_stacking::ids::ImageId) -> PathBuf {
     artifact_dir(stack_root, search_id).join(format!("image-{image_id}.png"))
 }
 
@@ -1545,11 +1545,11 @@ mod tests {
             .is_empty());
     }
 
-    fn crop(image_id: i32, values: Vec<f32>) -> LoadedCrop {
+    fn crop(image_id: psf_stacking::ids::ImageId, values: Vec<f32>) -> LoadedCrop {
         crop_grid(image_id, 1, values.len(), values)
     }
 
-    fn crop_grid(image_id: i32, width: usize, height: usize, values: Vec<f32>) -> LoadedCrop {
+    fn crop_grid(image_id: psf_stacking::ids::ImageId, width: usize, height: usize, values: Vec<f32>) -> LoadedCrop {
         assert_eq!(values.len(), width * height);
         LoadedCrop {
             source: SearchSource {
@@ -1647,7 +1647,7 @@ mod tests {
             comet: None,
             exposure_group: None,
             index: 0,
-            target_id: 1,
+            target_id: psf_stacking::ids::StackTarget(1),
             target_name: "Target".into(),
             filter_name: "Ha".into(),
             state: StackGroupState::Ready,
@@ -1664,7 +1664,7 @@ mod tests {
             resume_note: None,
             output_channels: 1,
             sky_orientation: None,
-            reference_image_id: Some(1),
+            reference_image_id: Some(psf_stacking::ids::ImageId(1)),
             color_calibration: None,
             color_calibration_basis: None,
             color_calibration_outdated: None,
@@ -1724,11 +1724,11 @@ mod tests {
         let results = score_group(
             "db",
             &"a".repeat(64),
-            vec![crop(1, normal.clone()), crop(2, normal), crop(3, artifact)],
+            vec![crop(psf_stacking::ids::ImageId(1), normal.clone()), crop(psf_stacking::ids::ImageId(2), normal), crop(psf_stacking::ids::ImageId(3), artifact)],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, psf_stacking::ids::ImageId(3));
         assert_eq!(results[0].direction, "bright");
         assert_eq!(results[0].evidence, "strong");
     }
@@ -1740,9 +1740,9 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop(1, values.clone()),
-                crop(2, values.clone()),
-                crop(3, values),
+                crop(psf_stacking::ids::ImageId(1), values.clone()),
+                crop(psf_stacking::ids::ImageId(2), values.clone()),
+                crop(psf_stacking::ids::ImageId(3), values),
             ],
         )
         .unwrap();
@@ -1773,14 +1773,14 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(psf_stacking::ids::ImageId(1), width, height, normal.clone()),
+                crop_grid(psf_stacking::ids::ImageId(2), width, height, normal),
+                crop_grid(psf_stacking::ids::ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, psf_stacking::ids::ImageId(3));
         assert_eq!(results[0].direction, "dark");
         assert_eq!(results[0].morphology, ArtifactMorphology::BroadDark);
     }
@@ -1829,14 +1829,14 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(psf_stacking::ids::ImageId(1), width, height, normal.clone()),
+                crop_grid(psf_stacking::ids::ImageId(2), width, height, normal),
+                crop_grid(psf_stacking::ids::ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, psf_stacking::ids::ImageId(3));
         assert_eq!(results[0].morphology, ArtifactMorphology::Ring);
     }
 
@@ -1853,14 +1853,14 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(psf_stacking::ids::ImageId(1), width, height, normal.clone()),
+                crop_grid(psf_stacking::ids::ImageId(2), width, height, normal),
+                crop_grid(psf_stacking::ids::ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, psf_stacking::ids::ImageId(3));
         assert_eq!(results[0].morphology, ArtifactMorphology::Linear);
     }
 
@@ -1879,14 +1879,14 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(psf_stacking::ids::ImageId(1), width, height, normal.clone()),
+                crop_grid(psf_stacking::ids::ImageId(2), width, height, normal),
+                crop_grid(psf_stacking::ids::ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, psf_stacking::ids::ImageId(3));
         assert_eq!(results[0].morphology, ArtifactMorphology::Compact);
     }
 
@@ -1901,9 +1901,9 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(psf_stacking::ids::ImageId(1), width, height, normal.clone()),
+                crop_grid(psf_stacking::ids::ImageId(2), width, height, normal),
+                crop_grid(psf_stacking::ids::ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
@@ -1924,7 +1924,7 @@ mod tests {
         let results = score_group(
             "db",
             &"a".repeat(64),
-            vec![crop(1, first), crop(2, second), crop(3, third)],
+            vec![crop(psf_stacking::ids::ImageId(1), first), crop(psf_stacking::ids::ImageId(2), second), crop(psf_stacking::ids::ImageId(3), third)],
         )
         .unwrap();
 

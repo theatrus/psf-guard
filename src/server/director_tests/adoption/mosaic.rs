@@ -353,7 +353,7 @@ pub(super) fn write_solved_header(
 /// persists it.
 pub(super) fn persist_solve(
     cache: &std::path::Path,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     path: &std::path::Path,
     (width, height): (u32, u32),
     scale: f64,

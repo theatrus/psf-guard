@@ -6,8 +6,8 @@ use rusqlite::Connection;
 pub fn list_targets(conn: &Connection, project_identifier: &str) -> Result<()> {
     let db = Database::new(conn);
 
-    let project_id: i32 = if let Ok(id) = project_identifier.parse::<i32>() {
-        id
+    let project_id: psf_stacking::ids::ProjectId = if let Ok(id) = project_identifier.parse::<i32>() {
+        psf_stacking::ids::ProjectId(id)
     } else {
         db.find_project_id_by_name(project_identifier)?
     };

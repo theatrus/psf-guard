@@ -587,8 +587,8 @@ pub fn render_csv(rows: &[AstroBinRow], detail: AstroBinDetail) -> String {
 /// What to export.
 #[derive(Debug, Clone, Default)]
 pub struct AstroBinExportRequest {
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     /// Count ungraded lights along with accepted ones. Rejects never count.
     pub include_pending: bool,
     pub detail: AstroBinDetail,
@@ -1199,7 +1199,7 @@ mod tests {
             None,
             &defaults,
             &AstroBinExportRequest {
-                target_id: Some(1),
+                target_id: Some(psf_stacking::ids::TargetId(1)),
                 ..Default::default()
             },
         )
@@ -1288,7 +1288,7 @@ mod tests {
         let mut ids = BTreeMap::new();
         ids.insert("L".to_string(), 4049);
         let request = AstroBinExportRequest {
-            target_id: Some(1),
+            target_id: Some(psf_stacking::ids::TargetId(1)),
             ..Default::default()
         };
         let export = export(&conn, None, &ids, &request).unwrap();
@@ -1357,7 +1357,7 @@ mod tests {
     fn project_scope_spans_targets_and_nights() {
         let conn = catalog();
         let request = AstroBinExportRequest {
-            project_id: Some(1),
+            project_id: Some(psf_stacking::ids::ProjectId(1)),
             ..Default::default()
         };
         let export = export(&conn, None, &BTreeMap::new(), &request).unwrap();
@@ -1377,7 +1377,7 @@ mod tests {
             None,
             ids,
             &AstroBinExportRequest {
-                target_id: Some(1),
+                target_id: Some(psf_stacking::ids::TargetId(1)),
                 include_pending,
                 detail,
                 ..Default::default()

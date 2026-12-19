@@ -43,7 +43,7 @@ pub fn try_begin(store: &RwLock<QualityBackfillStore>, force: bool, total_target
     true
 }
 
-pub fn begin_target(store: &RwLock<QualityBackfillStore>, target_id: i32) {
+pub fn begin_target(store: &RwLock<QualityBackfillStore>, target_id: psf_stacking::ids::TargetId) {
     store.write().unwrap().progress.current_target_id = Some(target_id);
 }
 
@@ -73,7 +73,7 @@ mod tests {
         let store = RwLock::new(QualityBackfillStore::default());
         assert!(try_begin(&store, true, 2));
         assert!(!try_begin(&store, false, 1));
-        begin_target(&store, 12);
+        begin_target(&store, psf_stacking::ids::TargetId(12));
         finish_target(&store);
         finish(&store);
 

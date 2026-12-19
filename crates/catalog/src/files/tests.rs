@@ -9,8 +9,8 @@ fn delayed_arrival_probe_backs_off_expires_and_requires_stability() {
     let files = CatalogFiles::new();
     files.register_remote_image_arrivals(&[RemoteArrival {
         id: 500,
-        project_id: 42,
-        target_id: 84,
+        project_id: psf_stacking::ids::ProjectId(42),
+        target_id: psf_stacking::ids::TargetId(84),
         acquired_date: Some(12_345),
     }]);
 
@@ -48,8 +48,8 @@ fn delayed_batch_claim_is_bounded_fair_and_does_not_advance_deferred_ids() {
     let changed: Vec<_> = (1..=10)
         .map(|id| RemoteArrival {
             id,
-            project_id: 42,
-            target_id: 84,
+            project_id: psf_stacking::ids::ProjectId(42),
+            target_id: psf_stacking::ids::TargetId(84),
             acquired_date: Some(12_345 + i64::from(id)),
         })
         .collect();
@@ -78,8 +78,8 @@ fn delayed_completion_does_not_remove_a_concurrently_reregistered_arrival() {
     let files = CatalogFiles::new();
     let changed = [RemoteArrival {
         id: 500,
-        project_id: 42,
-        target_id: 84,
+        project_id: psf_stacking::ids::ProjectId(42),
+        target_id: psf_stacking::ids::TargetId(84),
         acquired_date: Some(12_345),
     }];
     let source = tmp.path().join("arriving.fits");
@@ -99,8 +99,8 @@ fn delayed_completion_stops_polling_but_retains_identity_marker() {
     let files = CatalogFiles::new();
     let changed = [RemoteArrival {
         id: 500,
-        project_id: 42,
-        target_id: 84,
+        project_id: psf_stacking::ids::ProjectId(42),
+        target_id: psf_stacking::ids::TargetId(84),
         acquired_date: Some(12_345),
     }];
     let source = tmp.path().join("arriving.fits");
@@ -172,9 +172,9 @@ fn cache_publication_keeps_live_late_additions_only() {
         0,
     );
     let file_cache = file_cache.read().unwrap();
-    assert_eq!(file_cache.projects_with_files.get(&7), Some(&true));
-    assert_eq!(file_cache.targets_with_files.get(&3), Some(&true));
-    assert_eq!(file_cache.project_latest_image_dates.get(&7), Some(&99));
+    assert_eq!(file_cache.projects_with_files.get(&psf_stacking::ids::ProjectId(7)), Some(&true));
+    assert_eq!(file_cache.targets_with_files.get(&psf_stacking::ids::TargetId(3)), Some(&true));
+    assert_eq!(file_cache.project_latest_image_dates.get(&psf_stacking::ids::ProjectId(7)), Some(&99));
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn remote_image_verifications_are_bounded() {
     replacement_identity.len = (MAX_REMOTE_IMAGE_VERIFICATIONS + 1) as u64;
     let replacement_sha = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
     files.record_remote_image_verification(
-        newest_image_id,
+        ImageId(newest_image_id),
         replacement_identity.clone(),
         replacement_sha,
     );

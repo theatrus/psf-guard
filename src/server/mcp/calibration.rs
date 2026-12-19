@@ -32,7 +32,7 @@ pub struct FlatGroupsArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// Only the families this project's lights touch.
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
     /// Only this rig: its `rig_uuid`, or part of its name.
     pub rig: Option<String>,
     /// Return the route's whole answer: the outlines of each change's
@@ -56,7 +56,7 @@ pub struct CalibrationListArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// Only what this project's lights use.
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
     /// Only this rig, by `rig_uuid`.
     pub rig: Option<String>,
     /// `bias`, `dark`, `dark_flat` or `flat`.

@@ -2161,7 +2161,7 @@ mod tests {
         let outcome = import_frames(&mut conn, lights, &ImportOptions::default()).unwrap();
         assert_eq!(outcome.imported, 2);
 
-        let project_id: i32 = conn
+        let project_id: psf_stacking::ids::ProjectId = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |row| row.get(0))
             .unwrap();
         let tree =
@@ -3153,7 +3153,7 @@ mod tests {
         assert_eq!(plan.matched_by.as_deref(), Some("log"));
         assert_eq!(plan.target.as_deref(), Some("M31"));
         assert_eq!(plan.output_dir, run.display().to_string());
-        let target_id: i32 = conn
+        let target_id: psf_stacking::ids::TargetId = conn
             .query_row("SELECT targetId FROM acquiredimage LIMIT 1", [], |row| {
                 row.get(0)
             })
@@ -3202,7 +3202,10 @@ mod tests {
         assert_eq!(outcome.wbpp_masters.len(), 2);
         let near = &outcome.wbpp_masters[0];
         assert_eq!(near.matched_by.as_deref(), Some("name"));
-        assert_eq!((near.project_id, near.target_id), (Some(10), Some(20)));
+        assert_eq!(
+            (near.project_id, near.target_id),
+            (Some(psf_stacking::ids::ProjectId(10)), Some(psf_stacking::ids::TargetId(20)))
+        );
         assert_eq!(near.log, None);
         let far = &outcome.wbpp_masters[1];
         assert_eq!(far.target_id, None);

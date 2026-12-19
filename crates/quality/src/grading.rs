@@ -61,8 +61,8 @@ struct ImageMetadata {
 
 #[derive(Debug)]
 pub struct LightStatistics {
-    pub id: i32,
-    pub target_id: i32,
+    pub id: psf_stacking::ids::ImageId,
+    pub target_id: psf_stacking::ids::TargetId,
     pub target_name: String,
     pub filter_name: String,
     pub hfr: Option<f64>,
@@ -91,7 +91,7 @@ pub struct FilterStatistics {
 
 #[derive(Debug, Clone)]
 pub struct StatisticalRejection {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     pub reason: String,
     pub details: String,
 }
@@ -124,15 +124,15 @@ impl StatisticalGrader {
         // target and filter hold two or more: one rig's HFR and star counts
         // are no yardstick for another's. With one profile, rows that name
         // none belong to it (Target Scheduler never backfilled profileId).
-        type GroupKey = (i32, String, Option<String>);
-        let mut differ: HashMap<(i32, &str), Vec<Option<&str>>> = HashMap::new();
+        type GroupKey = (psf_stacking::ids::TargetId, String, Option<String>);
+        let mut differ: HashMap<(psf_stacking::ids::TargetId, &str), Vec<Option<&str>>> = HashMap::new();
         for image in &images {
             differ
                 .entry((image.target_id, image.filter_name.as_str()))
                 .or_default()
                 .push(image.instrument.as_deref());
         }
-        let differ: std::collections::HashSet<(i32, &str)> = differ
+        let differ: std::collections::HashSet<(psf_stacking::ids::TargetId, &str)> = differ
             .into_iter()
             .filter(|(_, instruments)| {
                 crate::sequence_analysis::instruments_differ(instruments.iter().copied())
@@ -566,8 +566,8 @@ impl StatisticalGrader {
 
 /// Parse image metadata from JSON to extract HFR and star count
 pub fn parse_image_metadata(
-    id: i32,
-    target_id: i32,
+    id: psf_stacking::ids::ImageId,
+    target_id: psf_stacking::ids::TargetId,
     target_name: &str,
     metadata_json: &str,
     filter_name: &str,
@@ -616,8 +616,8 @@ mod tests {
 
     fn make_stats(id: i32, hfr: Option<f64>, star_count: Option<i32>) -> LightStatistics {
         LightStatistics {
-            id,
-            target_id: 1,
+            id: psf_stacking::ids::ImageId(id),
+            target_id: psf_stacking::ids::TargetId(1),
             target_name: "test".to_string(),
             filter_name: "L".to_string(),
             hfr,
@@ -656,17 +656,17 @@ mod tests {
         let refs: Vec<&LightStatistics> = images.iter().collect();
         let rejections = grader.check_cloud_sequence(&refs);
 
-        let rejected: std::collections::HashSet<i32> =
+        let rejected: std::collections::HashSet<psf_stacking::ids::ImageId> =
             rejections.iter().map(|r| r.image_id).collect();
         for id in 5..10 {
             assert!(
-                rejected.contains(&id),
+                rejected.contains(&psf_stacking::ids::ImageId(id)),
                 "frame {} of the cloud event should be rejected (got {:?})",
                 id,
                 rejected
             );
         }
-        assert!(!rejected.contains(&2), "clean baseline frame rejected");
+        assert!(!rejected.contains(&psf_stacking::ids::ImageId(2)), "clean baseline frame rejected");
     }
 
     #[test]
@@ -685,16 +685,16 @@ mod tests {
         }
         let refs: Vec<&LightStatistics> = images.iter().collect();
         let rejections = grader.check_cloud_sequence(&refs);
-        let rejected: std::collections::HashSet<i32> =
+        let rejected: std::collections::HashSet<psf_stacking::ids::ImageId> =
             rejections.iter().map(|r| r.image_id).collect();
 
         // The onset of the shift is rejected (looks like an event)...
-        assert!(rejected.contains(&5));
-        assert!(rejected.contains(&10), "6th anomalous frame still rejected");
+        assert!(rejected.contains(&psf_stacking::ids::ImageId(5)));
+        assert!(rejected.contains(&psf_stacking::ids::ImageId(10)), "6th anomalous frame still rejected");
         // ...but after the regime is accepted, later frames pass.
         for id in 12..20 {
             assert!(
-                !rejected.contains(&id),
+                !rejected.contains(&psf_stacking::ids::ImageId(id)),
                 "frame {} after regime re-establishment should not be rejected (got {:?})",
                 id,
                 rejected
@@ -716,11 +716,11 @@ mod tests {
 
         let refs: Vec<&LightStatistics> = images.iter().collect();
         let rejections = grader.check_cloud_sequence(&refs);
-        let rejected: std::collections::HashSet<i32> =
+        let rejected: std::collections::HashSet<psf_stacking::ids::ImageId> =
             rejections.iter().map(|r| r.image_id).collect();
 
-        assert!(rejected.contains(&4), "HFR spike frame should be rejected");
-        assert!(rejected.contains(&5), "star drop frame should be rejected");
+        assert!(rejected.contains(&psf_stacking::ids::ImageId(4)), "HFR spike frame should be rejected");
+        assert!(rejected.contains(&psf_stacking::ids::ImageId(5)), "star drop frame should be rejected");
         // No double-reporting of a single image.
         assert_eq!(rejections.len(), rejected.len());
     }
@@ -769,13 +769,13 @@ mod tests {
             .collect()
     }
 
-    fn rejected_ids(rows: &[psf_stacking::models::AcquiredImage]) -> Vec<i32> {
+    fn rejected_ids(rows: &[psf_stacking::models::AcquiredImage]) -> Vec<psf_stacking::ids::ImageId> {
         let stats = rows
             .iter()
             .map(|row| light_statistics(row, "M42").unwrap())
             .collect();
         let grader = StatisticalGrader::new(StatisticalGradingConfig::default());
-        let mut ids: Vec<i32> = grader
+        let mut ids: Vec<psf_stacking::ids::ImageId> = grader
             .analyze_images(stats)
             .unwrap()
             .into_iter()
@@ -789,7 +789,10 @@ mod tests {
     #[test]
     fn statistical_grading_compares_each_instrument_with_itself() {
         // Pooled, the Esprit's softer, sparser frames read as outliers.
-        assert_eq!(rejected_ids(&two_rig_rows(None, None)), vec![4, 9, 14]);
+        assert_eq!(
+            rejected_ids(&two_rig_rows(None, None)),
+            [4, 9, 14].map(psf_stacking::ids::ImageId)
+        );
         // Apart, each rig is steady and nothing is rejected.
         assert!(rejected_ids(&two_rig_rows(Some("askar"), Some("esprit"))).is_empty());
         // One profile for the whole catalog grades as no profile did, and so
@@ -832,10 +835,10 @@ mod tests {
             "ExposureStartTime": "2023-08-27T10:00:00Z"
         }"#;
 
-        let result = parse_image_metadata(1, 2, "Test Target", metadata_json, "Ha", 0).unwrap();
+        let result = parse_image_metadata(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(2), "Test Target", metadata_json, "Ha", 0).unwrap();
 
-        assert_eq!(result.id, 1);
-        assert_eq!(result.target_id, 2);
+        assert_eq!(result.id, psf_stacking::ids::ImageId(1));
+        assert_eq!(result.target_id, psf_stacking::ids::TargetId(2));
         assert_eq!(result.target_name, "Test Target");
         assert_eq!(result.filter_name, "Ha");
         assert_eq!(result.hfr, Some(2.5));
@@ -853,7 +856,7 @@ mod tests {
             "ExposureStartTime": "2023-08-27T10:00:00Z"
         }"#;
 
-        let result = parse_image_metadata(1, 2, "Test Target", metadata_json, "Ha", 0).unwrap();
+        let result = parse_image_metadata(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(2), "Test Target", metadata_json, "Ha", 0).unwrap();
 
         assert_eq!(result.hfr, None);
         assert_eq!(result.star_count, Some(342));
@@ -869,7 +872,7 @@ mod tests {
             "ExposureStartTime": "2023-08-27T10:00:00Z"
         }"#;
 
-        let result = parse_image_metadata(1, 2, "Test Target", metadata_json, "Ha", 0).unwrap();
+        let result = parse_image_metadata(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(2), "Test Target", metadata_json, "Ha", 0).unwrap();
 
         assert_eq!(result.hfr, None);
         assert_eq!(result.star_count, None);
@@ -879,7 +882,7 @@ mod tests {
     fn test_parse_image_metadata_invalid_json() {
         let metadata_json = "not json";
 
-        let result = parse_image_metadata(1, 2, "Test Target", metadata_json, "Ha", 0);
+        let result = parse_image_metadata(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(2), "Test Target", metadata_json, "Ha", 0);
 
         assert!(result.is_err());
     }
@@ -887,12 +890,12 @@ mod tests {
     #[test]
     fn test_statistical_rejection_creation() {
         let rejection = StatisticalRejection {
-            image_id: 123,
+            image_id: psf_stacking::ids::ImageId(123),
             reason: "Test Reason".to_string(),
             details: "Test Details".to_string(),
         };
 
-        assert_eq!(rejection.image_id, 123);
+        assert_eq!(rejection.image_id, psf_stacking::ids::ImageId(123));
         assert_eq!(rejection.reason, "Test Reason");
         assert_eq!(rejection.details, "Test Details");
     }
@@ -1064,8 +1067,8 @@ mod tests {
         let grader = StatisticalGrader::new(config);
         let images = vec![
             LightStatistics {
-                id: 1,
-                target_id: 1,
+                id: psf_stacking::ids::ImageId(1),
+                target_id: psf_stacking::ids::TargetId(1),
                 target_name: "Test Target".to_string(),
                 filter_name: "Ha".to_string(),
                 hfr: Some(2.5),
@@ -1076,8 +1079,8 @@ mod tests {
                 instrument: None,
             },
             LightStatistics {
-                id: 2,
-                target_id: 1,
+                id: psf_stacking::ids::ImageId(2),
+                target_id: psf_stacking::ids::TargetId(1),
                 target_name: "Test Target".to_string(),
                 filter_name: "Ha".to_string(),
                 hfr: Some(2.6),
@@ -1112,8 +1115,8 @@ mod tests {
         // First 3 images establish baseline (HFR around 2.5)
         for i in 1..=3 {
             images.push(LightStatistics {
-                id: i,
-                target_id: 1,
+                id: psf_stacking::ids::ImageId(i),
+                target_id: psf_stacking::ids::TargetId(1),
                 target_name: "Test Target".to_string(),
                 filter_name: "Ha".to_string(),
                 hfr: Some(2.5),
@@ -1127,8 +1130,8 @@ mod tests {
 
         // Image 4: Cloud event - HFR jumps by 30%
         images.push(LightStatistics {
-            id: 4,
-            target_id: 1,
+            id: psf_stacking::ids::ImageId(4),
+            target_id: psf_stacking::ids::TargetId(1),
             target_name: "Test Target".to_string(),
             filter_name: "Ha".to_string(),
             hfr: Some(3.25), // 30% increase from 2.5
@@ -1141,7 +1144,7 @@ mod tests {
 
         let result = grader.analyze_images(images).unwrap();
         assert_eq!(result.len(), 1);
-        assert_eq!(result[0].image_id, 4);
+        assert_eq!(result[0].image_id, psf_stacking::ids::ImageId(4));
         assert_eq!(result[0].reason, "Cloud Detection");
         assert!(result[0].details.contains("30%"));
     }

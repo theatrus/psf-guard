@@ -34,7 +34,7 @@ pub struct TargetArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The target id from `list_targets`.
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
 }
 
 /// What makes a target a comet, or not.
@@ -54,7 +54,7 @@ pub struct SetTargetCometArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The target id from `list_targets`.
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     /// `comet`, `not_a_comet` or `from_name`.
     pub mark: CometMarkArg,
     /// For `comet`: the comet's name or designation, such as `C/2025 A6`,
@@ -101,9 +101,9 @@ pub struct StartColorPictureArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The project id from `list_projects`.
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     /// The target to compose.
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     /// `rgb` or `lrgb`.
     pub kind: ColorKindArg,
     /// For a comet target: join each channel's stack made on the comet with
@@ -121,7 +121,7 @@ pub struct ColorPictureArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The project id from `list_projects`.
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     /// The picture's job id, from `start_color_picture`.
     pub job_id: String,
 }
@@ -131,7 +131,7 @@ pub struct ColorPictureImageArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The project id from `list_projects`.
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     /// The picture's job id, from `start_color_picture`.
     pub job_id: String,
     /// Show only this part, as fractions of the width and height from the

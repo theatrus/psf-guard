@@ -17,8 +17,8 @@ fn temporal_penalty_scale_tunes_the_anomaly_hit() {
     // A sudden one-frame star-count dip mid-sequence.
     images[4].star_count = Some(250.0);
 
-    let strict_score = strict.analyze(&images, 1, "t", "L")[0].images[4].quality_score;
-    let relaxed_score = relaxed.analyze(&images, 1, "t", "L")[0].images[4].quality_score;
+    let strict_score = strict.analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[4].quality_score;
+    let relaxed_score = relaxed.analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[4].quality_score;
     assert!(
         relaxed_score >= strict_score,
         "relaxed {relaxed_score} vs strict {strict_score}"

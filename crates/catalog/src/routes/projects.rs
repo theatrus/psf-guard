@@ -21,7 +21,7 @@ pub async fn update_project_route(
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(req): Json<UpdateProjectRequest>,
 ) -> Result<Json<ApiResponse<Updated>>, AppError> {
-    crate::routes::scheduler::update_project(ctx, project_id, req)?;
+    crate::routes::scheduler::update_project(ctx, psf_stacking::ids::ProjectId(project_id), req)?;
     Ok(Json(ApiResponse::success(Updated::YES)))
 }
 
@@ -131,14 +131,14 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
     let edit = move |conn: &rusqlite::Connection| -> Result<(), AppError> {
         let db = Database::new(conn);
         if let Some(name) = &name
-            && !db.rename_target(target_id, name).map_err(AppError::db)?
+            && !db.rename_target(psf_stacking::ids::TargetId(target_id), name).map_err(AppError::db)?
         {
             return Err(AppError::BadRequest(format!(
                 "target {} not found",
                 target_id
             )));
         }
-        crate::routes::scheduler::update_target_fields(&db, target_id, &req)
+        crate::routes::scheduler::update_target_fields(&db, psf_stacking::ids::TargetId(target_id), &req)
     };
 
     let current_project = {
@@ -160,7 +160,7 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
     };
 
     // Naming the target's own project leaves it where it is, as before.
-    let Some(project_id) = requested_project.filter(|project| *project != current_project) else {
+    let Some(project_id) = requested_project.filter(|project| *project != psf_stacking::ids::ProjectId(current_project)) else {
         // One transaction, so a refused field change also leaves the name.
         let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
@@ -176,7 +176,7 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
     // transaction, so a refused move leaves the name and fields unchanged.
     let context = ctx.0.clone();
     let moved = tokio::task::spawn_blocking(move || {
-        crate::organization::move_target_to_project(&*context, target_id, project_id, edit)
+        crate::organization::move_target_to_project(&*context, psf_stacking::ids::TargetId(target_id), project_id, edit)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("target move: {error}")))??;
@@ -353,7 +353,7 @@ pub async fn list_targets(
     }
 
     // Get file existence info from cache (may be stale, but that's okay)
-    let file_existence_map: HashMap<i32, bool> = {
+    let file_existence_map: HashMap<psf_stacking::ids::TargetId, bool> = {
         let cache = ctx.files().file_check_cache.read().unwrap();
         cache.targets_with_files.clone()
     };
@@ -364,7 +364,7 @@ pub async fn list_targets(
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
-        db.get_targets_with_images(project_id)
+        db.get_targets_with_images(psf_stacking::ids::ProjectId(project_id))
             .map_err(AppError::db)?
     };
 
@@ -449,7 +449,7 @@ pub async fn list_all_targets(
 /// `with_frames` only those the file scan found frames for. A scheduler pull
 /// adds a project it changed to `scanned` as known but without files, so it
 /// stays in that list.
-fn listed_project(with_frames: bool, scanned: &HashMap<i32, bool>, id: i32) -> bool {
+fn listed_project(with_frames: bool, scanned: &HashMap<i32, bool>, id: psf_stacking::ids::ProjectId) -> bool {
     !with_frames || scanned.contains_key(&id)
 }
 
@@ -463,9 +463,9 @@ mod listed_project_tests {
         for id in [1, 2, 3] {
             assert!(listed_project(false, &scanned, id));
         }
-        assert!(listed_project(true, &scanned, 1));
+        assert!(listed_project(true, &scanned, psf_stacking::ids::ProjectId(1)));
         // Known to a scheduler pull, though its files are not found yet.
-        assert!(listed_project(true, &scanned, 2));
-        assert!(!listed_project(true, &scanned, 3));
+        assert!(listed_project(true, &scanned, psf_stacking::ids::ProjectId(2)));
+        assert!(!listed_project(true, &scanned, psf_stacking::ids::ProjectId(3)));
     }
 }

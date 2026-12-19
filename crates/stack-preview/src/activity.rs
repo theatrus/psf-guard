@@ -255,7 +255,7 @@ pub(super) fn name_scheduled<S: StackHost>(
 pub struct ScheduledRefreshRequest {
     pub database_id: String,
     #[serde(default)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
 }
 
 impl ScheduledRefreshRequest {

@@ -115,7 +115,7 @@ impl ListQuery {
     ) -> Result<FrameFilter, AppError> {
         let mut filter = self.filter();
         if let Some(project) = self.project {
-            let scope = crate::scope::scope_for(state, &ctx.stack_catalog(), project).await?;
+            let scope = crate::scope::scope_for(state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(project)).await?;
             filter.within = Some(Arc::new(scope.sessions.clone()));
         }
         if let Some(group) = self.group.clone().filter(|group| !group.is_empty()) {
@@ -770,7 +770,7 @@ pub async fn post_generation_status<H: CalibrationHost>(
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "CalibrationMasterProjectUse")]
 pub struct ProjectUse {
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     pub name: Option<String>,
 }
 
@@ -900,13 +900,13 @@ fn library_master(
     }
 }
 
-pub fn project_names(conn: &Connection) -> HashMap<i32, String> {
+pub fn project_names(conn: &Connection) -> HashMap<psf_stacking::ids::ProjectId, String> {
     // A catalog with no project table names none.
     conn.prepare("SELECT Id, name FROM project")
         .and_then(|mut statement| {
             statement
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<rusqlite::Result<HashMap<i32, String>>>()
+                .collect::<rusqlite::Result<HashMap<psf_stacking::ids::ProjectId, String>>>()
         })
         .unwrap_or_default()
 }
@@ -932,7 +932,7 @@ pub async fn list_masters<H: CalibrationHost>(
                 &state,
                 &(std::sync::Arc::clone(&ctx.0)
                     as std::sync::Arc<dyn psf_guard_stack_preview::catalog::StackCatalog>),
-                project,
+                psf_stacking::ids::ProjectId(project),
             )
             .await?,
         ),

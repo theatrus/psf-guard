@@ -55,8 +55,8 @@ impl<T: StackedCatalog + ?Sized> StackedCatalog for Arc<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteArrival {
     pub id: i32,
-    pub project_id: i32,
-    pub target_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
+    pub target_id: psf_stacking::ids::TargetId,
     pub acquired_date: Option<i64>,
 }
 
@@ -251,9 +251,9 @@ pub fn publish_directory_tree_cache(
 pub fn publish_file_check_cache(
     cache: &RwLock<FileCheckCache>,
     additions: &RwLock<HashMap<(i32, i32), FileCheckAddition>>,
-    projects_with_files: HashMap<i32, bool>,
-    project_latest_image_dates: HashMap<i32, i64>,
-    targets_with_files: HashMap<i32, bool>,
+    projects_with_files: HashMap<psf_stacking::ids::ProjectId, bool>,
+    project_latest_image_dates: HashMap<psf_stacking::ids::ProjectId, i64>,
+    targets_with_files: HashMap<psf_stacking::ids::TargetId, bool>,
     organization_revision: u64,
 ) {
     // Lock order matches record_resolved_image_file. A request that proves a
@@ -272,12 +272,12 @@ pub fn publish_file_check_cache(
         if addition.has_files {
             cache.record_resolved_image(project_id, target_id, addition.latest_image_date);
         } else {
-            cache.projects_with_files.entry(project_id).or_insert(false);
-            cache.targets_with_files.entry(target_id).or_insert(false);
+            cache.projects_with_files.entry(psf_stacking::ids::ProjectId(project_id)).or_insert(false);
+            cache.targets_with_files.entry(psf_stacking::ids::TargetId(target_id)).or_insert(false);
             if let Some(acquired_date) = addition.latest_image_date {
                 cache
                     .project_latest_image_dates
-                    .entry(project_id)
+                    .entry(psf_stacking::ids::ProjectId(project_id))
                     .and_modify(|latest| *latest = (*latest).max(acquired_date))
                     .or_insert(acquired_date);
             }
@@ -301,9 +301,9 @@ pub enum RefreshStatus {
 
 #[derive(Clone)]
 pub struct FileCheckCache {
-    pub projects_with_files: HashMap<i32, bool>,
-    pub project_latest_image_dates: HashMap<i32, i64>,
-    pub targets_with_files: HashMap<i32, bool>,
+    pub projects_with_files: HashMap<psf_stacking::ids::ProjectId, bool>,
+    pub project_latest_image_dates: HashMap<psf_stacking::ids::ProjectId, i64>,
+    pub targets_with_files: HashMap<psf_stacking::ids::TargetId, bool>,
     pub last_updated: Instant,
     pub cache_duration: Duration,
     pub refresh_in_progress: bool,
@@ -530,8 +530,8 @@ impl FileCheckCache {
     /// cache without turning the discovery into a full refresh.
     pub fn record_resolved_image(
         &mut self,
-        project_id: i32,
-        target_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
+        target_id: psf_stacking::ids::TargetId,
         acquired_date: Option<i64>,
     ) {
         // A partial map must not masquerade as the initial full scan. The
@@ -677,12 +677,12 @@ impl CatalogFiles {
 
     pub fn remote_image_verification_is_current(
         &self,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         identity: &RemoteImageFileIdentity,
         expected_sha256: &str,
     ) -> bool {
         lock_recover(&self.remote_image_verifications)
-            .get(&ImageId(image_id))
+            .get(&image_id)
             .is_some_and(|verification| {
                 verification.identity == *identity
                     && verification.expected_sha256 == expected_sha256
@@ -722,13 +722,13 @@ impl CatalogFiles {
 
     pub fn record_remote_image_verification(
         &self,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         identity: RemoteImageFileIdentity,
         expected_sha256: &str,
     ) {
         let expected_sha256 = expected_sha256.to_ascii_lowercase();
         let mut image_verifications = lock_recover(&self.remote_image_verifications);
-        let evicted = if !image_verifications.contains_key(&ImageId(image_id))
+        let evicted = if !image_verifications.contains_key(&image_id)
             && image_verifications.len() >= MAX_REMOTE_IMAGE_VERIFICATIONS
             && let Some(image_to_evict) = image_verifications.keys().next().copied()
         {
@@ -737,7 +737,7 @@ impl CatalogFiles {
             None
         };
         let previous = image_verifications.insert(
-            ImageId(image_id),
+            image_id,
             RemoteImageVerification {
                 identity: identity.clone(),
                 expected_sha256: expected_sha256.clone(),
@@ -901,12 +901,12 @@ impl CatalogFiles {
                             latest_image_date: acquired_date,
                         });
                 }
-                cache.projects_with_files.entry(project_id).or_insert(false);
-                cache.targets_with_files.entry(target_id).or_insert(false);
+                cache.projects_with_files.entry(psf_stacking::ids::ProjectId(project_id)).or_insert(false);
+                cache.targets_with_files.entry(psf_stacking::ids::TargetId(target_id)).or_insert(false);
                 if let Some(acquired_date) = acquired_date {
                     cache
                         .project_latest_image_dates
-                        .entry(project_id)
+                        .entry(psf_stacking::ids::ProjectId(project_id))
                         .and_modify(|latest| *latest = (*latest).max(acquired_date))
                         .or_insert(acquired_date);
                 }
@@ -988,7 +988,7 @@ impl CatalogFiles {
     /// previous batch's probes become due again.
     pub fn delayed_file_probes_for_batch(
         &self,
-        image_ids: &[i32],
+        image_ids: &[psf_stacking::ids::ImageId],
         limit: usize,
     ) -> HashMap<i32, DelayedFileProbe> {
         let now = Instant::now();

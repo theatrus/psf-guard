@@ -274,8 +274,8 @@ pub fn referenced_labels(stack_root: &Path) -> Option<HashSet<String>> {
 /// The projects whose latest stacks use each master, by file name: read
 /// from each project's latest-stack index as text. An index that cannot be
 /// read adds nothing.
-pub fn projects_by_label(stack_root: &Path) -> HashMap<String, Vec<i32>> {
-    let mut projects: HashMap<String, Vec<i32>> = HashMap::new();
+pub fn projects_by_label(stack_root: &Path) -> HashMap<String, Vec<psf_stacking::ids::ProjectId>> {
+    let mut projects: HashMap<String, Vec<psf_stacking::ids::ProjectId>> = HashMap::new();
     let Ok(entries) = std::fs::read_dir(storage::stacks(stack_root)) else {
         return projects;
     };
@@ -285,7 +285,7 @@ pub fn projects_by_label(stack_root: &Path) -> HashMap<String, Vec<i32>> {
             .to_str()
             .and_then(|name| name.strip_prefix("latest-project-"))
             .and_then(|name| name.strip_suffix(".json"))
-            .and_then(|id| id.parse::<i32>().ok())
+            .and_then(|id| id.parse::<psf_stacking::ids::ProjectId>().ok())
         else {
             continue;
         };

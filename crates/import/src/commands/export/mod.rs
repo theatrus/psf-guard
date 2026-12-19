@@ -43,7 +43,7 @@ pub enum FrameKind {
 
 #[derive(Debug, Clone)]
 pub struct ExportItem {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     pub calibration_frame_id: Option<i64>,
     pub kind: FrameKind,
     pub source: PathBuf,
@@ -59,7 +59,7 @@ pub struct ExportPlan {
     /// a light, (0, recorded path) for a calibration frame the library
     /// matched whose file is missing, unreadable or not the frame its row
     /// describes.
-    pub missing: Vec<(i32, String)>,
+    pub missing: Vec<(psf_stacking::ids::ImageId, String)>,
     /// Rows without a FileName in their metadata.
     pub unresolvable: usize,
     /// Calibration frames the library matched but keeps out: graded poor,
@@ -68,12 +68,12 @@ pub struct ExportPlan {
     /// Lights left out because they cannot be calibrated properly, as
     /// stacks leave them out ([`ExportOptions::exclude_uncalibrated`]):
     /// image id, file name and why.
-    pub uncalibrated: Vec<(i32, String, String)>,
+    pub uncalibrated: Vec<(psf_stacking::ids::ImageId, String, String)>,
     /// Lights exported with no flats: image id, file name and why ("No
     /// matching flat", [`psf_stacking::calibration::FLAT_FILES_NOT_FOUND`]). Only
     /// lights of a sensor the library holds flats for, or whose matched
     /// flats are gone.
-    pub without_flats: Vec<(i32, String, String)>,
+    pub without_flats: Vec<(psf_stacking::ids::ImageId, String, String)>,
     /// The calibration settings that chose the frames and differ from PSF
     /// Guard's defaults, in words, with who set them: "Use darks: off (for
     /// Askar 120 · ZWO ASI2600MM Pro)". Empty when every light was matched
@@ -87,7 +87,7 @@ pub struct ExportPlan {
     pub flat_changes: Vec<String>,
     /// Lights whose flats were chosen around a measured change: image id,
     /// file name and how.
-    pub flat_choices: Vec<(i32, String, psf_stacking::calibration::FlatChoice)>,
+    pub flat_choices: Vec<(psf_stacking::ids::ImageId, String, psf_stacking::calibration::FlatChoice)>,
     /// The export leaves calibration frames out
     /// ([`ExportOptions::exclude_calibration`]).
     pub calibration_excluded: bool,
@@ -97,7 +97,7 @@ impl ExportPlan {
     /// Lights a PSF Guard stack would calibrate otherwise than WBPP can
     /// here, or that may not match their flats: flats carried across a
     /// measured change in a stack, and lights flagged for their flats.
-    pub fn flat_warnings(&self) -> Vec<&(i32, String, psf_stacking::calibration::FlatChoice)> {
+    pub fn flat_warnings(&self) -> Vec<&(psf_stacking::ids::ImageId, String, psf_stacking::calibration::FlatChoice)> {
         self.flat_choices
             .iter()
             .filter(|(_, _, choice)| choice.flagged || choice.basis == "corrected")
@@ -139,7 +139,7 @@ impl ExportPlan {
     pub fn missing_calibration(&self) -> impl Iterator<Item = &str> {
         self.missing
             .iter()
-            .filter(|(id, _)| *id == 0)
+            .filter(|(id, _)| *id == psf_stacking::ids::ImageId(0))
             .map(|(_, path)| path.as_str())
     }
 
@@ -406,8 +406,8 @@ pub struct ExportOptions {
     pub project_filter: Option<String>,
     pub target_filter: Option<String>,
     /// Exact-id filters (used by the server endpoint).
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     /// Restrict to one filter name (exact, case-insensitive).
     pub filter_name: Option<String>,
     /// How the destination tree is arranged.
@@ -535,10 +535,10 @@ pub fn plan_export_in(
     for (image, _project_name, target_name) in rows {
         if options
             .project_id
-            .is_some_and(|id| image.project_id != psf_stacking::ids::ProjectId(id))
+            .is_some_and(|id| image.project_id != id)
             || options
                 .target_id
-                .is_some_and(|id| image.target_id != psf_stacking::ids::TargetId(id))
+                .is_some_and(|id| image.target_id != id)
         {
             continue;
         }
@@ -710,7 +710,7 @@ pub fn plan_export_in(
         plan.missing.extend(
             missing_calibration
                 .into_iter()
-                .map(|path| (0, path.to_string_lossy().into_owned())),
+                .map(|path| (psf_stacking::ids::ImageId(0), path.to_string_lossy().into_owned())),
         );
     }
 
@@ -721,7 +721,7 @@ pub fn plan_export_in(
         }
         if !frame.source_verified || !frame.source_path.is_file() {
             plan.missing
-                .push((0, frame.source_path.to_string_lossy().into_owned()));
+                .push((psf_stacking::ids::ImageId(0), frame.source_path.to_string_lossy().into_owned()));
             continue;
         }
         let clashes = used_dests.entry(relative_dest.clone()).or_insert(0);
@@ -749,7 +749,7 @@ pub fn plan_export_in(
             psf_stacking::calibration::CalibrationKind::Flat => FrameKind::Flat,
         };
         plan.items.push(ExportItem {
-            image_id: 0,
+            image_id: psf_stacking::ids::ImageId(0),
             calibration_frame_id: Some(frame.id),
             kind: frame_kind,
             source: frame.source_path,
@@ -1199,7 +1199,7 @@ mod tests {
 
         let plan = plan_export(&conn, &dirs, &ExportOptions::default()).unwrap();
         assert_eq!(plan.items.len(), 1, "accepted only by default");
-        assert_eq!(plan.items[0].image_id, 1);
+        assert_eq!(plan.items[0].image_id, psf_stacking::ids::ImageId(1));
 
         let plan = plan_export(
             &conn,
@@ -1210,8 +1210,8 @@ mod tests {
             },
         )
         .unwrap();
-        let ids: Vec<i32> = plan.items.iter().map(|i| i.image_id).collect();
-        assert!(ids.contains(&1) && ids.contains(&3) && !ids.contains(&2));
+        let ids: Vec<psf_stacking::ids::ImageId> = plan.items.iter().map(|i| i.image_id).collect();
+        assert!(ids.contains(&psf_stacking::ids::ImageId(1)) && ids.contains(&psf_stacking::ids::ImageId(3)) && !ids.contains(&psf_stacking::ids::ImageId(2)));
     }
 
     #[test]
@@ -1782,7 +1782,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(plan.items.len(), 1);
-        assert_eq!(plan.items[0].image_id, 3);
+        assert_eq!(plan.items[0].image_id, psf_stacking::ids::ImageId(3));
     }
 
     /// An export matches each light by its own rig's calibration settings,
@@ -2541,7 +2541,7 @@ mod tests {
                 assert!(plan.items.is_empty(), "{layout:?}: {plan:?}");
                 assert_eq!(plan.uncalibrated.len(), 1, "{layout:?}: {plan:?}");
                 let (id, name, reason) = &plan.uncalibrated[0];
-                assert_eq!((*id, name.as_str()), (1, "acc_Ha_0001.fits"));
+                assert_eq!((*id, name.as_str()), (psf_stacking::ids::ImageId(1), "acc_Ha_0001.fits"));
                 assert!(reason.starts_with("No matching flat"), "{reason}");
                 // The summary every export reports, and the note a download
                 // carries, say how many and why.
@@ -2623,7 +2623,7 @@ mod tests {
             );
             assert_eq!(plan.without_flats.len(), 1, "{plan:?}");
             let (id, name, reason) = &plan.without_flats[0];
-            assert_eq!((*id, name.as_str()), (1, "acc_Ha_0001.fits"));
+            assert_eq!((*id, name.as_str()), (psf_stacking::ids::ImageId(1), "acc_Ha_0001.fits"));
             assert!(reason.starts_with("No matching flat"), "{reason}");
             let dest = tempfile::tempdir().unwrap();
             let summary =
@@ -2727,7 +2727,7 @@ mod tests {
             assert_eq!(
                 plan.without_flats,
                 vec![(
-                    1,
+                    psf_stacking::ids::ImageId(1),
                     "acc_Ha_0001.fits".to_string(),
                     psf_stacking::calibration::FLAT_FILES_NOT_FOUND.to_string()
                 )]
@@ -2761,7 +2761,7 @@ mod tests {
             assert_eq!(
                 plan.uncalibrated,
                 vec![(
-                    1,
+                    psf_stacking::ids::ImageId(1),
                     "acc_Ha_0001.fits".to_string(),
                     psf_stacking::calibration::FLAT_FILES_NOT_FOUND.to_string()
                 )]
@@ -2816,7 +2816,7 @@ mod tests {
                         tree,
                         &std::collections::BTreeMap::new(),
                         &AstroBinExportRequest {
-                            target_id: Some(1),
+                            target_id: Some(psf_stacking::ids::TargetId(1)),
                             detail: AstroBinDetail::Essentials,
                             exclude_uncalibrated,
                             ..Default::default()

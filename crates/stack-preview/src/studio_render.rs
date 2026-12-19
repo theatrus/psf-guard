@@ -146,8 +146,8 @@ pub(crate) struct Ask {
     pub document_id: String,
     /// The picture's name, for its rows.
     pub name: String,
-    pub project_id: i32,
-    pub target_id: Option<i32>,
+    pub project_id: psf_stacking::ids::ProjectId,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     pub source: Source,
     pub output: Output,
     /// For an export: whether to keep it in the project.
@@ -207,7 +207,7 @@ pub struct StudioRow {
     /// (`POST /api/stack-activity/{id}/cancel`).
     pub job_id: String,
     pub database_id: String,
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     pub document_id: String,
     /// The picture's name.
     pub name: String,
@@ -817,7 +817,7 @@ impl<S: StackHost> StudioRenderLine<S> {
 pub(crate) fn after_stacks_changed<S: StackHost>(
     state: &Arc<S>,
     ctx: &Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
 ) {
     let listed = {
         let _one_at_a_time = state.lock_studio_documents();

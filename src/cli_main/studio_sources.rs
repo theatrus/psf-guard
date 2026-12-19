@@ -11,8 +11,8 @@ pub struct StudioSourcesOptions {
     pub server: String,
     pub database: String,
     pub token: Option<String>,
-    pub project_id: i32,
-    pub target_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
+    pub target_id: psf_stacking::ids::TargetId,
     /// The channels to take, by PSF Guard's role names, reference first.
     /// Empty takes every channel the target has.
     pub channels: Vec<String>,
@@ -466,8 +466,8 @@ pub enum StudioFrom {
         server: String,
         database: String,
         token: Option<String>,
-        project_id: i32,
-        target_id: i32,
+        project_id: psf_stacking::ids::ProjectId,
+        target_id: psf_stacking::ids::TargetId,
         channels: Vec<String>,
     },
     /// Stack files on this computer, as `channel=file`.

@@ -141,7 +141,7 @@ pub struct ProjectCalibrationGaps {
 /// out. One header read and one selection per light.
 pub fn project_calibration_gaps(
     conn: &Connection,
-    project_id: i32,
+    project_id: crate::ids::ProjectId,
     directory_tree: &crate::directory_tree::DirectoryTree,
     nights_view: Option<LightNightSplit>,
 ) -> Result<ProjectCalibrationGaps> {
@@ -754,7 +754,7 @@ pub fn catalog_night_boundary(conn: &Connection) -> i64 {
 /// unless `include_rejected` is set.
 pub fn project_calibration_report(
     conn: &Connection,
-    project_id: i32,
+    project_id: crate::ids::ProjectId,
     directory_tree: &crate::directory_tree::DirectoryTree,
     include_rejected: bool,
     nights_view: Option<LightNightSplit>,

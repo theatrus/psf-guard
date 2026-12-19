@@ -198,7 +198,7 @@ impl Fixture {
             schema_version: 2,
             job_id: "a".repeat(64),
             database_id: self.ctx.id.clone(),
-            project_id: 7,
+            project_id: psf_stacking::ids::ProjectId(7),
             state: StackJobState::Completed,
             accepted_only: false,
             created_unix_seconds: 100,

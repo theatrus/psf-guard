@@ -48,7 +48,7 @@ fn insert_project(conn: &Connection, id: i32, name: &str) {
     .unwrap();
 }
 
-fn insert_target(conn: &Connection, id: i32, project_id: i32, name: &str) {
+fn insert_target(conn: &Connection, id: i32, project_id: psf_stacking::ids::ProjectId, name: &str) {
     conn.execute(
         "INSERT INTO target (Id, projectId, name, active) VALUES (?1, ?2, ?3, 1)",
         rusqlite::params![id, project_id, name],
@@ -59,8 +59,8 @@ fn insert_target(conn: &Connection, id: i32, project_id: i32, name: &str) {
 fn insert_image(
     conn: &Connection,
     id: i32,
-    project_id: i32,
-    target_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
+    target_id: psf_stacking::ids::TargetId,
     timestamp: i64,
     filter: &str,
     metadata: &Value,

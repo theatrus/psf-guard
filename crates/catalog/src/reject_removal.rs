@@ -568,7 +568,7 @@ pub fn after_change<C: OrganizedCatalog + ?Sized>(
             psf_guard_quality::spatial_scan::invalidate_image_source(
                 context.spatial_metrics(),
                 &context.catalog().cache_dir_path,
-                id,
+                psf_stacking::ids::ImageId(id),
             );
         }
     }

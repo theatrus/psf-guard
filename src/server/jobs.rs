@@ -339,8 +339,8 @@ impl JobRow {
 pub struct ScanResult {
     pub errors: usize,
     pub last_error: Option<String>,
-    pub target_id: Option<i32>,
-    pub project_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
 }
 
 /// One database's state, for the header's effects.

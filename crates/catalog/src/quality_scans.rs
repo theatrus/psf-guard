@@ -36,7 +36,7 @@ use psf_stacking::concurrency::{Priority, Stop};
 #[derive(Debug, Deserialize, ts_rs::TS)]
 #[ts(optional_fields)]
 pub struct SpatialScanRequest {
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     pub filter_name: Option<String>,
     /// Recompute all cached quality evidence, including satellite predictions.
     #[serde(default)]
@@ -98,7 +98,7 @@ pub struct Queue {
 /// whether to fill missing frame metadata.
 pub struct AnalysisTarget {
     ctx: Arc<dyn QualityCatalog>,
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
     force: bool,
     fill_metadata: bool,
     runtime: tokio::runtime::Handle,
@@ -137,7 +137,7 @@ impl<H: CatalogHost> CatalogWork for QualityScans<H> {
                 queue.analysis_running = true;
                 Step::Run(Item::Target(AnalysisTarget {
                     ctx: Arc::clone(&analysis.ctx),
-                    target_id,
+                    target_id: psf_stacking::ids::TargetId(target_id),
                     force: analysis.force,
                     fill_metadata: analysis.fill_metadata,
                     runtime: analysis.runtime.clone(),
@@ -309,7 +309,7 @@ fn merge(queued: &mut SpatialScanRequest, request: &SpatialScanRequest) {
 pub fn queue_analysis<H: CatalogHost>(
     state: &Arc<H>,
     ctx: Arc<dyn QualityCatalog>,
-    target_ids: Vec<i32>,
+    target_ids: Vec<psf_stacking::ids::TargetId>,
     force: bool,
     fill_metadata: bool,
 ) -> bool {
@@ -355,7 +355,7 @@ pub fn queue_analysis<H: CatalogHost>(
 fn hold_shutdown<H: CatalogHost>(
     state: &H,
     ctx: &dyn QualityCatalog,
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
 ) -> psf_guard_core::shutdown::WorkGuard {
     state.shutdown().hold(format!(
         "quality scan for target {target_id} (db={})",

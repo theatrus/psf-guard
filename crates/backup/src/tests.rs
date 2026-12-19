@@ -842,8 +842,8 @@ mod studio_data {
                     NewDocument {
                         id: None,
                         name: name.to_string(),
-                        project_id: 1,
-                        target_id: Some(1),
+                        project_id: psf_stacking::ids::ProjectId(1),
+                        target_id: Some(psf_stacking::ids::TargetId(1)),
                         stacks: Vec::new(),
                         card: None,
                         document: document(name),

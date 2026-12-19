@@ -290,12 +290,12 @@ pub fn after_removal<C: OrganizedCatalog + ?Sized>(
             psf_guard_quality::spatial_scan::invalidate_image_source(
                 context.spatial_metrics(),
                 &context.catalog().cache_dir_path,
-                id,
+                psf_stacking::ids::ImageId(id),
             );
         }
     }
     if let Ok(id) = i32::try_from(project_id) {
-        psf_guard_stack_preview::forget_project_stacks(context.catalog(), id);
+        psf_guard_stack_preview::forget_project_stacks(context.catalog(), psf_stacking::ids::ProjectId(id));
     }
     context.files().file_check_cache.write().unwrap().clear();
     let _ = crate::refresh::force_directory_tree_refresh(context);

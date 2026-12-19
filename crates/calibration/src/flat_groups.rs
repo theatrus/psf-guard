@@ -1091,7 +1091,7 @@ pub async fn get_flat_groups<H: CalibrationHost>(
 ) -> Result<Json<ApiResponse<FlatGroupsView>>, AppError> {
     let scope = match query.project {
         Some(project) => {
-            Some(crate::scope::scope_for(&state, &ctx.stack_catalog(), project).await?)
+            Some(crate::scope::scope_for(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(project)).await?)
         }
         None => None,
     };

@@ -52,7 +52,7 @@ pub struct SkyPosition {
 /// side.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameSolve {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     pub center: SkyPosition,
     pub short_side_arcsec: f64,
 }
@@ -62,7 +62,7 @@ pub struct FrameSolve {
 pub struct Agreement {
     pub center: SkyPosition,
     /// The solved frames within the agreement radius of the median center.
-    pub agreeing: Vec<i32>,
+    pub agreeing: Vec<psf_stacking::ids::ImageId>,
     /// The farthest agreeing frame's distance from the center.
     pub spread_arcsec: f64,
     /// The median short side of the solved frames' fields.
@@ -85,7 +85,7 @@ pub enum RepairStatus {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct TargetPositionPreview {
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     pub target_name: String,
     pub status: RepairStatus,
     /// The target's stored position in ICRS degrees. None when the row has
@@ -223,7 +223,7 @@ pub fn agreement(solves: &[FrameSolve]) -> Option<Agreement> {
 /// What a move would do, from the stored position, the lights' solves and
 /// the lights rejected as off target.
 pub fn assess(
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
     target_name: String,
     stored: Option<SkyPosition>,
     frames: usize,
@@ -255,7 +255,7 @@ pub fn assess(
         .filter(|id| {
             found
                 .as_ref()
-                .is_some_and(|found| found.agreeing.contains(id))
+                .is_some_and(|found| found.agreeing.contains(psf_stacking::ids::ImageId(id)))
         })
         .collect();
     TargetPositionPreview {
@@ -283,7 +283,7 @@ fn is_off_target_reject(grading_status: i32, reason: Option<&str>) -> bool {
 /// The target's name and stored position. None when there is no such target.
 fn stored_target(
     conn: &Connection,
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
 ) -> rusqlite::Result<Option<(String, Option<SkyPosition>)>> {
     conn.query_row(
         "SELECT name, ra, dec FROM target WHERE Id = ?1",
@@ -313,7 +313,7 @@ fn stored_target(
 /// What the catalog records for one target: its name, stored position and
 /// lights. Read under the database lock; the solves are read after it.
 pub struct TargetRows {
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
     name: String,
     stored: Option<SkyPosition>,
     images: Vec<psf_stacking::models::AcquiredImage>,
@@ -324,7 +324,7 @@ pub struct TargetRows {
 pub fn read_rows(
     conn: &Connection,
     image_roots: &[PathBuf],
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
 ) -> Result<Option<TargetRows>, AppError> {
     let Some((name, stored)) = stored_target(conn, target_id).map_err(AppError::db)? else {
         return Ok(None);
@@ -411,7 +411,7 @@ pub fn preview(
     cache_dir: &Path,
     image_roots: &[PathBuf],
     evidence: &AstrometryEvidenceCache,
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
 ) -> Result<Option<TargetPositionPreview>, AppError> {
     Ok(read_rows(conn, image_roots, target_id)?.map(|rows| measure(rows, cache_dir, evidence)))
 }
@@ -499,7 +499,7 @@ pub fn apply(
 /// it.
 fn current_preview(
     context: &dyn StackCatalog,
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
 ) -> Result<TargetPositionPreview, AppError> {
     let rows = {
         let conn = context.catalog().db();
@@ -521,7 +521,7 @@ pub async fn get_preview(
     AxumPath((_db, target_id)): AxumPath<(String, i32)>,
 ) -> Result<Json<ApiResponse<TargetPositionPreview>>, AppError> {
     let context = ctx.0.clone();
-    let preview = tokio::task::spawn_blocking(move || current_preview(&*context, target_id))
+    let preview = tokio::task::spawn_blocking(move || current_preview(&*context, psf_stacking::ids::TargetId(target_id)))
         .await
         .map_err(|error| AppError::InternalError(error.to_string()))??;
     Ok(Json(ApiResponse::success(preview)))
@@ -536,7 +536,7 @@ pub async fn move_target(
 ) -> Result<Json<ApiResponse<MoveOutcome>>, AppError> {
     let context = ctx.0.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        let current = current_preview(&*context, target_id)?;
+        let current = current_preview(&*context, psf_stacking::ids::TargetId(target_id))?;
         let applied = {
             let conn = context.catalog().db();
             let conn = conn.lock().map_err(AppError::db)?;
@@ -546,7 +546,7 @@ pub async fn move_target(
             Some(outcome) => Ok::<_, AppError>(outcome),
             // The target moved while its solves were read.
             None => Ok(MoveOutcome::Changed {
-                preview: current_preview(&*context, target_id)?,
+                preview: current_preview(&*context, psf_stacking::ids::TargetId(target_id))?,
             }),
         }
     })

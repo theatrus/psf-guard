@@ -53,7 +53,11 @@ impl Catalog for DatabaseContext {
     ) -> Result<PathBuf, AppError> {
         psf_guard_catalog::frame_files::find_fits_file(self, image, target_name, filename)
     }
-    fn contribution_outputs(&self, project: i32, target: i32) -> Vec<StackOutput> {
+    fn contribution_outputs(
+        &self,
+        project: psf_stacking::ids::ProjectId,
+        target: psf_stacking::ids::TargetId,
+    ) -> Vec<StackOutput> {
         psf_guard_stack_preview::contribution_outputs(self, project, target)
             .into_iter()
             .map(|(output, path)| StackOutput {
@@ -75,7 +79,7 @@ impl Catalog for DatabaseContext {
     }
     fn sky_stacks(
         &self,
-    ) -> std::collections::HashMap<i32, Vec<psf_guard_core::sky_preview::SkyPreview>> {
+    ) -> std::collections::HashMap<psf_stacking::ids::StackTarget, Vec<psf_guard_core::sky_preview::SkyPreview>> {
         psf_guard_stack_preview::sky::stacks_for(self)
     }
     fn after_project_removal(

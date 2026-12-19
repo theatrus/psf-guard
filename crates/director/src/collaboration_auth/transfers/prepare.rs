@@ -136,7 +136,7 @@ pub fn outputs(
                 .frames
                 .iter()
                 .filter(|f| matches!(f.disposition.as_str(), "reference" | "accepted"))
-                .map(|f| f.image_id)
+                .map(|f| psf_stacking::ids::ImageId::from(f.image_id))
                 .collect::<BTreeSet<_>>();
             let program = if e.imported { "WBPP" } else { "PSF Guard" };
             OutputChoice {
@@ -303,7 +303,7 @@ pub fn manifest(
                 .frames
                 .iter()
                 .filter(|f| matches!(f.disposition.as_str(), "reference" | "accepted"))
-                .map(|f| f.image_id)
+                .map(|f| psf_stacking::ids::ImageId::from(f.image_id))
                 .collect::<BTreeSet<_>>();
             if integrated != rows.iter().map(|(_, r)| r.0.id).collect() {
                 return Err(held(
@@ -316,7 +316,7 @@ pub fn manifest(
                 if entry
                     .frames
                     .iter()
-                    .filter(|f| f.image_id == image.id)
+                    .filter(|f| psf_stacking::ids::ImageId::from(f.image_id) == image.id)
                     .all(|f| f.source_fingerprint.as_deref() != Some(&fingerprint))
                 {
                     return Err(held("A stack input changed or has no saved fingerprint; rebuild the stack before uploading"));

@@ -20,7 +20,7 @@ use psf_stacking::db::Database;
 /// basename (from `metadata.FileName`), and the target name.
 pub fn resolve_image_meta(
     catalog: &crate::catalog::Catalog,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
 ) -> Result<(psf_stacking::models::AcquiredImage, String, String), AppError> {
     let conn = catalog.db();
     let conn = conn.lock().map_err(AppError::db)?;

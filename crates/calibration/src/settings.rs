@@ -936,7 +936,7 @@ pub async fn get_image_rig(
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<ImageRig>>, AppError> {
     let (path, _) =
-        psf_guard_stack_preview::catalog::resolve_astrometry_input(&ctx.stack_catalog(), image_id)
+        psf_guard_stack_preview::catalog::resolve_astrometry_input(&ctx.stack_catalog(), psf_stacking::ids::ImageId(image_id))
             .await?;
     let rig = tokio::task::spawn_blocking(move || image_rig(&path))
         .await

@@ -286,7 +286,7 @@ pub struct SatelliteRiskSummary {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteAnalysis {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     #[ts(
         type = "'predicted_not_pixel_detected' | 'predicted_pixel_checked' | 'predicted_with_pixel_alignment'"
     )]
@@ -323,7 +323,7 @@ pub struct SatelliteAnalysisStatus {
 }
 
 pub fn predict_tracks(
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     path: &Path,
     astrometry: &AstrometryAnalysis,
     snapshot: &SatelliteCatalogSnapshot,

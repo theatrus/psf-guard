@@ -60,7 +60,7 @@ fn hfr_rise_and_star_loss_scales_set_how_hard_a_drop_scores() {
             },
             ..Default::default()
         });
-        analyzer.analyze(&images, 1, "target", "L").remove(0)
+        analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L").remove(0)
     };
     let hfr_of = |sequence: &ScoredSequence, index: usize| {
         sequence.images[index].normalized_metrics.hfr.unwrap()
@@ -157,7 +157,7 @@ fn test_custom_weights() {
         })
         .collect();
 
-    let results = analyzer.analyze(&images, 1, "test", "L");
+    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "L");
     assert_eq!(results.len(), 1);
 
     // First frame should score better than last (more stars, lower HFR)

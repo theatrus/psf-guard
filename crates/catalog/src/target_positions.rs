@@ -100,7 +100,7 @@ pub struct MovedTargets {
 #[derive(Debug, Clone, Copy, Deserialize, ts_rs::TS)]
 #[ts(rename = "TargetPositionsMoveTarget")]
 pub struct TargetMove {
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     /// The stored position the check showed.
     pub from: Option<SkyPosition>,
     /// The position the check measured.
@@ -364,7 +364,7 @@ fn targets_with_lights(conn: &Connection) -> rusqlite::Result<Vec<i32>> {
 fn measure_one(
     conn: &Connection,
     ctx: &dyn StackCatalog,
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
 ) -> Result<Option<TargetPositionPreview>, AppError> {
     Ok(
         crate::target_position::read_rows(conn, &ctx.catalog().image_dir_paths, target_id)?.map(
@@ -410,7 +410,7 @@ fn check<H: CatalogHost>(ctx: &dyn StackCatalog, job: &Job<H>, stop: &Stop) -> R
         if stop.requested() {
             return Err(Ended::Stopped);
         }
-        if let Some(preview) = measure_one(&conn, ctx, target_id)? {
+        if let Some(preview) = measure_one(&conn, ctx, psf_stacking::ids::TargetId(target_id))? {
             tally(&mut report, preview);
         }
         job.update(|status| status.done = done + 1);

@@ -3724,7 +3724,7 @@ mod tests {
             StackCalibrationSource {
                 solve_error: None,
                 mosaic_retry_fingerprint: None,
-                reference_image_id: Some(7),
+                reference_image_id: Some(psf_stacking::ids::ImageId(7)),
                 orientation: Some(super::super::StackSkyOrientation {
                     convention: seiza_stacking::SKY_ORIENTATION_NAME.into(),
                     version: seiza_stacking::SKY_ORIENTATION_VERSION,

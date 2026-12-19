@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 pub fn update_grade(
     conn: &Connection,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     status_str: &str,
     reason: Option<String>,
 ) -> Result<()> {

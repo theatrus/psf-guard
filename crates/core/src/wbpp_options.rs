@@ -156,9 +156,9 @@ pub struct WbppOptions {
 #[ts(optional_fields)]
 pub struct StartWbppRunRequest {
     #[serde(default)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     /// Count ungraded lights too. Rejects never go in.
     #[serde(default)]
     #[ts(optional, as = "Option<_>")]
@@ -194,8 +194,8 @@ pub struct QueuedRun {
     pub db_id: String,
     /// Display label ("project Bubble"), as the run will show it.
     pub scope: String,
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     pub queued_at: i64,
     pub request: StartWbppRunRequest,
 }
@@ -207,8 +207,8 @@ pub struct QueuedRun {
 pub struct QueuedRunSummary {
     pub id: String,
     pub scope: String,
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     /// 1 is next.
     pub position: usize,
     pub queued_at: i64,

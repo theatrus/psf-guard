@@ -228,10 +228,10 @@ pub enum Base {
 pub struct TreeAnswer {
     pub id: String,
     pub name: String,
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     /// The picture's newest saved revision, who saved it and from where.
     pub revision: u32,
     pub saved_at: i64,

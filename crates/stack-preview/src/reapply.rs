@@ -61,10 +61,10 @@ pub(super) struct Looks(tokio::sync::Mutex<()>);
 #[derive(Debug, Clone)]
 pub(super) struct Reapply {
     pub database_id: String,
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     /// The channel's target, and the channel as people read it, for the
     /// header while the re-apply waits.
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::StackTarget>,
     pub label: String,
     pub job_id: String,
     pub group_index: usize,
@@ -90,7 +90,7 @@ pub(super) enum RunOutcome {
 }
 
 /// One channel of one project, whatever revision its stack is at.
-fn channel_key(database_id: &str, project_id: i32, group: &StackGroupStatus) -> String {
+fn channel_key(database_id: &str, project_id: psf_stacking::ids::ProjectId, group: &StackGroupStatus) -> String {
     channel_of(
         database_id,
         project_id,
@@ -115,8 +115,8 @@ fn scope_channel(scope: &super::processing_queue::ProcessingScope) -> String {
 
 fn channel_of(
     database_id: &str,
-    project_id: i32,
-    target_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
+    target_id: psf_stacking::ids::StackTarget,
     filter: &str,
     exposure: Option<&str>,
 ) -> String {
@@ -279,7 +279,7 @@ impl<S: StackHost> StackPreviewManager<S> {
 }
 
 /// Whether a stack is still the newest its channel has: what the card shows.
-pub(super) fn is_latest(ctx: &dyn StackCatalog, project_id: i32, source: &StretchSource) -> bool {
+pub(super) fn is_latest(ctx: &dyn StackCatalog, project_id: psf_stacking::ids::ProjectId, source: &StretchSource) -> bool {
     std::fs::read(latest_path(ctx.catalog().stack_root.as_path(), project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
@@ -299,7 +299,7 @@ pub(super) fn is_latest(ctx: &dyn StackCatalog, project_id: i32, source: &Stretc
 pub(super) fn after_build<S: StackHost>(
     state: &Arc<S>,
     ctx: &dyn StackCatalog,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     replaced: Vec<(LatestStackPreviewGroup, LatestStackPreviewGroup)>,
     personal: bool,
 ) {
@@ -334,7 +334,7 @@ pub(super) fn after_build<S: StackHost>(
             Ok(Some((request, _))) => {
                 tracing::info!(
                     db = %ctx.catalog().id.as_str(),
-                    project_id,
+                    %project_id,
                     "{} refreshed; its processing will run again on the new stack",
                     super::channel_label(&current.group.target_name, &current.group.filter_name)
                 );
@@ -360,7 +360,7 @@ pub(super) fn after_build<S: StackHost>(
             Ok(None) => {}
             Err(error) => tracing::warn!(
                 db = %ctx.catalog().id.as_str(),
-                project_id,
+                %project_id,
                 "could not carry processing to a refreshed stack: {error}"
             ),
         }
@@ -406,7 +406,7 @@ fn drop_stale<S: StackHost>(
     }
     tracing::info!(
         db = %ctx.catalog().id.as_str(),
-        project_id = stale.project_id,
+        project_id = %stale.project_id,
         "A newer stack replaced the one a re-apply was waiting for; it is dropped"
     );
 }
@@ -617,7 +617,7 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
                 manager.forget_reapply(&channel);
                 tracing::warn!(
                     db = %ctx.catalog().id.as_str(),
-                    project_id = reapply.project_id,
+                    project_id = %reapply.project_id,
                     "Could not re-apply processing to a refreshed stack: {error}"
                 );
                 let _ = stretch::end_carry(
@@ -697,7 +697,7 @@ pub(super) fn run_finished<S: StackHost>(state: &Arc<S>, run_id: &str, outcome: 
         RunOutcome::Failed(error) => {
             tracing::warn!(
                 db = %ctx.catalog().id.as_str(),
-                project_id = reapply.project_id,
+                project_id = %reapply.project_id,
                 "Re-applying processing to a refreshed stack failed: {error}; the previous \
                  result stays"
             );
@@ -745,7 +745,7 @@ pub(super) fn replaced_by_person<S: StackHost>(
     }
     tracing::info!(
         db = %reapply.database_id,
-        project_id = reapply.project_id,
+        project_id = %reapply.project_id,
         "A person's processing replaced the re-apply queued for a refreshed stack"
     );
 }
@@ -837,7 +837,7 @@ pub fn turned_off<S: StackHost>(state: &Arc<S>) {
 pub(super) fn restored<S: StackHost>(
     state: &Arc<S>,
     database_id: &str,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     source: &StretchSource,
     request: StackViewProcessingRequest,
     personal: bool,
@@ -941,8 +941,8 @@ mod tests {
     fn theirs(channel: &str, run_id: Option<&str>) -> Reapply {
         Reapply {
             database_id: "db-test".into(),
-            project_id: 7,
-            target_id: Some(42),
+            project_id: psf_stacking::ids::ProjectId(7),
+            target_id: Some(psf_stacking::ids::StackTarget(42)),
             label: format!("M44 · {channel}"),
             job_id: "e".repeat(64),
             group_index: 0,
@@ -959,8 +959,8 @@ mod tests {
     fn scope(channel: &str) -> ProcessingScope {
         ProcessingScope {
             database_id: "db-test".into(),
-            project_id: 7,
-            target_id: 42,
+            project_id: psf_stacking::ids::ProjectId(7),
+            target_id: psf_stacking::ids::StackTarget(42),
             target_name: "M44".into(),
             channel: channel.into(),
             exposure: None,

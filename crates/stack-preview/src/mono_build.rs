@@ -170,7 +170,7 @@ pub(super) fn choose_references<S: StackHost>(
                 });
                 reference::reorder(&mut group.frames, index_chosen, order);
                 state.stack_previews().update(job_id, |job| {
-                    job.groups[index].reference_image_id = Some(image_id);
+                    job.groups[index].reference_image_id = Some(psf_stacking::ids::ImageId(image_id));
                     if let Some(narrowed) = &narrowed {
                         add_note(&mut job.groups[index].resume_note, narrowed);
                     }
@@ -534,7 +534,7 @@ pub(super) fn run_group<S: StackHost>(
         })
         .ok_or_else(|| "Stack job disappeared while running".to_string())?;
     let identity = integrate::CheckpointIdentity {
-        target_id: group_target_id,
+        target_id: group_target_id.get(),
         filter_name: group_filter_name.clone(),
         exposure_group_key: group_exposure_key.clone(),
     };
@@ -556,7 +556,7 @@ pub(super) fn run_group<S: StackHost>(
     );
     if let Some(reason) = resumed.restacked {
         tracing::info!(
-            target_id = group_target_id,
+            target_id = %group_target_id,
             filter = %group_filter_name,
             "Full restack: {reason}"
         );
@@ -1062,7 +1062,7 @@ pub(super) fn cached_or_embedded_wcs(
         .astrometry_evidence()
         .evidence_for_source(
             ctx.catalog().cache_dir_path.as_path(),
-            reference.image_id,
+            psf_stacking::ids::ImageId(reference.image_id),
             reference.expected_target,
         )
         .and_then(|analysis| analysis.solution)
@@ -1148,7 +1148,7 @@ pub(super) fn resolve_stack_wcs<S: StackHost>(
     let analysis = state
         .astrometry()
         .solve_image(
-            reference.image_id,
+            psf_stacking::ids::ImageId(reference.image_id),
             &reference.path,
             reference.expected_target,
         )

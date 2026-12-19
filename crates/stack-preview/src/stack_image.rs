@@ -26,7 +26,7 @@ struct StackImage {
     /// The plate solution of a solved frame, carried onto the stack's grid.
     carried: Option<StackSolution>,
     /// The frame the stack was registered on.
-    reference_image_id: Option<i32>,
+    reference_image_id: Option<psf_stacking::ids::ImageId>,
 }
 
 fn mono<S: StackHost>(
@@ -104,7 +104,7 @@ fn header_analysis(
     stack: &StackImage,
     expected_target: Option<(f64, f64)>,
 ) -> Result<AstrometryAnalysis, String> {
-    let mut fresh = astrometry.analyze_image(STACK_ID, &stack.path, expected_target)?;
+    let mut fresh = astrometry.analyze_image(psf_stacking::ids::ImageId(STACK_ID), &stack.path, expected_target)?;
     fresh.solution = None;
     fresh.pointing = None;
     fresh.mode = None;
@@ -202,7 +202,7 @@ async fn astrometry<S: StackHost>(
             return Ok(cached);
         }
         let hint = solve_hint(&stack, reference.as_deref());
-        let analysis = astrometry.solve_stack(STACK_ID, &stack.path, expected_target, hint)?;
+        let analysis = astrometry.solve_stack(psf_stacking::ids::ImageId(STACK_ID), &stack.path, expected_target, hint)?;
         if analysis
             .solve_attempt
             .as_ref()
@@ -524,7 +524,7 @@ mod tests {
             path,
             key: "mono-test-0".into(),
             carried,
-            reference_image_id: Some(1),
+            reference_image_id: Some(psf_stacking::ids::ImageId(1)),
         }
     }
 

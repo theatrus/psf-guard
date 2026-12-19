@@ -66,7 +66,7 @@ pub struct StackFingerprint {
     /// are in its pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub reference_image_id: Option<i32>,
+    pub reference_image_id: Option<psf_stacking::ids::ImageId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub width: Option<usize>,
@@ -157,10 +157,10 @@ pub struct ExportEntry {
 pub struct DocumentRecord {
     pub id: String,
     pub name: String,
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     /// The channel stacks the document was made from.
     #[serde(default)]
     pub stacks: Vec<StackFingerprint>,
@@ -210,10 +210,10 @@ impl DocumentRecord {
 pub struct DocumentSummary {
     pub id: String,
     pub name: String,
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     pub revision: u32,
     pub saved_at: i64,
     pub saved_by: String,
@@ -259,9 +259,9 @@ pub struct NewDocument {
     #[serde(default)]
     pub id: Option<String>,
     pub name: String,
-    pub project_id: i32,
+    pub project_id: psf_stacking::ids::ProjectId,
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     #[serde(default)]
     pub stacks: Vec<StackFingerprint>,
     #[serde(default)]
@@ -644,7 +644,11 @@ impl StudioDocuments {
 
     /// The documents of a project, or of one target, most recently saved
     /// first.
-    pub fn list(&self, project: Option<i32>, target: Option<i32>) -> Result<Vec<DocumentSummary>> {
+    pub fn list(
+        &self,
+        project: Option<psf_stacking::ids::ProjectId>,
+        target: Option<psf_stacking::ids::TargetId>,
+    ) -> Result<Vec<DocumentSummary>> {
         let mut summaries: Vec<DocumentSummary> = self
             .records()?
             .iter()
@@ -988,8 +992,8 @@ mod tests {
         NewDocument {
             id: None,
             name: "Nebula".to_string(),
-            project_id: 11,
-            target_id: Some(17),
+            project_id: psf_stacking::ids::ProjectId(11),
+            target_id: Some(psf_stacking::ids::TargetId(17)),
             stacks: Vec::new(),
             card: None,
             document: document(),
@@ -1036,9 +1040,9 @@ mod tests {
             Some(Saved::Conflict(record)) if record.current().revision == 2
         ));
         assert!(store.revision(&created.id, 2).unwrap().is_some());
-        assert_eq!(store.list(Some(11), None).unwrap()[0].revision, 2);
-        assert!(store.list(Some(12), None).unwrap().is_empty());
-        assert!(store.list(None, Some(17)).unwrap().len() == 1);
+        assert_eq!(store.list(Some(psf_stacking::ids::ProjectId(11)), None).unwrap()[0].revision, 2);
+        assert!(store.list(Some(psf_stacking::ids::ProjectId(12)), None).unwrap().is_empty());
+        assert!(store.list(None, Some(psf_stacking::ids::TargetId(17))).unwrap().len() == 1);
     }
 
     #[test]
@@ -1055,12 +1059,12 @@ mod tests {
         // The same create again finds the document it made.
         let again = store.create(new(), "ana", 101).unwrap().record();
         assert_eq!(again, created);
-        assert_eq!(store.list(Some(11), None).unwrap().len(), 1);
+        assert_eq!(store.list(Some(psf_stacking::ids::ProjectId(11)), None).unwrap().len(), 1);
         // The same id for another target is refused.
         assert!(store
             .create(
                 NewDocument {
-                    target_id: Some(18),
+                    target_id: Some(psf_stacking::ids::TargetId(18)),
                     ..new()
                 },
                 "ana",
@@ -1155,7 +1159,7 @@ mod tests {
             saved.current().saved_from.as_ref().map(String::len),
             Some(64)
         );
-        let listed = &store.list(Some(11), None).unwrap()[0];
+        let listed = &store.list(Some(psf_stacking::ids::ProjectId(11)), None).unwrap()[0];
         assert_eq!(listed.saved_from, saved.current().saved_from);
         // A save that gives no computer keeps none.
         let blank = Save {

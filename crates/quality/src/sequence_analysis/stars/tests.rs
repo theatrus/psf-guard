@@ -32,7 +32,7 @@ fn a_frame_hocusfocus_measured_where_fast_found_none_scores_poor_and_says_so() {
         hfr: Some(1.4),
     });
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
-    let sequence = &analyzer.analyze(&images, 1, "target", "Ha")[0];
+    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "Ha")[0];
     let poor = sequence.images.iter().find(|r| r.image_id == psf_stacking::ids::ImageId(4)).unwrap();
     assert!(poor.quality_score < 0.5, "scored {}", poor.quality_score);
     // Poor, not starless: no zero-star verdict.
@@ -66,7 +66,7 @@ fn the_stand_in_note_needs_the_scan_count_to_have_been_used() {
         star_source: StarSource::Capture,
         ..Default::default()
     });
-    let sequence = &analyzer.analyze(&images, 1, "target", "Ha")[0];
+    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "Ha")[0];
     let frame = sequence.images.iter().find(|r| r.image_id == psf_stacking::ids::ImageId(4)).unwrap();
     assert_eq!(
         frame.stars.and_then(|stars| stars.star_count_source),

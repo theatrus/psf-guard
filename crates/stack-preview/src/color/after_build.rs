@@ -29,8 +29,8 @@ use std::path::Path as FsPath;
 /// allow, from PSF Guard's own stacks.
 pub(crate) fn requests_after_build(
     ctx: &dyn StackCatalog,
-    project_id: i32,
-    target_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
+    target_id: psf_stacking::ids::StackTarget,
     defaults: Option<&StackColorProcessing>,
 ) -> Result<ColorAfterBuild, AppError> {
     let latest = load_latest_stacks(ctx, project_id)?;
@@ -89,7 +89,7 @@ impl SourceFamily {
 /// family for that role.
 pub(crate) fn named_families(
     ctx: &dyn StackCatalog,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     request: &StackColorRequest,
 ) -> BTreeMap<StackColorRole, SourceFamily> {
     if request.input_sources.is_empty() {
@@ -136,7 +136,7 @@ fn families_in(
 /// named, and preparing it says that stack is no longer current.
 pub(crate) fn with_newest_sources(
     ctx: &dyn StackCatalog,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     request: &StackColorRequest,
     families: &BTreeMap<StackColorRole, SourceFamily>,
 ) -> StackColorRequest {
@@ -188,7 +188,7 @@ fn newest_sources_in(
 /// [`requests_after_build`] once the target's channel stacks and its
 /// remembered color previews are in hand.
 fn plan_after_build(
-    target_id: i32,
+    target_id: psf_stacking::ids::StackTarget,
     target: &TargetSources,
     remembered: &[StackColorJob],
     defaults: Option<&StackColorProcessing>,
@@ -258,7 +258,7 @@ fn plan_after_build(
 /// narrowed to those roles. `None` when no kind has exactly one stack for
 /// every role it needs.
 fn first_composite(
-    target_id: i32,
+    target_id: psf_stacking::ids::StackTarget,
     target: &TargetSources,
     defaults: &StackColorProcessing,
 ) -> Option<StackColorRequest> {

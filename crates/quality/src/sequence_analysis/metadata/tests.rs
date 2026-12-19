@@ -46,8 +46,8 @@ fn light_row(
     }
 }
 
-fn scores(sequences: &[ScoredSequence]) -> Vec<(i32, f64)> {
-    let mut scores: Vec<(i32, f64)> = sequences
+fn scores(sequences: &[ScoredSequence]) -> Vec<(psf_stacking::ids::ImageId, f64)> {
+    let mut scores: Vec<(psf_stacking::ids::ImageId, f64)> = sequences
         .iter()
         .flat_map(|sequence| sequence.images.iter())
         .map(|image| (image.image_id, image.quality_score))
@@ -79,14 +79,14 @@ fn two_instruments_with_identical_settings_are_scored_apart() {
     let settled = settle_instruments(&merged);
     assert_ne!(settled[0].capture_profile, settled[1].capture_profile);
 
-    let (sequences, _) = analyzer.analyze_with_target_filter_rollup(&merged, 1, "M42", "Ha");
+    let (sequences, _) = analyzer.analyze_with_target_filter_rollup(&merged, psf_stacking::ids::TargetId(1), "M42", "Ha");
     // One session per rig, not one frame each as the rigs alternate.
     assert_eq!(sequences.len(), 2);
     for sequence in &sequences {
         let rigs: std::collections::HashSet<i32> = sequence
             .images
             .iter()
-            .map(|image| image.image_id % 2)
+            .map(|image| image.image_id.get() % 2)
             .collect();
         assert_eq!(rigs.len(), 1, "a session mixes rigs");
         assert_eq!(sequence.images.len(), 8);
@@ -98,9 +98,9 @@ fn two_instruments_with_identical_settings_are_scored_apart() {
             .filter(|row| row.profile_id.as_deref() == Some(rig))
             .map(extract_light_metrics)
             .collect();
-        let (own, _) = analyzer.analyze_with_target_filter_rollup(&alone, 1, "M42", "Ha");
+        let (own, _) = analyzer.analyze_with_target_filter_rollup(&alone, psf_stacking::ids::TargetId(1), "M42", "Ha");
         let own = scores(&own);
-        let in_merged: Vec<(i32, f64)> = scores(&sequences)
+        let in_merged: Vec<(psf_stacking::ids::ImageId, f64)> = scores(&sequences)
             .into_iter()
             .filter(|(id, _)| own.iter().any(|(own_id, _)| own_id == id))
             .collect();
@@ -139,9 +139,9 @@ fn a_single_instrument_catalog_scores_as_it_did_before() {
         .all(|image| image.instrument.as_deref() == Some("askar")));
 
     let (old_sessions, old_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&before, 1, "M42", "Ha");
+        analyzer.analyze_with_target_filter_rollup(&before, psf_stacking::ids::TargetId(1), "M42", "Ha");
     let (new_sessions, new_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&after, 1, "M42", "Ha");
+        analyzer.analyze_with_target_filter_rollup(&after, psf_stacking::ids::TargetId(1), "M42", "Ha");
     assert_eq!(new_sessions.len(), old_sessions.len());
     assert_eq!(scores(&new_sessions), scores(&old_sessions));
     let rollup_scores = |rollup: Option<TargetFilterRollup>| {
@@ -194,9 +194,9 @@ fn rows_without_a_profile_score_with_the_catalogs_only_profile() {
     let after: Vec<ImageMetrics> = rows.iter().map(extract_light_metrics).collect();
 
     let (old_sessions, old_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&before, 1, "M42", "Ha");
+        analyzer.analyze_with_target_filter_rollup(&before, psf_stacking::ids::TargetId(1), "M42", "Ha");
     let (new_sessions, new_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&after, 1, "M42", "Ha");
+        analyzer.analyze_with_target_filter_rollup(&after, psf_stacking::ids::TargetId(1), "M42", "Ha");
     assert_eq!(new_sessions.len(), old_sessions.len());
     assert_eq!(scores(&new_sessions), scores(&old_sessions));
     let old_rollup = scores(&[old_rollup.expect("four nights support a rollup").sequence]);
@@ -204,7 +204,7 @@ fn rows_without_a_profile_score_with_the_catalogs_only_profile() {
     assert_eq!(new_rollup.len(), 48, "every night is in the rollup");
     assert_eq!(new_rollup, old_rollup);
     // The soft first night scores as it did, against the three sharp ones.
-    let first_night = new_rollup.iter().find(|(id, _)| *id == 0).unwrap().1;
+    let first_night = new_rollup.iter().find(|(id, _)| *id == psf_stacking::ids::ImageId(0)).unwrap().1;
     assert!((first_night - 0.545).abs() < 0.0005, "{first_night}");
 }
 
@@ -225,8 +225,8 @@ fn one_rig_under_two_profiles_scores_each_profile_apart() {
         .iter()
         .map(|row| extract_metrics_from_metadata(row.id, &row.metadata, row.acquired_date))
         .collect();
-    assert_eq!(analyzer.analyze(&plain, 1, "M42", "Ha").len(), 1);
-    let sessions = analyzer.analyze(&profiled, 1, "M42", "Ha");
+    assert_eq!(analyzer.analyze(&plain, psf_stacking::ids::TargetId(1), "M42", "Ha").len(), 1);
+    let sessions = analyzer.analyze(&profiled, psf_stacking::ids::TargetId(1), "M42", "Ha");
     assert_eq!(sessions.len(), 2);
     assert!(sessions.iter().all(|session| session.images.len() == 6));
 }

@@ -58,7 +58,7 @@ pub struct Queue {
     pending: bool,
     /// The frames whose file a pass did not find, by image id, with the
     /// file name the folder index must list before a pass tries again.
-    missing: std::collections::HashMap<i32, String>,
+    missing: std::collections::HashMap<psf_stacking::ids::ImageId, String>,
     /// How many frames had no file when the server last logged it.
     missing_logged: usize,
 }
@@ -364,7 +364,7 @@ fn may_continue<H: PregenerationHost>(
 /// An image with previews to write. Its database row is read again for its
 /// batch, so a long pass does not keep every row and its metadata.
 struct Pending {
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     file_only: String,
     target_name: String,
 }
@@ -383,7 +383,7 @@ struct Listed {
 fn pending_images<H: PregenerationHost>(
     state: &H,
     ctx: &dyn QualityCatalog,
-    missing: &std::collections::HashMap<i32, String>,
+    missing: &std::collections::HashMap<psf_stacking::ids::ImageId, String>,
 ) -> anyhow::Result<Listed> {
     // `with_db` reopens the connection when the scheduler database was
     // replaced under it, so a pass after a replacement still runs.
@@ -581,7 +581,7 @@ fn image_rows(
         db.get_images_by_ids(&ids)
             .context("reading images for preview pre-generation")
     })?;
-    Ok(rows.into_iter().map(|row| (row.id, row)).collect())
+    Ok(rows.into_iter().map(|row| (row.id.get(), row)).collect())
 }
 
 /// Write the image's previews that are still missing, with cache paths

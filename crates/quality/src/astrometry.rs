@@ -567,7 +567,7 @@ pub struct PixelSolveHint {
 /// embedded-WCS, and pointing fields; later solving phases keep the envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AstrometryAnalysis {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     /// The camera the frame's FITS file names (`INSTRUME`), when the
     /// request read it: what PSF Studio finds the sensor from for color
     /// calibration. Empty when the file names none.
@@ -888,7 +888,7 @@ impl AstrometryContext {
     /// coordinate-only catalog association.
     pub fn analyze_image(
         &self,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         path: &Path,
         expected_target: Option<(f64, f64)>,
     ) -> Result<AstrometryAnalysis, String> {
@@ -1238,7 +1238,7 @@ impl AstrometryContext {
     pub fn validated_persisted_pixel_analysis(
         &self,
         cache_dir: &Path,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         expected_target: Option<(f64, f64)>,
     ) -> Option<AstrometryAnalysis> {
         let cached =
@@ -1273,10 +1273,10 @@ impl AstrometryContext {
     pub fn persisted_pixel_analysis_for_source(
         &self,
         cache_dir: &Path,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         expected_target: Option<(f64, f64)>,
     ) -> Option<AstrometryAnalysis> {
-        let cached = persisted_pixel_analysis(cache_dir, psf_stacking::ids::ImageId(image_id))?;
+        let cached = persisted_pixel_analysis(cache_dir, image_id)?;
         if !source_still_matches(&cached) {
             return None;
         }
@@ -1290,7 +1290,7 @@ impl AstrometryContext {
     /// Seiza CLI for difficult fields.
     pub fn solve_image(
         &self,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         path: &Path,
         expected_target: Option<(f64, f64)>,
     ) -> Result<AstrometryAnalysis, String> {
@@ -1302,7 +1302,7 @@ impl AstrometryContext {
     /// alone may describe an earlier processing step or stale header.
     pub fn solve_image_for_quality(
         &self,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         path: &Path,
         expected_target: Option<(f64, f64)>,
     ) -> Result<AstrometryAnalysis, String> {
@@ -1315,7 +1315,7 @@ impl AstrometryContext {
     /// own, so `hint` brings them from its frames.
     pub fn solve_stack(
         &self,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         path: &Path,
         expected_target: Option<(f64, f64)>,
         hint: Option<PixelSolveHint>,
@@ -1325,7 +1325,7 @@ impl AstrometryContext {
 
     fn solve_image_with_policy(
         &self,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         path: &Path,
         expected_target: Option<(f64, f64)>,
         force_pixels: bool,
@@ -2059,7 +2059,7 @@ pub fn persisted_pixel_analysis(
     cache_dir: &Path,
     image_id: psf_stacking::ids::ImageId,
 ) -> Option<AstrometryAnalysis> {
-    let bytes = std::fs::read(astrometry_cache_path(cache_dir, image_id.get())).ok()?;
+    let bytes = std::fs::read(astrometry_cache_path(cache_dir, image_id)).ok()?;
     let analysis: AstrometryAnalysis = serde_json::from_slice(&bytes).ok()?;
     analysis
         .solve_attempt
@@ -2073,16 +2073,16 @@ pub fn persisted_pixel_analysis(
 /// of the file now.
 pub fn persisted_current_pixel_analysis(
     cache_dir: &Path,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
 ) -> Option<AstrometryAnalysis> {
-    persisted_pixel_analysis(cache_dir, psf_stacking::ids::ImageId(image_id))
+    persisted_pixel_analysis(cache_dir, image_id)
         .filter(source_still_matches)
 }
 
 /// The path the astrometry cache keeps a light's analysis at.
 pub fn persisted_analysis_path(cache_dir: &Path, image_id: psf_stacking::ids::ImageId) -> PathBuf {
     let image_id = image_id.get();
-    astrometry_cache_path(cache_dir, image_id)
+    astrometry_cache_path(cache_dir, psf_stacking::ids::ImageId(image_id))
 }
 
 /// The astrometry cache, as the flat-grouping job reads a light's solve.
@@ -2094,7 +2094,7 @@ impl psf_stacking::calibration::flat_groups::epochs::PixelSolves for CachedPixel
     }
 
     fn cd(&self, cache: &Path, light: i32) -> Option<[[f64; 2]; 2]> {
-        persisted_current_pixel_analysis(cache, light)?
+        persisted_current_pixel_analysis(cache, psf_stacking::ids::ImageId(light))?
             .solution
             .map(|solution| solution.wcs.cd)
     }
@@ -2139,7 +2139,7 @@ fn apply_expected_target(
 /// acquisition file must invalidate its evidence immediately, not after a TTL.
 #[derive(Default)]
 pub struct AstrometryEvidenceCache {
-    entries: RwLock<std::collections::HashMap<i32, EvidenceEntry>>,
+    entries: RwLock<std::collections::HashMap<psf_stacking::ids::ImageId, EvidenceEntry>>,
 }
 
 struct EvidenceEntry {
@@ -2179,7 +2179,7 @@ impl AstrometryEvidenceCache {
             Some(analysis) => analysis,
             None => {
                 let analysis =
-                    persisted_pixel_analysis(cache_dir, psf_stacking::ids::ImageId(image_id));
+                    persisted_pixel_analysis(cache_dir, image_id);
                 self.entries.write().unwrap().insert(
                     image_id,
                     EvidenceEntry {
@@ -2200,7 +2200,7 @@ impl AstrometryEvidenceCache {
                 .as_ref()
                 .is_none_or(|cached| !source_still_matches(cached))
         {
-            analysis = persisted_pixel_analysis(cache_dir, psf_stacking::ids::ImageId(image_id));
+            analysis = persisted_pixel_analysis(cache_dir, image_id);
             self.entries.write().unwrap().insert(
                 image_id,
                 EvidenceEntry {
@@ -3298,7 +3298,7 @@ mod tests {
 
         let failure = AstrometryAnalysis {
             camera: None,
-            image_id: 7,
+            image_id: psf_stacking::ids::ImageId(7),
             status: AstrometryAnalysisStatus::Failed,
             mode: None,
             hint_source: None,
@@ -3377,7 +3377,7 @@ mod tests {
     fn analysis_contract_keeps_hint_expected_and_solution_separate() {
         let analysis = AstrometryAnalysis {
             camera: None,
-            image_id: 42,
+            image_id: psf_stacking::ids::ImageId(42),
             status: AstrometryAnalysisStatus::CatalogOnly,
             mode: None,
             hint_source: Some(AstrometryCoordinateSource {

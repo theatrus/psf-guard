@@ -92,8 +92,8 @@ pub struct ProjectOverviewStats {
 #[cfg_attr(feature = "ts", ts(rename = "ProjectRecentImage"))]
 pub struct RecentImageSummary {
     pub id: i32,
-    pub project_id: i32,
-    pub target_id: i32,
+    pub project_id: crate::ids::ProjectId,
+    pub target_id: crate::ids::TargetId,
     pub target_name: String,
     pub acquired_date: Option<i64>,
     pub filter_name: String,

@@ -12,7 +12,7 @@ use psf_guard_stack_preview::StackGroupStatus;
 pub(super) struct StackSummary {
     pub job_id: String,
     pub group_index: usize,
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     pub target_name: String,
     pub filter_name: String,
     pub exposure: Option<String>,
@@ -168,7 +168,7 @@ pub(super) fn session_masters(signature: &str, lights: usize) -> SessionMasters 
 /// One frame of a stack: what happened to it and where it sat.
 #[derive(Debug, Serialize)]
 pub(super) struct FrameRow {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     pub night: Option<String>,
     pub acquired_unix_seconds: Option<i64>,
     /// The sensor temperature N.I.N.A. recorded, to set against the masters'.

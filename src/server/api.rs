@@ -252,9 +252,9 @@ pub struct CreateDatabaseResponse {
 #[derive(Debug, Deserialize, Default)]
 pub struct ExportQuery {
     #[serde(default)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     #[serde(default)]
     pub include_pending: bool,
     /// Export the lights without calibration frames, for someone who
@@ -318,9 +318,9 @@ pub struct LocalExportRequest {
     /// Destination folder (absolute path on the server machine).
     pub dest: String,
     #[serde(default)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     #[serde(default)]
     pub include_pending: bool,
     /// Export the lights without calibration frames, for someone who
@@ -363,9 +363,9 @@ pub struct LocalExportRequest {
 #[derive(Debug, Deserialize)]
 pub struct ServerExportRequest {
     #[serde(default)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
     #[serde(default)]
     pub include_pending: bool,
     /// Export the lights without calibration frames, for someone who

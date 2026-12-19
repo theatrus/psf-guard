@@ -29,7 +29,7 @@ const MAX_HEADER_FRAMES: usize = 8;
 
 /// A light of the target, newest first.
 struct Frame {
-    id: i32,
+    id: psf_stacking::ids::ImageId,
     metadata: String,
 }
 

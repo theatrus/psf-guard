@@ -230,7 +230,7 @@ fn refused_rc_astro_steps(role: StackColorRole, follows_cards: bool, error: Stri
 pub(crate) fn prepare_color_job_with_mosaic_solve<S: StackHost>(
     state: &S,
     ctx: &dyn StackCatalog,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     request: &StackColorRequest,
     priority: psf_stacking::concurrency::Priority,
 ) -> Result<PreparedColorJob, AppError> {
@@ -285,7 +285,7 @@ pub(crate) fn prepare_color_job(
     ctx: &dyn StackCatalog,
     astrometry: &psf_guard_quality::astrometry::AstrometryContext,
     workers: &psf_guard_workers::workers::Workers,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     request: &StackColorRequest,
 ) -> Result<PreparedColorJob, AppError> {
     let mut request = request.clone();
@@ -846,11 +846,11 @@ pub(super) fn plan_color_calibration(
 
 /// The camera a frame's FITS file names, read once per frame: the plan is
 /// made again each time a card checks whether it is out of date.
-pub(crate) fn reference_camera(ctx: &dyn StackCatalog, image_id: i32) -> Option<String> {
+pub(crate) fn reference_camera(ctx: &dyn StackCatalog, image_id: psf_stacking::ids::ImageId) -> Option<String> {
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
     /// Each frame's camera, by database and frame.
-    type Cameras = HashMap<(String, i32), Option<String>>;
+    type Cameras = HashMap<(String, psf_stacking::ids::ImageId), Option<String>>;
     static CAMERAS: LazyLock<Mutex<Cameras>> = LazyLock::new(Default::default);
     let key = (ctx.catalog().id.clone(), image_id);
     if let Some(known) = CAMERAS

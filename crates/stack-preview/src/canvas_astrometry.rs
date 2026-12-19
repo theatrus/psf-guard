@@ -65,7 +65,7 @@ pub(super) fn failure(path: &Path) -> Option<String> {
 /// attempts against the current source, solver and catalogs. Operational
 /// failures are recorded for diagnostics but are retried next time.
 pub(super) fn ensure(astrometry: &AstrometryContext, path: &Path) -> Result<bool, String> {
-    let mut fresh = astrometry.analyze_image(CANVAS_ID, path, None)?;
+    let mut fresh = astrometry.analyze_image(psf_stacking::ids::ImageId(CANVAS_ID), path, None)?;
     // Prefer pixel evidence even if a linear canvas retained a header WCS.
     fresh.solution = None;
     fresh.pointing = None;
@@ -78,7 +78,7 @@ pub(super) fn ensure(astrometry: &AstrometryContext, path: &Path) -> Result<bool
     {
         return Ok(false);
     }
-    let analysis = astrometry.solve_image_for_quality(CANVAS_ID, path, None)?;
+    let analysis = astrometry.solve_image_for_quality(psf_stacking::ids::ImageId(CANVAS_ID), path, None)?;
     let destination = psf_guard_quality::astrometry::persisted_analysis_path(
         &cache_dir(path),
         psf_stacking::ids::ImageId(CANVAS_ID),
@@ -124,7 +124,7 @@ pub(super) mod tests {
             data_dir: Some("/nonexistent-mosaic-test-catalogs".into()),
             ..Default::default()
         });
-        let mut analysis = context.analyze_image(CANVAS_ID, path, None).unwrap();
+        let mut analysis = context.analyze_image(psf_stacking::ids::ImageId(CANVAS_ID), path, None).unwrap();
         analysis.status = AstrometryAnalysisStatus::Solved;
         analysis.mode = Some(AstrometrySolveMode::Hinted);
         analysis.solution = Some(crate::color_calibration::tests::solution());

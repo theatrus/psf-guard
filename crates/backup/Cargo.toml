@@ -30,3 +30,6 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+psf-stacking = { path = "../psf-stacking" }

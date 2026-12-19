@@ -25,7 +25,7 @@ use std::path::Path as FsPath;
 
 pub(crate) fn load_latest_stacks(
     ctx: &dyn StackCatalog,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
 ) -> Result<LatestStackPreviews, AppError> {
     match std::fs::read(super::super::latest_path(
         ctx.catalog().stack_root.as_path(),
@@ -64,7 +64,7 @@ pub(crate) fn load_latest_stacks(
 
 pub(super) fn load_latest_colors(
     ctx: &dyn StackCatalog,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
 ) -> Result<LatestStackColorPreviews, AppError> {
     match std::fs::read(latest_color_path(
         ctx.catalog().stack_root.as_path(),
@@ -97,7 +97,7 @@ pub(super) fn load_latest_colors(
 
 pub(crate) fn retained_calibration_source(
     ctx: &dyn StackCatalog,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     job_id: &str,
     revision: &str,
 ) -> Result<Option<StackColorJob>, AppError> {
@@ -116,8 +116,8 @@ pub(crate) fn retained_calibration_source(
 pub(crate) fn collect_sources(
     stack_root: &FsPath,
     latest: &LatestStackPreviews,
-) -> BTreeMap<i32, TargetSources> {
-    let mut targets = BTreeMap::<i32, TargetSources>::new();
+) -> BTreeMap<psf_stacking::ids::StackTarget, TargetSources> {
+    let mut targets = BTreeMap::<psf_stacking::ids::StackTarget, TargetSources>::new();
     for entry in &latest.groups {
         if super::super::validate_job_id(&entry.job_id).is_err()
             || entry.group.state != super::super::StackGroupState::Ready
@@ -209,7 +209,7 @@ pub(crate) fn collect_sources(
 }
 
 pub(super) fn availability(
-    sources: &BTreeMap<i32, TargetSources>,
+    sources: &BTreeMap<psf_stacking::ids::StackTarget, TargetSources>,
 ) -> Vec<StackColorTargetAvailability> {
     sources
         .iter()
@@ -260,7 +260,7 @@ pub(super) fn availability(
 
 fn source_is_current(
     source: &StackColorSource,
-    target_id: i32,
+    target_id: psf_stacking::ids::StackTarget,
     latest: &LatestStackPreviews,
 ) -> bool {
     latest.groups.iter().any(|entry| {

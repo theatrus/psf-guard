@@ -94,7 +94,7 @@ fn stack(stack_root: &Path, filter: &str, fill: char, dim: f32) -> LatestStackPr
         group: StackGroupStatus {
             comet: None,
             index: 0,
-            target_id: 7,
+            target_id: psf_stacking::ids::StackTarget(7),
             target_name: "M 27".into(),
             filter_name: filter.into(),
             exposure_group: None,
@@ -112,7 +112,7 @@ fn stack(stack_root: &Path, filter: &str, fill: char, dim: f32) -> LatestStackPr
             resume_note: None,
             output_channels: 1,
             sky_orientation: Some(StackSkyOrientation::source_frame(WIDTH, HEIGHT, "test")),
-            reference_image_id: Some(1),
+            reference_image_id: Some(psf_stacking::ids::ImageId(1)),
             color_calibration: None,
             color_calibration_basis: None,
             color_calibration_outdated: None,
@@ -130,7 +130,7 @@ fn stack(stack_root: &Path, filter: &str, fill: char, dim: f32) -> LatestStackPr
             error: None,
             calibration: psf_stacking::calibration::AppliedCalibration::default(),
             input_images: vec![StackInputImage {
-                image_id: 1,
+                image_id: psf_stacking::ids::ImageId(1),
                 grading_status: 1,
             }],
             frames: Vec::new(),
@@ -216,11 +216,11 @@ impl Server {
     /// Writes the project's index of current stacks from the cards.
     fn publish(&self) {
         super::super::stretch::write_json_atomic(
-            &super::super::latest_path(&self.ctx.stack_root, 1),
+            &super::super::latest_path(&self.ctx.stack_root, psf_stacking::ids::ProjectId(1)),
             &LatestStackPreviews {
                 schema_version: 2,
                 database_id: self.ctx.id.clone(),
-                project_id: 1,
+                project_id: psf_stacking::ids::ProjectId(1),
                 updated_unix_seconds: 1,
                 groups: self.cards.clone(),
             },
@@ -2010,7 +2010,7 @@ fn a_picture_waits_for_its_targets_channel_builds() {
         .jobs
         .stack_previews
         .line
-        .hold_key(super::super::channel_key(&server.ctx.id, 1, 7));
+        .hold_key(super::super::channel_key(&server.ctx.id, psf_stacking::ids::ProjectId(1), psf_stacking::ids::StackTarget(7)));
 
     assert!(matches!(
         server
@@ -2051,7 +2051,7 @@ fn pictures_rendered_before_are_rendered_again_after_the_stacks_change() {
 
     server.cards[1].artifact_revision = "rev-2".into();
     server.publish();
-    super::after_stacks_changed(&server.state, &server.ctx.stack_catalog(), 1);
+    super::after_stacks_changed(&server.state, &server.ctx.stack_catalog(), psf_stacking::ids::ProjectId(1));
 
     let rows = server.line().rows();
     assert_eq!(rows.len(), 1, "{rows:?}");

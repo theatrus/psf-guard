@@ -82,7 +82,7 @@ fn setup() -> (
         let connection = ctx.catalog.db();
         let connection = connection.lock().unwrap();
         Database::new(&connection)
-            .get_images_by_ids(&[IMAGE_ID])
+            .get_images_by_ids(&[psf_stacking::ids::ImageId(IMAGE_ID)])
             .unwrap()
             .pop()
             .unwrap()
@@ -99,8 +99,8 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
     for kind in ["preview", "annotated"] {
         ctx.files.register_remote_image_arrivals(&[RemoteArrival {
             id: IMAGE_ID,
-            project_id: PROJECT_ID,
-            target_id: TARGET_ID,
+            project_id: psf_stacking::ids::ProjectId(PROJECT_ID),
+            target_id: psf_stacking::ids::TargetId(TARGET_ID),
             acquired_date: Some(CAPTURE_TIME),
         }]);
         let cache_path = if kind == "annotated" {
@@ -140,7 +140,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
 
         let delayed_probe = ctx
             .files
-            .delayed_file_probes_for_batch(&[IMAGE_ID], MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH)
+            .delayed_file_probes_for_batch(&[psf_stacking::ids::ImageId(IMAGE_ID)], MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH)
             [&IMAGE_ID];
         let mut canonical_roots = None;
         let mapped_sources = psf_guard_frames::remote_mappings::MappedLightSources::default();
@@ -153,7 +153,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
             &state,
             &*ctx,
             &GenStatusItem {
-                image_id: IMAGE_ID,
+                image_id: psf_stacking::ids::ImageId(IMAGE_ID),
                 copy: None,
                 kind: Some(kind.to_string()),
                 size: Some("screen".to_string()),
@@ -215,11 +215,11 @@ fn delayed_duplicate_descriptors_consume_one_probe_observation() {
     let probes = HashMap::from([(IMAGE_ID, DelayedFileProbe::Probe)]);
     let mut consumed = std::collections::HashSet::new();
     assert_eq!(
-        consume_delayed_batch_probe(&probes, IMAGE_ID, &mut consumed),
+        consume_delayed_batch_probe(&probes, psf_stacking::ids::ImageId(IMAGE_ID), &mut consumed),
         DelayedFileProbe::Probe
     );
     assert_eq!(
-        consume_delayed_batch_probe(&probes, IMAGE_ID, &mut consumed),
+        consume_delayed_batch_probe(&probes, psf_stacking::ids::ImageId(IMAGE_ID), &mut consumed),
         DelayedFileProbe::Wait
     );
 }

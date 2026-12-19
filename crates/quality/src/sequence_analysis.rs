@@ -420,7 +420,7 @@ pub struct SequenceSummary {
 /// A scored capture sequence or target/filter stack-candidate rollup.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScoredSequence {
-    pub target_id: i32,
+    pub target_id: psf_stacking::ids::TargetId,
     pub target_name: String,
     pub filter_name: String,
     pub session_start: Option<i64>,

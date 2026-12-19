@@ -1093,7 +1093,7 @@ mod tests {
             ids.insert(
                 color_job_id(&ColorJobIdentity {
                     database_id: "db",
-                    project_id: 1,
+                    project_id: psf_stacking::ids::ProjectId(1),
                     request: &request,
                     label: "SHO",
                     channel_tools_input_id: None,
@@ -1138,7 +1138,7 @@ mod tests {
             request.stars = choice;
             color_job_id(&ColorJobIdentity {
                 database_id: "db",
-                project_id: 1,
+                project_id: psf_stacking::ids::ProjectId(1),
                 request: &request,
                 label: "SHO",
                 channel_tools_input_id: None,

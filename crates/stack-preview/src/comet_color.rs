@@ -418,7 +418,7 @@ mod tests {
             accepted_frames: 30,
             wbpp: false,
             total_exposure_seconds: Some(900.0),
-            reference_image_id: Some(reference),
+            reference_image_id: Some(psf_stacking::ids::ImageId(reference)),
             sky_orientation: None,
             registration_transform: None,
         }

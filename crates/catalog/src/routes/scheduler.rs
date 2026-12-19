@@ -200,7 +200,7 @@ pub fn project_scheduling_flags(
 
 fn project_details(
     conn: &Connection,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
 ) -> rusqlite::Result<Option<ProjectSchedulerResponse>> {
     let maximum_altitude = if has_column(conn, "project", "maximumAltitude") {
         "COALESCE(maximumAltitude, 0)"
@@ -266,7 +266,7 @@ fn project_details(
 fn templates_for_project(
     conn: &Connection,
     profile_id: &str,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
 ) -> rusqlite::Result<Vec<ExposureTemplateResponse>> {
     read_templates(
         conn,
@@ -385,7 +385,7 @@ fn read_templates(
 
 fn targets_for_project(
     conn: &Connection,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
 ) -> rusqlite::Result<Vec<SchedulerTargetResponse>> {
     let mut stmt = conn.prepare(
         "SELECT Id, name, active, COALESCE(ra, 0), COALESCE(dec, 0),
@@ -416,7 +416,7 @@ fn targets_for_project(
 
 fn plans_for_project(
     conn: &Connection,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
 ) -> rusqlite::Result<HashMap<i32, Vec<ExposurePlanResponse>>> {
     let enabled = if has_column(conn, "exposureplan", "enabled") {
         "COALESCE(ep.enabled, 1)"
@@ -464,7 +464,7 @@ fn plans_for_project(
 
 fn plans_for_target(
     conn: &Connection,
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
 ) -> rusqlite::Result<Vec<ExposurePlanResponse>> {
     let enabled = if has_column(conn, "exposureplan", "enabled") {
         "COALESCE(ep.enabled, 1)"
@@ -507,18 +507,18 @@ pub async fn get_project_scheduler(
 ) -> Result<Json<ApiResponse<ProjectSchedulerResponse>>, AppError> {
     let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let mut project = project_details(&conn, project_id)
+    let mut project = project_details(&conn, psf_stacking::ids::ProjectId(project_id))
         .map_err(AppError::db)?
         .ok_or_else(|| AppError::BadRequest(format!("project {project_id} not found")))?;
     project.exposure_templates =
-        templates_for_project(&conn, &project.profile_id, project_id).map_err(AppError::db)?;
-    project.targets = targets_for_project(&conn, project_id).map_err(AppError::db)?;
+        templates_for_project(&conn, &project.profile_id, psf_stacking::ids::ProjectId(project_id)).map_err(AppError::db)?;
+    project.targets = targets_for_project(&conn, psf_stacking::ids::ProjectId(project_id)).map_err(AppError::db)?;
     Ok(Json(ApiResponse::success(project)))
 }
 
 pub fn update_project(
     ctx: RouteCatalog,
-    project_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
     req: UpdateProjectRequest,
 ) -> Result<(), AppError> {
     if let Some(name) = &req.name
@@ -666,7 +666,7 @@ pub fn update_project(
 
 pub fn update_target_fields(
     db: &Database<'_>,
-    target_id: i32,
+    target_id: psf_stacking::ids::TargetId,
     req: &UpdateTargetRequest,
 ) -> Result<(), AppError> {
     if req
@@ -843,7 +843,7 @@ pub async fn create_exposure_plan(
     let plan_id = tx.last_insert_rowid() as i32;
     tx.commit().map_err(AppError::db)?;
 
-    let plan = plans_for_target(&conn, target_id)
+    let plan = plans_for_target(&conn, psf_stacking::ids::TargetId(target_id))
         .map_err(AppError::db)?
         .into_iter()
         .find(|plan| plan.id == plan_id)
@@ -1116,7 +1116,7 @@ mod tests {
                  30, 0, 0, 0, 0, 0, 0, 1, 100);",
         )
         .unwrap();
-        let details = project_details(&conn, 1).unwrap().unwrap();
+        let details = project_details(&conn, psf_stacking::ids::ProjectId(1)).unwrap().unwrap();
         assert_eq!(details.flats_handling, 100);
 
         // A pre-v11 schema has no flatsHandling column: read as Off.
@@ -1136,7 +1136,7 @@ mod tests {
                  30, 0, 0, 0, 0, 0, 0, 1);",
         )
         .unwrap();
-        let details = project_details(&old, 1).unwrap().unwrap();
+        let details = project_details(&old, psf_stacking::ids::ProjectId(1)).unwrap().unwrap();
         assert_eq!(details.flats_handling, 0);
         assert!(!details.smart_exposure_order);
         // The overview's flags read the same columns, and off when absent.

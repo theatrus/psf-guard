@@ -46,7 +46,7 @@ pub struct StackColorCalibrationBasis {
     #[ts(optional)]
     pub mosaic_retry_fingerprint: Option<String>,
     /// The acquired reference frame; absent for a generated mosaic canvas.
-    pub reference_image_id: Option<i32>,
+    pub reference_image_id: Option<psf_stacking::ids::ImageId>,
     /// SHA-256 of the reference-frame or mosaic-canvas pixel solve.
     pub solution_fingerprint: Option<String>,
     /// The Gaia photometry file, when one is installed.
@@ -165,7 +165,7 @@ impl OpenedGaia {
 /// is part of the basis of a calibration through curves.
 pub(super) fn plan(
     settings: StackColorCalibration,
-    reference_image_id: Option<i32>,
+    reference_image_id: Option<psf_stacking::ids::ImageId>,
     orientation: Option<&StackSkyOrientation>,
     solution: Option<&AstrometrySolutionResponse>,
     catalog: Option<AstrometryCatalogFileSignature>,
@@ -256,7 +256,7 @@ impl StarPlacement {
 pub struct StackCalibrationSource {
     pub(super) solve_error: Option<String>,
     pub(super) mosaic_retry_fingerprint: Option<String>,
-    pub(super) reference_image_id: Option<i32>,
+    pub(super) reference_image_id: Option<psf_stacking::ids::ImageId>,
     pub(super) orientation: Option<StackSkyOrientation>,
     pub(super) solution: Option<AstrometrySolutionResponse>,
     pub(super) catalog: Option<AstrometryCatalogFileSignature>,
@@ -1168,7 +1168,7 @@ pub(super) mod tests {
         let source = StackCalibrationSource {
             solve_error: None,
             mosaic_retry_fingerprint: None,
-            reference_image_id: Some(7),
+            reference_image_id: Some(psf_stacking::ids::ImageId(7)),
             orientation: Some(orientation(1200, 1000)),
             solution: Some(solution),
             catalog: Some(signature),
@@ -1263,7 +1263,7 @@ pub(super) mod tests {
         let source = |capture_time: Option<&str>, dr4: bool| StackCalibrationSource {
             solve_error: None,
             mosaic_retry_fingerprint: None,
-            reference_image_id: Some(7),
+            reference_image_id: Some(psf_stacking::ids::ImageId(7)),
             orientation: Some(orientation(1000, 800)),
             solution: Some(AstrometrySolutionResponse {
                 capture_time: capture_time.map(str::to_string),
@@ -1332,7 +1332,7 @@ pub(super) mod tests {
         let source = |solved: bool, catalog: Option<u64>| StackCalibrationSource {
             solve_error: None,
             mosaic_retry_fingerprint: None,
-            reference_image_id: Some(7),
+            reference_image_id: Some(psf_stacking::ids::ImageId(7)),
             orientation: Some(orientation(1000, 800)),
             solution: solved.then(tests::solution),
             catalog: catalog.map(signature),
@@ -1537,7 +1537,7 @@ pub(super) mod tests {
 
         let no_solve = plan(
             settings,
-            Some(7),
+            Some(psf_stacking::ids::ImageId(7)),
             Some(&layout),
             None,
             Some(catalog.clone()),
@@ -1552,7 +1552,7 @@ pub(super) mod tests {
         let solution = solution();
         let no_catalog = plan(
             settings,
-            Some(7),
+            Some(psf_stacking::ids::ImageId(7)),
             Some(&layout),
             Some(&solution),
             None,
@@ -1565,7 +1565,7 @@ pub(super) mod tests {
 
         let no_layout = plan(
             settings,
-            Some(7),
+            Some(psf_stacking::ids::ImageId(7)),
             None,
             Some(&solution),
             Some(catalog.clone()),
@@ -1578,7 +1578,7 @@ pub(super) mod tests {
 
         let ready = plan(
             settings,
-            Some(7),
+            Some(psf_stacking::ids::ImageId(7)),
             Some(&layout),
             Some(&solution),
             Some(catalog),

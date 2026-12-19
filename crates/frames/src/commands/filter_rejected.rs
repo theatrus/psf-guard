@@ -148,7 +148,7 @@ fn process_file_movement(
     target_name: &str,
     base_dir: &str,
     dry_run: bool,
-    statistical_rejections: &HashMap<i32, grading::StatisticalRejection>,
+    statistical_rejections: &HashMap<psf_stacking::ids::ImageId, grading::StatisticalRejection>,
     verbose: bool,
     directory_tree: &DirectoryTree,
 ) -> Result<bool> {
@@ -421,7 +421,7 @@ pub fn get_possible_paths(
 fn handle_file_not_found(
     image: &AcquiredImage,
     file_only: &str,
-    statistical_rejections: &HashMap<i32, grading::StatisticalRejection>,
+    statistical_rejections: &HashMap<psf_stacking::ids::ImageId, grading::StatisticalRejection>,
     verbose: bool,
     possible_paths: &[PathBuf],
 ) -> Result<bool> {

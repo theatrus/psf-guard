@@ -551,7 +551,7 @@ pub async fn put_light_choices<H: CalibrationHost>(
         ([id], "before" | "after") if !request.whole_session => i32::try_from(*id)
             .ok()
             .and_then(|id| {
-                psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), id).ok()
+                psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), psf_stacking::ids::ImageId(id)).ok()
             })
             .and_then(|(image, filename, target)| {
                 ctx.find_frame_file(&image, &target, &filename).ok()

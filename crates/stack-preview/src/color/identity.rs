@@ -45,7 +45,7 @@ pub(super) fn comet_identity(
 /// Everything a color job's pixels depend on: its cache identity.
 pub(super) struct ColorJobIdentity<'a> {
     pub(super) database_id: &'a str,
-    pub(super) project_id: i32,
+    pub(super) project_id: psf_stacking::ids::ProjectId,
     pub(super) request: &'a StackColorRequest,
     pub(super) label: &'a str,
     /// The prepared inputs' identity, when channel tools feed them.
@@ -290,8 +290,8 @@ pub(super) fn processed_channel_ids(
 /// for them, so it keeps its id.
 pub(super) fn color_input_cache_id(
     database_id: &str,
-    project_id: i32,
-    target_id: i32,
+    project_id: psf_stacking::ids::ProjectId,
+    target_id: psf_stacking::ids::StackTarget,
     processing: &StackColorProcessing,
     sources: &[StackColorSource],
     resolved_background_protection: &BTreeMap<StackColorRole, StackBackgroundProtection>,

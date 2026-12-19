@@ -194,11 +194,11 @@ pub struct AstrobinCsvArgs {
 
     /// Export one target by id.
     #[arg(long, conflicts_with = "project_id")]
-    pub target_id: Option<i32>,
+    pub target_id: Option<psf_stacking::ids::TargetId>,
 
     /// Export a whole project by id.
     #[arg(long)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<psf_stacking::ids::ProjectId>,
 
     /// Count ungraded (Pending) lights too. Rejects never count.
     #[arg(long)]

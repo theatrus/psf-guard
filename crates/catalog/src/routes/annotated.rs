@@ -40,7 +40,7 @@ pub async fn get_annotated_image<H: PreviewHost>(
     let size = options.size.as_deref().unwrap_or("screen");
     let max_stars = options.max_stars.unwrap_or(1000) as usize;
 
-    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
+    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), psf_stacking::ids::ImageId(image_id))?;
     let mapping_revision = rendered_artifact_mapping_revision(&*ctx.0, &image)?;
     let copy = resolve_copy_async(&ctx.0, &image, options.copy.as_deref()).await?;
     let cache_key = with_copy(
@@ -137,7 +137,7 @@ pub async fn get_annotated_image<H: PreviewHost>(
 /// a grid of generating images produces a single poll instead of one per image.
 #[derive(Debug, Deserialize)]
 pub struct GenStatusItem {
-    pub image_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
     /// A calibrated or registered copy's uuid, to render it instead of the
     /// light's own file.
     #[serde(default)]
@@ -169,15 +169,15 @@ pub struct GenerationStatusRequest {
 pub(super) const MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH: usize = 8;
 
 pub(super) struct GenerationStatusLookup<'a> {
-    images: &'a HashMap<i32, psf_stacking::models::AcquiredImage>,
-    target_names: &'a HashMap<i32, String>,
+    images: &'a HashMap<psf_stacking::ids::ImageId, psf_stacking::models::AcquiredImage>,
+    target_names: &'a HashMap<psf_stacking::ids::TargetId, String>,
     mapped_sources: &'a psf_guard_frames::remote_mappings::MappedLightSources,
 }
 
 pub(super) fn consume_delayed_batch_probe(
     probes: &HashMap<i32, crate::files::DelayedFileProbe>,
-    image_id: i32,
-    consumed_probe_ids: &mut std::collections::HashSet<i32>,
+    image_id: psf_stacking::ids::ImageId,
+    consumed_probe_ids: &mut std::collections::HashSet<psf_stacking::ids::ImageId>,
 ) -> crate::files::DelayedFileProbe {
     let probe = probes
         .get(&image_id)
@@ -217,7 +217,7 @@ pub async fn post_generation_status<H: PreviewHost>(
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
         let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
-        let target_ids: Vec<i32> = images.iter().map(|i| i.target_id).collect();
+        let target_ids: Vec<psf_stacking::ids::TargetId> = images.iter().map(|i| i.target_id).collect();
         let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
         let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
@@ -225,8 +225,8 @@ pub async fn post_generation_status<H: PreviewHost>(
             images.iter(),
         )?;
         (
-            images.into_iter().map(|i| (i.id, i)).collect(),
-            targets.into_iter().map(|t| (t.id, t.name)).collect(),
+            images.into_iter().map(|i| (i.id.get(), i)).collect(),
+            targets.into_iter().map(|t| (t.id.get(), t.name)).collect(),
             mapped_sources,
         )
     };
@@ -510,7 +510,7 @@ pub async fn get_psf_visualization(
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
-        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
+        let images = db.get_images_by_ids(&[psf_stacking::ids::ImageId(image_id)]).map_err(AppError::db)?;
 
         let image = images.into_iter().next().ok_or(AppError::NotFound)?;
 
