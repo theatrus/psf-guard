@@ -611,10 +611,35 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
             .map(|ctx| ctx as Arc<dyn psf_guard_catalog::organized::OrganizedCatalog>)
     }
 
-    fn catalog_rows_changed(&self, id: &str) {
-        self.jobs
-            .auto_stacks
-            .touch_database(id, psf_guard_stack_preview::automatic::RefreshReason::Sync);
+    fn refresh_automatic_stacks(
+        &self,
+        id: &str,
+        reason: psf_guard_stack_preview::automatic::RefreshReason,
+    ) {
+        self.jobs.auto_stacks.touch_database(id, reason);
+    }
+
+    fn quality_catalog(
+        &self,
+        id: &str,
+    ) -> Option<Arc<dyn psf_guard_catalog::quality_catalog::QualityCatalog>> {
+        self.get_database(id)
+            .map(|ctx| ctx as Arc<dyn psf_guard_catalog::quality_catalog::QualityCatalog>)
+    }
+
+    fn quality_catalogs(&self) -> Vec<Arc<dyn psf_guard_catalog::quality_catalog::QualityCatalog>> {
+        self.all_databases()
+            .into_iter()
+            .map(|ctx| ctx as Arc<dyn psf_guard_catalog::quality_catalog::QualityCatalog>)
+            .collect()
+    }
+
+    fn satellites(&self) -> &Arc<psf_guard_quality::satellites::SatelliteContext> {
+        &self.satellites
+    }
+
+    fn note_catalog_change(self: &Arc<Self>, id: &str) {
+        crate::server::alerts::note_change(self, id);
     }
 }
 
@@ -660,6 +685,18 @@ impl psf_guard_catalog::planning::PlanningLinks for AppState {
             .await
             .map(|plan| plan.is_some())
             .map_err(|error| error.to_string())
+    }
+}
+
+impl psf_guard_catalog::quality_catalog::QualityCatalog for DatabaseContext {
+    fn quality_backfill(&self) -> &psf_guard_catalog::quality_backfill::SharedQualityBackfill {
+        &self.jobs.quality_backfill
+    }
+    fn analyze_new_frames(&self) -> &psf_stacking::concurrency::LiveSetting {
+        &self.settings.analyze_new_frames
+    }
+    fn scan_calibrated_copies(&self) -> &psf_stacking::concurrency::LiveSetting {
+        &self.settings.scan_calibrated_copies
     }
 }
 

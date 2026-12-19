@@ -19,6 +19,7 @@ pub mod organized;
 pub mod planning;
 pub mod project_removal;
 pub mod quality_backfill;
+pub mod quality_catalog;
 pub mod refresh;
 pub mod reject_removal;
 pub mod sky_coverage;

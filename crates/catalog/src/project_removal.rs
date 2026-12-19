@@ -235,7 +235,10 @@ pub async fn remove<H: CatalogHost>(
         frames = frames.len(),
         "Deleted a project"
     );
-    state.catalog_rows_changed(&ctx.catalog().id);
+    state.refresh_automatic_stacks(
+        &ctx.catalog().id,
+        psf_guard_stack_preview::automatic::RefreshReason::Sync,
+    );
 
     // Planning forgets the project after the rows are gone: forgotten first,
     // a refused removal would leave a project the next plan listing adopts

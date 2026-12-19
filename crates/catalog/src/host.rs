@@ -2,16 +2,20 @@
 
 use std::sync::Arc;
 
-use psf_guard_core::host::{CatalogWatch, InteractiveWork, ServerRuntime, ServerSettings};
+use psf_guard_core::host::{
+    CatalogWatch, ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings,
+};
 use psf_guard_core::job_line::catalog::CatalogJobs as Jobs;
 use psf_guard_stack_preview::host::StackCatalogs;
 
 /// The server the catalog work runs in: its open catalogs and the
-/// refreshes it hears about, interactive work and shutdown, its settings,
-/// Planning, and the catalog jobs.
+/// refreshes it hears about, interactive work, its worker budget and
+/// shutdown, its settings, Planning, satellite elements, and the catalog
+/// jobs.
 pub trait CatalogHost:
     Sized
     + InteractiveWork
+    + ComputeBudget
     + ServerRuntime
     + ServerSettings
     + CatalogWatch
@@ -24,9 +28,28 @@ pub trait CatalogHost:
     /// The catalog `id`, for work that reorganizes its rows.
     fn organized_catalog(&self, id: &str) -> Option<Arc<dyn crate::organized::OrganizedCatalog>>;
 
-    /// Frames were removed from or restored to catalog `id`: the server
-    /// refreshes the automatic stacks that follow its projects.
-    fn catalog_rows_changed(&self, id: &str);
+    /// Frames of catalog `id` or their measurements changed for `reason`:
+    /// the server refreshes the automatic stacks that follow its projects
+    /// after the reason's delay.
+    fn refresh_automatic_stacks(
+        &self,
+        id: &str,
+        reason: psf_guard_stack_preview::automatic::RefreshReason,
+    );
+
+    /// The catalog `id`, for the quality work.
+    fn quality_catalog(&self, id: &str) -> Option<Arc<dyn crate::quality_catalog::QualityCatalog>>;
+
+    /// Every open catalog, for the quality work.
+    fn quality_catalogs(&self) -> Vec<Arc<dyn crate::quality_catalog::QualityCatalog>>;
+
+    /// The cached satellite elements that quality scans predict trails
+    /// from.
+    fn satellites(&self) -> &Arc<psf_guard_quality::satellites::SatelliteContext>;
+
+    /// Frames of catalog `id` arrived or were measured: the server checks
+    /// the catalog's alerts.
+    fn note_catalog_change(self: &Arc<Self>, id: &str);
 }
 
 /// The catalog jobs of one server, one of each kind per catalog.

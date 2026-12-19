@@ -532,7 +532,10 @@ fn remove_run<H: CatalogHost>(
     tracing::info!(db = %ctx.catalog().id, batch = %report.batch_id, removed = report.removed.len(),
         failed = report.failed.len(), stopped = report.stopped, "Removed rejects");
     if !report.removed.is_empty() {
-        state.catalog_rows_changed(&ctx.catalog().id);
+        state.refresh_automatic_stacks(
+            &ctx.catalog().id,
+            psf_guard_stack_preview::automatic::RefreshReason::Sync,
+        );
     }
     let finished = !report.stopped;
     let run = job.status().run;
@@ -604,7 +607,10 @@ fn restore_run<H: CatalogHost>(
         report
     };
     if !report.restored.is_empty() {
-        state.catalog_rows_changed(&ctx.catalog().id);
+        state.refresh_automatic_stacks(
+            &ctx.catalog().id,
+            psf_guard_stack_preview::automatic::RefreshReason::Sync,
+        );
     }
     let finished = !report.stopped;
     let run = job.status().run;
