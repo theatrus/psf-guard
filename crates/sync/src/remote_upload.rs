@@ -1,7 +1,7 @@
 //! Authenticated, per-database image ingest for remote acquisition clients.
 //!
 //! The URL database, echoed database header, selected receive root, and
-//! bearer-token hash all come from the same `DatabaseContext`. Uploads are
+//! bearer-token hash all come from the same catalog. Uploads are
 //! streamed to a temporary sibling, verified, published without clobbering,
 //! and passed through the normal one-frame image importer. Light frames land
 //! in Target Scheduler-compatible tables; calibration frames land only in
@@ -18,7 +18,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
 
-use crate::server::extract::DbContext;
+use crate::host::{RemoteUploadHost, SyncCatalog};
+use crate::route_catalog::SyncRouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::RemoteImageUploadPlacement;
@@ -29,6 +30,7 @@ use psf_guard_import::remote_upload_response::{
     RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
 };
 use psf_stacking::calibration::{self, CalibrationKind};
+use std::sync::Arc;
 
 /// How long an upload waits for another import into the same database.
 const IMPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -55,37 +57,31 @@ fn keep_failed_uploads() -> bool {
     KEEP_FAILED_UPLOADS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-pub async fn upload_image(
-    axum::extract::State(state): axum::extract::State<
-        std::sync::Arc<crate::server::state::AppState>,
-    >,
-    ctx: DbContext,
+pub async fn upload_image<S: RemoteUploadHost>(
+    axum::extract::State(state): axum::extract::State<Arc<S>>,
+    SyncRouteCatalog(ctx): SyncRouteCatalog<S>,
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use psf_guard_sync::remote_audit::AuditAction;
-    let catalog_id = ctx.id.clone();
+    use crate::remote_audit::AuditAction;
+    let catalog_id = ctx.catalog().id.clone();
     // Only a request with a valid key is the client's action; anything else
     // must not show up as what the rig last did.
-    let holder = ctx
-        .settings
-        .remote_image_upload
-        .as_ref()
-        .and_then(|config| {
-            let token = headers
-                .get(AUTHORIZATION)?
-                .to_str()
-                .ok()?
-                .strip_prefix("Bearer ")?;
-            config.token_holder(token).map(str::to_owned)
-        });
+    let holder = ctx.remote_image_upload().and_then(|config| {
+        let token = headers
+            .get(AUTHORIZATION)?
+            .to_str()
+            .ok()?
+            .strip_prefix("Bearer ")?;
+        config.token_holder(token).map(str::to_owned)
+    });
     let Some(holder) = holder else {
         return receive_image(state, ctx, headers, multipart, Caller::SyncKey).await;
     };
     // An upload is contact too, so the rig stays online between syncs.
-    psf_guard_sync::remote_sync::note_sync_contact(&*state, &catalog_id, &holder, &headers);
+    crate::remote_sync::note_sync_contact(&*state, &catalog_id, &holder, &headers);
     let result = receive_image(state.clone(), ctx, headers, multipart, Caller::SyncKey).await;
-    record_upload(&state, &catalog_id, AuditAction::ImageUpload, &result);
+    record_upload(&*state, &catalog_id, AuditAction::ImageUpload, &result);
     result
 }
 
@@ -93,24 +89,17 @@ pub async fn upload_image(
 /// its pairing names. The Director pairing middleware has checked the
 /// token, rig and profile; everything after that is the Sync upload's: the
 /// receive folder, layout, header import and calibration matching.
-pub(crate) async fn receive_director_image(
-    state: std::sync::Arc<crate::server::state::AppState>,
-    ctx: std::sync::Arc<crate::server::database_context::DatabaseContext>,
+pub async fn receive_director_image<S: RemoteUploadHost>(
+    state: Arc<S>,
+    ctx: Arc<S::Catalog>,
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use psf_guard_sync::remote_audit::AuditAction;
-    let catalog_id = ctx.id.clone();
-    let result = receive_image(
-        state.clone(),
-        DbContext(ctx),
-        headers,
-        multipart,
-        Caller::Paired,
-    )
-    .await;
+    use crate::remote_audit::AuditAction;
+    let catalog_id = ctx.catalog().id.clone();
+    let result = receive_image(state.clone(), ctx, headers, multipart, Caller::Paired).await;
     record_upload(
-        &state,
+        &*state,
         &catalog_id,
         AuditAction::DirectorImageUpload,
         &result,
@@ -128,13 +117,13 @@ enum Caller {
 }
 
 /// Log an upload with a valid credential, so the Live page can show it.
-fn record_upload(
-    state: &crate::server::state::AppState,
+fn record_upload<S: RemoteUploadHost>(
+    state: &S,
     catalog_id: &str,
-    action: psf_guard_sync::remote_audit::AuditAction,
+    action: crate::remote_audit::AuditAction,
     result: &Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError>,
 ) {
-    use psf_guard_sync::remote_audit::{AuditOutcome, AuditRecord};
+    use crate::remote_audit::{AuditOutcome, AuditRecord};
     // Busy is neither the client's action failing nor a refusal: it retries.
     if matches!(result, Err(AppError::Busy(_))) {
         return;
@@ -153,13 +142,13 @@ fn record_upload(
             None => return,
         },
         Err(error) => {
-            let outcome = psf_guard_sync::remote_sync::outcome_of(error);
+            let outcome = crate::remote_sync::outcome_of(error);
             (
                 outcome,
                 // A refusal says what was wrong with the request. A failure
                 // can name server folders, which the log never holds.
                 if outcome == AuditOutcome::Refused {
-                    psf_guard_sync::remote_sync::detail_of(error)
+                    crate::remote_sync::detail_of(error)
                 } else {
                     "server error; see the PSF Guard log".to_owned()
                 },
@@ -168,7 +157,7 @@ fn record_upload(
             )
         }
     };
-    state.remote.audit.record(
+    state.remote_audit().record(
         catalog_id,
         action,
         outcome,
@@ -181,17 +170,15 @@ fn record_upload(
     );
 }
 
-async fn receive_image(
-    state: std::sync::Arc<crate::server::state::AppState>,
-    ctx: DbContext,
+async fn receive_image<S: RemoteUploadHost>(
+    state: Arc<S>,
+    ctx: Arc<S::Catalog>,
     headers: HeaderMap,
     mut multipart: Multipart,
     caller: Caller,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
     let config = ctx
-        .settings
-        .remote_image_upload
-        .as_ref()
+        .remote_image_upload()
         .filter(|config| config.enabled)
         .cloned()
         .ok_or_else(|| {
@@ -199,9 +186,8 @@ async fn receive_image(
         })?;
     // Enabled, but its folder could not be used when the database opened.
     let upload_dir = ctx
-        .settings
-        .remote_image_upload_dir
-        .clone()
+        .remote_image_upload_dir()
+        .map(Path::to_path_buf)
         .ok_or_else(|| {
             AppError::Forbidden(format!(
                 "the remote image upload folder {} is not available on this server",
@@ -210,7 +196,7 @@ async fn receive_image(
         })?;
 
     if caller == Caller::SyncKey {
-        require_database_identity(&headers, &ctx.id)?;
+        require_database_identity(&headers, &ctx.catalog().id)?;
         require_bearer_token(&headers, &config)?;
     }
     let expected_sha256 = required_sha256_header(&headers)?;
@@ -265,7 +251,7 @@ async fn receive_image(
         })?;
         if keep_on_failure {
             tracing::info!(
-                database = %ctx.id,
+                database = %ctx.catalog().id,
                 staged = %temporary.path().display(),
                 "Staging {filename}; the file stays there if this upload fails"
             );
@@ -356,20 +342,20 @@ async fn receive_image(
     // One import per database at a time. The file is already here, so wait a
     // while for the one under way rather than make the client send it again;
     // only a long wait answers busy, which the client retries.
-    let _upload_guard = tokio::time::timeout(IMPORT_WAIT, ctx.jobs.image_import_mutex.lock())
+    let _upload_guard = tokio::time::timeout(IMPORT_WAIT, ctx.image_import_lock().lock())
         .await
         .map_err(|_| {
             AppError::Busy("another image import is already running for this database".into())
         })?;
-    let database_path = ctx.database_path.clone();
-    let database_id = ctx.id.clone();
+    let database_path = ctx.catalog().database_path.clone();
+    let database_id = ctx.catalog().id.clone();
     let directory_layout = UploadDirectoryLayout {
         placement: config.placement,
         template: config.directory_template().to_string(),
         explicit: config.directory_layout.is_some(),
     };
-    let registered_roots = ctx.image_dir_paths.clone();
-    let pair_derivatives = ctx.settings.pair_calibrated_copies.is_on();
+    let registered_roots = ctx.catalog().image_dir_paths.clone();
+    let pair_derivatives = ctx.pairs_calibrated_copies();
     let response_sha256 = sha256.clone();
     let response_filename = filename.clone();
     let published = tokio::task::spawn_blocking(move || {
@@ -400,30 +386,23 @@ async fn receive_image(
         && let Ok(image_id) = i32::try_from(resolution.image_id)
     {
         ctx.clear_remote_image_verification(image_id);
-        if psf_guard_quality::spatial_scan::invalidate_image_source(
-            &ctx.spatial_metrics,
-            &ctx.cache_dir_path,
-            image_id,
-        ) {
+        if ctx.invalidate_pixel_evidence(image_id) {
             tracing::info!(
-                db = %ctx.id,
+                db = %ctx.catalog().id,
                 image_id,
                 "Invalidated pixel-quality evidence after recording remote image provenance"
             );
         }
     }
     ctx.clear_directory_tree_cache();
-    ctx.files.file_check_cache.write().unwrap().clear();
-    let _ = ctx.ensure_cache_available();
-    state.jobs.auto_stacks.touch_database(
-        &ctx.id,
-        psf_guard_stack_preview::automatic::RefreshReason::Arrival,
-    );
-    crate::server::quality_arrival::note_arrival(&state, &ctx.id);
+    ctx.clear_file_check_cache();
+    ctx.ensure_cache_available();
+    state.refresh_stacks_after_arrival(&ctx.catalog().id);
+    state.note_synced_arrival(&ctx.catalog().id);
     // Once the batch stops arriving, a new calibration frame is graded
     // before a stack or an export relies on it, and every project's
     // calibration health is judged again, as after an import.
-    crate::server::calibration_quality::note_upload(&state, &ctx.key());
+    state.note_calibration_upload(&ctx.catalog().key());
     // Its rig's flats once uploads pause and grading is done, or, for a
     // light, the lights shot during a change.
     {
@@ -434,11 +413,11 @@ async fn receive_image(
             None if response.resolution.is_some() => Scope::lights(Rigs::All),
             None => Scope::default(),
         };
-        crate::server::flat_measure::queue(&state, &ctx.key(), scope);
+        state.queue_flat_measuring(&ctx.catalog().key(), scope);
     }
     tracing::info!(
         "Remote image received for db={}: {} ({} bytes, sha256={})",
-        ctx.id,
+        ctx.catalog().id,
         response_filename,
         bytes,
         response_sha256
@@ -1918,7 +1897,7 @@ fn load_remote_image_file_mapping(
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum MappedLightFile {
+pub enum MappedLightFile {
     Absent,
     Invalid,
     Missing {
@@ -1934,7 +1913,7 @@ pub(crate) enum MappedLightFile {
 /// Resolve upload provenance for a scheduler image without hashing its file.
 /// GUID presence is exact: a NULL mapping can only match a currently NULL
 /// scheduler GUID, and legacy rows must retain their stored capture identity.
-pub(crate) fn resolve_mapped_light_file(
+pub fn resolve_mapped_light_file(
     connection: &rusqlite::Connection,
     registered_roots: &[PathBuf],
     image: &psf_stacking::models::AcquiredImage,

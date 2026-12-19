@@ -64,8 +64,6 @@ pub mod quality_scan_work;
 pub mod quality_scans;
 pub mod registry_edits;
 pub mod reject_removal;
-pub mod remote_upload;
-pub mod remote_upload_layout;
 pub mod renamed_lights;
 mod routes;
 #[cfg(test)]
@@ -428,7 +426,9 @@ async fn run_server_internal(
                     .unwrap_or_default(),
                 startup_storage.roots.cache.join("workers"),
             );
-            remote_upload::configure_keep_failed_uploads(config.keep_failed_uploads);
+            psf_guard_sync::remote_upload::configure_keep_failed_uploads(
+                config.keep_failed_uploads,
+            );
             if config.keep_failed_uploads {
                 tracing::info!(
                     "keep_failed_uploads is on: a failed remote upload leaves its staged file \

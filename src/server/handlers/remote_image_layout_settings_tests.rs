@@ -63,8 +63,8 @@ fn catalog_matched_entry() -> psf_guard_core::db_registry::DbEntry {
 fn detected(
     template: &str,
     samples: usize,
-) -> crate::server::remote_upload_layout::DetectedDirectoryLayout {
-    crate::server::remote_upload_layout::DetectedDirectoryLayout {
+) -> psf_guard_sync::remote_upload_layout::DetectedDirectoryLayout {
+    psf_guard_sync::remote_upload_layout::DetectedDirectoryLayout {
         template: template.into(),
         samples,
     }

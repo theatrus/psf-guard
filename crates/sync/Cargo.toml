@@ -12,6 +12,7 @@ psf-guard-api = { path = "../api" }
 psf-guard-backup = { path = "../backup" }
 psf-guard-core = { path = "../core" }
 psf-guard-frames = { path = "../frames" }
+psf-guard-import = { path = "../import" }
 psf-guard-quality = { path = "../quality" }
 psf-guard-director-meta = { path = "../director-meta", features = ["ts"] }
 psf-stacking = { path = "../psf-stacking", features = ["ts"] }

@@ -400,7 +400,10 @@ fn import<S: TsSyncHost>(state: &Arc<S>, job: &str, request: ImportRequest) -> R
         context.ensure_cache_available();
         let key = context.catalog().key();
         state.grade_synced_calibration(&key);
-        state.queue_all_flat_measuring(&key);
+        state.queue_flat_measuring(
+            &key,
+            psf_stacking::calibration::flat_groups::job::Scope::everything(),
+        );
     }
     Ok(())
 }
@@ -836,7 +839,10 @@ fn synchronize<S: TsSyncHost>(
         if report.inserted > 0 || report.updated > 0 {
             state.note_synced_arrival(job);
             state.refresh_stacks_after_sync(job);
-            state.queue_all_flat_measuring(&context.catalog().key());
+            state.queue_flat_measuring(
+                &context.catalog().key(),
+                psf_stacking::calibration::flat_groups::job::Scope::everything(),
+            );
         }
     }
     let conflicts = report.conflicts;

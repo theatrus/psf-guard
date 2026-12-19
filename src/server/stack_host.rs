@@ -413,6 +413,27 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
     fn remote_image_upload_dir(&self) -> Option<&std::path::Path> {
         self.settings.remote_image_upload_dir.as_deref()
     }
+    fn image_import_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.jobs.image_import_mutex
+    }
+    fn pairs_calibrated_copies(&self) -> bool {
+        self.settings.pair_calibrated_copies.is_on()
+    }
+    fn clear_remote_image_verification(&self, image_id: i32) {
+        crate::server::database_context::DatabaseContext::clear_remote_image_verification(
+            self, image_id,
+        );
+    }
+    fn invalidate_pixel_evidence(&self, image_id: i32) -> bool {
+        psf_guard_quality::spatial_scan::invalidate_image_source(
+            &self.spatial_metrics,
+            &self.cache_dir_path,
+            image_id,
+        )
+    }
+    fn clear_file_check_cache(&self) {
+        self.files.file_check_cache.write().unwrap().clear();
+    }
 }
 
 impl psf_guard_sync::host::SchedulerSyncHost for AppState {
@@ -455,6 +476,13 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
     fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
         crate::server::calibration_quality::request(self, catalog);
     }
+    fn queue_flat_measuring(
+        self: &Arc<Self>,
+        catalog: &psf_guard_core::catalog::CatalogKey,
+        scope: psf_stacking::calibration::flat_groups::job::Scope,
+    ) {
+        crate::server::flat_measure::queue(self, catalog, scope);
+    }
     fn rig_state_at(catalog: &psf_guard_core::catalog::CatalogKey) -> Option<Self::RigState> {
         crate::server::flat_measure::rig_state_at(catalog)
     }
@@ -485,13 +513,6 @@ impl psf_guard_sync::host::TsSyncHost for AppState {
     ) -> impl std::future::Future<Output = anyhow::Result<()>> + Send {
         psf_guard_director::retry_ts_planning(self, slug)
     }
-    fn queue_all_flat_measuring(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
-        crate::server::flat_measure::queue(
-            self,
-            catalog,
-            psf_stacking::calibration::flat_groups::job::Scope::everything(),
-        );
-    }
 }
 
 impl psf_guard_sync::host::PeerSyncHost for AppState {
@@ -521,5 +542,17 @@ impl psf_guard_sync::host::RemoteSyncHost for AppState {
     }
     fn incoming_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String> {
         &self.jobs.previews.incoming
+    }
+}
+
+impl psf_guard_sync::host::RemoteUploadHost for AppState {
+    fn refresh_stacks_after_arrival(&self, database: &str) {
+        self.jobs.auto_stacks.touch_database(
+            database,
+            psf_guard_stack_preview::automatic::RefreshReason::Arrival,
+        );
+    }
+    fn note_calibration_upload(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
+        crate::server::calibration_quality::note_upload(self, catalog);
     }
 }

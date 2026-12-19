@@ -86,7 +86,7 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync and the remote sync routes are in the sync crate |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes and remote upload are in the sync crate; calibration and catalog crates next |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
@@ -658,8 +658,12 @@ shared by every sync that writes. The `/sync/v1` routes that remote
 clients call (`psf_guard_sync::remote_sync`, with `rig_plugins`) reach
 the server through `RemoteSyncHost`: every open catalog, and the stores
 of remote previews, exports, Sync plugin contacts and transfer previews.
-`SyncCatalog` gives a catalog's remote access settings. Still in the
-server: remote upload (`remote_upload`, `remote_upload_layout`).
+`SyncCatalog` gives a catalog's remote access settings. Remote upload
+(`psf_guard_sync::remote_upload`, `remote_upload_layout`) reaches the
+server through `RemoteUploadHost`, for the steps after an image arrives,
+and finds its catalog with `psf_guard_sync::route_catalog::SyncRouteCatalog`.
+With it the sync group is in the crate (2026-12-19). Next: the
+calibration crate, then the catalog group.
 
 ### Split `crates/core` into domain crates
 

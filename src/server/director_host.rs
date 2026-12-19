@@ -162,7 +162,7 @@ impl Host for AppState {
         multipart: axum::extract::Multipart,
     ) -> Result<UploadAnswer, AppError> {
         let catalog = AppState::get_database(self, slug).ok_or(AppError::NotFound)?;
-        crate::server::remote_upload::receive_director_image(
+        psf_guard_sync::remote_upload::receive_director_image(
             self.clone(),
             catalog,
             headers,
