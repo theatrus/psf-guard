@@ -7,7 +7,7 @@
 //!   It holds the database's import lock while it reads headers and writes
 //!   its one transaction. Stop rolls the transaction back.
 //! - A preview runs at once, as a person's preview
-//!   ([`crate::server::previews`]). A newer preview, or a run that writes,
+//!   ([`crate::import_host::ImportHost::import_previews`]). A newer preview, or a run that writes,
 //!   replaces it. A preview never replaces a run that writes: it is refused
 //!   while one runs.
 //!
@@ -21,12 +21,12 @@
 //!
 //! [`CatalogJobs`]: psf_guard_core::job_line::catalog::CatalogJobs
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
+use crate::import_host::{ImportCatalog, ImportHost};
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_import::commands::import::{ImportOptions, ImportOutcome};
 use psf_stacking::concurrency::Stop;
 use serde::Serialize;
+use std::marker::PhantomData;
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
@@ -186,8 +186,8 @@ pub fn progress_snapshot(store: &RwLock<ImportJobStore>) -> ImportJobProgress {
 }
 
 /// A run that writes, until its runner takes it.
-pub(crate) struct ImportRun {
-    pub ctx: Arc<DatabaseContext>,
+pub struct ImportRun {
+    pub ctx: Arc<dyn ImportCatalog>,
     pub dirs: Vec<String>,
     pub options: ImportOptions,
     /// Queue a quality scan of the targets it touched.
@@ -199,18 +199,18 @@ pub(crate) struct ImportRun {
 }
 
 /// Imports that write, one runner per database.
-pub(crate) struct Imports;
+pub struct Imports<H>(PhantomData<fn() -> H>);
 
 #[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     pub(crate) pending: Option<ImportRun>,
     /// The record and claim of the run under way, so a failed runner ends
     /// it.
     current: Option<(SharedImportJob, Claim)>,
 }
 
-impl CatalogWork for Imports {
-    type Host = AppState;
+impl<H: ImportHost> CatalogWork for Imports<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = ();
     type Item = ImportRun;
@@ -219,10 +219,10 @@ impl CatalogWork for Imports {
     /// one still reading headers stops at the next file.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("import");
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<ImportRun> {
+    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<ImportRun> {
         match queue.pending.take() {
             Some(run) => {
-                queue.current = Some((Arc::clone(&run.ctx.jobs.import_job), run.claim));
+                queue.current = Some((Arc::clone(run.ctx.import_job()), run.claim));
                 Step::Run(run)
             }
             None => {
@@ -232,8 +232,8 @@ impl CatalogWork for Imports {
         }
     }
 
-    fn run(state: &Arc<AppState>, _: &str, _: &CatalogJob<Self>, run: ImportRun, stop: &Stop) {
-        crate::server::import_run::run_import(state, run, stop);
+    fn run(state: &Arc<H>, _: &str, _: &CatalogJob<Self>, run: ImportRun, stop: &Stop) {
+        crate::import_run::run_import(state, run, stop);
     }
 
     fn has_work(queue: &Queue) -> bool {
@@ -245,7 +245,7 @@ impl CatalogWork for Imports {
             queue
                 .pending
                 .take()
-                .map(|run| (Arc::clone(&run.ctx.jobs.import_job), run.claim))
+                .map(|run| (Arc::clone(run.ctx.import_job()), run.claim))
         });
         if let Some((store, claim)) = failed {
             finish(
@@ -259,24 +259,21 @@ impl CatalogWork for Imports {
 
 /// Stop the database's import: a preview, or a run that writes, which
 /// rolls back. False when none runs.
-pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
-    let progress = progress_snapshot(&ctx.jobs.import_job);
+pub fn stop<H: ImportHost>(state: &H, ctx: &dyn ImportCatalog) -> bool {
+    let progress = progress_snapshot(ctx.import_job());
     if !progress.running {
         return false;
     }
     if progress.preview {
-        return state
-            .jobs
-            .previews
-            .stop(crate::server::previews::PreviewKind::Import, &ctx.id);
+        return state.import_previews().stop(&ctx.catalog().id);
     }
-    match state.jobs.catalogs.imports.existing(&ctx.key()) {
+    match state.import_jobs().imports.existing(&ctx.catalog().key()) {
         Some(job) => {
             job.stop(|queue| {
                 // A run its runner has not taken yet never starts.
                 if let Some(run) = queue.pending.take() {
                     finish(
-                        &run.ctx.jobs.import_job,
+                        run.ctx.import_job(),
                         run.claim,
                         Some("The import stopped before it started.".into()),
                     );

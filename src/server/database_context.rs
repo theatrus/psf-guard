@@ -111,8 +111,8 @@ pub struct CatalogSettings {
 /// the records.
 #[derive(Clone, Default)]
 pub struct CatalogJobRecords {
-    /// The newest import or import preview (see `server::import_job`).
-    pub import_job: crate::server::import_job::SharedImportJob,
+    /// The newest import or import preview (see `psf_guard_catalog::import_job`).
+    pub import_job: psf_guard_catalog::import_job::SharedImportJob,
     /// The newest export (see `server::export_job`).
     pub export_job: crate::server::export_job::SharedExportJob,
     /// The newest outside stacking run (see `server::wbpp_run`).
@@ -146,16 +146,6 @@ impl DatabaseFolders {
 }
 
 impl DatabaseContext {
-    /// The image folders that exist now, in their configured order, and the
-    /// ones that do not. A missing folder is skipped by an import of the
-    /// database's folders rather than failing it.
-    pub fn split_image_dirs(&self) -> (Vec<String>, Vec<String>) {
-        self.image_dirs
-            .iter()
-            .cloned()
-            .partition(|dir| std::path::Path::new(dir).is_dir())
-    }
-
     /// Open the database a registry entry describes. Every place that turns
     /// an entry into a live context goes through here, so a setting added to
     /// the entry reaches the context in one place.

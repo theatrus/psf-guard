@@ -386,7 +386,7 @@ pub struct DatabaseState {
     pub upkeep: psf_guard_catalog::catalog_upkeep::UpkeepStatus,
     /// An import that writes, while it runs. A preview is listed with the
     /// previews.
-    pub import: Option<crate::server::import_job::ImportJobProgress>,
+    pub import: Option<psf_guard_catalog::import_job::ImportJobProgress>,
     /// An export into the export folder, while it runs.
     pub export: Option<crate::server::export_job::ExportJobProgress>,
     pub pregeneration: crate::server::preview_pregeneration::PregenerationStatus,
@@ -872,7 +872,10 @@ fn grading_row(db: &DatabaseState, interactive: Option<&str>) -> JobRow {
 }
 
 /// An import that writes. A scheduled one is automatic work.
-fn import_row(db: &DatabaseState, import: &crate::server::import_job::ImportJobProgress) -> JobRow {
+fn import_row(
+    db: &DatabaseState,
+    import: &psf_guard_catalog::import_job::ImportJobProgress,
+) -> JobRow {
     let automatic = import.trigger == "automatic";
     let detail = match import.stage.as_str() {
         "importing" => "Writing frames to the catalog".to_string(),
@@ -2201,7 +2204,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             header_reads: psf_guard_calibration::scope::header_reads(&**state, &ctx.key()),
             flat_use: psf_guard_calibration::flat_group_use::refreshing(&**state, &ctx.key()),
             upkeep: psf_guard_catalog::catalog_upkeep::status(&**state, &ctx.key()),
-            import: Some(crate::server::import_job::progress_snapshot(
+            import: Some(psf_guard_catalog::import_job::progress_snapshot(
                 &ctx.jobs.import_job,
             ))
             .filter(|progress| progress.running && !progress.preview),

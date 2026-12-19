@@ -10,7 +10,8 @@ use axum::http::{Request, StatusCode};
 use axum::routing::{get, post, put};
 use axum::Router;
 use http_body_util::BodyExt;
-use psf_guard::server::{autoimport, handlers, state::AppState};
+use psf_guard::server::{handlers, state::AppState};
+use psf_guard_catalog::autoimport;
 use serde_json::{json, Value};
 use tempfile::tempdir;
 use tower::ServiceExt;
@@ -359,7 +360,7 @@ async fn run_now_waits_for_the_import_lock_rather_than_refusing() {
     let settings = psf_guard_core::db_registry::AutoImportSettings::default();
     assert!(!autoimport::start(
         &state,
-        &ctx,
+        ctx.clone(),
         &settings,
         autoimport::Reason::Schedule,
         Instant::now()

@@ -254,8 +254,6 @@ pub struct Jobs {
     /// Workers that run tasks for this server, this server's own included,
     /// and the tasks waiting for one.
     pub workers: crate::server::workers::Workers,
-    /// When each database's automatic import last ran, for the schedule.
-    pub autoimport: crate::server::autoimport::AutoImportScheduler,
     /// Backups from Settings and on a schedule: the run under way and the
     /// last one.
     pub backups: crate::server::backup_job::BackupManager,

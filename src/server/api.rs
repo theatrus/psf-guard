@@ -666,7 +666,7 @@ pub struct CreateDatabaseRequest {
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct CreateDatabaseResponse {
     pub database: DatabaseSummary,
-    pub import: crate::server::import_job::ImportJobProgress,
+    pub import: psf_guard_catalog::import_job::ImportJobProgress,
 }
 
 /// Body of `POST /api/db/{db_id}/import` — import FITS folders into an
@@ -721,7 +721,7 @@ pub struct ImportStatusResponse {
     /// POST: whether this request started a new job. GET: whether a job is
     /// currently running.
     pub started: bool,
-    pub progress: crate::server::import_job::ImportJobProgress,
+    pub progress: psf_guard_catalog::import_job::ImportJobProgress,
 }
 
 /// Query for `GET /api/db/{db_id}/export` — stream selected lights as a

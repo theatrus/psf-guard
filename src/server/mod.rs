@@ -4,7 +4,6 @@ pub mod api;
 mod api_types;
 pub mod astrobin_export;
 pub mod auth;
-pub mod autoimport;
 pub mod backup_job;
 pub mod cache_budget;
 pub mod catalog_files;
@@ -26,8 +25,6 @@ mod flat_history_tests;
 #[cfg(test)]
 mod flat_measure_tests;
 pub mod handlers;
-pub mod import_job;
-pub mod import_run;
 pub mod imported_copies;
 pub mod jobs;
 pub(crate) mod listener;
@@ -522,7 +519,7 @@ async fn run_server_internal(
     }
 
     // Databases that asked for it import new frames on open and on schedule.
-    crate::server::autoimport::spawn(Arc::clone(&state));
+    psf_guard_catalog::autoimport::spawn(Arc::clone(&state));
     psf_guard_sync::ts_sync_run::spawn(Arc::clone(&state));
     // Periodic backups, when Settings turned them on.
     crate::server::backup_job::spawn(Arc::clone(&state));

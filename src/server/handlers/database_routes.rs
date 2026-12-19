@@ -1043,6 +1043,6 @@ pub async fn create_database_route(
 
     Ok(Json(ApiResponse::success(CreateDatabaseResponse {
         database: summary_of(&state, &ctx),
-        import: crate::server::import_job::progress_snapshot(&ctx.jobs.import_job),
+        import: psf_guard_catalog::import_job::progress_snapshot(&ctx.jobs.import_job),
     })))
 }

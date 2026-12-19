@@ -688,6 +688,42 @@ impl psf_guard_catalog::planning::PlanningLinks for AppState {
     }
 }
 
+impl psf_guard_catalog::import_host::ImportCatalog for DatabaseContext {
+    fn import_job(&self) -> &psf_guard_catalog::import_job::SharedImportJob {
+        &self.jobs.import_job
+    }
+    fn import_lock(&self) -> &Arc<tokio::sync::Mutex<()>> {
+        &self.jobs.image_import_mutex
+    }
+    fn scan_rules(&self) -> &psf_guard_core::scan_rules::ScanRules {
+        &self.settings.scan_rules
+    }
+    fn pair_calibrated_copies(&self) -> &psf_stacking::concurrency::LiveSetting {
+        &self.settings.pair_calibrated_copies
+    }
+    fn autoimport_settings(&self) -> Option<&psf_guard_core::db_registry::AutoImportSettings> {
+        self.settings.autoimport.as_ref()
+    }
+    fn stack_catalog(&self) -> &dyn psf_guard_stack_preview::catalog::StackCatalog {
+        self
+    }
+}
+
+impl psf_guard_catalog::import_host::ImportHost for AppState {
+    fn import_jobs(&self) -> &psf_guard_catalog::import_host::ImportJobs<Self> {
+        &self.jobs.catalogs.imports
+    }
+    fn import_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String> {
+        &self.jobs.previews.import
+    }
+    fn import_catalogs(&self) -> Vec<Arc<dyn psf_guard_catalog::import_host::ImportCatalog>> {
+        self.all_databases()
+            .into_iter()
+            .map(|ctx| ctx as Arc<dyn psf_guard_catalog::import_host::ImportCatalog>)
+            .collect()
+    }
+}
+
 impl psf_guard_catalog::quality_catalog::QualityCatalog for DatabaseContext {
     fn quality_backfill(&self) -> &psf_guard_catalog::quality_backfill::SharedQualityBackfill {
         &self.jobs.quality_backfill

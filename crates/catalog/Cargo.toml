@@ -15,6 +15,8 @@ test-support = ["psf-guard-stack-preview/test-support"]
 psf-guard-director-meta = { path = "../director-meta" }
 uuid = { version = "1", features = ["v4", "v5"] }
 psf-guard-api = { path = "../api" }
+psf-guard-calibration = { path = "../calibration" }
+psf-guard-import = { path = "../import" }
 anyhow = "1.0"
 sha2 = "0.11"
 psf-guard-core = { path = "../core" }
@@ -24,6 +26,7 @@ psf-guard-stack-preview = { path = "../stack-preview" }
 psf-guard-sync = { path = "../sync" }
 psf-stacking = { path = "../psf-stacking", features = ["ts"] }
 psf-studio-core = { path = "../psf-studio-core" }
+rayon = "1"
 seiza-image-io.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 axum = { version = "0.8", features = ["multipart", "macros"] }
