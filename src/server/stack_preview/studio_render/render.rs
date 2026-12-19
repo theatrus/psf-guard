@@ -20,8 +20,8 @@ use sha2::{Digest, Sha256};
 use super::picture::{self, ExportFormat, Output, Sidecar, Source};
 use super::prepare::{leased_pool, percent_of, show, Halt, Turns, REPLACED, STOPPED};
 use super::{rank, sooner, Ask, Ended, Rows, Stage, StudioRenderLine, StudioRow, Superseded};
-use crate::concurrency::Stop;
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::concurrency::Stop;
 
 /// The render that runs now.
 pub(super) struct RunningRender {
@@ -691,7 +691,7 @@ fn save_to_project<S: StackHost>(
         let stem: String = ask.name.chars().take(110).collect();
         let added = store.add_export(
             &ask.document_id,
-            crate::studio_documents::NewExport {
+            psf_guard_core::studio_documents::NewExport {
                 sha256: sha256.clone(),
                 revision: *revision,
                 name: format!("{}.{}", stem.trim(), format.extension()),
@@ -699,7 +699,7 @@ fn save_to_project<S: StackHost>(
                 preview: preview_sha,
             },
             &ask.by,
-            crate::auth_registry::unix_now(),
+            psf_guard_core::auth_registry::unix_now(),
         )?;
         if added.is_none() {
             anyhow::bail!("the picture was deleted while its export was rendered");

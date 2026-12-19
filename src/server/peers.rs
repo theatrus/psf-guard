@@ -22,12 +22,12 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
-    db_registry::{DbRegistry, PeerEntry},
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
     server::{registry_edits::require_registry_path, state::AppState},
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::db_registry::{DbRegistry, PeerEntry};
 
 /// A peer as the browser sees it: everything but the key.
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -82,7 +82,7 @@ pub struct PeerCheck {
 pub struct RemoteSyncRequest {
     pub peer_id: String,
     /// `pull`, `push_planning`, or `push_grades`.
-    #[ts(as = "crate::scheduler_sync::SchedulerSyncKind")]
+    #[ts(as = "psf_guard_core::scheduler_sync::SchedulerSyncKind")]
     pub direction: String,
     #[serde(default = "default_true")]
     #[ts(optional, as = "Option<_>")]
@@ -147,7 +147,7 @@ pub async fn add_peer(
         .as_deref()
         .map(str::trim)
         .filter(|token| !token.is_empty());
-    let default_id = crate::slug::compute_default_slug(&base_url);
+    let default_id = psf_guard_core::slug::compute_default_slug(&base_url);
     let code = pairing_code(&request);
     // Everything that can refuse the request locally is checked before the
     // code is spent: a refusal after the exchange would leave a credential
@@ -183,7 +183,7 @@ pub async fn add_peer(
             let mut attempt = 1;
             while taken(&id) {
                 attempt += 1;
-                id = crate::slug::compute_default_slug(&format!(
+                id = psf_guard_core::slug::compute_default_slug(&format!(
                     "{base_url} {} {attempt}",
                     paired.catalog_id
                 ));
@@ -353,7 +353,9 @@ pub async fn sync_with_peer(
     let flats_before = if !request.dry_run && direction == RemoteDirection::Pull {
         let path = context.database_path.clone();
         tokio::task::spawn_blocking(move || {
-            crate::server::flat_measure::rig_state_at(&crate::catalog::CatalogKey::of(&path))
+            crate::server::flat_measure::rig_state_at(&psf_guard_core::catalog::CatalogKey::of(
+                &path,
+            ))
         })
         .await
         .ok()
@@ -441,7 +443,7 @@ pub async fn sync_with_peer(
         let _ = tokio::task::spawn_blocking(move || {
             crate::server::flat_measure::queue_change(
                 &flat_state,
-                &crate::catalog::CatalogKey::of(&path),
+                &psf_guard_core::catalog::CatalogKey::of(&path),
                 flats_before.as_ref(),
                 true,
             )
@@ -472,7 +474,8 @@ async fn pair(
     base_url: &str,
     code: &str,
 ) -> Result<crate::server::sync_client::RemotePairing, AppError> {
-    let client_name = crate::remote_work::machine_name().unwrap_or_else(|| "PSF Guard".into());
+    let client_name =
+        psf_guard_core::remote_work::machine_name().unwrap_or_else(|| "PSF Guard".into());
     crate::server::sync_client::SyncClient::new(base_url, "")
         .map_err(|error| AppError::BadRequest(error.to_string()))?
         .pair(code, &client_name)

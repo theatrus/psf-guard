@@ -42,12 +42,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::calibration::{
-    self, CheckStage, Checking, DuplicateReport, FileAccess, RepairError, RepairLockError,
-    RepairOutcome, TwinGroup,
-};
-use crate::concurrency::{plan_workers, Priority, Stop};
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::calibration_browser::ReadableRoots;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
@@ -55,6 +49,12 @@ use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::calibration::{
+    self, CheckStage, Checking, DuplicateReport, FileAccess, RepairError, RepairLockError,
+    RepairOutcome, TwinGroup,
+};
+use psf_stacking::concurrency::{plan_workers, Priority, Stop};
 
 /// The stages a status names, for the page's words.
 pub const STAGE_FILES: &str = "checking_files";
@@ -197,7 +197,7 @@ impl CatalogWork for Duplicates {
     }
 }
 
-fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
+fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.duplicates.job(path)
 }
 
@@ -243,7 +243,7 @@ fn now() -> i64 {
 }
 
 /// Where the duplicate check or repair stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> DuplicateJobStatus {
+pub fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> DuplicateJobStatus {
     let mut status = job(state, path).status();
     if status.state.is_empty() {
         status.state = "idle".into();
@@ -275,7 +275,7 @@ pub fn label(stage: Option<&str>, done: usize, total: usize) -> String {
 
 /// Stop: a check ends at its next file, a repair at its next exposure,
 /// rolled back whole.
-pub fn stop(state: &AppState, path: &crate::catalog::CatalogKey) -> DuplicateJobStatus {
+pub fn stop(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> DuplicateJobStatus {
     let job = job(state, path);
     job.stop(|queue| {
         // A run that is pending, and not started by the runner thread, is
@@ -346,7 +346,7 @@ fn catalog_revision(conn: &Connection) -> rusqlite::Result<String> {
     )
 }
 
-fn open_read_only(path: &crate::catalog::CatalogKey) -> rusqlite::Result<Connection> {
+fn open_read_only(path: &psf_guard_core::catalog::CatalogKey) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -726,11 +726,11 @@ fn plan_change(before: Option<&DuplicateReport>, after: &DuplicateReport) -> Pla
 /// named; and the merged rows were peers the others were graded by, and
 /// what each project's lights get may have changed.
 fn after_repair(state: &Arc<AppState>, ctx: &DatabaseContext, rigs: Vec<String>) {
-    let rigs = crate::calibration::flat_groups::job::Rigs::of(rigs);
+    let rigs = psf_stacking::calibration::flat_groups::job::Rigs::of(rigs);
     crate::server::flat_measure::queue(
         state,
         &ctx.key(),
-        crate::calibration::flat_groups::job::Scope::flats(rigs),
+        psf_stacking::calibration::flat_groups::job::Scope::flats(rigs),
     );
     crate::server::calibration_quality::request(state, &ctx.key());
     crate::server::calibration_health::request(state, &ctx.key());

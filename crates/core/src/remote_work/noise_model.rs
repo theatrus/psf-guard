@@ -144,7 +144,7 @@ impl super::steps::StepRunner for SeizaModelEngine {
             },
             Some(source) => source(spec.person),
             None => super::Compute {
-                threads: (crate::concurrency::logical_cores() / tools.slots.max(1)).max(1),
+                threads: (psf_stacking::concurrency::logical_cores() / tools.slots.max(1)).max(1),
                 hold: None,
             },
         };
@@ -256,7 +256,7 @@ pub fn run(
     }
     let image = super::rc_astro::read_image(input)?;
     // Seiza does its own parallel work in the calling thread's pool.
-    let pool = crate::concurrency::ComputePool::take(model.tool(), threads)
+    let pool = psf_stacking::concurrency::ComputePool::take(model.tool(), threads)
         .map_err(|error| format!("The {} could not start its threads: {error}", model.noun()))?;
     let processed = pool.install(|| engine.run(&here, &image, spec.settings, stop, progress))?;
     super::rc_astro::write_image(&output_dir.join(PROCESSED), &processed)?;
@@ -620,7 +620,7 @@ mod tests {
                         slots: 1,
                         ..Default::default()
                     },
-                    stop: &crate::concurrency::Stop::new(),
+                    stop: &psf_stacking::concurrency::Stop::new(),
                     report: &mut Quiet,
                 },
             )

@@ -64,10 +64,9 @@ pub async fn get_spatial_scan_progress(
         let mut outdated_frames = 0usize;
         let store = ctx.spatial_metrics.read().unwrap();
         for (image, _, _) in images.into_iter().filter(|(image, _, _)| {
-            query
-                .filter_name
-                .as_ref()
-                .is_none_or(|filter| crate::utils::filter_names_match(&image.filter_name, filter))
+            query.filter_name.as_ref().is_none_or(|filter| {
+                psf_stacking::utils::filter_names_match(&image.filter_name, filter)
+            })
         }) {
             let Some((filename, fwhm)) = row_facts(&image.metadata) else {
                 continue;

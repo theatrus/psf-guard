@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::concurrency::Stop;
+use psf_stacking::concurrency::Stop;
 
 #[derive(Default)]
 pub(super) struct Tracked {

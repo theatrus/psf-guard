@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::concurrency::{Priority, WorkerLease, WorkerPolicy};
+use psf_stacking::concurrency::{Priority, WorkerLease, WorkerPolicy};
 
 /// The name of a person's work that names nothing more specific.
 pub const INTERACTIVE_WORK: &str = "interactive work";

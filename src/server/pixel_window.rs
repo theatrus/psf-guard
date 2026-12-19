@@ -1,11 +1,11 @@
 //! Tests of reading a pixel window through the routes that serve one.
-//! The reading itself is `crate::pixel_window`.
+//! The reading itself is `psf_guard_core::pixel_window`.
 
 mod tests {
-    use crate::pixel_window::*;
     use axum::Json;
     use base64::Engine as _;
     use psf_guard_api::error::AppError;
+    use psf_guard_core::pixel_window::*;
     use std::path::PathBuf;
 
     fn decoded(response: &PixelWindowResponse) -> Vec<f32> {
@@ -67,7 +67,7 @@ mod tests {
         let path = dir.path().join("rig.sqlite");
         let images = dir.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
-        crate::ts_schema::apply_schema(&rusqlite::Connection::open(&path).unwrap()).unwrap();
+        psf_stacking::ts_schema::apply_schema(&rusqlite::Connection::open(&path).unwrap()).unwrap();
         let catalog = crate::server::database_context::DatabaseContext::new(
             "rig".into(),
             "Rig".into(),

@@ -24,9 +24,9 @@
 //! update it on read (`noatime`, NFS), so serving a cached preview sets it
 //! explicitly, at most once an hour per file.
 
-use crate::config::StorageKind;
 use crate::server::state::AppState;
 use crate::server::storage::{self, PREVIEW_CATEGORIES};
+use psf_guard_core::config::StorageKind;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -87,7 +87,7 @@ pub struct CacheBudget {
 
 /// Apply the registry's choice. Stacks and masters without a limit of
 /// their own use the cache's.
-pub fn configure(settings: Option<&crate::db_registry::StorageSettings>) {
+pub fn configure(settings: Option<&psf_guard_core::db_registry::StorageSettings>) {
     let clamp = |percent: u8| percent.clamp(MIN_MAX_VOLUME_PERCENT, 100);
     let cache = clamp(
         settings
@@ -197,10 +197,10 @@ pub use psf_stacking::hosted::note_served;
 /// Read every cache volume every few minutes and cull when one is over,
 /// once startup has settled.
 pub fn spawn(state: &Arc<AppState>) {
-    crate::schedule::every(
+    psf_guard_core::schedule::every(
         state,
         "cache budget",
-        crate::schedule::Every::after(Duration::from_secs(60), PASS_INTERVAL),
+        psf_guard_core::schedule::Every::after(Duration::from_secs(60), PASS_INTERVAL),
         |state| async move {
             // A pass under way finishes the files it is removing.
             let work = state.shutdown.hold("cache budget pass");
@@ -410,7 +410,7 @@ fn report_volume(
     device: u64,
     folders: &[Folder],
     limit: u8,
-    no_build: &dyn Fn() -> Option<crate::job_line::Lease>,
+    no_build: &dyn Fn() -> Option<psf_guard_core::job_line::Lease>,
     studio_in_use: &dyn Fn() -> HashSet<PathBuf>,
 ) -> Option<VolumeReport> {
     let first = &folders.first()?.path;
@@ -985,7 +985,7 @@ mod tests {
 
     #[test]
     fn stacks_and_masters_share_the_cache_limit_unless_they_have_their_own() {
-        configure(Some(&crate::db_registry::StorageSettings {
+        configure(Some(&psf_guard_core::db_registry::StorageSettings {
             max_volume_percent: Some(80),
             stack_max_volume_percent: Some(95),
             ..Default::default()

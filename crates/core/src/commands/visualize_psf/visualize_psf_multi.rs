@@ -68,7 +68,7 @@ pub fn visualize_psf_multi(
     let output_path = output.unwrap_or_else(|| {
         format!(
             "{}_psf_multi.png",
-            crate::image_io::strip_image_extension(fits_path)
+            psf_studio_core::image_io::strip_image_extension(fits_path)
         )
     });
 

@@ -1,7 +1,7 @@
 use super::*;
-use crate::calibration::CalibrationSessionDetail;
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
+use psf_stacking::calibration::CalibrationSessionDetail;
 
 fn label(kind: CalibrationKind, marker: char) -> String {
     format!("{}-{}.fits", kind.as_str(), marker.to_string().repeat(64))

@@ -4299,7 +4299,7 @@ is the guide.
 catalog, matching and master provenance (`calibration`), channel
 integration with its checkpoints, reference choice and final pass
 (`stacking`), frame headers, and the Target Scheduler access those modules
-read. PSF Guard re-exports the modules at their old paths. The server keeps
+read. PSF Guard imports them from the crate. The server keeps
 what belongs to a catalog: the job line, grading, previews, color builds
 and remote workers.
 

@@ -24,9 +24,9 @@ use std::collections::BTreeMap;
 
 use super::integrate::{self, ChannelEvents, RestoredFrames};
 use super::*;
-use crate::remote_work::protocol::TaskKind;
-use crate::remote_work::{TaskError, TaskReport};
-use crate::workers::{NewTask, TaskNeeds, WaitError, Waiting};
+use psf_guard_core::remote_work::protocol::TaskKind;
+use psf_guard_core::remote_work::{TaskError, TaskReport};
+use psf_guard_core::workers::{NewTask, TaskNeeds, WaitError, Waiting};
 
 const STACK: &str = "stack.fits";
 const CLIPPED: &str = "clipped.fits";
@@ -152,8 +152,8 @@ impl WireOrientation {
 /// One calibration session, with its master files named by input.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SessionSpec {
-    recipe: crate::calibration::MasterRecipe,
-    applied: crate::calibration::AppliedCalibration,
+    recipe: psf_stacking::calibration::MasterRecipe,
+    applied: psf_stacking::calibration::AppliedCalibration,
     match_tolerances: seiza_calibration::MatchTolerances,
 }
 
@@ -165,7 +165,7 @@ struct ChannelSpec {
     group: PreparedGroup,
     assignments: Vec<usize>,
     sessions: Vec<SessionSpec>,
-    applied: crate::calibration::AppliedCalibration,
+    applied: psf_stacking::calibration::AppliedCalibration,
     /// The checkpoint's ledger; its context is the input
     /// [`CHECKPOINT_CONTEXT`].
     checkpoint: Option<resume::ResumeManifest>,
@@ -396,14 +396,14 @@ pub(crate) fn execute(
         let masters = recipe
             .load(|path| path.to_path_buf())
             .map_err(|error| format!("{error:#}"))?;
-        sessions.push(crate::calibration::CalibrationSession {
+        sessions.push(psf_stacking::calibration::CalibrationSession {
             masters,
             recipe,
             applied: session.applied,
             match_tolerances: session.match_tolerances,
         });
     }
-    let plan = crate::calibration::CalibrationPlan {
+    let plan = psf_stacking::calibration::CalibrationPlan {
         assignments: spec.assignments,
         sessions,
         applied: spec.applied,
@@ -416,11 +416,11 @@ pub(crate) fn execute(
         _ => None,
     };
     let share = share.max(1);
-    let threads = (crate::concurrency::logical_cores() / share).max(1);
-    let pool = crate::concurrency::ComputePool::take("stack-worker", threads)
+    let threads = (psf_stacking::concurrency::logical_cores() / share).max(1);
+    let pool = psf_stacking::concurrency::ComputePool::take("stack-worker", threads)
         .map_err(|error| error.to_string())?;
     let scratch = work_dir.join("final-pass");
-    let policy = crate::concurrency::WorkerPolicy::default();
+    let policy = psf_stacking::concurrency::WorkerPolicy::default();
     let total = group.frames.len();
     std::fs::create_dir_all(work_dir).map_err(|error| error.to_string())?;
     let image = work_dir.join("running.png");
@@ -461,7 +461,7 @@ pub(crate) fn execute(
             },
             pool: &pool,
             threads: execution::ThreadBudget::from_total(threads),
-            available_memory: crate::concurrency::available_memory_bytes()
+            available_memory: psf_stacking::concurrency::available_memory_bytes()
                 .map(|bytes| bytes / share as u64),
             worker_policy: &policy,
             cancel: stop,
@@ -502,7 +502,7 @@ fn needs() -> TaskNeeds {
 /// this server only, and under workers first when such a worker is
 /// connected.
 pub(super) fn wanted<S: StackHost>(state: &S) -> bool {
-    use crate::db_registry::WorkPlacement;
+    use psf_guard_core::db_registry::WorkPlacement;
     match state.workers().board.placement(TaskKind::StackChannel) {
         WorkPlacement::ThisServer => false,
         WorkPlacement::WorkersOnly => true,
@@ -525,7 +525,7 @@ pub(super) struct RemoteChannel<'a> {
     pub job_id: &'a str,
     pub automatic: bool,
     pub group: &'a PreparedGroup,
-    pub plan: &'a crate::calibration::CalibrationPlan,
+    pub plan: &'a psf_stacking::calibration::CalibrationPlan,
     pub checkpoint: Option<resume::ResumeState>,
     pub accepted_only: bool,
     pub scoring: StackScoringSettings,
@@ -715,7 +715,7 @@ pub(super) fn run_on_worker<S: StackHost>(
             None => write_stack_maps(&outputs.maps, None).map_err(failed)?,
         }
         place(stack, &outputs.fits).map_err(failed)?;
-        let image = crate::image_io::open_linear_frame(&outputs.fits)
+        let image = psf_studio_core::image_io::open_linear_frame(&outputs.fits)
             .map_err(|error| failed(error.to_string()))?
             .image;
         Some(integrate::BuiltChannel {
@@ -903,7 +903,7 @@ pub(crate) mod testing {
             mosaic: false,
             mosaic_anchor: None,
             mosaic_panels: Vec::new(),
-            calibration: crate::calibration::CalibrationMode::Off,
+            calibration: psf_stacking::calibration::CalibrationMode::Off,
             flat_star_masking: false,
             overscan: None,
             filters: Some(psf_studio_core::filter_sets::FilterSets {
@@ -958,7 +958,7 @@ pub(crate) mod testing {
             mosaic: true,
             mosaic_anchor: None,
             mosaic_panels: vec![1, 2, 3, 4],
-            calibration: crate::calibration::CalibrationMode::Off,
+            calibration: psf_stacking::calibration::CalibrationMode::Off,
             flat_star_masking: false,
             overscan: None,
             filters: None,
@@ -976,7 +976,7 @@ pub(crate) mod testing {
 
     fn stacked(recorder: Recorder, outputs: &integrate::ChannelOutputs) -> Stacked {
         Stacked {
-            pixels: crate::image_io::open_linear_frame(&outputs.fits)
+            pixels: psf_studio_core::image_io::open_linear_frame(&outputs.fits)
                 .unwrap()
                 .image
                 .data
@@ -1006,9 +1006,10 @@ pub(crate) mod testing {
 
     /// Stack `group` on this server, as a build does.
     pub(crate) fn stack_here(Channel(group): &Channel, directory: &FsPath) -> Stacked {
-        let plan = crate::calibration::CalibrationPlan::without_calibration(group.frames.len());
+        let plan =
+            psf_stacking::calibration::CalibrationPlan::without_calibration(group.frames.len());
         let outputs = outputs(directory);
-        let pool = crate::concurrency::ComputePool::take("stack-test", 4).unwrap();
+        let pool = psf_stacking::concurrency::ComputePool::take("stack-test", 4).unwrap();
         let mut recorder = Recorder::default();
         let built = integrate::integrate_channel(
             integrate::ChannelWork {
@@ -1027,8 +1028,8 @@ pub(crate) mod testing {
                 outputs: outputs.clone(),
                 pool: &pool,
                 threads: execution::ThreadBudget::from_total(4),
-                available_memory: crate::concurrency::available_memory_bytes(),
-                worker_policy: &crate::concurrency::WorkerPolicy::default(),
+                available_memory: psf_stacking::concurrency::available_memory_bytes(),
+                worker_policy: &psf_stacking::concurrency::WorkerPolicy::default(),
                 cancel: &Stop::new(),
             },
             &mut recorder,
@@ -1044,7 +1045,8 @@ pub(crate) mod testing {
         Channel(group): &Channel,
         directory: &FsPath,
     ) -> Stacked {
-        let plan = crate::calibration::CalibrationPlan::without_calibration(group.frames.len());
+        let plan =
+            psf_stacking::calibration::CalibrationPlan::without_calibration(group.frames.len());
         let outputs = outputs(directory);
         let mut recorder = Recorder::default();
         let built = run_on_worker(

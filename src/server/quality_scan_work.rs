@@ -6,7 +6,6 @@ use psf_guard_quality::quality_merge::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::db::Database;
 use crate::server::api::*;
 use crate::server::database_context::DatabaseContext;
 use crate::server::frame_files::find_fits_file;
@@ -18,6 +17,7 @@ use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_core::image_artifacts::source_file_cache_token;
 use psf_guard_quality::nina_metadata::filename_from_metadata;
+use psf_stacking::db::Database;
 
 /// One frame of a quality scan: the work item, the expected target position,
 /// and whether it needs the spatial, astrometry and satellite stages.
@@ -92,7 +92,7 @@ pub(crate) fn record_frame_zero_points(
 /// resampling changes the stars, the HFR and the pointing.
 pub(crate) fn quality_scan_source(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     file_only: &str,
 ) -> Result<(PathBuf, Option<String>), AppError> {
@@ -132,7 +132,7 @@ pub(crate) fn quality_scan_source(
 /// software and rig keys are the calibration's, not the capture's.
 pub(crate) fn light_header_path(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     file_only: &str,
     source: &std::path::Path,
@@ -154,7 +154,7 @@ pub(crate) fn light_header_path(
 /// from one because it had no raw frame.
 pub(crate) fn own_file_is_calibrated(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
 ) -> bool {
     let Some(guid) = image.guid.as_deref() else {
         return false;
@@ -163,23 +163,23 @@ pub(crate) fn own_file_is_calibrated(
     let Ok(connection) = connection.lock() else {
         return false;
     };
-    crate::frame_derivatives::derivatives_for_light(&connection, guid)
+    psf_guard_core::frame_derivatives::derivatives_for_light(&connection, guid)
         .is_ok_and(|records| records.iter().any(|record| record.primary_source))
 }
 
 /// The light's calibrated copy with the most steps that is on disk.
 pub(crate) fn calibrated_copy_for_scan(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
 ) -> Option<ResolvedCopy> {
     let guid = image.guid.as_deref()?;
     let mut records = {
         let connection = ctx.db();
         let connection = connection.lock().ok()?;
-        crate::frame_derivatives::derivatives_for_light(&connection, guid).ok()?
+        psf_guard_core::frame_derivatives::derivatives_for_light(&connection, guid).ok()?
     };
     records.retain(|record| {
-        record.kind == crate::image_io::FrameKind::Calibrated && !record.primary_source
+        record.kind == psf_studio_core::image_io::FrameKind::Calibrated && !record.primary_source
     });
     records.sort_by_key(|record| std::cmp::Reverse(record.steps.count()));
     records
@@ -196,9 +196,9 @@ pub(crate) fn scan_target(
     state: &Arc<AppState>,
     ctx: &Arc<DatabaseContext>,
     req: &SpatialScanRequest,
-    priority: crate::concurrency::Priority,
+    priority: psf_stacking::concurrency::Priority,
     include_satellites: bool,
-    stop: &crate::concurrency::Stop,
+    stop: &psf_stacking::concurrency::Stop,
     runtime: &tokio::runtime::Handle,
 ) -> Result<bool, AppError> {
     use psf_guard_quality::spatial_scan as scan;
@@ -215,46 +215,45 @@ pub(crate) fn scan_target(
     // absolute grading, though the solver may still use FITS hints.
     // One target's rows, read on the runner thread; the request that queued
     // the scan does not wait for them.
-    let (candidates, mapped_sources) = {
-        let conn = ctx.db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
+    let (candidates, mapped_sources) =
+        {
+            let conn = ctx.db();
+            let conn = conn.lock().map_err(AppError::db)?;
+            let db = Database::new(&conn);
 
-        let targets = db
-            .get_targets_by_ids(&[req.target_id])
-            .map_err(AppError::db)?;
-        let target = targets
-            .into_iter()
-            .next()
-            .ok_or_else(|| AppError::BadRequest(format!("Target {} not found", req.target_id)))?;
-        let target_name = target.name.clone();
-
-        let all_images = db
-            .query_images_scoped(None, None, Some(req.target_id), None, 0)
-            .map_err(AppError::db)?;
-
-        let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
-            .map_err(AppError::db)?;
-        let mut candidates = Vec::new();
-        for (img, _, _) in all_images.into_iter().filter(|(img, _, _)| {
-            img.target_id == req.target_id
-                && req
-                    .filter_name
-                    .as_ref()
-                    .is_none_or(|f| crate::utils::filter_names_match(&img.filter_name, f))
-        }) {
-            let expected = resolver
-                .expected_for_grading(&conn, &img)
+            let targets = db
+                .get_targets_by_ids(&[req.target_id])
                 .map_err(AppError::db)?;
-            candidates.push((img, target_name.clone(), expected));
-        }
-        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
-            &conn,
-            &ctx.image_dir_paths,
-            candidates.iter().map(|(image, _, _)| image),
-        )?;
-        (candidates, mapped_sources)
-    };
+            let target = targets.into_iter().next().ok_or_else(|| {
+                AppError::BadRequest(format!("Target {} not found", req.target_id))
+            })?;
+            let target_name = target.name.clone();
+
+            let all_images = db
+                .query_images_scoped(None, None, Some(req.target_id), None, 0)
+                .map_err(AppError::db)?;
+
+            let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
+                .map_err(AppError::db)?;
+            let mut candidates = Vec::new();
+            for (img, _, _) in all_images.into_iter().filter(|(img, _, _)| {
+                img.target_id == req.target_id
+                    && req.filter_name.as_ref().is_none_or(|f| {
+                        psf_stacking::utils::filter_names_match(&img.filter_name, f)
+                    })
+            }) {
+                let expected = resolver
+                    .expected_for_grading(&conn, &img)
+                    .map_err(AppError::db)?;
+                candidates.push((img, target_name.clone(), expected));
+            }
+            let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
+                &conn,
+                &ctx.image_dir_paths,
+                candidates.iter().map(|(image, _, _)| image),
+            )?;
+            (candidates, mapped_sources)
+        };
 
     // Keep the union of spatial, astrometry, and satellite work. One side may
     // already be cached while another still needs computation.
@@ -407,7 +406,7 @@ pub(crate) fn scan_target(
         req.filter_name.clone(),
         work.iter().filter(|item| item.4).count(),
         skipped_cached,
-        priority == crate::concurrency::Priority::Background,
+        priority == psf_stacking::concurrency::Priority::Background,
     );
 
     tracing::info!(
@@ -426,7 +425,7 @@ pub(crate) fn scan_target(
     // A person's scan is interactive work for its whole run, so background
     // pre-generation yields cores and memory to it. Dropped when the scan
     // returns or panics.
-    let _interactive_guard = (priority == crate::concurrency::Priority::Interactive)
+    let _interactive_guard = (priority == psf_stacking::concurrency::Priority::Interactive)
         .then(|| state.begin_named_interactive_job("a quality scan"));
     let scheduling_state = Arc::clone(state);
     {
@@ -529,9 +528,13 @@ pub(crate) fn scan_target(
             // first resolvable file). Leaves headroom for request serving.
             let frame_pixels = items
                 .first()
-                .and_then(|it| crate::concurrency::probe_frame_pixels(&it.0.fits_path));
-            let budget =
-                crate::concurrency::plan_workers(None, &worker_policy, priority, frame_pixels);
+                .and_then(|it| psf_stacking::concurrency::probe_frame_pixels(&it.0.fits_path));
+            let budget = psf_stacking::concurrency::plan_workers(
+                None,
+                &worker_policy,
+                priority,
+                frame_pixels,
+            );
             // Workers come out of the budget other jobs of this priority
             // share, and go back when the scan ends.
             let lease =
@@ -544,7 +547,7 @@ pub(crate) fn scan_target(
                 if stop.requested() {
                     return false;
                 }
-                if priority != crate::concurrency::Priority::Background {
+                if priority != psf_stacking::concurrency::Priority::Background {
                     return !scheduling_state.shutdown.is_stopping();
                 }
                 scheduling_state.wait_for_interactive_work(
@@ -595,107 +598,114 @@ pub(crate) fn scan_target(
                     budget.rationale,
                     lease.summary()
                 );
-                crate::concurrency::parallel_in_pool(astrometry_items.len(), workers, |index| {
-                    let (item, expected, _, need_astrometry, need_satellite) =
-                        astrometry_items[index];
-                    if !wait_for_turn() {
-                        return;
-                    }
-                    psf_guard_quality::spatial_scan::begin_astrometry_item(
-                        &ctx_arc.spatial_metrics,
-                        &item.filename,
-                    );
-                    // No per-database solve lock: the worker budget bounds the
-                    // scan's memory, and an on-demand solve is interactive, so
-                    // the scan waits for it before its next frame instead.
-                    let outcome = if *need_astrometry {
-                        astrometry.solve_image_for_quality(
-                            item.image_id,
-                            &item.fits_path,
-                            *expected,
-                        )
-                    } else {
-                        astrometry
-                            .validated_persisted_pixel_analysis(
-                                &ctx_arc.cache_dir_path,
+                psf_stacking::concurrency::parallel_in_pool(
+                    astrometry_items.len(),
+                    workers,
+                    |index| {
+                        let (item, expected, _, need_astrometry, need_satellite) =
+                            astrometry_items[index];
+                        if !wait_for_turn() {
+                            return;
+                        }
+                        psf_guard_quality::spatial_scan::begin_astrometry_item(
+                            &ctx_arc.spatial_metrics,
+                            &item.filename,
+                        );
+                        // No per-database solve lock: the worker budget bounds the
+                        // scan's memory, and an on-demand solve is interactive, so
+                        // the scan waits for it before its next frame instead.
+                        let outcome = if *need_astrometry {
+                            astrometry.solve_image_for_quality(
                                 item.image_id,
+                                &item.fits_path,
                                 *expected,
                             )
-                            .ok_or_else(|| "cached plate solution became unavailable".to_string())
-                    };
-                    match outcome {
-                        Ok(analysis) => {
-                            let attempt = analysis.solve_attempt.as_ref();
-                            let solved = attempt.is_some_and(|attempt| {
+                        } else {
+                            astrometry
+                                .validated_persisted_pixel_analysis(
+                                    &ctx_arc.cache_dir_path,
+                                    item.image_id,
+                                    *expected,
+                                )
+                                .ok_or_else(|| {
+                                    "cached plate solution became unavailable".to_string()
+                                })
+                        };
+                        match outcome {
+                            Ok(analysis) => {
+                                let attempt = analysis.solve_attempt.as_ref();
+                                let solved = attempt.is_some_and(|attempt| {
                                 attempt.outcome
                                     == psf_guard_quality::astrometry::AstrometryAttemptOutcome::Solved
                             });
-                            let quality_failure = attempt
-                                .is_some_and(|attempt| attempt.image_quality_evidence && !solved);
-                            let operational_error =
-                                if attempt.is_some_and(|attempt| attempt.cacheable) {
-                                    psf_guard_quality::astrometry::persist_pixel_analysis(
-                                        &ctx_arc.cache_dir_path,
-                                        &analysis,
-                                    )
-                                    .err()
-                                } else if !solved && !quality_failure {
-                                    analysis.error.clone()
-                                } else {
-                                    None
-                                };
-                            if *need_satellite && solved {
-                                match runtime_handle
-                                    .block_on(satellite_context.load_for_exposure(&item.fits_path))
-                                {
-                                    Ok(snapshot) => {
-                                        if let Err(error) =
-                                            psf_guard_quality::satellites::predict_tracks(
-                                                item.image_id,
-                                                &item.fits_path,
-                                                &analysis,
-                                                &snapshot,
-                                            )
-                                            .and_then(
-                                                |prediction| {
+                                let quality_failure = attempt.is_some_and(|attempt| {
+                                    attempt.image_quality_evidence && !solved
+                                });
+                                let operational_error =
+                                    if attempt.is_some_and(|attempt| attempt.cacheable) {
+                                        psf_guard_quality::astrometry::persist_pixel_analysis(
+                                            &ctx_arc.cache_dir_path,
+                                            &analysis,
+                                        )
+                                        .err()
+                                    } else if !solved && !quality_failure {
+                                        analysis.error.clone()
+                                    } else {
+                                        None
+                                    };
+                                if *need_satellite && solved {
+                                    match runtime_handle.block_on(
+                                        satellite_context.load_for_exposure(&item.fits_path),
+                                    ) {
+                                        Ok(snapshot) => {
+                                            if let Err(error) =
+                                                psf_guard_quality::satellites::predict_tracks(
+                                                    item.image_id,
+                                                    &item.fits_path,
+                                                    &analysis,
+                                                    &snapshot,
+                                                )
+                                                .and_then(|prediction| {
                                                     psf_guard_quality::satellites::persist_analysis(
                                                         &ctx_arc.cache_dir_path,
                                                         &prediction,
                                                     )
-                                                },
-                                            )
-                                        {
-                                            tracing::warn!(
-                                                "Satellite prediction unavailable for {}: {}",
-                                                item.filename,
-                                                error
-                                            );
+                                                })
+                                            {
+                                                tracing::warn!(
+                                                    "Satellite prediction unavailable for {}: {}",
+                                                    item.filename,
+                                                    error
+                                                );
+                                            }
                                         }
+                                        Err(error) => tracing::warn!(
+                                            "Satellite elements unavailable for {}: {}",
+                                            item.filename,
+                                            error
+                                        ),
                                     }
-                                    Err(error) => tracing::warn!(
-                                        "Satellite elements unavailable for {}: {}",
-                                        item.filename,
-                                        error
-                                    ),
                                 }
+                                psf_guard_quality::spatial_scan::record_astrometry_result(
+                                    &ctx_arc.spatial_metrics,
+                                    &item.filename,
+                                    solved,
+                                    quality_failure,
+                                    operational_error,
+                                );
                             }
-                            psf_guard_quality::spatial_scan::record_astrometry_result(
-                                &ctx_arc.spatial_metrics,
-                                &item.filename,
-                                solved,
-                                quality_failure,
-                                operational_error,
-                            );
+                            Err(error) => {
+                                psf_guard_quality::spatial_scan::record_astrometry_result(
+                                    &ctx_arc.spatial_metrics,
+                                    &item.filename,
+                                    false,
+                                    false,
+                                    Some(error),
+                                )
+                            }
                         }
-                        Err(error) => psf_guard_quality::spatial_scan::record_astrometry_result(
-                            &ctx_arc.spatial_metrics,
-                            &item.filename,
-                            false,
-                            false,
-                            Some(error),
-                        ),
-                    }
-                });
+                    },
+                );
             }
             record_frame_zero_points(&ctx_arc, &astrometry, &items);
             psf_guard_quality::spatial_scan::finalize_scan(&ctx_arc.spatial_metrics);

@@ -3411,8 +3411,8 @@ changed by the shared-core spike.
 
 The initial implementation lives in
 [`crates/director-core`](../../crates/director-core/src/lib.rs) and
-[`crates/director-ffi`](../../crates/director-ffi/src/lib.rs). PSF Guard re-exports
-the core as `psf_guard::director`; the native library calls the same evaluator.
+[`crates/director-ffi`](../../crates/director-ffi/src/lib.rs). PSF Guard
+imports the core as `psf_guard_director_core`; the native library calls the same evaluator.
 These two crates alone contain no server route, migration or hardware dispatch;
 later crates and adapters provide the building blocks below. The
 [.NET harness](../../tools/director-interop/Program.cs) is a console interop test,

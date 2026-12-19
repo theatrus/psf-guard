@@ -93,17 +93,17 @@ fn colour_render_is_actually_coloured() {
     write_fits(&fits, Some("RGGB"));
     let out = dir.path().join("osc.png");
 
-    psf_guard::commands::stretch_to_png::render_preview(
+    psf_guard_core::commands::stretch_to_png::render_preview(
         &fits.to_string_lossy(),
         Some(out.to_string_lossy().into_owned()),
-        &psf_guard::commands::stretch_to_png::PreviewRender {
+        &psf_guard_core::commands::stretch_to_png::PreviewRender {
             midtone_factor: 0.2,
             shadow_clipping: -2.8,
             logarithmic: false,
             invert: false,
             max_dimensions: None,
             color: true,
-            encoding: psf_guard::preview_format::PreviewEncoding::png(),
+            encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
         },
     )
     .unwrap();
@@ -137,17 +137,17 @@ fn a_mono_frame_falls_back_to_greyscale() {
     write_fits(&fits, None);
     let out = dir.path().join("mono.png");
 
-    psf_guard::commands::stretch_to_png::render_preview(
+    psf_guard_core::commands::stretch_to_png::render_preview(
         &fits.to_string_lossy(),
         Some(out.to_string_lossy().into_owned()),
-        &psf_guard::commands::stretch_to_png::PreviewRender {
+        &psf_guard_core::commands::stretch_to_png::PreviewRender {
             midtone_factor: 0.2,
             shadow_clipping: -2.8,
             logarithmic: false,
             invert: false,
             max_dimensions: None,
             color: true,
-            encoding: psf_guard::preview_format::PreviewEncoding::png(),
+            encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
         },
     )
     .unwrap();

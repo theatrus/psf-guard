@@ -326,7 +326,7 @@ pub struct CatalogInstallStatus {
 pub struct CatalogInstallManager {
     progress: Arc<RwLock<CatalogInstallProgress>>,
     /// The stop of the installation under way, or of the last one.
-    stop: Arc<RwLock<crate::concurrency::Stop>>,
+    stop: Arc<RwLock<psf_stacking::concurrency::Stop>>,
 }
 
 impl CatalogInstallManager {
@@ -349,7 +349,7 @@ impl CatalogInstallManager {
         output_dir: PathBuf,
         one_folder: bool,
         guard: InteractiveJobGuard,
-        shutdown: &Arc<crate::shutdown::Shutdown>,
+        shutdown: &Arc<psf_guard_core::shutdown::Shutdown>,
     ) -> CatalogInstallStatus {
         let hold = shutdown.hold("a star catalog installation");
         let shutdown = Arc::clone(shutdown);
@@ -373,7 +373,7 @@ impl CatalogInstallManager {
         cells: Vec<u16>,
         output_dir: PathBuf,
         guard: InteractiveJobGuard,
-        shutdown: &Arc<crate::shutdown::Shutdown>,
+        shutdown: &Arc<psf_guard_core::shutdown::Shutdown>,
     ) -> CatalogInstallStatus {
         let hold = shutdown.hold("a Gaia DR4 installation");
         let shutdown = Arc::clone(shutdown);
@@ -440,7 +440,7 @@ impl CatalogInstallManager {
             };
         }
 
-        let stop = crate::concurrency::Stop::new();
+        let stop = psf_stacking::concurrency::Stop::new();
         *self.stop.write().unwrap() = stop.clone();
         let manager = self.clone();
         let work = install(self.clone(), preset, output_dir);

@@ -431,7 +431,7 @@ export type Image = {
   acquired_date: number | null;
   /**
    * The observing night the light belongs to, `YYYY-MM-DD`, split at its
-   * rig's local noon ([`crate::calibration::LightNights`]). Absent for a
+   * rig's local noon ([`psf_stacking::calibration::LightNights`]). Absent for a
    * light with no capture time, and from the single-image view.
    */
   night?: string;

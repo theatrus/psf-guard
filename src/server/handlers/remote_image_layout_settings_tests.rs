@@ -1,15 +1,15 @@
 use super::*;
 
-fn legacy_target_tree_entry() -> crate::db_registry::DbEntry {
-    crate::db_registry::DbEntry {
+fn legacy_target_tree_entry() -> psf_guard_core::db_registry::DbEntry {
+    psf_guard_core::db_registry::DbEntry {
         ts_sync: None,
         id: "catalog".into(),
         name: "Catalog".into(),
         db_path: "catalog.sqlite".into(),
         image_dirs: vec!["images".into()],
         reject_archive: None,
-        remote_image_upload: Some(crate::db_registry::RemoteImageUploadConfig {
-            placement: crate::db_registry::RemoteImageUploadPlacement::TargetTree,
+        remote_image_upload: Some(psf_guard_core::db_registry::RemoteImageUploadConfig {
+            placement: psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree,
             ..Default::default()
         }),
         export_dir: None,
@@ -32,27 +32,29 @@ fn update() -> RemoteImageUploadUpdate {
         sync_enabled: None,
         peer_sync_enabled: None,
         clear_token: false,
-        placement: Some(crate::db_registry::RemoteImageUploadPlacement::TargetTree),
+        placement: Some(psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree),
         directory_template: None,
         rescan_directory_layout: false,
         directory_template_source: None,
     }
 }
 
-fn catalog_matched_entry() -> crate::db_registry::DbEntry {
+fn catalog_matched_entry() -> psf_guard_core::db_registry::DbEntry {
     let mut entry = legacy_target_tree_entry();
     // Disabled, like the test request: enabling needs a token, and the
     // enabled flag flipping is itself a reason to scan.
-    entry.remote_image_upload = Some(crate::db_registry::RemoteImageUploadConfig {
+    entry.remote_image_upload = Some(psf_guard_core::db_registry::RemoteImageUploadConfig {
         enabled: false,
         image_dir: "images".into(),
-        placement: crate::db_registry::RemoteImageUploadPlacement::TargetTree,
-        directory_layout: Some(crate::db_registry::RemoteImageUploadDirectoryLayout {
-            template: "ZWO ASI2600MM Pro/%TARGET%/NIGHT_%NIGHT%/%FILTER%/%TYPE%".into(),
-            fallback_template: "%YEAR%/%TARGET%/%NIGHT%/%TYPE%".into(),
-            source: crate::db_registry::RemoteImageUploadTemplateSource::Catalog,
-            samples: 157,
-        }),
+        placement: psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree,
+        directory_layout: Some(
+            psf_guard_core::db_registry::RemoteImageUploadDirectoryLayout {
+                template: "Camera/%TARGET%/NIGHT_%NIGHT%/%FILTER%/%TYPE%".into(),
+                fallback_template: "%YEAR%/%TARGET%/%NIGHT%/%TYPE%".into(),
+                source: psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog,
+                samples: 157,
+            },
+        ),
         ..Default::default()
     });
     entry
@@ -79,12 +81,12 @@ fn a_first_target_tree_save_still_scans_the_catalog() {
         .remote_image_upload
         .as_mut()
         .unwrap()
-        .placement = crate::db_registry::RemoteImageUploadPlacement::Flat;
+        .placement = psf_guard_core::db_registry::RemoteImageUploadPlacement::Flat;
     let mut entry = previous_flat.clone();
     let mut request = update();
     request.directory_template = Some("%TARGET%/%TYPE%/%FILTER%".into());
     request.directory_template_source =
-        Some(crate::db_registry::RemoteImageUploadTemplateSource::Preset);
+        Some(psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset);
     // The form only says `preset` for a layout the person touched, so on
     // this first switch the pick holds against the scan.
     let chosen = apply_remote_image_upload_update(&mut entry, &request).unwrap();
@@ -155,9 +157,9 @@ fn the_form_echoing_a_legacy_entry_leaves_it_legacy() {
     let mut entry = legacy_target_tree_entry();
     let mut request = update();
     request.directory_template =
-        Some(crate::db_registry::DEFAULT_REMOTE_UPLOAD_DIRECTORY_TEMPLATE.into());
+        Some(psf_guard_core::db_registry::DEFAULT_REMOTE_UPLOAD_DIRECTORY_TEMPLATE.into());
     request.directory_template_source =
-        Some(crate::db_registry::RemoteImageUploadTemplateSource::Preset);
+        Some(psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset);
     let chosen = apply_remote_image_upload_update(&mut entry, &request).unwrap();
     assert!(!chosen);
     assert!(entry
@@ -173,17 +175,18 @@ fn an_explicit_rescan_beats_a_layout_in_force() {
     // save says `preset` with the same template; the person also clicked
     // Rescan. The rescan is the later wish and its result is adopted.
     let mut entry = legacy_target_tree_entry();
-    entry.remote_image_upload.as_mut().unwrap().directory_layout =
-        Some(crate::db_registry::RemoteImageUploadDirectoryLayout {
+    entry.remote_image_upload.as_mut().unwrap().directory_layout = Some(
+        psf_guard_core::db_registry::RemoteImageUploadDirectoryLayout {
             template: "%TARGET%/%DATE%/%TYPE%".into(),
             fallback_template: "%TARGET%/%DATE%/%TYPE%".into(),
-            source: crate::db_registry::RemoteImageUploadTemplateSource::Preset,
+            source: psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset,
             samples: 0,
-        });
+        },
+    );
     let mut request = update();
     request.directory_template = Some("%TARGET%/%DATE%/%TYPE%".into());
     request.directory_template_source =
-        Some(crate::db_registry::RemoteImageUploadTemplateSource::Preset);
+        Some(psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset);
     request.rescan_directory_layout = true;
     let chosen = apply_remote_image_upload_update(&mut entry, &request).unwrap();
     assert!(!chosen, "the same template is no new choice");
@@ -216,7 +219,7 @@ fn an_older_client_echoing_the_fallback_changes_nothing() {
     let layout = entry.remote_image_upload.unwrap().directory_layout.unwrap();
     assert_eq!(
         layout.source,
-        crate::db_registry::RemoteImageUploadTemplateSource::Catalog
+        psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog
     );
     assert_eq!(layout.samples, 157);
 }
@@ -229,10 +232,10 @@ fn a_chosen_layout_replaces_the_catalog_match_and_is_not_scanned_away() {
     let previous = catalog_matched_entry();
     let mut entry = catalog_matched_entry();
     let mut request = update();
-    request.placement = Some(crate::db_registry::RemoteImageUploadPlacement::TargetTree);
+    request.placement = Some(psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree);
     request.directory_template = Some("%CAMERA%/%TARGET%/NIGHT_%NIGHT%/%FILTER%/%TYPE%".into());
     request.directory_template_source =
-        Some(crate::db_registry::RemoteImageUploadTemplateSource::Preset);
+        Some(psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset);
     apply_remote_image_upload_update(&mut entry, &request).unwrap();
 
     let config = entry.remote_image_upload.as_ref().unwrap();
@@ -244,7 +247,7 @@ fn a_chosen_layout_replaces_the_catalog_match_and_is_not_scanned_away() {
     assert_eq!(layout.fallback_template, layout.template);
     assert_eq!(
         layout.source,
-        crate::db_registry::RemoteImageUploadTemplateSource::Preset
+        psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset
     );
     assert_eq!(config.directory_template(), layout.template);
     assert!(
@@ -260,7 +263,7 @@ fn a_chosen_layout_replaces_the_catalog_match_and_is_not_scanned_away() {
     adopt_detected_layout(
         config,
         Some(detected(
-            "ZWO ASI2600MM Pro/%TARGET%/NIGHT_%NIGHT%/%FILTER%/%TYPE%",
+            "Camera/%TARGET%/NIGHT_%NIGHT%/%FILTER%/%TYPE%",
             157,
         )),
         chosen,
@@ -280,7 +283,7 @@ fn a_chosen_layout_replaces_the_catalog_match_and_is_not_scanned_away() {
     assert_eq!(layout.template, "%TARGET%/%NIGHT%/%TYPE%");
     assert_eq!(
         layout.source,
-        crate::db_registry::RemoteImageUploadTemplateSource::Preset
+        psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset
     );
 }
 
@@ -291,13 +294,13 @@ fn keeping_match_catalog_ignores_any_template_sent_along() {
     let mut request = update();
     request.directory_template = Some("%TARGET%/%DATE%/%TYPE%".into());
     request.directory_template_source =
-        Some(crate::db_registry::RemoteImageUploadTemplateSource::Catalog);
+        Some(psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog);
     apply_remote_image_upload_update(&mut entry, &request).unwrap();
     let config = entry.remote_image_upload.as_ref().unwrap();
     let layout = config.directory_layout.as_ref().unwrap();
     assert_eq!(
         layout.template,
-        "ZWO ASI2600MM Pro/%TARGET%/NIGHT_%NIGHT%/%FILTER%/%TYPE%"
+        "Camera/%TARGET%/NIGHT_%NIGHT%/%FILTER%/%TYPE%"
     );
     assert_eq!(layout.fallback_template, "%YEAR%/%TARGET%/%NIGHT%/%TYPE%");
     assert_eq!(layout.samples, 157);
@@ -336,13 +339,15 @@ fn unrelated_save_preserves_legacy_layout_and_skips_the_tree_scan() {
 
 #[test]
 fn a_failed_or_empty_scan_returns_a_catalog_layout_to_its_preset() {
-    let mut config = crate::db_registry::RemoteImageUploadConfig {
-        directory_layout: Some(crate::db_registry::RemoteImageUploadDirectoryLayout {
-            template: "%YEAR%/%TARGET%/%NIGHT%/%TYPE%".into(),
-            fallback_template: "%TARGET%/%DATE%/%TYPE%".into(),
-            source: crate::db_registry::RemoteImageUploadTemplateSource::Catalog,
-            samples: 42,
-        }),
+    let mut config = psf_guard_core::db_registry::RemoteImageUploadConfig {
+        directory_layout: Some(
+            psf_guard_core::db_registry::RemoteImageUploadDirectoryLayout {
+                template: "%YEAR%/%TARGET%/%NIGHT%/%TYPE%".into(),
+                fallback_template: "%TARGET%/%DATE%/%TYPE%".into(),
+                source: psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog,
+                samples: 42,
+            },
+        ),
         ..Default::default()
     };
 
@@ -353,7 +358,7 @@ fn a_failed_or_empty_scan_returns_a_catalog_layout_to_its_preset() {
     assert_eq!(layout.fallback_template, "%TARGET%/%DATE%/%TYPE%");
     assert_eq!(
         layout.source,
-        crate::db_registry::RemoteImageUploadTemplateSource::Preset
+        psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset
     );
     assert_eq!(layout.samples, 0);
 }
@@ -364,7 +369,7 @@ fn a_missing_receive_folder_blocks_only_changes_that_need_it() {
     // mounted). The setting stays on and other changes still save.
     let mut entry = legacy_target_tree_entry();
     entry.image_dirs = vec!["/psf-guard-test/not-mounted".into()];
-    entry.remote_image_upload = Some(crate::db_registry::RemoteImageUploadConfig {
+    entry.remote_image_upload = Some(psf_guard_core::db_registry::RemoteImageUploadConfig {
         enabled: true,
         sync_enabled: true,
         image_dir: "/psf-guard-test/not-mounted".into(),
@@ -377,7 +382,7 @@ fn a_missing_receive_folder_blocks_only_changes_that_need_it() {
         .add_client(
             "Observatory",
             "psfrc_observatory_credential_0123456789",
-            crate::db_registry::RemoteClientKind::Plugin,
+            psf_guard_core::db_registry::RemoteClientKind::Plugin,
         )
         .unwrap();
     let mut request = update();
@@ -397,11 +402,11 @@ fn a_missing_receive_folder_blocks_only_changes_that_need_it() {
 
 #[test]
 fn the_plugins_grant_and_the_peers_grant_change_alone() {
-    use crate::db_registry::RemoteClientKind;
+    use psf_guard_core::db_registry::RemoteClientKind;
     // A registry from before the grants were split: one switch, on, with
     // the remote API key set and a plugin paired.
     let mut entry = legacy_target_tree_entry();
-    let mut config = crate::db_registry::RemoteImageUploadConfig {
+    let mut config = psf_guard_core::db_registry::RemoteImageUploadConfig {
         sync_enabled: true,
         ..Default::default()
     };
@@ -423,7 +428,7 @@ fn the_plugins_grant_and_the_peers_grant_change_alone() {
     apply_remote_image_upload_update(&mut entry, &request).unwrap();
     let config = entry.remote_image_upload.as_ref().unwrap();
     assert!(!config.sync_allowed_for(&plugin));
-    assert!(config.sync_allowed_for(crate::db_registry::LEGACY_KEY_HOLDER));
+    assert!(config.sync_allowed_for(psf_guard_core::db_registry::LEGACY_KEY_HOLDER));
 
     // And the reverse.
     request.sync_enabled = Some(true);
@@ -431,7 +436,7 @@ fn the_plugins_grant_and_the_peers_grant_change_alone() {
     apply_remote_image_upload_update(&mut entry, &request).unwrap();
     let config = entry.remote_image_upload.as_ref().unwrap();
     assert!(config.sync_allowed_for(&plugin));
-    assert!(!config.sync_allowed_for(crate::db_registry::LEGACY_KEY_HOLDER));
+    assert!(!config.sync_allowed_for(psf_guard_core::db_registry::LEGACY_KEY_HOLDER));
 
     // Removing the key leaves the paired plugin working, and the peers'
     // grant cannot turn on with nothing to use it.
@@ -453,7 +458,7 @@ fn the_key_can_be_removed_when_it_is_the_only_credential_and_sync_is_on() {
     // A database from before pairing: the key, scheduler sync on, nothing
     // paired. Settings sends the stored grants back with every save.
     let mut entry = legacy_target_tree_entry();
-    let mut config = crate::db_registry::RemoteImageUploadConfig {
+    let mut config = psf_guard_core::db_registry::RemoteImageUploadConfig {
         sync_enabled: true,
         ..Default::default()
     };

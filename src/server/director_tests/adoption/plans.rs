@@ -10,7 +10,7 @@ fn register(
     projects: &[(i64, &str, Option<Uuid>)],
 ) -> std::path::PathBuf {
     let path = f._dir.path().join(format!("{slug}.sqlite"));
-    let db = crate::ts_schema::create_fresh_db(&path).unwrap();
+    let db = psf_stacking::ts_schema::create_fresh_db(&path).unwrap();
     for (id, label, guid) in projects {
         db.execute(
             "INSERT INTO project (Id, profileId, name, description, state, priority, isMosaic, flatsHandling, guid) VALUES (?1, 'profile-x', ?2, '', 1, 1, 0, 0, ?3)",
@@ -1551,9 +1551,10 @@ async fn an_explicit_review_cannot_replace_the_identity_a_file_is_planned_under(
     .await;
     assert_eq!(status, StatusCode::OK, "{applied}");
     assert_eq!(applied["data"]["binding"]["rig"]["id"], rig);
-    let written = crate::catalog_identity::read(&rusqlite::Connection::open(&path).unwrap())
-        .unwrap()
-        .unwrap();
+    let written =
+        psf_guard_core::catalog_identity::read(&rusqlite::Connection::open(&path).unwrap())
+            .unwrap()
+            .unwrap();
     assert_eq!(json!(written.id), rig);
     let (_, again) = call(&f.app, "GET", "/plans", Value::Null, None).await;
     assert_eq!(plan_named(&again, "Pelican")["links"][0]["rig"]["id"], rig);

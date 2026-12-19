@@ -1,7 +1,7 @@
-use crate::db::Database;
-use crate::models::GradingStatus;
-use crate::utils::extract_filename;
 use anyhow::Result;
+use psf_stacking::db::Database;
+use psf_stacking::models::GradingStatus;
+use psf_stacking::utils::extract_filename;
 use rusqlite::Connection;
 
 pub fn show_images(conn: &Connection, ids_str: &str) -> Result<()> {

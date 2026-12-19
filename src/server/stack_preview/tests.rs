@@ -15,7 +15,7 @@ fn default_scoring_matches_the_sequence_analyzer_defaults() {
 #[test]
 fn hot_pixel_filter_follows_each_session_s_dark() {
     use super::SessionCosmetics;
-    use crate::calibration::CalibrationMode;
+    use psf_stacking::calibration::CalibrationMode;
     let filter = Some(seiza_stacking::ImpulseFilterOptions::default());
     assert_eq!(
         super::impulse_filter_for(CalibrationMode::Auto, false),
@@ -196,7 +196,7 @@ fn ready_group(target_id: i32, filter_name: &str, image_id: i32) -> StackGroupSt
         final_pass: None,
         calibration_progress: None,
         error: None,
-        calibration: crate::calibration::AppliedCalibration::default(),
+        calibration: psf_stacking::calibration::AppliedCalibration::default(),
         input_images: vec![StackInputImage {
             image_id,
             grading_status: 1,
@@ -303,7 +303,7 @@ fn latest_exposure_groups_are_independent_and_replace_only_their_own_family() {
 
 #[test]
 fn latest_group_must_match_the_current_project_setting_and_every_input() {
-    use crate::exposure_groups::ProjectProcessingSettings;
+    use psf_guard_core::exposure_groups::ProjectProcessingSettings;
     let short = exposure_group("short", 10.0);
     let mut current = ProjectExposureGroups {
         settings: ProjectProcessingSettings {
@@ -340,7 +340,7 @@ fn old_stack_groups_without_exposure_metadata_remain_readable() {
 
 #[test]
 fn successful_split_publish_retires_only_obsolete_split_families() {
-    use crate::exposure_groups::ProjectProcessingSettings;
+    use psf_guard_core::exposure_groups::ProjectProcessingSettings;
     let cache = tempfile::tempdir().unwrap();
     let unsplit = ready_group(42, "Ha", 1);
     let mut old_short = ready_group(42, "Ha", 1);
@@ -390,7 +390,7 @@ fn successful_split_publish_retires_only_obsolete_split_families() {
 fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
     let directory = tempfile::tempdir().unwrap();
     let conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch("INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Project','profile','project-one');
         INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid)
             VALUES(1,'Target',1,1,10,20,0,0,100,'target-one');
@@ -485,7 +485,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     let images = directory.path().join("images");
     std::fs::create_dir(&images).unwrap();
     let mut conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch(
         "INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Project','profile','project-one');
         INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid)
@@ -510,10 +510,12 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     for index in 0..3 {
         let path = directory.path().join(format!("flat-{index}.fits"));
         write_calibration_test_fits(&path, "FLAT", 94.7);
-        flats.push(crate::commands::import::headers::read_frame_meta(&path));
+        flats.push(psf_guard_core::commands::import::headers::read_frame_meta(
+            &path,
+        ));
     }
     let tx = conn.transaction().unwrap();
-    crate::calibration::import_calibration_frames(&tx, &flats, Some("profile")).unwrap();
+    psf_stacking::calibration::import_calibration_frames(&tx, &flats, Some("profile")).unwrap();
     tx.commit().unwrap();
 
     let mut ctx = DatabaseContext::new_for_test(conn);
@@ -535,11 +537,11 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
-            crate::calibration::configure_exclude_uncalibrated(false);
+            psf_stacking::calibration::configure_exclude_uncalibrated(false);
         }
     }
     let _restore = Restore;
-    crate::calibration::configure_exclude_uncalibrated(true);
+    psf_stacking::calibration::configure_exclude_uncalibrated(true);
     let auto = prepare_job(&ctx.stack_catalog(), 1, &request("auto"), None).unwrap();
     assert_ne!(auto.public.job_id, kept.public.job_id);
     let group = &auto.public.groups[0];
@@ -567,7 +569,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
 fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     let directory = tempfile::tempdir().unwrap();
     let conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch(
         "INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Project','profile','project-one');
         INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid)
@@ -699,10 +701,10 @@ fn a_master_build_names_itself_and_its_frame_in_the_queue() {
     job.state = StackJobState::Running;
     assert_eq!(mono_activity(&job).progress_label, None);
 
-    job.groups[0].calibration_progress = Some(crate::calibration::MasterBuildProgress {
-        kind: crate::calibration::CalibrationKind::Dark,
+    job.groups[0].calibration_progress = Some(psf_stacking::calibration::MasterBuildProgress {
+        kind: psf_stacking::calibration::CalibrationKind::Dark,
         filter: Some("L".into()),
-        stage: crate::calibration::MasterBuildStage::Integrate,
+        stage: psf_stacking::calibration::MasterBuildStage::Integrate,
         done: 3,
         total: 20,
         fraction: 0.575,
@@ -717,10 +719,10 @@ fn a_master_build_names_itself_and_its_frame_in_the_queue() {
         entry.progress_label.as_deref(),
         Some("Master dark · integrating frame 4/20")
     );
-    job.groups[0].calibration_progress = Some(crate::calibration::MasterBuildProgress {
-        kind: crate::calibration::CalibrationKind::Flat,
+    job.groups[0].calibration_progress = Some(psf_stacking::calibration::MasterBuildProgress {
+        kind: psf_stacking::calibration::CalibrationKind::Flat,
         filter: Some("L".into()),
-        stage: crate::calibration::MasterBuildStage::Read,
+        stage: psf_stacking::calibration::MasterBuildStage::Read,
         done: 6,
         total: 30,
         fraction: 0.14,
@@ -790,10 +792,10 @@ fn color_waits_while_another_build_still_stacks_the_target() {
 
 #[test]
 fn the_calibration_share_only_grows_across_masters() {
-    let progress = |build, fraction| crate::calibration::MasterBuildProgress {
-        kind: crate::calibration::CalibrationKind::Dark,
+    let progress = |build, fraction| psf_stacking::calibration::MasterBuildProgress {
+        kind: psf_stacking::calibration::CalibrationKind::Dark,
         filter: None,
-        stage: crate::calibration::MasterBuildStage::Read,
+        stage: psf_stacking::calibration::MasterBuildStage::Read,
         done: 0,
         total: 8,
         fraction,
@@ -1059,7 +1061,7 @@ fn request_requires_unique_pair_or_more() {
         accepted_only: false,
         force: false,
         north_up: false,
-        calibration: crate::calibration::CalibrationMode::Auto,
+        calibration: psf_stacking::calibration::CalibrationMode::Auto,
         calibration_overrides: Vec::new(),
         order: snr::StackFrameOrder::Capture,
         scoring: Default::default(),
@@ -1074,7 +1076,7 @@ fn request_requires_unique_pair_or_more() {
         accepted_only: false,
         force: false,
         north_up: false,
-        calibration: crate::calibration::CalibrationMode::Auto,
+        calibration: psf_stacking::calibration::CalibrationMode::Auto,
         calibration_overrides: Vec::new(),
         order: snr::StackFrameOrder::Capture,
         scoring: Default::default(),
@@ -1089,7 +1091,7 @@ fn request_requires_unique_pair_or_more() {
         accepted_only: false,
         force: false,
         north_up: false,
-        calibration: crate::calibration::CalibrationMode::Auto,
+        calibration: psf_stacking::calibration::CalibrationMode::Auto,
         calibration_overrides: Vec::new(),
         order: snr::StackFrameOrder::Capture,
         scoring: Default::default(),
@@ -1102,7 +1104,7 @@ fn request_requires_unique_pair_or_more() {
 
 #[test]
 fn a_channel_override_wins_over_the_request_mode() {
-    use crate::calibration::CalibrationMode;
+    use psf_stacking::calibration::CalibrationMode;
     let mut request = StackPreviewRequest {
         mosaic: false,
         image_ids: vec![1, 2],
@@ -1513,7 +1515,7 @@ fn an_old_job_defaults_to_calibrated_scoring() {
 fn the_whole_method_enters_the_job_id() {
     let directory = tempfile::tempdir().unwrap();
     let conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch(
         "INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Project','profile','project-one');
         INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid)
@@ -2361,7 +2363,7 @@ fn publish(
 }
 
 /// Put a test entry in the line, dispatched like any other.
-fn submit_test_entry(state: &Arc<AppState>, entry: crate::job_line::Entry<AppState>) {
+fn submit_test_entry(state: &Arc<AppState>, entry: psf_guard_core::job_line::Entry<AppState>) {
     ensure_dispatching(state);
     assert!(state.jobs.stack_previews.line.submit(entry, None).is_ok());
 }
@@ -2491,7 +2493,7 @@ async fn a_color_build_following_the_cards_records_them_and_goes_out_of_date_whe
     {
         let db = ctx.db();
         let conn = db.lock().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(
             "INSERT INTO project(Id,name,profileId,guid) VALUES(7,'Project','profile','project-7');
             CREATE TABLE psf_guard_project_processing(project_key TEXT PRIMARY KEY,
@@ -2863,7 +2865,7 @@ async fn a_queued_reapply_waits_in_line_behind_a_persons_work() {
     // A person starts work: the queued re-apply keeps its place, behind
     // the person's work.
     interrupt_automatic(state.as_ref());
-    let person = crate::job_line::testing::entry("person", Lane::Main, Stop::new());
+    let person = psf_guard_core::job_line::testing::entry("person", Lane::Main, Stop::new());
     assert!(state.jobs.stack_previews.line.submit(person, None).is_ok());
     let run = the_automatic_run(&state).expect("it left the line");
     assert_eq!(state.jobs.stack_previews.line.order()[0], "person");
@@ -2939,7 +2941,7 @@ async fn a_persons_reapply_takes_the_worker_before_their_next_build() {
     let (done, later) = tokio::sync::oneshot::channel::<()>();
     submit_test_entry(
         &state,
-        crate::job_line::testing::entry_running("later", Lane::Main, cancel, move || {
+        psf_guard_core::job_line::testing::entry_running("later", Lane::Main, cancel, move || {
             let _ = took.send(());
             let _ = released.recv();
             let _ = done.send(());
@@ -3497,7 +3499,7 @@ fn a_preview_rendered_from_the_fits_matches_the_one_the_build_rendered() {
             )
         };
         let built = render(&image, "built");
-        let reread = crate::image_io::open_linear_frame(&fits).unwrap();
+        let reread = psf_studio_core::image_io::open_linear_frame(&fits).unwrap();
         assert_eq!(reread.image.channels, channels);
         let rendered = render(&reread.image, "rendered");
         assert!(
@@ -3547,7 +3549,7 @@ fn only_a_finished_stack_with_an_older_preview_renders_again() {
 /// registered on a fresh server state.
 fn state_with_frames(directory: &FsPath) -> (Arc<AppState>, Arc<DatabaseContext>) {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch("INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Project','profile','project-one');
         INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid)
             VALUES(1,'Target',1,1,10,20,0,0,100,'target-one');
@@ -3811,7 +3813,7 @@ async fn a_build_being_prepared_holds_its_place_without_holding_up_the_line() {
         assert!(manager
             .line
             .submit(
-                crate::job_line::testing::entry(job_id, Lane::Main, stop),
+                psf_guard_core::job_line::testing::entry(job_id, Lane::Main, stop),
                 Some("slot")
             )
             .is_ok());
@@ -3819,7 +3821,7 @@ async fn a_build_being_prepared_holds_its_place_without_holding_up_the_line() {
     manager.release_place("slot");
     assert_eq!(manager.line.order(), ["red", "green", "last"]);
     // Work already in the line keeps its place.
-    let again = crate::job_line::testing::entry("last", Lane::Main, Stop::new());
+    let again = psf_guard_core::job_line::testing::entry("last", Lane::Main, Stop::new());
     assert!(manager.line.submit(again, Some("red")).is_err());
     assert_eq!(manager.line.order(), ["red", "green", "last"]);
 }
@@ -3999,11 +4001,12 @@ async fn a_persons_stop_after_a_preemption_keeps_the_build_stopped() {
     job.automatic = true;
     assert!(manager.insert(job));
     let stop = manager.track_job("auto");
-    let entry = crate::job_line::testing::entry("auto", Lane::Main, stop).tier(Tier::Automatic);
+    let entry =
+        psf_guard_core::job_line::testing::entry("auto", Lane::Main, stop).tier(Tier::Automatic);
     assert!(manager.line.submit(entry, None).is_ok());
     let running = manager.line.next(Lane::Main).await;
     // A person's build preempts it, then the person stops it too.
-    let person = crate::job_line::testing::entry("person", Lane::Main, Stop::new());
+    let person = psf_guard_core::job_line::testing::entry("person", Lane::Main, Stop::new());
     assert!(manager.line.submit(person, None).is_ok());
     assert!(manager.request_cancel("auto"));
     assert!(
@@ -4295,7 +4298,7 @@ fn build_again(state: &Arc<AppState>, cache: &FsPath, job_id: &str) -> Started {
 /// are not split, so the cards can be pointed at a stack.
 fn state_with_project(cache: &FsPath) -> Arc<AppState> {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch(
         "INSERT INTO project(Id,name,profileId,guid) VALUES(7,'Project','profile','project-7');
         CREATE TABLE psf_guard_project_processing(project_key TEXT PRIMARY KEY,
@@ -5290,7 +5293,7 @@ fn the_sweep_reads_targets_and_skips_one_without_a_project() {
 fn mosaic_preparation_groups_the_panels_but_keeps_panel_builds_separate() {
     let directory = tempfile::tempdir().unwrap();
     let conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch(
         "INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Heart','profile','heart');",
     )

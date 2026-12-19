@@ -24,11 +24,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::calibration::browse::{
-    self, BrowsedFrame, FrameDetail, FrameFilter, FramePage, FrameSort, GradeFilter,
-    RecordedLibraryMaster, SessionPage, SessionPageAt, MIN_COMPARE_FLATS,
-};
-use crate::calibration::{CalibrationFrameSummary, CalibrationKind, FrameSpan};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::handlers::GenerationStatusBatch;
@@ -43,6 +38,11 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::serve_cached_png;
 use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
+use psf_stacking::calibration::browse::{
+    self, BrowsedFrame, FrameDetail, FrameFilter, FramePage, FrameSort, GradeFilter,
+    RecordedLibraryMaster, SessionPage, SessionPageAt, MIN_COMPARE_FLATS,
+};
+use psf_stacking::calibration::{CalibrationFrameSummary, CalibrationKind, FrameSpan};
 use render::{ExtraOutput, FrameSize, FrameStretch, FrameView, RenderSpec, SessionSource};
 
 /// Preview requests one status poll may carry.
@@ -72,7 +72,7 @@ pub struct ListQuery {
     pub missing: Option<bool>,
     pub session: Option<String>,
     /// Keep only what this project's lights use: the sessions holding the
-    /// frames they match ([`crate::calibration::project_scope`]).
+    /// frames they match ([`psf_stacking::calibration::project_scope`]).
     pub project: Option<i32>,
     pub sort: Option<FrameSort>,
     pub page: Option<usize>,
@@ -122,11 +122,12 @@ impl ListQuery {
         if let Some(group) = self.group.clone().filter(|group| !group.is_empty()) {
             let path = ctx.database_path.clone();
             let sessions = tokio::task::spawn_blocking(move || {
-                let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
-                    &path,
-                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-                        | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-                )?;
+                let conn =
+                    psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
+                        &path,
+                        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                            | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+                    )?;
                 crate::server::flat_groups::group_sessions(&conn, &group)
             })
             .await
@@ -362,10 +363,10 @@ pub async fn get_frame(
     let roots = ReadableRoots::of(&ctx);
     // A flat's session dust, when the flat grouping pass has measured its
     // session: read from that pass's cache with a read-only connection.
-    let dust_source = (detail.frame.frame.kind == crate::calibration::CalibrationKind::Flat)
+    let dust_source = (detail.frame.frame.kind == psf_stacking::calibration::CalibrationKind::Flat)
         .then(|| {
             ctx.cache()
-                .ensure_category_dir(crate::calibration::flat_groups::CACHE_CATEGORY)
+                .ensure_category_dir(psf_stacking::calibration::flat_groups::CACHE_CATEGORY)
                 .ok()
                 .map(|dir| (dir, ctx.database_path.clone()))
         })
@@ -569,7 +570,7 @@ fn frame_job(
             max_side: picture.size.max_side(),
             also,
         })),
-        encoding: crate::preview_format::PreviewEncoding::png(),
+        encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
     })
 }
 
@@ -812,7 +813,7 @@ pub struct LibraryMaster {
     pub external: bool,
     pub defect_pixels_replaced: Option<u64>,
     /// Seiza's verdict on a flat master's set, as recorded.
-    #[ts(as = "Option<crate::calibration::FlatSetVerdict>")]
+    #[ts(as = "Option<psf_stacking::calibration::FlatSetVerdict>")]
     pub flat_set: Option<serde_json::Value>,
     /// What the flat-set check said, when it said something.
     pub flat_note: Option<String>,
@@ -882,7 +883,7 @@ fn library_master(
         thin: statistics["thin"].as_bool().unwrap_or(
             matches!(master.kind, CalibrationKind::Bias | CalibrationKind::Dark)
                 && !external
-                && master.source_count < crate::calibration::THIN_MASTER_FRAMES,
+                && master.source_count < psf_stacking::calibration::THIN_MASTER_FRAMES,
         ),
         external,
         defect_pixels_replaced: number(&statistics["defect_pixels_replaced"]),
@@ -1049,8 +1050,8 @@ pub async fn download_master_fits(
 pub async fn read_master_window(
     ctx: DbContext,
     Path((_db_id, master_uuid)): Path<(String, String)>,
-    Query(window): Query<crate::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     let master = recorded_master(&ctx, &master_uuid)?;
     let label = label_of(&master);
     let ctx = Arc::clone(&ctx.0);
@@ -1058,7 +1059,7 @@ pub async fn read_master_window(
         tokio::task::spawn_blocking(move || stack_masters::master_file(&ctx, master.kind, &label))
             .await
             .map_err(joined)??;
-    crate::pixel_window::read(path, window).await
+    psf_guard_core::pixel_window::read(path, window).await
 }
 
 #[cfg(test)]

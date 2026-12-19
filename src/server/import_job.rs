@@ -19,13 +19,13 @@
 //! connection never waits behind a long import), then `complete` or
 //! `error`.
 //!
-//! [`CatalogJobs`]: crate::job_line::catalog::CatalogJobs
+//! [`CatalogJobs`]: psf_guard_core::job_line::catalog::CatalogJobs
 
-use crate::commands::import::{ImportOptions, ImportOutcome};
-use crate::concurrency::Stop;
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
+use psf_guard_core::commands::import::{ImportOptions, ImportOutcome};
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::concurrency::Stop;
 use serde::Serialize;
 use std::sync::{Arc, RwLock};
 use std::time::Instant;

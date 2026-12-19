@@ -81,7 +81,7 @@ export type CalibrationListFilters = {
   session?: string;
   /**
    * Keep only what this project's lights use: the sessions holding the
-   * frames they match ([`crate::calibration::project_scope`]).
+   * frames they match ([`psf_stacking::calibration::project_scope`]).
    */
   project?: number;
   sort?: CalibrationFrameSort;
@@ -2156,7 +2156,7 @@ export type FlatGroupsRig = {
   angle_term: FlatPairDifference | null;
   angle_pairs: number;
   /**
-   * The rig's clock over time ([`crate::calibration::night::clock_runs`]):
+   * The rig's clock over time ([`psf_stacking::calibration::night::clock_runs`]):
    * its times are shown on it, and on the viewer's clock when it is
    * empty.
    */

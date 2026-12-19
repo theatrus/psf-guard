@@ -26,16 +26,14 @@ use std::{
     sync::Arc,
 };
 
-use crate::{
-    server::{auth::ServerAuth, registry_edits::require_registry_path, state::AppState},
-    user_preferences::{
-        sanitize_preference_changes, sanitize_preferences, update_file, DocumentTooLarge,
-        UserPreferencesRegistry, CURRENT_SCHEMA_VERSION, MAX_REQUEST_BYTES,
-    },
-};
+use crate::server::{auth::ServerAuth, registry_edits::require_registry_path, state::AppState};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::user_preferences::{
+    sanitize_preference_changes, sanitize_preferences, update_file, DocumentTooLarge,
+    UserPreferencesRegistry, CURRENT_SCHEMA_VERSION, MAX_REQUEST_BYTES,
+};
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "AccountPreferences")]
@@ -74,7 +72,7 @@ enum Write {
 /// as one removed with `psf-guard users remove` while this server ran: its
 /// sessions kept working until the restart, and may have saved again.
 pub fn forget_removed_users(auth: &ServerAuth, database_registry_path: &Path) {
-    match crate::user_preferences::forget_unknown_users(database_registry_path, |name| {
+    match psf_guard_core::user_preferences::forget_unknown_users(database_registry_path, |name| {
         auth.has_user(name)
     }) {
         Ok(gone) if !gone.is_empty() => {

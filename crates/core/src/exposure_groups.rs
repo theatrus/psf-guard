@@ -188,11 +188,11 @@ pub struct ProjectExposureGroupsCache {
     /// revision and the settings' digest
     /// ([`cached_light_nights`]).
     pub light_nights: HashMap<
-        Option<crate::calibration::LightNightSplit>,
+        Option<psf_stacking::calibration::LightNightSplit>,
         (
             CatalogRevision,
             Option<String>,
-            Arc<crate::calibration::LightNights>,
+            Arc<psf_stacking::calibration::LightNights>,
         ),
     >,
 }
@@ -560,7 +560,7 @@ pub fn cached_night_boundary(
     Ok(boundary)
 }
 
-/// Where each profile's lights split ([`crate::calibration::LightNights`])
+/// Where each profile's lights split ([`psf_stacking::calibration::LightNights`])
 /// for a view's override, kept until the catalog or the settings change,
 /// so the image list does not read the rig tables on every request. The
 /// caller holds the catalog's connection mutex, as for
@@ -568,10 +568,11 @@ pub fn cached_night_boundary(
 pub fn cached_light_nights(
     cache: &Mutex<ProjectExposureGroupsCache>,
     conn: &rusqlite::Connection,
-    view: Option<crate::calibration::LightNightSplit>,
-) -> Result<std::sync::Arc<crate::calibration::LightNights>, psf_guard_api::error::AppError> {
+    view: Option<psf_stacking::calibration::LightNightSplit>,
+) -> Result<std::sync::Arc<psf_stacking::calibration::LightNights>, psf_guard_api::error::AppError>
+{
     let revision = CatalogRevision::read(conn)?;
-    let rules = crate::calibration::rule_book().digest();
+    let rules = psf_stacking::calibration::rule_book().digest();
     {
         let entries = cache
             .lock()
@@ -584,7 +585,7 @@ pub fn cached_light_nights(
         }
     }
     let catalog = cached_night_boundary(cache, conn)?;
-    let nights = std::sync::Arc::new(crate::calibration::LightNights::load_with_catalog(
+    let nights = std::sync::Arc::new(psf_stacking::calibration::LightNights::load_with_catalog(
         conn, catalog, view,
     ));
     if CatalogRevision::read(conn)? == revision {

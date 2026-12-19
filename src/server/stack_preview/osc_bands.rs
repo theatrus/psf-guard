@@ -21,10 +21,10 @@ use super::{
     LatestStackPreviewGroup, LatestStackPreviews, StackGroupState, StackJobState, StackPreviewJob,
     STACK_PREVIEW_CACHE_VERSION,
 };
-use crate::concurrency::{ComputePool, Priority, Stop};
-use crate::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
+use psf_stacking::concurrency::{ComputePool, Priority, Stop};
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::osc::{self, OscMode, OscSplit};
 use serde::{Deserialize, Serialize};
@@ -857,11 +857,11 @@ impl<S: StackHost> SplitRun for JobRun<'_, S> {
         split: &mut (dyn FnMut() -> Result<usize, String> + Send),
     ) -> Result<usize, String> {
         // Leased for this stack alone.
-        let budget = crate::concurrency::plan_workers(
+        let budget = psf_stacking::concurrency::plan_workers(
             None,
             &self.state.worker_policy(),
             Priority::Interactive,
-            crate::concurrency::probe_frame_pixels(stack),
+            psf_stacking::concurrency::probe_frame_pixels(stack),
         );
         let lease = self
             .state
@@ -1169,7 +1169,7 @@ mod tests {
                 final_pass: None,
                 calibration_progress: None,
                 error: None,
-                calibration: crate::calibration::AppliedCalibration::default(),
+                calibration: psf_stacking::calibration::AppliedCalibration::default(),
                 input_images: vec![StackInputImage {
                     image_id: 1,
                     grading_status: 1,

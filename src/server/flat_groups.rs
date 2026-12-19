@@ -3,8 +3,6 @@
 //! rig's change events and its angle term; and the ratio picture of two
 //! sessions, drawn by the shared preview queue.
 
-use crate::calibration::flat_groups::{self, job, metric, model, overrides, store};
-use crate::calibration::SettingKey;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::image_artifacts::generating_response;
@@ -19,6 +17,8 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::serve_cached_png;
 use psf_guard_core::preview_generation::GenerationState;
+use psf_stacking::calibration::flat_groups::{self, job, metric, model, overrides, store};
+use psf_stacking::calibration::SettingKey;
 use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -397,10 +397,10 @@ pub struct RigView {
     pub own_limits: Vec<SettingKey>,
     pub angle_term: Option<PairView>,
     pub angle_pairs: usize,
-    /// The rig's clock over time ([`crate::calibration::night::clock_runs`]):
+    /// The rig's clock over time ([`psf_stacking::calibration::night::clock_runs`]):
     /// its times are shown on it, and on the viewer's clock when it is
     /// empty.
-    pub clock: Vec<crate::calibration::night::ClockRun>,
+    pub clock: Vec<psf_stacking::calibration::night::ClockRun>,
     /// Newest first.
     pub events: Vec<EventView>,
     pub families: Vec<FamilyView>,
@@ -583,7 +583,7 @@ fn member_pairs(book: &model::Book, group: &[usize]) -> (Vec<MemberPairView>, Op
 }
 
 fn read_only(path: &str) -> Result<rusqlite::Connection, AppError> {
-    crate::scheduler_connection::open_scheduler_connection_with_flags(
+    psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
     )
@@ -612,13 +612,13 @@ pub(crate) fn build_view_with_frames(
         ));
     }
     let book = flat_groups::load_book(conn)?;
-    let names: HashMap<String, String> = crate::calibration::rig_listing(conn)
+    let names: HashMap<String, String> = psf_stacking::calibration::rig_listing(conn)
         .unwrap_or_default()
         .into_iter()
         .map(|rig| (rig.rig_uuid, rig.name))
         .collect();
     // The Calibration page's own sessions, to point each measured one at.
-    let browsed = crate::calibration::browse::library_frames(conn)?;
+    let browsed = psf_stacking::calibration::browse::library_frames(conn)?;
     let session_of: HashMap<&str, &str> = browsed
         .frames
         .iter()
@@ -643,11 +643,11 @@ pub(crate) fn build_view_with_frames(
         .filter(|(_, families)| families.len() > 1)
         .map(|(session, _)| session.to_string())
         .collect();
-    let rule_book = crate::calibration::rules::rule_book();
-    let nights = crate::calibration::Nights::load(conn);
+    let rule_book = psf_stacking::calibration::rules::rule_book();
+    let nights = psf_stacking::calibration::Nights::load(conn);
     let mut rigs: BTreeMap<String, RigView> = BTreeMap::new();
     let rig_view = |rig: &str, book: &model::Book| {
-        let rules = crate::calibration::rules_for_rig(rig);
+        let rules = psf_stacking::calibration::rules_for_rig(rig);
         let limits = rules.grouping_limits();
         let term = book.angle_terms.get(rig).copied();
         RigView {
@@ -665,7 +665,7 @@ pub(crate) fn build_view_with_frames(
                 broad_pct: pct(t.broad),
             }),
             angle_pairs: term.map_or(0, |t| t.pairs),
-            clock: crate::calibration::night::clock_runs(conn, rig),
+            clock: psf_stacking::calibration::night::clock_runs(conn, rig),
             events: Vec::new(),
             families: Vec::new(),
             unmeasured: Vec::new(),
@@ -854,9 +854,9 @@ pub(crate) fn build_view_with_frames(
         });
     }
     // Sessions the pass could not measure, or has not reached.
-    let library = crate::calibration::LibrarySnapshot::load(conn)?;
+    let library = psf_stacking::calibration::LibrarySnapshot::load(conn)?;
     for plan in job::plan_flat_sessions(library.frames(), &nights) {
-        let key = crate::calibration::flat_groups::job::response_key(&plan);
+        let key = psf_stacking::calibration::flat_groups::job::response_key(&plan);
         let measured = book.session_by_response(&key).is_some();
         if measured {
             continue;
@@ -1012,19 +1012,20 @@ pub struct SessionPlace {
 /// [`SessionPlace`] of the browser's session `session`: its flats planned
 /// as the background pass plans sessions, as though none were kept out.
 pub(crate) fn place_of(conn: &rusqlite::Connection, session: &str) -> anyhow::Result<SessionPlace> {
-    let browsed = crate::calibration::browse::library_frames(conn)?;
+    let browsed = psf_stacking::calibration::browse::library_frames(conn)?;
     let wanted: HashSet<&str> = browsed
         .frames
         .iter()
         .filter(|row| {
-            row.session == session && row.frame.kind == crate::calibration::CalibrationKind::Flat
+            row.session == session
+                && row.frame.kind == psf_stacking::calibration::CalibrationKind::Flat
         })
         .map(|row| row.frame.frame_uuid.as_str())
         .collect();
     if wanted.is_empty() {
         return Ok(SessionPlace::default());
     }
-    let library = crate::calibration::LibrarySnapshot::load(conn)?;
+    let library = psf_stacking::calibration::LibrarySnapshot::load(conn)?;
     // A flat with no capture time is planned at its session's first, so
     // it is placed too; a session with none at all is placed in its
     // family, at no night.
@@ -1034,7 +1035,7 @@ pub(crate) fn place_of(conn: &rusqlite::Connection, session: &str) -> anyhow::Re
         .filter(|frame| wanted.contains(frame.frame_uuid.as_str()))
         .filter_map(|frame| frame.captured_at)
         .min();
-    let frames: Vec<crate::calibration::CalibrationFrame> = library
+    let frames: Vec<psf_stacking::calibration::CalibrationFrame> = library
         .frames()
         .iter()
         .cloned()
@@ -1046,7 +1047,7 @@ pub(crate) fn place_of(conn: &rusqlite::Connection, session: &str) -> anyhow::Re
             frame
         })
         .collect();
-    let nights = crate::calibration::Nights::load(conn);
+    let nights = psf_stacking::calibration::Nights::load(conn);
     Ok(job::plan_flat_sessions(&frames, &nights)
         .into_iter()
         .find(|plan| {
@@ -1258,7 +1259,7 @@ fn ratio_job(ctx: &DatabaseContext, query: &RatioQuery) -> Result<GenJob, AppErr
             later,
             stretch,
         })),
-        encoding: crate::preview_format::PreviewEncoding::png(),
+        encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
     })
 }
 
@@ -1387,13 +1388,13 @@ pub(crate) mod tests {
                         &format!("{morning}{index}:00"),
                         |_, _| 30_000.0,
                     );
-                    crate::commands::import::headers::read_frame_meta(&path)
+                    psf_guard_core::commands::import::headers::read_frame_meta(&path)
                 })
             })
             .collect();
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
         let tx = conn.transaction().unwrap();
-        crate::calibration::import_calibration_frames(&tx, &metas, Some("profile")).unwrap();
+        psf_stacking::calibration::import_calibration_frames(&tx, &metas, Some("profile")).unwrap();
         tx.commit().unwrap();
         flat_groups::testing::measure_as(&conn, differ);
         conn
@@ -1415,7 +1416,7 @@ pub(crate) mod tests {
                 }
             },
         );
-        let library = crate::calibration::browse::library_frames(&conn).unwrap();
+        let library = psf_stacking::calibration::browse::library_frames(&conn).unwrap();
         let session_of = |night: &str| {
             library
                 .frames
@@ -1509,7 +1510,7 @@ pub(crate) mod tests {
             &["2026-09-10T14:0", "2026-09-12T14:0", "2026-09-14T14:0"],
             |_, _| 0.002,
         );
-        let library = crate::calibration::browse::library_frames(&conn).unwrap();
+        let library = psf_stacking::calibration::browse::library_frames(&conn).unwrap();
         let oldest = library
             .frames
             .iter()
@@ -1562,7 +1563,7 @@ pub(crate) mod tests {
             [],
         )
         .unwrap();
-        let undated = crate::calibration::browse::library_frames(&conn)
+        let undated = psf_stacking::calibration::browse::library_frames(&conn)
             .unwrap()
             .frames
             .into_iter()
@@ -1646,7 +1647,7 @@ pub(crate) mod tests {
         let _lock = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let temp = tempfile::tempdir().unwrap();
         let conn = measured_catalog(temp.path());
-        let library = crate::calibration::browse::library_frames(&conn).unwrap();
+        let library = psf_stacking::calibration::browse::library_frames(&conn).unwrap();
         let rig_uuid = library.frames[0].frame.rig_uuid.clone();
 
         let view = build_view(&conn).unwrap();
@@ -1686,7 +1687,7 @@ pub(crate) mod tests {
         let _lock = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let temp = tempfile::tempdir().unwrap();
         let conn = measured_catalog(temp.path());
-        let library = crate::calibration::browse::library_frames(&conn).unwrap();
+        let library = psf_stacking::calibration::browse::library_frames(&conn).unwrap();
         let first: BTreeSet<String> = library
             .frames
             .iter()

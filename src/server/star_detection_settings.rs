@@ -1,6 +1,6 @@
 //! Settings › Review › Star detection: how the quality scan detects stars
 //! on each rig's frames. One process-global block in the database registry
-//! ([`crate::db_registry::DbRegistry::star_detection`]), shared by every
+//! ([`psf_guard_core::db_registry::DbRegistry::star_detection`]), shared by every
 //! database and both serving modes: a default row, each rig's own, and each
 //! N.I.N.A. profile's manual row and recorded settings.
 //!
@@ -25,7 +25,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::db_registry::DbRegistry;
 use crate::server::{
     calibration_settings::{catalog_rigs, rig_detail, rig_key, MAX_RIG_NAME},
     registry_edits::{require_registry_path, update_registry},
@@ -33,6 +32,7 @@ use crate::server::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::db_registry::DbRegistry;
 use psf_guard_quality::star_detection::nina_profile;
 use psf_guard_quality::star_detection::plugin_snapshot::{
     plugin_body, PluginProfileRequest, PluginProfileResponse,
@@ -211,7 +211,7 @@ fn load_settings(state: &AppState) -> Result<StarDetectionSettings, AppError> {
 /// Every rig the open catalogs record, merged by UUID, with every rig that
 /// has a row of its own; rigs with rows first, then by name.
 fn merge_rig_views(
-    listed: Vec<(String, String, Vec<crate::calibration::RigListing>)>,
+    listed: Vec<(String, String, Vec<psf_stacking::calibration::RigListing>)>,
     settings: &StarDetectionSettings,
 ) -> Vec<StarDetectionRigView> {
     let mut views: BTreeMap<String, StarDetectionRigView> = BTreeMap::new();
@@ -265,10 +265,13 @@ async fn catalog_profiles(state: &Arc<AppState>) -> Vec<(String, String, usize)>
     tokio::task::spawn_blocking(move || {
         let mut listed = Vec::new();
         for (name, path) in catalogs {
-            let Ok(conn) = crate::scheduler_connection::open_scheduler_connection_with_flags(
-                &path,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-            ) else {
+            let Ok(conn) =
+                psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
+                    &path,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                        | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+                )
+            else {
                 continue;
             };
             let rows = conn
@@ -772,7 +775,7 @@ pub async fn plugin_profile(
     headers: axum::http::HeaderMap,
     body: Result<Json<PluginProfileRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<ApiResponse<PluginProfileResponse>>, AppError> {
-    use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use psf_guard_core::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let ctx = crate::server::remote_sync::authenticated_catalog(
         &state,
         &headers,
@@ -1145,7 +1148,7 @@ mod tests {
 
     #[test]
     fn rigs_with_rows_come_first_and_every_catalog_is_listed() {
-        let rig = |uuid: &str, name: &str| crate::calibration::RigListing {
+        let rig = |uuid: &str, name: &str| psf_stacking::calibration::RigListing {
             rig_uuid: uuid.into(),
             name: name.into(),
             camera: Some("ASI2600MM Pro".into()),

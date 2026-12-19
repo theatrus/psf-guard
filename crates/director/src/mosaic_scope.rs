@@ -351,7 +351,7 @@ mod tests {
 
     fn catalog() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
-        psf_guard_core::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(
             "INSERT INTO project (Id, profileId, name, state, guid) VALUES
                 (1, 'p', 'Heart', 1, 'heart'),

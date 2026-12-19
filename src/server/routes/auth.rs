@@ -38,7 +38,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
                 .patch(user_preferences::patch_preferences)
                 .put(user_preferences::put_preferences)
                 .layer(DefaultBodyLimit::max(
-                    crate::user_preferences::MAX_REQUEST_BYTES,
+                    psf_guard_core::user_preferences::MAX_REQUEST_BYTES,
                 )),
         )
 }

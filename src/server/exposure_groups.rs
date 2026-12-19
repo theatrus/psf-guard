@@ -1,5 +1,5 @@
 //! Routes for a project's processing settings, and tests of the exposure
-//! groups in `crate::exposure_groups`.
+//! groups in `psf_guard_core::exposure_groups`.
 
 use axum::{extract::Path, Json};
 use psf_guard_api::error::AppError;

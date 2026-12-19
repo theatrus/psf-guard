@@ -8,18 +8,21 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/sync/v1/capabilities", get(remote_sync::capabilities))
         .route(
             "/sync/v1/flat-history/snapshot",
-            post(flat_history::snapshot)
-                .layer(DefaultBodyLimit::max(crate::flat_history::MAX_BODY_BYTES)),
+            post(flat_history::snapshot).layer(DefaultBodyLimit::max(
+                psf_guard_core::flat_history::MAX_BODY_BYTES,
+            )),
         )
         .route(
             "/sync/v1/flat-history/pending",
-            post(flat_history::pending)
-                .layer(DefaultBodyLimit::max(crate::flat_history::MAX_BODY_BYTES)),
+            post(flat_history::pending).layer(DefaultBodyLimit::max(
+                psf_guard_core::flat_history::MAX_BODY_BYTES,
+            )),
         )
         .route(
             "/sync/v1/flat-history/acknowledge",
-            post(flat_history::acknowledge)
-                .layer(DefaultBodyLimit::max(crate::flat_history::MAX_BODY_BYTES)),
+            post(flat_history::acknowledge).layer(DefaultBodyLimit::max(
+                psf_guard_core::flat_history::MAX_BODY_BYTES,
+            )),
         )
         .route("/sync/v1/pair", post(pairing::pair_route))
         .route(

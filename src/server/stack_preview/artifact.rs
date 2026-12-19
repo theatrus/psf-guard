@@ -5,7 +5,6 @@ use super::{
     source_fingerprint, StackGroupState, StackGroupStatus, StackJobState, StackPreviewJob,
     StackPreviewManager, MAX_REMEMBERED_JOBS,
 };
-use crate::file_body::file_body;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use axum::{
@@ -17,6 +16,7 @@ use axum::{
     response::Response,
     Json,
 };
+use psf_guard_core::file_body::file_body;
 use seiza_imgproc::components::{largest_connected_component, BinaryComponent, Connectivity};
 use seiza_stacking::{
     AffineTransform, CalibrationMasters, ReferenceRegion, RegisteredFrameMapping,
@@ -30,9 +30,10 @@ use std::{
     sync::Arc,
 };
 
-use crate::{db::Database, server::extract::DbContext};
+use crate::server::extract::DbContext;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_stacking::db::Database;
 
 const ARTIFACT_SEARCH_CACHE_VERSION: u32 = 4;
 const MIN_REGION_EDGE: usize = 8;
@@ -137,12 +138,12 @@ struct SearchGroup {
     expected_masters_signature: String,
     /// The mode the stack calibrated under, so the search resolves the same
     /// way. Stacks recorded before the field existed were built in `Auto`.
-    calibration_mode: crate::calibration::CalibrationMode,
+    calibration_mode: psf_stacking::calibration::CalibrationMode,
     /// Per-session identity from the stack, when it recorded one. Lets the
     /// search validate session by session — a night whose every frame was
     /// rejected is absent here without invalidating the rest — and pins
     /// each session's fitted pedestal.
-    expected_sessions: Vec<crate::calibration::CalibrationSessionDetail>,
+    expected_sessions: Vec<psf_stacking::calibration::CalibrationSessionDetail>,
     sources: Vec<SearchSource>,
 }
 
@@ -654,7 +655,7 @@ struct SearchTask<S> {
     host: std::marker::PhantomData<fn() -> S>,
     prepared: PreparedSearch,
     /// The entry's stop flag, which the line tracks until the search ends.
-    stop: crate::concurrency::Stop,
+    stop: psf_stacking::concurrency::Stop,
 }
 
 impl<S: StackHost> super::Task<S> for SearchTask<S> {
@@ -727,7 +728,7 @@ fn enqueue_search<S: StackHost>(state: Arc<S>, prepared: PreparedSearch) {
 fn run_search<S: StackHost>(
     state: &Arc<S>,
     prepared: PreparedSearch,
-    stop: &crate::concurrency::Stop,
+    stop: &psf_stacking::concurrency::Stop,
 ) {
     let search_id = prepared.public.search_id.clone();
     let database_id = prepared.public.database_id.clone();
@@ -765,7 +766,7 @@ fn run_search<S: StackHost>(
 fn run_search_inner<S: StackHost>(
     state: &Arc<S>,
     prepared: &PreparedSearch,
-    stop: &crate::concurrency::Stop,
+    stop: &psf_stacking::concurrency::Stop,
 ) -> Result<Vec<ArtifactSearchResult>, String> {
     let ctx = state
         .catalog(&prepared.public.database_id)
@@ -774,7 +775,7 @@ fn run_search_inner<S: StackHost>(
     // timeout as every other and the same in-place upgrade of PSF Guard's
     // tables. Opening it raw is how a stack came to read a catalog whose
     // calibration tables predated a column the query names.
-    let calibration_conn = crate::scheduler_connection::open_scheduler_connection(
+    let calibration_conn = psf_guard_core::scheduler_connection::open_scheduler_connection(
         ctx.catalog().database_path.as_str(),
     )
     .map_err(|error| format!("Opening calibration catalog: {error}"))?;
@@ -803,7 +804,7 @@ fn run_search_inner<S: StackHost>(
             .iter()
             .map(|source| source.path.clone())
             .collect::<Vec<_>>();
-        let plan = crate::calibration::resolve_or_build_master_plan(
+        let plan = psf_stacking::calibration::resolve_or_build_master_plan(
             &calibration_conn,
             &prepared.calibration_root,
             &paths,
@@ -971,7 +972,7 @@ fn extract_source_crop(
     gpu: &seiza_stacking::GpuOptions,
 ) -> Result<seiza_stacking::LinearImage, String> {
     // Trimmed as the stack's lights were, so the masters fit.
-    let mut frame = crate::calibration::overscan::open_calibration_frame(&source.path)
+    let mut frame = psf_stacking::calibration::overscan::open_calibration_frame(&source.path)
         .map_err(|error| error.to_string())?;
     masters
         .apply(&mut frame.image, frame.exposure_seconds, frame.bayer)
@@ -1573,7 +1574,7 @@ mod tests {
     fn artifact_preparation_releases_the_database_lock_before_resolving_sources() {
         let temp = tempfile::tempdir().unwrap();
         let database_path = temp.path().join("scheduler.sqlite");
-        let connection = crate::ts_schema::create_fresh_db(&database_path).unwrap();
+        let connection = psf_stacking::ts_schema::create_fresh_db(&database_path).unwrap();
         connection
             .execute_batch(
                 "INSERT INTO project (Id, profileId, name) VALUES (1, 'default', 'Project');

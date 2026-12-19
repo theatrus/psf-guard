@@ -1,8 +1,8 @@
 use crate::cli::PregenerationConfig;
-use crate::db_registry::DbEntry;
 use crate::server::database_context::DatabaseContext;
-use crate::slug::compute_default_slug;
 use anyhow::Result;
+use psf_guard_core::db_registry::DbEntry;
+use psf_guard_core::slug::compute_default_slug;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -41,7 +41,7 @@ pub struct AppState {
     pub databases: RwLock<HashMap<String, Arc<DatabaseContext>>>,
     /// The server's cache, stack and calibration folders; each database
     /// keeps a slug folder below every one.
-    pub storage_roots: crate::config::StorageRoots,
+    pub storage_roots: psf_guard_core::config::StorageRoots,
     /// Which folders the config file fixes, and what the start's folder move
     /// did, for Settings.
     pub storage_status: RwLock<StorageStatus>,
@@ -50,7 +50,7 @@ pub struct AppState {
     /// Process-global 24-hour cache for the public release notice feeds.
     pub update_notices: crate::server::update_notice::UpdateNoticeManager,
     /// Asks the cloud forecast providers, for the sites that take a forecast.
-    forecast_client: RwLock<crate::forecast::ForecastClient>,
+    forecast_client: RwLock<psf_guard_core::forecast::ForecastClient>,
     /// The worker policy, the worker budgets jobs lease from, and the
     /// interactive jobs running now (see [`groups::Work`]).
     pub(crate) work: groups::Work,
@@ -81,7 +81,7 @@ pub struct AppState {
     /// This server's stop: background work reads it between units and holds
     /// it while a write must finish. Each server has its own, since the
     /// desktop app starts a new one in the same process.
-    pub shutdown: Arc<crate::shutdown::Shutdown>,
+    pub shutdown: Arc<psf_guard_core::shutdown::Shutdown>,
 }
 
 /// The interactive jobs running now, oldest first, by the order they began.
@@ -396,7 +396,7 @@ impl FileCheckCache {
 /// What Settings needs to explain the storage folders in use.
 #[derive(Debug, Clone)]
 pub struct StorageStatus {
-    pub config: crate::config::StorageConfig,
+    pub config: psf_guard_core::config::StorageConfig,
     /// One line per folder this start moved or kept back.
     pub notes: Vec<String>,
 }
@@ -404,7 +404,7 @@ pub struct StorageStatus {
 impl StorageStatus {
     fn defaulting_to(cache: impl Into<PathBuf>) -> Self {
         Self {
-            config: crate::config::StorageConfig::defaulting_to(cache),
+            config: psf_guard_core::config::StorageConfig::defaulting_to(cache),
             notes: Vec::new(),
         }
     }
@@ -439,7 +439,7 @@ impl AppState {
     /// SQLite connection; failures bubble up immediately.
     pub fn from_databases(
         databases: Vec<DbEntry>,
-        roots: impl Into<crate::config::StorageRoots>,
+        roots: impl Into<psf_guard_core::config::StorageRoots>,
         pregeneration_config: PregenerationConfig,
     ) -> Result<Self> {
         Self::from_databases_with_astrometry(databases, roots, pregeneration_config, None)
@@ -448,7 +448,7 @@ impl AppState {
     /// Build state with optional process-global Seiza catalog configuration.
     pub fn from_databases_with_astrometry(
         databases: Vec<DbEntry>,
-        roots: impl Into<crate::config::StorageRoots>,
+        roots: impl Into<psf_guard_core::config::StorageRoots>,
         pregeneration_config: PregenerationConfig,
         astrometry_config: Option<psf_guard_quality::astrometry::AstrometryConfig>,
     ) -> Result<Self> {
@@ -474,7 +474,7 @@ impl AppState {
             storage_roots,
             director: None,
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
-            forecast_client: RwLock::new(crate::forecast::ForecastClient::default()),
+            forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
             work: groups::Work::default(),
             image_previews: groups::ImagePreviews::new(pregeneration_config),
             jobs: groups::Jobs::default(),
@@ -488,39 +488,42 @@ impl AppState {
                 astrometry_config,
             )),
             satellites: Arc::new(satellites),
-            shutdown: crate::shutdown::Shutdown::new(),
+            shutdown: psf_guard_core::shutdown::Shutdown::new(),
         })
     }
 
-    pub fn set_forecast_client(&self, client: crate::forecast::ForecastClient) {
+    pub fn set_forecast_client(&self, client: psf_guard_core::forecast::ForecastClient) {
         *self.forecast_client.write().unwrap() = client;
     }
 
-    pub fn forecast_client(&self) -> crate::forecast::ForecastClient {
+    pub fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient {
         self.forecast_client.read().unwrap().clone()
     }
 
     /// Set the worker tuning policy (from the TOML `[server]` config). It
     /// is also the base that shares chosen in Settings apply over.
-    pub fn set_worker_policy(&self, policy: crate::concurrency::WorkerPolicy) {
+    pub fn set_worker_policy(&self, policy: psf_stacking::concurrency::WorkerPolicy) {
         *self.work.configured_policy.write().unwrap() = policy;
         *self.work.policy.write().unwrap() = policy;
     }
 
     /// The policy from the server config file, before Settings.
-    pub fn configured_worker_policy(&self) -> crate::concurrency::WorkerPolicy {
+    pub fn configured_worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
         *self.work.configured_policy.read().unwrap()
     }
 
     /// Put the shares chosen in Settings over the config file's policy, for
     /// every pool sized from now on.
-    pub fn apply_worker_settings(&self, settings: Option<&crate::db_registry::WorkerSettings>) {
+    pub fn apply_worker_settings(
+        &self,
+        settings: Option<&psf_guard_core::db_registry::WorkerSettings>,
+    ) {
         let base = self.configured_worker_policy();
         *self.work.policy.write().unwrap() = settings.map_or(base, |settings| settings.apply(base));
     }
 
     /// The worker tuning policy in effect.
-    pub fn worker_policy(&self) -> crate::concurrency::WorkerPolicy {
+    pub fn worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
         *self.work.policy.read().unwrap()
     }
 
@@ -535,16 +538,16 @@ impl AppState {
     /// Hold the lease for as long as the job runs that many workers.
     pub fn lease_workers(
         &self,
-        priority: crate::concurrency::Priority,
+        priority: psf_stacking::concurrency::Priority,
         wanted: usize,
-    ) -> crate::concurrency::WorkerLease {
+    ) -> psf_stacking::concurrency::WorkerLease {
         self.work
             .budgets
             .lease(&self.worker_policy(), priority, wanted)
     }
 
     /// Workers leased at `priority` now.
-    pub fn leased_workers(&self, priority: crate::concurrency::Priority) -> usize {
+    pub fn leased_workers(&self, priority: psf_stacking::concurrency::Priority) -> usize {
         self.work.budgets.in_use(priority)
     }
 
@@ -716,7 +719,7 @@ impl AppState {
 
     /// Link every context of `catalog` to this server, so a
     /// directory refresh the context finishes reaches this server's jobs.
-    pub fn link_contexts(self: &Arc<Self>, catalog: &crate::catalog::CatalogKey) {
+    pub fn link_contexts(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
         for ctx in self.all_databases() {
             if ctx.key() == *catalog {
                 ctx.server.attach(self);
@@ -745,11 +748,11 @@ impl AppState {
             api_router: std::sync::OnceLock::new(),
             runtime: std::sync::OnceLock::new(),
             databases: RwLock::new(databases),
-            storage_roots: crate::config::StorageRoots::single("/tmp/psf-guard-test"),
+            storage_roots: psf_guard_core::config::StorageRoots::single("/tmp/psf-guard-test"),
             storage_status: RwLock::new(StorageStatus::defaulting_to("/tmp/psf-guard-test")),
             director: None,
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
-            forecast_client: RwLock::new(crate::forecast::ForecastClient::default()),
+            forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
             work: groups::Work::default(),
             image_previews: groups::ImagePreviews::new(crate::cli::PregenerationConfig::default()),
             jobs: groups::Jobs::default(),
@@ -767,7 +770,7 @@ impl AppState {
                 )
                 .expect("test satellite context"),
             ),
-            shutdown: crate::shutdown::Shutdown::new(),
+            shutdown: psf_guard_core::shutdown::Shutdown::new(),
         }
     }
 }
@@ -800,7 +803,7 @@ mod tests {
         let state = test_state();
         assert!(state.access.site_banner().is_none());
 
-        let banner = crate::config::SiteBannerConfig {
+        let banner = psf_guard_core::config::SiteBannerConfig {
             title: "Demo site".into(),
             message: "Sample data".into(),
             link_text: None,

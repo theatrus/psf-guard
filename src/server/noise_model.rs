@@ -17,13 +17,13 @@ use axum::extract::State;
 use axum::Json;
 use serde::Deserialize;
 
-use crate::remote_work::noise_model::{self, install, Config};
 use crate::server::registry_edits::{require_database_management_allowed, update_registry};
 use crate::server::state::{AppState, InteractiveJobGuard};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::remote_work::noise_model::{self, install, Config};
 
-use crate::db_registry::NoiseModelSettings;
+use psf_guard_core::db_registry::NoiseModelSettings;
 
 /// `PUT /api/settings/noise-model`. An absent `onnxruntime` clears the
 /// path; an absent `both_engines` keeps the saved choice, so a client from
@@ -50,7 +50,9 @@ impl NoiseModelSettingsRequest {
     }
 }
 
-pub use crate::remote_work::noise_model::{configure_local as configure, local_config as config};
+pub use psf_guard_core::remote_work::noise_model::{
+    configure_local as configure, local_config as config,
+};
 
 /// What is installed now. Opens ONNX Runtime when its library is on disk.
 pub fn install_state(state: &AppState) -> SeizaInstall {
@@ -119,7 +121,7 @@ pub struct DownloadRequest {
 pub struct NoiseModelDownloads {
     progress: Arc<RwLock<DownloadProgress>>,
     /// The stop of the download under way, or of the last one.
-    stop: Arc<RwLock<crate::concurrency::Stop>>,
+    stop: Arc<RwLock<psf_stacking::concurrency::Stop>>,
 }
 /// What fetching one part of a download did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,7 +246,7 @@ impl NoiseModelDownloads {
                 ..Default::default()
             };
         }
-        let stop = crate::concurrency::Stop::new();
+        let stop = psf_stacking::concurrency::Stop::new();
         *self.stop.write().unwrap_or_else(PoisonError::into_inner) = stop.clone();
         let downloads = self.clone();
         tokio::spawn(async move {
@@ -341,7 +343,7 @@ fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remote_work::noise_model::{Installed, Model};
+    use psf_guard_core::remote_work::noise_model::{Installed, Model};
     use std::sync::Mutex;
 
     async fn finished(downloads: &NoiseModelDownloads) -> DownloadProgress {

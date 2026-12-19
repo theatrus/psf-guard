@@ -1,11 +1,11 @@
 //! The Calibration page's project scope: the sessions, masters and flat
 //! groups one project's lights use (see
-//! [`crate::calibration::project_scope`]).
+//! [`psf_stacking::calibration::project_scope`]).
 //!
 //! Working it out matches each light's header against the library. The
 //! headers come from those the calibration health pass keeps. A light the
 //! pass has not reached is read by a background job sized like any other
-//! interactive work ([`crate::concurrency`]); the scope says how many are
+//! interactive work ([`psf_stacking::concurrency`]); the scope says how many are
 //! pending and grows as they arrive, and the read stops once no view has
 //! asked for a minute. No request reads a header. One runner per catalog
 //! ([`CatalogJobs`]) reads headers in chunks and refreshes scopes between
@@ -14,18 +14,12 @@
 //! Matching runs on a read-only connection of its own, off the async
 //! workers, never on the shared request connection, and the result is kept
 //! in memory under its revision
-//! ([`crate::calibration::project_scope::scope_revision`]), which follows
+//! ([`psf_stacking::calibration::project_scope::scope_revision`]), which follows
 //! only what can change the scope: grading the library in the background
 //! leaves it alone. When the revision moves on, the last scope is served,
 //! marked `refreshing`, while one background refresh works out the next;
 //! requests for one project share a refresh.
 
-use crate::calibration::project_scope::{self, ProjectScope};
-use crate::calibration::{KeptHeader, ProjectLight};
-use crate::commands::import::headers::FrameMeta;
-use crate::concurrency::Stop;
-use crate::concurrency::{ComputePool, Priority};
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
@@ -33,6 +27,12 @@ use axum::extract::{Query, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::commands::import::headers::FrameMeta;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::calibration::project_scope::{self, ProjectScope};
+use psf_stacking::calibration::{KeptHeader, ProjectLight};
+use psf_stacking::concurrency::Stop;
+use psf_stacking::concurrency::{ComputePool, Priority};
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
@@ -148,7 +148,7 @@ impl CatalogWork for ScopeWork {
             }
             Item::Read { project, lights } => read_headers(
                 state,
-                &crate::catalog::CatalogKey::from_registry(path),
+                &psf_guard_core::catalog::CatalogKey::from_registry(path),
                 job,
                 project,
                 &lights,
@@ -173,7 +173,7 @@ impl CatalogWork for ScopeWork {
 }
 
 /// The job of the catalog at `path`.
-fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
+fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.calibration_scope.job(path)
 }
 
@@ -181,7 +181,7 @@ fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
 /// and lights to read, across its projects. `None` when none runs.
 pub(crate) fn header_reads(
     state: &AppState,
-    path: &crate::catalog::CatalogKey,
+    path: &psf_guard_core::catalog::CatalogKey,
 ) -> Option<(usize, usize)> {
     let job = state.jobs.catalogs.calibration_scope.existing(path)?;
     let queue = job.queue();
@@ -201,9 +201,9 @@ fn working_lock(job: &Job, project: i32) -> Arc<Mutex<()>> {
     Arc::clone(queue.working.entry(project).or_default())
 }
 
-fn read_only(path: &crate::catalog::CatalogKey) -> anyhow::Result<Connection> {
+fn read_only(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Connection> {
     Ok(
-        crate::scheduler_connection::open_scheduler_connection_with_flags(
+        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )?,
@@ -301,7 +301,7 @@ fn touch_reading(job: &Job, project: i32) -> bool {
 /// project runs already, which is marked as wanted now instead.
 fn start_reading(
     state: &Arc<AppState>,
-    path: &crate::catalog::CatalogKey,
+    path: &psf_guard_core::catalog::CatalogKey,
     project: i32,
     lights: Vec<ProjectLight>,
 ) {
@@ -326,13 +326,17 @@ fn start_reading(
 /// view waits for them. It stops between lights once the server stops.
 fn read_headers(
     state: &AppState,
-    path: &crate::catalog::CatalogKey,
+    path: &psf_guard_core::catalog::CatalogKey,
     job: &Job,
     project: i32,
     lights: &[ProjectLight],
 ) {
-    let budget =
-        crate::concurrency::plan_workers(None, &state.worker_policy(), Priority::Interactive, None);
+    let budget = psf_stacking::concurrency::plan_workers(
+        None,
+        &state.worker_policy(),
+        Priority::Interactive,
+        None,
+    );
     let lease = state.lease_workers(Priority::Interactive, budget.workers);
     let pool = match ComputePool::take("calibration-scope-headers", lease.workers) {
         Ok(pool) => pool,
@@ -348,7 +352,7 @@ fn read_headers(
             .par_iter()
             .filter(|_| !state.shutdown.is_stopping())
             .map(|light| {
-                let meta = crate::commands::import::headers::read_frame_meta(&light.path);
+                let meta = psf_guard_core::commands::import::headers::read_frame_meta(&light.path);
                 (light.image_id, light.path.clone(), meta)
             })
             .collect()
@@ -379,8 +383,9 @@ fn work_out(
     let conn = read_only(&ctx.key())?;
     let tree = ctx.get_directory_tree()?;
     // Lights' nights as Images names them, at the server's setting.
-    let nights = crate::calibration::LightNights::load(&conn, None);
-    let (lights, missing) = crate::calibration::project_lights(&conn, project, &tree, &nights)?;
+    let nights = psf_stacking::calibration::LightNights::load(&conn, None);
+    let (lights, missing) =
+        psf_stacking::calibration::project_lights(&conn, project, &tree, &nights)?;
     let headers = crate::server::calibration_health::kept_headers(&ctx.cache_dir_path, project);
     let read = job.queue().read.get(&project).cloned().unwrap_or_default();
     let (metas, unread, wanted) = light_headers(&lights, &headers, &read);

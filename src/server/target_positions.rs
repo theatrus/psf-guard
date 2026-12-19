@@ -15,8 +15,6 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::concurrency::Stop;
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
@@ -25,6 +23,8 @@ use crate::server::target_position::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::concurrency::Stop;
 
 /// How long a read waits for a writer before it fails.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -171,7 +171,7 @@ impl CatalogWork for TargetPositions {
     }
 }
 
-fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
+fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.target_positions.job(path)
 }
 
@@ -199,7 +199,10 @@ pub fn label(action: Option<&str>, done: usize, total: usize) -> String {
 }
 
 /// Where the check or move stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> TargetPositionsStatus {
+pub fn status(
+    state: &AppState,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> TargetPositionsStatus {
     let mut status = job(state, path).status();
     if status.state.is_empty() {
         status.state = "idle".into();
@@ -212,7 +215,7 @@ pub fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> TargetPosi
 
 /// Stop: a check ends at its next target; a move ends before its next
 /// target, and the targets already moved stay moved.
-pub fn stop(state: &AppState, path: &crate::catalog::CatalogKey) -> TargetPositionsStatus {
+pub fn stop(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> TargetPositionsStatus {
     let job = job(state, path);
     job.stop(|queue| {
         if queue.pending.take().is_some() {
@@ -327,7 +330,7 @@ fn run(state: &Arc<AppState>, ctx: &DatabaseContext, job: &Job, stop: &Stop, act
     );
 }
 
-fn open_read_only(path: &crate::catalog::CatalogKey) -> rusqlite::Result<Connection> {
+fn open_read_only(path: &psf_guard_core::catalog::CatalogKey) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,

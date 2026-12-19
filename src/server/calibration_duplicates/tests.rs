@@ -20,7 +20,7 @@ impl Fixture {
         let images = dir.path().join("images");
         let catalog = dir.path().join("catalog.sqlite");
         let conn = Connection::open(&catalog).unwrap();
-        crate::calibration::ensure_schema(&conn).unwrap();
+        psf_stacking::calibration::ensure_schema(&conn).unwrap();
         for (id, uuid, folder) in [(1, "kept", "library"), (2, "copy", "drop")] {
             let path = images.join(folder).join(NAME);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -181,7 +181,7 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
     assert_eq!(
         crate::server::flat_measure::status(
             &fixture.state,
-            &crate::catalog::CatalogKey::of(fixture.path())
+            &psf_guard_core::catalog::CatalogKey::of(fixture.path())
         )
         .rigs,
         ["rig"]
@@ -240,7 +240,7 @@ async fn stop_ends_a_check_and_one_run_at_a_time() {
     fixture.state.access.set_database_management(true);
     let job = job(
         &fixture.state,
-        &crate::catalog::CatalogKey::of(fixture.path()),
+        &psf_guard_core::catalog::CatalogKey::of(fixture.path()),
     );
     job.queue().hold = true;
     let started = fixture.check().await;
@@ -271,14 +271,14 @@ async fn a_stopped_repair_rolls_back() {
     let report = fixture.finished(checked.run).await.report.unwrap();
     let job = job(
         &fixture.state,
-        &crate::catalog::CatalogKey::of(fixture.path()),
+        &psf_guard_core::catalog::CatalogKey::of(fixture.path()),
     );
     job.queue().hold = true;
     let started = fixture.repair(&report.token).await.unwrap();
     // Held at its first step; Stop takes effect before the first merge.
     stop(
         &fixture.state,
-        &crate::catalog::CatalogKey::of(fixture.path()),
+        &psf_guard_core::catalog::CatalogKey::of(fixture.path()),
     );
     let stopped = fixture.finished(started.run).await;
     job.queue().hold = false;
@@ -303,7 +303,7 @@ async fn a_repair_waits_for_no_stack_build_but_not_for_another_repair() {
         .await
         .unwrap();
     // The command line is repairing the catalog: this one is refused.
-    let cli = crate::calibration::repair_lock(Path::new(fixture.path())).unwrap();
+    let cli = psf_stacking::calibration::repair_lock(Path::new(fixture.path())).unwrap();
     let refused = fixture.repair(&report.token).await.unwrap();
     let refused = fixture.finished(refused.run).await;
     assert_eq!(refused.state, "failed");
@@ -338,13 +338,13 @@ fn plan_change_names_what_was_added_dropped_and_altered() {
         group.path = format!("/{name}");
         group.physical = exists;
         group.members = vec![
-            crate::calibration::TwinMember {
+            psf_stacking::calibration::TwinMember {
                 frame_uuid: keep.into(),
                 source_path: format!("/{name}"),
                 exists: true,
                 keep: true,
             },
-            crate::calibration::TwinMember {
+            psf_stacking::calibration::TwinMember {
                 frame_uuid: format!("{keep}-copy"),
                 source_path: format!("/copy/{name}"),
                 exists,

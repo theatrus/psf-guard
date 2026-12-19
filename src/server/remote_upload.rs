@@ -18,17 +18,17 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
 
-use crate::calibration::{self, CalibrationKind};
-use crate::commands::import::{self, ImportOptions, ImportOutcome};
-use crate::db_registry::RemoteImageUploadPlacement;
-use crate::remote_upload_response::MAX_IMAGE_BYTES;
-use crate::remote_upload_response::{
-    RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
-};
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::extract::DbContext;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::commands::import::{self, ImportOptions, ImportOutcome};
+use psf_guard_core::db_registry::RemoteImageUploadPlacement;
+use psf_guard_core::remote_upload_response::MAX_IMAGE_BYTES;
+use psf_guard_core::remote_upload_response::{
+    RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
+};
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_stacking::calibration::{self, CalibrationKind};
 
 /// How long an upload waits for another import into the same database.
 const IMPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -63,7 +63,7 @@ pub async fn upload_image(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use crate::remote_audit::AuditAction;
+    use psf_guard_core::remote_audit::AuditAction;
     let catalog_id = ctx.id.clone();
     // Only a request with a valid key is the client's action; anything else
     // must not show up as what the rig last did.
@@ -99,7 +99,7 @@ pub(crate) async fn receive_director_image(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use crate::remote_audit::AuditAction;
+    use psf_guard_core::remote_audit::AuditAction;
     let catalog_id = ctx.id.clone();
     let result = receive_image(
         state.clone(),
@@ -131,10 +131,10 @@ enum Caller {
 fn record_upload(
     state: &crate::server::state::AppState,
     catalog_id: &str,
-    action: crate::remote_audit::AuditAction,
+    action: psf_guard_core::remote_audit::AuditAction,
     result: &Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError>,
 ) {
-    use crate::remote_audit::{AuditOutcome, AuditRecord};
+    use psf_guard_core::remote_audit::{AuditOutcome, AuditRecord};
     // Busy is neither the client's action failing nor a refusal: it retries.
     if matches!(result, Err(AppError::Busy(_))) {
         return;
@@ -339,7 +339,9 @@ async fn receive_image(
         ));
     }
     let calibration_kind = calibration::kind_from_meta(&frame);
-    if frame.class.kind == crate::image_io::FrameKind::Integration && calibration_kind.is_none() {
+    if frame.class.kind == psf_studio_core::image_io::FrameKind::Integration
+        && calibration_kind.is_none()
+    {
         return Err(AppError::BadRequest(
             "uploaded image is a stack, not a single exposure; upload light frames or calibration frames"
                 .into(),
@@ -425,7 +427,7 @@ async fn receive_image(
     // Its rig's flats once uploads pause and grading is done, or, for a
     // light, the lights shot during a change.
     {
-        use crate::calibration::flat_groups::job::{Rigs, Scope};
+        use psf_stacking::calibration::flat_groups::job::{Rigs, Scope};
         let response = &published.response;
         let scope = match &response.calibration {
             Some(calibration) => Scope::flats(Rigs::of([calibration.rig_uuid.clone()])),
@@ -672,7 +674,7 @@ fn publish_and_import(
                         // another: almost always a client pointed at the
                         // wrong database. Say which, so the operator can
                         // fix the plugin rather than wonder why nothing lands.
-                        let known = crate::calibration::known_rigs(&connection)
+                        let known = psf_stacking::calibration::known_rigs(&connection)
                             .map(|rigs| {
                                 rigs.iter()
                                     .map(|rig| rig.name.clone())
@@ -783,17 +785,19 @@ fn removed_light(
         }
         _ => false,
     };
-    let deleted =
-        crate::commands::project_removal::deleted_project_frames_named(connection, filename)
-            .map_err(AppError::db)?;
+    let deleted = psf_guard_core::commands::project_removal::deleted_project_frames_named(
+        connection, filename,
+    )
+    .map_err(AppError::db)?;
     if let Some((project, _)) = deleted.iter().find(|(_, at)| same_frame(*at)) {
         return Ok(RemovedLight::Refused(deleted_project_refusal(
             filename, project,
         )));
     }
-    let rejects =
-        crate::commands::reject_removal::removed_reject_capture_times(connection, filename)
-            .map_err(AppError::db)?;
+    let rejects = psf_guard_core::commands::reject_removal::removed_reject_capture_times(
+        connection, filename,
+    )
+    .map_err(AppError::db)?;
     if rejects.iter().any(|at| same_frame(*at)) {
         return Ok(RemovedLight::Refused(removed_reject_refusal(filename)));
     }
@@ -944,7 +948,7 @@ fn upload_relative_destination(
         }
     }
 
-    crate::remote_upload_template::validate_directory_template(&directory_layout.template)
+    psf_guard_core::remote_upload_template::validate_directory_template(&directory_layout.template)
         .map_err(|error| {
             AppError::InternalError(format!("invalid configured remote upload layout: {error}"))
         })?;
@@ -1307,7 +1311,7 @@ pub(super) fn upload_directory_component(value: &str, fallback: &str) -> String 
     } else {
         value
     };
-    let mut cleaned = crate::commands::export::sanitize_component(value);
+    let mut cleaned = psf_guard_core::commands::export::sanitize_component(value);
     if cleaned.len() > MAX_UPLOAD_DIRECTORY_COMPONENT_BYTES {
         let mut end = MAX_UPLOAD_DIRECTORY_COMPONENT_BYTES;
         while !cleaned.is_char_boundary(end) {
@@ -1521,11 +1525,12 @@ fn find_resolution(
             .map_err(|error| {
             AppError::DatabaseError(format!("resolving the synced upload target: {error:#}"))
         })?;
-    let guid_column = if crate::db::SchemaCapabilities::detect(connection).has_acquiredimage_guid {
-        "ai.guid"
-    } else {
-        "NULL"
-    };
+    let guid_column =
+        if psf_stacking::db::SchemaCapabilities::detect(connection).has_acquiredimage_guid {
+            "ai.guid"
+        } else {
+            "NULL"
+        };
     let mut statement = connection
         .prepare(&format!(
             "SELECT ai.Id, ai.metadata, ai.acquireddate, ai.filtername, {guid_column},
@@ -1741,7 +1746,9 @@ fn light_capture_identity(
         .filter(|value| !value.trim().is_empty())
         .or_else(|| metadata.and_then(|value| metadata_text(value, "FilterName")));
     let filter_identity = match (expected_filter, frame.filter.as_deref()) {
-        (Some(expected), Some(actual)) if crate::utils::filter_names_match(expected, actual) => {
+        (Some(expected), Some(actual))
+            if psf_stacking::utils::filter_names_match(expected, actual) =>
+        {
             CaptureIdentity::Match
         }
         (Some(_), Some(_)) => CaptureIdentity::Mismatch,
@@ -1930,7 +1937,7 @@ pub(crate) enum MappedLightFile {
 pub(crate) fn resolve_mapped_light_file(
     connection: &rusqlite::Connection,
     registered_roots: &[PathBuf],
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
 ) -> Result<MappedLightFile, AppError> {
     if !table_exists(connection, "psf_guard_remote_image_file")? {
         return Ok(MappedLightFile::Absent);
@@ -2245,7 +2252,7 @@ fn require_database_identity(headers: &HeaderMap, database_id: &str) -> Result<(
 
 fn require_bearer_token(
     headers: &HeaderMap,
-    config: &crate::db_registry::RemoteImageUploadConfig,
+    config: &psf_guard_core::db_registry::RemoteImageUploadConfig,
 ) -> Result<(), AppError> {
     let token = headers
         .get(AUTHORIZATION)
@@ -2295,10 +2302,10 @@ fn validate_filename(filename: &str) -> Result<(), AppError> {
             "image filename is not filesystem-safe".into(),
         ));
     }
-    if !crate::image_io::is_image_path(Path::new(filename)) {
+    if !psf_studio_core::image_io::is_image_path(Path::new(filename)) {
         return Err(AppError::BadRequest(format!(
             "remote image upload accepts only {} files",
-            crate::image_io::IMAGE_EXTENSIONS
+            psf_studio_core::image_io::IMAGE_EXTENSIONS
                 .iter()
                 .map(|extension| format!(".{extension}"))
                 .collect::<Vec<_>>()
@@ -2354,7 +2361,7 @@ mod tests {
     fn skipped_import_accepts_scheduler_row_that_appeared_after_publish() {
         let temp = tempfile::tempdir().unwrap();
         let database_path = temp.path().join("scheduler.sqlite");
-        crate::ts_schema::create_fresh_db(&database_path).unwrap();
+        psf_stacking::ts_schema::create_fresh_db(&database_path).unwrap();
         let connection = rusqlite::Connection::open(&database_path).unwrap();
         ensure_remote_upload_provenance_schema(&connection).unwrap();
         connection
@@ -2481,7 +2488,7 @@ mod tests {
     fn project_token_uses_the_same_coordinate_aware_target_match() {
         let temp = tempfile::tempdir().unwrap();
         let database_path = temp.path().join("scheduler.sqlite");
-        crate::ts_schema::create_fresh_db(&database_path).unwrap();
+        psf_stacking::ts_schema::create_fresh_db(&database_path).unwrap();
         let connection = rusqlite::Connection::open(database_path).unwrap();
         connection
             .execute_batch(

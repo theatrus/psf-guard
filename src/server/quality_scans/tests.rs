@@ -7,7 +7,7 @@ use std::time::Duration;
 fn catalog(directory: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
     let path = directory.join("catalog.sqlite");
     let conn = rusqlite::Connection::open(&path).unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch(
         "INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Project','profile','project-one');
          INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid)

@@ -2,13 +2,13 @@
 //! measurements make: applied, in conflict with a camera-side change,
 //! orphaned, in the cache keys, and carried by a sync.
 
-use crate::calibration::flat_groups::model::{HandEdge, Placement, Side};
-use crate::calibration::flat_groups::overrides::{
+use psf_stacking::calibration::flat_groups::model::{HandEdge, Placement, Side};
+use psf_stacking::calibration::flat_groups::overrides::{
     GroupChoice, GroupOverrideRow, LightChoice, LightChoiceRow, OverrideStatus, GROUP_CHOICE_KEY,
 };
-use crate::calibration::flat_groups::store::ResponseRow;
-use crate::calibration::flat_groups::{override_store, FlatBasis};
-use crate::calibration::{import_calibration_frames, select_for_light, CalibrationFrame};
+use psf_stacking::calibration::flat_groups::store::ResponseRow;
+use psf_stacking::calibration::flat_groups::{override_store, FlatBasis};
+use psf_stacking::calibration::{import_calibration_frames, select_for_light, CalibrationFrame};
 use psf_stacking::frame_headers::{read_frame_meta, FrameMeta};
 use psf_stacking::test_support::write_frame_with;
 use rusqlite::Connection;
@@ -60,11 +60,11 @@ fn catalog(dir: &Path, oiii: bool, changed: &'static [&'static str]) -> Connecti
     }
     let path = dir.join("catalog.sqlite");
     let mut conn = Connection::open(&path).unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     let tx = conn.transaction().unwrap();
     import_calibration_frames(&tx, &frames, Some("profile")).unwrap();
     tx.commit().unwrap();
-    crate::calibration::flat_groups::testing::measure_as(
+    psf_stacking::calibration::flat_groups::testing::measure_as(
         &conn,
         |a: &ResponseRow, b: &ResponseRow| {
             let after = |row: &ResponseRow| row.captured_first.unwrap() > CHANGE_AT;
@@ -128,7 +128,7 @@ fn nights(frames: &[CalibrationFrame]) -> Vec<String> {
 
 /// The Ha family's session shot on `night`: its first flat and session key.
 fn session(conn: &Connection, filter: &str, night: &str) -> (String, String) {
-    let book = crate::calibration::flat_groups::load_book(conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(conn).unwrap();
     let session = book
         .sessions
         .iter()
@@ -141,7 +141,7 @@ fn session(conn: &Connection, filter: &str, night: &str) -> (String, String) {
 }
 
 fn family_of(conn: &Connection, filter: &str) -> (String, String) {
-    let book = crate::calibration::flat_groups::load_book(conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(conn).unwrap();
     let family = book
         .families
         .iter()
@@ -184,7 +184,7 @@ fn group_choice(
 }
 
 fn ha_groups(conn: &Connection) -> Vec<Vec<String>> {
-    let book = crate::calibration::flat_groups::load_book(conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(conn).unwrap();
     let family = book
         .families
         .iter()
@@ -204,7 +204,7 @@ fn ha_groups(conn: &Connection) -> Vec<Vec<String>> {
 
 fn side_choice(
     light_guid: &str,
-    event: &crate::calibration::flat_groups::model::Event,
+    event: &psf_stacking::calibration::flat_groups::model::Event,
     side: Option<LightChoice>,
     at: i64,
 ) -> LightChoiceRow {
@@ -228,7 +228,7 @@ fn a_split_by_hand_starts_a_group_where_the_nights_measure_alike() {
     let temp = tempfile::tempdir().unwrap();
     let conn = catalog(temp.path(), false, &[]);
     assert_eq!(ha_groups(&conn), [NIGHTS.to_vec()], "alike: one group");
-    assert!(crate::calibration::flat_groups::load_book(&conn)
+    assert!(psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .events
         .is_empty());
@@ -238,7 +238,7 @@ fn a_split_by_hand_starts_a_group_where_the_nights_measure_alike() {
         ha_groups(&conn),
         [vec![NIGHTS[0], NIGHTS[1]], vec![NIGHTS[2]]]
     );
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     let state = &book.overrides[0];
     assert_eq!(state.status, OverrideStatus::Applied { agrees: false });
     let edge = &book.boundaries[state.boundaries[0]];
@@ -266,7 +266,7 @@ fn a_split_by_hand_starts_a_group_where_the_nights_measure_alike() {
     // Reset: the measurements group again.
     group_choice(&conn, "Ha", None, NIGHTS[2], None, 200);
     assert_eq!(ha_groups(&conn), [NIGHTS.to_vec()]);
-    assert!(crate::calibration::flat_groups::load_book(&conn)
+    assert!(psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .overrides
         .is_empty());
@@ -296,7 +296,7 @@ fn a_join_by_hand_merges_two_groups_that_measure_apart() {
         100,
     );
     assert_eq!(ha_groups(&conn), [NIGHTS.to_vec()]);
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert_eq!(
         book.overrides[0].status,
         OverrideStatus::Applied { agrees: false }
@@ -327,7 +327,7 @@ fn a_join_across_a_camera_side_change_shows_the_conflict_and_drops_neither() {
     let _settings = settings_lock();
     let temp = tempfile::tempdir().unwrap();
     let conn = catalog(temp.path(), true, &["Ha", "OIII"]);
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert_eq!(book.events.len(), 1);
     assert!(book.events[0].camera_side, "seen in Ha and OIII");
 
@@ -339,7 +339,7 @@ fn a_join_across_a_camera_side_change_shows_the_conflict_and_drops_neither() {
         Some(NIGHTS[1]),
         100,
     );
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     // The join holds: Ha's flats are one group.
     assert_eq!(ha_groups(&conn), [NIGHTS.to_vec()]);
     // And so does the change: still camera side, still applying to Ha.
@@ -363,7 +363,7 @@ fn a_side_chosen_by_hand_wins_over_time_session_and_pixels() {
     let conn = catalog(temp.path(), false, &["Ha"]);
     let inside = light(temp.path(), &conn, 1, "2026-09-16T04:00:00", "g-1");
     let before = light(temp.path(), &conn, 2, "2026-09-11T04:00:00", "g-2");
-    let event = crate::calibration::flat_groups::load_book(&conn)
+    let event = psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .events[0]
         .clone();
@@ -391,25 +391,25 @@ fn a_side_chosen_by_hand_wins_over_time_session_and_pixels() {
         assert_eq!(selected.flat_choices[0].orphaned, None);
         // An export (and so WBPP) takes the flats a stack takes.
         let delivered: std::collections::BTreeSet<String> =
-            crate::calibration::delivery_selection(selected)
+            psf_stacking::calibration::delivery_selection(selected)
                 .flat
                 .iter()
                 .map(|f| f.frame_uuid.clone())
                 .collect();
-        let export = crate::calibration::export_destinations(
+        let export = psf_stacking::calibration::export_destinations(
             &conn,
             light,
             "Target",
             None,
-            crate::commands::export::ExportLayout::Standard,
-            &crate::calibration::Nights::load(&conn),
+            psf_guard_core::commands::export::ExportLayout::Standard,
+            &psf_stacking::calibration::Nights::load(&conn),
             false,
         )
         .unwrap();
         let exported: std::collections::BTreeSet<String> = export
             .items
             .iter()
-            .filter(|(kind, _, _)| *kind == crate::calibration::CalibrationKind::Flat)
+            .filter(|(kind, _, _)| *kind == psf_stacking::calibration::CalibrationKind::Flat)
             .map(|(_, f, _)| f.frame_uuid.clone())
             .collect();
         assert_eq!(delivered, exported);
@@ -452,7 +452,7 @@ fn a_group_chosen_by_hand_gives_its_flats_over_every_change() {
     assert!(matches!(selected.flat_basis, FlatBasis::Group { .. }));
     assert_eq!(
         selected.flat_family.as_ref().map(|f| f.basis.clone()),
-        Some(crate::calibration::flat_groups::lights::FamilyBasis::Person)
+        Some(psf_stacking::calibration::flat_groups::lights::FamilyBasis::Person)
     );
 }
 
@@ -462,7 +462,7 @@ fn a_choice_whose_change_or_flats_are_gone_is_kept_and_shown_not_applied() {
     let temp = tempfile::tempdir().unwrap();
     let conn = catalog(temp.path(), false, &["Ha"]);
     let inside = light(temp.path(), &conn, 1, "2026-09-16T04:00:00", "g-1");
-    let event = crate::calibration::flat_groups::load_book(&conn)
+    let event = psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .events[0]
         .clone();
@@ -513,7 +513,7 @@ fn a_choice_whose_change_or_flats_are_gone_is_kept_and_shown_not_applied() {
         },
     )
     .unwrap();
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert!(matches!(
         book.overrides[0].status,
         OverrideStatus::Orphaned { .. }
@@ -528,15 +528,15 @@ fn choices_are_in_every_cache_key_and_stacks_change_only_with_their_flats() {
     let temp = tempfile::tempdir().unwrap();
     let conn = catalog(temp.path(), false, &["Ha"]);
     let after = light(temp.path(), &conn, 1, "2026-09-21T04:00:00", "g-1");
-    let event = crate::calibration::flat_groups::load_book(&conn)
+    let event = psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .events[0]
         .clone();
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
-    let health = crate::calibration::health::library_digest(&conn).unwrap();
-    let scope = crate::calibration::project_scope::catalog_revision(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
+    let health = psf_stacking::calibration::health::library_digest(&conn).unwrap();
+    let scope = psf_stacking::calibration::project_scope::catalog_revision(&conn).unwrap();
     let stack = |conn: &Connection| {
-        crate::calibration::selection_hash(&select_for_light(conn, &after).unwrap(), false)
+        psf_stacking::calibration::selection_hash(&select_for_light(conn, &after).unwrap(), false)
     };
     let first = stack(&conn);
 
@@ -548,15 +548,15 @@ fn choices_are_in_every_cache_key_and_stacks_change_only_with_their_flats() {
     .unwrap();
     assert!(!std::sync::Arc::ptr_eq(
         &book,
-        &crate::calibration::flat_groups::load_book(&conn).unwrap()
+        &psf_stacking::calibration::flat_groups::load_book(&conn).unwrap()
     ));
     assert_ne!(
         health,
-        crate::calibration::health::library_digest(&conn).unwrap()
+        psf_stacking::calibration::health::library_digest(&conn).unwrap()
     );
     assert_ne!(
         scope,
-        crate::calibration::project_scope::catalog_revision(&conn).unwrap()
+        psf_stacking::calibration::project_scope::catalog_revision(&conn).unwrap()
     );
     assert_eq!(stack(&conn), first, "same flats, same stack");
 
@@ -575,7 +575,7 @@ fn choices_travel_with_a_sync_and_the_newer_wins() {
     let temp = tempfile::tempdir().unwrap();
     let source = catalog(temp.path(), false, &["Ha"]);
     light(temp.path(), &source, 1, "2026-09-16T04:00:00", "g-1");
-    let event = crate::calibration::flat_groups::load_book(&source)
+    let event = psf_stacking::calibration::flat_groups::load_book(&source)
         .unwrap()
         .events[0]
         .clone();
@@ -604,7 +604,7 @@ fn choices_travel_with_a_sync_and_the_newer_wins() {
         .unwrap();
     let sync = |destination: &mut Connection| {
         let tx = destination.transaction().unwrap();
-        let outcome = crate::calibration::sync_library(&source, &tx).unwrap();
+        let outcome = psf_stacking::calibration::sync_library(&source, &tx).unwrap();
         tx.commit().unwrap();
         outcome.choices
     };
@@ -654,7 +654,7 @@ fn a_split_by_hand_places_lights_by_time_at_the_start_of_its_later_night() {
     let conn = catalog(temp.path(), false, &[]);
     let between = light(temp.path(), &conn, 1, "2026-09-16T04:00:00", "g-1");
     group_choice(&conn, "Ha", Some(GroupChoice::Split), NIGHTS[2], None, 100);
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     let event = &book.events[0];
     assert!(event.by_hand);
     assert!(!event.within_flat_run, "a moment, not a narrow window");
@@ -666,7 +666,7 @@ fn a_split_by_hand_places_lights_by_time_at_the_start_of_its_later_night() {
     assert_eq!(event.start, book.night_start(later));
     assert!(event.start <= book.sessions[later].first);
     assert!(event.start > book.sessions[later].first - 86_400);
-    let local = crate::calibration::Nights::load(&conn);
+    let local = psf_stacking::calibration::Nights::load(&conn);
     let rig = &book.sessions[later].row.rig_uuid;
     let night = local.night_of_frame(rig, &frame, book.sessions[later].first);
     assert_eq!(local.night_of_frame(rig, &frame, event.start), night);
@@ -685,24 +685,24 @@ fn a_split_by_hand_never_carries_an_alike_range() {
     let _settings = settings_lock();
     let temp = tempfile::tempdir().unwrap();
     let conn = catalog(temp.path(), true, &["Ha", "OIII"]);
-    let limits = |book: &crate::calibration::flat_groups::model::Book| {
+    let limits = |book: &psf_stacking::calibration::flat_groups::model::Book| {
         book.limits(&book.events[0].rig_uuid).unwrap()
     };
-    let ha_edge = |book: &crate::calibration::flat_groups::model::Book| {
+    let ha_edge = |book: &psf_stacking::calibration::flat_groups::model::Book| {
         book.families
             .iter()
             .find(|f| f.filter.as_deref() == Some("Ha"))
             .unwrap()
             .boundaries[0]
     };
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert!(
         book.carries_angle_term(ha_edge(&book), &limits(&book)),
         "camera-side dust carries a range"
     );
     // The same edge, split by hand as well: the person's word carries none.
     group_choice(&conn, "Ha", Some(GroupChoice::Split), NIGHTS[2], None, 100);
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert_eq!(
         book.overrides[0].status,
         OverrideStatus::Applied { agrees: true }
@@ -763,7 +763,7 @@ fn a_light_without_a_choice_does_not_take_another_lights_choice_by_file_name() {
     let chosen = light_named(&a, &conn, 1, "Ha_0001.fits", "2026-09-16T04:00:00", "g-1");
     // Shot well before the change, with no choice of its own.
     let other = light_named(&b, &conn, 2, "Ha_0001.fits", "2026-09-11T04:00:00", "g-2");
-    let event = crate::calibration::flat_groups::load_book(&conn)
+    let event = psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .events[0]
         .clone();
@@ -806,7 +806,7 @@ fn a_split_on_a_merged_flat_still_syncs_to_its_keeper() {
         100,
     );
     let (anchor, _) = session(&source, "Ha", NIGHTS[2]);
-    let book = crate::calibration::flat_groups::load_book(&source).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&source).unwrap();
     let session = book.session_of_frame(&anchor).unwrap();
     let keeper = book.sessions[session].row.frame_uuids[1].clone();
 
@@ -831,7 +831,7 @@ fn a_split_on_a_merged_flat_still_syncs_to_its_keeper() {
         )
         .unwrap();
     let tx = destination.transaction().unwrap();
-    let outcome = crate::calibration::sync_library(&source, &tx).unwrap();
+    let outcome = psf_stacking::calibration::sync_library(&source, &tx).unwrap();
     tx.commit().unwrap();
     assert_eq!(outcome.choices.flat_groups, 1, "the split was dropped");
 }
@@ -846,7 +846,7 @@ fn the_bulk_side_moves_only_lights_shot_during_the_change() {
     let conn = catalog(temp.path(), false, &["Ha"]);
     light(temp.path(), &conn, 1, "2026-09-16T04:00:00", "g-1");
     let before = light(temp.path(), &conn, 2, "2026-09-11T04:00:00", "g-2");
-    let event = crate::calibration::flat_groups::load_book(&conn)
+    let event = psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .events[0]
         .clone();
@@ -898,10 +898,10 @@ fn keeping_out_a_splits_first_flat_does_not_orphan_it() {
     let conn = catalog(temp.path(), false, &[]);
     group_choice(&conn, "Ha", Some(GroupChoice::Split), NIGHTS[2], None, 100);
     let (anchor, old_key) = session(&conn, "Ha", NIGHTS[2]);
-    crate::calibration::set_overrides(
+    psf_stacking::calibration::set_overrides(
         &conn,
         std::slice::from_ref(&anchor),
-        Some(crate::calibration::QualityOverride::Exclude),
+        Some(psf_stacking::calibration::QualityOverride::Exclude),
     )
     .unwrap();
     // The pass measures the session again, without that flat.
@@ -909,10 +909,10 @@ fn keeping_out_a_splits_first_flat_does_not_orphan_it() {
         "DELETE FROM psf_guard_flat_response; DELETE FROM psf_guard_flat_comparison;",
     )
     .unwrap();
-    crate::calibration::flat_groups::testing::measure_as(&conn, |_, _| 0.0);
+    psf_stacking::calibration::flat_groups::testing::measure_as(&conn, |_, _| 0.0);
     let (_, new_key) = session(&conn, "Ha", NIGHTS[2]);
     assert_ne!(new_key, old_key, "the session is named anew");
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert_eq!(
         book.overrides[0].status,
         OverrideStatus::Applied { agrees: false },
@@ -939,7 +939,7 @@ fn a_side_for_a_light_the_change_does_not_reach_is_refused() {
         [CHANGE_AT],
     )
     .unwrap();
-    let event = crate::calibration::flat_groups::load_book(&conn)
+    let event = psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .events[0]
         .clone();
@@ -988,7 +988,7 @@ fn angled_flats(dir: &Path, night: &str, angle: f64, hour: u32) -> Vec<FrameMeta
 
 fn angled_catalog(dir: &Path, frames: &[FrameMeta]) -> Connection {
     let mut conn = Connection::open(dir.join("catalog.sqlite")).unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     let tx = conn.transaction().unwrap();
     import_calibration_frames(&tx, frames, Some("profile")).unwrap();
     tx.commit().unwrap();
@@ -996,7 +996,7 @@ fn angled_catalog(dir: &Path, frames: &[FrameMeta]) -> Connection {
 }
 
 fn split_at(conn: &Connection, session: usize) -> Vec<String> {
-    let book = crate::calibration::flat_groups::load_book(conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(conn).unwrap();
     let family = book
         .families
         .iter()
@@ -1039,7 +1039,7 @@ fn the_night_fallback_does_not_move_a_split_to_another_angle() {
     }
     let conn = angled_catalog(dir, &frames);
     let measure = |conn: &Connection| {
-        crate::calibration::flat_groups::testing::measure_as(
+        psf_stacking::calibration::flat_groups::testing::measure_as(
             conn,
             |a: &ResponseRow, b: &ResponseRow| {
                 if a.rotation != b.rotation {
@@ -1051,7 +1051,7 @@ fn the_night_fallback_does_not_move_a_split_to_another_angle() {
         )
     };
     measure(&conn);
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert_eq!(book.families.len(), 2, "two angles measure apart");
     let anchor_session = book
         .sessions
@@ -1060,10 +1060,10 @@ fn the_night_fallback_does_not_move_a_split_to_another_angle() {
         .unwrap();
     let zero_frames = split_at(&conn, anchor_session);
     // Keep out the whole 0° session of that night.
-    crate::calibration::set_overrides(
+    psf_stacking::calibration::set_overrides(
         &conn,
         &zero_frames,
-        Some(crate::calibration::QualityOverride::Exclude),
+        Some(psf_stacking::calibration::QualityOverride::Exclude),
     )
     .unwrap();
     conn.execute_batch(
@@ -1071,7 +1071,7 @@ fn the_night_fallback_does_not_move_a_split_to_another_angle() {
     )
     .unwrap();
     measure(&conn);
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     let state = &book.overrides[0];
     if let OverrideStatus::Applied { .. } = state.status {
         let edge = &book.boundaries[state.boundaries[0]];
@@ -1103,8 +1103,8 @@ fn a_same_night_split_falls_at_the_later_sessions_first_flat() {
     );
     frames.extend(angled_flats(dir, NIGHTS[2], 0.0, 20));
     let conn = angled_catalog(dir, &frames);
-    crate::calibration::flat_groups::testing::measure_as(&conn, |_, _| 0.0);
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    psf_stacking::calibration::flat_groups::testing::measure_as(&conn, |_, _| 0.0);
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert_eq!(book.families.len(), 1, "alike: one family");
     let later = book
         .sessions
@@ -1121,7 +1121,7 @@ fn a_same_night_split_falls_at_the_later_sessions_first_flat() {
         book.sessions[earlier].row.night
     );
     split_at(&conn, later);
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert_eq!(book.events.len(), 1, "{:?}", book.overrides);
     let event = &book.events[0];
     assert!(event.by_hand);
@@ -1148,7 +1148,7 @@ fn a_light_saved_minutes_after_it_began_still_finds_its_choice() {
         [began + 305],
     )
     .unwrap();
-    let event = crate::calibration::flat_groups::load_book(&conn)
+    let event = psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .events[0]
         .clone();
@@ -1175,7 +1175,7 @@ fn one_light_outside_a_change_takes_a_side_only_of_a_change_its_panel_offers() {
     let temp = tempfile::tempdir().unwrap();
     let conn = catalog(temp.path(), false, &["Ha"]);
     light(temp.path(), &conn, 2, "2026-09-11T04:00:00", "g-2");
-    let event = crate::calibration::flat_groups::load_book(&conn)
+    let event = psf_stacking::calibration::flat_groups::load_book(&conn)
         .unwrap()
         .events[0]
         .clone();
@@ -1207,13 +1207,13 @@ fn a_split_by_hand_never_joins_a_measured_change_through_a_shared_spot() {
         frames.extend(flats(temp.path(), "OIII", night));
     }
     let mut conn = Connection::open(temp.path().join("catalog.sqlite")).unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     let tx = conn.transaction().unwrap();
     import_calibration_frames(&tx, &frames, Some("profile")).unwrap();
     tx.commit().unwrap();
     // OIII measures new dust across the change; Ha shows the same shadow,
     // under its limit, so its nights stay one group.
-    crate::calibration::flat_groups::testing::measure_as(
+    psf_stacking::calibration::flat_groups::testing::measure_as(
         &conn,
         |a: &ResponseRow, b: &ResponseRow| {
             let after = |row: &ResponseRow| row.captured_first.unwrap() > CHANGE_AT;
@@ -1224,12 +1224,12 @@ fn a_split_by_hand_never_joins_a_measured_change_through_a_shared_spot() {
             }
         },
     );
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert_eq!(book.events.len(), 1, "{:?}", book.events);
     // A person splits Ha at the same change: their split is a change of its
     // own, not a member of the measured one, though the shadow is shared.
     group_choice(&conn, "Ha", Some(GroupChoice::Split), NIGHTS[2], None, 100);
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     assert_eq!(book.events.len(), 2, "{:?}", book.events);
     let by_hand: Vec<_> = book.events.iter().filter(|event| event.by_hand).collect();
     assert_eq!(by_hand.len(), 1, "{:?}", book.events);

@@ -15,7 +15,6 @@ use super::storage::{
     persist_latest_color,
 };
 use super::{emission, StackColorCatalog, StackColorJob, StackColorRequest};
-use crate::file_body::file_body;
 use crate::server::extract::DbContext;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
@@ -26,6 +25,7 @@ use axum::response::Response;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::file_body::file_body;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -257,10 +257,10 @@ pub async fn get_stack_color_solution(
 pub async fn read_stack_color_window(
     ctx: DbContext,
     Path((_db_id, job_id)): Path<(String, String)>,
-    Query(window): Query<crate::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     super::super::validate_job_id(&job_id)?;
-    crate::pixel_window::read(
+    psf_guard_core::pixel_window::read(
         color_fits_path(ctx.catalog().stack_root.as_path(), &job_id),
         window,
     )

@@ -36,7 +36,7 @@ impl<S: StackHost> Copy for ColorStep<'_, S> {}
 /// it is.
 pub(super) fn run_channel_tools<S: StackHost>(
     step: ColorStep<'_, S>,
-    pool: &crate::concurrency::ComputePool,
+    pool: &psf_stacking::concurrency::ComputePool,
     frames: &mut BTreeMap<StackColorRole, FitsFrame>,
     rc_astro_schemas: &BTreeMap<StackColorRole, Vec<(String, seiza_stacking::ExternalToolSchema)>>,
     rc_astro_chains: &BTreeMap<StackColorRole, Vec<String>>,
@@ -174,7 +174,7 @@ pub(super) fn run_channel_tools<S: StackHost>(
         let steps = config.steps.len();
         let outcome = pool.install(|| {
             crate::server::stack_preview::color_steps::run_tool_chain(
-                crate::workers::rc_astro::RcAstroRunner {
+                psf_guard_core::workers::rc_astro::RcAstroRunner {
                     workers: state.workers(),
                     person: !job.automatic,
                 },
@@ -236,7 +236,7 @@ pub(super) fn run_channel_tools<S: StackHost>(
 /// channels as one three-channel image, and put each channel back. Every
 /// step is cached under `plan.chain`, so a stop keeps the finished ones.
 pub(super) fn run_color_rc_astro<S: StackHost>(
-    workers: &crate::workers::Workers,
+    workers: &psf_guard_core::workers::Workers,
     step: ColorStep<'_, S>,
     plan: &ColorRcAstroPlan,
     config: &super::super::rc_astro::RcAstroProcessing,
@@ -285,7 +285,7 @@ pub(super) fn run_color_rc_astro<S: StackHost>(
         None,
     );
     let outcome = super::super::rc_astro::apply_rc_astro(
-        crate::workers::rc_astro::RcAstroRunner {
+        psf_guard_core::workers::rc_astro::RcAstroRunner {
             workers,
             person: !job.automatic,
         },

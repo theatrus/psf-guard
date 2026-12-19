@@ -72,7 +72,7 @@ pub async fn analyze_sequence(
                 .as_ref()
                 .is_none_or(|target_ids| target_ids.contains(&image.target_id))
                 && filter_name.as_ref().is_none_or(|filter| {
-                    crate::utils::filter_names_match(&image.filter_name, filter)
+                    psf_stacking::utils::filter_names_match(&image.filter_name, filter)
                 })
         }) {
             expected_by_image.insert(
@@ -187,7 +187,7 @@ pub async fn analyze_sequence(
             let group = (
                 img.target_id,
                 target_name.clone(),
-                crate::utils::normalized_filter_name(&img.filter_name),
+                psf_stacking::utils::normalized_filter_name(&img.filter_name),
             );
             display_filter_names
                 .entry(group.clone())
@@ -304,7 +304,10 @@ pub async fn get_image_quality(
             .into_iter()
             .filter(|(img, _, _)| {
                 img.target_id == target_image.target_id
-                    && crate::utils::filter_names_match(&img.filter_name, &target_image.filter_name)
+                    && psf_stacking::utils::filter_names_match(
+                        &img.filter_name,
+                        &target_image.filter_name,
+                    )
             })
             .collect();
         let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)

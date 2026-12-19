@@ -3,7 +3,7 @@ use super::*;
 fn catalog() -> (tempfile::TempDir, Connection) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("catalog.sqlite");
-    crate::ts_schema::create_fresh_db(&path).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&path).unwrap();
     let conn = Connection::open(path).unwrap();
     conn.execute_batch("INSERT INTO project(Id,profileId,name,guid) VALUES(1,'p','M42','project-guid');
         INSERT INTO target(Id,name,active,epochcode,projectid,guid) VALUES(1,'M42',1,0,1,'target-guid');

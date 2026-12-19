@@ -28,12 +28,12 @@ use super::{
     LatestStackPreviews, StackChannelKey, StackGroupState, StackJobState, StackPreviewJob,
     StackPreviewRequest, StackScoringSettings,
 };
-use crate::db::Database;
-use crate::models::AcquiredImage;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use psf_guard_api::error::AppError;
 use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
+use psf_stacking::db::Database;
+use psf_stacking::models::AcquiredImage;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -128,7 +128,7 @@ impl Default for AutomationPolicy {
 impl AutomationPolicy {
     /// The policy a registry's stack settings choose, with the default for
     /// each choice they leave out.
-    pub fn from_settings(settings: &crate::db_registry::StackAutomationSettings) -> Self {
+    pub fn from_settings(settings: &psf_guard_core::db_registry::StackAutomationSettings) -> Self {
         let defaults = Self::default();
         Self {
             enabled: settings.automatic_previews.unwrap_or(defaults.enabled),
@@ -180,7 +180,9 @@ pub fn configure(policy: AutomationPolicy) {
 }
 
 /// The registry's stored choice, or the default when it stores none.
-pub fn configure_from_registry(settings: Option<&crate::db_registry::StackAutomationSettings>) {
+pub fn configure_from_registry(
+    settings: Option<&psf_guard_core::db_registry::StackAutomationSettings>,
+) {
     super::method::configure(
         settings
             .and_then(|settings| settings.method)
@@ -522,10 +524,10 @@ impl AutomaticStackRefresh {
 
 /// Run the scheduler until the server stops.
 pub fn spawn<S: StackHost>(state: Arc<S>) -> tokio::task::JoinHandle<()> {
-    crate::schedule::every(
+    psf_guard_core::schedule::every(
         &state,
         "stack refresh scheduler",
-        crate::schedule::Every::period(TICK),
+        psf_guard_core::schedule::Every::period(TICK),
         |state| async move {
             // Refreshes first: a build they start keeps re-applies waiting.
             if ENABLED.load(Ordering::Relaxed) {
@@ -1202,7 +1204,7 @@ fn plan_refresh_mode(
         })
         .collect::<HashMap<_, _>>();
     // Read once, so every channel of the refresh scores the same way.
-    let scoring = crate::scoring_defaults::current();
+    let scoring = psf_guard_core::scoring_defaults::current();
     let mut request =
         refresh_request(&latest, &[], &scoring).unwrap_or_else(|| StackPreviewRequest {
             mosaic: false,
@@ -1210,7 +1212,7 @@ fn plan_refresh_mode(
             accepted_only: false,
             force: false,
             north_up: false,
-            calibration: crate::calibration::CalibrationMode::Auto,
+            calibration: psf_stacking::calibration::CalibrationMode::Auto,
             calibration_overrides: Vec::new(),
             order: Default::default(),
             scoring: scoring_overrides(&scoring),
@@ -1330,7 +1332,7 @@ pub(super) fn refresh_request(
         BTreeMap::new();
     for group in &latest.groups {
         let mode = group.group.calibration.mode;
-        if mode == crate::calibration::CalibrationMode::Auto {
+        if mode == psf_stacking::calibration::CalibrationMode::Auto {
             continue;
         }
         let key = group
@@ -1362,7 +1364,7 @@ pub(super) fn refresh_request(
         accepted_only: newest.accepted_only,
         force: false,
         north_up,
-        calibration: crate::calibration::CalibrationMode::Auto,
+        calibration: psf_stacking::calibration::CalibrationMode::Auto,
         calibration_overrides: calibration_overrides.into_values().collect(),
         order: newest.order,
         // The server's scoring defaults, not the card's: a card built with
@@ -1678,10 +1680,10 @@ mod tests {
         target_id: i32,
         filter: &str,
         created: i64,
-        mode: crate::calibration::CalibrationMode,
+        mode: psf_stacking::calibration::CalibrationMode,
         north_up: bool,
     ) -> serde_json::Value {
-        let calibration = serde_json::to_value(crate::calibration::AppliedCalibration {
+        let calibration = serde_json::to_value(psf_stacking::calibration::AppliedCalibration {
             mode,
             ..Default::default()
         })
@@ -1717,7 +1719,7 @@ mod tests {
         let old = BUILD_NEW_CHANNELS.swap(false, Ordering::Relaxed);
         let directory = tempfile::tempdir().unwrap();
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch("INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Heart','profile','heart');
             INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid) VALUES(1,'Panel 1',1,1,10,20,0,0,100,'panel-1'),(2,'Panel 2',1,1,11,20,0,0,100,'panel-2');
             CREATE TABLE psf_guard_project_processing(project_key TEXT PRIMARY KEY,split_exposure_groups INTEGER NOT NULL,split_chosen INTEGER);
@@ -1729,7 +1731,7 @@ mod tests {
             -1,
             "Ha",
             10,
-            crate::calibration::CalibrationMode::Auto,
+            psf_stacking::calibration::CalibrationMode::Auto,
             true,
         );
         mosaic["group"]["target_name"] = serde_json::json!("Heart mosaic");
@@ -1758,7 +1760,7 @@ mod tests {
             .unwrap_or_else(|poison| poison.into_inner());
         let directory = tempfile::tempdir().unwrap();
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch("INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Project','profile','project-one');
             INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid)
                 VALUES(1,'T',1,1,10,20,0,0,100,'target-one');
@@ -1782,7 +1784,13 @@ mod tests {
         let mut ctx = DatabaseContext::new_for_test(conn);
         ctx.use_storage_for_test(directory.path());
         let ctx = Arc::new(ctx);
-        let mut stacked = remembered(1, "R", 10, crate::calibration::CalibrationMode::Auto, true);
+        let mut stacked = remembered(
+            1,
+            "R",
+            10,
+            psf_stacking::calibration::CalibrationMode::Auto,
+            true,
+        );
         stacked["group"]["input_images"] = serde_json::json!([
             {"image_id": 1, "grading_status": 1},
             {"image_id": 2, "grading_status": 1}
@@ -1865,7 +1873,7 @@ mod tests {
     fn project_with_a_stale_channel() -> (tempfile::TempDir, Arc<DatabaseContext>) {
         let directory = tempfile::tempdir().unwrap();
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch("INSERT INTO project(Id,name,profileId,guid) VALUES(1,'Project','profile','project-one');
             INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid)
                 VALUES(1,'T',1,1,10,20,0,0,100,'target-one');
@@ -1887,7 +1895,13 @@ mod tests {
         ctx.use_storage_for_test(directory.path());
         ctx.image_dirs = vec![images.to_string_lossy().into_owned()];
         ctx.image_dir_paths = vec![images];
-        let mut stacked = remembered(1, "R", 10, crate::calibration::CalibrationMode::Auto, true);
+        let mut stacked = remembered(
+            1,
+            "R",
+            10,
+            psf_stacking::calibration::CalibrationMode::Auto,
+            true,
+        );
         stacked["group"]["input_images"] = serde_json::json!([
             {"image_id": 1, "grading_status": 1},
             {"image_id": 2, "grading_status": 1}
@@ -2001,7 +2015,7 @@ mod tests {
     }
 
     fn mark_default_color_setup(registry: &std::path::Path, target_median: f64) {
-        use crate::processing_setups::{
+        use psf_guard_core::processing_setups::{
             ProcessingSetupKind, ProcessingSetupRecord, ProcessingSetupsRegistry,
         };
         let path = ProcessingSetupsRegistry::path_for_database_registry(registry);
@@ -2201,8 +2215,8 @@ mod tests {
         let latest: LatestStackPreviews = serde_json::from_value(serde_json::json!({
             "schema_version": 1, "database_id": "db-one", "project_id": 1, "updated_unix_seconds": 5,
             "groups": [
-                remembered(1, "R", 10, crate::calibration::CalibrationMode::Auto, false),
-                remembered(1, "G", 12, crate::calibration::CalibrationMode::Off, true)
+                remembered(1, "R", 10, psf_stacking::calibration::CalibrationMode::Auto, false),
+                remembered(1, "G", 12, psf_stacking::calibration::CalibrationMode::Off, true)
             ]
         }))
         .unwrap();
@@ -2243,7 +2257,7 @@ mod tests {
         assert_eq!(request.calibration_overrides[0].filter_name, "G");
         assert_eq!(
             request.calibration_overrides[0].calibration,
-            crate::calibration::CalibrationMode::Off
+            psf_stacking::calibration::CalibrationMode::Off
         );
         assert!(
             refresh_request(&latest, &images[..1], &server).is_none(),

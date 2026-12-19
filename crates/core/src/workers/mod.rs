@@ -158,7 +158,7 @@ impl Workers {
         // This server stacks its own builds in process; its worker runs
         // the processing steps.
         let (offers, problem) = tools.offers(
-            crate::concurrency::logical_cores(),
+            psf_stacking::concurrency::logical_cores(),
             &crate::remote_work::WorkChoice::processing_only(),
         );
         if let Some(problem) = &problem {

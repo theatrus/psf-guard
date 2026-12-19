@@ -116,7 +116,7 @@ pub fn target_comet(
     let mark = stored_mark(conn, target_id)?;
     let named_comet = catalog
         .ok()
-        .and_then(|catalog| crate::comet::named_by(catalog, &name))
+        .and_then(|catalog| psf_stacking::comet::named_by(catalog, &name))
         .map(|body| body.name.clone());
     let (comet, source) = match mark {
         Some(Some(comet)) => (Some(comet), Some(CometSource::Chosen)),
@@ -198,10 +198,10 @@ pub fn find_comets(
     at_seconds: f64,
     limit: usize,
 ) -> Vec<CometMatch> {
-    let mut found = crate::comet::search(catalog, query, usize::MAX)
+    let mut found = psf_stacking::comet::search(catalog, query, usize::MAX)
         .into_iter()
         .map(|body| {
-            let place = crate::comet::position_at(body, at_seconds);
+            let place = psf_stacking::comet::position_at(body, at_seconds);
             CometMatch {
                 name: body.name.clone(),
                 ra_degrees: place.map(|place| place.0),
@@ -211,7 +211,7 @@ pub fn find_comets(
         })
         .collect::<Vec<_>>();
     found.sort_by(|a, b| {
-        let exact = |found: &CometMatch| !crate::comet::is_exactly(&found.name, query);
+        let exact = |found: &CometMatch| !psf_stacking::comet::is_exactly(&found.name, query);
         exact(a).cmp(&exact(b)).then_with(|| {
             a.magnitude
                 .unwrap_or(f64::INFINITY)

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use super::{Dispatch, JobLine, Lane, LineHost, Worker};
-use crate::concurrency::Priority;
+use psf_stacking::concurrency::Priority;
 
 /// How an entry runs, decided when it starts: a person can adopt
 /// automatic work while it is queued.

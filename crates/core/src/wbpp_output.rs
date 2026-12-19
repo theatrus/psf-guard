@@ -81,7 +81,7 @@ pub fn choose_masters(files: &[PathBuf]) -> Vec<(PathBuf, MasterName)> {
 /// type, but they integrate only the best few lights and are not stacks to
 /// keep.
 pub fn is_master_light(frame: &crate::commands::import::headers::FrameMeta) -> bool {
-    if frame.class.kind != crate::image_io::FrameKind::Integration {
+    if frame.class.kind != psf_studio_core::image_io::FrameKind::Integration {
         return false;
     }
     let Some(name) = frame.path.file_name().and_then(|name| name.to_str()) else {
@@ -91,7 +91,7 @@ pub fn is_master_light(frame: &crate::commands::import::headers::FrameMeta) -> b
         return false;
     }
     parse_master_name(name).is_some()
-        || (frame.class.producer == crate::image_io::Producer::Pixinsight
+        || (frame.class.producer == psf_studio_core::image_io::Producer::Pixinsight
             && frame
                 .image_type
                 .as_deref()
@@ -253,7 +253,7 @@ pub fn parse_log(text: &str) -> WbppLog {
                     .file_stem()
                     .and_then(|stem| stem.to_str())
                     .unwrap_or_default();
-                let base = crate::image_io::derivative_base_stem(stem);
+                let base = psf_studio_core::image_io::derivative_base_stem(stem);
                 if !base.is_empty() {
                     frames.push(base.to_string());
                 }
@@ -330,9 +330,9 @@ mod tests {
         let frame = |name: &str| crate::commands::import::headers::FrameMeta {
             path: PathBuf::from("/w/master").join(name),
             image_type: Some("MASTER LIGHT".into()),
-            class: crate::image_io::FrameClass {
-                kind: crate::image_io::FrameKind::Integration,
-                producer: crate::image_io::Producer::Pixinsight,
+            class: psf_studio_core::image_io::FrameClass {
+                kind: psf_studio_core::image_io::FrameKind::Integration,
+                producer: psf_studio_core::image_io::Producer::Pixinsight,
                 ..Default::default()
             },
             ..Default::default()
@@ -341,8 +341,8 @@ mod tests {
         assert!(is_master_light(&frame("M81 blue.xisf")));
         // Another tool's master light is a stack, not a WBPP master.
         let other = crate::commands::import::headers::FrameMeta {
-            class: crate::image_io::FrameClass {
-                kind: crate::image_io::FrameKind::Integration,
+            class: psf_studio_core::image_io::FrameClass {
+                kind: psf_studio_core::image_io::FrameKind::Integration,
                 ..Default::default()
             },
             ..frame("M81 blue.fits")

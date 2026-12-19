@@ -74,7 +74,7 @@ fn catalog_lights_by_stem(conn: &Connection) -> Result<HashMap<String, (i32, i32
             .file_stem()
             .and_then(|stem| stem.to_str())
             .unwrap_or(base);
-        let stem = crate::image_io::derivative_base_stem(stem).to_lowercase();
+        let stem = psf_studio_core::image_io::derivative_base_stem(stem).to_lowercase();
         if !stem.is_empty() {
             lights.insert(stem, (project_id, target_id));
         }

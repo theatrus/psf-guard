@@ -119,7 +119,7 @@ pub struct RunContext<'a> {
     pub inputs: &'a std::collections::BTreeMap<String, std::path::PathBuf>,
     pub output_dir: &'a std::path::Path,
     pub tools: &'a super::LocalTools,
-    pub stop: &'a crate::concurrency::Stop,
+    pub stop: &'a psf_stacking::concurrency::Stop,
     pub report: &'a mut dyn super::TaskReport,
 }
 

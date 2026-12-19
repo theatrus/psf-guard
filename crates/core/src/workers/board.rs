@@ -224,7 +224,7 @@ struct Task {
     /// has.
     stop_requested: bool,
     /// Stops the work when this server's worker runs it.
-    local_stop: Option<crate::concurrency::Stop>,
+    local_stop: Option<psf_stacking::concurrency::Stop>,
     /// A person's task took this server's worker from it: when the worker
     /// answers that it stopped, the task goes back in the queue.
     preempted: bool,
@@ -711,7 +711,7 @@ impl Board {
         session: &str,
         task: &str,
         lease: &str,
-        stop: crate::concurrency::Stop,
+        stop: psf_stacking::concurrency::Stop,
     ) -> Result<(), Refusal> {
         let mut inner = self.lock();
         let found = Self::current(&mut inner, session, task, lease)?;

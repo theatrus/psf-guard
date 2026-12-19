@@ -125,7 +125,8 @@ fn solve_hint(stack: &StackImage, reference: Option<&FsPath>) -> Option<PixelSol
             source: "stack_frames",
         });
     }
-    let frame = crate::astrometry_headers::FitsAstrometryHeaders::from_path(reference?).ok()?;
+    let frame =
+        psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_path(reference?).ok()?;
     let center = frame
         .embedded_wcs
         .as_ref()
@@ -139,7 +140,7 @@ fn solve_hint(stack: &StackImage, reference: Option<&FsPath>) -> Option<PixelSol
         })?;
     let frame_scale = frame.pixel_scale_arcsec_per_pixel.as_ref()?.value;
     let stack_headers =
-        crate::astrometry_headers::FitsAstrometryHeaders::from_path(&stack.path).ok()?;
+        psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_path(&stack.path).ok()?;
     let diagonal = |width: u32, height: u32| f64::from(width).hypot(f64::from(height));
     let ratio = frame
         .width
@@ -246,10 +247,10 @@ async fn star_marks<S: StackHost>(
     }
     let max_stars = query.max_stars.unwrap_or(1000).clamp(1, 10_000);
     let stack = resolve(state, ctx, stack).await?;
-    let token =
-        crate::image_artifacts::source_file_cache_token(&stack.path).ok_or(AppError::NotFound)?;
+    let token = psf_guard_core::image_artifacts::source_file_cache_token(&stack.path)
+        .ok_or(AppError::NotFound)?;
     let encoding = state.preview_encoding();
-    let cache_path = crate::image_artifacts::artifact_cache_path(
+    let cache_path = psf_guard_core::image_artifacts::artifact_cache_path(
         ctx,
         "stack_annotated",
         &format!("{}_{size}_{max_stars}_{token}", stack.key),
@@ -262,7 +263,7 @@ async fn star_marks<S: StackHost>(
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
             render_atomically(&source, &token, &destination, |temporary| {
-                crate::preview_generation::generate_annotated(
+                psf_guard_core::preview_generation::generate_annotated(
                     &source, temporary, &size, max_stars, encoding,
                 )
             })
@@ -271,7 +272,7 @@ async fn star_marks<S: StackHost>(
         .map_err(|error| AppError::InternalError(format!("Star marks task failed: {error}")))?
         .map_err(|error| AppError::InternalError(format!("Failed to mark stars: {error}")))?;
     }
-    crate::image_artifacts::serve_cached_png(&cache_path, headers).await
+    psf_guard_core::image_artifacts::serve_cached_png(&cache_path, headers).await
 }
 
 /// The PSF view a frame's `psf` route draws, on a stack.
@@ -299,8 +300,8 @@ async fn psf<S: StackHost>(
     let selection = query.selection.unwrap_or_else(|| "top-n".to_string());
     let grid_cols = query.grid_cols;
     let stack = resolve(state, ctx, stack).await?;
-    let token =
-        crate::image_artifacts::source_file_cache_token(&stack.path).ok_or(AppError::NotFound)?;
+    let token = psf_guard_core::image_artifacts::source_file_cache_token(&stack.path)
+        .ok_or(AppError::NotFound)?;
     let key = format!(
         "{}_{num_stars}_{psf_type_name}_{sort_by}_{selection}_{}_{token}",
         stack.key,
@@ -321,9 +322,10 @@ async fn psf<S: StackHost>(
                 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
                 use image::{ColorType, ImageEncoder};
                 let fits = psf_guard_quality::image_analysis::FitsImage::from_file(&source)?;
-                let rgba = crate::commands::visualize_psf_multi_common::create_psf_multi_image(
-                    &fits, num_stars, psf_type, &sort_by, grid_cols, &selection,
-                )?;
+                let rgba =
+                    psf_guard_core::commands::visualize_psf_multi_common::create_psf_multi_image(
+                        &fits, num_stars, psf_type, &sort_by, grid_cols, &selection,
+                    )?;
                 let writer = std::io::BufWriter::new(std::fs::File::create(temporary)?);
                 PngEncoder::new_with_quality(writer, CompressionType::Best, FilterType::Adaptive)
                     .write_image(&rgba, rgba.width(), rgba.height(), ColorType::Rgba8.into())?;
@@ -336,7 +338,7 @@ async fn psf<S: StackHost>(
             AppError::InternalError(format!("Failed to generate PSF visualization: {error}"))
         })?;
     }
-    crate::image_artifacts::serve_cached_png(&cache_path, headers).await
+    psf_guard_core::image_artifacts::serve_cached_png(&cache_path, headers).await
 }
 
 /// Render to a temporary file beside `destination` and publish it, unless the
@@ -357,7 +359,8 @@ fn render_atomically(
     ));
     let result = render(&temporary).and_then(|()| {
         anyhow::ensure!(
-            crate::image_artifacts::source_file_cache_token(source).as_deref() == Some(token),
+            psf_guard_core::image_artifacts::source_file_cache_token(source).as_deref()
+                == Some(token),
             "the stack changed while it was drawn"
         );
         std::fs::rename(&temporary, destination).map_err(Into::into)
@@ -562,11 +565,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let frame = root.path().join("frame.fits");
         write_frame(&frame, 400, 300);
-        let frame_scale = crate::astrometry_headers::FitsAstrometryHeaders::from_path(&frame)
-            .unwrap()
-            .pixel_scale_arcsec_per_pixel
-            .unwrap()
-            .value;
+        let frame_scale =
+            psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_path(&frame)
+                .unwrap()
+                .pixel_scale_arcsec_per_pixel
+                .unwrap()
+                .value;
 
         // Cropped and turned: the frame's own scale.
         let cropped = root.path().join("cropped.fits");

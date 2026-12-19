@@ -35,7 +35,7 @@ pub(crate) struct PreviewLook<'a> {
 /// two constructions of one key drift, and when they do the mismatch is
 /// silent — the wrong artifact is served, or a warmed one is never found.
 pub(crate) fn preview_cache_key(
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     file_only: &str,
     look: PreviewLook<'_>,
     mapping_revision: Option<&str>,
@@ -70,7 +70,9 @@ pub(crate) fn preview_cache_key(
     key
 }
 
-pub(crate) fn image_file_identity_cache_token(image: &crate::models::AcquiredImage) -> String {
+pub(crate) fn image_file_identity_cache_token(
+    image: &psf_stacking::models::AcquiredImage,
+) -> String {
     let mut hasher = Sha256::new();
     hasher.update(image.metadata.as_bytes());
     hasher.update([0]);
@@ -81,7 +83,7 @@ pub(crate) fn image_file_identity_cache_token(image: &crate::models::AcquiredIma
 }
 
 pub(crate) fn star_detection_cache_key(
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     file_only: &str,
     source_token: &str,
 ) -> String {
@@ -108,7 +110,7 @@ pub(crate) struct PsfGridLook<'a> {
 }
 
 pub(crate) fn psf_multi_cache_key(
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     file_only: &str,
     look: PsfGridLook<'_>,
     source_token: &str,
@@ -139,7 +141,7 @@ pub(crate) fn psf_multi_cache_key(
 
 /// Cache key for an annotated (star-marked) PNG. Same stability requirement.
 pub(crate) fn annotated_cache_key(
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     file_only: &str,
     size: &str,
     max_stars: usize,
@@ -166,7 +168,7 @@ pub(crate) fn annotated_cache_key(
 
 /// A light's calibrated or registered copy, found on disk for a view.
 pub(crate) struct ResolvedCopy {
-    pub record: crate::frame_derivatives::DerivativeRecord,
+    pub record: psf_guard_core::frame_derivatives::DerivativeRecord,
     pub path: PathBuf,
     /// The file's fingerprint, so a rewritten copy renders anew.
     pub token: String,
@@ -177,14 +179,14 @@ pub(crate) struct ResolvedCopy {
 /// and size is under the image roots.
 pub(crate) fn resolve_copy(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     uuid: &str,
 ) -> Result<ResolvedCopy, AppError> {
     let guid = image.guid.as_deref().ok_or(AppError::NotFound)?;
     let record = {
         let connection = ctx.db();
         let connection = connection.lock().map_err(AppError::db)?;
-        crate::frame_derivatives::record_by_uuid(&connection, uuid)
+        psf_guard_core::frame_derivatives::record_by_uuid(&connection, uuid)
             .map_err(|error| AppError::InternalError(format!("reading copy: {error:#}")))?
     }
     .filter(|record| record.acquired_image_guid == guid)
@@ -194,7 +196,9 @@ pub(crate) fn resolve_copy(
         .map_err(|error| AppError::InternalError(format!("listing image folders: {error:#}")))?;
     let path = tree
         .find_file(&record.file_name)
-        .and_then(|candidates| crate::frame_derivatives::resolve_record_path(&record, candidates))
+        .and_then(|candidates| {
+            psf_guard_core::frame_derivatives::resolve_record_path(&record, candidates)
+        })
         .ok_or(AppError::NotFound)?;
     let token = source_file_cache_token(&path)
         .ok_or_else(|| AppError::Conflict("The copy is not ready".to_string()))?;
@@ -207,7 +211,7 @@ pub(crate) fn resolve_copy(
 
 pub(crate) async fn resolve_copy_async(
     ctx: &Arc<DatabaseContext>,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     uuid: Option<&str>,
 ) -> Result<Option<ResolvedCopy>, AppError> {
     let Some(uuid) = uuid else {
@@ -236,7 +240,7 @@ pub(crate) fn with_copy(key: String, copy: Option<&ResolvedCopy>) -> String {
 /// immediately address the new mapping's key.
 pub(crate) fn rendered_artifact_mapping_revision(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
 ) -> Result<Option<String>, AppError> {
     use crate::server::remote_upload::{resolve_mapped_light_file, MappedLightFile};
 
@@ -316,8 +320,8 @@ pub(crate) fn generating_response() -> Response {
         StatusCode::ACCEPTED,
         [(CACHE_CONTROL, "no-store")],
         Json(ApiResponse::success(
-            crate::preview_generation::GenerationStatus {
-                state: crate::preview_generation::GenerationState::Generating,
+            psf_guard_core::preview_generation::GenerationStatus {
+                state: psf_guard_core::preview_generation::GenerationState::Generating,
                 error: None,
             },
         )),

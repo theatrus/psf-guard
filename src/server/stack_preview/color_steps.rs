@@ -11,7 +11,7 @@
 
 use crate::server::stack_preview::color_calibration::interleave;
 use crate::server::stack_preview::rc_astro::{self, RcAstroOutcome};
-use crate::workers::rc_astro::RcAstroRunner;
+use psf_guard_core::workers::rc_astro::RcAstroRunner;
 use seiza_stacking::{CancelSignal, LinearImage};
 // Registration, background extraction and display stretches are shared
 // with PSF Studio.

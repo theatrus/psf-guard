@@ -2,7 +2,7 @@ use super::{
     annotated_cache_key, image_file_identity_cache_token, preview_cache_key, psf_multi_cache_key,
     serve_cached_png, star_detection_cache_key, PreviewLook, PsfGridLook,
 };
-use crate::models::AcquiredImage;
+use psf_stacking::models::AcquiredImage;
 
 fn image() -> AcquiredImage {
     AcquiredImage {

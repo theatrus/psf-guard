@@ -951,8 +951,8 @@ impl WorkerSettings {
     /// `base` with these shares over it, each clamped to 5–100%.
     pub fn apply(
         &self,
-        base: crate::concurrency::WorkerPolicy,
-    ) -> crate::concurrency::WorkerPolicy {
+        base: psf_stacking::concurrency::WorkerPolicy,
+    ) -> psf_stacking::concurrency::WorkerPolicy {
         let mut policy = base;
         if let Some(ratio) = self.interactive_ratio {
             policy = policy.with_interactive_ratio(ratio.clamp(0.05, 1.0));
@@ -1793,12 +1793,16 @@ mod tests {
             calibration.rules.get("dark_choice"),
             Some(&serde_json::json!("by_gain"))
         );
-        let book = crate::calibration::RuleBook::new(calibration.rules.clone(), Default::default());
+        let book =
+            psf_stacking::calibration::RuleBook::new(calibration.rules.clone(), Default::default());
         let rules = book.global();
-        assert_eq!(rules.dark_choice, crate::calibration::DarkChoice::Complete);
+        assert_eq!(
+            rules.dark_choice,
+            psf_stacking::calibration::DarkChoice::Complete
+        );
         assert_eq!(
             rules.external_masters,
-            crate::calibration::ExternalMasterPolicy::Fallback
+            psf_stacking::calibration::ExternalMasterPolicy::Fallback
         );
         assert_eq!(rules.complete_dark_frames, 20);
         let stacking = reg.stacking.unwrap();
@@ -1815,12 +1819,13 @@ mod tests {
     fn round_trips_calibration_settings_and_absence_stays_absent() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("config.json");
-        let values = |pairs: &[(&str, serde_json::Value)]| -> crate::calibration::RuleValues {
-            pairs
-                .iter()
-                .map(|(key, value)| (key.to_string(), value.clone()))
-                .collect()
-        };
+        let values =
+            |pairs: &[(&str, serde_json::Value)]| -> psf_stacking::calibration::RuleValues {
+                pairs
+                    .iter()
+                    .map(|(key, value)| (key.to_string(), value.clone()))
+                    .collect()
+            };
         let reg = DbRegistry {
             calibration: Some(CalibrationSettings {
                 rules: values(&[
@@ -1846,32 +1851,32 @@ mod tests {
                 )]),
                 overscan: BTreeMap::from([(
                     "5a1e0000-0000-5000-8000-000000000002".to_string(),
-                    crate::calibration::overscan::RigOverscan {
+                    psf_stacking::calibration::overscan::RigOverscan {
                         name: Some("RASA · QHY600M".into()),
                         camera: Some("QHY600M".into()),
                         width: 9600,
                         height: 6422,
                         binning_x: 1,
                         binning_y: 1,
-                        image: crate::calibration::overscan::SensorRegion {
+                        image: psf_stacking::calibration::overscan::SensorRegion {
                             x: 24,
                             y: 0,
                             width: 9576,
                             height: 6388,
                         },
-                        bias: vec![crate::calibration::overscan::SensorRegion {
+                        bias: vec![psf_stacking::calibration::overscan::SensorRegion {
                             x: 0,
                             y: 0,
                             width: 20,
                             height: 6388,
                         }],
-                        level: crate::calibration::overscan::OverscanLevel::Row,
+                        level: psf_stacking::calibration::overscan::OverscanLevel::Row,
                         hide_in_viewer: true,
                     },
                 )]),
                 filters: BTreeMap::from([(
                     "5a1e0000-0000-5000-8000-000000000003".to_string(),
-                    crate::calibration::rig_filters::RigFilters {
+                    psf_stacking::calibration::rig_filters::RigFilters {
                         name: Some("C925 · ASI6200MM Pro".into()),
                         sets: psf_studio_core::filter_sets::FilterSets {
                             lrgb: Some("chroma".into()),

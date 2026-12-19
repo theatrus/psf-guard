@@ -79,8 +79,8 @@ pub async fn read(
         if !path.is_file() {
             return Err(AppError::NotFound);
         }
-        crate::image_io::read_window(&path, query.x, query.y, query.width, query.height).map_err(
-            |error| {
+        psf_studio_core::image_io::read_window(&path, query.x, query.y, query.width, query.height)
+            .map_err(|error| {
                 let name = path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
@@ -89,8 +89,7 @@ pub async fn read(
                     "Pixel values could not be read from {name}: {}",
                     error.cause()
                 ))
-            },
-        )
+            })
     })
     .await
     .map_err(|_| AppError::InternalError("Reading pixel values stopped".into()))??;

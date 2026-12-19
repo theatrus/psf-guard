@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
 use crate::server::database_context::DatabaseContext;
 use crate::server::stack_preview::automatic::AutomaticStackRefresh;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use crate::server::stack_preview::StackPreviewManager;
 use crate::server::state::{AppState, InteractiveJobGuard};
+use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
 use rusqlite::Connection;
 
 impl InteractiveWork for AppState {
@@ -43,14 +43,14 @@ impl InteractiveWork for AppState {
 }
 
 impl ComputeBudget for AppState {
-    fn worker_policy(&self) -> crate::concurrency::WorkerPolicy {
+    fn worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
         AppState::worker_policy(self)
     }
     fn lease_workers(
         &self,
-        priority: crate::concurrency::Priority,
+        priority: psf_stacking::concurrency::Priority,
         wanted: usize,
-    ) -> crate::concurrency::WorkerLease {
+    ) -> psf_stacking::concurrency::WorkerLease {
         AppState::lease_workers(self, priority, wanted)
     }
 }
@@ -68,7 +68,7 @@ impl ServerSettings for AppState {
 }
 
 impl ServerRuntime for AppState {
-    fn shutdown(&self) -> &Arc<crate::shutdown::Shutdown> {
+    fn shutdown(&self) -> &Arc<psf_guard_core::shutdown::Shutdown> {
         &self.shutdown
     }
     fn runtime(&self) -> Option<tokio::runtime::Handle> {
@@ -86,14 +86,14 @@ impl StackHost for AppState {
     fn workers(&self) -> &crate::server::workers::Workers {
         &self.jobs.workers
     }
-    fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding {
+    fn preview_encoding(&self) -> psf_guard_core::preview_format::PreviewEncoding {
         self.image_previews.encoding()
     }
     fn preview_status(
         &self,
         cache_path: &Path,
         source_path: &Path,
-    ) -> Option<crate::preview_generation::GenerationStatus> {
+    ) -> Option<psf_guard_core::preview_generation::GenerationStatus> {
         self.image_previews
             .queue
             .status_for_source(cache_path, source_path)
@@ -174,7 +174,7 @@ impl StackHost for AppState {
 }
 
 impl StackCatalog for DatabaseContext {
-    fn catalog(&self) -> &crate::catalog::Catalog {
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
         &self.catalog
     }
     fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache> {
@@ -188,13 +188,13 @@ impl StackCatalog for DatabaseContext {
     }
     fn find_frame_file(
         &self,
-        image: &crate::models::AcquiredImage,
+        image: &psf_stacking::models::AcquiredImage,
         target_name: &str,
         filename: &str,
     ) -> Result<PathBuf, psf_guard_api::error::AppError> {
         crate::server::frame_files::find_fits_file(self, image, target_name, filename)
     }
-    fn directory_tree(&self) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>> {
+    fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
         self.get_directory_tree()
     }
     fn exposure_groups(

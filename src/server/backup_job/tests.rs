@@ -1,7 +1,7 @@
 use super::*;
-use crate::auth_registry::{AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord};
 use axum::body::Body;
 use axum::http::Request;
+use psf_guard_core::auth_registry::{AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord};
 use rusqlite::Connection;
 use tower::ServiceExt;
 
@@ -52,7 +52,7 @@ fn fixture(frames: usize) -> Fixture {
     entries.save(&registry).unwrap();
     let state = AppState::from_databases(
         vec![],
-        crate::config::StorageRoots::single(root.join("cache")),
+        psf_guard_core::config::StorageRoots::single(root.join("cache")),
         crate::cli::PregenerationConfig::default(),
     )
     .unwrap();

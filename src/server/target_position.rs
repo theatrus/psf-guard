@@ -11,7 +11,6 @@
 //! Only fresh pixel-derived solves count. A FITS header or embedded WCS does
 //! not prove where the pixels are.
 
-use crate::db::Database;
 use crate::server::extract::DbContext;
 use axum::extract::Path as AxumPath;
 use axum::Json;
@@ -19,6 +18,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_quality::astrometry::AstrometryEvidenceCache;
 use psf_guard_quality::quality_merge::matching_pixel_analysis;
+use psf_stacking::db::Database;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -316,7 +316,7 @@ pub(crate) struct TargetRows {
     target_id: i32,
     name: String,
     stored: Option<SkyPosition>,
-    images: Vec<crate::models::AcquiredImage>,
+    images: Vec<psf_stacking::models::AcquiredImage>,
     mapped: psf_guard_core::remote_mappings::MappedLightSources,
 }
 
@@ -478,8 +478,8 @@ pub fn apply(
                 .map_err(AppError::db)?;
         }
     }
-    crate::db::reconcile_accepted_counts(&tx).map_err(AppError::db)?;
-    crate::db::record_rejection_times(&tx).map_err(AppError::db)?;
+    psf_stacking::db::reconcile_accepted_counts(&tx).map_err(AppError::db)?;
+    psf_stacking::db::record_rejection_times(&tx).map_err(AppError::db)?;
     tx.commit().map_err(AppError::db)?;
     Ok(Some(MoveOutcome::Moved {
         preview: TargetPositionPreview {

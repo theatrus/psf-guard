@@ -11,14 +11,14 @@
 //! [`Needs::ThisServer`]. See
 //! `docs/design/job-line.md`.
 
-use crate::concurrency::Stop;
+use psf_stacking::concurrency::Stop;
 use std::sync::Arc;
 
 use std::marker::PhantomData;
 
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::concurrency::Priority;
+use psf_stacking::concurrency::Priority;
 
 /// The worker a kind of work can run on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

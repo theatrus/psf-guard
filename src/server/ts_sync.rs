@@ -7,11 +7,6 @@ use super::{
     registry_edits::{require_database_management_allowed, require_registry_path},
     state::AppState,
 };
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
-use crate::{
-    db_registry::{DbEntry, DbRegistry},
-    ts_sync::Settings,
-};
 use anyhow::{Context, Result};
 use axum::{
     extract::{Path as UrlPath, State},
@@ -20,6 +15,11 @@ use axum::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_core::{
+    db_registry::{DbEntry, DbRegistry},
+    ts_sync::Settings,
+};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -33,7 +33,7 @@ use std::{
 #[ts(rename = "TsSyncJob")]
 pub struct Job {
     #[serde(skip)]
-    priority: crate::concurrency::Priority,
+    priority: psf_stacking::concurrency::Priority,
     pub stopping: bool,
     pub waiting_for: Option<String>,
     pub started_at: i64,
@@ -47,7 +47,7 @@ pub struct Job {
     pub pages_done: u64,
     pub pages_total: u64,
     pub error: Option<String>,
-    pub report: Option<crate::ts_sync::Report>,
+    pub report: Option<psf_guard_core::ts_sync::Report>,
 }
 
 #[derive(Default)]
@@ -82,9 +82,9 @@ impl Manager {
         jobs.retain(|_, job| job.running || job.catalog_id.is_some());
         let job = Job {
             priority: if automatic {
-                crate::concurrency::Priority::Background
+                psf_stacking::concurrency::Priority::Background
             } else {
-                crate::concurrency::Priority::Interactive
+                psf_stacking::concurrency::Priority::Interactive
             },
             stopping: false,
             waiting_for: None,
@@ -110,7 +110,7 @@ impl Manager {
             job.waiting_for = None;
             let stopped = result
                 .as_ref()
-                .is_err_and(|error| error.is::<crate::backup::Cancelled>());
+                .is_err_and(|error| error.is::<psf_guard_core::backup::Cancelled>());
             job.stage = if stopped {
                 "stopped"
             } else if result.is_ok() {
@@ -212,7 +212,7 @@ pub async fn import_route(
         ));
     }
     if let Some(slug) = &request.slug {
-        crate::slug::validate_slug(slug).map_err(AppError::BadRequest)?;
+        psf_guard_core::slug::validate_slug(slug).map_err(AppError::BadRequest)?;
     }
     let key = format!("import:{}", uuid::Uuid::new_v4());
     let mut job = state
@@ -236,10 +236,10 @@ pub async fn import_route(
 }
 
 fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> Result<()> {
-    crate::backup::sqlite_copy::copy_online(
+    psf_guard_core::backup::sqlite_copy::copy_online(
         source,
         destination,
-        &crate::backup::sqlite_copy::StepHooks {
+        &psf_guard_core::backup::sqlite_copy::StepHooks {
             pause: Duration::ZERO,
             cancelled: &|| state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job),
             before_step: &|| {
@@ -250,7 +250,9 @@ fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> R
                     .lock()
                     .unwrap()
                     .get(job)
-                    .is_some_and(|j| j.priority != crate::concurrency::Priority::Interactive);
+                    .is_some_and(|j| {
+                        j.priority != psf_stacking::concurrency::Priority::Interactive
+                    });
                 if automatic {
                     state.wait_for_interactive_work_unless(
                         Duration::from_millis(250),
@@ -329,12 +331,12 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
     if request.connect_source {
         let mut conn = Connection::open(&copied)?;
         let tx = conn.transaction()?;
-        crate::ts_sync::initialize(&tx)?;
+        psf_guard_core::ts_sync::initialize(&tx)?;
         tx.commit()?;
     }
     let _guard = state.registry.write.blocking_lock();
     if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
-        return Err(crate::backup::Cancelled.into());
+        return Err(psf_guard_core::backup::Cancelled.into());
     }
     let mut registry = DbRegistry::load_or_init(&registry_path)?;
     anyhow::ensure!(
@@ -403,7 +405,7 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
     super::flat_measure::queue(
         state,
         &context.key(),
-        crate::calibration::flat_groups::job::Scope::everything(),
+        psf_stacking::calibration::flat_groups::job::Scope::everything(),
     );
     Ok(())
 }
@@ -444,10 +446,10 @@ pub fn spawn(state: Arc<AppState>) {
     // When each database's files were last seen, and when a sync was last
     // tried, across runs.
     let observed: Arc<Mutex<HashMap<String, (Stamp, Instant)>>> = Arc::default();
-    crate::schedule::every(
+    psf_guard_core::schedule::every(
         &state,
         "Target Scheduler sync",
-        crate::schedule::Every::after(Duration::ZERO, Duration::from_secs(10)),
+        psf_guard_core::schedule::Every::after(Duration::ZERO, Duration::from_secs(10)),
         move |state| {
             let observed = Arc::clone(&observed);
             async move {
@@ -586,7 +588,7 @@ impl CatalogWork for TsSyncWork {
         _: &str,
         _: &CatalogJob<Self>,
         item: Item,
-        _: &crate::concurrency::Stop,
+        _: &psf_stacking::concurrency::Stop,
     ) {
         let _runtime = item.runtime.enter();
         let job_id = item.work.job_id().to_string();
@@ -643,7 +645,7 @@ fn queue_work(state: &Arc<AppState>, runner: &str, work: Work) {
         state
             .jobs
             .ts_sync
-            .finish(&job_id, Err(crate::backup::Cancelled.into()));
+            .finish(&job_id, Err(psf_guard_core::backup::Cancelled.into()));
     }
 }
 
@@ -690,7 +692,7 @@ fn run_sync(
         let captures = synchronize(state, job_id, &entry.db_path, settings);
         if captures
             .as_ref()
-            .is_err_and(|e| e.is::<crate::backup::Cancelled>())
+            .is_err_and(|e| e.is::<psf_guard_core::backup::Cancelled>())
         {
             return captures;
         }
@@ -699,7 +701,7 @@ fn run_sync(
         current_settings(state, job_id, &entry.db_path, settings)?;
         let planning = runtime.block_on(psf_guard_director::retry_ts_planning(state, &entry.id));
         if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job_id) {
-            return Err(crate::backup::Cancelled.into());
+            return Err(psf_guard_core::backup::Cancelled.into());
         }
         match (captures, planning) {
             (Ok(()), result) | (result, Ok(())) => result,
@@ -718,7 +720,7 @@ fn current_settings(
     settings: &Settings,
 ) -> Result<Settings> {
     if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
-        return Err(crate::backup::Cancelled.into());
+        return Err(psf_guard_core::backup::Cancelled.into());
     }
     let entry = state
         .registry
@@ -746,18 +748,18 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
         .ts_sync
         .update(job, |j| j.stage = "syncing".into());
     let snapshot = Connection::open_with_flags(copied, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut local = crate::scheduler_connection::open_scheduler_connection(catalog)?;
+    let mut local = psf_guard_core::scheduler_connection::open_scheduler_connection(catalog)?;
     if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
-        return Err(crate::backup::Cancelled.into());
+        return Err(psf_guard_core::backup::Cancelled.into());
     }
     let _sync_guard = state.transfers.apply_lock.blocking_lock();
     if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
-        return Err(crate::backup::Cancelled.into());
+        return Err(psf_guard_core::backup::Cancelled.into());
     }
     let current = current_settings(state, job, catalog, settings)?;
     let writer = if current.writeback {
         Some(
-            crate::scheduler_connection::open_scheduler_connection_with_flags(
+            psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
                 &settings.source_path,
                 OpenFlags::SQLITE_OPEN_READ_WRITE,
             ),
@@ -774,26 +776,30 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
     // only when it does, and a failure to read it holds the deletions for a
     // later sync rather than failing the capture sync.
     let carries_deletions =
-        !crate::commands::project_removal::source_deletions(&snapshot)?.is_empty();
+        !psf_guard_core::commands::project_removal::source_deletions(&snapshot)?.is_empty();
     let runtime = state.runtime();
     let deletions = match (&runtime, carries_deletions) {
         (Some(runtime), true) => runtime
             .block_on(super::project_removal::sync_deletion_rules(state, Some(job)))
             .unwrap_or_else(|error| {
                 tracing::warn!(db = %job, "TS sync could not read Planning; holding project deletions: {}", error.message());
-                crate::commands::sync::SourceDeletionRules {
+                psf_guard_core::commands::sync::SourceDeletionRules {
                     held: Some("Planning could not be read to check for collaborations; a later sync tries again".into()),
                     ..Default::default()
                 }
             }),
-        (None, true) => crate::commands::sync::SourceDeletionRules {
+        (None, true) => psf_guard_core::commands::sync::SourceDeletionRules {
             held: Some("Planning could not be read to check for collaborations; a later sync tries again".into()),
             ..Default::default()
         },
         (_, false) => Default::default(),
     };
-    let report =
-        crate::ts_sync::synchronize_with(&mut local, &snapshot, destination.as_mut(), &deletions)?;
+    let report = psf_guard_core::ts_sync::synchronize_with(
+        &mut local,
+        &snapshot,
+        destination.as_mut(),
+        &deletions,
+    )?;
     // Planning forgets each project the sync deleted, as after Delete
     // project in the Library. This runner thread waits for it.
     if !report.deleted_project_guids.is_empty()
@@ -817,7 +823,7 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
             super::flat_measure::queue(
                 state,
                 &context.key(),
-                crate::calibration::flat_groups::job::Scope::everything(),
+                psf_stacking::calibration::flat_groups::job::Scope::everything(),
             );
         }
     }
@@ -957,11 +963,11 @@ mod tests {
             .unwrap();
         assert!(current_settings(&state, "rig", &catalog, &settings)
             .unwrap_err()
-            .is::<crate::backup::Cancelled>());
+            .is::<psf_guard_core::backup::Cancelled>());
         state
             .jobs
             .ts_sync
-            .finish("rig", Err(crate::backup::Cancelled.into()));
+            .finish("rig", Err(psf_guard_core::backup::Cancelled.into()));
         state
             .jobs
             .ts_sync
@@ -982,7 +988,7 @@ mod tests {
         state.shutdown.begin();
         assert!(current_settings(&state, "rig", &catalog, &settings)
             .unwrap_err()
-            .is::<crate::backup::Cancelled>());
+            .is::<psf_guard_core::backup::Cancelled>());
     }
 
     #[tokio::test]
@@ -1020,7 +1026,7 @@ mod tests {
         state
             .jobs
             .ts_sync
-            .finish("removed", Err(crate::backup::Cancelled.into()));
+            .finish("removed", Err(psf_guard_core::backup::Cancelled.into()));
         let jobs = status_route(State(state.clone()))
             .await
             .unwrap()

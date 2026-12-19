@@ -1,6 +1,6 @@
 //! Import folders of FITS light frames into a Target Scheduler database.
 //!
-//! Works with `crate::ts_schema` (create a brand-new DB) or against any
+//! Works with `psf_stacking::ts_schema` (create a brand-new DB) or against any
 //! existing v22+ scheduler database. Frames are grouped into projects /
 //! targets / exposure plans by `grouping::build_plan`; every inserted row
 //! carries a fresh GUID exactly as the plugin writes them (TS 5, schema v22+).
@@ -23,11 +23,11 @@ pub use psf_stacking::frame_headers as headers;
 pub mod scan_rules;
 pub mod wbpp_masters;
 
-use crate::ts_schema::new_guid;
 use anyhow::{bail, Context, Result};
 use chrono::TimeZone;
 use grouping::{build_plan, ImportPlan, TemplateKey, DEFAULT_TIME_GAP_DAYS};
 use headers::FrameMeta;
+use psf_stacking::ts_schema::new_guid;
 use rayon::prelude::*;
 use rusqlite::{params, Connection, TransactionBehavior};
 use scan_rules::{LeftOutReason, LightFilter, PathFilter, ScanRuleReport, WalkRootSkip};
@@ -172,7 +172,7 @@ pub fn known_files(conn: &Connection, files: &[PathBuf]) -> Result<HashSet<PathB
         .collect();
     let mut existing = existing_basenames(conn, &candidate_basenames, true)?;
     existing.extend(crate::frame_derivatives::recorded_file_names(conn)?);
-    let calibration = crate::calibration::known_calibration_fingerprints(conn)?;
+    let calibration = psf_stacking::calibration::known_calibration_fingerprints(conn)?;
     let mut known = HashSet::new();
     for path in files {
         let basename = path
@@ -184,7 +184,7 @@ pub fn known_files(conn: &Connection, files: &[PathBuf]) -> Result<HashSet<PathB
             continue;
         }
         if !calibration.is_empty() {
-            let (source_path, fingerprint) = crate::calibration::source_fingerprint(path);
+            let (source_path, fingerprint) = psf_stacking::calibration::source_fingerprint(path);
             if calibration.get(&source_path) == Some(&fingerprint) {
                 known.insert(path.clone());
             }
@@ -312,7 +312,7 @@ pub struct ImportOutcome {
     #[serde(default)]
     pub skipped_out_of_scope: usize,
     /// Calibration frames stored in PSF Guard's sibling tables.
-    pub calibration: crate::calibration::CalibrationImportOutcome,
+    pub calibration: psf_stacking::calibration::CalibrationImportOutcome,
     pub skipped_existing: usize,
     /// Lights from a rig the catalog has not recorded, left out unless the
     /// run accepts other rigs. See [`ImportOptions::accept_other_rigs`].
@@ -378,7 +378,7 @@ pub struct ImportOutcome {
 
 /// The key a rig is told apart by when the catalog learns it.
 fn rig_key(frame: &FrameMeta) -> String {
-    crate::calibration::rig_label(frame).to_ascii_lowercase()
+    psf_stacking::calibration::rig_label(frame).to_ascii_lowercase()
 }
 
 /// Count lights an earlier run's filters left out, which this run skipped
@@ -461,7 +461,7 @@ fn summarize_unmatched(frames: &[FrameMeta]) -> Vec<UnmatchedSummary> {
 /// Whether a light names a rig that none of the catalog's known rigs admits:
 /// another telescope, or another camera when no telescope is named. A
 /// catalog that knows no rig, or a frame that names none, cannot disagree.
-fn from_other_rig(frame: &FrameMeta, known_rigs: &[crate::calibration::KnownRig]) -> bool {
+fn from_other_rig(frame: &FrameMeta, known_rigs: &[psf_stacking::calibration::KnownRig]) -> bool {
     if known_rigs.is_empty() || (frame.telescope.is_none() && frame.camera.is_none()) {
         return false;
     }
@@ -537,7 +537,7 @@ pub fn collect_image_files(dirs: &[PathBuf], filter: &PathFilter) -> Result<Coll
                         continue;
                     }
                     stack.push(p);
-                } else if crate::image_io::is_image_path(&p) {
+                } else if psf_studio_core::image_io::is_image_path(&p) {
                     if filter.keeps_file(&p, dir) {
                         collected.files.push(p);
                     } else {
@@ -583,7 +583,7 @@ pub fn import_frames(
     // Bring the catalog's PSF Guard tables up to date — and back the file up
     // first — before the import transaction begins. Inside it there is no
     // consistent moment to copy from, so the upgrade would run unbacked.
-    crate::calibration::migrate_existing(conn)?;
+    psf_stacking::calibration::migrate_existing(conn)?;
     let mut outcome = ImportOutcome {
         scanned: frames.len(),
         dry_run: options.dry_run,
@@ -622,7 +622,7 @@ pub fn import_frames(
     let known_rigs = if options.accept_other_rigs {
         Vec::new()
     } else {
-        crate::calibration::known_rigs(&tx)?
+        psf_stacking::calibration::known_rigs(&tx)?
     };
     let mut strangers: std::collections::BTreeMap<String, (usize, String)> =
         std::collections::BTreeMap::new();
@@ -648,8 +648,8 @@ pub fn import_frames(
             derivatives.push(frame);
         } else if frame.processed && options.skip_processed {
             outcome.skipped_processed += 1;
-        } else if frame.class.kind == crate::image_io::FrameKind::Integration
-            && crate::calibration::kind_from_meta(&frame).is_none()
+        } else if frame.class.kind == psf_studio_core::image_io::FrameKind::Integration
+            && psf_stacking::calibration::kind_from_meta(&frame).is_none()
         {
             outcome.skipped_stacks += 1;
         } else if !frame.is_light() {
@@ -657,7 +657,7 @@ pub fn import_frames(
                 outcome.skipped_out_of_scope += 1;
             } else {
                 outcome.non_light += 1;
-                if crate::calibration::kind_from_meta(&frame).is_some() {
+                if psf_stacking::calibration::kind_from_meta(&frame).is_some() {
                     calibrations.push(frame);
                 }
             }
@@ -671,7 +671,7 @@ pub fn import_frames(
         } else if from_other_rig(&frame, &known_rigs) {
             outcome.skipped_other_rig += 1;
             let entry = strangers
-                .entry(crate::calibration::rig_label(&frame))
+                .entry(psf_stacking::calibration::rig_label(&frame))
                 .or_insert_with(|| (0, frame.path.display().to_string()));
             entry.0 += 1;
         } else {
@@ -745,7 +745,7 @@ pub fn import_frames(
             if from_other_rig(&frame, &known_rigs) {
                 outcome.skipped_other_rig += 1;
                 let entry = strangers
-                    .entry(crate::calibration::rig_label(&frame))
+                    .entry(psf_stacking::calibration::rig_label(&frame))
                     .or_insert_with(|| (0, frame.path.display().to_string()));
                 entry.0 += 1;
                 continue;
@@ -910,10 +910,13 @@ pub fn import_frames(
         .profile_id
         .as_deref()
         .or((!profile_id.is_empty()).then_some(profile_id.as_str()));
-    outcome.calibration =
-        crate::calibration::import_calibration_frames(&tx, &calibrations, calibration_profile)?;
+    outcome.calibration = psf_stacking::calibration::import_calibration_frames(
+        &tx,
+        &calibrations,
+        calibration_profile,
+    )?;
     for frame in &accepted_rigs {
-        crate::calibration::note_light_rig(&tx, calibration_profile, frame)?;
+        psf_stacking::calibration::note_light_rig(&tx, calibration_profile, frame)?;
     }
     let default_exposures = default_exposures(&plan);
 
@@ -2229,7 +2232,7 @@ fn left_out_words(reason: LeftOutReason) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ts_schema;
+    use psf_stacking::ts_schema;
 
     #[test]
     fn project_report_says_which_nights_have_their_own_flats() {
@@ -2263,11 +2266,15 @@ mod tests {
         }
 
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         {
             let tx = conn.transaction().unwrap();
-            crate::calibration::import_calibration_frames(&tx, &calibration_meta, Some("profile"))
-                .unwrap();
+            psf_stacking::calibration::import_calibration_frames(
+                &tx,
+                &calibration_meta,
+                Some("profile"),
+            )
+            .unwrap();
             tx.commit().unwrap();
         }
         let outcome = import_frames(&mut conn, lights, &ImportOptions::default()).unwrap();
@@ -2276,10 +2283,12 @@ mod tests {
         let project_id: i32 = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |row| row.get(0))
             .unwrap();
-        let tree = crate::directory_tree::DirectoryTree::build_multiple(&[temp.path()]).unwrap();
-        let report =
-            crate::calibration::project_calibration_report(&conn, project_id, &tree, false, None)
-                .unwrap();
+        let tree =
+            psf_stacking::directory_tree::DirectoryTree::build_multiple(&[temp.path()]).unwrap();
+        let report = psf_stacking::calibration::project_calibration_report(
+            &conn, project_id, &tree, false, None,
+        )
+        .unwrap();
 
         assert_eq!(report.nights.len(), 2);
         // Newest night first; it has no same-night flats.
@@ -2320,9 +2329,10 @@ mod tests {
             [night_two],
         )
         .unwrap();
-        let report =
-            crate::calibration::project_calibration_report(&conn, project_id, &tree, false, None)
-                .unwrap();
+        let report = psf_stacking::calibration::project_calibration_report(
+            &conn, project_id, &tree, false, None,
+        )
+        .unwrap();
         assert_eq!(report.nights.len(), 1);
         assert_eq!(report.nights[0].night, oldest.night);
         assert_eq!(report.rejected_lights, 1);
@@ -2331,9 +2341,10 @@ mod tests {
             .warnings
             .iter()
             .any(|warning| warning.contains("same-night flats")));
-        let report =
-            crate::calibration::project_calibration_report(&conn, project_id, &tree, true, None)
-                .unwrap();
+        let report = psf_stacking::calibration::project_calibration_report(
+            &conn, project_id, &tree, true, None,
+        )
+        .unwrap();
         assert_eq!(report.nights.len(), 2);
         assert_eq!(report.rejected_lights, 1);
         assert!(report.rejected_included);
@@ -2342,9 +2353,10 @@ mod tests {
         // reads as missing.
         conn.execute("UPDATE acquiredimage SET gradingStatus = 2", [])
             .unwrap();
-        let report =
-            crate::calibration::project_calibration_report(&conn, project_id, &tree, false, None)
-                .unwrap();
+        let report = psf_stacking::calibration::project_calibration_report(
+            &conn, project_id, &tree, false, None,
+        )
+        .unwrap();
         assert!(report.nights.is_empty());
         assert_eq!(report.rejected_lights, 2);
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
@@ -2521,19 +2533,23 @@ mod tests {
     }
 
     /// A calibrated or registered copy of `raw`, named the way WBPP names it.
-    fn copy_of(raw: &FrameMeta, suffix: &str, kind: crate::image_io::FrameKind) -> FrameMeta {
-        let stem = crate::image_io::strip_image_extension(&raw.basename()).to_string();
+    fn copy_of(
+        raw: &FrameMeta,
+        suffix: &str,
+        kind: psf_studio_core::image_io::FrameKind,
+    ) -> FrameMeta {
+        let stem = psf_studio_core::image_io::strip_image_extension(&raw.basename()).to_string();
         FrameMeta {
             path: raw.path.with_file_name(format!("{stem}{suffix}.xisf")),
             processed: true,
-            class: crate::image_io::FrameClass {
+            class: psf_studio_core::image_io::FrameClass {
                 kind,
-                evidence: crate::image_io::KindEvidence::Header,
-                producer: crate::image_io::Producer::Unknown,
+                evidence: psf_studio_core::image_io::KindEvidence::Header,
+                producer: psf_studio_core::image_io::Producer::Unknown,
                 steps: suffix.split('_').fold(
-                    crate::image_io::ProcessingSteps::NONE,
+                    psf_studio_core::image_io::ProcessingSteps::NONE,
                     |steps, token| {
-                        use crate::image_io::ProcessingSteps as S;
+                        use psf_studio_core::image_io::ProcessingSteps as S;
                         steps.with(match token {
                             "c" => S::CALIBRATED,
                             "cc" => S::COSMETIC,
@@ -2572,7 +2588,7 @@ mod tests {
 
     #[test]
     fn calibrated_copies_pair_with_their_light_instead_of_becoming_lights() {
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let mut conn = fresh_conn();
         let raw = timed("M31", "Ha", 1_000_000);
         import_frames(&mut conn, vec![raw.clone()], &ImportOptions::default()).unwrap();
@@ -2618,7 +2634,7 @@ mod tests {
     /// back, as lights or as copies.
     #[test]
     fn importing_a_deleted_projects_files_again_brings_nothing_back() {
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let mut conn = fresh_conn();
         let raw = timed("M31", "Ha", 1_000_000);
         let files = || {
@@ -2662,7 +2678,7 @@ mod tests {
 
     #[test]
     fn a_raw_and_its_copies_in_one_run_make_one_light() {
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let mut conn = fresh_conn();
         let raw = timed("M31", "Ha", 1_000_000);
         let outcome = import_frames(
@@ -2683,7 +2699,7 @@ mod tests {
 
     #[test]
     fn calibrated_only_frames_become_lights_and_a_later_raw_takes_them_over() {
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let mut conn = fresh_conn();
         let raw = timed("M31", "Ha", 1_000_000);
         let outcome = import_frames(
@@ -2731,7 +2747,7 @@ mod tests {
 
     #[test]
     fn a_registered_copy_with_no_light_is_left_out() {
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let mut conn = fresh_conn();
         let raw = timed("M31", "Ha", 1_000_000);
         let outcome = import_frames(
@@ -2749,7 +2765,7 @@ mod tests {
     fn a_catalog_without_guids_imports_copies_as_before() {
         // Target Scheduler before schema 22 has no acquiredimage.guid, so a
         // record would have nothing to point at.
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let mut conn = fresh_conn();
         let indexes: Vec<String> = conn
             .prepare(
@@ -2786,7 +2802,7 @@ mod tests {
 
     #[test]
     fn without_pairing_a_calibrated_copy_imports_as_before() {
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let mut conn = fresh_conn();
         let raw = timed("M31", "Ha", 1_000_000);
         let options = ImportOptions {
@@ -2815,7 +2831,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(outcome.imported, 1);
-        let rigs = crate::calibration::known_rigs(&conn).unwrap();
+        let rigs = psf_stacking::calibration::known_rigs(&conn).unwrap();
         assert_eq!(rigs.len(), 1);
         assert_eq!(rigs[0].name, "EdgeHD · ASI2600");
 
@@ -2852,7 +2868,10 @@ mod tests {
         let outcome = import_frames(&mut conn, vec![stranger], &options).unwrap();
         assert_eq!(outcome.imported, 1);
         assert_eq!(outcome.skipped_other_rig, 0);
-        assert_eq!(crate::calibration::known_rigs(&conn).unwrap().len(), 2);
+        assert_eq!(
+            psf_stacking::calibration::known_rigs(&conn).unwrap().len(),
+            2
+        );
     }
 
     #[test]
@@ -3175,10 +3194,10 @@ mod tests {
             path: run.join("master").join(file),
             image_type: Some("MASTER LIGHT".into()),
             processed: true,
-            class: crate::image_io::FrameClass {
-                kind: crate::image_io::FrameKind::Integration,
-                evidence: crate::image_io::KindEvidence::Header,
-                producer: crate::image_io::Producer::Pixinsight,
+            class: psf_studio_core::image_io::FrameClass {
+                kind: psf_studio_core::image_io::FrameKind::Integration,
+                evidence: psf_studio_core::image_io::KindEvidence::Header,
+                producer: psf_studio_core::image_io::Producer::Pixinsight,
                 steps: Default::default(),
             },
             ..light(object, "L", 9_000)
@@ -3422,7 +3441,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(outcome.calibration.imported, 1);
-        assert!(!crate::calibration::schema_exists(&conn));
+        assert!(!psf_stacking::calibration::schema_exists(&conn));
     }
 
     #[test]
@@ -3718,7 +3737,7 @@ mod tests {
 
     #[test]
     fn a_run_that_asks_first_writes_nothing_for_lights_that_match_no_target() {
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let mut conn = fresh_conn();
         import_frames(
             &mut conn,

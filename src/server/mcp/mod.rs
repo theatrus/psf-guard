@@ -2301,7 +2301,7 @@ fn capture_times(
 ) -> Result<(std::collections::HashMap<i32, stacks::Capture>, i64), AppError> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let db = crate::db::Database::new(&conn);
+    let db = psf_stacking::db::Database::new(&conn);
     let ids: Vec<i32> = group.frames.iter().map(|frame| frame.image_id).collect();
     let mut captures = std::collections::HashMap::new();
     for chunk in ids.chunks(500) {

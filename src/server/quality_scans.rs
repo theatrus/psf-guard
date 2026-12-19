@@ -1,5 +1,5 @@
 //! Quality scans and the database-wide quality analysis, run on one thread
-//! per catalog (see [`crate::job_line::catalog`]).
+//! per catalog (see [`psf_guard_core::job_line::catalog`]).
 //!
 //! A person's scan of one target and the analysis share the database's
 //! scanner, so both wait in one queue per catalog. Scans a person requested
@@ -21,13 +21,13 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::concurrency::{Priority, Stop};
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::api::SpatialScanRequest;
 use crate::server::database_context::DatabaseContext;
 use crate::server::quality_backfill;
 use crate::server::state::AppState;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_quality::spatial_scan;
+use psf_stacking::concurrency::{Priority, Stop};
 
 /// Quality scans as a job with one runner per catalog.
 pub(crate) struct QualityScans;
@@ -200,7 +200,7 @@ fn next_person_scan(queue: &mut Queue) -> Option<Step<Item>> {
 /// The key of the job that scans for `ctx`: its catalog's key. A
 /// database's contexts share one scan progress store, and the store shows
 /// one scan at a time.
-pub(crate) fn scanner(ctx: &DatabaseContext) -> crate::catalog::CatalogKey {
+pub(crate) fn scanner(ctx: &DatabaseContext) -> psf_guard_core::catalog::CatalogKey {
     ctx.key()
 }
 
@@ -332,7 +332,7 @@ fn hold_shutdown(
     state: &AppState,
     ctx: &DatabaseContext,
     target_id: i32,
-) -> crate::shutdown::WorkGuard {
+) -> psf_guard_core::shutdown::WorkGuard {
     state.shutdown.hold(format!(
         "quality scan for target {target_id} (db={})",
         ctx.id

@@ -215,20 +215,20 @@ pub(super) fn compose_color<S: StackHost>(
         memory.step,
     );
     let policy = state.worker_policy();
-    crate::concurrency::check_processing_memory(
+    psf_stacking::concurrency::check_processing_memory(
         "color-composition",
         memory.bytes,
         &policy,
-        crate::concurrency::available_memory_bytes(),
+        psf_stacking::concurrency::available_memory_bytes(),
     )?;
 
     let priority = super::super::job_priority(state.stack_previews().is_automatic(&job.job_id));
-    let budget = crate::concurrency::plan_workers(None, &policy, priority, Some(pixels));
+    let budget = psf_stacking::concurrency::plan_workers(None, &policy, priority, Some(pixels));
     let lease = state.lease_workers(priority, budget.workers);
-    let pool = crate::concurrency::ComputePool::take("stack-color", lease.workers)
+    let pool = psf_stacking::concurrency::ComputePool::take("stack-color", lease.workers)
         .map_err(|error| error.to_string())?;
     // A processing step this job waits on runs on these workers.
-    let _held = crate::remote_work::steps::hold_threads(lease.workers);
+    let _held = psf_guard_core::remote_work::steps::hold_threads(lease.workers);
     tracing::info!(
         "Stack color {}: {} worker(s) — {}; {}",
         job.job_id,
@@ -250,7 +250,7 @@ pub(super) fn compose_color<S: StackHost>(
                 .linear_input_id
                 .as_deref()
                 .expect("cached inputs have an identity");
-            let frame = crate::image_io::open_linear_frame(color_input_fits_path(
+            let frame = psf_studio_core::image_io::open_linear_frame(color_input_fits_path(
                 stack_root,
                 input_id,
                 source.role,

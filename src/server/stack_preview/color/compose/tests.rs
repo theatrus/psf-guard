@@ -1,7 +1,6 @@
 //! Tests of composing the picture: registration, backgrounds, cropping and the calibrated mosaic.
 
 use super::*;
-use crate::concurrency::Stop;
 use crate::server::stack_preview::color::prepare::{
     composition_label, plan_color_calibration, select_sources,
 };
@@ -14,6 +13,7 @@ use crate::server::stack_preview::color_steps::{
 };
 use crate::server::stack_preview::LatestStackPreviews;
 use crate::server::state::AppState;
+use psf_stacking::concurrency::Stop;
 use psf_stacking::stacking::StackSkyOrientation;
 use seiza_background::{BackgroundConfig, CorrectionMode, FittedModel, ModelConfig};
 
@@ -106,7 +106,9 @@ fn registration_before_background_extraction_finds_a_shift_under_a_steep_gradien
     // from nothing at the left edge to 3000 ADU at the right, brighter
     // than most of its stars.
     let path = crate::server::stack_preview::fits_path(root, &green, 0);
-    let mut frame = crate::image_io::open_linear_frame(&path).unwrap().image;
+    let mut frame = psf_studio_core::image_io::open_linear_frame(&path)
+        .unwrap()
+        .image;
     let width = frame.width;
     for (index, value) in frame.data.iter_mut().enumerate() {
         *value += 3000.0 * (index % width) as f32 / width as f32;
@@ -171,7 +173,8 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
         );
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::copy(directory.join(filter).join("mosaic.fits"), &path).unwrap();
-        let headers = crate::astrometry_headers::FitsAstrometryHeaders::from_path(&path).unwrap();
+        let headers =
+            psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_path(&path).unwrap();
         source.group.sky_orientation = Some(StackSkyOrientation::source_frame(
             headers.width.unwrap().value as usize,
             headers.height.unwrap().value as usize,
@@ -215,7 +218,7 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
     crate::server::stack_preview::canvas_astrometry::ensure_in_job(
         state.as_ref(),
         &path,
-        crate::concurrency::Priority::Interactive,
+        psf_stacking::concurrency::Priority::Interactive,
     )
     .unwrap();
     let plan = plan_color_calibration(
@@ -298,12 +301,13 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
         // This project has no L exposures. R supplies the luminance plane
         // solely to exercise LRGB composition with a mosaic-sized source.
         let input_filter = if filter == "L" { "R" } else { filter };
-        let image =
-            crate::image_io::open_linear_frame(directory.join(input_filter).join("mosaic.fits"))
-                .unwrap()
-                .image
-                .binned(bin)
-                .unwrap();
+        let image = psf_studio_core::image_io::open_linear_frame(
+            directory.join(input_filter).join("mosaic.fits"),
+        )
+        .unwrap()
+        .image
+        .binned(bin)
+        .unwrap();
         let mut source = source_group(filter, index);
         source.group.target_id = -21;
         source.group.target_name = "Heart and Soul mosaic".into();
@@ -424,9 +428,10 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
             },
         )
         .unwrap();
-        let image = crate::image_io::open_linear_frame(color_fits_path(root, &job.job_id))
-            .unwrap()
-            .image;
+        let image =
+            psf_studio_core::image_io::open_linear_frame(color_fits_path(root, &job.job_id))
+                .unwrap()
+                .image;
         assert_eq!(
             (image.width, image.height),
             expected,

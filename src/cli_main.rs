@@ -4,7 +4,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 
 use crate::cli::{Cli, Commands};
-use crate::commands::{
+use psf_guard_core::commands::{
     analyze_fits_and_compare, annotate_stars, benchmark_psf, dump_grading_results,
     filter_rejected_files, list_projects, list_targets, read_fits, regrade_images, screen_fits,
     show_images, stretch_to_png, studio_store, update_grade,
@@ -112,14 +112,14 @@ pub fn main() -> Result<()> {
         Commands::BenchmarkDetection(args) => run_benchmark_detection(args)?,
         Commands::Sync { kind } => run_sync(kind)?,
         Commands::Worker(args) => run_worker(args)?,
-        Commands::RcAstro { action } => crate::commands::rc_astro::run(action)?,
-        Commands::NoiseModel { action } => crate::commands::noise_model::run(action)?,
+        Commands::RcAstro { action } => psf_guard_core::commands::rc_astro::run(action)?,
+        Commands::NoiseModel { action } => psf_guard_core::commands::noise_model::run(action)?,
         Commands::WorkerService { action } => run_worker_service(action)?,
-        Commands::Users { action } => crate::commands::users::manage_users(action)?,
+        Commands::Users { action } => psf_guard_core::commands::users::manage_users(action)?,
         Commands::Backup(args) => run_backup(args)?,
         Commands::Calibration { action } => run_calibration(action)?,
         Commands::FlatGroups(args) => run_flat_groups(args)?,
-        Commands::SkyMaps { action } => crate::commands::sky_maps::run(action)?,
+        Commands::SkyMaps { action } => psf_guard_core::commands::sky_maps::run(action)?,
         Commands::Server(args) => run_server(args)?,
     }
 

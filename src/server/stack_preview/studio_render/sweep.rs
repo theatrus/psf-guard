@@ -242,7 +242,7 @@ pub(crate) fn prune_deleted(cache_dir: &Path, live: &HashSet<String>) -> usize {
         .filter(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             // Only a folder named as a document is the server's to remove.
-            crate::studio_documents::valid_id(&name) && !live.contains(&name)
+            psf_guard_core::studio_documents::valid_id(&name) && !live.contains(&name)
         })
         .filter(|entry| remove(&entry.path()))
         .count()
@@ -251,7 +251,7 @@ pub(crate) fn prune_deleted(cache_dir: &Path, live: &HashSet<String>) -> usize {
 /// Removes everything the server prepared and rendered of one document,
 /// when the document is deleted.
 pub(crate) fn forget(cache_dir: &Path, document_id: &str) {
-    if crate::studio_documents::valid_id(document_id) {
+    if psf_guard_core::studio_documents::valid_id(document_id) {
         remove(&picture::document_cache(cache_dir, document_id));
     }
 }

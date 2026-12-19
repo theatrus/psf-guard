@@ -32,7 +32,7 @@ fn server() -> Server {
     let database = root.join("rig.sqlite");
     {
         let connection = Connection::open(&database).unwrap();
-        psf_guard::ts_schema::apply_schema(&connection).unwrap();
+        psf_stacking::ts_schema::apply_schema(&connection).unwrap();
         connection
             .execute_batch(
                 r#"INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p', 'M42', 'pg');

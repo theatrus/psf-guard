@@ -3,9 +3,9 @@ use super::{
     mapped_file_sha256, metadata_suffix_candidates, preview_cache_key, resolve_copy,
     resolve_mapped_remote_image_with, with_copy, AppError, DatabaseContext, PreviewLook,
 };
-use crate::commands::sync::ChangedAcquiredImage;
-use crate::models::AcquiredImage;
 use crate::server::quality_scan_work::quality_scan_source;
+use psf_guard_core::commands::sync::ChangedAcquiredImage;
+use psf_stacking::models::AcquiredImage;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,7 +21,7 @@ fn context(temp: &tempfile::TempDir) -> (DatabaseContext, PathBuf) {
 
 fn context_with_roots(temp: &tempfile::TempDir, names: &[&str]) -> (DatabaseContext, Vec<PathBuf>) {
     let database = temp.path().join("scheduler.sqlite");
-    crate::ts_schema::create_fresh_db(&database).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
     let image_roots: Vec<PathBuf> = names.iter().map(|name| temp.path().join(name)).collect();
     for image_root in &image_roots {
         std::fs::create_dir_all(image_root).unwrap();
@@ -93,8 +93,8 @@ fn write_fits(path: &Path, filter: &str, date_obs: &str) {
 fn light_with_copies(
     temp: &tempfile::TempDir,
 ) -> (DatabaseContext, AcquiredImage, PathBuf, PathBuf, PathBuf) {
-    use crate::frame_derivatives::{ensure_schema, record_pairing, DerivativeRecord};
-    use crate::image_io::{FrameKind, KindEvidence, ProcessingSteps, Producer};
+    use psf_guard_core::frame_derivatives::{ensure_schema, record_pairing, DerivativeRecord};
+    use psf_studio_core::image_io::{FrameKind, KindEvidence, ProcessingSteps, Producer};
     let (ctx, root) = context(temp);
     let raw = root.join("LIGHT/frame_0115.fits");
     let calibrated = root.join("calibrated/Light_B/frame_0115_c.fits");
@@ -285,7 +285,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
                 [old_path.to_string_lossy().as_ref()],
             )
             .unwrap();
-        let images = crate::db::Database::new(&connection)
+        let images = psf_stacking::db::Database::new(&connection)
             .get_images_by_ids(&[42])
             .unwrap();
         psf_guard_core::remote_mappings::mapped_light_sources(

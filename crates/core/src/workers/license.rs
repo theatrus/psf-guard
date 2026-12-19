@@ -67,7 +67,7 @@ struct Entry {
     computer: String,
     started: Instant,
     started_at: u64,
-    stop: crate::concurrency::Stop,
+    stop: psf_stacking::concurrency::Stop,
     /// The worker asked, and the request it has not picked up yet.
     worker: Option<(WorkerIdentity, bool)>,
     outcome: Option<Result<LicenseCheck, String>>,
@@ -156,7 +156,7 @@ impl LicenseChecks {
         key: &str,
         computer: &str,
         worker: Option<WorkerIdentity>,
-    ) -> Result<crate::concurrency::Stop, Box<CheckStatus>> {
+    ) -> Result<psf_stacking::concurrency::Stop, Box<CheckStatus>> {
         let mut entries = self.lock();
         if let Some(entry) = entries.get(key).filter(|entry| entry.outcome.is_none()) {
             return Err(Box::new(entry.status(key)));
@@ -171,7 +171,7 @@ impl LicenseChecks {
         while finished.len() >= KEPT {
             entries.remove(&finished.remove(0).0);
         }
-        let stop = crate::concurrency::Stop::new();
+        let stop = psf_stacking::concurrency::Stop::new();
         entries.insert(
             key.to_string(),
             Entry {
@@ -256,7 +256,7 @@ impl LicenseChecks {
         self.status(&key).expect("the check was just added")
     }
 
-    fn wait_for_worker(&self, key: &str, name: &str, stop: &crate::concurrency::Stop) {
+    fn wait_for_worker(&self, key: &str, name: &str, stop: &psf_stacking::concurrency::Stop) {
         let deadline = Instant::now() + WORKER_ANSWER_LIMIT;
         let mut entries = self.lock();
         loop {

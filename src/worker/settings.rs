@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::WorkerFilesArg;
-use crate::remote_work::protocol::{FileMode, PathMap, MAX_SLOTS};
+use psf_guard_core::remote_work::protocol::{FileMode, PathMap, MAX_SLOTS};
 
 /// A worker's settings, as its settings file stores them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,15 +122,15 @@ impl WorkerSettings {
         anyhow::ensure!(
             self.token
                 .trim()
-                .starts_with(crate::remote_work::protocol::TOKEN_PREFIX),
+                .starts_with(psf_guard_core::remote_work::protocol::TOKEN_PREFIX),
             "Enter a worker token from the server's Settings › Workers; it starts with {}",
-            crate::remote_work::protocol::TOKEN_PREFIX
+            psf_guard_core::remote_work::protocol::TOKEN_PREFIX
         );
         anyhow::ensure!(
             (1..=MAX_SLOTS).contains(&self.slots),
             "Set Concurrent tasks to a number from 1 to {MAX_SLOTS}"
         );
-        crate::remote_work::WorkChoice::parse(&self.work).map_err(anyhow::Error::msg)?;
+        psf_guard_core::remote_work::WorkChoice::parse(&self.work).map_err(anyhow::Error::msg)?;
         for map in &self.maps {
             anyhow::ensure!(
                 !map.server.trim().is_empty() && !map.local.trim().is_empty(),

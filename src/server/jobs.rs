@@ -1555,7 +1555,7 @@ fn ts_sync_row(job: &TsSyncJob) -> Option<JobRow> {
 /// a person's work and is listed as waiting meanwhile. Settings is a
 /// dialog, not a view, so the row has no link.
 fn backup_row(job: &BackupJob) -> JobRow {
-    let scheduled = job.trigger == crate::backup::Trigger::Schedule;
+    let scheduled = job.trigger == psf_guard_core::backup::Trigger::Schedule;
     JobRow {
         detail: job.description(),
         status: if job.waiting_for.is_some() {
@@ -1580,7 +1580,7 @@ fn backup_row(job: &BackupJob) -> JobRow {
             } else {
                 "Backing up"
             },
-            if job.scope == crate::backup::BackupScope::Full {
+            if job.scope == psf_guard_core::backup::BackupScope::Full {
                 "Settings and catalogs"
             } else {
                 "Settings"
@@ -1675,8 +1675,8 @@ fn studio_picture_row(
     picture: &crate::server::stack_preview::studio_render::StudioRow,
     names: &HashMap<&str, &str>,
 ) -> JobRow {
-    use crate::concurrency::Priority;
     use crate::server::stack_preview::studio_render::{Stage, Work};
+    use psf_stacking::concurrency::Priority;
     let database = names
         .get(picture.database_id.as_str())
         .copied()
@@ -1844,7 +1844,7 @@ fn sky_map_install_row(progress: &crate::server::sky_map_admin::InstallProgress)
     let set = progress
         .set
         .as_deref()
-        .and_then(crate::sky_map_install::set)
+        .and_then(psf_guard_core::sky_map_install::set)
         .map(|set| set.name)
         .unwrap_or("Offline sky map");
     JobRow {

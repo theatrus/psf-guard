@@ -17,7 +17,7 @@ pub async fn update_project_route(
 /// rows without a GUID, and whether this server could fill them.
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct GuidReport {
-    pub tables: Vec<crate::ts_guids::GuidGap>,
+    pub tables: Vec<psf_guard_core::ts_guids::GuidGap>,
     pub missing: u64,
     pub writable: bool,
 }
@@ -26,7 +26,7 @@ pub struct GuidReport {
 /// table, and the copy taken first (none when nothing was missing).
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct GuidFillReport {
-    pub tables: Vec<crate::ts_guids::GuidGap>,
+    pub tables: Vec<psf_guard_core::ts_guids::GuidGap>,
     pub filled: u64,
     pub backup_path: Option<String>,
 }
@@ -42,12 +42,12 @@ pub async fn missing_guids_route(
 ) -> Result<Json<ApiResponse<GuidReport>>, AppError> {
     let path = std::path::PathBuf::from(&ctx.database_path);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<GuidReport> {
-        let conn = crate::ts_guids::open_existing(&path, false)?;
-        let tables = crate::ts_guids::missing_guids(&conn)?;
+        let conn = psf_guard_core::ts_guids::open_existing(&path, false)?;
+        let tables = psf_guard_core::ts_guids::missing_guids(&conn)?;
         Ok(GuidReport {
-            missing: crate::ts_guids::total_missing(&tables),
+            missing: psf_guard_core::ts_guids::total_missing(&tables),
             tables,
-            writable: crate::ts_guids::is_writable(&path),
+            writable: psf_guard_core::ts_guids::is_writable(&path),
         })
     })
     .await
@@ -65,11 +65,12 @@ pub async fn fill_guids_route(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<GuidFillReport>>, AppError> {
     let path = std::path::PathBuf::from(&ctx.database_path);
-    let outcome = tokio::task::spawn_blocking(move || crate::ts_guids::fill_database(&path))
-        .await
-        .map_err(|error| AppError::InternalError(error.to_string()))?
-        .map_err(guid_error)?;
-    let filled = crate::ts_guids::total_missing(&outcome.filled);
+    let outcome =
+        tokio::task::spawn_blocking(move || psf_guard_core::ts_guids::fill_database(&path))
+            .await
+            .map_err(|error| AppError::InternalError(error.to_string()))?
+            .map_err(guid_error)?;
+    let filled = psf_guard_core::ts_guids::total_missing(&outcome.filled);
     if let Some(backup) = &outcome.backup {
         tracing::info!(db = %ctx.id, filled, backup = %backup.display(), "filled missing Target Scheduler GUIDs");
     }

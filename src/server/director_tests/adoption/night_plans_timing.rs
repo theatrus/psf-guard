@@ -51,7 +51,7 @@ fn guid(kind: u128, n: usize) -> String {
 
 /// One rig database with a dozen projects of three targets each.
 fn rig_database(path: &std::path::Path, rig: usize) {
-    let db = crate::ts_schema::create_fresh_db(path).unwrap();
+    let db = psf_stacking::ts_schema::create_fresh_db(path).unwrap();
     for (index, (filter, moon)) in FILTERS.iter().enumerate() {
         db.execute(
             "INSERT INTO exposuretemplate (profileId, name, filtername, gain, offset, bin, readoutmode, twilightlevel, moonavoidanceenabled,
@@ -200,8 +200,8 @@ pub(super) async fn rigs() -> Rigs {
     let dir = TempDir::new().unwrap();
     let state = Arc::new(state(&dir, true));
     // No forecast is fetched: the stored ones stand.
-    state.set_forecast_client(crate::forecast::ForecastClient::new(
-        &crate::config::ForecastsConfig {
+    state.set_forecast_client(psf_guard_core::forecast::ForecastClient::new(
+        &psf_guard_core::config::ForecastsConfig {
             open_meteo_url: Some("http://127.0.0.1:9".into()),
             ..Default::default()
         },

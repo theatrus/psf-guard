@@ -298,8 +298,9 @@ pub(super) fn apply<S: StackHost>(
     let mut levels = BTreeMap::new();
     for source in &job.sources {
         stop.check()?;
-        let frame = crate::image_io::open_linear_frame(raw_path(root, input, source.role))
-            .map_err(|e| e.to_string())?;
+        let frame =
+            psf_studio_core::image_io::open_linear_frame(raw_path(root, input, source.role))
+                .map_err(|e| e.to_string())?;
         let (_, range) = super::super::stretch::normalize_linear_image(&frame.image)?;
         let level = backgrounds
             .get(&source.role)
@@ -399,7 +400,7 @@ pub(super) fn apply<S: StackHost>(
             narrowband: source_for(role),
             references: references.iter().map(|r| source_for(*r)).collect(),
         };
-        let payload = crate::remote_work::steps::identity_json(&(
+        let payload = psf_guard_core::remote_work::steps::identity_json(&(
             SEIZA_STACKING_OUTPUT_VERSION,
             &sources,
             config.mode,
@@ -451,7 +452,7 @@ pub(super) fn apply<S: StackHost>(
                 None,
             );
             let residual = if fits_path.is_file() {
-                crate::image_io::open_linear_frame(&fits_path)
+                psf_studio_core::image_io::open_linear_frame(&fits_path)
                     .map_err(|e| e.to_string())?
                     .image
             } else {
@@ -558,7 +559,7 @@ pub(super) fn apply<S: StackHost>(
             .map(|i| results[*i].plan.clone().unwrap())
             .collect();
         let flux_id = fingerprint(
-            &crate::remote_work::steps::identity_json(&(
+            &psf_guard_core::remote_work::steps::identity_json(&(
                 SEIZA_STACKING_OUTPUT_VERSION,
                 &plans,
                 calibration,
@@ -575,9 +576,11 @@ pub(super) fn apply<S: StackHost>(
                     .cache_id
                     .as_deref()
                     .ok_or("Continuum cache identity is missing")?;
-                crate::image_io::open_linear_frame(cache_dir(root, input, id).join("residual.fits"))
-                    .map(|f| f.image)
-                    .map_err(|e| e.to_string())
+                psf_studio_core::image_io::open_linear_frame(
+                    cache_dir(root, input, id).join("residual.fits"),
+                )
+                .map(|f| f.image)
+                .map_err(|e| e.to_string())
             })
             .collect::<Result<Vec<_>, String>>()?;
         let (fluxes, report) = seiza_stacking::solve_emission_flux(
@@ -846,8 +849,8 @@ mod tests {
     use super::super::queue::ColorStop;
     use super::super::tests::{channel, running_color_job};
     use super::*;
-    use crate::concurrency::Stop;
     use crate::server::state::AppState;
+    use psf_stacking::concurrency::Stop;
 
     #[test]
     fn mapped_linear_cache_ignores_display_amounts_but_tracks_continuum_inputs() {
@@ -1023,7 +1026,7 @@ mod tests {
             line.cache_id.as_deref().unwrap(),
         )
         .join("residual.fits");
-        let residual = crate::image_io::open_linear_frame(&path).unwrap();
+        let residual = psf_studio_core::image_io::open_linear_frame(&path).unwrap();
         assert!(residual.image.data.iter().all(|v| *v < 0.0));
         assert!(residual.headers.iter().any(|(k, v)| k == "SEIZACON"
             && matches!(v,seiza_fits::HeaderValue::String(v) if v=="EMISSION-RESIDUAL")));
@@ -1121,7 +1124,7 @@ mod tests {
         let directory = color_input_dir(root.path(), job.linear_input_id.as_deref().unwrap())
             .join("emission-flux")
             .join(line.flux_cache_id.as_deref().unwrap());
-        let flux = crate::image_io::open_linear_frame(directory.join("ha.fits")).unwrap();
+        let flux = psf_studio_core::image_io::open_linear_frame(directory.join("ha.fits")).unwrap();
         assert!((flux.image.data[0] + 1.0 / 0.9).abs() < 1e-6);
         assert!(flux.headers.iter().any(|(key, value)| key == "BUNIT"
             && matches!(value,seiza_fits::HeaderValue::String(unit) if unit=="flux/pixel")));

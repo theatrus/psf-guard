@@ -36,7 +36,6 @@ pub mod studio_render;
 pub mod studio_sources;
 pub mod wbpp_stacks;
 
-use crate::concurrency::Stop;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 pub use activity::{
@@ -65,14 +64,11 @@ use mono_build::{
     add_note, cancel_unfinished_groups, execute_build, job_priority, publish_build,
     render_group_previews,
 };
+use psf_stacking::concurrency::Stop;
 #[cfg(test)]
 use render::preview_needs_render;
 use render::queue_preview_render;
 
-use crate::file_body::file_body;
-pub(super) use crate::job_line::Entry;
-use crate::job_line::{DispatchRules, Lease, Tier, Turn};
-pub(super) use crate::job_line::{Lane, LineWork, Needs, Submission, Task, Worker};
 use axum::{
     body::Body,
     extract::{Path, Query, State},
@@ -83,6 +79,10 @@ use axum::{
     response::Response,
     Json,
 };
+use psf_guard_core::file_body::file_body;
+pub(super) use psf_guard_core::job_line::Entry;
+use psf_guard_core::job_line::{DispatchRules, Lease, Tier, Turn};
+pub(super) use psf_guard_core::job_line::{Lane, LineWork, Needs, Submission, Task, Worker};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -91,16 +91,16 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::db::Database;
-use crate::exposure_groups::{ExposureGroup, ProjectExposureGroups};
-use crate::models::AcquiredImage;
 use crate::server::extract::DbContext;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::exposure_groups::{ExposureGroup, ProjectExposureGroups};
 use psf_guard_quality::acquisition_context::FramingResolver;
 use psf_guard_quality::sequence_analysis::{
     extract_light_metrics, ImageQualityResult, SequenceAnalyzer, SequenceAnalyzerConfig,
 };
+use psf_stacking::db::Database;
+use psf_stacking::models::AcquiredImage;
 // A channel's integration, its checkpoint and the types they share live in
 // `psf-stacking`, which PSF Studio builds too.
 use psf_stacking::stacking::maps::{
@@ -174,7 +174,7 @@ pub struct StackPreviewRequest {
     /// safe masters, `on` forces every buildable master including the ones
     /// auto refuses, and `off` stacks the raw frames.
     #[serde(default)]
-    pub calibration: crate::calibration::CalibrationMode,
+    pub calibration: psf_stacking::calibration::CalibrationMode,
     /// Per-channel exceptions to `calibration`. A channel is one target and
     /// filter group; a channel without an entry uses `calibration`.
     #[serde(default)]
@@ -236,7 +236,7 @@ pub struct CalibrationOverride {
     pub filter_name: String,
     #[serde(default)]
     pub exposure_group_key: Option<String>,
-    pub calibration: crate::calibration::CalibrationMode,
+    pub calibration: psf_stacking::calibration::CalibrationMode,
 }
 
 impl StackPreviewRequest {
@@ -247,7 +247,7 @@ impl StackPreviewRequest {
         target_id: i32,
         filter_name: &str,
         exposure_group_key: Option<&str>,
-    ) -> crate::calibration::CalibrationMode {
+    ) -> psf_stacking::calibration::CalibrationMode {
         self.calibration_overrides
             .iter()
             .find(|entry| {
@@ -336,7 +336,7 @@ pub struct StackGroupComet {
     /// record it (`CMTNUCX` and the rest).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub stacked: Option<crate::comet::StackedComet>,
+    pub stacked: Option<psf_stacking::comet::StackedComet>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -443,10 +443,10 @@ pub struct StackGroupStatus {
         deserialize_with = "lenient_master_progress"
     )]
     #[ts(optional)]
-    pub calibration_progress: Option<crate::calibration::MasterBuildProgress>,
+    pub calibration_progress: Option<psf_stacking::calibration::MasterBuildProgress>,
     pub error: Option<String>,
     #[serde(default)]
-    pub calibration: crate::calibration::AppliedCalibration,
+    pub calibration: psf_stacking::calibration::AppliedCalibration,
     #[serde(default)]
     pub input_images: Vec<StackInputImage>,
     pub frames: Vec<StackFrameDecision>,
@@ -644,7 +644,7 @@ pub enum StackActivityKind {
 /// frame 3/8`: the master, Seiza's stage, and the step under way.
 fn lenient_master_progress<'de, D>(
     deserializer: D,
-) -> Result<Option<crate::calibration::MasterBuildProgress>, D::Error>
+) -> Result<Option<psf_stacking::calibration::MasterBuildProgress>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -652,8 +652,8 @@ where
     Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 
-fn master_progress_label(progress: &crate::calibration::MasterBuildProgress) -> String {
-    use crate::calibration::CalibrationKind;
+fn master_progress_label(progress: &psf_stacking::calibration::MasterBuildProgress) -> String {
+    use psf_stacking::calibration::CalibrationKind;
     let mut label = format!(
         "Master {}",
         match progress.kind {
@@ -671,7 +671,7 @@ fn master_progress_label(progress: &crate::calibration::MasterBuildProgress) -> 
         label.push(' ');
         label.push_str(filter);
     }
-    use crate::calibration::MasterBuildStage;
+    use psf_stacking::calibration::MasterBuildStage;
     let what = match progress.stage {
         MasterBuildStage::Read => "reading frame",
         MasterBuildStage::Reread => "rereading kept frame",
@@ -985,7 +985,7 @@ pub struct StackPreviewManager<S: StackHost> {
     /// worker they share. A color composition a person asked for that
     /// prepares nothing at length runs in its quick lane, beside the worker
     /// rather than behind it.
-    line: crate::job_line::JobLine<S>,
+    line: psf_guard_core::job_line::JobLine<S>,
     /// What a server stop interrupted, for the journal's last write.
     stop_record: journal::StopRecord,
     /// One look at a time for a re-apply to start.
@@ -1025,7 +1025,7 @@ impl<S: StackHost> StackPreviewManager<S> {
             color_jobs: Mutex::new(HashMap::new()),
             artifact_jobs: Mutex::new(HashMap::new()),
             latest_write: Mutex::new(()),
-            line: crate::job_line::JobLine::new(),
+            line: psf_guard_core::job_line::JobLine::new(),
             stop_record: journal::StopRecord::default(),
             reapply_looks: reapply::Looks::default(),
             journal_restored: journal::Restored::default(),
@@ -1627,7 +1627,7 @@ impl<S: StackHost> StackPreviewManager<S> {
         assert!(self
             .line
             .submit(
-                crate::job_line::testing::entry(job_id, Lane::Main, stop),
+                psf_guard_core::job_line::testing::entry(job_id, Lane::Main, stop),
                 None
             )
             .is_ok());
@@ -1637,7 +1637,7 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// that runs, or one settled because it was stopped while it waited.
     /// The lane is free again as soon as this returns.
     pub(super) async fn dispatch_next(&self) -> (bool, String) {
-        use crate::job_line::Dispatch;
+        use psf_guard_core::job_line::Dispatch;
         match self.line.next(Lane::Main).await {
             Dispatch::Run { id, .. } => (true, id),
             Dispatch::Stopped { id, .. } => (false, id),
@@ -1658,7 +1658,7 @@ impl<S: StackHost> Default for StackPreviewManager<S> {
 /// can arrive as a number or as text, so take the first that reads as a finite
 /// positive number.
 fn exposure_seconds_from_metadata(metadata_json: &str) -> f64 {
-    crate::exposure_groups::exposure_seconds_from_metadata(metadata_json).unwrap_or(0.0)
+    psf_guard_core::exposure_groups::exposure_seconds_from_metadata(metadata_json).unwrap_or(0.0)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2260,10 +2260,10 @@ pub async fn get_stack_preview_maps(
 pub async fn read_stack_preview_window(
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
-    Query(window): Query<crate::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     validate_job_id(&job_id)?;
-    crate::pixel_window::read(
+    psf_guard_core::pixel_window::read(
         fits_path(ctx.catalog().stack_root.as_path(), &job_id, group_index),
         window,
     )
@@ -2823,7 +2823,7 @@ fn group_matches_project_exposures(
     // A stack made on a comet matches as the stack of its frames' own
     // exposure group does.
     let key = exposure_group_key(group)
-        .map(|key| crate::exposure_groups::comet_base_key(key).unwrap_or(Some(key)))
+        .map(|key| psf_guard_core::exposure_groups::comet_base_key(key).unwrap_or(Some(key)))
         .unwrap_or(None);
     if !current.settings.split_exposure_groups {
         return key.is_none();
@@ -2877,10 +2877,10 @@ fn manifest_path(stack_root: &FsPath, job_id: &str) -> PathBuf {
 /// minutes, past the journal restore. Holds the state weakly, so a server
 /// the desktop app restarted stops its janitor with it.
 pub fn spawn_janitor<S: StackHost>(state: &Arc<S>) {
-    crate::schedule::every(
+    psf_guard_core::schedule::every(
         state,
         "stack folder sweep",
-        crate::schedule::Every::after(
+        psf_guard_core::schedule::Every::after(
             std::time::Duration::from_secs(10 * 60),
             std::time::Duration::from_secs(60 * 60),
         ),

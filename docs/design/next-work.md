@@ -519,8 +519,12 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
         routes use (`DatabaseLookup`) and the saved Studio picture
         response;
       - the routes, which take `State<Arc<AppState>>` and `DbContext`;
-      - the re-exports at the old paths, which go: each caller names the
-        crate that holds the item.
+      On 2026-12-19 the re-exports that kept old paths working were
+      removed: the root crate's lists of core, `psf-stacking`,
+      `psf-studio-core` and planner modules, core's own lists, and the
+      server modules' shims. Each caller names the crate that holds the
+      item. A re-export stays only where it makes a crate's own API
+      simpler to use.
       Each group is a change of its own. The crate split comes last.
 
 Building the main crate alone without optimization halves the rebuild
@@ -574,7 +578,8 @@ The command-line commands go with the domain they run.
 Rules for each move:
 
 - Rewrite every caller to the new crate path. Leave no `pub use` at the
-  old path.
+  old path. A re-export is fine where it makes a crate's own API simpler
+  to use, not to keep an old path working.
 - Where a module reaches up into another domain, as `db_registry` does
   into imports and sync, replace the call with a trait in core that the
   upper crate implements, or with a plain type in core.

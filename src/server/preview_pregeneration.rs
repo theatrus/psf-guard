@@ -22,13 +22,13 @@ use anyhow::Context;
 use rayon::prelude::*;
 use serde::Serialize;
 
-use crate::concurrency::{ComputePool, Priority, Stop};
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
-use crate::models::AcquiredImage;
 use crate::server::database_context::DatabaseContext;
 use crate::server::preview_queue::{GenJob, GenKind};
 use crate::server::state::AppState;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::preview_generation::max_dimensions_for_size;
+use psf_stacking::concurrency::{ComputePool, Priority, Stop};
+use psf_stacking::models::AcquiredImage;
 
 /// The stretch pre-generation renders with. It matches the request path's
 /// defaults, because an artifact rendered with anything else is one the
@@ -115,10 +115,10 @@ pub fn spawn(state: &Arc<AppState>) {
         return;
     }
     tracing::info!("Preview pre-generation is on");
-    crate::schedule::every(
+    psf_guard_core::schedule::every(
         state,
         "preview pre-generation",
-        crate::schedule::Every::after(Duration::ZERO, PASS_EVERY),
+        psf_guard_core::schedule::Every::after(Duration::ZERO, PASS_EVERY),
         |state| async move {
             for ctx in state.all_databases() {
                 request(&state, &ctx.key());
@@ -130,7 +130,7 @@ pub fn spawn(state: &Arc<AppState>) {
 /// Request a pass for the catalog with database id `catalog`. Nothing
 /// happens while a pass runs. While the job is paused, the pass runs at
 /// Resume.
-pub fn request(state: &Arc<AppState>, catalog: &crate::catalog::CatalogKey) {
+pub fn request(state: &Arc<AppState>, catalog: &psf_guard_core::catalog::CatalogKey) {
     if state.shutdown.is_stopping() {
         return;
     }
@@ -142,7 +142,10 @@ pub fn request(state: &Arc<AppState>, catalog: &crate::catalog::CatalogKey) {
 }
 
 /// Where the catalog's pre-generation stands.
-pub fn status(state: &AppState, catalog: &crate::catalog::CatalogKey) -> PregenerationStatus {
+pub fn status(
+    state: &AppState,
+    catalog: &psf_guard_core::catalog::CatalogKey,
+) -> PregenerationStatus {
     state
         .jobs
         .catalogs
@@ -223,7 +226,7 @@ fn run(
     // Pre-generation loads full frames, so the memory ceiling of a frame
     // this size applies.
     let frame_pixels = probe_frame_pixels(ctx, &pending);
-    let budget = crate::concurrency::plan_workers(
+    let budget = psf_stacking::concurrency::plan_workers(
         None,
         &state.worker_policy(),
         Priority::Background,
@@ -443,7 +446,7 @@ fn probe_frame_pixels(ctx: &DatabaseContext, pending: &[Pending]) -> Option<usiz
     let tree = ctx.get_directory_tree().ok()?;
     pending.iter().find_map(|image| {
         tree.find_file_first(&image.file_only)
-            .and_then(|path| crate::concurrency::probe_frame_pixels(path))
+            .and_then(|path| psf_stacking::concurrency::probe_frame_pixels(path))
     })
 }
 

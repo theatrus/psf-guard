@@ -10,8 +10,8 @@ use serde_json::Value;
 use std::sync::Arc;
 use tower::ServiceExt;
 
-use psf_guard::server::spatial_scan::StoredSpatialMetrics;
 use psf_guard::server::state::AppState;
+use psf_guard_quality::spatial_scan::StoredSpatialMetrics;
 
 // ---- Test harness (mirrors integration_sequence_analysis.rs) ----
 
@@ -146,7 +146,7 @@ fn stored_entry(image_id: i32, filename: &str, dead: f64, bg_spread: f64) -> Sto
         filename: filename.to_string(),
         source_revision: None,
         detector: psf_guard_quality::frame_stars::QUALITY_DETECTOR.to_string(),
-        detector_version: psf_guard::server::spatial_scan::QUALITY_DETECTOR_VERSION,
+        detector_version: psf_guard_quality::spatial_scan::QUALITY_DETECTOR_VERSION,
         detection: Some(Default::default()),
         frame: Default::default(),
         star_count: 4000,
@@ -231,7 +231,7 @@ async fn scoped_status_reports_new_and_outdated_quality_work() {
         let ctx = state.get_database("test").unwrap();
         let mut store = ctx.spatial_metrics.write().unwrap();
         store.metrics.get_mut(&2).unwrap().detector_version =
-            psf_guard::server::spatial_scan::QUALITY_DETECTOR_VERSION.saturating_sub(1);
+            psf_guard_quality::spatial_scan::QUALITY_DETECTOR_VERSION.saturating_sub(1);
     }
 
     let (_, json) = get_json(app, uri).await;
@@ -707,7 +707,7 @@ async fn the_image_list_names_each_lights_night_at_its_rigs_local_noon() {
         [],
     )
     .unwrap();
-    let light = psf_guard::commands::import::headers::FrameMeta {
+    let light = psf_guard_core::commands::import::headers::FrameMeta {
         camera: Some("ASI2600MM".into()),
         telescope: Some("C925".into()),
         width: Some(6248),
@@ -717,7 +717,7 @@ async fn the_image_list_names_each_lights_night_at_its_rigs_local_noon() {
         site_latitude: Some(38.66),
         ..Default::default()
     };
-    psf_guard::calibration::note_light_rig(&conn, Some("default"), &light).unwrap();
+    psf_stacking::calibration::note_light_rig(&conn, Some("default"), &light).unwrap();
 
     let tmp = tempfile::tempdir().unwrap();
     let (app, _state) = create_test_app(conn, tmp.path());

@@ -11,10 +11,6 @@
 //!
 //! See `docs/design/flat-grouping.md` › Choices by hand.
 
-use crate::calibration::flat_groups::{
-    self, job::Rigs, job::Scope, model, override_store, overrides,
-};
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::registry_edits::require_database_management_allowed;
@@ -23,6 +19,10 @@ use axum::extract::State;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_stacking::calibration::flat_groups::{
+    self, job::Rigs, job::Scope, model, override_store, overrides,
+};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -343,7 +343,7 @@ fn side_reaches(
 
 /// When a change began, on its rig's clock: "2026-08-11 06:23 UTC−7".
 fn on_rig_clock(conn: &Connection, rig: &str, at: i64) -> String {
-    let offset = crate::calibration::Nights::load(conn)
+    let offset = psf_stacking::calibration::Nights::load(conn)
         .clock_offset(rig)
         .unwrap_or(0);
     let when = chrono::DateTime::from_timestamp(at + offset, 0)
@@ -563,9 +563,9 @@ pub async fn put_light_choices(
         let conn = open(&context, true)?;
         let offered = match one_light {
             Some(path) => Some(
-                crate::calibration::offered_flat_changes(
+                psf_stacking::calibration::offered_flat_changes(
                     &conn,
-                    &crate::commands::import::headers::read_frame_meta(&path),
+                    &psf_guard_core::commands::import::headers::read_frame_meta(&path),
                 )
                 .map_err(AppError::db)?,
             ),

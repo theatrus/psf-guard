@@ -19,9 +19,9 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::{
     cli::PregenerationConfig,
-    db_registry::{DbEntry, RemoteImageUploadConfig},
     server::{remote_sync, state::AppState},
 };
+use psf_guard_core::db_registry::{DbEntry, RemoteImageUploadConfig};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tempfile::tempdir;
@@ -64,7 +64,7 @@ impl Harness {
         std::fs::create_dir(&image_path).unwrap();
         for path in [&source_path, &destination_path] {
             let connection = Connection::open(path).unwrap();
-            psf_guard::ts_schema::apply_schema(&connection).unwrap();
+            psf_stacking::ts_schema::apply_schema(&connection).unwrap();
         }
         Connection::open(&source_path)
             .unwrap()
@@ -246,7 +246,7 @@ async fn a_merge_round_trips_through_the_real_scheduler_schema() {
     let bundle = harness.export("merge").await;
     assert_eq!(
         bundle["source"]["schema_version"],
-        psf_guard::ts_schema::TS_SCHEMA_VERSION
+        psf_stacking::ts_schema::TS_SCHEMA_VERSION
     );
     harness.apply("merge", bundle).await;
 

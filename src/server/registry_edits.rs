@@ -9,11 +9,11 @@ use psf_guard_api::error::AppError;
 /// edit. An error from `change` saves nothing.
 pub(crate) async fn update_registry<T>(
     state: &AppState,
-    change: impl FnOnce(&mut crate::db_registry::DbRegistry) -> Result<T, AppError>,
+    change: impl FnOnce(&mut psf_guard_core::db_registry::DbRegistry) -> Result<T, AppError>,
 ) -> Result<T, AppError> {
     let path = require_registry_path(state)?;
     let _registry_guard = state.registry.write.lock().await;
-    let mut registry = crate::db_registry::DbRegistry::load_or_init(&path)
+    let mut registry = psf_guard_core::db_registry::DbRegistry::load_or_init(&path)
         .map_err(|error| AppError::InternalError(error.to_string()))?;
     let value = change(&mut registry)?;
     registry

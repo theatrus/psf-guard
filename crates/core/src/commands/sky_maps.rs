@@ -65,7 +65,7 @@ pub fn run(action: SkyMapsCommand) -> Result<()> {
                 .block_on(install::install(
                     &root,
                     source,
-                    crate::concurrency::Stop::new(),
+                    psf_stacking::concurrency::Stop::new(),
                     || (),
                     &report,
                 ))

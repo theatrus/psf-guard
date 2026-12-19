@@ -8,7 +8,7 @@
 //! generates the PNG with bounded, interactive-priority concurrency.
 //!
 //! It reuses PR #149's machinery: the pool is sized by
-//! [`crate::concurrency::plan_workers`] at [`Priority::Interactive`] (memory-
+//! [`psf_stacking::concurrency::plan_workers`] at [`Priority::Interactive`] (memory-
 //! bounded via a frame probe), and every job holds an
 //! [`AppState::begin_interactive_job`] guard for its lifetime, so background
 //! pre-generation yields cores + memory to user-driven preview work.
@@ -25,8 +25,8 @@ use std::time::SystemTime;
 
 use tokio::sync::Semaphore;
 
-use crate::concurrency::{self, Priority, WorkerPolicy};
 use crate::server::state::AppState;
+use psf_stacking::concurrency::{self, Priority, WorkerPolicy};
 
 /// What to generate for a job.
 #[derive(Debug, Clone)]
@@ -67,7 +67,7 @@ pub struct GenJob {
     pub kind: GenKind,
     /// Carried on the job rather than read from state at write time, so the
     /// bytes written always match the extension the path was chosen for.
-    pub encoding: crate::preview_format::PreviewEncoding,
+    pub encoding: psf_guard_core::preview_format::PreviewEncoding,
 }
 
 /// Recent-error map cap, so a run of unresolvable frames can't grow it forever.
@@ -338,7 +338,7 @@ fn generate_with_fingerprint(
         } => generate_preview(
             &job.fits_path,
             &tmp,
-            &crate::commands::stretch_to_png::PreviewRender {
+            &psf_guard_core::commands::stretch_to_png::PreviewRender {
                 midtone_factor: *midtone,
                 shadow_clipping: *shadow,
                 // Neither is reachable from the API today. Passed through
@@ -388,9 +388,9 @@ fn generate_with_fingerprint(
 fn generate_preview(
     fits_path: &Path,
     output: &Path,
-    render: &crate::commands::stretch_to_png::PreviewRender,
+    render: &psf_guard_core::commands::stretch_to_png::PreviewRender,
 ) -> anyhow::Result<()> {
-    crate::commands::stretch_to_png::render_preview(
+    psf_guard_core::commands::stretch_to_png::render_preview(
         &fits_path.to_string_lossy(),
         Some(output.to_string_lossy().into_owned()),
         render,
@@ -419,7 +419,7 @@ fn generate_calibration_master(
     );
     // This loader retains floating values and the original CFA sample grid.
     // The ordinary light preview loader debayers and quantizes to camera ADU.
-    let frame = crate::image_io::open_linear_frame(fits_path)?;
+    let frame = psf_studio_core::image_io::open_linear_frame(fits_path)?;
     let mut config = default_linear_config();
     config.model = StretchModel::AutoMtf(StretchParams {
         target_median: midtone,
@@ -511,7 +511,7 @@ mod tests {
             },
             // Calibration inspection stays lossless regardless of the global
             // light-preview cache encoding carried by a caller.
-            encoding: crate::preview_format::PreviewEncoding::jpeg(80),
+            encoding: psf_guard_core::preview_format::PreviewEncoding::jpeg(80),
         }
     }
 

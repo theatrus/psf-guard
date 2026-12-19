@@ -60,7 +60,7 @@ pub fn write_image(path: &Path, image: &LinearImage) -> Result<(), String> {
 
 /// Read an image a task wrote.
 pub fn read_image(path: &Path) -> Result<LinearImage, String> {
-    crate::image_io::open_linear_frame(path)
+    psf_studio_core::image_io::open_linear_frame(path)
         .map(|frame| frame.image)
         .map_err(|error| format!("Reading {}: {error}", path.display()))
 }

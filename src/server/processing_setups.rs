@@ -20,15 +20,15 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::processing_setups::{
-    ProcessingSetupKind, ProcessingSetupRecord, ProcessingSetupsRegistry,
-};
 use crate::server::{
     registry_edits::require_registry_path, stack_preview::color::StackColorProcessing,
     state::AppState,
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::processing_setups::{
+    ProcessingSetupKind, ProcessingSetupRecord, ProcessingSetupsRegistry,
+};
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "ProcessingSetupsDocument")]
@@ -169,7 +169,7 @@ fn setups_path(state: &AppState) -> Result<PathBuf, AppError> {
 
 /// The built-in color pipeline in the canonical form a saved setup has.
 fn builtin_color_settings() -> serde_json::Value {
-    let settings = serde_json::from_str(crate::processing_setups::DEFAULT_COLOR_SETTINGS)
+    let settings = serde_json::from_str(psf_guard_core::processing_setups::DEFAULT_COLOR_SETTINGS)
         .expect("the built-in color pipeline is JSON");
     canonical_settings(ProcessingSetupKind::Color, settings)
         .expect("the built-in color pipeline is a color pipeline")
@@ -355,11 +355,11 @@ pub async fn import_setups(
     State(state): State<Arc<AppState>>,
     Json(request): Json<ImportSetupsRequest>,
 ) -> Result<Json<ApiResponse<ImportSetupsResponse>>, AppError> {
-    if request.schema_version != crate::processing_setups::CURRENT_SCHEMA_VERSION {
+    if request.schema_version != psf_guard_core::processing_setups::CURRENT_SCHEMA_VERSION {
         return Err(AppError::BadRequest(format!(
             "This import has schema {} but this server understands {}",
             request.schema_version,
-            crate::processing_setups::CURRENT_SCHEMA_VERSION
+            psf_guard_core::processing_setups::CURRENT_SCHEMA_VERSION
         )));
     }
     let path = setups_path(&state)?;
@@ -554,7 +554,8 @@ mod tests {
         // always differs: it leaves out empty maps, and Seiza's background
         // configuration adds an empty list of protected regions.
         let mut written: serde_json::Value =
-            serde_json::from_str(crate::processing_setups::DEFAULT_COLOR_SETTINGS).unwrap();
+            serde_json::from_str(psf_guard_core::processing_setups::DEFAULT_COLOR_SETTINGS)
+                .unwrap();
         let mut canonical = builtin_color_settings();
         let object = written.as_object_mut().unwrap();
         assert_eq!(

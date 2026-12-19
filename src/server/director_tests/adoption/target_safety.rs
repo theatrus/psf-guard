@@ -80,7 +80,10 @@ fn link_lone_target(a: &super::activation::Activated, name: &str, ra_degrees: f6
         [],
     )
     .unwrap();
-    let catalog = crate::catalog_identity::read(&a.db).unwrap().unwrap().id;
+    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+        .unwrap()
+        .unwrap()
+        .id;
     a.f.state
         .director
         .as_ref()

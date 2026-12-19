@@ -9,8 +9,6 @@
 //! the defaults. A page that finds the copy never stored saves the person's
 //! own values once (see `useScoringDefaultsMigration` in the frontend).
 
-use crate::db_registry::DbRegistry;
-use crate::scoring_defaults::{checked, configure, current, usable};
 use crate::server::registry_edits::{require_registry_path, update_registry};
 use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::AppState;
@@ -20,6 +18,8 @@ use axum::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_core::scoring_defaults::{checked, configure, current, usable};
 use psf_stacking::stacking::StackScoringSettings;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -118,7 +118,7 @@ pub async fn update_scoring_defaults(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_preferences::MAX_HFR_REJECT_LIMIT;
+    use psf_guard_core::user_preferences::MAX_HFR_REJECT_LIMIT;
 
     #[test]
     fn the_built_in_values_pass_and_a_penalty_is_put_on_its_step() {

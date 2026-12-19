@@ -93,9 +93,9 @@ pub(super) fn ensure(astrometry: &AstrometryContext, path: &Path) -> Result<bool
 pub(super) fn ensure_in_job<S: StackHost>(
     state: &S,
     path: &Path,
-    priority: crate::concurrency::Priority,
+    priority: psf_stacking::concurrency::Priority,
 ) -> Result<bool, String> {
-    let headers = crate::astrometry_headers::FitsAstrometryHeaders::from_path(path)
+    let headers = psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_path(path)
         .map_err(|error| error.to_string())?;
     let pixels = headers
         .width
@@ -103,9 +103,9 @@ pub(super) fn ensure_in_job<S: StackHost>(
         .zip(headers.height.as_ref())
         .and_then(|(width, height)| (width.value as usize).checked_mul(height.value as usize));
     let policy = state.worker_policy();
-    let budget = crate::concurrency::plan_workers(None, &policy, priority, pixels);
+    let budget = psf_stacking::concurrency::plan_workers(None, &policy, priority, pixels);
     let lease = state.lease_workers(priority, budget.workers);
-    let pool = crate::concurrency::ComputePool::take("mosaic-astrometry", lease.workers)
+    let pool = psf_stacking::concurrency::ComputePool::take("mosaic-astrometry", lease.workers)
         .map_err(|error| error.to_string())?;
     pool.install(|| ensure(state.astrometry(), path))
 }
@@ -242,19 +242,21 @@ pub(super) mod tests {
         let path = root.path().join("mosaic.fits");
         std::fs::copy(source, &path).unwrap();
         let context = AstrometryContext::new(AstrometryConfig::default());
-        let policy = crate::concurrency::WorkerPolicy::default();
-        let budget = crate::concurrency::plan_workers(
+        let policy = psf_stacking::concurrency::WorkerPolicy::default();
+        let budget = psf_stacking::concurrency::plan_workers(
             None,
             &policy,
-            crate::concurrency::Priority::Interactive,
+            psf_stacking::concurrency::Priority::Interactive,
             None,
         );
-        let pool = crate::concurrency::ComputePool::take("mosaic-real-validation", budget.workers)
-            .unwrap();
+        let pool =
+            psf_stacking::concurrency::ComputePool::take("mosaic-real-validation", budget.workers)
+                .unwrap();
         assert!(pool.install(|| ensure(&context, &path)).unwrap());
         let solved =
             solution(&path).expect("the integrated mosaic must have a pixel-derived solution");
-        let headers = crate::astrometry_headers::FitsAstrometryHeaders::from_path(&path).unwrap();
+        let headers =
+            psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_path(&path).unwrap();
         assert_eq!(solved.image_width, headers.width.unwrap().value);
         assert_eq!(solved.image_height, headers.height.unwrap().value);
         assert!(solved.matched_stars >= 20, "{solved:?}");

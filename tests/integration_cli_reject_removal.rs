@@ -45,7 +45,7 @@ fn rejects_are_previewed_removed_listed_and_restored_from_the_command_line() {
     let database = root.join("scheduler.sqlite");
     {
         let connection = Connection::open(&database).unwrap();
-        psf_guard::ts_schema::apply_schema(&connection).unwrap();
+        psf_stacking::ts_schema::apply_schema(&connection).unwrap();
         connection
             .execute_batch(
                 r#"INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p', 'M42', 'pg');

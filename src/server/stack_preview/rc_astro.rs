@@ -20,9 +20,9 @@ use axum::Json;
 use seiza_stacking::{ExternalToolRequest, ExternalToolSchema, LinearImage};
 use serde::{Deserialize, Serialize};
 
-use crate::remote_work::steps;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::remote_work::steps;
 
 // The chain's types, its identities and the cache of its results are
 // shared with PSF Studio, which runs the same chains on its own computer.
@@ -94,10 +94,10 @@ pub struct ProcessingCapabilities {
     #[ts(optional)]
     pub error: Option<String>,
     /// Every provider, in the order a chain runs their categories.
-    pub providers: Vec<crate::workers::rc_astro::ProviderState>,
+    pub providers: Vec<psf_guard_core::workers::rc_astro::ProviderState>,
     /// What this server has installed for Seiza's models, and the download
     /// under way.
-    pub seiza: crate::seiza_install::SeizaInstall,
+    pub seiza: psf_guard_core::seiza_install::SeizaInstall,
 }
 
 fn capabilities<S: StackHost>(state: &S) -> ProcessingCapabilities {
@@ -118,7 +118,7 @@ fn capabilities<S: StackHost>(state: &S) -> ProcessingCapabilities {
     workers.dedup();
     ProcessingCapabilities {
         available: rc_astro.iter().any(|provider| provider.schema.is_some()),
-        executable: crate::remote_work::rc_astro::locate(None)
+        executable: psf_guard_core::remote_work::rc_astro::locate(None)
             .map(|cli| cli.executable().display().to_string()),
         tools: providers
             .iter()
@@ -167,9 +167,9 @@ pub async fn get_rc_astro_capabilities<S: StackHost>(
 /// connected worker, or explain which tool cannot run. May spawn
 /// short-lived processes; callers wrap it in `spawn_blocking`.
 pub(crate) fn schemas_for(
-    workers: &crate::workers::Workers,
+    workers: &psf_guard_core::workers::Workers,
     config: &RcAstroProcessing,
-) -> Result<Vec<(String, ExternalToolSchema)>, crate::workers::rc_astro::StepUnavailable> {
+) -> Result<Vec<(String, ExternalToolSchema)>, psf_guard_core::workers::rc_astro::StepUnavailable> {
     config
         .ordered()
         .into_iter()
@@ -229,7 +229,7 @@ pub async fn download_rc_astro_fits(
 /// tool starts; an error ends the chain there, keeping the steps already
 /// cached.
 pub(crate) fn apply_rc_astro(
-    runner: crate::workers::rc_astro::RcAstroRunner<'_>,
+    runner: psf_guard_core::workers::rc_astro::RcAstroRunner<'_>,
     chain: ChainSteps<'_>,
     image: &LinearImage,
     reference_headers: &[(String, seiza_fits::HeaderValue)],
@@ -279,7 +279,7 @@ where
     }
 
     fn version(&self, _provider: &str, schema: &ExternalToolSchema) -> String {
-        crate::remote_work::noise_model::display_version(&schema.cli_version).to_string()
+        psf_guard_core::remote_work::noise_model::display_version(&schema.cli_version).to_string()
     }
 
     fn run(
@@ -374,7 +374,7 @@ pub(super) fn prune_rc_astro_cache(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remote_work::steps::Category;
+    use psf_guard_core::remote_work::steps::Category;
     use psf_studio_core::tools::chain::{cached_prefix_manifest, persist_prefix, restore_coverage};
     use seiza_stacking::ExternalParameterValue;
 
@@ -629,11 +629,11 @@ mod tests {
 
     /// Workers whose own worker runs stand-ins for Seiza's models.
     fn workers_with_noise_model(
-        engine: std::sync::Arc<crate::remote_work::noise_model::testing::FixedEngine>,
-    ) -> crate::workers::Workers {
-        let workers = crate::workers::Workers::default();
+        engine: std::sync::Arc<psf_guard_core::remote_work::noise_model::testing::FixedEngine>,
+    ) -> psf_guard_core::workers::Workers {
+        let workers = psf_guard_core::workers::Workers::default();
         workers.set_tool_source(std::sync::Arc::new(move || {
-            crate::remote_work::LocalTools {
+            psf_guard_core::remote_work::LocalTools {
                 seiza_models: Some(engine.clone()),
                 this_server: true,
                 slots: 1,
@@ -645,9 +645,9 @@ mod tests {
 
     fn noise_step(grain: f64) -> RcAstroStep {
         RcAstroStep {
-            provider: crate::remote_work::noise_model::TOOL.into(),
+            provider: psf_guard_core::remote_work::noise_model::TOOL.into(),
             parameters: BTreeMap::from([(
-                crate::remote_work::noise_model::GRAIN.to_string(),
+                psf_guard_core::remote_work::noise_model::GRAIN.to_string(),
                 ExternalParameterValue::Float(grain),
             )]),
         }
@@ -655,7 +655,7 @@ mod tests {
 
     fn sharpen_step(stars: Option<f64>) -> RcAstroStep {
         RcAstroStep {
-            provider: crate::remote_work::noise_model::SHARPEN_TOOL.into(),
+            provider: psf_guard_core::remote_work::noise_model::SHARPEN_TOOL.into(),
             parameters: stars
                 .map(|stars| ("stars".to_string(), ExternalParameterValue::Float(stars)))
                 .into_iter()
@@ -665,13 +665,13 @@ mod tests {
 
     #[test]
     fn the_sharpen_model_runs_as_the_sharpening_step_and_caches_by_model_and_settings() {
-        use crate::remote_work::noise_model::testing::{identity, FixedEngine};
+        use psf_guard_core::remote_work::noise_model::testing::{identity, FixedEngine};
         use std::sync::atomic::Ordering;
 
         let cache = tempfile::tempdir().unwrap();
         let engine = FixedEngine::with(&["noise-v1", "sharpen-v1"]);
         let workers = workers_with_noise_model(engine.clone());
-        let runner = crate::workers::rc_astro::RcAstroRunner {
+        let runner = psf_guard_core::workers::rc_astro::RcAstroRunner {
             workers: &workers,
             person: true,
         };
@@ -780,7 +780,7 @@ mod tests {
         let other = vec![
             (
                 "sharpen-model".to_string(),
-                crate::remote_work::noise_model::Identity {
+                psf_guard_core::remote_work::noise_model::Identity {
                     card_sha256: "d".repeat(64),
                     ..identity("sharpen-v1")
                 }
@@ -814,7 +814,7 @@ mod tests {
 
     #[test]
     fn a_missing_sharpen_model_fails_with_what_to_click() {
-        use crate::remote_work::noise_model::testing::FixedEngine;
+        use psf_guard_core::remote_work::noise_model::testing::FixedEngine;
 
         // The noise model alone is installed.
         let workers = workers_with_noise_model(FixedEngine::new("noise-v1"));
@@ -844,9 +844,9 @@ mod tests {
 
     #[test]
     fn a_noise_model_on_this_server_under_workers_only_says_why_it_does_not_run() {
-        use crate::db_registry::{RemoteWorkerSettings, WorkPlacement};
-        use crate::remote_work::noise_model::testing::FixedEngine;
-        use crate::workers::rc_astro::ProviderReadiness;
+        use psf_guard_core::db_registry::{RemoteWorkerSettings, WorkPlacement};
+        use psf_guard_core::remote_work::noise_model::testing::FixedEngine;
+        use psf_guard_core::workers::rc_astro::ProviderReadiness;
 
         let exchange = tempfile::tempdir().unwrap();
         let workers = workers_with_noise_model(FixedEngine::new("noise-v1"));
@@ -863,7 +863,9 @@ mod tests {
             workers
                 .providers()
                 .into_iter()
-                .find(|provider| provider.provider == crate::remote_work::noise_model::TOOL)
+                .find(|provider| {
+                    provider.provider == psf_guard_core::remote_work::noise_model::TOOL
+                })
                 .unwrap()
         };
 
@@ -888,13 +890,13 @@ mod tests {
 
     #[test]
     fn the_noise_model_runs_as_a_step_with_no_rc_astro_and_caches_its_result() {
-        use crate::remote_work::noise_model::testing::FixedEngine;
+        use psf_guard_core::remote_work::noise_model::testing::FixedEngine;
         use std::sync::atomic::Ordering;
 
         let cache = tempfile::tempdir().unwrap();
         let engine = FixedEngine::new("noise-v1");
         let workers = workers_with_noise_model(engine.clone());
-        let runner = crate::workers::rc_astro::RcAstroRunner {
+        let runner = psf_guard_core::workers::rc_astro::RcAstroRunner {
             workers: &workers,
             person: true,
         };
@@ -944,7 +946,7 @@ mod tests {
         // its pool, or records them, and the model runs on three.
         assert_eq!(
             engine.threads.load(Ordering::SeqCst),
-            crate::concurrency::logical_cores()
+            psf_stacking::concurrency::logical_cores()
         );
         for (inside_pool, grain) in [(true, 0.25), (false, 0.3)] {
             let held = normalize_against_schemas(
@@ -957,7 +959,7 @@ mod tests {
             let held_ids =
                 rc_astro_chain_ids("db", "mono:1", "revision", &held, &schemas, None).unwrap();
             if inside_pool {
-                let pool = crate::concurrency::ComputePool::take("test-held", 3).unwrap();
+                let pool = psf_stacking::concurrency::ComputePool::take("test-held", 3).unwrap();
                 pool.install(|| apply(&held, &held_ids));
             } else {
                 let _held = steps::hold_threads(3);
@@ -997,33 +999,33 @@ mod tests {
 
     #[test]
     fn the_noise_model_s_cache_identity_follows_the_model_that_runs() {
-        use crate::remote_work::noise_model::testing::identity;
+        use psf_guard_core::remote_work::noise_model::testing::identity;
 
         let config = RcAstroProcessing {
             steps: vec![noise_step(0.5)],
         };
-        let ids = |identity: &crate::remote_work::noise_model::Identity| {
+        let ids = |identity: &psf_guard_core::remote_work::noise_model::Identity| {
             let schemas = vec![(
-                crate::remote_work::noise_model::TOOL.to_string(),
+                psf_guard_core::remote_work::noise_model::TOOL.to_string(),
                 identity.schema(),
             )];
             rc_astro_chain_ids("db", "mono:1", "revision", &config, &schemas, None).unwrap()
         };
         let base = identity("noise-v1");
         for changed in [
-            crate::remote_work::noise_model::Identity {
+            psf_guard_core::remote_work::noise_model::Identity {
                 card_sha256: "d".repeat(64),
                 ..base.clone()
             },
-            crate::remote_work::noise_model::Identity {
+            psf_guard_core::remote_work::noise_model::Identity {
                 output_version: "0.2.0".into(),
                 ..base.clone()
             },
-            crate::remote_work::noise_model::Identity {
+            psf_guard_core::remote_work::noise_model::Identity {
                 backend: "coreml-gpu".into(),
                 ..base.clone()
             },
-            crate::remote_work::noise_model::Identity {
+            psf_guard_core::remote_work::noise_model::Identity {
                 precision: "f16".into(),
                 ..base.clone()
             },
@@ -1035,7 +1037,7 @@ mod tests {
 
     #[test]
     fn a_missing_noise_model_fails_with_what_to_click() {
-        use crate::remote_work::noise_model::testing::FixedEngine;
+        use psf_guard_core::remote_work::noise_model::testing::FixedEngine;
 
         let workers =
             workers_with_noise_model(FixedEngine::missing("ONNX Runtime is not installed"));
@@ -1068,8 +1070,8 @@ mod tests {
         assert!(both.contains("Noise reduction runs one provider"), "{both}");
         // An amount outside 0 to 1 is refused before anything runs.
         let schemas = vec![(
-            crate::remote_work::noise_model::TOOL.to_string(),
-            crate::remote_work::noise_model::testing::identity("noise-v1").schema(),
+            psf_guard_core::remote_work::noise_model::TOOL.to_string(),
+            psf_guard_core::remote_work::noise_model::testing::identity("noise-v1").schema(),
         )];
         let refused = normalize_against_schemas(
             &RcAstroProcessing {
@@ -1405,8 +1407,8 @@ mod tests {
         };
         // The tools run on this server's own worker, through the board, at
         // the versions it offers.
-        let workers = crate::workers::Workers::default();
-        let runner = crate::workers::rc_astro::RcAstroRunner {
+        let workers = psf_guard_core::workers::Workers::default();
+        let runner = psf_guard_core::workers::rc_astro::RcAstroRunner {
             workers: &workers,
             person: true,
         };

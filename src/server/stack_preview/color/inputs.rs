@@ -15,7 +15,7 @@ pub(super) fn load_source_frame(
     stack_root: &FsPath,
     source: &StackColorSource,
 ) -> Result<FitsFrame, String> {
-    let frame = crate::image_io::open_linear_frame(super::super::fits_path(
+    let frame = psf_studio_core::image_io::open_linear_frame(super::super::fits_path(
         stack_root,
         &source.job_id,
         source.group_index,
@@ -64,7 +64,7 @@ pub(super) fn load_cached_color_input_manifest(
     rc_astro_ids: &BTreeMap<StackColorRole, String>,
 ) -> Option<(CachedColorInputs, FitsFrame)> {
     let manifest = cached_color_inputs(stack_root, input_id, sources, rc_astro_ids)?;
-    let reference = crate::image_io::open_linear_frame(color_input_fits_path(
+    let reference = psf_studio_core::image_io::open_linear_frame(color_input_fits_path(
         stack_root,
         input_id,
         reference_role,

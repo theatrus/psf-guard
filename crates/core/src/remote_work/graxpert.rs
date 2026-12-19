@@ -236,7 +236,7 @@ mod tests {
                 inputs: &std::collections::BTreeMap::from([(INPUT.to_string(), input)]),
                 output_dir: &work,
                 tools: &tools,
-                stop: &crate::concurrency::Stop::new(),
+                stop: &psf_stacking::concurrency::Stop::new(),
                 report: &mut Quiet,
             },
         )

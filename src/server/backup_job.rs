@@ -14,13 +14,6 @@
 //!
 //! See `docs/BACKUPS.md` and `src/backup/`.
 
-use crate::backup::{
-    self, schedule::BackupSettings, secrets::SecretsSummary, BackupScope, Listing, Locations,
-    Trigger,
-};
-use crate::concurrency::Stop;
-use crate::db_registry::DbRegistry;
-use crate::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use crate::server::registry_edits::{
     require_database_management_allowed, require_registry_path, update_registry,
 };
@@ -36,6 +29,13 @@ use chrono::{DateTime, TimeZone, Utc};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::backup::{
+    self, schedule::BackupSettings, secrets::SecretsSummary, BackupScope, Listing, Locations,
+    Trigger,
+};
+use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
+use psf_stacking::concurrency::Stop;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -684,7 +684,7 @@ fn run(
             request.include_secrets,
         );
         // Accounted against the background share: deflating is one core.
-        let _lease = state.lease_workers(crate::concurrency::Priority::Background, 1);
+        let _lease = state.lease_workers(psf_stacking::concurrency::Priority::Background, 1);
         let written = backup::write(&plan, &destination, request.trigger, started, &hooks)?;
         Ok((registry, written))
     });
@@ -859,10 +859,10 @@ pub fn spawn(state: Arc<AppState>) {
     tokio::task::spawn_blocking(move || {
         tidy_downloads(&downloads_folder(&sweeping), None, Utc::now().timestamp())
     });
-    crate::schedule::every(
+    psf_guard_core::schedule::every(
         &state,
         "backup",
-        crate::schedule::Every::period(TICK),
+        psf_guard_core::schedule::Every::period(TICK),
         |state| async move {
             let _ = tokio::task::spawn_blocking(move || tick(&state, Utc::now())).await;
         },
@@ -1252,7 +1252,7 @@ pub async fn download_backup(
         .await
         .map_err(|_| AppError::NotFoundMessage("That backup is no longer there.".into()))?;
     let length = file.metadata().await.map(|meta| meta.len()).ok();
-    let body = crate::file_body::file_body(file);
+    let body = psf_guard_core::file_body::file_body(file);
     let mut response = Response::builder()
         .header(header::CONTENT_TYPE, "application/zip")
         .header(

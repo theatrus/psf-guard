@@ -8,8 +8,8 @@ use super::queue::ColorStop;
 use super::sources::{load_latest_stacks, validate_current_color_sources};
 use super::storage::persist_color_manifest;
 use super::{PreparedColorJob, StackColorJob, StackColorProgressPhase, StackColorProgressState};
-use crate::concurrency::Stop;
 use crate::server::stack_preview::host::StackHost;
+use psf_stacking::concurrency::Stop;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 

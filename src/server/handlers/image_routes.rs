@@ -74,8 +74,9 @@ pub async fn get_images(
             .iter()
             .filter_map(|(image, _, _)| image.guid.as_deref())
             .collect();
-        let mut copies = crate::frame_derivatives::derivatives_for_lights(&conn, &guids)
-            .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?;
+        let mut copies =
+            psf_guard_core::frame_derivatives::derivatives_for_lights(&conn, &guids)
+                .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?;
         // Each light's observing night, split at its rig's local noon, so every
         // view groups and marks nights from this one answer.
         let light_nights = psf_guard_core::exposure_groups::cached_light_nights(
@@ -416,7 +417,7 @@ pub async fn get_image(
 /// A light's copies, each checked against the image folders.
 pub(super) async fn image_copies_on_disk(
     ctx: &Arc<DatabaseContext>,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
 ) -> Result<Vec<ImageCopy>, AppError> {
     let Some(guid) = image.guid.clone() else {
         return Ok(Vec::new());
@@ -426,7 +427,7 @@ pub(super) async fn image_copies_on_disk(
         let records = {
             let connection = ctx.db();
             let connection = connection.lock().map_err(AppError::db)?;
-            crate::frame_derivatives::derivatives_for_light(&connection, &guid)
+            psf_guard_core::frame_derivatives::derivatives_for_light(&connection, &guid)
                 .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?
         };
         if records.is_empty() {
@@ -441,7 +442,9 @@ pub(super) async fn image_copies_on_disk(
                 available: Some(
                     tree.find_file(&record.file_name)
                         .and_then(|candidates| {
-                            crate::frame_derivatives::resolve_record_path(record, candidates)
+                            psf_guard_core::frame_derivatives::resolve_record_path(
+                                record, candidates,
+                            )
                         })
                         .is_some(),
                 ),

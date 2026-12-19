@@ -95,7 +95,7 @@ fn run(board: &Arc<Board>, session: &str, assignment: Assignment, tools: &super:
         );
         return;
     };
-    let stop = crate::concurrency::Stop::new();
+    let stop = psf_stacking::concurrency::Stop::new();
     if board
         .attach_stop(session, &task, &lease, stop.clone())
         .is_err()

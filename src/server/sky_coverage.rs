@@ -20,9 +20,9 @@ use serde::Serialize;
 
 use super::database_context::DatabaseContext;
 use super::extract::DbContext;
-use crate::sky_preview::SkyPreview;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::sky_preview::SkyPreview;
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "SkyCoverage")]
@@ -390,7 +390,7 @@ fn header_geometry(path: &Path) -> Option<HeaderGeometry> {
     {
         return known;
     }
-    let geometry = crate::astrometry_headers::FitsAstrometryHeaders::from_path(path)
+    let geometry = psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_path(path)
         .ok()
         .and_then(|headers| {
             let scale = headers.pixel_scale_arcsec_per_pixel?.value;
@@ -540,12 +540,12 @@ mod tests {
     /// settings change, and a view's override is kept apart.
     #[test]
     fn light_nights_are_kept_until_the_catalog_or_the_settings_change() {
-        use crate::calibration::rules::{set_test_rule_book, RuleBook};
-        use crate::calibration::{LightNightSplit, NightSource};
+        use psf_stacking::calibration::rules::{set_test_rule_book, RuleBook};
+        use psf_stacking::calibration::{LightNightSplit, NightSource};
         use std::sync::Arc;
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        crate::calibration::ensure_schema(&conn).unwrap();
-        let light = crate::commands::import::headers::FrameMeta {
+        psf_stacking::calibration::ensure_schema(&conn).unwrap();
+        let light = psf_guard_core::commands::import::headers::FrameMeta {
             camera: Some("ASI2600MM".into()),
             telescope: Some("C925".into()),
             width: Some(6248),
@@ -555,7 +555,7 @@ mod tests {
             site_latitude: Some(38.66),
             ..Default::default()
         };
-        crate::calibration::note_light_rig(&conn, Some("home"), &light).unwrap();
+        psf_stacking::calibration::note_light_rig(&conn, Some("home"), &light).unwrap();
         let ctx = super::super::database_context::DatabaseContext::new_for_test(conn);
         let shared = ctx.db();
         let conn = shared.lock().unwrap();

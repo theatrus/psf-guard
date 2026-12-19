@@ -1,5 +1,4 @@
 use super::*;
-use crate::alert_settings::{AlertSettings, DestinationKind};
 use crate::server::alerts::AlertKey;
 use axum::{
     extract::State,
@@ -7,6 +6,7 @@ use axum::{
     routing::post,
     Json, Router,
 };
+use psf_guard_core::alert_settings::{AlertSettings, DestinationKind};
 use std::sync::{Arc, Mutex};
 
 const PROFILE: &str = "6f3a2b1c-0d4e-4f5a-8b9c-1d2e3f4a5b6c";
@@ -271,7 +271,7 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
 
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("catalog.sqlite");
-    crate::ts_schema::create_fresh_db(&database).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
     let ctx = DatabaseContext::new(
         "obs".into(),
         "Observatory".into(),

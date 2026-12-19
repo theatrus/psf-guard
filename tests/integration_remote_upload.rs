@@ -8,8 +8,8 @@ use axum::routing::post;
 use axum::Router;
 use http_body_util::BodyExt;
 use psf_guard::cli::PregenerationConfig;
-use psf_guard::db_registry::{DbEntry, RemoteImageUploadConfig, RemoteImageUploadPlacement};
 use psf_guard::server::{remote_upload, state::AppState};
+use psf_guard_core::db_registry::{DbEntry, RemoteImageUploadConfig, RemoteImageUploadPlacement};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tempfile::{tempdir, TempDir};
@@ -40,8 +40,8 @@ impl Fixture {
         let images_b = directory.path().join("images-b");
         std::fs::create_dir_all(&images_a).unwrap();
         std::fs::create_dir_all(&images_b).unwrap();
-        psf_guard::ts_schema::create_fresh_db(&database_a).unwrap();
-        psf_guard::ts_schema::create_fresh_db(&database_b).unwrap();
+        psf_stacking::ts_schema::create_fresh_db(&database_a).unwrap();
+        psf_stacking::ts_schema::create_fresh_db(&database_b).unwrap();
 
         let mut config_a = RemoteImageUploadConfig {
             enabled: true,
@@ -171,7 +171,7 @@ fn build_app(state: Arc<AppState>) -> Router {
         .route(
             "/api/db/{db_id}/images/upload",
             post(remote_upload::upload_image).layer(DefaultBodyLimit::max(
-                psf_guard::remote_upload_response::MAX_MULTIPART_BYTES,
+                psf_guard_core::remote_upload_response::MAX_MULTIPART_BYTES,
             )),
         )
         .with_state(state)
@@ -1584,9 +1584,10 @@ async fn upload_accepts_an_xisf_frame_and_imports_it_like_a_fits_one() {
     // The receive directory is one of this database's scanned image roots, so
     // the upload must leave nothing behind that a folder scan would read as a
     // frame.
-    let scannable =
-        psf_guard::commands::import::collect_fits_files(std::slice::from_ref(&fixture.images_a))
-            .expect("scanning the receive directory");
+    let scannable = psf_guard_core::commands::import::collect_fits_files(std::slice::from_ref(
+        &fixture.images_a,
+    ))
+    .expect("scanning the receive directory");
     assert_eq!(
         scannable,
         vec![fixture.images_a.join("m81-001.xisf")],
@@ -1715,11 +1716,14 @@ async fn a_light_of_a_deleted_project_is_refused_as_gone() {
     let project_id = body["data"]["resolution"]["project_id"].as_i64().unwrap();
 
     let connection = rusqlite::Connection::open(&fixture.database_a).unwrap();
-    let plan =
-        psf_guard::commands::project_removal::plan(&connection, project_id, &Default::default())
-            .unwrap()
-            .unwrap();
-    let outcome = psf_guard::commands::project_removal::remove(
+    let plan = psf_guard_core::commands::project_removal::plan(
+        &connection,
+        project_id,
+        &Default::default(),
+    )
+    .unwrap()
+    .unwrap();
+    let outcome = psf_guard_core::commands::project_removal::remove(
         &connection,
         project_id,
         &plan.digest,
@@ -1729,7 +1733,7 @@ async fn a_light_of_a_deleted_project_is_refused_as_gone() {
     .unwrap();
     assert!(matches!(
         outcome,
-        psf_guard::commands::project_removal::Outcome::Removed { .. }
+        psf_guard_core::commands::project_removal::Outcome::Removed { .. }
     ));
     drop(connection);
     assert_eq!(image_count(&fixture.database_a), 0);
@@ -1796,7 +1800,7 @@ async fn a_removed_rejects_light_is_refused_as_gone() {
              DELETE FROM acquiredimage;",
         )
         .unwrap();
-    let purged = psf_guard::commands::reject_removal::purge(&connection, None, 4).unwrap();
+    let purged = psf_guard_core::commands::reject_removal::purge(&connection, None, 4).unwrap();
     assert_eq!(purged.frames, 1);
     let (rows, acquired_at): (String, Option<i64>) = connection
         .query_row(
@@ -1807,8 +1811,11 @@ async fn a_removed_rejects_light_is_refused_as_gone() {
         .unwrap();
     assert_eq!((rows.as_str(), acquired_at), ("{}", Some(1_784_869_200)));
     assert_eq!(
-        psf_guard::commands::reject_removal::removed_reject_capture_times(&connection, "0001.FITS")
-            .unwrap(),
+        psf_guard_core::commands::reject_removal::removed_reject_capture_times(
+            &connection,
+            "0001.FITS"
+        )
+        .unwrap(),
         [Some(1_784_869_200)]
     );
     drop(connection);
@@ -1870,11 +1877,14 @@ async fn a_frame_that_only_shares_a_deleted_frames_name_imports() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let project_id = body["data"]["resolution"]["project_id"].as_i64().unwrap();
     let connection = rusqlite::Connection::open(&fixture.database_a).unwrap();
-    let plan =
-        psf_guard::commands::project_removal::plan(&connection, project_id, &Default::default())
-            .unwrap()
-            .unwrap();
-    psf_guard::commands::project_removal::remove(
+    let plan = psf_guard_core::commands::project_removal::plan(
+        &connection,
+        project_id,
+        &Default::default(),
+    )
+    .unwrap()
+    .unwrap();
+    psf_guard_core::commands::project_removal::remove(
         &connection,
         project_id,
         &plan.digest,
@@ -1883,7 +1893,7 @@ async fn a_frame_that_only_shares_a_deleted_frames_name_imports() {
     )
     .unwrap();
     assert_eq!(
-        psf_guard::commands::project_removal::deleted_project_frames_named(
+        psf_guard_core::commands::project_removal::deleted_project_frames_named(
             &connection,
             "0001.fits"
         )

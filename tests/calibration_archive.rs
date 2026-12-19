@@ -2,10 +2,10 @@
 //! by hand move into the image folder's archive and back, and each frame's
 //! record follows its file, so a rescan adds nothing.
 
-use psf_guard::commands::calibration_archive::{
+use psf_guard_core::commands::calibration_archive::{
     ensure_schema, move_kept_out, restore, MoveOptions, RestoreOptions,
 };
-use psf_guard::commands::reject_archive::RejectArchiveConfig;
+use psf_guard_core::commands::reject_archive::RejectArchiveConfig;
 use rusqlite::Connection;
 use std::io::Write as _;
 use std::path::Path;
@@ -43,10 +43,10 @@ fn write_dark(path: &Path, minute: u32) {
 fn import(connection: &mut Connection, paths: &[std::path::PathBuf]) {
     let metas: Vec<_> = paths
         .iter()
-        .map(|path| psf_guard::commands::import::headers::read_frame_meta(path))
+        .map(|path| psf_guard_core::commands::import::headers::read_frame_meta(path))
         .collect();
     let tx = connection.transaction().unwrap();
-    psf_guard::calibration::import_calibration_frames(&tx, &metas, Some("p")).unwrap();
+    psf_stacking::calibration::import_calibration_frames(&tx, &metas, Some("p")).unwrap();
     tx.commit().unwrap();
 }
 
@@ -86,13 +86,13 @@ fn kept_out_calibration_files_move_to_the_archive_and_back() {
     std::fs::write(darks.join("dark-2.json"), "{}").unwrap();
     let database = root.join("catalog.sqlite");
     let mut connection = Connection::open(&database).unwrap();
-    psf_guard::ts_schema::apply_schema(&connection).unwrap();
+    psf_stacking::ts_schema::apply_schema(&connection).unwrap();
     import(&mut connection, &paths);
     let kept_out = uuid_of(&connection, "dark-2.fits");
-    psf_guard::calibration::set_overrides(
+    psf_stacking::calibration::set_overrides(
         &connection,
         std::slice::from_ref(&kept_out),
-        Some(psf_guard::calibration::QualityOverride::Exclude),
+        Some(psf_stacking::calibration::QualityOverride::Exclude),
     )
     .unwrap();
     let image_dirs = vec![root.display().to_string()];
@@ -137,7 +137,7 @@ fn kept_out_calibration_files_move_to_the_archive_and_back() {
     // back to its folder and the emptied archive folder is removed.
     let waiting = restore(&connection, &RestoreOptions::default()).unwrap();
     assert_eq!((waiting.restored, waiting.skipped_still_kept_out), (0, 1));
-    psf_guard::calibration::set_overrides(&connection, std::slice::from_ref(&kept_out), None)
+    psf_stacking::calibration::set_overrides(&connection, std::slice::from_ref(&kept_out), None)
         .unwrap();
     let restored = restore(&connection, &RestoreOptions::default()).unwrap();
     assert_eq!((restored.restored, restored.errors), (1, 0));
@@ -158,13 +158,13 @@ fn an_archive_path_that_is_taken_is_never_overwritten() {
     write_dark(&path, 0);
     std::fs::write(darks.join("REJECT").join("dark-0.fits"), "someone else's").unwrap();
     let mut connection = Connection::open(root.join("catalog.sqlite")).unwrap();
-    psf_guard::ts_schema::apply_schema(&connection).unwrap();
+    psf_stacking::ts_schema::apply_schema(&connection).unwrap();
     import(&mut connection, std::slice::from_ref(&path));
     let uuid = uuid_of(&connection, "dark-0.fits");
-    psf_guard::calibration::set_overrides(
+    psf_stacking::calibration::set_overrides(
         &connection,
         &[uuid],
-        Some(psf_guard::calibration::QualityOverride::Exclude),
+        Some(psf_stacking::calibration::QualityOverride::Exclude),
     )
     .unwrap();
     ensure_schema(&connection).unwrap();

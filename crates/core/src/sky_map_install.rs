@@ -228,7 +228,7 @@ fn check_room(root: &Path, archive_bytes: u64) -> Result<(), String> {
 pub async fn install<G: Send + 'static>(
     root: &Path,
     source: Source,
-    stop: crate::concurrency::Stop,
+    stop: psf_stacking::concurrency::Stop,
     while_unpacking: impl FnOnce() -> G + Send + 'static,
     report: &(dyn Fn(Step) + Send + Sync),
 ) -> Result<SkyMap, String> {
@@ -280,7 +280,7 @@ async fn fetch(
     stopped: &(dyn Fn() -> bool + Send + Sync),
     report: &(dyn Fn(Step) + Send + Sync),
 ) -> Result<(), String> {
-    use crate::verified_download::{Expected, Failure};
+    use psf_studio_core::verified_download::{Expected, Failure};
 
     let reported =
         std::sync::Mutex::new(std::time::Instant::now() - std::time::Duration::from_secs(1));
@@ -298,7 +298,7 @@ async fn fetch(
             bytes_total: total,
         });
     };
-    crate::verified_download::fetch(
+    psf_studio_core::verified_download::fetch(
         url,
         archive,
         Expected {
@@ -545,8 +545,8 @@ pub mod tests {
     use sha2::{Digest, Sha256};
 
     /// An install nothing stops.
-    fn go() -> crate::concurrency::Stop {
-        crate::concurrency::Stop::new()
+    fn go() -> psf_stacking::concurrency::Stop {
+        psf_stacking::concurrency::Stop::new()
     }
 
     /// A zip holding a one-tile map in `folder`.
@@ -741,7 +741,7 @@ pub mod tests {
             .unwrap();
         std::fs::write(root.path().join("FramingAssistantCache/mine.txt"), b"old").unwrap();
         // Stopped as the download ends, so only the unpack can see it.
-        let stop = crate::concurrency::Stop::new();
+        let stop = psf_stacking::concurrency::Stop::new();
         let asked = stop.clone();
         let stop_at_unpack = move |step: Step| {
             if step.message == "Unpacking…" {

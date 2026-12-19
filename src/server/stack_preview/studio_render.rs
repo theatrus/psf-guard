@@ -92,11 +92,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
 
-use crate::concurrency::{Priority, Stop};
-use crate::job_line::catalog::CatalogJobs;
-use crate::studio::Place;
 use picture::{Artifact, Draft, Output, Picture, Source, Wanted};
 use psf_guard_api::error::AppError;
+use psf_guard_core::job_line::catalog::CatalogJobs;
+use psf_stacking::concurrency::{Priority, Stop};
+use psf_studio_core::studio::Place;
 
 /// What background jobs and server shutdown show while they wait for a
 /// picture a person asked for.
@@ -393,7 +393,7 @@ pub(crate) struct StatusQuery<'a> {
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "StudioRenderStatus")]
 pub struct RenderStatus {
-    pub state: crate::preview_generation::GenerationState,
+    pub state: psf_guard_core::preview_generation::GenerationState,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
@@ -711,7 +711,7 @@ impl<S: StackHost> StudioRenderLine<S> {
             place,
             save_to_project,
         } = query;
-        use crate::preview_generation::GenerationState;
+        use psf_guard_core::preview_generation::GenerationState;
         let looked = look(state.as_ref(), ctx, document_id, wanted)?;
         let revision = match looked.picture.source {
             Source::Revision(revision) => Some(revision),

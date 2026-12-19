@@ -1,4 +1,4 @@
-//! Tests of the server's timers, run through `crate::schedule::every` on
+//! Tests of the server's timers, run through `psf_guard_core::schedule::every` on
 //! the server's own state: automatic imports, Target Scheduler syncs,
 //! backups, the job journal and the other periodic checks.
 //!
@@ -7,8 +7,8 @@
 //! server state weakly, so a state the desktop app replaced is not kept
 //! alive by its timers.
 
-use crate::schedule::{every, Every};
 use crate::server::state::AppState;
+use psf_guard_core::schedule::{every, Every};
 use std::sync::Arc;
 
 #[cfg(test)]

@@ -134,7 +134,7 @@ export type WbppRunProgress = {
   uncalibrated_lights: number;
   /**
    * Lights in the run with no flats, which WBPP calibrates without
-   * flats ([`crate::commands::export::ExportPlan::without_flats`]).
+   * flats ([`psf_guard_core::commands::export::ExportPlan::without_flats`]).
    */
   lights_without_flats: number;
   /**

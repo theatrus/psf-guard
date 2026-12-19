@@ -3,7 +3,6 @@
 use super::{
     color, LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState, StackPreviewJob,
 };
-use crate::file_body::file_body;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use axum::{
@@ -15,6 +14,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use psf_guard_core::file_body::file_body;
 use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -25,16 +25,14 @@ use std::{
     sync::Arc,
 };
 
-use crate::{
-    calibration::{AppliedCalibration, CalibrationKind},
-    server::{
-        extract::DbContext,
-        handlers::GenerationStatusBatch,
-        preview_queue::{GenJob, GenKind},
-    },
+use crate::server::{
+    extract::DbContext,
+    handlers::GenerationStatusBatch,
+    preview_queue::{GenJob, GenKind},
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_stacking::calibration::{AppliedCalibration, CalibrationKind};
 
 const PREVIEW_VERSION: u32 = 1;
 const MAX_STATUS_BATCH: usize = 100;
@@ -182,7 +180,7 @@ pub struct MasterEntry {
     /// temperatures and the nights they were shot.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    sources: Option<crate::calibration::FrameSpan>,
+    sources: Option<psf_stacking::calibration::FrameSpan>,
     /// The library's record of this master, which the Calibration page's
     /// Masters list opens; absent when the library no longer records it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -565,7 +563,7 @@ fn source_base(ctx: &dyn StackCatalog, source: &MasterSource) -> String {
 fn supplement_entry(
     ctx: &dyn StackCatalog,
     entry: &mut MasterEntry,
-    nights: &mut Option<crate::calibration::Nights>,
+    nights: &mut Option<psf_stacking::calibration::Nights>,
 ) {
     // Catalog provenance is optional: forgotten inputs can remove this row
     // while the historical master remains on disk. Never rebuild or re-record it.
@@ -606,8 +604,8 @@ fn supplement_entry(
 fn master_sources(
     conn: &rusqlite::Connection,
     path: &std::path::Path,
-    nights: &mut Option<crate::calibration::Nights>,
-) -> Option<crate::calibration::FrameSpan> {
+    nights: &mut Option<psf_stacking::calibration::Nights>,
+) -> Option<psf_stacking::calibration::FrameSpan> {
     let mut statement = conn
         .prepare(
             "SELECT frame.camera_temp, frame.captured_at, frame.rig_uuid, frame.frame_uuid
@@ -633,10 +631,12 @@ fn master_sources(
         return None;
     }
     // Each frame's night as its rig splits them.
-    let nights = nights.get_or_insert_with(|| crate::calibration::Nights::load(conn));
-    Some(crate::calibration::FrameSpan::of(frames.into_iter().map(
-        |(temp, at, rig, frame)| (temp, at.map(|at| nights.night_of_frame(&rig, &frame, at))),
-    )))
+    let nights = nights.get_or_insert_with(|| psf_stacking::calibration::Nights::load(conn));
+    Some(psf_stacking::calibration::FrameSpan::of(
+        frames.into_iter().map(|(temp, at, rig, frame)| {
+            (temp, at.map(|at| nights.night_of_frame(&rig, &frame, at)))
+        }),
+    ))
 }
 
 fn catalog<S: StackHost>(
@@ -767,9 +767,9 @@ pub(crate) fn master_preview_job(
         kind: GenKind::CalibrationMaster {
             midtone,
             shadow,
-            max_dimensions: crate::preview_generation::max_dimensions_for_size(size),
+            max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
         },
-        encoding: crate::preview_format::PreviewEncoding::png(),
+        encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
     })
 }
 
@@ -852,15 +852,15 @@ pub async fn read_window<S: StackHost>(
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
-    Query(window): Query<crate::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     let source = path.source(query.revision);
     let id = path.master_id.ok_or(AppError::NotFound)?;
     let (_, path) =
         tokio::task::spawn_blocking(move || resolve_master(state.as_ref(), &ctx, &source, &id))
             .await
             .map_err(|_| AppError::InternalError("Master lookup failed".into()))??;
-    crate::pixel_window::read(path, window).await
+    psf_guard_core::pixel_window::read(path, window).await
 }
 
 pub(crate) async fn serve_file(

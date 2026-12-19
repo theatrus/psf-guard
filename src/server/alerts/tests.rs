@@ -125,12 +125,13 @@ fn tonights_plan_alone_starts_no_database_job() {
 
 #[test]
 fn a_registry_block_from_a_later_release_reads_as_off() {
-    let registry: crate::db_registry::DbRegistry = serde_json::from_value(serde_json::json!({
-        "schema_version": 2,
-        "databases": [],
-        "alerts": {"destinations": [{"id": "a", "name": "Pager", "kind": "pager", "url": "x"}]}
-    }))
-    .unwrap();
+    let registry: psf_guard_core::db_registry::DbRegistry =
+        serde_json::from_value(serde_json::json!({
+            "schema_version": 2,
+            "databases": [],
+            "alerts": {"destinations": [{"id": "a", "name": "Pager", "kind": "pager", "url": "x"}]}
+        }))
+        .unwrap();
     assert_eq!(registry.alerts, None);
 }
 
@@ -245,7 +246,7 @@ struct Catalog {
 fn catalog() -> Catalog {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("catalog.sqlite");
-    crate::ts_schema::create_fresh_db(&database).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
     let images = temp.path().join("images");
     std::fs::create_dir_all(&images).unwrap();
     let ctx = DatabaseContext::new(

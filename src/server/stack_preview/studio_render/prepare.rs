@@ -14,8 +14,8 @@ use super::picture::{self, Source};
 use super::{
     rank, sooner, Ask, Ended, Looked, Rows, Stage, StudioRenderLine, StudioRow, Superseded,
 };
-use crate::concurrency::{ComputePool, Priority, Stop};
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::concurrency::{ComputePool, Priority, Stop};
 
 /// How often a job that waits for a person's work, or for channel builds,
 /// looks again.
@@ -787,12 +787,12 @@ pub(super) fn leased_pool<S: StackHost>(
     priority: Priority,
     stack: &Path,
     name: &'static str,
-) -> Result<(crate::concurrency::WorkerLease, ComputePool), String> {
-    let budget = crate::concurrency::plan_workers(
+) -> Result<(psf_stacking::concurrency::WorkerLease, ComputePool), String> {
+    let budget = psf_stacking::concurrency::plan_workers(
         None,
         &state.worker_policy(),
         priority,
-        crate::concurrency::probe_frame_pixels(stack),
+        psf_stacking::concurrency::probe_frame_pixels(stack),
     );
     let lease = state.lease_workers(priority, budget.workers);
     let pool = ComputePool::take(name, lease.workers).map_err(|error| error.to_string())?;

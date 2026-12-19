@@ -427,7 +427,7 @@ fn document_text(document: &Value) -> Result<String> {
             MAX_DOCUMENT_BYTES / 1024 / 1024
         );
     }
-    crate::studio::Document::from_json(&text)
+    psf_studio_core::studio::Document::from_json(&text)
         .map_err(|error| anyhow!("this is not a PSF Studio document: {error}"))?;
     Ok(text)
 }
@@ -957,7 +957,7 @@ mod tests {
     }
 
     fn document() -> Value {
-        serde_json::from_str(&crate::studio::Document::new("Iris").to_json()).unwrap()
+        serde_json::from_str(&psf_studio_core::studio::Document::new("Nebula").to_json()).unwrap()
     }
 
     fn store(folder: &tempfile::TempDir) -> StudioDocuments {
@@ -979,7 +979,7 @@ mod tests {
     fn new_document(files: Vec<FileUse>) -> NewDocument {
         NewDocument {
             id: None,
-            name: "Iris".to_string(),
+            name: "Nebula".to_string(),
             project_id: 11,
             target_id: Some(17),
             stacks: Vec::new(),
@@ -1017,8 +1017,10 @@ mod tests {
         assert_eq!(saved.current().saved_by, "ben");
         // A save of other text from revision 1 arrives after revision 2.
         let other = Save {
-            document: serde_json::from_str(&crate::studio::Document::new("Other").to_json())
-                .unwrap(),
+            document: serde_json::from_str(
+                &psf_studio_core::studio::Document::new("Other").to_json(),
+            )
+            .unwrap(),
             ..save(1)
         };
         assert!(matches!(
@@ -1069,7 +1071,7 @@ mod tests {
             .is_err());
 
         let text = |name: &str| -> Value {
-            serde_json::from_str(&crate::studio::Document::new(name).to_json()).unwrap()
+            serde_json::from_str(&psf_studio_core::studio::Document::new(name).to_json()).unwrap()
         };
         let save = |base, name: &str| Save {
             base_revision: base,
@@ -1081,14 +1083,14 @@ mod tests {
             saved_from: None,
         };
         let saved = store
-            .save(&id, save(1, "Iris 2"), "ana", 200)
+            .save(&id, save(1, "Nebula 2"), "ana", 200)
             .unwrap()
             .unwrap()
             .record();
         assert_eq!(saved.current().revision, 2);
         // The same save again is answered as saved, with no third revision.
         let again = store
-            .save(&id, save(1, "Iris 2"), "ana", 201)
+            .save(&id, save(1, "Nebula 2"), "ana", 201)
             .unwrap()
             .unwrap()
             .record();
@@ -1106,9 +1108,9 @@ mod tests {
         ));
         // A save from an older revision with the same text is still a
         // conflict once a later revision is current.
-        store.save(&id, save(2, "Iris 3"), "ben", 300).unwrap();
+        store.save(&id, save(2, "Nebula 3"), "ben", 300).unwrap();
         assert!(matches!(
-            store.save(&id, save(1, "Iris 2"), "ana", 301).unwrap(),
+            store.save(&id, save(1, "Nebula 2"), "ana", 301).unwrap(),
             Some(Saved::Conflict(record)) if record.current().revision == 3
         ));
     }
@@ -1193,7 +1195,7 @@ mod tests {
                 new_document(vec![FileUse {
                     role: "edited".to_string(),
                     sha256: sha.clone(),
-                    name: Some("Iris.edit.tif".to_string()),
+                    name: Some("Nebula.edit.tif".to_string()),
                 }]),
                 "ana",
                 100,
@@ -1221,7 +1223,7 @@ mod tests {
                 NewExport {
                     sha256: export.clone(),
                     revision: 1,
-                    name: "Iris.tif".to_string(),
+                    name: "Nebula.tif".to_string(),
                     format: "TIF".to_string(),
                     preview: Some(export.clone()),
                 },
@@ -1370,7 +1372,7 @@ mod tests {
                 NewExport {
                     sha256: exported.clone(),
                     revision: 2,
-                    name: "Iris.tif".to_string(),
+                    name: "Nebula.tif".to_string(),
                     format: "tif".to_string(),
                     preview: None,
                 },

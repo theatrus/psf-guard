@@ -8,7 +8,7 @@ use crate::server::stack_preview::host::StackHost;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
 
-use crate::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 
 use super::*;
 
@@ -1114,13 +1114,14 @@ fn target_comets(
     };
     let mut comets = HashMap::new();
     for target_id in target_ids {
-        let Some(name) = crate::comet_targets::target_comet(conn, Ok(catalog), target_id)?.comet
+        let Some(name) =
+            psf_guard_core::comet_targets::target_comet(conn, Ok(catalog), target_id)?.comet
         else {
             continue;
         };
         // A marked comet the catalog no longer has is stacked on the stars
         // only; its card on the Stacks page explains why.
-        let Ok(body) = crate::comet::find(catalog, &name) else {
+        let Ok(body) = psf_stacking::comet::find(catalog, &name) else {
             continue;
         };
         let catalog_fingerprint = format!(
@@ -1157,7 +1158,7 @@ pub(super) fn prepare_whole(
     fingerprint_only: Option<&[StackChannelKey]>,
     comets: Comets<'_>,
 ) -> Result<(PreparedJob, Vec<GroupIdentity>), AppError> {
-    let flat_star_masking = crate::calibration::flat_star_masking_enabled();
+    let flat_star_masking = psf_stacking::calibration::flat_star_masking_enabled();
     let scoring = scoring_from_overrides(&request.scoring);
     let requested = request.image_ids.iter().copied().collect::<HashSet<_>>();
     let (project_images, framing_by_image, mapped_sources, exposure_groups, mosaic, target_comets) = {
@@ -1233,7 +1234,7 @@ pub(super) fn prepare_whole(
             })
             .collect::<rusqlite::Result<HashMap<_, _>>>()
             .map_err(AppError::db)?;
-        let mapped_sources = crate::remote_mappings::mapped_light_sources(
+        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
             &conn,
             ctx.catalog().image_dir_paths.as_slice(),
             relevant.iter().map(|(image, _, _)| image),
@@ -1375,8 +1376,8 @@ pub(super) fn prepare_whole(
     let prefix = hasher.clone();
     let mut identities = Vec::new();
     // Read from the library once, for every group, when the first needs it.
-    let mut matcher: Option<crate::calibration::LightMatcher> = None;
-    let exclude_uncalibrated = crate::calibration::exclude_uncalibrated_enabled();
+    let mut matcher: Option<psf_stacking::calibration::LightMatcher> = None;
+    let exclude_uncalibrated = psf_stacking::calibration::exclude_uncalibrated_enabled();
     for ((target_id, target_name, filter_name, exposure_group_key), mut entries) in grouped {
         // A comet target's channels each add a second group, stacked on
         // the comet, so groups are numbered as they are added.
@@ -1494,7 +1495,7 @@ pub(super) fn prepare_whole(
         }
 
         let comet_exposure_group = comet.map(|_| {
-            crate::exposure_groups::ExposureGroup::on_the_comet(
+            psf_guard_core::exposure_groups::ExposureGroup::on_the_comet(
                 exposure_group.as_ref(),
                 exposure_group_key.is_some(),
             )
@@ -1523,12 +1524,12 @@ pub(super) fn prepare_whole(
                 let conn = ctx.catalog().db();
                 let conn = conn.lock().map_err(AppError::db)?;
                 matcher = Some(
-                    crate::calibration::LightMatcher::load(&conn, exclude_uncalibrated)
+                    psf_stacking::calibration::LightMatcher::load(&conn, exclude_uncalibrated)
                         .map_err(AppError::db)?,
                 );
             }
             let matcher = matcher.as_mut().expect("the library was read above");
-            let gaps = group_calibration != crate::calibration::CalibrationMode::Off
+            let gaps = group_calibration != psf_stacking::calibration::CalibrationMode::Off
                 && exclude_uncalibrated;
             for frame in &frames {
                 let (fingerprint, gap) = matcher
@@ -1595,9 +1596,9 @@ pub(super) fn prepare_whole(
         // channel without overscan keeps its identity and its cached stack.
         let overscan = frames
             .first()
-            .and_then(|frame| crate::calibration::overscan::geometry_for_path(&frame.path));
+            .and_then(|frame| psf_stacking::calibration::overscan::geometry_for_path(&frame.path));
         if let Some(overscan) = &overscan {
-            let key = crate::calibration::overscan::cache_key(Some(overscan));
+            let key = psf_stacking::calibration::overscan::cache_key(Some(overscan));
             for digest in [&mut hasher, &mut group_hasher] {
                 digest.update(b"\0overscan\0");
                 digest.update(key.as_bytes());
@@ -1684,7 +1685,7 @@ pub(super) fn prepare_whole(
                 ),
                 None => "Fewer than two eligible FITS frames".to_string(),
             }),
-            calibration: crate::calibration::AppliedCalibration::default(),
+            calibration: psf_stacking::calibration::AppliedCalibration::default(),
             input_images,
             frames: decisions,
             comet: None,
@@ -1694,7 +1695,7 @@ pub(super) fn prepare_whole(
             overscan,
             filters: frames
                 .first()
-                .and_then(|frame| crate::calibration::rig_filters::for_path(&frame.path)),
+                .and_then(|frame| psf_stacking::calibration::rig_filters::for_path(&frame.path)),
             mosaic: request.mosaic,
             mosaic_anchor: None,
             mosaic_panels: mosaic
@@ -1849,7 +1850,7 @@ pub(crate) fn score_with_defaults(
         })
         .collect::<rusqlite::Result<HashMap<_, _>>>()
         .map_err(AppError::db)?;
-    let mapped_sources = crate::remote_mappings::mapped_light_sources(
+    let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
         conn,
         ctx.catalog().image_dir_paths.as_slice(),
         images.iter().map(|(image, _, _)| image),
@@ -1859,7 +1860,7 @@ pub(crate) fn score_with_defaults(
         images,
         &framing,
         &mapped_sources,
-        &crate::scoring_defaults::current(),
+        &psf_guard_core::scoring_defaults::current(),
     ))
 }
 
@@ -1867,7 +1868,7 @@ pub(super) fn quality_results(
     ctx: &dyn StackCatalog,
     images: &[(AcquiredImage, String, String)],
     framing_by_image: &HashMap<i32, GradingFraming>,
-    mapped_sources: &crate::remote_mappings::MappedLightSources,
+    mapped_sources: &psf_guard_core::remote_mappings::MappedLightSources,
     scoring: &StackScoringSettings,
 ) -> Vec<ImageQualityResult> {
     psf_guard_quality::spatial_scan::ensure_loaded(

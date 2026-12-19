@@ -1,10 +1,6 @@
 //! Tests of the planner (`psf_guard_director`) running in this server.
 use crate::server::state::AppState;
-use crate::{
-    auth_registry::{AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord},
-    cli::PregenerationConfig,
-    server::auth,
-};
+use crate::{cli::PregenerationConfig, server::auth};
 use axum::{
     body::{to_bytes, Body},
     http::Request,
@@ -17,6 +13,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use psf_guard_core::auth_registry::{AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord};
 use psf_guard_director::host::Catalog;
 use psf_guard_director::*;
 use psf_guard_director_meta::Uuid;
@@ -196,7 +193,9 @@ fn metadata_cannot_claim_existing_or_future_registry_files() {
     let paths = [
         registry.clone(),
         AuthRegistry::path_for_database_registry(&registry),
-        crate::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(&registry),
+        psf_guard_core::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
+            &registry,
+        ),
         psf_guard_director::collaboration_auth::credential_path(&registry),
         psf_guard_director::collaboration_auth::credential_path(&registry).with_extension("lock"),
     ];

@@ -29,12 +29,12 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::concurrency::Stop;
-use crate::db::Database;
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use psf_guard_quality::sequence_analysis::{ImageQualityResult, IssueCategory};
+use psf_stacking::concurrency::Stop;
+use psf_stacking::db::Database;
 
 pub(crate) use deliver::send_to_all;
 
@@ -59,8 +59,8 @@ const GOAL_MEMORY_FOR: i64 = 24 * 60 * 60;
 /// The file that keeps what the job sent, in the database's cache folder.
 const MEMORY_FILE: &str = "alerts-state.json";
 
-use crate::alert_message::*;
-use crate::alert_settings::*;
+use psf_guard_core::alert_message::*;
+use psf_guard_core::alert_settings::*;
 
 // ----------------------------------------------------------------------
 // The job
@@ -257,7 +257,7 @@ struct CatalogMark {
 }
 
 fn open_read_only(ctx: &DatabaseContext) -> rusqlite::Result<rusqlite::Connection> {
-    crate::scheduler_connection::open_scheduler_connection_with_flags(
+    psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
         &ctx.database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )

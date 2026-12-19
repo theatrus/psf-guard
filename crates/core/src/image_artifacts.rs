@@ -14,14 +14,14 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 
-use crate::db::Database;
+use psf_stacking::db::Database;
 
 /// Shared DB lookup for the image handlers: the acquired-image row, the FITS
 /// basename (from `metadata.FileName`), and the target name.
 pub fn resolve_image_meta(
     catalog: &crate::catalog::Catalog,
     image_id: i32,
-) -> Result<(crate::models::AcquiredImage, String, String), AppError> {
+) -> Result<(psf_stacking::models::AcquiredImage, String, String), AppError> {
     let conn = catalog.db();
     let conn = conn.lock().map_err(AppError::db)?;
     let db = Database::new(&conn);

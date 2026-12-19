@@ -17,13 +17,13 @@ use reqwest::StatusCode;
 use tokio::io::AsyncWriteExt;
 
 use crate::cli::WorkerFilesArg;
-use crate::concurrency::Stop;
-use crate::remote_work::protocol::{
+use psf_guard_core::remote_work::protocol::{
     valid_file_name, Assignment, Completion, Failure, FileAccess, FileMode, PathMap, ProbeAnswer,
     ProbeResult, Progress, ProgressReply, Registered, Registration, WrittenOutput, DIGEST_HEADER,
     FRAMES_HEADER, LEASE_HEADER, MAX_SLOTS, PROTOCOL_VERSION,
 };
-use crate::remote_work::{file_digest, map_path, LocalTools, WorkChoice};
+use psf_guard_core::remote_work::{file_digest, map_path, LocalTools, WorkChoice};
+use psf_stacking::concurrency::Stop;
 
 pub mod control;
 pub mod login;
@@ -196,7 +196,8 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
     } else {
         FileMode::Remote
     };
-    let rc_astro = crate::remote_work::rc_astro::locate(args.rc_astro.as_deref().map(Path::new));
+    let rc_astro =
+        psf_guard_core::remote_work::rc_astro::locate(args.rc_astro.as_deref().map(Path::new));
     Ok(WorkerOptions {
         server: args.server.trim_end_matches('/').to_string(),
         token: token.trim().to_string(),
@@ -208,13 +209,15 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
             .unwrap_or_else(|| std::env::temp_dir().join("psf-guard-worker")),
         tools: LocalTools {
             rc_astro,
-            graxpert: crate::remote_work::graxpert::locate(args.graxpert.as_deref().map(Path::new)),
+            graxpert: psf_guard_core::remote_work::graxpert::locate(
+                args.graxpert.as_deref().map(Path::new),
+            ),
             // A worker runs a model on the backend Seiza picks for this
             // machine, or on the GPU and the Neural Engine at once when its
             // own settings ask for both; the server's GPU switch and choice
             // of engines are for the server's own runs.
-            seiza_models: Some(crate::remote_work::noise_model::SeizaEngine::new(
-                crate::remote_work::noise_model::Config::new(
+            seiza_models: Some(psf_guard_core::remote_work::noise_model::SeizaEngine::new(
+                psf_guard_core::remote_work::noise_model::Config::new(
                     args.onnxruntime.map(PathBuf::from),
                     true,
                 )
@@ -243,7 +246,7 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
 /// without starting a process, which on Windows would open a console window
 /// for the tray worker.
 fn host_name() -> String {
-    crate::remote_work::machine_name().unwrap_or_else(|| "worker".into())
+    psf_guard_core::remote_work::machine_name().unwrap_or_else(|| "worker".into())
 }
 
 /// Why a request to the server failed.
@@ -262,7 +265,7 @@ enum ClientError {
     /// The server refused the request, or could not be reached.
     Other(String),
     /// The task failed.
-    Task(crate::remote_work::TaskError),
+    Task(psf_guard_core::remote_work::TaskError),
 }
 
 impl std::fmt::Display for ClientError {
@@ -404,7 +407,7 @@ impl Client {
         &self,
         session: &str,
         poll: Duration,
-    ) -> Result<Option<crate::remote_work::protocol::SideRequest>, ClientError> {
+    ) -> Result<Option<psf_guard_core::remote_work::protocol::SideRequest>, ClientError> {
         let response = self
             .send(
                 self.request(reqwest::Method::POST, &format!("/sessions/{session}/side"))
@@ -425,7 +428,7 @@ impl Client {
         &self,
         session: &str,
         id: &str,
-        answer: &crate::remote_work::protocol::SideAnswer,
+        answer: &psf_guard_core::remote_work::protocol::SideAnswer,
     ) -> Result<(), ClientError> {
         self.send(
             self.request(
@@ -539,7 +542,7 @@ impl Client {
         let length = file.metadata().await.map(|metadata| metadata.len()).ok();
         let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::with_capacity(
             file,
-            crate::file_body::CHUNK,
+            psf_guard_core::file_body::CHUNK,
         ));
         let mut request = self
             .task(
@@ -602,7 +605,7 @@ impl Client {
         &self,
         session: &str,
         assignment: &Assignment,
-        failure: crate::remote_work::TaskError,
+        failure: psf_guard_core::remote_work::TaskError,
     ) -> Result<(), ClientError> {
         self.send(
             self.task(reqwest::Method::POST, session, assignment, "fail")
@@ -645,7 +648,7 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
     tokio::pin!(shutdown);
     let (tools, work) = (options.tools.clone(), options.work.clone());
     let (mut offers, problem) = tokio::task::spawn_blocking(move || {
-        tools.offers(crate::concurrency::logical_cores(), &work)
+        tools.offers(psf_stacking::concurrency::logical_cores(), &work)
     })
     .await?;
     offers.slots = options.slots;
@@ -655,7 +658,7 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
         let others = offers
             .steps
             .iter()
-            .any(|offer| !crate::remote_work::steps::is_rc_astro(&offer.provider));
+            .any(|offer| !psf_guard_core::remote_work::steps::is_rc_astro(&offer.provider));
         let then = match (offers.work.is_empty(), others) {
             (true, false) => "this worker has no work to accept yet",
             (true, true) => "this worker accepts only the processing steps that are not RC-Astro's",
@@ -668,14 +671,14 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
             (None, _) if !options.work.takes_rc_astro() => {
                 tracing::info!("--work leaves out every RC-Astro tool; {then}")
             }
-            (None, _) if crate::remote_work::rc_astro::turned_off() => {
+            (None, _) if psf_guard_core::remote_work::rc_astro::turned_off() => {
                 tracing::info!("PSF_GUARD_RC_ASTRO=off leaves out rc-astro; {then}")
             }
             (None, _) => tracing::warn!(
                 "rc-astro was not found here (looked in {}); {then}. Give its path with \
                  --rc-astro, the rc_astro key of the worker's settings file, or \
                  PSF_GUARD_RC_ASTRO",
-                crate::remote_work::rc_astro::searched_places()
+                psf_guard_core::remote_work::rc_astro::searched_places()
             ),
             (Some(_), Some(problem)) => {
                 tracing::warn!("rc-astro could not be read ({problem}); {then}")
@@ -696,7 +699,7 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
             );
         }
     }
-    for model in crate::remote_work::noise_model::Model::IN_PSF_GUARD {
+    for model in psf_guard_core::remote_work::noise_model::Model::IN_PSF_GUARD {
         let noun = model.noun();
         let offer = offers
             .steps
@@ -705,21 +708,23 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
         match (offer, &options.tools.seiza_models) {
             (Some(offer), _) => tracing::info!(
                 "Accepts the {noun} {}",
-                crate::remote_work::noise_model::display_version(&offer.schema.cli_version)
+                psf_guard_core::remote_work::noise_model::display_version(
+                    &offer.schema.cli_version
+                )
             ),
             (None, Some(engine)) if options.work.takes_model(model) => {
                 let engine = Arc::clone(engine);
                 let missing =
                     tokio::task::spawn_blocking(move || engine.identity(model).err()).await?;
                 let download = match model {
-                    crate::remote_work::noise_model::Model::Noise => {
+                    psf_guard_core::remote_work::noise_model::Model::Noise => {
                         "psf-guard noise-model download"
                     }
-                    crate::remote_work::noise_model::Model::Sharpen => {
+                    psf_guard_core::remote_work::noise_model::Model::Sharpen => {
                         "psf-guard noise-model download --sharpen-model"
                     }
                     // A worker does not run the star removal model.
-                    crate::remote_work::noise_model::Model::Starless => continue,
+                    psf_guard_core::remote_work::noise_model::Model::Starless => continue,
                 };
                 tracing::info!(
                     "This worker does not run the {noun}: {}. Run `{download}` on this \
@@ -859,7 +864,7 @@ async fn answer_side_requests(
     joined: Arc<Joined>,
     mut stopping: tokio::sync::watch::Receiver<bool>,
 ) {
-    use crate::remote_work::protocol::{SideAnswer, SideKind};
+    use psf_guard_core::remote_work::protocol::{SideAnswer, SideKind};
     let refused = |error: String| SideAnswer {
         result: serde_json::Value::Null,
         error: Some(error),
@@ -894,9 +899,9 @@ async fn answer_side_requests(
                 Some(cli) => {
                     tracing::info!("Checking the RC-Astro license, as the server asked");
                     let checked = tokio::task::spawn_blocking(move || {
-                        crate::remote_work::rc_astro::check_license(
+                        psf_guard_core::remote_work::rc_astro::check_license(
                             &cli,
-                            crate::remote_work::rc_astro::LICENSE_CHECK_LIMIT,
+                            psf_guard_core::remote_work::rc_astro::LICENSE_CHECK_LIMIT,
                             &|| false,
                         )
                     })
@@ -1024,7 +1029,7 @@ async fn answer_probe(maps: &[PathMap], probe: &str, reply: &str) -> ProbeAnswer
         }
         use sha2::{Digest, Sha256};
         ProbeAnswer {
-            digest: Some(crate::remote_work::hex(&Sha256::digest(&content))),
+            digest: Some(psf_guard_core::remote_work::hex(&Sha256::digest(&content))),
             problem: None,
         }
     })
@@ -1202,7 +1207,7 @@ struct WorkerReport {
     outbox: Outbox,
 }
 
-impl crate::remote_work::TaskReport for WorkerReport {
+impl psf_guard_core::remote_work::TaskReport for WorkerReport {
     fn fraction(&mut self, done: f32) {
         self.fraction.send_replace(done);
     }
@@ -1419,11 +1424,11 @@ async fn run_task_in(
             scratch.join("work"),
         );
         tokio::task::spawn_blocking(move || {
-            crate::remote_work::execute(
+            psf_guard_core::remote_work::execute(
                 kind,
                 spec,
                 &work_dir,
-                crate::remote_work::steps::RunContext {
+                psf_guard_core::remote_work::steps::RunContext {
                     inputs: &inputs,
                     output_dir: &output_dir,
                     tools: &tools,

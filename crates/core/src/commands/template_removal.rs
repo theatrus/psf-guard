@@ -477,7 +477,7 @@ mod tests {
     /// plan uses L; Ha is unused.
     fn scheduler() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(&format!(
             r#"INSERT INTO project (Id, profileId, name, state, guid) VALUES (1, 'p', 'M31', 1, 'pg-m31');
                INSERT INTO target (Id, name, active, epochcode, projectid, guid) VALUES (10, 'M31', 1, 0, 1, 'tg-m31');

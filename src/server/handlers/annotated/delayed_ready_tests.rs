@@ -1,7 +1,7 @@
 use super::*;
-use crate::commands::sync::ChangedAcquiredImage;
-use crate::db_registry::DbEntry;
-use crate::preview_generation::GenerationState;
+use psf_guard_core::commands::sync::ChangedAcquiredImage;
+use psf_guard_core::db_registry::DbEntry;
+use psf_guard_core::preview_generation::GenerationState;
 use rusqlite::Connection;
 use std::io::Write;
 use std::path::Path as FsPath;
@@ -36,12 +36,12 @@ fn setup() -> (
     tempfile::TempDir,
     Arc<AppState>,
     Arc<DatabaseContext>,
-    crate::models::AcquiredImage,
+    psf_stacking::models::AcquiredImage,
     PathBuf,
 ) {
     let temp = tempfile::tempdir().unwrap();
     let database_path = temp.path().join("scheduler.sqlite");
-    crate::ts_schema::create_fresh_db(&database_path).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&database_path).unwrap();
     let image_root = temp.path().join("images");
     std::fs::create_dir_all(&image_root).unwrap();
     let source = image_root.join("arrived.fits");

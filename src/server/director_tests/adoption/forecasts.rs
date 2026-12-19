@@ -1,6 +1,6 @@
 use super::activation::{activated, Activated};
 use super::*;
-use crate::{config::ForecastsConfig, forecast::ForecastClient};
+use psf_guard_core::{config::ForecastsConfig, forecast::ForecastClient};
 use psf_guard_director_core::priority::Scope;
 use psf_guard_director_meta::site_forecast::ForecastFailure;
 use std::sync::Mutex;

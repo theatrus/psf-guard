@@ -1447,7 +1447,7 @@ fn a_person_s_step_takes_this_server_s_worker_from_automatic_work() {
     // worker.
     let _automatic = step("automatic model", false, &model.schema());
     let running = board.try_claim(&local).unwrap().unwrap();
-    let stop = crate::concurrency::Stop::new();
+    let stop = psf_stacking::concurrency::Stop::new();
     board
         .attach_stop(&local, &running.task, &running.lease, stop.clone())
         .unwrap();
@@ -1474,7 +1474,7 @@ fn a_person_s_step_takes_this_server_s_worker_from_automatic_work() {
     for _ in 0..MAX_ATTEMPTS + 1 {
         let again = board.try_claim(&local).unwrap().unwrap();
         assert_eq!(again.label, "automatic model");
-        let stop = crate::concurrency::Stop::new();
+        let stop = psf_stacking::concurrency::Stop::new();
         board
             .attach_stop(&local, &again.task, &again.lease, stop.clone())
             .unwrap();
@@ -1492,7 +1492,7 @@ fn a_person_s_step_takes_this_server_s_worker_from_automatic_work() {
     // Another person's work on a step this server does not run leaves the
     // automatic run alone.
     let again = board.try_claim(&local).unwrap().unwrap();
-    let stop = crate::concurrency::Stop::new();
+    let stop = psf_stacking::concurrency::Stop::new();
     board
         .attach_stop(&local, &again.task, &again.lease, stop.clone())
         .unwrap();

@@ -43,7 +43,7 @@ light. Nothing in the catalog marks it as color.
 - **That it is color** is read from the frame, not the catalog: the frame
   has one plane and a `BAYERPAT` header (with `XBAYROFF`, `YBAYROFF` and
   `ROWORDER` when present). Seiza reads the frame through
-  `crate::image_io` and reports its Bayer layout. A channel whose reference
+  `psf_studio_core::image_io` and reports its Bayer layout. A channel whose reference
   frame has one builds a three-plane stack: its card's `output_channels`
   is 3.
 - **Calibration frames** record the Bayer pattern and offsets in PSF

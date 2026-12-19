@@ -1,6 +1,6 @@
 use super::activation::{activated, Activated};
 use super::*;
-use crate::db_registry::{RemoteClient, RemoteImageUploadConfig};
+use psf_guard_core::db_registry::{RemoteClient, RemoteImageUploadConfig};
 use psf_guard_director_meta::SYNC_PLACED_PROFILE;
 
 async fn preview_and_apply(a: &Activated) -> Value {
@@ -317,14 +317,14 @@ async fn the_profile_the_plugin_reports_beats_the_larger_profile() {
 async fn exported_profiles(
     plugin_capabilities: Option<&str>,
 ) -> (std::collections::BTreeMap<String, Vec<String>>, Value) {
-    use crate::db_registry::DbEntry;
     use crate::server::{handlers, remote_sync};
     use axum::routing::{get, post};
+    use psf_guard_core::db_registry::DbEntry;
     use tower::ServiceExt;
     const TOKEN: &str = "rig-sync-key-long-enough-to-pass";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rig.sqlite");
-    let db = crate::ts_schema::create_fresh_db(&path).unwrap();
+    let db = psf_stacking::ts_schema::create_fresh_db(&path).unwrap();
     for profile in ["profile-a", SYNC_PLACED_PROFILE] {
         db.execute(
             "INSERT INTO project (profileId, name, description, state, priority, isMosaic, flatsHandling, guid,
@@ -390,9 +390,15 @@ async fn exported_profiles(
         .uri("/api/sync/v1/exports")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TOKEN}"))
-        .header(crate::sync_plugin::PLUGIN_VERSION_HEADER, "0.4.0.99");
+        .header(
+            psf_guard_core::sync_plugin::PLUGIN_VERSION_HEADER,
+            "0.4.0.99",
+        );
     if let Some(capabilities) = plugin_capabilities {
-        request = request.header(crate::sync_plugin::PLUGIN_CAPABILITIES_HEADER, capabilities);
+        request = request.header(
+            psf_guard_core::sync_plugin::PLUGIN_CAPABILITIES_HEADER,
+            capabilities,
+        );
     }
     let body = json!({"protocol_version": 1, "catalog_id": "rig", "operation": "push_planning"});
     let response = router
@@ -472,8 +478,9 @@ async fn an_older_sync_plugin_gets_waiting_rows_under_the_rigs_profile() {
 async fn the_real_profiles_preferences_beat_the_waiting_profiles() {
     let a = activated().await;
     // Activation on a blank rig left a waiting preference row first.
-    crate::commands::import::ensure_profile_preference(&a.db, SYNC_PLACED_PROFILE).unwrap();
-    crate::commands::import::ensure_profile_preference(&a.db, "profile-a").unwrap();
+    psf_guard_core::commands::import::ensure_profile_preference(&a.db, SYNC_PLACED_PROFILE)
+        .unwrap();
+    psf_guard_core::commands::import::ensure_profile_preference(&a.db, "profile-a").unwrap();
     a.db.execute(
         "UPDATE profilepreference SET parkonwait = 1 WHERE profileId = 'profile-a'",
         [],
@@ -595,7 +602,7 @@ async fn activation_warns_when_a_template_filter_is_not_on_the_typed_list() {
 
 #[tokio::test]
 async fn live_reports_a_sync_rig_that_sends_captures_but_pulls_no_planning() {
-    use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use psf_guard_core::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let a = activated().await;
     pair_sync_plugin(&a);
     preview_and_apply(&a).await;

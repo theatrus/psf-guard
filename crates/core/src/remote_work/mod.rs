@@ -94,7 +94,7 @@ pub type ChannelStacker = fn(
     &Path,
     &Path,
     usize,
-    &crate::concurrency::Stop,
+    &psf_stacking::concurrency::Stop,
     &mut dyn TaskReport,
 ) -> Result<serde_json::Value, TaskError>;
 
@@ -503,7 +503,7 @@ mod tests {
         _: &Path,
         _: &Path,
         _: usize,
-        _: &crate::concurrency::Stop,
+        _: &psf_stacking::concurrency::Stop,
         _: &mut dyn TaskReport,
     ) -> Result<serde_json::Value, TaskError> {
         Err("This test stacks nothing".into())

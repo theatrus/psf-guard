@@ -1,16 +1,16 @@
 //! Flat group choices through the server: the gate, and what a write does.
 
 use super::*;
-use crate::calibration::flat_groups::overrides::{GroupChoice, GroupOverrideRow};
+use psf_stacking::calibration::flat_groups::overrides::{GroupChoice, GroupOverrideRow};
 
 /// A catalog on disk with one light and one recorded split, and a state
 /// whose database points at it.
 fn fixture(dir: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
     let path = dir.join("catalog.sqlite");
     let conn = Connection::open(&path).unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
-    crate::calibration::ensure_schema(&conn).unwrap();
-    crate::calibration::flat_groups::store::add_tables(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::calibration::ensure_schema(&conn).unwrap();
+    psf_stacking::calibration::flat_groups::store::add_tables(&conn).unwrap();
     conn.execute(
         "INSERT INTO acquiredimage (Id, projectId, targetId, acquireddate, filtername,
              gradingStatus, metadata, profileId, guid)
@@ -97,14 +97,15 @@ async fn every_choice_waits_for_the_database_management_gate() {
     // The rig's lights are asked again; no flat is measured again.
     let path = &context.database_path;
     assert_eq!(
-        crate::server::flat_measure::status(&state, &crate::catalog::CatalogKey::of(path)).rigs,
+        crate::server::flat_measure::status(&state, &psf_guard_core::catalog::CatalogKey::of(path))
+            .rigs,
         ["rig"]
     );
     state
         .jobs
         .catalogs
         .flat_measure
-        .job(&crate::catalog::CatalogKey::of(path))
+        .job(&psf_guard_core::catalog::CatalogKey::of(path))
         .pause();
 
     let Json(lights) = put_light_choices(State(Arc::clone(&state)), ctx(), Json(reset_light()))
@@ -132,8 +133,8 @@ async fn every_choice_waits_for_the_database_management_gate() {
 fn c925_split_join_side() {
     let path = std::env::var("PSF_C925_COPY").expect("PSF_C925_COPY");
     let conn = Connection::open(path).unwrap();
-    crate::calibration::flat_groups::override_store::add_tables(&conn).unwrap();
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    psf_stacking::calibration::flat_groups::override_store::add_tables(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     let key_of = |filter: &str, night: &str, low: f64, high: f64| {
         book.sessions
             .iter()
@@ -162,7 +163,8 @@ fn c925_split_join_side() {
     );
     for request in [split, join] {
         let (row, _) = group_override_row(&conn, &request).unwrap();
-        crate::calibration::flat_groups::override_store::set_group_override(&conn, &row).unwrap();
+        psf_stacking::calibration::flat_groups::override_store::set_group_override(&conn, &row)
+            .unwrap();
     }
     let options = light_choice_options(&conn, &[5961, 5982, 5983]).unwrap();
     for change in &options.changes {
@@ -189,7 +191,7 @@ fn c925_split_join_side() {
     )
     .unwrap();
     println!("side for 5982: {set:?}");
-    let book = crate::calibration::flat_groups::load_book(&conn).unwrap();
+    let book = psf_stacking::calibration::flat_groups::load_book(&conn).unwrap();
     for state in &book.overrides {
         println!(
             "override {:?} {} -> {:?} edges {:?} conflict {:?}",
@@ -215,7 +217,7 @@ fn c925_split_join_side() {
     for event in &book.events {
         println!(
             "event {} {}..{} by hand {} camera side {} filters {:?}",
-            crate::calibration::flat_groups::describe_what(event),
+            psf_stacking::calibration::flat_groups::describe_what(event),
             event.start,
             event.end,
             event.by_hand,

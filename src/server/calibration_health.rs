@@ -2,7 +2,7 @@
 //! kept below the database's cache folder.
 //!
 //! Judging a project reads every light's header and matches it against the
-//! library (see [`crate::calibration::project_health`]), so no request ever
+//! library (see [`psf_stacking::calibration::project_health`]), so no request ever
 //! does it. A pass runs after the grading pass, which itself follows the
 //! server start, imports, syncs, forgets and uploads; when a frame is chosen
 //! for or against, a validity mark changes, or the calibration settings
@@ -18,17 +18,17 @@
 //! The Library reads the kept results only. One whose key no longer matches
 //! is stale and is not shown until the next pass replaces it.
 
-use crate::calibration::{
-    HealthCode, HealthLevel, HealthLibrary, JudgedLight, KeptHeader, ProjectHealth, ProjectLight,
-};
-use crate::concurrency::{ComputePool, Priority, Stop};
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::calibration::{
+    HealthCode, HealthLevel, HealthLibrary, JudgedLight, KeptHeader, ProjectHealth, ProjectLight,
+};
+use psf_stacking::concurrency::{ComputePool, Priority, Stop};
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -66,7 +66,7 @@ struct HealthCache {
 struct CachedHealth {
     key: String,
     /// Where the project's lights were found when it was judged
-    /// ([`crate::calibration::health_file_digests`]).
+    /// ([`psf_stacking::calibration::health_file_digests`]).
     #[serde(default)]
     files: String,
     computed_at: i64,
@@ -154,7 +154,7 @@ fn read_cache(cache_dir: &FsPath) -> HealthCache {
     std::fs::read(cache_path(cache_dir))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<HealthCache>(&bytes).ok())
-        .filter(|cache| cache.version == crate::calibration::HEALTH_ALGORITHM_VERSION)
+        .filter(|cache| cache.version == psf_stacking::calibration::HEALTH_ALGORITHM_VERSION)
         .unwrap_or_default()
 }
 
@@ -232,14 +232,18 @@ impl CatalogWork for CalibrationHealth {
         // The count is the new pass's from its start: a pass with nothing
         // to judge shows no progress from an earlier one.
         job.update(|status| status.progress = (0, 0));
-        let failed = run_pass(state, &crate::catalog::CatalogKey::from_registry(path), job)
-            .inspect_err(|error| {
-                tracing::info!(
-                    "Paused working out calibration health in {path}: {error:#}. \
+        let failed = run_pass(
+            state,
+            &psf_guard_core::catalog::CatalogKey::from_registry(path),
+            job,
+        )
+        .inspect_err(|error| {
+            tracing::info!(
+                "Paused working out calibration health in {path}: {error:#}. \
                      The next pass picks it up."
-                );
-            })
-            .is_err();
+            );
+        })
+        .is_err();
         job.queue().views.failed = failed.then(Instant::now);
     }
 
@@ -285,7 +289,7 @@ pub struct WorkDone {
 
 /// What the passes over the catalog at `path` have done since the server
 /// started: the work a pass skipped shows here.
-pub fn work_done(state: &AppState, path: &crate::catalog::CatalogKey) -> WorkDone {
+pub fn work_done(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> WorkDone {
     job(state, path).status().work
 }
 
@@ -302,7 +306,7 @@ pub struct HealthProgress {
 }
 
 /// How far the pass over the catalog at `path` has got.
-pub fn progress(state: &AppState, path: &crate::catalog::CatalogKey) -> HealthProgress {
+pub fn progress(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> HealthProgress {
     let (judged, total) = job(state, path).status().progress;
     HealthProgress {
         running: running(state, path),
@@ -312,18 +316,18 @@ pub fn progress(state: &AppState, path: &crate::catalog::CatalogKey) -> HealthPr
 }
 
 /// The job of the catalog file at `path`, whichever database context asks.
-fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
+fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.calibration_health.job(path)
 }
 
-fn running(state: &AppState, path: &crate::catalog::CatalogKey) -> bool {
+fn running(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> bool {
     job(state, path).queue().has_runner()
 }
 
 /// Work out the health of every project in the catalog at `path` whose key
 /// changed, on a thread of its own. A request while a pass runs makes it
 /// run once more when it ends.
-pub fn request(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
+pub fn request(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
     // A directory refresh of the catalog then asks this server again.
     state.link_contexts(path);
     state
@@ -343,7 +347,7 @@ pub fn request_all(state: &Arc<AppState>) {
 /// A directory refresh of the catalog at `path` finished: a light's file
 /// may have turned up, gone or moved. Only a catalog a server has asked
 /// about is looked at again; the server start asks about each anyway.
-pub fn tree_published(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
+pub fn tree_published(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
     if state
         .jobs
         .catalogs
@@ -355,9 +359,9 @@ pub fn tree_published(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) 
     }
 }
 
-fn read_only(path: &crate::catalog::CatalogKey) -> anyhow::Result<Connection> {
+fn read_only(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Connection> {
     Ok(
-        crate::scheduler_connection::open_scheduler_connection_with_flags(
+        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )?,
@@ -366,7 +370,11 @@ fn read_only(path: &crate::catalog::CatalogKey) -> anyhow::Result<Connection> {
 
 /// One pass: judge each project whose key or lights' files changed,
 /// writing the results after each so the Library sees them as they come.
-fn run_pass(state: &AppState, path: &crate::catalog::CatalogKey, job: &Job) -> anyhow::Result<()> {
+fn run_pass(
+    state: &AppState,
+    path: &psf_guard_core::catalog::CatalogKey,
+    job: &Job,
+) -> anyhow::Result<()> {
     let Some(ctx) = state
         .all_databases()
         .into_iter()
@@ -375,9 +383,9 @@ fn run_pass(state: &AppState, path: &crate::catalog::CatalogKey, job: &Job) -> a
         return Ok(());
     };
     let conn = read_only(path)?;
-    let keys = crate::calibration::health_keys(&conn)?;
+    let keys = psf_stacking::calibration::health_keys(&conn)?;
     let tree = ctx.get_directory_tree()?;
-    let mut files = crate::calibration::health_file_digests(&conn, &ctx.image_dirs, &tree)?;
+    let mut files = psf_stacking::calibration::health_file_digests(&conn, &ctx.image_dirs, &tree)?;
     let mut cache = read_cache(&ctx.cache_dir_path);
     let known = cache.projects.len();
     cache
@@ -395,7 +403,7 @@ fn run_pass(state: &AppState, path: &crate::catalog::CatalogKey, job: &Job) -> a
             (!current).then_some((project, key, files))
         })
         .collect();
-    cache.version = crate::calibration::HEALTH_ALGORITHM_VERSION;
+    cache.version = psf_stacking::calibration::HEALTH_ALGORITHM_VERSION;
     if stale.is_empty() {
         if cache.projects.len() != known {
             write_cache(&ctx.cache_dir_path, &cache)?;
@@ -405,8 +413,12 @@ fn run_pass(state: &AppState, path: &crate::catalog::CatalogKey, job: &Job) -> a
     job.update(|status| status.progress = (0, stale.len()));
     let library = HealthLibrary::load(&conn)?;
     // Header reads, mostly: little memory, so the core budget decides.
-    let budget =
-        crate::concurrency::plan_workers(None, &state.worker_policy(), Priority::Background, None);
+    let budget = psf_stacking::concurrency::plan_workers(
+        None,
+        &state.worker_policy(),
+        Priority::Background,
+        None,
+    );
     let lease = state.lease_workers(Priority::Background, budget.workers);
     let pool = ComputePool::take("calibration-health", lease.workers)?;
     tracing::info!(
@@ -419,7 +431,7 @@ fn run_pass(state: &AppState, path: &crate::catalog::CatalogKey, job: &Job) -> a
         if state.shutdown.is_stopping() {
             break;
         }
-        let (lights, missing) = crate::calibration::project_lights(
+        let (lights, missing) = psf_stacking::calibration::project_lights(
             &conn,
             project,
             &tree,
@@ -442,7 +454,7 @@ fn run_pass(state: &AppState, path: &crate::catalog::CatalogKey, job: &Job) -> a
             }
             results.push(light.result);
         }
-        let health = crate::calibration::summarize_health(project, results, missing);
+        let health = psf_stacking::calibration::summarize_health(project, results, missing);
         if health.level == Some(HealthLevel::Poor) {
             poor += 1;
         }
@@ -505,11 +517,11 @@ fn judge_project(
 /// The kept results whose keys still match the catalog, the only ones
 /// shown, and whether some project has none that does.
 fn fresh(
-    path: &crate::catalog::CatalogKey,
+    path: &psf_guard_core::catalog::CatalogKey,
     cache_dir: &FsPath,
 ) -> anyhow::Result<(BTreeMap<i32, CachedHealth>, bool)> {
     let conn = read_only(path)?;
-    let keys = crate::calibration::health_keys(&conn)?;
+    let keys = psf_stacking::calibration::health_keys(&conn)?;
     let projects = read_cache(cache_dir).projects;
     let behind = keys
         .iter()
@@ -694,7 +706,7 @@ pub async fn get_light_marks(
     let cache_dir = ctx.cache_dir_path.clone();
     let (lights, stale_projects, behind) = tokio::task::spawn_blocking(move || {
         let conn = read_only(&path)?;
-        let keys = crate::calibration::health_keys(&conn)?;
+        let keys = psf_stacking::calibration::health_keys(&conn)?;
         let projects = read_cache(&cache_dir).projects;
         let behind = keys
             .iter()
@@ -731,7 +743,7 @@ mod tests {
 
     #[test]
     fn a_light_takes_its_worst_level_and_every_code() {
-        use crate::calibration::HealthFinding;
+        use psf_stacking::calibration::HealthFinding;
         let finding = |code, level, image_ids: Vec<i32>| HealthFinding {
             code,
             level,
@@ -772,7 +784,7 @@ mod tests {
     #[test]
     fn a_stop_ends_a_project_between_lights() {
         let conn = Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         let library = HealthLibrary::load(&conn).unwrap();
         let lights: Vec<ProjectLight> = (0..200)
             .map(|image_id| ProjectLight {
@@ -812,7 +824,7 @@ mod tests {
             path: PathBuf::from("light.fits"),
             size: 1,
             modified_ns: 2,
-            meta: crate::commands::import::headers::FrameMeta::default(),
+            meta: psf_guard_core::commands::import::headers::FrameMeta::default(),
         };
         std::thread::sleep(Duration::from_millis(20));
         write_headers(temp.path(), 1, BTreeMap::from([(7, light)])).unwrap();
@@ -870,9 +882,9 @@ mod tests {
     fn the_cache_is_written_whole_and_read_back_by_its_rules() {
         let temp = tempfile::tempdir().unwrap();
         assert!(read_cache(temp.path()).projects.is_empty(), "no file yet");
-        let health = crate::calibration::summarize_health(3, Vec::new(), 2);
+        let health = psf_stacking::calibration::summarize_health(3, Vec::new(), 2);
         let mut cache = HealthCache {
-            version: crate::calibration::HEALTH_ALGORITHM_VERSION,
+            version: psf_stacking::calibration::HEALTH_ALGORITHM_VERSION,
             projects: BTreeMap::new(),
         };
         cache.projects.insert(

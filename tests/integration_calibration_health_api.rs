@@ -76,7 +76,7 @@ fn server() -> Server {
     std::fs::create_dir_all(&images).unwrap();
     let database = root.join("rig.sqlite");
     let mut connection = Connection::open(&database).unwrap();
-    psf_guard::ts_schema::apply_schema(&connection).unwrap();
+    psf_stacking::ts_schema::apply_schema(&connection).unwrap();
     connection
         .execute_batch(
             r#"INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p', 'M42', 'pg');
@@ -109,10 +109,12 @@ fn server() -> Server {
     for index in 0..3 {
         let path = root.join(format!("bias-{index}.fits"));
         write_fits(&path, "BIAS", "Camera", "2026-09-09T12:00:00", 500);
-        bias.push(psf_guard::commands::import::headers::read_frame_meta(&path));
+        bias.push(psf_guard_core::commands::import::headers::read_frame_meta(
+            &path,
+        ));
     }
     let tx = connection.transaction().unwrap();
-    psf_guard::calibration::import_calibration_frames(&tx, &bias, Some("p")).unwrap();
+    psf_stacking::calibration::import_calibration_frames(&tx, &bias, Some("p")).unwrap();
     tx.commit().unwrap();
     drop(connection);
 
@@ -265,18 +267,18 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
     wait_for_quiet(&server).await;
     let work = calibration_health::work_done(
         &server.state,
-        &psf_guard::catalog::CatalogKey::of(&server.database),
+        &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );
     assert_eq!((work.projects, work.headers_read), (1, 2));
     calibration_health::request(
         &server.state,
-        &psf_guard::catalog::CatalogKey::of(&server.database),
+        &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );
     wait_for_quiet(&server).await;
     assert_eq!(
         calibration_health::work_done(
             &server.state,
-            &psf_guard::catalog::CatalogKey::of(&server.database)
+            &psf_guard_core::catalog::CatalogKey::of(&server.database)
         ),
         work
     );
@@ -299,7 +301,7 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
     let busy = server.state.begin_interactive_job();
     calibration_health::request(
         &server.state,
-        &psf_guard::catalog::CatalogKey::of(&server.database),
+        &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );
     // The marks keep the last result, and say it is stale, so the grid
     // does not lose them while the next pass runs.
@@ -317,7 +319,7 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
     wait_for_quiet(&server).await;
     let after = calibration_health::work_done(
         &server.state,
-        &psf_guard::catalog::CatalogKey::of(&server.database),
+        &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );
     assert_eq!(after.projects, work.projects + 1);
     assert_eq!(after.headers_read, work.headers_read);
@@ -329,7 +331,7 @@ async fn a_light_found_again_is_judged_again() {
     let context = server.state.databases.read().unwrap()["rig"].clone();
     calibration_health::request(
         &server.state,
-        &psf_guard::catalog::CatalogKey::of(&server.database),
+        &psf_guard_core::catalog::CatalogKey::of(&server.database),
     );
     let health = wait_for_detail(&server.app, |health| health["checked"] == 2).await;
     assert_eq!(health["missing_files"], 0);

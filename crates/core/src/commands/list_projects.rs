@@ -1,6 +1,6 @@
-use crate::db::Database;
-use crate::utils::truncate_string;
 use anyhow::Result;
+use psf_stacking::db::Database;
+use psf_stacking::utils::truncate_string;
 use rusqlite::Connection;
 
 pub fn list_projects(conn: &Connection) -> Result<()> {

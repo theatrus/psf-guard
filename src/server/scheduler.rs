@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::db::Database;
 use crate::server::api::{UpdateProjectRequest, UpdateTargetRequest};
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_stacking::db::Database;
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "ProjectSchedulerDetails")]
@@ -387,7 +387,7 @@ fn read_templates(
             dither_every: row.get(18)?,
             minutes_offset: row.get(19)?,
             plan_count: row.get(20)?,
-            syncable: crate::commands::template_removal::sync_guid(
+            syncable: psf_guard_core::commands::template_removal::sync_guid(
                 row.get::<_, Option<String>>(21)?.as_deref(),
             )
             .is_some(),
@@ -710,7 +710,7 @@ pub fn update_target_fields(
     let changed = db
         .update_target_scheduler_fields(
             target_id,
-            &crate::db::TargetSchedulerFields {
+            &psf_stacking::db::TargetSchedulerFields {
                 active: req.active,
                 ra_hours: req.ra_hours,
                 dec_degrees: req.dec_degrees,
@@ -832,7 +832,7 @@ pub async fn create_exposure_plan(
                 bin,
                 readout_mode,
                 60.0,
-                crate::ts_schema::new_guid()
+                psf_stacking::ts_schema::new_guid()
             ],
         )
         .map_err(AppError::db)?;
@@ -850,7 +850,7 @@ pub async fn create_exposure_plan(
             target_id,
             template_id,
             i32::from(req.enabled),
-            crate::ts_schema::new_guid()
+            psf_stacking::ts_schema::new_guid()
         ],
     )
     .map_err(AppError::db)?;
@@ -996,12 +996,12 @@ pub struct DeleteExposureTemplateResponse {
 
 /// Delete an exposure template no exposure plan uses. Syncs carry the
 /// deletion to other catalogs and to the rig, which delete their copy when
-/// no plan there uses it; see `crate::commands::template_removal`.
+/// no plan there uses it; see `psf_guard_core::commands::template_removal`.
 pub async fn delete_exposure_template(
     ctx: DbContext,
     Path((_db_id, template_id)): Path<(String, i64)>,
 ) -> Result<Json<ApiResponse<DeleteExposureTemplateResponse>>, AppError> {
-    use crate::commands::template_removal::{remove, Refusal};
+    use psf_guard_core::commands::template_removal::{remove, Refusal};
     let conn = ctx.db();
     let mut conn = conn.lock().map_err(AppError::db)?;
     match remove(&mut conn, template_id).map_err(|error| AppError::db(format!("{error:#}")))? {
@@ -1179,7 +1179,7 @@ mod template_http_tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("rig.sqlite");
         let conn = rusqlite::Connection::open(&path).unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(
             "INSERT INTO exposuretemplate (Id,profileId,name,filtername,gain,offset,bin,readoutmode,
                 defaultexposure,twilightlevel,moonavoidanceenabled,moonavoidanceseparation,

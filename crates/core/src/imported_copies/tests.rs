@@ -36,7 +36,7 @@ impl Catalog {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("catalog.sqlite");
         let conn = Connection::open(&path).unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute(
             "INSERT INTO exposuretemplate (Id, profileId, name, filtername, gain, offset, bin,
                  readoutmode, twilightlevel, moonavoidanceenabled, moonavoidanceseparation,
@@ -364,7 +364,7 @@ fn target_schedulers_light_takes_the_copys_grade_when_it_has_none() {
     assert_eq!(accepted.catalog.counts(accepted.ts_plan), (1, 1));
 
     let mut rejected = pair(0, 2);
-    crate::db::record_rejection_times_at(&rejected.catalog.conn, 1_790_000_000).unwrap();
+    psf_stacking::db::record_rejection_times_at(&rejected.catalog.conn, 1_790_000_000).unwrap();
     let plan = super::plan(&rejected.catalog.conn, &keepers()).unwrap();
     fold(&mut rejected.catalog.conn, Some(&plan.digest), &keepers()).unwrap();
     assert_eq!(

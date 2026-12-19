@@ -489,7 +489,9 @@ async fn cookie(state: Arc<AppState>, username: &str) -> String {
 
 #[tokio::test]
 async fn local_sessions_own_pending_signin_and_readers_and_api_tokens_cannot_enroll() {
-    use crate::auth_registry::{AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord};
+    use psf_guard_core::auth_registry::{
+        AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord,
+    };
     let (_dir, state, app, rig) = fixture().await;
     let mut users = AuthRegistry::default();
     for (name, role) in [

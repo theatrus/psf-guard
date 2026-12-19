@@ -12,9 +12,9 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::{
     cli::PregenerationConfig,
-    db_registry::{DbEntry, RemoteImageUploadConfig},
     server::{handlers, remote_sync, state::AppState},
 };
+use psf_guard_core::db_registry::{DbEntry, RemoteImageUploadConfig};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tempfile::tempdir;
@@ -681,7 +681,7 @@ async fn plugin_endpoints_cannot_read_refresh_or_apply_an_activation_approval() 
         .previews
         .create_source_snapshot(
             &harness.destination_path,
-            &psf_guard::concurrency::Stop::new(),
+            &psf_stacking::concurrency::Stop::new(),
         )
         .unwrap();
     let approved = harness

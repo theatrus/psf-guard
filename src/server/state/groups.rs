@@ -60,7 +60,7 @@ pub struct Access {
     /// the server has a registry to persist to.
     database_management: RwLock<bool>,
     /// Optional plain-text notice displayed below the application header.
-    site_banner: RwLock<Option<crate::config::SiteBannerConfig>>,
+    site_banner: RwLock<Option<psf_guard_core::config::SiteBannerConfig>>,
 }
 
 impl Default for Access {
@@ -104,11 +104,11 @@ impl Access {
         *self.database_management.read().unwrap()
     }
 
-    pub fn set_site_banner(&self, banner: Option<crate::config::SiteBannerConfig>) {
+    pub fn set_site_banner(&self, banner: Option<psf_guard_core::config::SiteBannerConfig>) {
         *self.site_banner.write().unwrap() = banner;
     }
 
-    pub fn site_banner(&self) -> Option<crate::config::SiteBannerConfig> {
+    pub fn site_banner(&self) -> Option<psf_guard_core::config::SiteBannerConfig> {
         self.site_banner.read().unwrap().clone()
     }
 }
@@ -178,11 +178,11 @@ pub struct RemoteClients {
     pub preview_jobs: crate::server::remote_sync::PreviewJobStore,
     /// Append-only record of remote sync actions, so an operator can tell
     /// afterwards which token-holder changed the scheduler database and when.
-    pub audit: crate::remote_audit::RemoteAuditLog,
+    pub audit: psf_guard_core::remote_audit::RemoteAuditLog,
     /// What N.I.N.A.'s sequence is doing, per database, as Sync reports it.
-    pub sync_sequences: crate::sync_sequence::SyncSequenceStatuses,
+    pub sync_sequences: psf_guard_core::sync_sequence::SyncSequenceStatuses,
     /// When each paired Sync client last called, and what it reported.
-    pub sync_contacts: crate::sync_plugin::SyncContacts,
+    pub sync_contacts: psf_guard_core::sync_plugin::SyncContacts,
 }
 
 impl RemoteClients {
@@ -193,9 +193,9 @@ impl RemoteClients {
             pairing: crate::server::pairing::PairingStore::new(),
             exports: crate::server::remote_sync::ExportStore::new(),
             preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
-            audit: crate::remote_audit::RemoteAuditLog::new(cache_dir),
+            audit: psf_guard_core::remote_audit::RemoteAuditLog::new(cache_dir),
             sync_sequences: Default::default(),
-            sync_contacts: crate::sync_plugin::SyncContacts::new(cache_dir),
+            sync_contacts: psf_guard_core::sync_plugin::SyncContacts::new(cache_dir),
         }
     }
 
@@ -206,9 +206,9 @@ impl RemoteClients {
             pairing: crate::server::pairing::PairingStore::new(),
             exports: crate::server::remote_sync::ExportStore::new(),
             preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
-            audit: crate::remote_audit::RemoteAuditLog::new(cache_dir.as_ref()),
+            audit: psf_guard_core::remote_audit::RemoteAuditLog::new(cache_dir.as_ref()),
             sync_sequences: Default::default(),
-            sync_contacts: crate::sync_plugin::SyncContacts::in_memory(),
+            sync_contacts: psf_guard_core::sync_plugin::SyncContacts::in_memory(),
         }
     }
 }
@@ -222,10 +222,10 @@ pub(crate) struct Work {
     /// Tuning policy for the parallel scans and background pre-generation (see
     /// `concurrency::WorkerPolicy`). Process-global; sourced from the TOML
     /// `[server]` ratios, otherwise the compiled-in defaults.
-    pub(super) policy: RwLock<crate::concurrency::WorkerPolicy>,
+    pub(super) policy: RwLock<psf_stacking::concurrency::WorkerPolicy>,
     /// The policy the server config file gave, before any shares chosen in
     /// Settings; what "use the default" goes back to.
-    pub(super) configured_policy: RwLock<crate::concurrency::WorkerPolicy>,
+    pub(super) configured_policy: RwLock<psf_stacking::concurrency::WorkerPolicy>,
     /// Interactive (user-triggered) CPU-heavy jobs currently running,
     /// process-wide, each with a name a person reads. Background work reads
     /// this to yield: while any runs, pre-generation pauses so it doesn't
@@ -235,8 +235,8 @@ pub(crate) struct Work {
     /// `spawn_blocking` task.
     pub(super) interactive_jobs: Arc<super::InteractiveJobs>,
     /// The interactive and background worker budgets every CPU-heavy job
-    /// leases its workers from (see [`crate::concurrency::WorkerBudgets`]).
-    pub(super) budgets: Arc<crate::concurrency::WorkerBudgets>,
+    /// leases its workers from (see [`psf_stacking::concurrency::WorkerBudgets`]).
+    pub(super) budgets: Arc<psf_stacking::concurrency::WorkerBudgets>,
 }
 
 /// How the server encodes and warms image previews, and the queue that
@@ -244,7 +244,7 @@ pub(crate) struct Work {
 pub struct ImagePreviews {
     /// How generated previews are encoded. PNG unless the TOML `[server]`
     /// section asks for JPEG.
-    encoding: RwLock<crate::preview_format::PreviewEncoding>,
+    encoding: RwLock<psf_guard_core::preview_format::PreviewEncoding>,
     /// Whether previews default to colour when a request does not say. Also
     /// decides which rendition background pre-generation warms, so the warmed
     /// cache and the default view stay the same artifact.
@@ -261,7 +261,7 @@ pub struct ImagePreviews {
 impl ImagePreviews {
     pub fn new(pregeneration: crate::cli::PregenerationConfig) -> Self {
         Self {
-            encoding: RwLock::new(crate::preview_format::PreviewEncoding::default()),
+            encoding: RwLock::new(psf_guard_core::preview_format::PreviewEncoding::default()),
             color_default: RwLock::new(true),
             pregeneration,
             queue: crate::server::preview_queue::PreviewQueue::default(),
@@ -270,13 +270,13 @@ impl ImagePreviews {
 
     /// Set how generated previews are encoded (from the TOML `[server]`
     /// config).
-    pub fn set_encoding(&self, encoding: crate::preview_format::PreviewEncoding) {
+    pub fn set_encoding(&self, encoding: psf_guard_core::preview_format::PreviewEncoding) {
         *self.encoding.write().unwrap() = encoding;
     }
 
     /// How new previews will be encoded. Artifacts already cached keep the
     /// format they were written in — see `PreviewFormat::of_path`.
-    pub fn encoding(&self) -> crate::preview_format::PreviewEncoding {
+    pub fn encoding(&self) -> psf_guard_core::preview_format::PreviewEncoding {
         *self.encoding.read().unwrap()
     }
 

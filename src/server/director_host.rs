@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use psf_guard_api::error::AppError;
 
-use crate::job_line::latest::LatestRun;
-use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use crate::server::database_context::DatabaseContext;
 use crate::server::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::AppState;
+use psf_guard_core::job_line::latest::LatestRun;
+use psf_guard_core::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use psf_guard_director::host::{
     Catalog, FlatExchange, Host, PlanningPush, StackOutput, UploadAnswer,
 };
@@ -22,13 +22,13 @@ use psf_guard_quality::star_detection::plugin_snapshot::{
 use psf_guard_quality::star_detection::RecordSource;
 
 impl Catalog for DatabaseContext {
-    fn catalog(&self) -> &crate::catalog::Catalog {
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
         &self.catalog
     }
-    fn ts_sync(&self) -> Option<&crate::ts_sync::Settings> {
+    fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync::Settings> {
         self.settings.ts_sync.as_ref()
     }
-    fn remote_image_upload(&self) -> Option<&crate::db_registry::RemoteImageUploadConfig> {
+    fn remote_image_upload(&self) -> Option<&psf_guard_core::db_registry::RemoteImageUploadConfig> {
         self.settings.remote_image_upload.as_ref()
     }
     fn remote_image_upload_dir(&self) -> Option<&Path> {
@@ -40,12 +40,14 @@ impl Catalog for DatabaseContext {
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>> {
         &self.organization_mutex
     }
-    fn get_directory_tree(&self) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>> {
+    fn get_directory_tree(
+        &self,
+    ) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
         DatabaseContext::get_directory_tree(self)
     }
     fn find_fits_file(
         &self,
-        image: &crate::models::AcquiredImage,
+        image: &psf_stacking::models::AcquiredImage,
         target_name: &str,
         filename: &str,
     ) -> Result<PathBuf, AppError> {
@@ -71,14 +73,16 @@ impl Catalog for DatabaseContext {
             })
             .collect()
     }
-    fn sky_stacks(&self) -> std::collections::HashMap<i32, Vec<crate::sky_preview::SkyPreview>> {
+    fn sky_stacks(
+        &self,
+    ) -> std::collections::HashMap<i32, Vec<psf_guard_core::sky_preview::SkyPreview>> {
         crate::server::stack_preview::sky::stacks_for(self)
     }
     fn after_project_removal(
         &self,
         connection: &rusqlite::Connection,
         project_id: i64,
-        frames: &[crate::commands::project_removal::RemovedFrame],
+        frames: &[psf_guard_core::commands::project_removal::RemovedFrame],
     ) {
         crate::server::project_removal::after_removal(self, connection, project_id, frames)
     }
@@ -101,7 +105,7 @@ impl Host for AppState {
             .map(|catalog| catalog.clone() as Arc<dyn Catalog>)
             .collect()
     }
-    fn storage_roots(&self) -> &crate::config::StorageRoots {
+    fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots {
         &self.storage_roots
     }
     fn anonymous_trusted(&self) -> bool {
@@ -113,36 +117,40 @@ impl Host for AppState {
     fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String> {
         crate::server::auth::setup_owner(self, headers)
     }
-    fn registered_peers(&self) -> Vec<crate::db_registry::PeerEntry> {
+    fn registered_peers(&self) -> Vec<psf_guard_core::db_registry::PeerEntry> {
         crate::server::peers::registered_peers(self)
     }
     fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
         &self.transfers.apply_lock
     }
-    fn remote_audit(&self) -> &crate::remote_audit::RemoteAuditLog {
+    fn remote_audit(&self) -> &psf_guard_core::remote_audit::RemoteAuditLog {
         &self.remote.audit
     }
     fn sync_contacts_for(
         &self,
         catalog_id: &str,
-    ) -> std::collections::BTreeMap<String, crate::sync_plugin::SyncContact> {
+    ) -> std::collections::BTreeMap<String, psf_guard_core::sync_plugin::SyncContact> {
         self.remote.sync_contacts.for_catalog(catalog_id)
     }
-    fn sync_live(&self, slug: &str, now_ms: u64) -> Option<crate::sync_sequence::SyncLive> {
+    fn sync_live(
+        &self,
+        slug: &str,
+        now_ms: u64,
+    ) -> Option<psf_guard_core::sync_sequence::SyncLive> {
         let catalog = AppState::get_database(self, slug)?;
         crate::server::sync_sequence::sync_live(self, &catalog, now_ms)
     }
     fn ts_sync_stopped(&self, slug: &str) -> bool {
         self.jobs.ts_sync.stopped(slug)
     }
-    fn forecast_client(&self) -> crate::forecast::ForecastClient {
+    fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient {
         AppState::forecast_client(self)
     }
     async fn flat_history_exchange(
         &self,
         slug: &str,
-        snapshot: crate::flat_history::SnapshotRequest,
-        results: Vec<crate::flat_history::AcknowledgeResult>,
+        snapshot: psf_guard_core::flat_history::SnapshotRequest,
+        results: Vec<psf_guard_core::flat_history::AcknowledgeResult>,
     ) -> Result<FlatExchange, AppError> {
         let catalog = AppState::get_database(self, slug).ok_or(AppError::NotFound)?;
         crate::server::flat_history::director_exchange(catalog, snapshot, results).await
@@ -178,16 +186,16 @@ impl Host for AppState {
     }
     async fn send_alert(
         &self,
-        settings: &crate::alert_settings::AlertSettings,
-        alert: &crate::alert_message::Alert,
-    ) -> Vec<crate::alert_message::Delivery> {
+        settings: &psf_guard_core::alert_settings::AlertSettings,
+        alert: &psf_guard_core::alert_message::Alert,
+    ) -> Vec<psf_guard_core::alert_message::Delivery> {
         crate::server::alerts::send_to_all(settings, alert).await
     }
     async fn push_planning(
         &self,
         local_path: PathBuf,
         local_id: String,
-        peer: &crate::db_registry::PeerEntry,
+        peer: &psf_guard_core::db_registry::PeerEntry,
     ) -> anyhow::Result<PlanningPush> {
         use crate::server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions};
         let outcome = sync_remote(RemoteSyncOptions {
@@ -200,7 +208,7 @@ impl Host for AppState {
             reviewed_only: true,
             dry_run: false,
             with_image_data: false,
-            stop: crate::concurrency::Stop::new(),
+            stop: psf_stacking::concurrency::Stop::new(),
             deletions: Default::default(),
         })
         .await?;
@@ -236,7 +244,7 @@ impl Host for AppState {
             copy.backup("main", &path, None::<fn(rusqlite::backup::Progress)>)?;
             let record = previews.store_activation(
                 slug.into(),
-                crate::scheduler_sync::ts_planning_request(slug),
+                psf_guard_core::scheduler_sync::ts_planning_request(slug),
                 snapshot.clone(),
                 fingerprint,
                 result,
@@ -289,7 +297,7 @@ impl Host for AppState {
         let (comparison, _) = run(
             true,
             SyncGuardMode::PlanningPreview {
-                stop: crate::concurrency::Stop::new(),
+                stop: psf_stacking::concurrency::Stop::new(),
             },
         )
         .await

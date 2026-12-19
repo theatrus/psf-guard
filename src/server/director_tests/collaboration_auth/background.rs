@@ -32,7 +32,7 @@ async fn catalog(
     app: &Router,
 ) -> (Uuid, Uuid, rusqlite::Connection) {
     let path = dir.join("rig.sqlite");
-    let db = crate::ts_schema::create_fresh_db(&path).unwrap();
+    let db = psf_stacking::ts_schema::create_fresh_db(&path).unwrap();
     for exposure in [120, 300] {
         db.execute("INSERT INTO exposuretemplate (profileId,name,filtername,gain,offset,bin,readoutmode,twilightlevel,moonavoidanceenabled,moonavoidanceseparation,moonavoidancewidth,maximumhumidity,defaultexposure,moonrelaxscale,moonrelaxmaxaltitude,moonrelaxminaltitude,moondownenabled,ditherevery,minutesOffset,guid) VALUES ('profile',?1,'OIII',100,30,1,-1,0,1,60,7,0,?2,0,5,-15,0,3,0,?3)", rusqlite::params![format!("O {exposure}"), exposure, Uuid::new_v4().to_string()]).unwrap();
     }

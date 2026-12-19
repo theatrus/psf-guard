@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::models::AcquiredImage;
+use psf_stacking::models::AcquiredImage;
 
 /// How long the image list waits for the sizes it has not seen.
 const PROBE_WAIT: Duration = Duration::from_millis(1500);
@@ -42,7 +42,7 @@ pub struct FrameSize {
         optional,
         type = "{ x: number; y: number; width: number; height: number }"
     )]
-    pub visible: Option<crate::calibration::overscan::SensorRegion>,
+    pub visible: Option<psf_stacking::calibration::overscan::SensorRegion>,
     /// The camera and binning the header records, which pick the rig's
     /// overscan setting.
     #[serde(skip)]
@@ -63,7 +63,7 @@ impl FrameSize {
     /// This size with [`Self::visible`] set from the overscan settings in
     /// force.
     pub fn for_viewer(mut self) -> Self {
-        self.visible = crate::calibration::overscan::viewer_area(
+        self.visible = psf_stacking::calibration::overscan::viewer_area(
             self.camera.as_deref(),
             self.width,
             self.height,
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn a_frame_whose_rig_hides_overscan_shows_its_optical_area() {
-        use crate::calibration::overscan::{self, OverscanLevel, RigOverscan, SensorRegion};
+        use psf_stacking::calibration::overscan::{self, OverscanLevel, RigOverscan, SensorRegion};
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("light.fits");
         seiza_stacking::write_processed_image_fits_f32(

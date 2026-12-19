@@ -538,7 +538,9 @@ pub fn stale_frames(plan: &ExportPlan, dest_root: &Path) -> Vec<String> {
                     let Ok(relative) = path.strip_prefix(dest_root) else {
                         continue;
                     };
-                    if crate::image_io::is_image_path(relative) && !planned.contains(relative) {
+                    if psf_studio_core::image_io::is_image_path(relative)
+                        && !planned.contains(relative)
+                    {
                         stale.push(relative.to_string_lossy().replace('\\', "/"));
                     }
                 }

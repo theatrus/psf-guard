@@ -9,12 +9,12 @@ mod server;
 mod studio;
 mod sync;
 
-use crate::commands::noise_model::NoiseModelAction;
-use crate::commands::rc_astro::RcAstroAction;
-use crate::commands::sky_maps::SkyMapsCommand;
-use crate::commands::users::UserCommand;
 pub use analysis::*;
 pub use catalog::*;
+use psf_guard_core::commands::noise_model::NoiseModelAction;
+use psf_guard_core::commands::rc_astro::RcAstroAction;
+use psf_guard_core::commands::sky_maps::SkyMapsCommand;
+use psf_guard_core::commands::users::UserCommand;
 pub use rejects::*;
 pub use server::*;
 pub use studio::*;
@@ -612,7 +612,7 @@ impl PregenerationConfig {
     }
 
     /// Create from config module's PregenerationConfig
-    pub fn from_config(config: Option<&crate::config::PregenerationConfig>) -> Self {
+    pub fn from_config(config: Option<&psf_guard_core::config::PregenerationConfig>) -> Self {
         if let Some(cfg) = config {
             Self {
                 screen_enabled: cfg.enabled.unwrap_or(false) && cfg.screen.unwrap_or(true),
@@ -653,7 +653,7 @@ impl PregenerationConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::users::UserRoleArg;
+    use psf_guard_core::commands::users::UserRoleArg;
 
     #[test]
     fn version_flag_reports_package_version() {
@@ -727,7 +727,7 @@ mod tests {
                 ..
             }) => {
                 assert_eq!(destination, "/backups");
-                assert_eq!(scope, crate::backup::BackupScope::Meta);
+                assert_eq!(scope, psf_guard_core::backup::BackupScope::Meta);
                 assert!(!include_secrets);
                 assert!(dry_run);
                 assert_eq!(registry.as_deref(), Some("/tmp/registry.json"));
@@ -738,7 +738,7 @@ mod tests {
         assert!(matches!(
             cli.command,
             Commands::Backup(BackupArgs {
-                scope: crate::backup::BackupScope::Full,
+                scope: psf_guard_core::backup::BackupScope::Full,
                 ..
             })
         ));

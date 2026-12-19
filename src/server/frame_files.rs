@@ -14,7 +14,7 @@ use psf_guard_api::error::AppError;
 /// remote upload, checked against the frame's headers.
 pub fn find_fits_file(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
 ) -> Result<std::path::PathBuf, AppError> {
@@ -31,7 +31,7 @@ pub fn find_fits_file(
 /// an async request worker.
 pub(crate) async fn find_fits_file_async(
     ctx: &Arc<DatabaseContext>,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
 ) -> Result<std::path::PathBuf, AppError> {
@@ -40,7 +40,7 @@ pub(crate) async fn find_fits_file_async(
 
 pub(crate) async fn find_fits_file_cached_async(
     ctx: &Arc<DatabaseContext>,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
 ) -> Result<std::path::PathBuf, AppError> {
@@ -49,7 +49,7 @@ pub(crate) async fn find_fits_file_cached_async(
 
 pub(crate) async fn find_fits_file_on_blocking_pool(
     ctx: &Arc<DatabaseContext>,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
     cached_only: bool,
@@ -84,7 +84,7 @@ pub(crate) enum FileResolutionPolicy {
 
 pub(crate) fn find_fits_file_cached(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
 ) -> Result<std::path::PathBuf, AppError> {
@@ -101,7 +101,7 @@ pub(crate) fn find_fits_file_cached(
 
 pub(crate) fn find_fits_file_cached_with_roots(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
     canonical_roots: &[PathBuf],
@@ -119,14 +119,14 @@ pub(crate) fn find_fits_file_cached_with_roots(
 
 pub(crate) fn find_fits_file_inner(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     filename: &str,
     policy: FileResolutionPolicy,
     allow_tree_build: bool,
     shared_canonical_roots: Option<&[PathBuf]>,
 ) -> Result<std::path::PathBuf, AppError> {
-    use crate::commands::filter_rejected::get_possible_paths;
+    use psf_guard_core::commands::filter_rejected::get_possible_paths;
 
     tracing::debug!(
         "find_fits_file called for image_id={}, filename={}, target={}, base_dirs={:?}",
@@ -287,7 +287,7 @@ pub(crate) fn find_fits_file_inner(
 
 pub(crate) fn resolve_mapped_remote_image(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     canonical_roots: &[PathBuf],
 ) -> Result<Option<PathBuf>, AppError> {
     resolve_mapped_remote_image_with(ctx, image, canonical_roots, mapped_file_sha256)
@@ -295,7 +295,7 @@ pub(crate) fn resolve_mapped_remote_image(
 
 pub(crate) fn resolve_mapped_remote_image_with(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     canonical_roots: &[PathBuf],
     hash_file: impl FnOnce(&FsPath) -> Result<String, AppError>,
 ) -> Result<Option<PathBuf>, AppError> {
@@ -408,7 +408,7 @@ pub(crate) fn mapped_file_sha256(path: &FsPath) -> Result<String, AppError> {
 
 pub(crate) const CAPTURE_IDENTITY_TIME_TOLERANCE_SECS: u64 = 2;
 
-pub(crate) fn metadata_file_name(image: &crate::models::AcquiredImage) -> Option<String> {
+pub(crate) fn metadata_file_name(image: &psf_stacking::models::AcquiredImage) -> Option<String> {
     serde_json::from_str::<serde_json::Value>(&image.metadata)
         .ok()?
         .get("FileName")?
@@ -416,12 +416,12 @@ pub(crate) fn metadata_file_name(image: &crate::models::AcquiredImage) -> Option
         .map(str::to_string)
 }
 
-pub(crate) fn metadata_exposure_start(image: &crate::models::AcquiredImage) -> Option<i64> {
+pub(crate) fn metadata_exposure_start(image: &psf_stacking::models::AcquiredImage) -> Option<i64> {
     serde_json::from_str::<serde_json::Value>(&image.metadata)
         .ok()?
         .get("ExposureStartTime")?
         .as_str()
-        .and_then(crate::commands::import::headers::parse_fits_datetime)
+        .and_then(psf_guard_core::commands::import::headers::parse_fits_datetime)
 }
 
 /// Candidate paths made only from safe suffixes of a remote scheduler path.
@@ -528,7 +528,7 @@ fn distinct_contained_files(candidates: Vec<PathBuf>, canonical_roots: &[PathBuf
 fn readable_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
     let readable: Vec<PathBuf> = files
         .iter()
-        .filter(|path| crate::commands::import::headers::read_frame_meta(path).readable)
+        .filter(|path| psf_guard_core::commands::import::headers::read_frame_meta(path).readable)
         .cloned()
         .collect();
     if readable.is_empty() {
@@ -544,7 +544,7 @@ fn readable_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
 fn files_share_one_capture(files: &[PathBuf]) -> bool {
     let metas: Vec<_> = files
         .iter()
-        .map(|path| crate::commands::import::headers::read_frame_meta(path))
+        .map(|path| psf_guard_core::commands::import::headers::read_frame_meta(path))
         .collect();
     let Some(first) = metas.first() else {
         return false;
@@ -558,7 +558,9 @@ fn files_share_one_capture(files: &[PathBuf]) -> bool {
                 timestamp.abs_diff(first_timestamp) <= CAPTURE_IDENTITY_TIME_TOLERANCE_SECS
             });
         let same_filter = match (first.filter.as_deref(), meta.filter.as_deref()) {
-            (Some(expected), Some(actual)) => crate::utils::filter_names_match(expected, actual),
+            (Some(expected), Some(actual)) => {
+                psf_stacking::utils::filter_names_match(expected, actual)
+            }
             (None, None) => true,
             _ => false,
         };
@@ -596,7 +598,7 @@ fn most_complete_copy(image_id: i32, filename: &str, copies: Vec<PathBuf>) -> Op
 /// is better evidence than a name.
 fn most_complete_of_listed_copies(
     ctx: &DatabaseContext,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     filename: &str,
     found: PathBuf,
     canonical_roots: &[PathBuf],
@@ -643,7 +645,7 @@ fn most_complete_of_listed_copies(
 /// Several files of different captures that neither rule tells apart are
 /// refused, since showing the wrong frame is worse than showing none.
 pub(crate) fn contained_frame_file(
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     filename: &str,
     candidates: Vec<PathBuf>,
     canonical_roots: &[PathBuf],
@@ -680,7 +682,7 @@ pub(crate) fn contained_frame_file(
 /// headers match the image count. Several such files are copies of the
 /// frame, and the most complete copy is used.
 pub(crate) fn header_matched_frame_file(
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     filename: &str,
     candidates: Vec<PathBuf>,
     canonical_roots: &[PathBuf],
@@ -702,8 +704,11 @@ pub(crate) fn header_matched_frame_file(
     Ok(most_complete_copy(image.id, filename, copies))
 }
 
-pub(crate) fn basename_headers_match(path: &FsPath, image: &crate::models::AcquiredImage) -> bool {
-    let headers = crate::commands::import::headers::read_frame_meta(path);
+pub(crate) fn basename_headers_match(
+    path: &FsPath,
+    image: &psf_stacking::models::AcquiredImage,
+) -> bool {
+    let headers = psf_guard_core::commands::import::headers::read_frame_meta(path);
     if !headers.readable {
         return false;
     }
@@ -734,7 +739,7 @@ pub(crate) fn basename_headers_match(path: &FsPath, image: &crate::models::Acqui
         Some(image.filter_name.clone())
     };
     match (expected_filter.as_deref(), headers.filter.as_deref()) {
-        (Some(expected), Some(actual)) => crate::utils::filter_names_match(expected, actual),
+        (Some(expected), Some(actual)) => psf_stacking::utils::filter_names_match(expected, actual),
         _ => false,
     }
 }

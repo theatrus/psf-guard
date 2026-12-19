@@ -771,7 +771,7 @@ mod studio_data {
     };
 
     fn document(name: &str) -> serde_json::Value {
-        serde_json::from_str(&crate::studio::Document::new(name).to_json()).unwrap()
+        serde_json::from_str(&psf_studio_core::studio::Document::new(name).to_json()).unwrap()
     }
 
     fn put(store: &StudioDocuments, bytes: &[u8]) -> String {
@@ -1046,7 +1046,9 @@ mod studio_data {
         assert_eq!(names, vec![("Iris", 2), ("Veil", 1)]);
         let latest = restored.revision(&pictures.iris, 2).unwrap().unwrap();
         assert_eq!(
-            crate::studio::Document::from_json(&latest).unwrap().name,
+            psf_studio_core::studio::Document::from_json(&latest)
+                .unwrap()
+                .name,
             "Iris, second"
         );
         assert!(restored.revision(&pictures.veil, 1).unwrap().is_some());

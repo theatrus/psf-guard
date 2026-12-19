@@ -11,10 +11,10 @@ use super::{
     emission, PreparedColorJob, StackColorJob, StackColorProgress, StackColorProgressState,
     StackColorRequest, SEIZA_BACKGROUND_VERSION, STACK_COLOR_CACHE_VERSION,
 };
-use crate::concurrency::Stop;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use psf_guard_api::error::AppError;
+use psf_stacking::concurrency::Stop;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -281,7 +281,7 @@ fn submit_color<S: StackHost>(
         submission
             .starting_with(move |_| !start_stop.requested())
             .finally(move |state, ending| {
-                if let crate::job_line::Ending::Panicked(error) = ending {
+                if let psf_guard_core::job_line::Ending::Panicked(error) = ending {
                     state.stack_previews().update_color(&job_id, |job| {
                         job.state = StackJobState::Failed;
                         job.phase = "Color worker failed".into();

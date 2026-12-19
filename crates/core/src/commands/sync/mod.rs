@@ -31,8 +31,8 @@ pub use pull::{
 pub use pull::{sync_arrivals, sync_pull_in_transaction, ChangedAcquiredImage};
 
 use crate::db_registry::DbRegistry;
-use crate::models::GradingStatus;
 use anyhow::{anyhow, Result};
+use psf_stacking::models::GradingStatus;
 use rusqlite::{Connection, OptionalExtension};
 use std::path::PathBuf;
 

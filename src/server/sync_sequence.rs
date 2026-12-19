@@ -11,12 +11,12 @@ use std::sync::Arc;
 use axum::{extract::State, http::HeaderMap, Json};
 use serde::Serialize;
 
-use crate::remote_audit::AuditAction;
 use crate::server::{remote_sync::authenticated_catalog, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::remote_audit::AuditAction;
 
-use crate::sync_sequence::*;
+use psf_guard_core::sync_sequence::*;
 
 /// What the Live page shows about the Sync plugin on `catalog`'s rig;
 /// `None` for a database the Sync plugin has never reached and that takes
@@ -29,8 +29,8 @@ pub fn sync_live(
     // Another PSF Guard syncing with this database is not the rig's
     // Sync plugin calling: neither a paired server, nor a caller with
     // the remote API key that reports no plugin version.
-    let from_plugin = |holder: &str, contact: &crate::sync_plugin::SyncContact| {
-        use crate::db_registry::RemoteClientKind;
+    let from_plugin = |holder: &str, contact: &psf_guard_core::sync_plugin::SyncContact| {
+        use psf_guard_core::db_registry::RemoteClientKind;
         match catalog
             .settings
             .remote_image_upload
@@ -95,7 +95,7 @@ pub async fn history(
     State(state): State<Arc<AppState>>,
     ctx: crate::server::extract::DbContext,
     axum::extract::Query(query): axum::extract::Query<HistoryQuery>,
-) -> Result<Json<ApiResponse<Vec<crate::remote_audit::LatestAction>>>, AppError> {
+) -> Result<Json<ApiResponse<Vec<psf_guard_core::remote_audit::LatestAction>>>, AppError> {
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let catalog = ctx.0.id.clone();
     let entries = tokio::task::spawn_blocking(move || state.remote.audit.history(&catalog, limit))
@@ -138,11 +138,11 @@ mod tests {
     const TOKEN: &str = "observatory-key-long-enough-to-pass";
 
     fn served() -> (tempfile::TempDir, Arc<AppState>, axum::Router) {
-        use crate::db_registry::{DbEntry, RemoteImageUploadConfig};
         use axum::routing::{get, post};
+        use psf_guard_core::db_registry::{DbEntry, RemoteImageUploadConfig};
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("rig.sqlite");
-        crate::ts_schema::create_fresh_db(&path).unwrap();
+        psf_stacking::ts_schema::create_fresh_db(&path).unwrap();
         let mut access = RemoteImageUploadConfig::default();
         access.set_token(TOKEN).unwrap();
         access.sync_enabled = true;
@@ -220,7 +220,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_paired_plugin_reports_its_sequence_and_the_live_view_shows_it() {
-        use crate::remote_audit::{AuditOutcome, AuditRecord};
+        use psf_guard_core::remote_audit::{AuditOutcome, AuditRecord};
         let (_dir, state, router) = served();
         let (status, capabilities) = send(
             &router,

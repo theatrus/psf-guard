@@ -59,20 +59,6 @@ pub mod user_preferences;
 pub mod wbpp_output;
 pub mod web_step_defaults;
 pub mod workers;
-pub use psf_studio_core::verified_download;
-
-// The calibration library, master builds and channel stacking, shared with
-// PSF Studio; see the crate.
-pub use psf_stacking::{
-    astrometry_headers, calibration, comet, concurrency, db, directory_tree, models, ts_schema,
-    utils,
-};
-// Shared with PSF Studio; see the crate.
-pub use psf_studio_core::{image_io, image_steps, studio, studio_frames};
-// The server and the Director native host use this same decision implementation.
-pub use psf_guard_director_core as director;
-pub use psf_guard_director_interop as director_interop;
-pub use psf_guard_director_meta as director_meta;
 
 /// The PSF Guard release this crate is built for: the `psf-guard`
 /// package's version, which backups, workers and uploads report.

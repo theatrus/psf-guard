@@ -47,15 +47,15 @@ pub use sync_routes::{
 use tokio::fs::File;
 use tokio::io::AsyncReadExt;
 
-use crate::db::Database;
-use crate::models::{GradingStatus, OverallDesiredStats, ProjectDesiredStats};
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
-use crate::scheduler_sync::*;
 use crate::server::api::*;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::response::{ApiResponse, Updated};
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_guard_core::scheduler_sync::*;
+use psf_stacking::db::Database;
+use psf_stacking::models::{GradingStatus, OverallDesiredStats, ProjectDesiredStats};
 
 // Helper function to format RA/Dec coordinates
 fn format_coordinates(ra: Option<f64>, dec: Option<f64>) -> Option<String> {

@@ -23,13 +23,13 @@ use rusqlite::Connection;
 use serde::Serialize;
 use tokio::sync::Mutex as TokioMutex;
 
-use crate::concurrency::{LiveSetting, Stop};
-use crate::directory_tree::DirectoryTree;
-use crate::frame_derivatives::FileStamp;
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
-use crate::scheduler_connection::db_open_flags;
 use crate::server::database_context::INDEX_BUILD_BUSY_TIMEOUT;
 use crate::server::state::AppState;
+use psf_guard_core::frame_derivatives::FileStamp;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_core::scheduler_connection::db_open_flags;
+use psf_stacking::concurrency::{LiveSetting, Stop};
+use psf_stacking::directory_tree::DirectoryTree;
 
 /// One catalog's upkeep as a job with one runner per catalog.
 pub(crate) struct CatalogUpkeep;
@@ -133,12 +133,12 @@ impl CatalogWork for CatalogUpkeep {
         match item {
             Item::Indexes => {
                 job.update(|status| status.stage = UpkeepStage::BuildingIndexes);
-                build_indexes(&crate::catalog::CatalogKey::from_registry(path));
+                build_indexes(&psf_guard_core::catalog::CatalogKey::from_registry(path));
             }
             Item::ReadoutModes => {
                 job.update(|status| status.stage = UpkeepStage::ReadingReadoutModes);
                 read_readout_modes(
-                    &crate::catalog::CatalogKey::from_registry(path),
+                    &psf_guard_core::catalog::CatalogKey::from_registry(path),
                     job,
                     keep_going,
                 );
@@ -150,7 +150,7 @@ impl CatalogWork for CatalogUpkeep {
                 // when the pass panics.
                 let mut checked = CheckedFiles::take(job);
                 pair_copies(
-                    &crate::catalog::CatalogKey::from_registry(path),
+                    &psf_guard_core::catalog::CatalogKey::from_registry(path),
                     &pairing,
                     &mut checked.files,
                     keep_going,
@@ -172,7 +172,7 @@ impl CatalogWork for CatalogUpkeep {
 /// Build the catalog's query indexes and read the readout modes it lacks,
 /// on its runner. The server start asks for every catalog, and each change
 /// to the registered databases for the catalog it opened.
-pub(crate) fn start(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
+pub(crate) fn start(state: &Arc<AppState>, path: &psf_guard_core::catalog::CatalogKey) {
     // A directory refresh of the catalog then asks this server for pairing.
     state.link_contexts(path);
     state
@@ -191,7 +191,7 @@ pub(crate) fn start(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
 /// the server start starts every catalog's.
 pub(crate) fn tree_published(
     state: &Arc<AppState>,
-    path: &crate::catalog::CatalogKey,
+    path: &psf_guard_core::catalog::CatalogKey,
     tree: Arc<DirectoryTree>,
     enabled: LiveSetting,
     import_lock: Arc<TokioMutex<()>>,
@@ -213,7 +213,7 @@ pub(crate) fn tree_published(
 }
 
 /// Where the upkeep of the catalog at `path` stands.
-pub(crate) fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> UpkeepStatus {
+pub(crate) fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> UpkeepStatus {
     state
         .jobs
         .catalogs
@@ -223,7 +223,7 @@ pub(crate) fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> Upk
         .unwrap_or_default()
 }
 
-fn open(path: &crate::catalog::CatalogKey) -> anyhow::Result<Connection> {
+fn open(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Connection> {
     let conn = Connection::open_with_flags(path, db_open_flags())?;
     conn.busy_timeout(INDEX_BUILD_BUSY_TIMEOUT)?;
     Ok(conn)
@@ -236,8 +236,8 @@ fn open(path: &crate::catalog::CatalogKey) -> anyhow::Result<Connection> {
 /// which blocks every other writer meanwhile. A
 /// catalog being written now is left alone; per-target lookups scan until
 /// the next start builds the indexes.
-fn build_indexes(path: &crate::catalog::CatalogKey) {
-    match open(path).and_then(|conn| crate::db::ensure_query_indexes(&conn)) {
+fn build_indexes(path: &psf_guard_core::catalog::CatalogKey) {
+    match open(path).and_then(|conn| psf_stacking::db::ensure_query_indexes(&conn)) {
         Ok(true) => tracing::info!("Added PSF Guard query indexes to {path}"),
         Ok(false) => {}
         Err(error) => tracing::info!(
@@ -251,10 +251,14 @@ fn build_indexes(path: &crate::catalog::CatalogKey) {
 /// catalog kept them: one commit per hundred frames, a progress line every
 /// chunk, and a clean stop if the capture software holds the catalog. The
 /// next start picks up where it left off.
-fn read_readout_modes(path: &crate::catalog::CatalogKey, job: &Job, keep_going: impl Fn() -> bool) {
+fn read_readout_modes(
+    path: &psf_guard_core::catalog::CatalogKey,
+    job: &Job,
+    keep_going: impl Fn() -> bool,
+) {
     let outcome = open(path).and_then(|conn| {
         let mut announced = false;
-        crate::calibration::backfill_readout_mode_names(&conn, keep_going, |done, total| {
+        psf_stacking::calibration::backfill_readout_mode_names(&conn, keep_going, |done, total| {
             job.update(|status| {
                 status.done = done;
                 status.total = total;
@@ -291,7 +295,7 @@ fn read_readout_modes(path: &crate::catalog::CatalogKey, job: &Job, keep_going: 
 /// lights. Stands aside while an import holds the catalog; the next refresh
 /// runs it again.
 fn pair_copies(
-    path: &crate::catalog::CatalogKey,
+    path: &psf_guard_core::catalog::CatalogKey,
     pairing: &Pairing,
     checked: &mut HashMap<PathBuf, FileStamp>,
     keep_going: impl Fn() -> bool,
@@ -303,8 +307,10 @@ fn pair_copies(
     let outcome = match pairing.import_lock.try_lock() {
         Err(_) => Ok(None),
         Ok(_guard) => open(path).and_then(|mut conn| {
-            crate::frame_derivatives::pair_files_on_disk(&mut conn, &files, checked, keep_going)
-                .map(Some)
+            psf_guard_core::frame_derivatives::pair_files_on_disk(
+                &mut conn, &files, checked, keep_going,
+            )
+            .map(Some)
         }),
     };
     match outcome {
@@ -339,7 +345,7 @@ mod tests {
             .jobs
             .catalogs
             .catalog_upkeep
-            .job(&crate::catalog::CatalogKey::of(path));
+            .job(&psf_guard_core::catalog::CatalogKey::of(path));
         for _ in 0..400 {
             if !job.queue().has_runner() {
                 return;
@@ -383,7 +389,7 @@ mod tests {
         // No server has started this catalog's upkeep: nothing is queued.
         tree_published(
             &state,
-            &crate::catalog::CatalogKey::of(&path),
+            &psf_guard_core::catalog::CatalogKey::of(&path),
             tree(),
             LiveSetting::new(true),
             Arc::clone(&lock),
@@ -392,27 +398,27 @@ mod tests {
             .jobs
             .catalogs
             .catalog_upkeep
-            .existing(&crate::catalog::CatalogKey::of(&path))
+            .existing(&psf_guard_core::catalog::CatalogKey::of(&path))
             .is_none());
 
-        start(&state, &crate::catalog::CatalogKey::of(&path));
+        start(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
         wait_for_runner_to_exit(&state, &path);
         tree_published(
             &state,
-            &crate::catalog::CatalogKey::of(&path),
+            &psf_guard_core::catalog::CatalogKey::of(&path),
             tree(),
             LiveSetting::new(true),
             Arc::clone(&lock),
         );
         wait_for_runner_to_exit(&state, &path);
         assert_eq!(
-            status(&state, &crate::catalog::CatalogKey::of(&path)).stage,
+            status(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).stage,
             UpkeepStage::Idle
         );
         // Turned off in Settings, a refresh pairs nothing.
         tree_published(
             &state,
-            &crate::catalog::CatalogKey::of(&path),
+            &psf_guard_core::catalog::CatalogKey::of(&path),
             tree(),
             LiveSetting::new(false),
             lock,
@@ -421,7 +427,7 @@ mod tests {
             .jobs
             .catalogs
             .catalog_upkeep
-            .job(&crate::catalog::CatalogKey::of(&path))
+            .job(&psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .pairing
             .is_none());

@@ -55,7 +55,7 @@ pub async fn get_image_preview(
             kind: crate::server::preview_queue::GenKind::Preview {
                 midtone,
                 shadow,
-                max_dimensions: crate::preview_generation::max_dimensions_for_size(size),
+                max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
                 color,
             },
             encoding: state.image_previews.encoding(),
@@ -106,7 +106,7 @@ pub async fn get_image_preview(
         kind: crate::server::preview_queue::GenKind::Preview {
             midtone,
             shadow,
-            max_dimensions: crate::preview_generation::max_dimensions_for_size(size),
+            max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
             color,
         },
         encoding: state.image_previews.encoding(),
@@ -121,14 +121,14 @@ pub async fn get_image_window(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(copy_query): Query<CopyQuery>,
-    Query(window): Query<crate::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     let (image, file_only, target_name) = resolve_image_meta(&ctx, image_id)?;
     let path = match resolve_copy_async(&ctx.0, &image, copy_query.copy.as_deref()).await? {
         Some(copy) => copy.path,
         None => find_fits_file_async(&ctx.0, &image, &target_name, &file_only).await?,
     };
-    crate::pixel_window::read(path, window).await
+    psf_guard_core::pixel_window::read(path, window).await
 }
 
 pub async fn get_image_stars(

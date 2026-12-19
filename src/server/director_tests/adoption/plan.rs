@@ -128,7 +128,7 @@ async fn templates_list_the_rigs_profile_with_a_bandpass_and_plans_use_compare_a
 async fn a_template_with_unusable_moon_rules_is_named_and_left_out_alone() {
     let f = Fixture::new();
     let path = f._dir.path().join("moon.sqlite");
-    let db = crate::ts_schema::create_fresh_db(&path).unwrap();
+    let db = psf_stacking::ts_schema::create_fresh_db(&path).unwrap();
     db.execute_batch(
         "INSERT INTO project (Id, profileId, name, description, state, priority, isMosaic, flatsHandling, guid)
          VALUES (1, 'profile-x', 'Pelican', '', 1, 1, 0, 0, '0b0b0b0b-1111-4111-8111-111111111111');

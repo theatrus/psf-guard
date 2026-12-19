@@ -280,7 +280,7 @@ fn put_back(done: &[(PathBuf, PathBuf)]) {
 /// and carry its measurement over to the new fingerprint, so a rescan or
 /// the quality job meets the frame it already knows.
 fn follow_file(conn: &Connection, frame_uuid: &str, path: &Path) -> Result<()> {
-    let (source_path, fingerprint) = crate::calibration::source_fingerprint(path);
+    let (source_path, fingerprint) = psf_stacking::calibration::source_fingerprint(path);
     let previous: Option<String> = conn
         .query_row(
             "SELECT source_fingerprint FROM psf_guard_calibration_frame WHERE frame_uuid = ?1",

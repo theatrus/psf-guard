@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::{chatstronomy, Alert, AlertSettings, Destination, DestinationKind};
-use crate::alert_message::Delivery;
+use psf_guard_core::alert_message::Delivery;
 
 /// How long one destination may take to accept a message.
 const TIMEOUT: Duration = Duration::from_secs(15);

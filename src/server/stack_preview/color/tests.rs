@@ -5,12 +5,12 @@ use super::identity::{channel_tools, color_rc_astro_chain_ids};
 use super::progress::color_progress;
 use super::queue::ColorStop;
 use super::*;
-use crate::concurrency::Stop;
 use crate::server::stack_preview::{
     LatestStackPreviewGroup, StackGroupState, StackGroupStatus, SEIZA_COMPOSE_OUTPUT_VERSION,
 };
 use crate::server::state::AppState;
-use crate::workers::Workers;
+use psf_guard_core::workers::Workers;
+use psf_stacking::concurrency::Stop;
 use psf_stacking::stacking::StackSkyOrientation;
 use psf_studio_core::color::classify_filter;
 use seiza_background::{BackgroundConfig, CorrectionMode};
@@ -83,7 +83,7 @@ pub(super) fn source_group(filter_name: &str, index: usize) -> LatestStackPrevie
             preview_url: None,
             fits_url: None,
             error: None,
-            calibration: crate::calibration::AppliedCalibration::default(),
+            calibration: psf_stacking::calibration::AppliedCalibration::default(),
             input_images: Vec::new(),
             frames: Vec::new(),
         },

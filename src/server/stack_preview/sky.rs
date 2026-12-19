@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::catalog::StackCatalog;
-use crate::sky_preview::{SkyPreview, SkyTanWcs};
+use psf_guard_core::sky_preview::{SkyPreview, SkyTanWcs};
 
 type Ranked<R> = HashMap<i32, Vec<(R, SkyPreview)>>;
 

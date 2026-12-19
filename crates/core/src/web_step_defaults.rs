@@ -13,8 +13,8 @@
 //! `studio::controls`: each control's label, range and when it is shown.
 //! The same test and the same command cover both files.
 
-use crate::studio::flow_operations as op;
-use crate::studio::{
+use psf_studio_core::studio::flow_operations as op;
+use psf_studio_core::studio::{
     new_stretch, starting_background_model, starting_balance, starting_settings,
     starting_stretch_kind,
 };
@@ -125,10 +125,13 @@ pub fn web_step_controls_text() -> String {
          PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults"
             .into(),
     );
-    if let Value::Object(values) = crate::studio::control_schema() {
+    if let Value::Object(values) = psf_studio_core::studio::control_schema() {
         file.extend(values);
     }
-    file.insert("editor_only".to_string(), json!(crate::studio::EDITOR_ONLY));
+    file.insert(
+        "editor_only".to_string(),
+        json!(psf_studio_core::studio::EDITOR_ONLY),
+    );
     let mut text = serde_json::to_string_pretty(&Value::Object(file)).unwrap_or_default();
     text.push('\n');
     text
@@ -189,8 +192,8 @@ mod tests {
     #[test]
     fn the_step_controls_file_has_every_control_the_core_shows() {
         let file: Value = serde_json::from_str(&web_step_controls_text()).unwrap();
-        for operation in crate::studio::STEP_OPERATIONS.map(|operation| operation.name) {
-            for control in crate::studio::step_controls(operation).list() {
+        for operation in psf_studio_core::studio::STEP_OPERATIONS.map(|operation| operation.name) {
+            for control in psf_studio_core::studio::step_controls(operation).list() {
                 let listed = file["steps"][operation]["controls"]
                     .as_array()
                     .is_some_and(|controls| controls.iter().any(|one| one["id"] == control.id));
@@ -207,7 +210,7 @@ mod tests {
         let stored = background_extraction();
         assert!(stored.is_object(), "{stored}");
         assert_eq!(
-            crate::studio::filled_settings(op::BACKGROUND, &stored),
+            psf_studio_core::studio::filled_settings(op::BACKGROUND, &stored),
             starting_settings(op::BACKGROUND)
         );
         assert_eq!(

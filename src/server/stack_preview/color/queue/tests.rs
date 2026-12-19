@@ -9,10 +9,10 @@ use crate::server::stack_preview::color::storage::{color_input_manifest_path, wr
 use crate::server::stack_preview::color::tests::*;
 use crate::server::stack_preview::color::*;
 #[cfg(unix)]
-use crate::workers::Workers;
+use psf_guard_core::workers::Workers;
 // Only the tests that run the stand-in rc-astro use it.
 #[cfg(unix)]
-use crate::workers::rc_astro::RcAstroRunner;
+use psf_guard_core::workers::rc_astro::RcAstroRunner;
 
 #[test]
 fn a_stopped_color_composition_stops_at_its_next_check() {
@@ -200,10 +200,10 @@ fn a_running_quick_composition_is_not_named_as_holding_the_worker() {
         Some("the color composition of Color target · SHO")
     );
     // In the quick lane's line, it does not hold the worker.
-    let quick = crate::job_line::testing::entry(
+    let quick = psf_guard_core::job_line::testing::entry(
         &running.job_id,
         crate::server::stack_preview::Lane::Quick,
-        crate::concurrency::Stop::new(),
+        psf_stacking::concurrency::Stop::new(),
     );
     assert!(manager.line.submit(quick, None).is_ok());
     assert_eq!(manager.worker_holder("other"), None);

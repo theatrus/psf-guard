@@ -8,13 +8,13 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::{
+use psf_guard::server::{
+    auth::{self, ServerAuth},
+    state::AppState,
+};
+use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
-    server::{
-        auth::{self, ServerAuth},
-        state::AppState,
-    },
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};

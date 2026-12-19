@@ -118,7 +118,7 @@ pub struct PullSummary {
     pub calibration_grades: TableCounts,
     /// Frames whose keep-out or use-anyway choice this pull sets or clears.
     /// Each changes what the destination's masters are built from.
-    pub calibration_choices: crate::calibration::CalibrationChoiceCounts,
+    pub calibration_choices: psf_stacking::calibration::CalibrationChoiceCounts,
     /// Calibrated and registered copies paired with their lights.
     pub frame_derivatives: TableCounts,
     /// Destination acquiredimage IDs inserted or updated by this pull. Server
@@ -181,7 +181,7 @@ impl PullSummary {
 /// What a pull does with calibration rows a duplicate repair merged, on
 /// either side, for the preview and the summary.
 pub fn calibration_merge_line(
-    calibration: &crate::calibration::CalibrationSyncOutcome,
+    calibration: &psf_stacking::calibration::CalibrationSyncOutcome,
 ) -> Option<String> {
     let mut parts = Vec::new();
     if calibration.frames.skipped > 0 {
@@ -2555,8 +2555,8 @@ pub fn sync_arrivals(
             params![acquired, local_id],
         )?;
     }
-    crate::db::reconcile_accepted_counts(tx)?;
-    crate::db::record_rejection_times_where_kept(tx)?;
+    psf_stacking::db::reconcile_accepted_counts(tx)?;
+    psf_stacking::db::record_rejection_times_where_kept(tx)?;
     Ok(summary)
 }
 
@@ -2609,7 +2609,7 @@ pub fn sync_pull_in_transaction(
         summary.imagedata_synced = true;
     }
 
-    let calibration = crate::calibration::sync_library(src, tx)?;
+    let calibration = psf_stacking::calibration::sync_library(src, tx)?;
     summary.calibration_rigs = TableCounts {
         inserted: calibration.rigs.inserted,
         updated: calibration.rigs.updated,
@@ -2660,9 +2660,9 @@ pub fn sync_pull_in_transaction(
     // Pulled rows carry grades; the destination's plans must count them.
     // Runs inside the transaction so the server's remote-sync apply path
     // (which manages its own transaction) reconciles too.
-    crate::db::reconcile_accepted_counts(tx)
+    psf_stacking::db::reconcile_accepted_counts(tx)
         .context("reconciling exposure plan accepted counts")?;
-    crate::db::record_rejection_times_where_kept(tx).context("dating rejected frames")?;
+    psf_stacking::db::record_rejection_times_where_kept(tx).context("dating rejected frames")?;
 
     Ok(summary)
 }
@@ -2671,7 +2671,7 @@ pub fn sync_pull_in_transaction(
 /// any: a Keep out or Use anyway made on the source changes which frames the
 /// destination's masters take.
 pub fn calibration_choice_line(
-    choices: &crate::calibration::CalibrationChoiceCounts,
+    choices: &psf_stacking::calibration::CalibrationChoiceCounts,
 ) -> Option<String> {
     if choices.total() == 0 {
         return None;
@@ -2958,7 +2958,7 @@ mod tests {
 
     fn derivative(
         guid: &str,
-        kind: crate::image_io::FrameKind,
+        kind: psf_studio_core::image_io::FrameKind,
         file: &str,
         primary: bool,
     ) -> crate::frame_derivatives::DerivativeRecord {
@@ -2966,10 +2966,10 @@ mod tests {
             derivative_uuid: format!("{guid}-{}", kind.as_str()),
             acquired_image_guid: guid.into(),
             kind,
-            steps: if kind == crate::image_io::FrameKind::Registered {
-                crate::image_io::ProcessingSteps::REGISTERED
+            steps: if kind == psf_studio_core::image_io::FrameKind::Registered {
+                psf_studio_core::image_io::ProcessingSteps::REGISTERED
             } else {
-                crate::image_io::ProcessingSteps::CALIBRATED
+                psf_studio_core::image_io::ProcessingSteps::CALIBRATED
             },
             primary_source: primary,
             file_name: file.into(),
@@ -2978,8 +2978,8 @@ mod tests {
             mtime: None,
             width: None,
             height: None,
-            producer: crate::image_io::Producer::Pixinsight,
-            evidence: crate::image_io::KindEvidence::Header,
+            producer: psf_studio_core::image_io::Producer::Pixinsight,
+            evidence: psf_studio_core::image_io::KindEvidence::Header,
             created_at: 1,
             updated_at: 1,
         }
@@ -2988,7 +2988,7 @@ mod tests {
     #[test]
     fn pairing_records_follow_their_lights() {
         use crate::frame_derivatives::{derivatives_for_light, ensure_schema, record_pairing};
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let src = telescope();
         ensure_schema(&src).unwrap();
         record_pairing(
@@ -3021,7 +3021,7 @@ mod tests {
         // catalogued the copy as the light. The telescope's row for the raw
         // frame then arrives under its own guid and file name.
         use crate::frame_derivatives::{derivatives_for_light, ensure_schema, record_pairing};
-        use crate::image_io::FrameKind;
+        use psf_studio_core::image_io::FrameKind;
         let src = telescope();
         src.execute(
             "UPDATE acquiredimage SET metadata = '{\"FileName\":\"a.fits\",\"ExposureStartTime\":\"1970-01-01T00:16:40.1234567Z\",\"ExposureDuration\":300.0,\"FilterName\":\"Ha\"}' WHERE guid = 'img1'",
@@ -3536,12 +3536,12 @@ mod tests {
         };
         let open = |name: &str| {
             let conn = Connection::open(temp.path().join(name)).unwrap();
-            crate::ts_schema::apply_schema(&conn).unwrap();
+            psf_stacking::ts_schema::apply_schema(&conn).unwrap();
             conn
         };
         let mut source = open("source.sqlite");
         let tx = source.transaction().unwrap();
-        crate::calibration::import_calibration_frames(&tx, &[meta], Some("p")).unwrap();
+        psf_stacking::calibration::import_calibration_frames(&tx, &[meta], Some("p")).unwrap();
         tx.commit().unwrap();
         let uuid: String = source
             .query_row(
@@ -3550,10 +3550,10 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        crate::calibration::set_overrides(
+        psf_stacking::calibration::set_overrides(
             &source,
             &[uuid],
-            Some(crate::calibration::QualityOverride::Exclude),
+            Some(psf_stacking::calibration::QualityOverride::Exclude),
         )
         .unwrap();
         let destination = open("destination.sqlite");

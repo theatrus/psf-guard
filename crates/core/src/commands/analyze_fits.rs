@@ -1,6 +1,6 @@
-use crate::directory_tree::DirectoryTree;
 use anyhow::Result;
 use psf_guard_quality::image_analysis::{FitsImage, ImageStatistics as ComputedStats};
+use psf_stacking::directory_tree::DirectoryTree;
 use rusqlite::Connection;
 use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stars::nina_star_detection::{
@@ -691,7 +691,7 @@ fn frames_under(path: &Path) -> Vec<PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 folders.push(path);
-            } else if crate::image_io::is_image_path(&path) {
+            } else if psf_studio_core::image_io::is_image_path(&path) {
                 frames.push(path);
             }
         }

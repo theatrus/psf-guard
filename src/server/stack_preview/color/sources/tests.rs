@@ -17,7 +17,7 @@ fn project_with_cards(
 ) -> crate::server::database_context::DatabaseContext {
     let database_path = temp.join("scheduler.sqlite");
     if !database_path.exists() {
-        let connection = crate::ts_schema::create_fresh_db(&database_path).unwrap();
+        let connection = psf_stacking::ts_schema::create_fresh_db(&database_path).unwrap();
         connection
             .execute_batch(
                 "INSERT INTO project (Id, profileId, name) VALUES (1, 'default', 'Project');
@@ -150,11 +150,9 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
     assert_eq!(ha.group_index, 0);
     assert_eq!(ha.reference_image_id, stack.group.reference_image_id);
     assert_eq!(ha.sky_orientation, stack.group.sky_orientation);
-    let frame = crate::image_io::open_linear_frame(crate::server::stack_preview::fits_path(
-        &ctx.stack_root,
-        &ha.job_id,
-        0,
-    ))
+    let frame = psf_studio_core::image_io::open_linear_frame(
+        crate::server::stack_preview::fits_path(&ctx.stack_root, &ha.job_id, 0),
+    )
     .unwrap();
     assert_eq!(
         (frame.image.width, frame.image.height, frame.image.channels),
@@ -316,7 +314,7 @@ fn comet_stacks_are_listed_apart_from_the_star_stacks() {
             from_site: true,
             median_nucleus_offset: None,
             measured_frames: 0,
-            stacked: stacked.then_some(crate::comet::StackedComet {
+            stacked: stacked.then_some(psf_stacking::comet::StackedComet {
                 nucleus: (50.0, 40.0),
                 path: [(48.0, 41.0), (52.0, 39.0)],
                 motion: None,
@@ -497,7 +495,7 @@ fn exposure_candidates_require_an_explicit_current_source() {
     ];
     for (index, group) in groups.iter_mut().enumerate() {
         let seconds = if index == 1 { 300.0 } else { 30.0 };
-        group.group.exposure_group = Some(crate::exposure_groups::ExposureGroup {
+        group.group.exposure_group = Some(psf_guard_core::exposure_groups::ExposureGroup {
             key: format!("{seconds}"),
             label: format!("{seconds} s"),
             min_seconds: Some(seconds),

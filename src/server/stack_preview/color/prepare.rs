@@ -232,7 +232,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: S
     ctx: &dyn StackCatalog,
     project_id: i32,
     request: &StackColorRequest,
-    priority: crate::concurrency::Priority,
+    priority: psf_stacking::concurrency::Priority,
 ) -> Result<PreparedColorJob, AppError> {
     let prepared = prepare_color_job(
         ctx,
@@ -284,7 +284,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: S
 pub(in crate::server::stack_preview) fn prepare_color_job(
     ctx: &dyn StackCatalog,
     astrometry: &psf_guard_quality::astrometry::AstrometryContext,
-    workers: &crate::workers::Workers,
+    workers: &psf_guard_core::workers::Workers,
     project_id: i32,
     request: &StackColorRequest,
 ) -> Result<PreparedColorJob, AppError> {
@@ -631,7 +631,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
         let mut hash = Sha256::new();
         hash.update(base_job_id.as_bytes());
         hash.update(
-            crate::remote_work::steps::identity_json(
+            psf_guard_core::remote_work::steps::identity_json(
                 &stars_plan
                     .as_ref()
                     .map(|plan| (&plan.nebula_chain, &plan.rgb_chain)),
@@ -863,7 +863,7 @@ pub(in crate::server::stack_preview) fn reference_camera(
     {
         return known.clone();
     }
-    let camera = crate::image_artifacts::resolve_image_meta(ctx.catalog(), image_id)
+    let camera = psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), image_id)
         .ok()
         .and_then(|(image, file, target)| ctx.find_frame_file(&image, &target, &file).ok())
         .and_then(|path| psf_guard_quality::image_analysis::FitsImage::extract_camera_model(&path));

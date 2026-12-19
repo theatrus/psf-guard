@@ -2,11 +2,11 @@
 //! without a restart: the automatic refresh policy, the method every stack
 //! integrates its frames with, and which of its passes run on the GPU.
 
-use crate::db_registry::{DbRegistry, StackAutomationSettings};
 use crate::server::registry_edits::{require_registry_path, update_registry};
 use crate::server::stack_preview::automatic::{
     self, AutomationPolicy, MAX_DELAY_MINUTES, MAX_NEW_CHANNEL_WINDOW_DAYS,
 };
+use psf_guard_core::db_registry::{DbRegistry, StackAutomationSettings};
 
 use crate::server::state::AppState;
 use axum::{extract::State, Json};
@@ -349,11 +349,11 @@ fn worker_response(state: &AppState) -> WorkerSettingsResponse {
         background_ratio: policy.background_ratio,
         default_interactive_ratio: base.interactive_ratio,
         default_background_ratio: base.background_ratio,
-        logical_cores: crate::concurrency::logical_cores(),
+        logical_cores: psf_stacking::concurrency::logical_cores(),
         memory_budget_fraction: policy.memory_budget_fraction,
         default_memory_budget_fraction: base.memory_budget_fraction,
-        available_memory_bytes: crate::concurrency::available_memory_bytes(),
-        memory_basis: crate::concurrency::memory_budget_basis(),
+        available_memory_bytes: psf_stacking::concurrency::available_memory_bytes(),
+        memory_basis: psf_stacking::concurrency::memory_budget_basis(),
     }
 }
 
@@ -384,9 +384,9 @@ fn present_memory_budget<'de, D: serde::Deserializer<'de>>(
 /// not written, so changing the file later still reaches it.
 fn stored_workers(
     request: &UpdateWorkerSettingsRequest,
-    base: crate::concurrency::WorkerPolicy,
+    base: psf_stacking::concurrency::WorkerPolicy,
     current_memory_budget: Option<f64>,
-) -> Result<Option<crate::db_registry::WorkerSettings>, AppError> {
+) -> Result<Option<psf_guard_core::db_registry::WorkerSettings>, AppError> {
     let check = |label: &str, ratio: Option<f64>, default: f64| match ratio {
         Some(ratio) if !(0.05..=1.0).contains(&ratio) || !ratio.is_finite() => Err(
             AppError::BadRequest(format!("the {label} share must be between 5% and 100%")),
@@ -394,7 +394,7 @@ fn stored_workers(
         Some(ratio) if (ratio - default).abs() < 1e-9 => Ok(None),
         other => Ok(other),
     };
-    let settings = crate::db_registry::WorkerSettings {
+    let settings = psf_guard_core::db_registry::WorkerSettings {
         interactive_ratio: check(
             "interactive",
             request.interactive_ratio,
@@ -413,7 +413,7 @@ fn stored_workers(
             base.memory_budget_fraction,
         )?,
     };
-    Ok((settings != crate::db_registry::WorkerSettings::default()).then_some(settings))
+    Ok((settings != psf_guard_core::db_registry::WorkerSettings::default()).then_some(settings))
 }
 
 /// PUT /api/settings/workers — applies to every pool sized from now on;
@@ -589,12 +589,13 @@ mod tests {
 
     #[test]
     fn memory_budget_is_persisted_applied_and_preserved_by_older_clients() {
-        let base = crate::concurrency::WorkerPolicy::default();
+        let base = psf_stacking::concurrency::WorkerPolicy::default();
         let request: UpdateWorkerSettingsRequest =
             serde_json::from_value(serde_json::json!({"memory_budget_fraction":0.75})).unwrap();
         let settings = stored_workers(&request, base, None).unwrap().unwrap();
         let json = serde_json::to_vec(&settings).unwrap();
-        let loaded: crate::db_registry::WorkerSettings = serde_json::from_slice(&json).unwrap();
+        let loaded: psf_guard_core::db_registry::WorkerSettings =
+            serde_json::from_slice(&json).unwrap();
         assert_eq!(loaded.apply(base).memory_budget_fraction, 0.75);
         let older: UpdateWorkerSettingsRequest =
             serde_json::from_value(serde_json::json!({"interactive_ratio":0.6})).unwrap();
@@ -620,7 +621,7 @@ mod tests {
 
     #[test]
     fn a_share_equal_to_the_config_file_is_not_stored_and_nonsense_is_refused() {
-        let base = crate::concurrency::WorkerPolicy::default();
+        let base = psf_stacking::concurrency::WorkerPolicy::default();
         let request = |interactive, background| UpdateWorkerSettingsRequest {
             interactive_ratio: interactive,
             background_ratio: background,

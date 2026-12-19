@@ -79,7 +79,7 @@ async fn a_paired_rig_uploads_through_the_databases_image_upload_setting() {
     let refused = a.f.state.remote.audit.problems("rig");
     assert_eq!(
         refused[0].action,
-        crate::remote_audit::AuditAction::DirectorImageUpload
+        psf_guard_core::remote_audit::AuditAction::DirectorImageUpload
     );
     // Not the Sync plugin's action.
     assert!(a.f.state.remote.audit.latest("rig").is_none());
@@ -104,7 +104,7 @@ async fn a_paired_rig_uploads_through_the_databases_image_upload_setting() {
     let current = a.f.state.get_database("rig").unwrap();
     let images = a.f._dir.path().join("received");
     std::fs::create_dir_all(&images).unwrap();
-    let config = crate::db_registry::RemoteImageUploadConfig {
+    let config = psf_guard_core::db_registry::RemoteImageUploadConfig {
         enabled: true,
         image_dir: images.to_string_lossy().into_owned(),
         ..Default::default()

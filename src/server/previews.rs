@@ -9,9 +9,9 @@ use axum::extract::{Path, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::job_line::latest::{LatestRequests, RunningPreview};
 use crate::server::state::AppState;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::job_line::latest::{LatestRequests, RunningPreview};
 
 /// What a preview previews.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]

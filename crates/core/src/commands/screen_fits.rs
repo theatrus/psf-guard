@@ -317,8 +317,8 @@ fn enrich_astrometry_for_regrade(
     options: &ScreenOptions,
 ) -> Result<()> {
     use crate::commands::sync::resolve_db_path;
-    use crate::db::Database;
     use crate::db_registry::DbRegistry;
+    use psf_stacking::db::Database;
     use rusqlite::Connection;
 
     let Some(db_arg) = options.regrade_db.as_deref() else {
@@ -461,9 +461,9 @@ fn enrich_astrometry_for_regrade(
 /// is exactly the case this screening exists for.
 fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions) -> Result<()> {
     use crate::commands::sync::resolve_db_path;
-    use crate::db::Database;
     use crate::db_registry::DbRegistry;
-    use crate::models::GradingStatus;
+    use psf_stacking::db::Database;
+    use psf_stacking::models::GradingStatus;
     use rusqlite::Connection;
 
     let registry = match &options.registry {
@@ -606,11 +606,11 @@ fn analyze_frames(files: &[PathBuf], options: &ScreenOptions) -> Result<Vec<Fram
     // Foreground CLI work, so the interactive tier applies.
     let frame_pixels = files
         .first()
-        .and_then(|p| crate::concurrency::probe_frame_pixels(p));
-    let budget = crate::concurrency::plan_workers(
+        .and_then(|p| psf_stacking::concurrency::probe_frame_pixels(p));
+    let budget = psf_stacking::concurrency::plan_workers(
         options.threads,
-        &crate::concurrency::WorkerPolicy::all_cores(),
-        crate::concurrency::Priority::Interactive,
+        &psf_stacking::concurrency::WorkerPolicy::all_cores(),
+        psf_stacking::concurrency::Priority::Interactive,
         frame_pixels,
     );
     eprintln!(
@@ -624,7 +624,7 @@ fn analyze_frames(files: &[PathBuf], options: &ScreenOptions) -> Result<Vec<Fram
 
     // In a pool of the workers, so `--threads` also holds Seiza's own
     // parallel work to that many threads.
-    crate::concurrency::parallel_in_pool(total, budget.workers, |i| {
+    psf_stacking::concurrency::parallel_in_pool(total, budget.workers, |i| {
         let path = &files[i];
         match analyze_one_frame(path, options) {
             Ok(record) => {

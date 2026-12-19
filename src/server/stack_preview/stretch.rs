@@ -5,8 +5,6 @@ use super::{
     save_png_atomic, validate_job_id, StackPreviewImageQuery, StackPreviewImageSize,
     PREVIEW_MAX_DIMENSION,
 };
-use crate::concurrency::Stop;
-use crate::file_body::file_body;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use axum::{
@@ -18,6 +16,8 @@ use axum::{
     response::Response,
     Json,
 };
+use psf_guard_core::file_body::file_body;
+use psf_stacking::concurrency::Stop;
 use seiza_deconvolution::{DeconvolutionConfig, ALGORITHM_VERSION};
 use seiza_stacking::LinearImage;
 use seiza_stretch::{
@@ -174,7 +174,7 @@ pub(crate) fn deconvolution_cache_id(
 /// change to the core's values changes how those stacks look; a test here
 /// fails when the values move.
 pub(crate) fn default_linear_config() -> StretchConfig {
-    let model = serde_json::from_value(crate::studio::starting_stretch("auto-mtf"))
+    let model = serde_json::from_value(psf_studio_core::studio::starting_stretch("auto-mtf"))
         .expect("Seiza reads the Auto MTF stretch the core starts with");
     StretchConfig {
         model,
@@ -1014,7 +1014,7 @@ impl PreparedRun {
 #[derive(Debug)]
 enum PrepareError {
     /// A step's tool is not on this server or a connected worker now.
-    Unavailable(crate::workers::rc_astro::StepUnavailable),
+    Unavailable(psf_guard_core::workers::rc_astro::StepUnavailable),
     Refused(AppError),
 }
 
@@ -1090,7 +1090,7 @@ async fn prepare_run<S: StackHost>(
         _ => None,
     };
     let rc_astro_id = rc_astro_chain.as_ref().and_then(|chain| chain.last());
-    let encoded = crate::remote_work::steps::identity_json(&config).map_err(|error| {
+    let encoded = psf_guard_core::remote_work::steps::identity_json(&config).map_err(|error| {
         AppError::InternalError(format!("Failed to encode stretch request: {error}"))
     })?;
     let mut hasher = Sha256::new();
@@ -1112,7 +1112,7 @@ async fn prepare_run<S: StackHost>(
     if let Some(settings) = &color_calibration_settings {
         hasher.update(b"color-calibration");
         hasher.update(
-            crate::remote_work::steps::identity_json(&(
+            psf_guard_core::remote_work::steps::identity_json(&(
                 settings,
                 color_calibration.as_ref().map(|plan| &plan.basis),
             ))
@@ -1959,7 +1959,7 @@ fn short_id(stretch_id: &str) -> &str {
 struct ProcessingTicket {
     token: InFlightToken,
     cancel: Stop,
-    work: crate::shutdown::WorkGuard,
+    work: psf_guard_core::shutdown::WorkGuard,
 }
 
 /// Takes a run out of the activity list and the line when it ends, however
@@ -1981,7 +1981,7 @@ impl<S: StackHost> Drop for ProcessingRegistration<S> {
 /// run stops at its next check, before deconvolution or before each tool.
 pub(super) struct RunStop {
     cancel: Stop,
-    shutdown: Arc<crate::shutdown::Shutdown>,
+    shutdown: Arc<psf_guard_core::shutdown::Shutdown>,
 }
 
 impl RunStop {
@@ -2057,7 +2057,7 @@ fn submit_stretch_variant<S: StackHost>(
             .unwrap_or_else(|| "processing".into()),
         run_id: stretch_id.clone(),
     };
-    let (answer, receiver) = crate::job_line::Reply::channel();
+    let (answer, receiver) = psf_guard_core::job_line::Reply::channel();
     let (answer_stopped, answer_last) = (answer.clone(), answer.clone());
     let (log_start, log_stopped, log_last) = (log.clone(), log.clone(), log.clone());
     let run_stop = cancel.clone();
@@ -2116,7 +2116,7 @@ fn submit_stretch_variant<S: StackHost>(
         // The request hears the answer once the run has left the activity
         // list and the in-flight set, as it did when it awaited the run.
         let submission = submission.finally(move |state, ending| {
-            if let crate::job_line::Ending::Panicked(error) = ending {
+            if let psf_guard_core::job_line::Ending::Panicked(error) = ending {
                 log_last.park_failure(state, format!("Stretch worker panicked: {error}"), false);
                 answer_last.stage(None);
             }
@@ -2173,7 +2173,7 @@ fn submit_stretch_variant<S: StackHost>(
                 run_id: stretch_id.clone(),
             }
             .park_failure(&state, message, false);
-            let (answer, receiver) = crate::job_line::Reply::channel();
+            let (answer, receiver) = psf_guard_core::job_line::Reply::channel();
             answer.send(None);
             return receiver;
         }
@@ -2399,7 +2399,7 @@ fn render_fits_variant<S: StackHost>(
     source_path: &FsPath,
     steps: VariantSteps<'_>,
     stop: &RunStop,
-    priority: crate::concurrency::Priority,
+    priority: psf_stacking::concurrency::Priority,
 ) -> Result<RenderedVariant, String> {
     let VariantSteps {
         config,
@@ -2414,8 +2414,8 @@ fn render_fits_variant<S: StackHost>(
         .stack_previews()
         .stretch_runs
         .report_stage(stretch_id, "Reading the stack");
-    let frame =
-        crate::image_io::open_linear_frame(source_path).map_err(|error| error.to_string())?;
+    let frame = psf_studio_core::image_io::open_linear_frame(source_path)
+        .map_err(|error| error.to_string())?;
     let samples = frame.image.data.len();
     let bytes_per_sample = if deconvolution_request.is_some() || rc_astro_chain.is_some() {
         DECONVOLUTION_BYTES_PER_SAMPLE
@@ -2424,20 +2424,24 @@ fn render_fits_variant<S: StackHost>(
     };
     let estimate = (samples as u64).saturating_mul(bytes_per_sample);
     let policy = state.worker_policy();
-    crate::concurrency::check_processing_memory(
+    psf_stacking::concurrency::check_processing_memory(
         "stretch",
         estimate,
         &policy,
-        crate::concurrency::available_memory_bytes(),
+        psf_stacking::concurrency::available_memory_bytes(),
     )?;
 
-    let budget =
-        crate::concurrency::plan_workers(None, &policy, priority, Some(frame.image.pixel_count()));
+    let budget = psf_stacking::concurrency::plan_workers(
+        None,
+        &policy,
+        priority,
+        Some(frame.image.pixel_count()),
+    );
     let lease = state.lease_workers(priority, budget.workers);
-    let pool = crate::concurrency::ComputePool::take("stack-stretch", lease.workers)
+    let pool = psf_stacking::concurrency::ComputePool::take("stack-stretch", lease.workers)
         .map_err(|error| error.to_string())?;
     // A processing step this job waits on runs on these workers.
-    let _held = crate::remote_work::steps::hold_threads(lease.workers);
+    let _held = psf_guard_core::remote_work::steps::hold_threads(lease.workers);
     tracing::info!(
         "Stack stretch {stretch_id}: {} worker(s) — {}; {}",
         lease.workers,
@@ -2512,9 +2516,9 @@ fn render_fits_variant<S: StackHost>(
         let cancel = stop.signal();
         rc_astro_outcome = Some(pool.install(|| {
             super::rc_astro::apply_rc_astro(
-                crate::workers::rc_astro::RcAstroRunner {
+                psf_guard_core::workers::rc_astro::RcAstroRunner {
                     workers: state.workers(),
-                    person: priority == crate::concurrency::Priority::Interactive,
+                    person: priority == psf_stacking::concurrency::Priority::Interactive,
                 },
                 psf_studio_core::tools::chain::ChainSteps {
                     stack_root,
@@ -2745,10 +2749,10 @@ pub async fn download_stack_stretch_fits(
 pub async fn read_stack_stretch_window(
     ctx: DbContext,
     Path((_db_id, stretch_id)): Path<(String, String)>,
-    Query(window): Query<crate::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     let (path, _) = processed_fits_path(ctx.catalog().stack_root.as_path(), &stretch_id)?;
-    crate::pixel_window::read(path, window).await
+    psf_guard_core::pixel_window::read(path, window).await
 }
 
 /// GET /api/db/{db}/stack-previews/stretch/{id}/stars
@@ -2984,7 +2988,7 @@ mod tests {
     #[test]
     fn a_layered_hdr_request_from_the_browser_renders_a_mono_preview_within_sdr_white() {
         let request: StackViewProcessingRequest = serde_json::from_value(serde_json::json!({
-            "model": crate::studio::starting_stretch("layered-hdr"),
+            "model": psf_studio_core::studio::starting_stretch("layered-hdr"),
             "color_strategy": "linked"
         }))
         .unwrap();

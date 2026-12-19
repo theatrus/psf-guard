@@ -106,7 +106,7 @@ pub fn remote_mapping_artifact_revision(mapping: &RemoteImageFileMapping) -> Str
 
 pub fn mapping_matches_image(
     mapping: &RemoteImageFileMapping,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
 ) -> bool {
     match image.guid.as_deref() {
         Some(guid) => mapping.acquiredimage_guid.as_deref() == Some(guid),
@@ -161,7 +161,7 @@ impl MappedLightSources {
 pub fn mapped_light_sources<'a>(
     connection: &rusqlite::Connection,
     registered_roots: &[PathBuf],
-    images: impl IntoIterator<Item = &'a crate::models::AcquiredImage>,
+    images: impl IntoIterator<Item = &'a psf_stacking::models::AcquiredImage>,
 ) -> Result<MappedLightSources, AppError> {
     let images = images
         .into_iter()

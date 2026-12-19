@@ -139,7 +139,7 @@ fn a_target_without_solves_cannot_be_measured() {
 
 fn catalog() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch(&format!(
         "INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p1', 'Medusa', 'project-guid');
          INSERT INTO target (Id, name, active, ra, dec, epochcode, rotation, roi, projectid, guid)

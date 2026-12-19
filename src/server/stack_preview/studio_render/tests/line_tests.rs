@@ -152,7 +152,7 @@ async fn an_export_is_kept_for_each_revision_that_asks() {
     // A revision that only renames the picture has the same pixels.
     let mut renamed = saved.clone();
     renamed.name = "Dumbbell".into();
-    let save: crate::studio_documents::Save = serde_json::from_value(serde_json::json!({
+    let save: psf_guard_core::studio_documents::Save = serde_json::from_value(serde_json::json!({
         "base_revision": 1,
         "document": serde_json::from_str::<serde_json::Value>(&renamed.to_json()).unwrap(),
     }))
@@ -198,7 +198,7 @@ async fn a_readers_request_is_never_a_persons_work() {
             State(server.state.clone()),
             DbContext(server.ctx.clone()),
             Some(axum::extract::Extension(RequestAccess {
-                role: crate::auth_registry::AccessRole::ReadOnly,
+                role: psf_guard_core::auth_registry::AccessRole::ReadOnly,
                 username: Some("reader".into()),
                 api_token: false,
                 scope: Default::default(),
@@ -348,7 +348,7 @@ fn a_page_does_not_take_a_persons_turn() {
     let mut changed = saved.clone();
     let layer = changed.layers()[0].id;
     changed.layer_mut(layer).unwrap().opacity = 0.5;
-    let save: crate::studio_documents::Save = serde_json::from_value(serde_json::json!({
+    let save: psf_guard_core::studio_documents::Save = serde_json::from_value(serde_json::json!({
         "base_revision": 1,
         "document": serde_json::from_str::<serde_json::Value>(&changed.to_json()).unwrap(),
     }))

@@ -9,7 +9,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         .route(
             "/images/upload",
             post(remote_upload::upload_image).layer(DefaultBodyLimit::max(
-                crate::remote_upload_response::MAX_MULTIPART_BYTES,
+                psf_guard_core::remote_upload_response::MAX_MULTIPART_BYTES,
             )),
         )
         .route("/images/newest", get(handlers::get_newest_lights))

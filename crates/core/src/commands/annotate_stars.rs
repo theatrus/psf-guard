@@ -215,7 +215,7 @@ pub fn annotate_stars(
     let output_path = output.unwrap_or_else(|| {
         format!(
             "{}_annotated.png",
-            crate::image_io::strip_image_extension(fits_path)
+            psf_studio_core::image_io::strip_image_extension(fits_path)
         )
     });
 
