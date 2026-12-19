@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use psf_guard_core::catalog::CatalogKey;
 use psf_guard_core::compute::{Compute, InteractiveJobGuard};
-use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime};
+use psf_guard_core::host::{ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime};
+use psf_guard_core::preview_generation::MasterPreview;
 use psf_guard_core::shutdown::Shutdown;
 use psf_guard_stack_preview::catalog::StackCatalog;
 use psf_guard_stack_preview::host::StackCatalogs;
@@ -32,6 +33,8 @@ pub struct TestHost {
     pub frame_sites_queued: Mutex<Vec<CatalogKey>>,
     /// The calibration pictures asked for, in order. None is drawn.
     pub previews: Mutex<Vec<CalibrationPreview>>,
+    /// The master previews asked for, in order. None is drawn.
+    pub master_previews: Mutex<Vec<MasterPreview>>,
 }
 
 impl TestHost {
@@ -46,6 +49,7 @@ impl TestHost {
             watched: Mutex::default(),
             frame_sites_queued: Mutex::default(),
             previews: Mutex::default(),
+            master_previews: Mutex::default(),
         }
     }
 
@@ -71,6 +75,7 @@ impl TestHost {
             watched: Mutex::default(),
             frame_sites_queued: Mutex::default(),
             previews: Mutex::default(),
+            master_previews: Mutex::default(),
         })
     }
 }
@@ -129,6 +134,24 @@ impl ServerRuntime for TestHost {
     }
     fn runtime(&self) -> Option<tokio::runtime::Handle> {
         tokio::runtime::Handle::try_current().ok()
+    }
+}
+
+impl PreviewQueue for TestHost {
+    fn preview_encoding(&self) -> psf_guard_core::preview_format::PreviewEncoding {
+        psf_guard_core::preview_format::PreviewEncoding::png()
+    }
+
+    fn preview_status(
+        &self,
+        _cache_path: &std::path::Path,
+        _source_path: &std::path::Path,
+    ) -> Option<GenerationStatus> {
+        None
+    }
+
+    fn queue_master_preview(self: &Arc<Self>, preview: MasterPreview) {
+        self.master_previews.lock().unwrap().push(preview);
     }
 }
 

@@ -42,13 +42,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::server::calibration_browser::ReadableRoots;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_calibration::browser::ReadableRoots;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_stacking::calibration::{
     self, CheckStage, Checking, DuplicateReport, FileAccess, RepairError, RepairLockError,

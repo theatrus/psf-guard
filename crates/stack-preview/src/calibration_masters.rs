@@ -857,7 +857,9 @@ pub fn master_preview_job(
     })
 }
 
-pub(crate) fn generation_status<S: psf_guard_core::host::PreviewQueue>(
+/// Whether the master preview `job` is drawn, being drawn or failed; queues
+/// it to be drawn when it is not.
+pub fn generation_status<S: psf_guard_core::host::PreviewQueue>(
     state: &Arc<S>,
     job: MasterPreview,
 ) -> GenerationStatus {

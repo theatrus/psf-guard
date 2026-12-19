@@ -3,14 +3,15 @@
 use std::sync::Arc;
 
 use psf_guard_core::catalog::CatalogKey;
-use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime};
+use psf_guard_core::host::{ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime};
 use psf_guard_core::job_line::catalog::CatalogJobs;
 use psf_guard_stack_preview::host::StackCatalogs;
 
 /// The server the calibration work runs in: its open catalogs, its worker
-/// budget, interactive work and shutdown, and the calibration jobs.
+/// budget, interactive work and shutdown, its preview queue, and the
+/// calibration jobs.
 pub trait CalibrationHost:
-    Sized + InteractiveWork + ComputeBudget + ServerRuntime + StackCatalogs
+    Sized + InteractiveWork + ComputeBudget + ServerRuntime + PreviewQueue + StackCatalogs
 {
     /// The calibration jobs, one of each kind per catalog.
     fn calibration_jobs(&self) -> &CalibrationJobs<Self>;

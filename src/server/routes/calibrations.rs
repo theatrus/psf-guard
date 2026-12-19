@@ -5,7 +5,10 @@ use crate::server::*;
 /// Routes under `/api/db/{db_id}`.
 pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/calibrations", get(handlers::get_calibration_library))
+        .route(
+            "/calibrations",
+            get(psf_guard_calibration::library::get_calibration_library),
+        )
         .route("/flat-history", get(psf_guard_sync::flat_history::list))
         .route(
             "/flat-history/invalidate",
@@ -13,19 +16,20 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/calibrations/details",
-            get(handlers::get_calibration_library_details),
+            get(psf_guard_calibration::library::get_calibration_library_details),
         )
         .route(
             "/calibrations/frames/{frame_uuid}",
-            get(calibration_browser::get_frame).delete(handlers::forget_calibration_frame),
+            get(psf_guard_calibration::browser::get_frame)
+                .delete(psf_guard_calibration::library::forget_calibration_frame::<AppState>),
         )
         .route(
             "/calibrations/frames/{frame_uuid}/preview",
-            get(calibration_browser::get_frame_preview),
+            get(psf_guard_calibration::browser::get_frame_preview::<AppState>),
         )
         .route(
             "/calibrations/sessions",
-            get(calibration_browser::list_sessions),
+            get(psf_guard_calibration::browser::list_sessions::<AppState>),
         )
         .route(
             "/calibrations/duplicates",
@@ -45,19 +49,19 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/calibrations/generation-status",
-            post(calibration_browser::post_generation_status),
+            post(psf_guard_calibration::browser::post_generation_status::<AppState>),
         )
         .route(
             "/calibrations/frames/validity",
-            put(handlers::set_calibration_validity),
+            put(psf_guard_calibration::library::set_calibration_validity::<AppState>),
         )
         .route(
             "/calibrations/frames/quality",
-            put(handlers::set_calibration_quality_override),
+            put(psf_guard_calibration::library::set_calibration_quality_override::<AppState>),
         )
         .route(
             "/calibrations/frames/quality/matching",
-            put(calibration_browser::set_matching_quality_override),
+            put(psf_guard_calibration::browser::set_matching_quality_override::<AppState>),
         )
         .route(
             "/calibrations/quality",
@@ -106,23 +110,25 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/calibrations/frames",
-            get(calibration_browser::list_frames).delete(handlers::forget_calibration_frames),
+            get(psf_guard_calibration::browser::list_frames::<AppState>)
+                .delete(psf_guard_calibration::library::forget_calibration_frames::<AppState>),
         )
         .route(
             "/calibrations/masters",
-            get(calibration_browser::list_masters).delete(handlers::clear_calibration_masters),
+            get(psf_guard_calibration::browser::list_masters::<AppState>)
+                .delete(handlers::clear_calibration_masters),
         )
         .route(
             "/calibrations/masters/{master_uuid}/preview",
-            get(calibration_browser::get_master_preview),
+            get(psf_guard_calibration::browser::get_master_preview::<AppState>),
         )
         .route(
             "/calibrations/masters/{master_uuid}/fits",
-            get(calibration_browser::download_master_fits),
+            get(psf_guard_calibration::browser::download_master_fits),
         )
         .route(
             "/calibrations/masters/{master_uuid}/fits/window",
-            get(calibration_browser::read_master_window),
+            get(psf_guard_calibration::browser::read_master_window),
         )
         .route(
             "/projects/{project_id}/calibration-report",

@@ -4,11 +4,13 @@
 //! ([`scope`]). The server supplies what the work needs through
 //! [`host::CalibrationHost`].
 
+pub mod browser;
 pub mod flat_group_use;
 pub mod flat_groups;
 pub mod flat_measure;
 pub mod health;
 pub mod host;
+pub mod library;
 pub mod preview;
 pub mod quality;
 pub mod scope;

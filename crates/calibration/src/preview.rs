@@ -1,4 +1,5 @@
-//! Calibration pictures the server's preview queue draws. A route never
+//! Calibration pictures the server's preview queue draws: frames of the
+//! library and flat ratios. A route never
 //! draws one: it asks the server for the picture's status, which queues it
 //! when it is not drawn yet, and answers 202 until it is ready.
 
@@ -18,14 +19,18 @@ pub struct CalibrationPreview {
 /// What a calibration picture shows.
 #[derive(Debug, Clone)]
 pub enum CalibrationPicture {
+    /// A raw calibration frame in the stretch its kind calls for, or a flat
+    /// against its session.
+    Frame(Box<crate::browser::render::RenderSpec>),
     /// One flat session divided by another, from their cached responses.
     FlatRatio(Box<crate::flat_groups::RatioSpec>),
 }
 
 impl CalibrationPicture {
     /// Draw the picture from `source` into `output`, as PNG.
-    pub fn draw(&self, _source: &Path, output: &Path) -> anyhow::Result<()> {
+    pub fn draw(&self, source: &Path, output: &Path) -> anyhow::Result<()> {
         match self {
+            Self::Frame(spec) => crate::browser::render::render(source, output, spec),
             Self::FlatRatio(spec) => crate::flat_groups::render_ratio(spec, output),
         }
     }

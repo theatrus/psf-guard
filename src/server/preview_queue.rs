@@ -51,11 +51,8 @@ pub enum GenKind {
         max_stars: usize,
         size: String,
     },
-    /// A raw calibration frame in the stretch its kind calls for, or a flat
-    /// against its session. Always encoded as PNG.
-    CalibrationFrame(Box<crate::server::calibration_browser::render::RenderSpec>),
-    /// A calibration picture: a flat session divided by another. Always
-    /// encoded as PNG.
+    /// A calibration picture: a frame of the library, or a flat session
+    /// divided by another. Always encoded as PNG.
     Calibration(psf_guard_calibration::preview::CalibrationPicture),
 }
 
@@ -411,9 +408,6 @@ fn generate_with_fingerprint(
             *shadow,
             *max_dimensions,
         ),
-        GenKind::CalibrationFrame(spec) => {
-            crate::server::calibration_browser::render::render(&job.fits_path, &tmp, spec)
-        }
         GenKind::Calibration(picture) => picture.draw(&job.fits_path, &tmp),
     };
 

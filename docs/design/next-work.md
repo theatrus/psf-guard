@@ -703,8 +703,18 @@ The flat group views (`flat_groups`) and what each group feeds
 first's. A ratio picture is a `preview::CalibrationPreview`: the crate
 asks for its status through `CalibrationHost::calibration_preview_status`,
 which queues it, and the server's preview queue draws it through one
-`GenKind::Calibration` variant. `flat_choices`, `calibration_duplicates`,
-`calibration_browser` and `calibration_settings` come next.
+`GenKind::Calibration` variant.
+
+The calibration browser (`browser`, with its renderer) moved with the
+library's frame routes (`library`: the summary and details, forgetting
+frames, and validity and quality choices), which it calls. A frame
+picture is a second `CalibrationPicture` variant. Master previews go
+through core's `PreviewQueue`, now a supertrait of `CalibrationHost`,
+with `calibration_masters::generation_status`. Clearing generated
+masters, a project's calibration report and calibrated copies stay in
+the server: they need the stack line, the exposure groups or the
+processing settings. `flat_choices`, `calibration_duplicates` and
+`calibration_settings` come next.
 
 ### Split `crates/core` into domain crates
 

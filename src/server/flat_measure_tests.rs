@@ -1,7 +1,6 @@
 //! Flat measuring through the server's routes: a forget or a use/exclude
 //! choice queues the frames' rig alone.
 
-use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use axum::extract::State;
 use axum::Json;
@@ -24,6 +23,7 @@ async fn forgetting_through_the_route_queues_its_rig() {
     );
     let ctx = state.all_databases()[0].clone();
     let path = ctx.database_path.clone();
+    let ctx: Arc<dyn psf_guard_stack_preview::catalog::StackCatalog> = ctx;
     let uuid: String = library
         .conn
         .query_row(
@@ -32,12 +32,14 @@ async fn forgetting_through_the_route_queues_its_rig() {
             |row| row.get(0),
         )
         .unwrap();
-    let _ = crate::server::handlers::forget_calibration_frames(
+    let _ = psf_guard_calibration::library::forget_calibration_frames(
         State(Arc::clone(&state)),
-        DbContext(ctx),
-        Json(crate::server::handlers::ForgetCalibrationFramesRequest {
-            frame_uuids: vec![uuid],
-        }),
+        psf_guard_stack_preview::catalog::RouteCatalog(ctx),
+        Json(
+            psf_guard_calibration::library::ForgetCalibrationFramesRequest {
+                frame_uuids: vec![uuid],
+            },
+        ),
     )
     .await
     .unwrap();
@@ -67,6 +69,7 @@ async fn a_keep_out_choice_through_the_route_queues_its_rig() {
     );
     let ctx = state.all_databases()[0].clone();
     let path = ctx.database_path.clone();
+    let ctx: Arc<dyn psf_guard_stack_preview::catalog::StackCatalog> = ctx;
     let uuid: String = library
         .conn
         .query_row(
@@ -75,11 +78,11 @@ async fn a_keep_out_choice_through_the_route_queues_its_rig() {
             |row| row.get(0),
         )
         .unwrap();
-    let _ = crate::server::handlers::set_calibration_quality_override(
+    let _ = psf_guard_calibration::library::set_calibration_quality_override(
         State(Arc::clone(&state)),
-        DbContext(ctx),
+        psf_guard_stack_preview::catalog::RouteCatalog(ctx),
         Json(
-            crate::server::handlers::SetCalibrationQualityOverrideRequest {
+            psf_guard_calibration::library::SetCalibrationQualityOverrideRequest {
                 frame_uuids: vec![uuid],
                 choice: "exclude".into(),
             },
