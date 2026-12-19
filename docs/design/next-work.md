@@ -619,6 +619,26 @@ Order: sync first, since its crate exists and its edge is the cleanest;
 then calibration; then the catalog group, which is the largest and
 reads the most state. Each is one PR.
 
+The sync move started on 2026-12-19. The registry file's lock became
+`psf_guard_core::db_registry::RegistryLock`, reached through
+`ServerSettings::registry_lock`. Pairing moved to
+`psf_guard_sync::pairing` behind `psf_guard_sync::host::SyncHost`, which
+gives the pairing codes, the remote audit log, and opening a catalog
+from its registry entry before putting it in use.
+
+What remains reads Guard's follow-ups after frames arrive. Peer sync,
+Target Scheduler sync (`ts_sync`, `scheduler_sync_run`), remote upload
+and import each run some of these, in their own order and under their
+own conditions: clear the folder index, refresh stacks, note frames for
+quality scans, grade calibration, queue flat measuring (from the flat
+state before the sync), and forget projects the sync deleted. Merging
+them into one hook would change what each path does. Instead,
+`SyncHost` gains one method per follow-up, and a `SyncCatalog` trait,
+implemented by the server's `DatabaseContext`, gives the catalog's own
+steps (`clear_directory_tree_cache`, `ensure_cache_available`,
+`register_remote_image_arrivals`). Each path then calls the same steps
+in the same order as before.
+
 ### Split `crates/core` into domain crates
 
 Item 10 moves shared pieces into `crates/core`, so it grew from 94,900
