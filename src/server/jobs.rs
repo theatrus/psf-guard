@@ -1555,7 +1555,7 @@ fn ts_sync_row(job: &TsSyncJob) -> Option<JobRow> {
 /// a person's work and is listed as waiting meanwhile. Settings is a
 /// dialog, not a view, so the row has no link.
 fn backup_row(job: &BackupJob) -> JobRow {
-    let scheduled = job.trigger == psf_guard_core::backup::Trigger::Schedule;
+    let scheduled = job.trigger == psf_guard_backup::Trigger::Schedule;
     JobRow {
         detail: job.description(),
         status: if job.waiting_for.is_some() {

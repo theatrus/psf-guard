@@ -1,10 +1,10 @@
 //! `psf-guard backup`: the archive Settings › Backups makes, from the
-//! command line. It shares [`crate::backup`] with the server.
+//! command line. It shares [`psf_guard_core::backup`] with the server.
 
-use crate::backup::{self, Hooks, Locations, Trigger};
-use crate::backup_settings::BackupScope;
-use crate::db_registry::DbRegistry;
+use crate::{Hooks, Locations, Trigger};
 use anyhow::{Context, Result};
+use psf_guard_core::backup_settings::BackupScope;
+use psf_guard_core::db_registry::DbRegistry;
 use std::path::PathBuf;
 
 pub struct BackupArgs {
@@ -28,9 +28,9 @@ pub fn run(args: BackupArgs) -> Result<()> {
     let registry = DbRegistry::load_or_init(&registry_path)
         .with_context(|| format!("loading the registry at {}", registry_path.display()))?;
     let app_config = match &args.config {
-        Some(path) => crate::config::Config::from_file(path)
+        Some(path) => psf_guard_core::config::Config::from_file(path)
             .with_context(|| format!("loading {}", path.display()))?,
-        None => crate::config::Config::default(),
+        None => psf_guard_core::config::Config::default(),
     };
     let (roots, _) = app_config
         .storage_config()
@@ -45,8 +45,8 @@ pub fn run(args: BackupArgs) -> Result<()> {
         director_meta: args.director_meta,
         cache_root: Some(roots.cache.clone()),
     };
-    let plan = backup::plan(&locations, &registry, args.scope, args.include_secrets);
-    let warnings = backup::destination_warnings(
+    let plan = crate::plan(&locations, &registry, args.scope, args.include_secrets);
+    let warnings = crate::destination_warnings(
         &destination,
         &registry,
         &[roots.cache, roots.stacks, roots.calibration],
@@ -89,7 +89,7 @@ pub fn run(args: BackupArgs) -> Result<()> {
     for warning in &warnings {
         println!("  warning: {warning}");
     }
-    let name = backup::archive_name(chrono::Utc::now(), args.scope, Trigger::Cli);
+    let name = crate::archive_name(chrono::Utc::now(), args.scope, Trigger::Cli);
     if args.dry_run {
         println!(
             "Dry run: would write {} (nothing written)",
@@ -99,7 +99,7 @@ pub fn run(args: BackupArgs) -> Result<()> {
     }
 
     let last_file = std::cell::RefCell::new(None::<String>);
-    let progress = |progress: &backup::Progress| {
+    let progress = |progress: &crate::Progress| {
         if progress.current != *last_file.borrow() {
             if let Some(current) = &progress.current {
                 eprintln!("  copying {current}…");
@@ -111,7 +111,7 @@ pub fn run(args: BackupArgs) -> Result<()> {
         progress: &progress,
         ..Hooks::quiet()
     };
-    let written = backup::write(
+    let written = crate::write(
         &plan,
         &destination,
         Trigger::Cli,
@@ -166,7 +166,7 @@ mod tests {
         run(args(true)).unwrap();
         assert!(!destination.exists());
         run(args(false)).unwrap();
-        let listed = backup::list(&destination);
+        let listed = crate::list(&destination);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].trigger, Trigger::Cli);
     }

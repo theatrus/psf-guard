@@ -889,7 +889,7 @@ fn duplicate_checks_and_repairs_show_their_stage() {
     );
 }
 
-fn backup_job(trigger: psf_guard_core::backup::Trigger) -> BackupJob {
+fn backup_job(trigger: psf_guard_backup::Trigger) -> BackupJob {
     BackupJob {
         trigger,
         scope: psf_guard_core::backup_settings::BackupScope::Full,
@@ -914,7 +914,7 @@ fn backup_job(trigger: psf_guard_core::backup::Trigger) -> BackupJob {
 #[test]
 fn backups_show_their_progress_and_trigger() {
     let snapshot = Snapshot {
-        backup: Some(backup_job(psf_guard_core::backup::Trigger::Manual)),
+        backup: Some(backup_job(psf_guard_backup::Trigger::Manual)),
         ..Snapshot::default()
     };
     let row = row_list(&snapshot).remove(0);
@@ -933,7 +933,7 @@ fn backups_show_their_progress_and_trigger() {
         backup: Some(BackupJob {
             scope: psf_guard_core::backup_settings::BackupScope::Meta,
             waiting_for: Some("a stack build".into()),
-            ..backup_job(psf_guard_core::backup::Trigger::Schedule)
+            ..backup_job(psf_guard_backup::Trigger::Schedule)
         }),
         ..Snapshot::default()
     };
@@ -1437,7 +1437,7 @@ fn no_row_repeats_what_its_detail_says() {
         stack("R", "running", 12, 40),
         stack_with("RGB", "running", 1, 4, json!({"kind": "color"})),
     ];
-    snapshot.backup = Some(backup_job(psf_guard_core::backup::Trigger::Manual));
+    snapshot.backup = Some(backup_job(psf_guard_backup::Trigger::Manual));
     let rows = row_list(&snapshot);
     assert!(rows.len() > 4);
     for row in rows {

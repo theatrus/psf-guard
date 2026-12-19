@@ -4530,6 +4530,7 @@ dependencies = [
  "mime_guess",
  "nalgebra",
  "psf-guard-api",
+ "psf-guard-backup",
  "psf-guard-core",
  "psf-guard-director",
  "psf-guard-director-core",
@@ -4603,6 +4604,30 @@ dependencies = [
  "serde",
  "tracing",
  "ts-rs",
+]
+
+[[package]]
+name = "psf-guard-backup"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs",
+ "dunce",
+ "libc",
+ "psf-guard-core",
+ "psf-studio-core",
+ "regex",
+ "rusqlite",
+ "seiza-fits",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "toml_edit",
+ "tracing",
+ "ts-rs",
+ "zip",
 ]
 
 [[package]]

@@ -11,14 +11,15 @@
 //! The CLI's `psf-guard backup` and the server's backup job share this
 //! module. See `docs/BACKUPS.md`.
 
+pub mod command;
 pub mod secrets;
 pub mod sqlite_copy;
 pub mod studio;
 
-use crate::backup_settings::BackupScope;
-use crate::db_registry::DbRegistry;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use psf_guard_core::backup_settings::BackupScope;
+use psf_guard_core::db_registry::DbRegistry;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -134,26 +135,26 @@ impl Locations {
             (
                 FileRole::Auth,
                 FileKind::Json,
-                crate::auth_registry::AuthRegistry::path_for_database_registry(registry),
+                psf_guard_core::auth_registry::AuthRegistry::path_for_database_registry(registry),
             ),
             (
                 FileRole::UserPreferences,
                 FileKind::Json,
-                crate::user_preferences::UserPreferencesRegistry::path_for_database_registry(
+                psf_guard_core::user_preferences::UserPreferencesRegistry::path_for_database_registry(
                     registry,
                 ),
             ),
             (
                 FileRole::ProcessingSetups,
                 FileKind::Json,
-                crate::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
+                psf_guard_core::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
                     registry,
                 ),
             ),
             (
                 FileRole::CollaborationCredentials,
                 FileKind::Json,
-                crate::server_files::collaboration_credentials_path(registry),
+                psf_guard_core::server_files::collaboration_credentials_path(registry),
             ),
             // `desktop_server::Settings::path`, which only the desktop build has.
             (
@@ -166,7 +167,7 @@ impl Locations {
                 FileKind::Sqlite,
                 self.director_meta
                     .clone()
-                    .unwrap_or_else(|| crate::server_files::director_meta_path(registry)),
+                    .unwrap_or_else(|| psf_guard_core::server_files::director_meta_path(registry)),
             ),
         ];
         if let Some(config) = &self.server_config {
@@ -176,7 +177,7 @@ impl Locations {
             files.push((
                 FileRole::RemoteAudit,
                 FileKind::Text,
-                crate::server_files::remote_audit_path(cache),
+                psf_guard_core::server_files::remote_audit_path(cache),
             ));
         }
         files
@@ -736,7 +737,7 @@ pub fn write(
     let manifest = Manifest {
         format: FORMAT.into(),
         format_version: FORMAT_VERSION,
-        psf_guard_version: crate::VERSION.into(),
+        psf_guard_version: psf_guard_core::VERSION.into(),
         created_at: created.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         created_unix: created.timestamp(),
         trigger,
@@ -1087,7 +1088,7 @@ pub fn list(dir: &Path) -> Vec<Listing> {
 /// Returns what it removed, and what it kept for the catalogs `keep` lacks.
 pub fn prune(
     dir: &Path,
-    retention: crate::backup_settings::Retention,
+    retention: psf_guard_core::backup_settings::Retention,
     keep: Option<&Path>,
     now_unix: i64,
 ) -> Result<Pruned> {
@@ -1113,10 +1114,10 @@ pub fn prune(
         })
         .collect();
     let doomed: Vec<&Listing> = match retention {
-        crate::backup_settings::Retention::Count { count } => {
+        psf_guard_core::backup_settings::Retention::Count { count } => {
             scheduled.iter().skip(count.max(1) as usize).collect()
         }
-        crate::backup_settings::Retention::Age { days } => {
+        psf_guard_core::backup_settings::Retention::Age { days } => {
             let cutoff = now_unix - i64::from(days) * 86_400;
             scheduled
                 .iter()

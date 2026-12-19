@@ -7,7 +7,6 @@ pub mod alert_message;
 pub mod alert_settings;
 pub mod astrobin;
 pub mod auth_registry;
-pub mod backup;
 pub mod backup_settings;
 pub mod cache;
 pub mod catalog;

@@ -37,13 +37,14 @@ COPY crates/api/Cargo.toml ./crates/api/Cargo.toml
 COPY crates/core/Cargo.toml ./crates/core/Cargo.toml
 COPY crates/quality/Cargo.toml ./crates/quality/Cargo.toml
 COPY crates/workers/Cargo.toml ./crates/workers/Cargo.toml
+COPY crates/backup/Cargo.toml ./crates/backup/Cargo.toml
 COPY crates/director/Cargo.toml ./crates/director/Cargo.toml
 COPY crates/psf-studio-core/Cargo.toml ./crates/psf-studio-core/Cargo.toml
 COPY crates/psf-studio-scene/Cargo.toml ./crates/psf-studio-scene/Cargo.toml
 COPY crates/psf-stacking/Cargo.toml ./crates/psf-stacking/Cargo.toml
 # A workspace member, so cargo reads its manifest; PSF Guard does not build it.
 COPY crates/psf-video-encoder/Cargo.toml ./crates/psf-video-encoder/Cargo.toml
-RUN mkdir -p src/bin crates/director-core/src crates/director-ffi/src crates/director-runtime/src crates/director-ledger/src crates/director-meta/src crates/director-interop/src crates/ts-planner/src crates/api/src crates/core/src crates/quality/src crates/workers/src crates/director/src crates/psf-studio-core/src crates/psf-studio-scene/src crates/psf-stacking/src crates/psf-video-encoder/src && \
+RUN mkdir -p src/bin crates/director-core/src crates/director-ffi/src crates/director-runtime/src crates/director-ledger/src crates/director-meta/src crates/director-interop/src crates/ts-planner/src crates/api/src crates/core/src crates/quality/src crates/workers/src crates/backup/src crates/director/src crates/psf-studio-core/src crates/psf-studio-scene/src crates/psf-stacking/src crates/psf-video-encoder/src && \
     echo 'fn main() {}' > src/main.rs && \
     : > src/lib.rs && \
     : > crates/director-core/src/lib.rs && \
@@ -57,6 +58,7 @@ RUN mkdir -p src/bin crates/director-core/src crates/director-ffi/src crates/dir
     : > crates/core/src/lib.rs && \
     : > crates/quality/src/lib.rs && \
     : > crates/workers/src/lib.rs && \
+    : > crates/backup/src/lib.rs && \
     : > crates/director/src/lib.rs && \
     : > crates/psf-studio-core/src/lib.rs && \
     : > crates/psf-studio-scene/src/lib.rs && \

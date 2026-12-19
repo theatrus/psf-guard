@@ -110,7 +110,7 @@ impl Manager {
             job.waiting_for = None;
             let stopped = result
                 .as_ref()
-                .is_err_and(|error| error.is::<psf_guard_core::backup::Cancelled>());
+                .is_err_and(|error| error.is::<psf_guard_backup::Cancelled>());
             job.stage = if stopped {
                 "stopped"
             } else if result.is_ok() {
@@ -236,10 +236,10 @@ pub async fn import_route(
 }
 
 fn snapshot(state: &AppState, job: &str, source: &Path, destination: &Path) -> Result<()> {
-    psf_guard_core::backup::sqlite_copy::copy_online(
+    psf_guard_backup::sqlite_copy::copy_online(
         source,
         destination,
-        &psf_guard_core::backup::sqlite_copy::StepHooks {
+        &psf_guard_backup::sqlite_copy::StepHooks {
             pause: Duration::ZERO,
             cancelled: &|| state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job),
             before_step: &|| {
@@ -336,7 +336,7 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
     }
     let _guard = state.registry.write.blocking_lock();
     if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
-        return Err(psf_guard_core::backup::Cancelled.into());
+        return Err(psf_guard_backup::Cancelled.into());
     }
     let mut registry = DbRegistry::load_or_init(&registry_path)?;
     anyhow::ensure!(
@@ -645,7 +645,7 @@ fn queue_work(state: &Arc<AppState>, runner: &str, work: Work) {
         state
             .jobs
             .ts_sync
-            .finish(&job_id, Err(psf_guard_core::backup::Cancelled.into()));
+            .finish(&job_id, Err(psf_guard_backup::Cancelled.into()));
     }
 }
 
@@ -692,7 +692,7 @@ fn run_sync(
         let captures = synchronize(state, job_id, &entry.db_path, settings);
         if captures
             .as_ref()
-            .is_err_and(|e| e.is::<psf_guard_core::backup::Cancelled>())
+            .is_err_and(|e| e.is::<psf_guard_backup::Cancelled>())
         {
             return captures;
         }
@@ -701,7 +701,7 @@ fn run_sync(
         current_settings(state, job_id, &entry.db_path, settings)?;
         let planning = runtime.block_on(psf_guard_director::retry_ts_planning(state, &entry.id));
         if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job_id) {
-            return Err(psf_guard_core::backup::Cancelled.into());
+            return Err(psf_guard_backup::Cancelled.into());
         }
         match (captures, planning) {
             (Ok(()), result) | (result, Ok(())) => result,
@@ -720,7 +720,7 @@ fn current_settings(
     settings: &Settings,
 ) -> Result<Settings> {
     if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
-        return Err(psf_guard_core::backup::Cancelled.into());
+        return Err(psf_guard_backup::Cancelled.into());
     }
     let entry = state
         .registry
@@ -750,11 +750,11 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
     let snapshot = Connection::open_with_flags(copied, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut local = psf_guard_core::scheduler_connection::open_scheduler_connection(catalog)?;
     if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
-        return Err(psf_guard_core::backup::Cancelled.into());
+        return Err(psf_guard_backup::Cancelled.into());
     }
     let _sync_guard = state.transfers.apply_lock.blocking_lock();
     if state.shutdown.is_stopping() || state.jobs.ts_sync.stopped(job) {
-        return Err(psf_guard_core::backup::Cancelled.into());
+        return Err(psf_guard_backup::Cancelled.into());
     }
     let current = current_settings(state, job, catalog, settings)?;
     let writer = if current.writeback {
@@ -963,11 +963,11 @@ mod tests {
             .unwrap();
         assert!(current_settings(&state, "rig", &catalog, &settings)
             .unwrap_err()
-            .is::<psf_guard_core::backup::Cancelled>());
+            .is::<psf_guard_backup::Cancelled>());
         state
             .jobs
             .ts_sync
-            .finish("rig", Err(psf_guard_core::backup::Cancelled.into()));
+            .finish("rig", Err(psf_guard_backup::Cancelled.into()));
         state
             .jobs
             .ts_sync
@@ -988,7 +988,7 @@ mod tests {
         state.shutdown.begin();
         assert!(current_settings(&state, "rig", &catalog, &settings)
             .unwrap_err()
-            .is::<psf_guard_core::backup::Cancelled>());
+            .is::<psf_guard_backup::Cancelled>());
     }
 
     #[tokio::test]
@@ -1026,7 +1026,7 @@ mod tests {
         state
             .jobs
             .ts_sync
-            .finish("removed", Err(psf_guard_core::backup::Cancelled.into()));
+            .finish("removed", Err(psf_guard_backup::Cancelled.into()));
         let jobs = status_route(State(state.clone()))
             .await
             .unwrap()

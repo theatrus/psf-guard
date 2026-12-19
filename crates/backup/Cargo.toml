@@ -1,0 +1,30 @@
+[package]
+name = "psf-guard-backup"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "Backups of PSF Guard's settings, its catalogs and their PSF Studio pictures"
+
+[dependencies]
+psf-guard-core = { path = "../core" }
+psf-studio-core = { path = "../psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
+seiza-fits.workspace = true
+anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "7.0"
+dunce = "1"
+regex = "1.12"
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+sha2 = "0.11"
+tempfile = "3.27"
+toml_edit = { version = "0.25", features = ["serde"] }
+tracing = "0.1"
+ts-rs = { workspace = true }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

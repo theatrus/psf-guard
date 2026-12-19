@@ -288,7 +288,7 @@ pub(super) fn run_backup(args: BackupArgs) -> Result<()> {
         config,
         director_meta,
     } = args;
-    psf_guard_core::commands::backup::run(psf_guard_core::commands::backup::BackupArgs {
+    psf_guard_backup::command::run(psf_guard_backup::command::BackupArgs {
         destination: destination.into(),
         scope,
         include_secrets,

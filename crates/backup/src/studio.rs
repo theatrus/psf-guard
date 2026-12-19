@@ -2,7 +2,7 @@
 //!
 //! The archive holds each picture's record, the documents of its revisions
 //! and the files that are project data (see
-//! [`FileUse::is_project_data`](crate::studio_documents::FileUse::is_project_data)),
+//! [`FileUse::is_project_data`](psf_guard_core::studio_documents::FileUse::is_project_data)),
 //! laid out as the catalog's Studio folder is:
 //!
 //! ```text
@@ -24,9 +24,9 @@
 //! folder held at some moment of the run.
 
 use super::{FileKind, FileRole, ManifestFile, PlanItem};
-use crate::db_registry::DbEntry;
-use crate::studio_documents::{DocumentRecord, StudioDocuments};
 use anyhow::{Context, Result};
+use psf_guard_core::db_registry::DbEntry;
+use psf_guard_core::studio_documents::{DocumentRecord, StudioDocuments};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -68,7 +68,7 @@ pub fn archive_folder(catalog_id: &str) -> String {
 /// A catalog's Studio folder: the one its registry entry names, or the
 /// default beside the registry.
 pub fn folder(registry_path: &Path, entry: &DbEntry) -> Option<PathBuf> {
-    crate::studio_home::folder_in_use(
+    psf_guard_core::studio_home::folder_in_use(
         registry_path,
         &entry.id,
         entry

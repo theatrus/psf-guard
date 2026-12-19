@@ -1,6 +1,6 @@
 use super::*;
-use crate::db_registry::{DbRegistry, PeerEntry};
 use chrono::TimeZone;
+use psf_guard_core::db_registry::{DbRegistry, PeerEntry};
 use rusqlite::Connection;
 use std::io::Read;
 
@@ -169,7 +169,7 @@ fn a_full_backup_holds_the_settings_and_every_reachable_catalog() {
     let manifest: Manifest = serde_json::from_slice(&files["manifest.json"]).unwrap();
     assert_eq!(manifest, written.manifest);
     assert_eq!(manifest.format, FORMAT);
-    assert_eq!(manifest.psf_guard_version, crate::VERSION);
+    assert_eq!(manifest.psf_guard_version, psf_guard_core::VERSION);
     assert_eq!(manifest.scope, BackupScope::Full);
     assert_eq!(manifest.trigger, Trigger::Manual);
     assert_eq!(manifest.secrets, SecretsMode::Redacted);
@@ -385,7 +385,7 @@ fn pruning_touches_only_the_schedules_own_archives() {
 
     let removed = prune(
         &destination,
-        crate::backup_settings::Retention::Count { count: 2 },
+        psf_guard_core::backup_settings::Retention::Count { count: 2 },
         Some(&destination.join(&scheduled[3])),
         moment(4 * 86_400).timestamp(),
     )
@@ -403,7 +403,7 @@ fn pruning_touches_only_the_schedules_own_archives() {
     // when it is old too.
     let removed = prune(
         &destination,
-        crate::backup_settings::Retention::Age { days: 1 },
+        psf_guard_core::backup_settings::Retention::Age { days: 1 },
         Some(&destination.join(&scheduled[3])),
         moment(30 * 86_400).timestamp(),
     )
@@ -439,7 +439,7 @@ fn the_archive_just_written_survives_a_prune() {
     .unwrap();
     prune(
         &destination,
-        crate::backup_settings::Retention::Count { count: 1 },
+        psf_guard_core::backup_settings::Retention::Count { count: 1 },
         Some(&newer.path),
         moment(20).timestamp(),
     )
@@ -603,7 +603,7 @@ fn two_installs_sharing_a_folder_keep_their_own_archives() {
     .unwrap();
     prune(
         &shared,
-        crate::backup_settings::Retention::Count { count: 1 },
+        psf_guard_core::backup_settings::Retention::Count { count: 1 },
         Some(&theirs.path),
         moment(120).timestamp(),
     )
@@ -727,7 +727,7 @@ fn an_archive_holding_a_catalog_the_new_one_lacks_is_kept() {
         .any(|problem| problem.contains("catalog imaging-rig")));
     let pruned = prune(
         &destination,
-        crate::backup_settings::Retention::Count { count: 1 },
+        psf_guard_core::backup_settings::Retention::Count { count: 1 },
         Some(&partial.path),
         moment(86_400).timestamp(),
     )
@@ -753,7 +753,7 @@ fn an_archive_holding_a_catalog_the_new_one_lacks_is_kept() {
     .unwrap();
     let pruned = prune(
         &destination,
-        crate::backup_settings::Retention::Count { count: 1 },
+        psf_guard_core::backup_settings::Retention::Count { count: 1 },
         Some(&later.path),
         moment(2 * 86_400).timestamp(),
     )
@@ -766,7 +766,7 @@ fn an_archive_holding_a_catalog_the_new_one_lacks_is_kept() {
 
 mod studio_data {
     use super::*;
-    use crate::studio_documents::{
+    use psf_guard_core::studio_documents::{
         FileUse, NewDocument, NewExport, Save, Saved, StudioDocuments, HISTORY_ROLE,
     };
 
@@ -826,7 +826,8 @@ mod studio_data {
     /// and an export. Veil has one revision and no files.
     fn pictures(setup: &Setup) -> Pictures {
         let folder =
-            crate::studio_home::default_folder(&setup.locations.registry, "imaging-rig").unwrap();
+            psf_guard_core::studio_home::default_folder(&setup.locations.registry, "imaging-rig")
+                .unwrap();
         let store = StudioDocuments::at(folder);
         let history = put(&store, b"history: one step");
         let later_history = put(&store, b"history: two steps");

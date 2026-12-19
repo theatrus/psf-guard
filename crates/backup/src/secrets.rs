@@ -229,7 +229,10 @@ token_file = "/run/secrets/upload"
         assert!(text.contains("# my server"), "comments survive");
         assert!(text.contains("token_file = \"/run/secrets/upload\""));
         assert_eq!(removed, vec!["1 server token"]);
-        assert!(PLACEHOLDER.len() < crate::db_registry::RemoteImageUploadConfig::MIN_TOKEN_LENGTH);
+        assert!(
+            PLACEHOLDER.len()
+                < psf_guard_core::db_registry::RemoteImageUploadConfig::MIN_TOKEN_LENGTH
+        );
     }
 
     #[test]

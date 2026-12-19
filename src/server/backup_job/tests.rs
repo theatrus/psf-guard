@@ -583,19 +583,19 @@ fn stop_ends_a_scheduled_run_that_waits_for_interactive_work() {
 fn a_download_older_than_a_day_goes_without_another_download() {
     let fixture = fixture(1);
     let registry = DbRegistry::load_or_init(&fixture.registry).unwrap();
-    let plan = backup::plan(
+    let plan = psf_guard_backup::plan(
         &locations(&fixture.state, fixture.registry.clone()),
         &registry,
         BackupScope::Meta,
         true,
     );
     std::fs::create_dir_all(downloads_folder(&fixture.state)).unwrap();
-    let old = backup::write(
+    let old = psf_guard_backup::write(
         &plan,
         &downloads_folder(&fixture.state),
         Trigger::Manual,
         Utc::now() - chrono::Duration::days(3),
-        &backup::Hooks::quiet(),
+        &psf_guard_backup::Hooks::quiet(),
     )
     .unwrap();
     // The server keeps running: the schedule ticks, Settings looks.
@@ -697,20 +697,20 @@ async fn an_api_token_cannot_download_an_archive_with_secrets_or_schedule_one() 
     );
     let registry = DbRegistry::load_or_init(&fixture.registry).unwrap();
     let locations = locations(state, fixture.registry.clone());
-    let with_secrets = backup::write(
-        &backup::plan(&locations, &registry, BackupScope::Meta, true),
+    let with_secrets = psf_guard_backup::write(
+        &psf_guard_backup::plan(&locations, &registry, BackupScope::Meta, true),
         &folder,
         Trigger::Manual,
         Utc::now(),
-        &backup::Hooks::quiet(),
+        &psf_guard_backup::Hooks::quiet(),
     )
     .unwrap();
-    let without = backup::write(
-        &backup::plan(&locations, &registry, BackupScope::Meta, false),
+    let without = psf_guard_backup::write(
+        &psf_guard_backup::plan(&locations, &registry, BackupScope::Meta, false),
         &folder,
         Trigger::Manual,
         Utc::now() + chrono::Duration::seconds(1),
-        &backup::Hooks::quiet(),
+        &psf_guard_backup::Hooks::quiet(),
     )
     .unwrap();
     let mut accounts = AuthRegistry::default();
@@ -944,7 +944,7 @@ fn an_unreachable_catalog_does_not_stop_pruning() {
     assert_eq!(third.prune_kept, vec![complete.clone()]);
     assert!(folder.join(&complete).exists());
     assert!(folder.join(third.file_name.unwrap()).exists());
-    assert_eq!(backup::list(&folder).len(), 2);
+    assert_eq!(psf_guard_backup::list(&folder).len(), 2);
 }
 
 /// An archive with secrets, or one whose manifest cannot be read, is never
@@ -964,20 +964,20 @@ async fn no_one_downloads_an_archive_with_secrets_or_an_unreadable_manifest() {
     );
     let registry = DbRegistry::load_or_init(&fixture.registry).unwrap();
     let locations = locations(state, fixture.registry.clone());
-    let with_secrets = backup::write(
-        &backup::plan(&locations, &registry, BackupScope::Meta, true),
+    let with_secrets = psf_guard_backup::write(
+        &psf_guard_backup::plan(&locations, &registry, BackupScope::Meta, true),
         &folder,
         Trigger::Manual,
         Utc::now(),
-        &backup::Hooks::quiet(),
+        &psf_guard_backup::Hooks::quiet(),
     )
     .unwrap();
-    let without = backup::write(
-        &backup::plan(&locations, &registry, BackupScope::Meta, false),
+    let without = psf_guard_backup::write(
+        &psf_guard_backup::plan(&locations, &registry, BackupScope::Meta, false),
         &folder,
         Trigger::Manual,
         Utc::now() + chrono::Duration::seconds(1),
-        &backup::Hooks::quiet(),
+        &psf_guard_backup::Hooks::quiet(),
     )
     .unwrap();
     let unreadable = "psf-guard-backup-2026-10-16T130005Z-meta.zip";
