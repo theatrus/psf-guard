@@ -760,7 +760,9 @@ steps:
    (`frame_sites`) reads the site of each calibration frame and hands on
    to flat measuring, so it moved to the calibration crate instead, and
    `CalibrationHost` lost `queue_frame_sites`.
-3. **Work through a `CatalogHost`:** `target_positions`,
+3. **Work through a `CatalogHost`:** the target position check and
+   move for every target (`target_positions`, done 2026-12-19; its job
+   is the first in `psf_guard_catalog::host::CatalogJobs`),
    `reject_removal`, `project_removal`, `catalog_upkeep`, `catalog_files`,
    `cache_budget`, the preview queue and pre-generation, quality scans,
    and imports. `CatalogHost` takes core's small traits as supertraits and

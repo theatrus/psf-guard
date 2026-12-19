@@ -568,6 +568,12 @@ impl psf_guard_sync::host::RemoteUploadHost for AppState {
     }
 }
 
+impl psf_guard_catalog::host::CatalogHost for AppState {
+    fn catalog_jobs(&self) -> &psf_guard_catalog::host::CatalogJobs<Self> {
+        &self.jobs.catalogs.catalog
+    }
+}
+
 impl psf_guard_calibration::host::CalibrationHost for AppState {
     fn calibration_jobs(&self) -> &psf_guard_calibration::host::CalibrationJobs<Self> {
         &self.jobs.catalogs.calibration

@@ -375,7 +375,7 @@ pub struct DatabaseState {
     pub sites: FrameSitesStatus,
     pub duplicates: DuplicateJobStatus,
     pub rejects: RemovalJobStatus,
-    pub target_positions: crate::server::target_positions::TargetPositionsStatus,
+    pub target_positions: psf_guard_catalog::target_positions::TargetPositionsStatus,
     pub grading: psf_guard_calibration::quality::CalibrationQualityProgress,
     pub health: psf_guard_calibration::health::HealthProgress,
     /// The Calibration page's light header reads: lights read, and lights
@@ -1149,9 +1149,9 @@ fn rejects_row(db: &DatabaseState, rejects: &RemovalJobStatus) -> JobRow {
 /// Settings › Databases, so the row has no link.
 fn target_positions_row(
     db: &DatabaseState,
-    positions: &crate::server::target_positions::TargetPositionsStatus,
+    positions: &psf_guard_catalog::target_positions::TargetPositionsStatus,
 ) -> JobRow {
-    use crate::server::target_positions as positions_job;
+    use psf_guard_catalog::target_positions as positions_job;
     let action = positions.action.as_deref();
     JobRow {
         detail: positions_job::label(action, positions.done, positions.total),
@@ -2195,7 +2195,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             sites: psf_guard_calibration::frame_sites::status(&**state, &ctx.key()),
             duplicates: psf_guard_calibration::duplicates::status(&**state, &ctx.key()),
             rejects: crate::server::reject_removal::status(state, &ctx.key()),
-            target_positions: crate::server::target_positions::status(state, &ctx.key()),
+            target_positions: psf_guard_catalog::target_positions::status(&**state, &ctx.key()),
             grading: psf_guard_calibration::quality::progress(&**state, &ctx.key()),
             health: psf_guard_calibration::health::progress(&**state, &ctx.key()),
             header_reads: psf_guard_calibration::scope::header_reads(&**state, &ctx.key()),

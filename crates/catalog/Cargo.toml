@@ -9,7 +9,7 @@ description = "One catalog's own state and the work that reads it: what it knows
 
 [features]
 # Helpers other crates' tests use.
-test-support = []
+test-support = ["psf-guard-stack-preview/test-support"]
 
 [dependencies]
 psf-guard-api = { path = "../api" }

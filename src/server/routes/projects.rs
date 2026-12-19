@@ -46,19 +46,19 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/target-positions",
-            get(target_positions::get_target_positions),
+            get(psf_guard_catalog::target_positions::get_target_positions::<AppState>),
         )
         .route(
             "/target-positions/check",
-            post(target_positions::check_target_positions),
+            post(psf_guard_catalog::target_positions::check_target_positions::<AppState>),
         )
         .route(
             "/target-positions/move",
-            post(target_positions::move_target_positions),
+            post(psf_guard_catalog::target_positions::move_target_positions::<AppState>),
         )
         .route(
             "/target-positions/stop",
-            post(target_positions::stop_target_positions),
+            post(psf_guard_catalog::target_positions::stop_target_positions::<AppState>),
         )
         .route(
             "/targets/{target_id}/exposure-plans",

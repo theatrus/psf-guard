@@ -12,18 +12,18 @@
 use axum::{extract::State, http::StatusCode, Json};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
-use crate::server::state::AppState;
-use psf_guard_api::error::AppError;
-use psf_guard_api::response::ApiResponse;
-use psf_guard_catalog::target_position::{
+use crate::host::CatalogHost;
+use crate::target_position::{
     MoveOutcome, MoveRequest, RepairStatus, SkyPosition, TargetPositionPreview,
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::concurrency::Stop;
 
 /// How long a read waits for a writer before it fails.
@@ -115,12 +115,12 @@ pub struct MoveTargetsRequest {
 }
 
 /// The target position check and move, run on one thread per catalog.
-pub(crate) struct TargetPositions;
+pub struct TargetPositions<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<TargetPositions>;
+type Job<H> = CatalogJob<TargetPositions<H>>;
 
 #[derive(Debug, Clone)]
-pub(crate) enum Action {
+pub enum Action {
     Check,
     Move(Vec<TargetMove>),
 }
@@ -136,28 +136,28 @@ impl Action {
 
 /// The catalog's run. Only one run per catalog is active at a time.
 #[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     /// The requested run, until the runner thread starts it.
-    pending: Option<(Action, Arc<DatabaseContext>)>,
+    pending: Option<(Action, Arc<dyn StackCatalog>)>,
     /// Whether a run is pending or running.
     run_active: bool,
 }
 
-impl CatalogWork for TargetPositions {
-    type Host = AppState;
+impl<H: CatalogHost> CatalogWork for TargetPositions<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = TargetPositionsStatus;
-    type Item = (Action, Arc<DatabaseContext>);
+    type Item = (Action, Arc<dyn StackCatalog>);
     const RUNNER: &'static str = "target-positions";
     /// A check stops at once. A move holds shutdown around each target's
     /// write.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<Self::Item> {
+    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<Self::Item> {
         queue.pending.take().map_or(Step::Exit, Step::Run)
     }
 
-    fn run(state: &Arc<AppState>, _: &str, job: &Job, (action, ctx): Self::Item, stop: &Stop) {
+    fn run(state: &Arc<H>, _: &str, job: &Job<H>, (action, ctx): Self::Item, stop: &Stop) {
         run(state, &ctx, job, stop, action);
     }
 
@@ -171,8 +171,8 @@ impl CatalogWork for TargetPositions {
     }
 }
 
-fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
-    state.jobs.catalogs.target_positions.job(path)
+fn job<H: CatalogHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job<H>> {
+    state.catalog_jobs().target_positions.job(path)
 }
 
 fn now() -> i64 {
@@ -199,8 +199,8 @@ pub fn label(action: Option<&str>, done: usize, total: usize) -> String {
 }
 
 /// Where the check or move stands for the catalog at `path`.
-pub fn status(
-    state: &AppState,
+pub fn status<H: CatalogHost>(
+    state: &H,
     path: &psf_guard_core::catalog::CatalogKey,
 ) -> TargetPositionsStatus {
     let mut status = job(state, path).status();
@@ -215,7 +215,10 @@ pub fn status(
 
 /// Stop: a check ends at its next target; a move ends before its next
 /// target, and the targets already moved stay moved.
-pub fn stop(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> TargetPositionsStatus {
+pub fn stop<H: CatalogHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> TargetPositionsStatus {
     let job = job(state, path);
     job.stop(|queue| {
         if queue.pending.take().is_some() {
@@ -232,17 +235,16 @@ pub fn stop(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Tar
 /// Start a run on the catalog's runner thread. A check requested while a
 /// check runs joins it; any other request while a run is active fails with
 /// a conflict.
-fn start(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
+fn start<H: CatalogHost>(
+    state: &Arc<H>,
+    ctx: &Arc<dyn StackCatalog>,
     action: Action,
 ) -> Result<TargetPositionsStatus, AppError> {
-    let job = job(state, &ctx.key());
+    let job = job(&**state, &ctx.catalog().key());
     state
-        .jobs
-        .catalogs
+        .catalog_jobs()
         .target_positions
-        .request(state, &ctx.key(), |queue| {
+        .request(state, &ctx.catalog().key(), |queue| {
             if queue.run_active {
                 let running = job.status();
                 if matches!(action, Action::Check) && running.action.as_deref() == Some("check") {
@@ -267,7 +269,7 @@ fn start(
             queue.pending = Some((action, Arc::clone(ctx)));
             Ok(())
         })?;
-    Ok(status(state, &ctx.key()))
+    Ok(status(&**state, &ctx.catalog().key()))
 }
 
 /// How a run ended short of its result.
@@ -288,7 +290,13 @@ impl From<rusqlite::Error> for Ended {
     }
 }
 
-fn run(state: &Arc<AppState>, ctx: &DatabaseContext, job: &Job, stop: &Stop, action: Action) {
+fn run<H: CatalogHost>(
+    state: &Arc<H>,
+    ctx: &dyn StackCatalog,
+    job: &Job<H>,
+    stop: &Stop,
+    action: Action,
+) {
     let began = Instant::now();
     let name = action.name();
     let ended = {
@@ -299,7 +307,7 @@ fn run(state: &Arc<AppState>, ctx: &DatabaseContext, job: &Job, stop: &Stop, act
         });
         match action {
             Action::Check => check(ctx, job, stop),
-            Action::Move(targets) => move_targets(state, ctx, job, stop, &targets),
+            Action::Move(targets) => move_targets(&**state, ctx, job, stop, &targets),
         }
     };
     let mut queue = job.queue();
@@ -319,7 +327,7 @@ fn run(state: &Arc<AppState>, ctx: &DatabaseContext, job: &Job, stop: &Stop, act
     drop(queue);
     tracing::info!(
         "target positions: {name} of {} {} in {:.2}s{}",
-        ctx.database_path,
+        ctx.catalog().database_path,
         status.state,
         began.elapsed().as_secs_f64(),
         status
@@ -355,16 +363,16 @@ fn targets_with_lights(conn: &Connection) -> rusqlite::Result<Vec<i32>> {
 /// longer exists.
 fn measure_one(
     conn: &Connection,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     target_id: i32,
 ) -> Result<Option<TargetPositionPreview>, AppError> {
     Ok(
-        psf_guard_catalog::target_position::read_rows(conn, &ctx.image_dir_paths, target_id)?.map(
+        crate::target_position::read_rows(conn, &ctx.catalog().image_dir_paths, target_id)?.map(
             |rows| {
-                psf_guard_catalog::target_position::measure(
+                crate::target_position::measure(
                     rows,
-                    &ctx.cache_dir_path,
-                    &ctx.astrometry_evidence,
+                    &ctx.catalog().cache_dir_path,
+                    ctx.astrometry_evidence(),
                 )
             },
         ),
@@ -393,8 +401,8 @@ fn sort_misplaced(report: &mut TargetPositionsReport) {
 }
 
 /// Measure every target with lights, on a connection of the job's own.
-fn check(ctx: &DatabaseContext, job: &Job, stop: &Stop) -> Result<(), Ended> {
-    let conn = open_read_only(&ctx.key())?;
+fn check<H: CatalogHost>(ctx: &dyn StackCatalog, job: &Job<H>, stop: &Stop) -> Result<(), Ended> {
+    let conn = open_read_only(&ctx.catalog().key())?;
     let targets = targets_with_lights(&conn)?;
     job.update(|status| status.total = targets.len());
     let mut report = TargetPositionsReport::default();
@@ -417,14 +425,14 @@ fn check(ctx: &DatabaseContext, job: &Job, stop: &Stop) -> Result<(), Ended> {
 
 /// Move the listed targets, each measured again first. A target whose
 /// position or frames changed since the check stays, and is named.
-fn move_targets(
-    state: &AppState,
-    ctx: &DatabaseContext,
-    job: &Job,
+fn move_targets<H: CatalogHost>(
+    state: &H,
+    ctx: &dyn StackCatalog,
+    job: &Job<H>,
     stop: &Stop,
     targets: &[TargetMove],
 ) -> Result<(), Ended> {
-    let reader = open_read_only(&ctx.key())?;
+    let reader = open_read_only(&ctx.catalog().key())?;
     job.update(|status| status.total = targets.len());
     let run = job.status().run;
     let mut moved = MovedTargets {
@@ -434,7 +442,7 @@ fn move_targets(
     let mut done_ids = Vec::new();
     let mut result = Ok(());
     for (done, target) in targets.iter().enumerate() {
-        if stop.requested() || state.shutdown.is_stopping() {
+        if stop.requested() || state.shutdown().is_stopping() {
             result = Err(Ended::Stopped);
             break;
         }
@@ -457,8 +465,8 @@ fn move_targets(
             to: target.to,
         };
         let applied = {
-            let _write = state.shutdown.hold("moving a target");
-            let conn = ctx.db();
+            let _write = state.shutdown().hold("moving a target");
+            let conn = ctx.catalog().db();
             let conn = match conn.lock() {
                 Ok(conn) => conn,
                 Err(error) => {
@@ -466,7 +474,7 @@ fn move_targets(
                     break;
                 }
             };
-            psf_guard_catalog::target_position::apply(&conn, current, &request)
+            crate::target_position::apply(&conn, current, &request)
         };
         match applied {
             Ok(Some(MoveOutcome::Moved {
@@ -499,18 +507,18 @@ fn move_targets(
 
 /// `GET /api/db/{db}/target-positions`: where the check or move stands,
 /// with the latest check. Never does the work itself.
-pub async fn get_target_positions(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_target_positions<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Json<ApiResponse<TargetPositionsStatus>> {
-    Json(ApiResponse::success(status(&state, &ctx.key())))
+    Json(ApiResponse::success(status(&*state, &ctx.catalog().key())))
 }
 
 /// `POST /api/db/{db}/target-positions/check`: measure every target with
 /// lights. `202` and the status, which the page polls.
-pub async fn check_target_positions(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn check_target_positions<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Result<(StatusCode, Json<ApiResponse<TargetPositionsStatus>>), AppError> {
     let status = start(&state, &ctx.0, Action::Check)?;
     Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(status))))
@@ -518,9 +526,9 @@ pub async fn check_target_positions(
 
 /// `POST /api/db/{db}/target-positions/move` with the targets the check
 /// listed: `202` and the status.
-pub async fn move_target_positions(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn move_target_positions<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(request): Json<MoveTargetsRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<TargetPositionsStatus>>), AppError> {
     if request.targets.is_empty() {
@@ -533,13 +541,12 @@ pub async fn move_target_positions(
 }
 
 /// `POST /api/db/{db}/target-positions/stop`: stop the check or move.
-pub async fn stop_target_positions(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn stop_target_positions<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Json<ApiResponse<TargetPositionsStatus>> {
-    Json(ApiResponse::success(stop(&state, &ctx.key())))
+    Json(ApiResponse::success(stop(&*state, &ctx.catalog().key())))
 }
 
 #[cfg(test)]
-#[path = "target_positions_tests.rs"]
 mod tests;

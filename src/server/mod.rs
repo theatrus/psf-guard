@@ -70,7 +70,6 @@ mod studio_documents_tests;
 #[cfg(test)]
 mod studio_home_tests;
 pub mod sync_sequence;
-pub mod target_positions;
 #[cfg(test)]
 mod ts_sync_tests;
 pub mod update_notice;

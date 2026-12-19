@@ -1,5 +1,7 @@
 use super::*;
-use psf_guard_catalog::target_position::separation_arcsec;
+use crate::target_position::separation_arcsec;
+use crate::test_host::TestHost;
+use psf_guard_stack_preview::test_host::TestCatalog;
 use rusqlite::params;
 use std::path::{Path, PathBuf};
 
@@ -29,8 +31,8 @@ const OFF_TARGET: &str = "[Auto] Astrometry: Off target - score 0.20; offset 430
 /// - 10, *Empty Target*: no lights.
 struct Fixture {
     _dir: tempfile::TempDir,
-    state: Arc<AppState>,
-    context: Arc<DatabaseContext>,
+    state: Arc<TestHost>,
+    context: Arc<TestCatalog>,
 }
 
 fn persist_solve(cache: &Path, image_id: i32, file: &Path, center: SkyPosition) {
@@ -140,8 +142,10 @@ impl Fixture {
                 persist_solve(&cache, id, &path, center);
             }
         }
-        let state = Arc::new(AppState::new_for_test(conn));
-        let mut context = (*state.all_databases().remove(0)).clone();
+        let state = Arc::new(TestHost::new_for_test(
+            Connection::open_in_memory().unwrap(),
+        ));
+        let mut context = TestCatalog::new_for_test(conn);
         context.image_dir_paths = Vec::<PathBuf>::new();
         context.cache_dir_path = cache;
         context.database_path = catalog.to_string_lossy().into_owned();
@@ -155,7 +159,7 @@ impl Fixture {
     /// The same catalog, opened through a path with a `.` component: a path
     /// the registry may store, whose job key is the normalized path.
     fn through_unnormalized_path(mut self) -> Self {
-        let mut context = (*self.context).clone();
+        let mut context = self.context.catalog.clone();
         let file = PathBuf::from(&context.database_path);
         context.database_path = file
             .parent()
@@ -169,12 +173,12 @@ impl Fixture {
             context.database_path,
             "the path differs from its key"
         );
-        self.context = Arc::new(context);
+        self.context = Arc::new(TestCatalog::with_catalog(context));
         self
     }
 
-    fn ctx(&self) -> DbContext {
-        DbContext(Arc::clone(&self.context))
+    fn ctx(&self) -> RouteCatalog {
+        RouteCatalog(Arc::clone(&self.context) as Arc<dyn StackCatalog>)
     }
 
     fn reader(&self) -> Connection {
