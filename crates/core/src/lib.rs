@@ -24,6 +24,7 @@ pub mod forecast;
 pub mod frame_derivatives;
 pub mod frame_stars;
 pub mod grading;
+pub mod host;
 pub mod image_analysis;
 pub mod imported_copies;
 pub mod job_line;

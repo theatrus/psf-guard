@@ -14,7 +14,6 @@ use psf_stacking::concurrency::Stop;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 /// A database as the planner reads it.
 pub trait Catalog: Send + Sync + 'static {
@@ -172,9 +171,12 @@ pub type UploadAnswer = axum::Json<
 >;
 
 /// The server the planner runs in.
-pub trait Host: Send + Sync + 'static {
-    /// Held while a person's job runs, so background work yields to it.
-    type InteractiveGuard: Send + 'static;
+pub trait Host:
+    psf_guard_core::host::InteractiveWork
+    + psf_guard_core::host::ComputeBudget
+    + psf_guard_core::host::ServerRuntime
+    + psf_guard_core::host::ServerSettings
+{
     /// A night plan computation in the job line.
     type NightPlanRun: NightPlanRun;
 
@@ -186,11 +188,7 @@ pub trait Host: Send + Sync + 'static {
     /// Every database the server serves. The list is read even after a
     /// thread panicked while changing it.
     fn all_databases(&self) -> Vec<Arc<dyn Catalog>>;
-    fn astrometry(&self) -> &Arc<psf_guard_core::astrometry::AstrometryContext>;
-    fn shutdown(&self) -> &Arc<psf_guard_core::shutdown::Shutdown>;
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots;
-    /// Whether this server may add, change and remove databases.
-    fn database_management_allowed(&self) -> bool;
     /// Whether a caller without a session is trusted, as the desktop app is.
     fn anonymous_trusted(&self) -> bool;
     /// Whether the server has sign-in turned on.
@@ -198,8 +196,6 @@ pub trait Host: Send + Sync + 'static {
     /// The owner a setup request acts for, from its session or the trusted
     /// desktop app; `None` when the request has neither.
     fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String>;
-    /// The registry file the server was started with, if any.
-    fn registry_path(&self) -> Option<PathBuf>;
     /// The servers this one is registered with.
     fn registered_peers(&self) -> Vec<psf_guard_core::db_registry::PeerEntry>;
     /// Held while a transfer writes a database, so two never overlap.
@@ -225,19 +221,6 @@ pub trait Host: Send + Sync + 'static {
     /// as `label`. A person's computation holds the interactive guard.
     fn start_night_plan(&self, key: String, label: String, person: bool) -> Self::NightPlanRun;
     fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient;
-    fn worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy;
-    fn lease_workers(
-        &self,
-        priority: psf_stacking::concurrency::Priority,
-        wanted: usize,
-    ) -> psf_stacking::concurrency::WorkerLease;
-    fn begin_named_interactive_job(&self, name: impl Into<String>) -> Self::InteractiveGuard;
-    fn wait_for_interactive_work_unless(
-        &self,
-        nap: Duration,
-        stop: impl Fn() -> bool,
-        note: impl FnMut(Option<&str>),
-    ) -> bool;
     /// Exchange a rig's flat captures and decisions with the flat history
     /// of database `slug`: how many records it received and acknowledged,
     /// and the decisions it made and retired.
@@ -306,7 +289,6 @@ pub trait Host: Send + Sync + 'static {
 /// A shared host is a host, so a helper that takes `&S` takes the
 /// `&Arc<S>` a route holds.
 impl<H: Host> Host for Arc<H> {
-    type InteractiveGuard = H::InteractiveGuard;
     type NightPlanRun = H::NightPlanRun;
 
     fn director(&self) -> Option<&Arc<Service>> {
@@ -318,17 +300,8 @@ impl<H: Host> Host for Arc<H> {
     fn all_databases(&self) -> Vec<Arc<dyn Catalog>> {
         (**self).all_databases()
     }
-    fn astrometry(&self) -> &Arc<psf_guard_core::astrometry::AstrometryContext> {
-        (**self).astrometry()
-    }
-    fn shutdown(&self) -> &Arc<psf_guard_core::shutdown::Shutdown> {
-        (**self).shutdown()
-    }
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots {
         (**self).storage_roots()
-    }
-    fn database_management_allowed(&self) -> bool {
-        (**self).database_management_allowed()
     }
     fn anonymous_trusted(&self) -> bool {
         (**self).anonymous_trusted()
@@ -338,9 +311,6 @@ impl<H: Host> Host for Arc<H> {
     }
     fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String> {
         (**self).setup_owner(headers)
-    }
-    fn registry_path(&self) -> Option<PathBuf> {
-        (**self).registry_path()
     }
     fn registered_peers(&self) -> Vec<psf_guard_core::db_registry::PeerEntry> {
         (**self).registered_peers()
@@ -375,27 +345,6 @@ impl<H: Host> Host for Arc<H> {
     }
     fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient {
         (**self).forecast_client()
-    }
-    fn worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
-        (**self).worker_policy()
-    }
-    fn lease_workers(
-        &self,
-        priority: psf_stacking::concurrency::Priority,
-        wanted: usize,
-    ) -> psf_stacking::concurrency::WorkerLease {
-        (**self).lease_workers(priority, wanted)
-    }
-    fn begin_named_interactive_job(&self, name: impl Into<String>) -> Self::InteractiveGuard {
-        (**self).begin_named_interactive_job(name)
-    }
-    fn wait_for_interactive_work_unless(
-        &self,
-        nap: Duration,
-        stop: impl Fn() -> bool,
-        note: impl FnMut(Option<&str>),
-    ) -> bool {
-        (**self).wait_for_interactive_work_unless(nap, stop, note)
     }
     fn flat_history_exchange(
         &self,

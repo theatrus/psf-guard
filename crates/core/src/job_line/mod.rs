@@ -1185,13 +1185,46 @@ pub mod testing {
         }
     }
 
-    impl LineHost for TestHost {
+    impl crate::host::InteractiveWork for TestHost {
         type Guard = TestPerson;
         fn begin_named_interactive_job(&self, _name: impl Into<String>) -> TestPerson {
             self.interactive
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             TestPerson(Arc::clone(&self.interactive))
         }
+        fn interactive_job_active(&self) -> bool {
+            TestHost::interactive_job_active(self)
+        }
+        fn interactive_job_name(&self) -> Option<String> {
+            TestHost::interactive_job_active(self)
+                .then(|| crate::host::INTERACTIVE_WORK.to_string())
+        }
+        fn interactive_quiet_for(&self) -> Option<std::time::Duration> {
+            (!TestHost::interactive_job_active(self)).then_some(std::time::Duration::ZERO)
+        }
+        fn wait_for_interactive_work(
+            &self,
+            nap: std::time::Duration,
+            note: impl FnMut(Option<&str>),
+        ) -> bool {
+            self.wait_for_interactive_work_unless(nap, || false, note)
+        }
+        fn wait_for_interactive_work_unless(
+            &self,
+            nap: std::time::Duration,
+            stop: impl Fn() -> bool,
+            mut note: impl FnMut(Option<&str>),
+        ) -> bool {
+            while TestHost::interactive_job_active(self) && !stop() {
+                note(Some(crate::host::INTERACTIVE_WORK));
+                std::thread::sleep(nap);
+            }
+            note(None);
+            !self.shutdown.is_stopping()
+        }
+    }
+
+    impl crate::host::ServerRuntime for TestHost {
         fn shutdown(&self) -> &Arc<crate::shutdown::Shutdown> {
             &self.shutdown
         }

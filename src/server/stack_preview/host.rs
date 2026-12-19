@@ -4,11 +4,14 @@
 
 use crate::server::stack_preview::catalog::StackCatalog;
 use std::sync::Arc;
-use std::time::Duration;
 
 /// The server, as stack previews see it.
 pub trait StackHost:
-    Sized + crate::server::extract::DatabaseLookup + crate::job_line::LineHost
+    Sized
+    + crate::server::extract::DatabaseLookup
+    + crate::job_line::LineHost
+    + crate::host::ComputeBudget
+    + crate::host::ServerSettings
 {
     /// The builds, compositions and processing runs, and the line they
     /// wait in.
@@ -17,10 +20,6 @@ pub trait StackHost:
     fn auto_stacks(&self) -> &super::automatic::AutomaticStackRefresh;
     /// The remote workers and the tools on this computer.
     fn workers(&self) -> &crate::server::workers::Workers;
-    /// Plate solving, its catalogs and their settings.
-    fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext>;
-    /// Whether this server lets people change its databases.
-    fn database_management_allowed(&self) -> bool;
     /// How the server encodes image previews.
     fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding;
     /// Whether the preview at `cache_path` of the frame at `source_path` is
@@ -32,10 +31,6 @@ pub trait StackHost:
     ) -> Option<crate::server::preview_queue::GenerationStatus>;
     /// Held while a Studio picture is written, so writes do not overlap.
     fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()>;
-    /// The registry file the job journal is written beside, if any.
-    fn registry_path(&self) -> Option<std::path::PathBuf>;
-    /// How long no interactive work has run, or `None` while some runs.
-    fn interactive_quiet_for(&self) -> Option<Duration>;
     /// The color processing a new color preview starts from.
     fn default_color_processing(&self)
         -> crate::server::stack_preview::color::StackColorProcessing;
@@ -77,31 +72,6 @@ pub trait StackHost:
     fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>>;
     /// The open catalog with slug `id`.
     fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>>;
-    /// How many workers this computer gives heavy work.
-    fn worker_policy(&self) -> crate::concurrency::WorkerPolicy;
-    /// Workers for one job at `priority`, up to `wanted`.
-    fn lease_workers(
-        &self,
-        priority: crate::concurrency::Priority,
-        wanted: usize,
-    ) -> crate::concurrency::WorkerLease;
-    /// Marks work a person started, which background work yields to.
-    fn begin_interactive_job(&self) -> Self::Guard;
-    /// Whether work a person started is running.
-    fn interactive_job_active(&self) -> bool;
-    /// The name of the interactive work running, if any.
-    fn interactive_job_name(&self) -> Option<String>;
-    /// Waits while interactive work runs, napping `nap` at a time; `note`
-    /// receives what it waits for. False when the server stops.
-    fn wait_for_interactive_work(&self, nap: Duration, note: impl FnMut(Option<&str>)) -> bool;
-    /// As [`StackHost::wait_for_interactive_work`], ending early when
-    /// `stop` returns true.
-    fn wait_for_interactive_work_unless(
-        &self,
-        nap: Duration,
-        stop: impl Fn() -> bool,
-        note: impl FnMut(Option<&str>),
-    ) -> bool;
     /// Queues an image preview to be drawn.
     fn enqueue_preview(self: &Arc<Self>, job: crate::server::preview_queue::GenJob);
 }

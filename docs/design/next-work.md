@@ -470,10 +470,14 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       The planner and stack previews then take `&Catalog`; `StackCatalog`
       and the planner's `Catalog` trait keep only what reaches a server
       cache, or go when the caches move below the server.
-   3. **Small shared host traits.** Interactive work (the guard and the
-      waits), the list of catalogs, worker leases, and `LineHost`. Each
-      feature asks for the traits it uses, plus a short trait for what
-      only it needs.
+   3. Done on 2026-12-18: **small shared host traits** in
+      `crates/core/src/host.rs`. `InteractiveWork` (the guard and the
+      waits), `ComputeBudget` (worker policy and leases), `ServerRuntime`
+      (stop and runtime) and `ServerSettings` (plate solving, database
+      management, the registry file). `LineHost` is `InteractiveWork` plus
+      `ServerRuntime`; the planner's `Host` and `StackHost` keep only what
+      their feature alone needs. Still to do: one list of catalogs, once
+      `StackCatalog` and the planner's `Catalog` shrink to `&Catalog`.
    4. **Split `handlers`.** Finding a frame's file, the image and
       artifact caches and the metric merges are not HTTP code; they move
       to modules named for them, below the routes.

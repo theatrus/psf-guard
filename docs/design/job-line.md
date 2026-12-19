@@ -421,7 +421,7 @@ implements `CatalogWork`:
 
 ```rust
 trait CatalogWork {
-    type Host: LineHost;            // the server the work runs in
+    type Host: LineHost;            // InteractiveWork + ServerRuntime
     type Queue: Default + Send;     // merged requests, retries, paused work
     type Status: Default + Clone;   // progress for the status route
     type Item: Send;                // one unit of work

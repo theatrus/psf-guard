@@ -1,12 +1,12 @@
-//! The server as its job lines and stack previews see it: [`LineHost`]
-//! and [`StackHost`] for [`AppState`], and [`StackCatalog`] for each
-//! [`DatabaseContext`].
+//! The server as its job lines and stack previews see it: the shared host
+//! traits and [`StackHost`] for [`AppState`], and
+//! [`StackCatalog`] for each [`DatabaseContext`].
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::job_line::LineHost;
+use crate::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
 use crate::server::database_context::DatabaseContext;
 use crate::server::stack_preview::automatic::AutomaticStackRefresh;
 use crate::server::stack_preview::catalog::StackCatalog;
@@ -15,11 +15,59 @@ use crate::server::stack_preview::StackPreviewManager;
 use crate::server::state::{AppState, InteractiveJobGuard};
 use rusqlite::Connection;
 
-impl LineHost for AppState {
+impl InteractiveWork for AppState {
     type Guard = InteractiveJobGuard;
     fn begin_named_interactive_job(&self, name: impl Into<String>) -> InteractiveJobGuard {
         AppState::begin_named_interactive_job(self, name)
     }
+    fn interactive_job_active(&self) -> bool {
+        AppState::interactive_job_active(self)
+    }
+    fn interactive_job_name(&self) -> Option<String> {
+        AppState::interactive_job_name(self)
+    }
+    fn interactive_quiet_for(&self) -> Option<Duration> {
+        AppState::interactive_quiet_for(self)
+    }
+    fn wait_for_interactive_work(&self, nap: Duration, note: impl FnMut(Option<&str>)) -> bool {
+        AppState::wait_for_interactive_work(self, nap, note)
+    }
+    fn wait_for_interactive_work_unless(
+        &self,
+        nap: Duration,
+        stop: impl Fn() -> bool,
+        note: impl FnMut(Option<&str>),
+    ) -> bool {
+        AppState::wait_for_interactive_work_unless(self, nap, stop, note)
+    }
+}
+
+impl ComputeBudget for AppState {
+    fn worker_policy(&self) -> crate::concurrency::WorkerPolicy {
+        AppState::worker_policy(self)
+    }
+    fn lease_workers(
+        &self,
+        priority: crate::concurrency::Priority,
+        wanted: usize,
+    ) -> crate::concurrency::WorkerLease {
+        AppState::lease_workers(self, priority, wanted)
+    }
+}
+
+impl ServerSettings for AppState {
+    fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext> {
+        &self.astrometry
+    }
+    fn database_management_allowed(&self) -> bool {
+        self.access.database_management_allowed()
+    }
+    fn registry_path(&self) -> Option<std::path::PathBuf> {
+        self.registry.path.read().unwrap().clone()
+    }
+}
+
+impl ServerRuntime for AppState {
     fn shutdown(&self) -> &Arc<crate::shutdown::Shutdown> {
         &self.shutdown
     }
@@ -38,12 +86,6 @@ impl StackHost for AppState {
     fn workers(&self) -> &crate::server::workers::Workers {
         &self.jobs.workers
     }
-    fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext> {
-        &self.astrometry
-    }
-    fn database_management_allowed(&self) -> bool {
-        self.access.database_management_allowed()
-    }
     fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding {
         self.image_previews.encoding()
     }
@@ -61,12 +103,6 @@ impl StackHost for AppState {
             .documents_write
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-    fn registry_path(&self) -> Option<std::path::PathBuf> {
-        self.registry.path.read().unwrap().clone()
-    }
-    fn interactive_quiet_for(&self) -> Option<Duration> {
-        AppState::interactive_quiet_for(self)
     }
     fn default_color_processing(
         &self,
@@ -134,36 +170,6 @@ impl StackHost for AppState {
     }
     fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
         AppState::get_database(self, id).map(|ctx| ctx as Arc<dyn StackCatalog>)
-    }
-    fn worker_policy(&self) -> crate::concurrency::WorkerPolicy {
-        AppState::worker_policy(self)
-    }
-    fn lease_workers(
-        &self,
-        priority: crate::concurrency::Priority,
-        wanted: usize,
-    ) -> crate::concurrency::WorkerLease {
-        AppState::lease_workers(self, priority, wanted)
-    }
-    fn begin_interactive_job(&self) -> InteractiveJobGuard {
-        AppState::begin_interactive_job(self)
-    }
-    fn interactive_job_active(&self) -> bool {
-        AppState::interactive_job_active(self)
-    }
-    fn interactive_job_name(&self) -> Option<String> {
-        AppState::interactive_job_name(self)
-    }
-    fn wait_for_interactive_work(&self, nap: Duration, note: impl FnMut(Option<&str>)) -> bool {
-        AppState::wait_for_interactive_work(self, nap, note)
-    }
-    fn wait_for_interactive_work_unless(
-        &self,
-        nap: Duration,
-        stop: impl Fn() -> bool,
-        note: impl FnMut(Option<&str>),
-    ) -> bool {
-        AppState::wait_for_interactive_work_unless(self, nap, stop, note)
     }
     fn enqueue_preview(self: &Arc<Self>, job: crate::server::preview_queue::GenJob) {
         AppState::enqueue_preview(self, job)

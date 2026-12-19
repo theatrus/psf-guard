@@ -24,6 +24,7 @@
 //! start nothing. Work a person asked for still runs
 //! ([`CatalogWork::next_while_paused`]).
 
+use crate::host::ServerRuntime;
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
