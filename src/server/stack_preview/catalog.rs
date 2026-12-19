@@ -130,3 +130,31 @@ macro_rules! forward_stack_catalog {
 
 forward_stack_catalog!(@generic T, Arc<T>, this => (**this));
 forward_stack_catalog!(crate::server::extract::DbContext, this => (*this.0));
+
+/// The file of frame `image_id` for plate solving, and its target's
+/// coordinates when the catalog knows them.
+pub async fn resolve_astrometry_input(
+    ctx: &Arc<dyn StackCatalog>,
+    image_id: i32,
+) -> Result<(PathBuf, Option<(f64, f64)>), psf_guard_api::error::AppError> {
+    let (image, file_only, target_name) =
+        crate::image_artifacts::resolve_image_meta(ctx.catalog(), image_id)?;
+    let expected_target = {
+        let conn = ctx.catalog().db();
+        let conn = conn.lock().map_err(psf_guard_api::error::AppError::db)?;
+        crate::acquisition_context::load(&conn, &image)
+            .map_err(psf_guard_api::error::AppError::db)?
+            .expected_for_grading()
+    };
+    let catalog = Arc::clone(ctx);
+    let fits_path = tokio::task::spawn_blocking(move || {
+        catalog.find_frame_file(&image, &target_name, &file_only)
+    })
+    .await
+    .map_err(|error| {
+        psf_guard_api::error::AppError::InternalError(format!(
+            "FITS source resolution task failed: {error}"
+        ))
+    })??;
+    Ok((fits_path, expected_target))
+}

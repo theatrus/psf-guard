@@ -8,7 +8,6 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use crate::server::database_context::{remote_image_file_identity, DatabaseContext};
-use crate::server::image_artifacts::resolve_image_meta;
 use psf_guard_api::error::AppError;
 
 /// The file of frame `image`, under the database's image folders or a
@@ -740,27 +739,4 @@ pub(crate) fn basename_headers_match(path: &FsPath, image: &crate::models::Acqui
     }
 }
 
-/// The file of frame `image_id` for plate solving, and its target's
-/// coordinates when the catalog knows them.
-pub(crate) async fn resolve_astrometry_input(
-    ctx: &Arc<dyn crate::server::stack_preview::catalog::StackCatalog>,
-    image_id: i32,
-) -> Result<(PathBuf, Option<(f64, f64)>), AppError> {
-    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
-    let expected_target = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        crate::acquisition_context::load(&conn, &image)
-            .map_err(AppError::db)?
-            .expected_for_grading()
-    };
-    let catalog = Arc::clone(ctx);
-    let fits_path = tokio::task::spawn_blocking(move || {
-        catalog.find_frame_file(&image, &target_name, &file_only)
-    })
-    .await
-    .map_err(|error| {
-        AppError::InternalError(format!("FITS source resolution task failed: {error}"))
-    })??;
-    Ok((fits_path, expected_target))
-}
+pub(crate) use crate::server::stack_preview::catalog::resolve_astrometry_input;

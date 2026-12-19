@@ -188,10 +188,13 @@ async fn astrometry<S: StackHost>(
     // The reference frame gives the expected target and, when no frame is
     // solved, the hint. A frame whose file is gone gives neither.
     let (reference, expected_target) = match stack.reference_image_id {
-        Some(id) => crate::server::frame_files::resolve_astrometry_input(&ctx.stack_catalog(), id)
-            .await
-            .map(|(path, expected)| (Some(path), expected))
-            .unwrap_or((None, None)),
+        Some(id) => crate::server::stack_preview::catalog::resolve_astrometry_input(
+            &ctx.stack_catalog(),
+            id,
+        )
+        .await
+        .map(|(path, expected)| (Some(path), expected))
+        .unwrap_or((None, None)),
         None => (None, None),
     };
     let astrometry = Arc::clone(state.astrometry());

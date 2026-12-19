@@ -937,9 +937,9 @@ fn keep_solve<S: StackHost>(
         // One solve of a frame at a time, as the frame's own route does.
         let _one_solve = runtime.block_on(ctx.astrometry_solve_mutex().lock());
         let (path, expected) = runtime
-            .block_on(crate::server::frame_files::resolve_astrometry_input(
-                ctx, image_id,
-            ))
+            .block_on(
+                crate::server::stack_preview::catalog::resolve_astrometry_input(ctx, image_id),
+            )
             .map_err(|error| error.message())?;
         camera = crate::image_analysis::FitsImage::extract_camera_model(&path);
         let astrometry = state.astrometry();
