@@ -4,9 +4,8 @@
 
 use std::sync::Arc;
 
-use super::{Dispatch, JobLine, Lane, Worker};
+use super::{Dispatch, JobLine, Lane, LineHost, Worker};
 use crate::concurrency::Priority;
-use crate::server::state::AppState;
 
 /// How an entry runs, decided when it starts: a person can adopt
 /// automatic work while it is queued.
@@ -17,34 +16,35 @@ pub struct Turn {
     pub pauses_background_work: bool,
 }
 
-/// How the dispatchers of a line on this server run its entries.
-pub struct DispatchRules {
+/// How the dispatchers of a line on a server of type `H` run its entries.
+/// A line implements it on a type of its own.
+pub trait DispatchRules<H>: 'static {
     /// The line's name in the log: `stack`, `WBPP`.
-    pub name: &'static str,
-    /// The line, read from the server state.
-    pub line: fn(&AppState) -> &JobLine,
+    const NAME: &'static str;
     /// The lanes that get a dispatcher.
-    pub lanes: &'static [Lane],
+    const LANES: &'static [Lane];
+    /// The line, read from the server.
+    fn line(state: &H) -> &JobLine<H>;
     /// How the entry with the given id runs.
-    pub turn: fn(&AppState, &str) -> Turn,
+    fn turn(state: &H, id: &str) -> Turn;
     /// Whether an automatic entry may start now. While this returns false,
     /// such as while a person's work runs elsewhere on the server, the
     /// dispatcher passes over automatic entries.
-    pub automatic_may_start: fn(&AppState) -> bool,
+    fn automatic_may_start(state: &H) -> bool;
 }
 
-impl JobLine {
+impl<H: LineHost> JobLine<H> {
     /// Start the dispatcher of each lane in `rules` that has none running.
-    pub fn ensure_dispatching(&self, state: &Arc<AppState>, rules: &'static DispatchRules) {
+    pub fn ensure_dispatching<R: DispatchRules<H>>(&self, state: &Arc<H>) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            tracing::warn!("No runtime to dispatch the {} line on", rules.name);
+            tracing::warn!("No runtime to dispatch the {} line on", R::NAME);
             return;
         };
         let mut dispatchers = self
             .dispatchers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for &lane in rules.lanes {
+        for &lane in R::LANES {
             if dispatchers
                 .get(&lane)
                 .is_some_and(|dispatcher| !dispatcher.is_finished())
@@ -53,7 +53,7 @@ impl JobLine {
             }
             dispatchers.insert(
                 lane,
-                runtime.spawn(dispatch(Arc::clone(state), rules, lane)),
+                runtime.spawn(dispatch::<H, R>(Arc::clone(state), lane)),
             );
         }
     }
@@ -61,10 +61,10 @@ impl JobLine {
 
 /// A lane's dispatcher: runs each entry in order on this server, and settles
 /// each entry that was stopped while queued.
-async fn dispatch(state: Arc<AppState>, rules: &'static DispatchRules, lane: Lane) {
+async fn dispatch<H: LineHost, R: DispatchRules<H>>(state: Arc<H>, lane: Lane) {
     loop {
-        let next = (rules.line)(&state)
-            .next_when(lane, || (rules.automatic_may_start)(&state))
+        let next = R::line(&state)
+            .next_when(lane, || R::automatic_may_start(&state))
             .await;
         let state = Arc::clone(&state);
         match next {
@@ -83,7 +83,7 @@ async fn dispatch(state: Arc<AppState>, rules: &'static DispatchRules, lane: Lan
                     });
                     continue;
                 }
-                let turn = (rules.turn)(&state, &id);
+                let turn = R::turn(&state, &id);
                 let person = turn
                     .pauses_background_work
                     .then(|| state.begin_named_interactive_job(task.what()));

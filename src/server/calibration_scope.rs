@@ -106,6 +106,7 @@ pub(crate) enum Item {
 }
 
 impl CatalogWork for ScopeWork {
+    type Host = AppState;
     type Queue = Queue;
     type Status = ();
     type Item = Item;

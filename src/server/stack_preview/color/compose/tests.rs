@@ -13,6 +13,7 @@ use crate::server::stack_preview::color_steps::{
     fit_channel_background, fit_uses_model, refit_channel_background,
 };
 use crate::server::stack_preview::LatestStackPreviews;
+use crate::server::state::AppState;
 use psf_stacking::stacking::StackSkyOrientation;
 use seiza_background::{BackgroundConfig, CorrectionMode, FittedModel, ModelConfig};
 
@@ -212,7 +213,7 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
         reference.group_index,
     );
     crate::server::stack_preview::canvas_astrometry::ensure_in_job(
-        &state,
+        state.as_ref(),
         &path,
         crate::concurrency::Priority::Interactive,
     )

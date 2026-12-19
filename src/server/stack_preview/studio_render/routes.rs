@@ -23,6 +23,7 @@
 //! editor's Studio token. No
 //! handler renders: each queues a job and answers.
 
+use crate::server::stack_preview::host::StackHost;
 use std::sync::Arc;
 
 use axum::{
@@ -38,7 +39,6 @@ use super::{Asked, RenderStatus, Request, StatusQuery};
 use crate::concurrency::Priority;
 use crate::server::extract::DbContext;
 use crate::server::preview_queue::GenerationState;
-use crate::server::state::AppState;
 use crate::studio::{Document, Place};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
@@ -78,10 +78,10 @@ fn priority_of(asked: Option<AskedPriority>, access: Option<&RequestAccess>) -> 
 
 /// Whether the request may read a failure in full, with the server's
 /// paths: see [`RequestAccess::manages`].
-fn manages(access: &Option<Extension<RequestAccess>>, state: &AppState) -> bool {
+fn manages<S: StackHost>(access: &Option<Extension<RequestAccess>>, state: &S) -> bool {
     RequestAccess::manages(
         access.as_ref().map(|Extension(access)| access),
-        state.access.database_management_allowed(),
+        state.database_management_allowed(),
     )
 }
 
@@ -123,8 +123,8 @@ pub(crate) fn parse_place(text: Option<&str>) -> Result<Place, AppError> {
 
 /// Which document a request names. A draft the server no longer has is
 /// not found, and the page posts it again.
-fn wanted(
-    state: &AppState,
+fn wanted<S: StackHost>(
+    state: &S,
     database_id: &str,
     document_id: &str,
     revision: Option<u32>,
@@ -143,8 +143,7 @@ fn wanted(
                 )));
             }
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .studio_renders
                 .draft(database_id, document_id, sha)
                 .map(Wanted::Draft)
@@ -233,15 +232,21 @@ async fn serve(
 }
 
 /// `GET /studio-documents/{id}/render`
-pub async fn render_route(
-    State(state): State<Arc<AppState>>,
+pub async fn render_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<RenderQuery>,
 ) -> Result<Response, AppError> {
     let place = parse_place(query.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        query.revision,
+        query.draft.as_deref(),
+    )?;
     let request = Request {
         document_id: id,
         wanted,
@@ -257,8 +262,7 @@ pub async fn render_route(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let asked = off_the_runtime(move || {
         job_state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .studio_renders
             .ask(&job_state, &job_ctx, request)
     })
@@ -270,20 +274,26 @@ pub async fn render_route(
 }
 
 /// `GET /studio-documents/{id}/render/status`
-pub async fn render_status_route(
-    State(state): State<Arc<AppState>>,
+pub async fn render_status_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<RenderQuery>,
 ) -> Result<Json<ApiResponse<RenderStatus>>, AppError> {
-    let manages = manages(&access, &state);
+    let manages = manages(&access, state.as_ref());
     let place = parse_place(query.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        query.revision,
+        query.draft.as_deref(),
+    )?;
     let output = Output::Preview(query.size.unwrap_or_default());
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        job_state.jobs.stack_previews.studio_renders.status(
+        job_state.stack_previews().studio_renders.status(
             &job_state,
             &job_ctx,
             StatusQuery {
@@ -386,8 +396,8 @@ fn code_of(error: &AppError) -> u16 {
 
 /// Where one picture of a batch stands, as the status route answers for
 /// the same fields. A refusal is the item's answer, not the batch's.
-fn batch_status(
-    state: &Arc<AppState>,
+fn batch_status<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<crate::server::database_context::DatabaseContext>,
     item: &StatusItem,
     manages: bool,
@@ -412,7 +422,7 @@ fn batch_status(
         Err(error) => return refused(error, None),
     };
     let wanted = match wanted(
-        state,
+        state.as_ref(),
         &ctx.id,
         &item.document_id,
         item.revision,
@@ -424,7 +434,7 @@ fn batch_status(
             return refused(error, gone);
         }
     };
-    let status = state.jobs.stack_previews.studio_renders.status(
+    let status = state.stack_previews().studio_renders.status(
         state,
         ctx,
         StatusQuery {
@@ -450,7 +460,8 @@ fn batch_status(
             // Not found is the document or its revision: the record says
             // which.
             let no_document = matches!(error, AppError::NotFound)
-                && super::picture::load(state, ctx, &item.document_id, &Wanted::Newest).is_err();
+                && super::picture::load(state.as_ref(), ctx, &item.document_id, &Wanted::Newest)
+                    .is_err();
             refused(error, no_document.then_some(Missing::Document))
         }
     }
@@ -461,8 +472,8 @@ fn batch_status(
 /// poller. A read, although it is a POST: it queues nothing, as the status
 /// route of one picture queues nothing, and the auth middleware allows it
 /// to a reader. At most [`MAX_STATUS_REQUESTS`] pictures a call.
-pub async fn render_status_batch_route(
-    State(state): State<Arc<AppState>>,
+pub async fn render_status_batch_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Json(body): Json<StatusBatch>,
@@ -473,7 +484,7 @@ pub async fn render_status_batch_route(
             body.requests.len()
         )));
     }
-    let manages = manages(&access, &state);
+    let manages = manages(&access, state.as_ref());
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let statuses = off_the_runtime(move || {
         Ok(body
@@ -509,8 +520,8 @@ pub struct DraftAnswer {
 /// so the work is theirs. 200 when the picture is in the cache and 202
 /// while it is made; either way the answer names the draft, and the image
 /// is read with `GET …/render?draft=`.
-pub async fn render_draft_route(
-    State(state): State<Arc<AppState>>,
+pub async fn render_draft_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
@@ -524,9 +535,9 @@ pub async fn render_draft_route(
     let size = body.size.unwrap_or_default();
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let (asked, sha) = off_the_runtime(move || {
-        let line = &job_state.jobs.stack_previews.studio_renders;
+        let line = &job_state.stack_previews().studio_renders;
         // The picture must be there before its draft is kept.
-        super::picture::load(&job_state, &job_ctx, &id, &Wanted::Newest)?;
+        super::picture::load(job_state.as_ref(), &job_ctx, &id, &Wanted::Newest)?;
         let draft = line.keep_draft(&job_ctx.id, &id, Draft::new(document));
         let sha = draft.sha.clone();
         let asked = line.ask(
@@ -599,21 +610,27 @@ fn export_answer(status: RenderStatus, format: ExportFormat) -> Response {
 /// once it is in the cache and, when asked, the project lists it for the
 /// revision. An export that could not be kept is answered as an error,
 /// with the reason.
-pub async fn export_route(
-    State(state): State<Arc<AppState>>,
+pub async fn export_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Json(body): Json<ExportRequest>,
 ) -> Result<Response, AppError> {
     let place = parse_place(body.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, body.revision, body.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        body.revision,
+        body.draft.as_deref(),
+    )?;
     let output = Output::Export(body.format);
-    let manages = manages(&access, &state);
+    let manages = manages(&access, state.as_ref());
     let by = asked_by(access);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        let line = &job_state.jobs.stack_previews.studio_renders;
+        let line = &job_state.stack_previews().studio_renders;
         line.ask(
             &job_state,
             &job_ctx,
@@ -647,20 +664,26 @@ pub async fn export_route(
 /// `GET /studio-documents/{id}/export`: where an export stands. It queues
 /// nothing. With `save_to_project`, the export is ready once the project
 /// lists it for the revision.
-pub async fn export_status_route(
-    State(state): State<Arc<AppState>>,
+pub async fn export_status_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<ExportRequest>,
 ) -> Result<Response, AppError> {
-    let manages = manages(&access, &state);
+    let manages = manages(&access, state.as_ref());
     let place = parse_place(query.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        query.revision,
+        query.draft.as_deref(),
+    )?;
     let output = Output::Export(query.format);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        job_state.jobs.stack_previews.studio_renders.status(
+        job_state.stack_previews().studio_renders.status(
             &job_state,
             &job_ctx,
             StatusQuery {
@@ -679,20 +702,26 @@ pub async fn export_status_route(
 
 /// `GET /studio-documents/{id}/export/file`: an export's file, once it is
 /// rendered. Not found until then: the export is asked for with a POST.
-pub async fn export_file_route(
-    State(state): State<Arc<AppState>>,
+pub async fn export_file_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<ExportRequest>,
 ) -> Result<Response, AppError> {
     let place = parse_place(query.place.as_deref())?;
-    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let wanted = wanted(
+        state.as_ref(),
+        &ctx.id,
+        &id,
+        query.revision,
+        query.draft.as_deref(),
+    )?;
     let output = Output::Export(query.format);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let found = off_the_runtime(move || {
-        let looked = super::look(&job_state, &job_ctx, &id, &wanted)?;
+        let looked = super::look(job_state.as_ref(), &job_ctx, &id, &wanted)?;
         let artifact = looked
-            .artifact_key(&job_state, &job_ctx, output, &place)
+            .artifact_key(job_state.as_ref(), &job_ctx, output, &place)
             .and_then(|key| {
                 super::picture::find_artifact(&job_ctx.cache_dir_path, &id, &key, output)
             });

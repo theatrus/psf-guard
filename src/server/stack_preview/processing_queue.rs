@@ -7,6 +7,7 @@
 //! shows it with what holds the worker or how far it has got.
 
 use crate::concurrency::Stop;
+use crate::server::stack_preview::host::StackHost;
 
 use serde::{Deserialize, Serialize};
 
@@ -140,7 +141,7 @@ pub(super) fn operation_name<'a>(
     }
 }
 
-impl StackPreviewManager {
+impl<S: StackHost> StackPreviewManager<S> {
     /// Put a processing run at the back of the line, as builds join it, and
     /// in the job journal as it was asked for. Returns its stop flag and
     /// whether it has to wait for the worker.
@@ -471,6 +472,7 @@ pub(super) fn test_origin(run_id: &str) -> super::journal::JournaledStackJob {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::state::AppState;
 
     fn scope(channel: &str) -> ProcessingScope {
         ProcessingScope {
@@ -505,7 +507,7 @@ mod tests {
 
     #[test]
     fn waiting_runs_are_listed_in_line_order_and_leave_when_done() {
-        let manager = StackPreviewManager::new();
+        let manager = StackPreviewManager::<AppState>::new();
         let busy = manager.line.try_reserve_main().unwrap();
         let (_, waits) = manager.queue_processing(
             &"a".repeat(64),
@@ -574,7 +576,7 @@ mod tests {
 
     #[test]
     fn a_running_run_reports_its_stage_and_fraction() {
-        let manager = StackPreviewManager::new();
+        let manager = StackPreviewManager::<AppState>::new();
         let run_id = "c".repeat(64);
         let (cancel, _) = manager.queue_processing(
             &run_id,

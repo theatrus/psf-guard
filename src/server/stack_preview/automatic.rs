@@ -32,7 +32,7 @@ use crate::db::Database;
 use crate::models::AcquiredImage;
 use crate::server::api::ScoringOverrideQuery;
 use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
+use crate::server::stack_preview::host::StackHost;
 use psf_guard_api::error::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -521,7 +521,7 @@ impl AutomaticStackRefresh {
 }
 
 /// Run the scheduler until the server stops.
-pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
+pub fn spawn<S: StackHost>(state: Arc<S>) -> tokio::task::JoinHandle<()> {
     crate::server::schedule::every(
         &state,
         "stack refresh scheduler",
@@ -539,17 +539,17 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
     )
 }
 
-async fn tick(state: &Arc<AppState>) {
+async fn tick<S: StackHost>(state: &Arc<S>) {
     // Nothing goes ahead of the builds that waited before a restart.
-    if !state.jobs.stack_previews.journal_restored.is_done() {
+    if !state.stack_previews().journal_restored.is_done() {
         return;
     }
     let now = Instant::now();
-    let due = state.jobs.auto_stacks.ordered_due(now);
+    let due = state.auto_stacks().ordered_due(now);
     if due.is_empty() {
         return;
     }
-    let refreshes = &state.jobs.auto_stacks;
+    let refreshes = state.auto_stacks();
     // Until each is started or put back, the header still lists it.
     refreshes
         .starting
@@ -567,7 +567,7 @@ async fn tick(state: &Arc<AppState>) {
     // connection, so it waits while a person's work runs, a moment after
     // it, and while automatic builds already wait in the line or run. The
     // line, not this hold, decides when the builds run.
-    if planning_held(state) {
+    if planning_held(state.as_ref()) {
         for (key, pending) in due {
             refreshes.hold(key, pending);
         }
@@ -581,10 +581,7 @@ async fn tick(state: &Arc<AppState>) {
         // A quality scan rewrites the scores a refresh would stack by;
         // let it finish, and its end touches the database again. A paused
         // analysis rewrites nothing until Resume, so the refresh runs.
-        let paused = state
-            .jobs
-            .catalogs
-            .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx);
+        let paused = state.quality_paused(&ctx);
         if crate::server::quality_backfill::snapshot(&ctx.quality_backfill).running && !paused {
             refreshes.hold(key, pending);
             continue;
@@ -603,8 +600,7 @@ async fn tick(state: &Arc<AppState>) {
                     // the two cannot chase each other. Re-applies of other
                     // projects run on.
                     state
-                        .jobs
-                        .stack_previews
+                        .stack_previews()
                         .yield_automatic_processing(&key.database_id, project_id);
                     // One refresh's builds at a time: the rest of this
                     // database and every other due key are planned once
@@ -655,12 +651,14 @@ async fn tick(state: &Arc<AppState>) {
 /// or ended moments ago, and while automatic builds wait in the line or
 /// run. A re-apply of processing does not hold a refresh off: the refresh
 /// may bring a newer stack, which the re-apply would only be redone for.
-pub(super) fn planning_held(state: &AppState) -> bool {
-    !quiet_for_automatic_work(state) || automatic_builds_in_line(&state.jobs.stack_previews)
+pub(super) fn planning_held<S: StackHost>(state: &S) -> bool {
+    !quiet_for_automatic_work(state) || automatic_builds_in_line(state.stack_previews())
 }
 
 /// Whether automatic builds or compositions wait in the line or run.
-pub(super) fn automatic_builds_in_line(manager: &super::StackPreviewManager) -> bool {
+pub(super) fn automatic_builds_in_line<S: StackHost>(
+    manager: &super::StackPreviewManager<S>,
+) -> bool {
     manager
         .active()
         .into_iter()
@@ -670,7 +668,7 @@ pub(super) fn automatic_builds_in_line(manager: &super::StackPreviewManager) -> 
 /// Whether a person's work has left the worker alone long enough for
 /// automatic work to start: none runs, and none ended within
 /// [`RESUME_QUIET`].
-pub(super) fn quiet_for_automatic_work(state: &AppState) -> bool {
+pub(super) fn quiet_for_automatic_work<S: StackHost>(state: &S) -> bool {
     state
         .interactive_quiet_for()
         .is_some_and(|quiet| quiet >= RESUME_QUIET)
@@ -768,8 +766,8 @@ fn read_latest(
     current_project_latest_stacks(ctx, project_id, current_latest_stacks(latest)).map(Some)
 }
 
-async fn refresh_project(
-    state: &Arc<AppState>,
+async fn refresh_project<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     project_id: i32,
     reason: RefreshReason,
@@ -779,19 +777,17 @@ async fn refresh_project(
     let planned = tokio::task::spawn_blocking(move || {
         let mut all_channels = Vec::new();
         let mut planned_channels = Vec::new();
-        let comet_catalog = state_for_plan.astrometry.minor_body_catalog().ok();
+        let comet_catalog = state_for_plan.astrometry().minor_body_catalog().ok();
         for mosaic in [false, true] {
             let plan = if mosaic {
                 plan_refresh_mode(&ctx_for_plan, project_id, true)?
             } else {
-                plan_automatic_refresh(&state_for_plan, &ctx_for_plan, project_id)?
+                plan_automatic_refresh(state_for_plan.as_ref(), &ctx_for_plan, project_id)?
             };
             let Some(mut plan) = plan else {
                 continue;
             };
-            plan.request.color_defaults = Some(
-                crate::server::processing_setups::default_color_processing(&state_for_plan),
-            );
+            plan.request.color_defaults = Some(state_for_plan.default_color_processing());
             validate_request(&plan.request)?;
             // One build per channel, the same builds a person's Build stacks
             // makes, so a refresh after it is a cache hit for what did not
@@ -841,7 +837,7 @@ async fn refresh_project(
             continue;
         }
         let job_id = prepared.public.job_id.clone();
-        if let Some(existing) = state.jobs.stack_previews.get(&job_id)
+        if let Some(existing) = state.stack_previews().get(&job_id)
             && matches!(
                 existing.state,
                 StackJobState::Queued | StackJobState::Running
@@ -852,8 +848,7 @@ async fn refresh_project(
         // A build of these exact frames already finished; see
         // `reuse_finished_build`.
         let finished = state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .get(&job_id)
             .filter(|existing| existing.state == StackJobState::Completed)
             .or_else(|| {
@@ -869,7 +864,7 @@ async fn refresh_project(
             continue;
         }
         prepared.public.automatic = true;
-        if !state.jobs.stack_previews.insert(prepared.public.clone()) {
+        if !state.stack_previews().insert(prepared.public.clone()) {
             break;
         }
         tracing::info!(
@@ -915,8 +910,8 @@ async fn refresh_project(
 /// preview, as when a person's build matches one. Its previews may be out of
 /// date: they render again from its FITS, and the color follows that render.
 /// True when a render was queued.
-pub(super) async fn reuse_finished_build(
-    state: &Arc<AppState>,
+pub(super) async fn reuse_finished_build<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     finished: StackPreviewJob,
     request: &StackPreviewRequest,
@@ -952,17 +947,15 @@ pub(super) async fn reuse_finished_build(
 /// [`plan_refresh`] for an automatic refresh, whose builds carry the
 /// pipeline of the default Color setup, read now: a target with no color
 /// preview gets its first one when its channels are stacked.
-pub(super) fn plan_automatic_refresh(
-    state: &AppState,
+pub(super) fn plan_automatic_refresh<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     project_id: i32,
 ) -> Result<Option<RefreshPlan>, AppError> {
     let Some(mut plan) = plan_refresh(ctx, project_id)? else {
         return Ok(None);
     };
-    plan.request.color_defaults = Some(crate::server::processing_setups::default_color_processing(
-        state,
-    ));
+    plan.request.color_defaults = Some(state.default_color_processing());
     Ok(Some(plan))
 }
 
@@ -1030,14 +1023,13 @@ pub(super) fn cached_expected_channels(
 
 /// Work out the expected channels of each refresh that is due and waiting,
 /// on a blocking thread, so the jobs route finds them cached.
-fn warm_expected_channels(state: &Arc<AppState>) {
+fn warm_expected_channels<S: StackHost>(state: &Arc<S>) {
     let waiting: Vec<ScheduledRefresh> = state
-        .jobs
-        .auto_stacks
+        .auto_stacks()
         .scheduled()
         .into_iter()
         .filter(|refresh| {
-            refresh.waiting && cached_expected_channels(&state.jobs.auto_stacks, refresh).is_none()
+            refresh.waiting && cached_expected_channels(state.auto_stacks(), refresh).is_none()
         })
         .collect();
     if waiting.is_empty() {
@@ -1047,7 +1039,7 @@ fn warm_expected_channels(state: &Arc<AppState>) {
     tokio::task::spawn_blocking(move || {
         for refresh in waiting {
             if let Some(ctx) = state.get_database(&refresh.database_id) {
-                expected_channels(&state.jobs.auto_stacks, &ctx, &refresh);
+                expected_channels(state.auto_stacks(), &ctx, &refresh);
             }
         }
     });
@@ -1405,8 +1397,8 @@ fn scoring_overrides(scoring: &StackScoringSettings) -> ScoringOverrideQuery {
 /// when the build carried a color pipeline and the target has none, its
 /// first composite. A target another build is still stacking
 /// waits for that build, which composes it when it ends.
-pub(super) fn compose_colors_after(
-    state: &Arc<AppState>,
+pub(super) fn compose_colors_after<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     job: &StackPreviewJob,
 ) {
@@ -1418,7 +1410,7 @@ pub(super) fn compose_colors_after(
         .map(|group| group.target_id)
         .collect::<std::collections::BTreeSet<_>>();
     for target_id in targets {
-        if state.jobs.stack_previews.target_still_building(
+        if state.stack_previews().target_still_building(
             &job.database_id,
             job.project_id,
             target_id,
@@ -1464,8 +1456,8 @@ pub(super) fn compose_colors_after(
 /// failed job is no longer kept. A person's build tries it again, and so
 /// does the recomposition of a preview the target already has, since its
 /// failure can be temporary.
-fn enqueue_color_after(
-    state: &Arc<AppState>,
+fn enqueue_color_after<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     project_id: i32,
     request: &StackColorRequest,
@@ -1473,7 +1465,7 @@ fn enqueue_color_after(
     first: bool,
 ) {
     let mut prepared = match color::prepare_color_job_with_mosaic_solve(
-        state,
+        state.as_ref(),
         ctx,
         project_id,
         request,
@@ -1490,7 +1482,7 @@ fn enqueue_color_after(
         }
     };
     let color_id = prepared.public.job_id.clone();
-    if let Some(existing) = state.jobs.stack_previews.get_color(&color_id)
+    if let Some(existing) = state.stack_previews().get_color(&color_id)
         && (matches!(
             existing.state,
             StackJobState::Queued | StackJobState::Running | StackJobState::Completed
@@ -1507,11 +1499,7 @@ fn enqueue_color_after(
         return;
     }
     prepared.public.automatic = automatic;
-    if !state
-        .jobs
-        .stack_previews
-        .insert_color(prepared.public.clone())
-    {
+    if !state.stack_previews().insert_color(prepared.public.clone()) {
         tracing::warn!("color preview after a build skipped: too many color jobs are active");
         return;
     }
@@ -1535,6 +1523,7 @@ fn enqueue_color_after(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::state::AppState;
 
     fn minutes(count: u64) -> Duration {
         Duration::from_secs(count * 60)
@@ -1940,19 +1929,17 @@ mod tests {
         // not planned on the person's time, and is listed as waiting.
         let person = state.begin_named_interactive_job("a quality scan");
         state
-            .jobs
-            .auto_stacks
+            .auto_stacks()
             .touch_projects(&ctx.id, [1], RefreshReason::Arrival);
         let key = RefreshKey {
             database_id: ctx.id.clone(),
             project_id: Some(1),
         };
-        assert!(state.jobs.auto_stacks.run_now(&key));
+        assert!(state.auto_stacks().run_now(&key));
         tick(&state).await;
         let automatic_build = || {
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .jobs
                 .lock()
                 .unwrap()
@@ -1964,10 +1951,13 @@ mod tests {
             automatic_build().is_none(),
             "it was planned on the person's time"
         );
-        let scheduled = state.jobs.auto_stacks.scheduled();
+        let scheduled = state.auto_stacks().scheduled();
         assert!(scheduled[0].waiting);
-        let listed =
-            super::super::name_scheduled(&state, scheduled, super::super::RefreshPlanning::Plan);
+        let listed = super::super::name_scheduled(
+            state.as_ref(),
+            scheduled,
+            super::super::RefreshPlanning::Plan,
+        );
         assert_eq!(listed[0].waiting_for.as_deref(), Some("a quality scan"));
 
         // Quiet for long enough: its build joins the line as automatic
@@ -1980,8 +1970,8 @@ mod tests {
             build.state,
             StackJobState::Queued | StackJobState::Running
         ));
-        assert!(state.jobs.auto_stacks.scheduled().is_empty());
-        assert!(state.jobs.auto_stacks.starting.lock().unwrap().is_empty());
+        assert!(state.auto_stacks().scheduled().is_empty());
+        assert!(state.auto_stacks().starting.lock().unwrap().is_empty());
         // It carries the default color pipeline, so the target gets its
         // first color preview once its channels are stacked.
         assert_eq!(
@@ -1991,7 +1981,7 @@ mod tests {
             ))
             .unwrap()
         );
-        state.jobs.stack_previews.request_cancel(&build.job_id);
+        state.stack_previews().request_cancel(&build.job_id);
     }
 
     /// A server whose setups file marks a Color setup whose red stretch
@@ -2053,7 +2043,9 @@ mod tests {
         let (_directory, ctx) = project_with_a_stale_channel();
         let setups = tempfile::tempdir().unwrap();
         let state = state_with_default_color_setup(setups.path(), 0.1);
-        let plan = plan_automatic_refresh(&state, &ctx, 1).unwrap().unwrap();
+        let plan = plan_automatic_refresh(state.as_ref(), &ctx, 1)
+            .unwrap()
+            .unwrap();
         assert_eq!(red_median(&plan.request), 0.1);
         // Every channel has a stretch, whichever channels the setup named.
         assert_eq!(
@@ -2063,7 +2055,9 @@ mod tests {
 
         // Another setup marked since: the next refresh reads it.
         mark_default_color_setup(&setups.path().join("config.json"), 0.3);
-        let plan = plan_automatic_refresh(&state, &ctx, 1).unwrap().unwrap();
+        let plan = plan_automatic_refresh(state.as_ref(), &ctx, 1)
+            .unwrap()
+            .unwrap();
         assert_eq!(red_median(&plan.request), 0.3);
     }
 
@@ -2082,7 +2076,9 @@ mod tests {
         std::fs::remove_file(latest_path(&ctx.stack_root, 1)).unwrap();
         let setups = tempfile::tempdir().unwrap();
         let state = state_with_default_color_setup(setups.path(), 0.15);
-        let plan = plan_automatic_refresh(&state, &ctx, 1).unwrap().unwrap();
+        let plan = plan_automatic_refresh(state.as_ref(), &ctx, 1)
+            .unwrap()
+            .unwrap();
         configure(AutomationPolicy::default());
         drop(guard);
         assert_eq!(plan.expected.len(), 1, "{:?}", plan.expected);
@@ -2095,7 +2091,7 @@ mod tests {
         let (_directory, ctx) = project_with_a_stale_channel();
         let setups = tempfile::tempdir().unwrap();
         let state = state_with_default_color_setup(setups.path(), 0.1);
-        let request = plan_automatic_refresh(&state, &ctx, 1)
+        let request = plan_automatic_refresh(state.as_ref(), &ctx, 1)
             .unwrap()
             .unwrap()
             .request;

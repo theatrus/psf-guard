@@ -5,6 +5,7 @@
 //! that render, so a step that reads a pixel's neighborhood gives a preview
 //! what it gives an export.
 
+use crate::server::stack_preview::host::StackHost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -20,7 +21,6 @@ use super::prepare::{leased_pool, percent_of, show, Halt, Turns, REPLACED, STOPP
 use super::{rank, sooner, Ask, Ended, Rows, Stage, StudioRenderLine, StudioRow, Superseded};
 use crate::concurrency::Stop;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
-use crate::server::state::AppState;
 
 /// The render that runs now.
 pub(super) struct RunningRender {
@@ -52,7 +52,7 @@ pub(super) struct Turn {
     superseded: Superseded,
 }
 
-pub(super) struct StudioRenders;
+pub(super) struct StudioRenders<S>(std::marker::PhantomData<fn() -> S>);
 
 /// Why a picture was not rendered, as an account that does not manage the
 /// server reads it.
@@ -85,7 +85,8 @@ fn row_of(ask: &Ask) -> StudioRow {
     }
 }
 
-impl CatalogWork for StudioRenders {
+impl<S: StackHost> CatalogWork for StudioRenders<S> {
+    type Host = S;
     type Queue = RenderQueue;
     type Status = Rows;
     type Item = Turn;
@@ -93,7 +94,7 @@ impl CatalogWork for StudioRenders {
     /// A stop ends the render before its file is written.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("a PSF Studio picture being rendered");
 
-    fn next(_: &AppState, _: &str, queue: &mut RenderQueue, _: Instant) -> Step<Turn> {
+    fn next(_: &S, _: &str, queue: &mut RenderQueue, _: Instant) -> Step<Turn> {
         // A person's pictures first, then the ones a page shows, each in
         // the order asked for.
         let Some(at) = (0..queue.pending.len())
@@ -115,8 +116,8 @@ impl CatalogWork for StudioRenders {
         Step::Run(turn)
     }
 
-    fn run(state: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
-        let line = &state.jobs.stack_previews.studio_renders;
+    fn run(state: &Arc<S>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
+        let line = &state.stack_previews().studio_renders;
         let halt = Halt {
             stop: stop.clone(),
             superseded: turn.superseded.clone(),
@@ -204,8 +205,8 @@ impl CatalogWork for StudioRenders {
 /// Takes out of the line the requests `ask` replaces: the ones that wait
 /// leave, and the one that renders is stopped. Their keys go to
 /// `replaced`. See [`Ask::replaces`].
-fn take_turns(
-    job: &CatalogJob<StudioRenders>,
+fn take_turns<S: StackHost>(
+    job: &CatalogJob<StudioRenders<S>>,
     queue: &mut RenderQueue,
     ask: &Ask,
     replaced: &mut Vec<String>,
@@ -246,7 +247,7 @@ fn take_turns(
 /// new turn. The requests it replaces leave ([`take_turns`]). A request
 /// that a newer one in the line replaces ends as replaced: its picture
 /// was prepared after the newer one was asked for.
-pub(super) fn request(line: &StudioRenderLine, state: &Arc<AppState>, ask: Ask) {
+pub(super) fn request<S: StackHost>(line: &StudioRenderLine<S>, state: &Arc<S>, ask: Ask) {
     let database_id = ask.ctx.id.clone();
     let job = line.renders.job(&database_id);
     let mut replaced = Vec::new();
@@ -303,7 +304,7 @@ pub(super) fn request(line: &StudioRenderLine, state: &Arc<AppState>, ask: Ask) 
 
 /// Takes out of the line of pictures to render the requests `ask`
 /// replaces, when `ask` itself joins the preparing job.
-pub(super) fn give_way(line: &StudioRenderLine, ask: &Ask) {
+pub(super) fn give_way<S: StackHost>(line: &StudioRenderLine<S>, ask: &Ask) {
     let Some(job) = line.renders.existing(&ask.ctx.id) else {
         return;
     };
@@ -315,7 +316,7 @@ pub(super) fn give_way(line: &StudioRenderLine, ask: &Ask) {
 }
 
 /// Stop the render `job_id`. See [`StudioRenderLine::stop`].
-pub(super) fn stop(line: &StudioRenderLine, job_id: &str) -> bool {
+pub(super) fn stop<S: StackHost>(line: &StudioRenderLine<S>, job_id: &str) -> bool {
     for catalog in line.renders.catalogs() {
         let Some(job) = line.renders.existing(&catalog) else {
             continue;
@@ -357,7 +358,11 @@ pub(super) fn stop(line: &StudioRenderLine, job_id: &str) -> bool {
 }
 
 /// The render that holds the request `key`, by its job id.
-pub(super) fn job_of_ask(line: &StudioRenderLine, database_id: &str, key: &str) -> Option<String> {
+pub(super) fn job_of_ask<S: StackHost>(
+    line: &StudioRenderLine<S>,
+    database_id: &str,
+    key: &str,
+) -> Option<String> {
     let job = line.renders.existing(database_id)?;
     let queue = job.queue();
     queue
@@ -382,7 +387,7 @@ pub(super) fn stores(queue: &RenderQueue, stores: &mut std::collections::HashSet
 }
 
 #[cfg(test)]
-pub(super) fn is_idle(line: &StudioRenderLine, database_id: &str) -> bool {
+pub(super) fn is_idle<S: StackHost>(line: &StudioRenderLine<S>, database_id: &str) -> bool {
     line.renders.existing(database_id).is_none_or(|job| {
         let queue = job.queue();
         !queue.has_runner() && queue.pending.is_empty() && queue.running.is_none()
@@ -401,11 +406,11 @@ enum Outcome {
 
 /// Renders the request's picture and writes its file and the record
 /// beside it. A file already in the cache is not rendered again.
-fn render(
-    state: &Arc<AppState>,
-    job: &CatalogJob<StudioRenders>,
+fn render<S: StackHost>(
+    state: &Arc<S>,
+    job: &CatalogJob<StudioRenders<S>>,
     turn: &Turn,
-    halt: &Halt,
+    halt: &Halt<S>,
 ) -> Result<Outcome, String> {
     let ask = &turn.ask;
     // A request that joined since may have raised the priority.
@@ -414,7 +419,7 @@ fn render(
         .running
         .as_ref()
         .map_or(ask.priority, |running| running.ask.priority);
-    let mut turns = Turns::new(state);
+    let mut turns = Turns::new(state.as_ref());
     let waits = |waiting_for: Option<&str>| {
         show(job, &turn.job_id, |row| {
             row.waiting_for = waiting_for.map(str::to_string)
@@ -423,16 +428,15 @@ fn render(
     if !turns.step(priority, halt, waits) {
         return Err(halt.reason().to_string());
     }
-    let looked = super::look(state, &ask.ctx, &ask.document_id, &ask.wanted())
+    let looked = super::look(state.as_ref(), &ask.ctx, &ask.document_id, &ask.wanted())
         .map_err(|error| error.message())?;
     // The sweep and the storage budget leave the store while this reads
     // it, and its tools' results with it.
     let _in_use = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .studio_renders
         .hold_store(&looked.plan.store);
-    let Some(key) = looked.artifact_key(state, &ask.ctx, ask.output, &ask.place) else {
+    let Some(key) = looked.artifact_key(state.as_ref(), &ask.ctx, ask.output, &ask.place) else {
         return Ok(Outcome::NotPrepared);
     };
     let cache = &ask.ctx.cache_dir_path;
@@ -444,7 +448,7 @@ fn render(
     if let Some(artifact) = picture::find_artifact(cache, &ask.document_id, &key, ask.output) {
         if ask.save_to_project && !looked.picture.keeps(&artifact) {
             return Ok(kept(save_to_project(
-                state,
+                state.as_ref(),
                 ask,
                 &path,
                 artifact.sidecar,
@@ -463,14 +467,13 @@ fn render(
     // it last.
     crate::server::cache_budget::note_served(store);
     let files = picture::StoredFiles {
-        store: picture::documents(state, &ask.ctx).map_err(|error| error.message())?,
+        store: picture::documents(state.as_ref(), &ask.ctx).map_err(|error| error.message())?,
         cache: picture::document_cache(cache, &ask.document_id),
     };
     // The render's own threads tell how far it has got.
     let progress = {
         let job = state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .studio_renders
             .renders
             .job(&ask.ctx.id);
@@ -487,7 +490,7 @@ fn render(
         })
     };
     let (_lease, pool) = leased_pool(
-        state,
+        state.as_ref(),
         priority,
         &looked.plan.stacks.prepare[0].path,
         "studio-render",
@@ -545,7 +548,7 @@ fn render(
     })?;
     if ask.save_to_project {
         return Ok(kept(save_to_project(
-            state,
+            state.as_ref(),
             ask,
             &path,
             sidecar,
@@ -631,8 +634,8 @@ fn file_sha256(path: &Path) -> Result<String, String> {
 /// the revision it was rendered from, as an export PSF Studio uploads is.
 /// With the rendered picture in hand, its small preview becomes the
 /// revision's.
-fn save_to_project(
-    state: &AppState,
+fn save_to_project<S: StackHost>(
+    state: &S,
     ask: &Ask,
     path: &Path,
     mut sidecar: Sidecar,
@@ -660,11 +663,12 @@ fn save_to_project(
     let kept = (|| -> anyhow::Result<()> {
         // The lock every Studio document request takes.
         let _one_at_a_time = state
-            .studio
+            .studio()
             .documents_write
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        crate::server::studio_home::refuse_write_during_move(state, &ask.ctx.id)
+        state
+            .refuse_studio_write_during_move(&ask.ctx.id)
             .map_err(|error| anyhow::anyhow!(error.message()))?;
         let store = picture::documents(state, &ask.ctx)
             .map_err(|error| anyhow::anyhow!(error.message()))?;

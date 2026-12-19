@@ -107,6 +107,7 @@ fn a_record_without_an_exposure_reads_as_zero() {
     }
 }
 use super::*;
+use crate::server::state::AppState;
 use psf_stacking::stacking::{StackWeighting, SOURCE_ORIENTATION_NAME};
 
 #[test]
@@ -125,11 +126,11 @@ fn an_unreadable_processing_selection_keeps_every_stretch() {
     // A selection torn by a crash: it might have named this stretch.
     std::fs::write(selections.join("torn.json"), "").unwrap();
 
-    StackPreviewManager::default().prune_cache(cache.path());
+    StackPreviewManager::<AppState>::default().prune_cache(cache.path());
 
     assert!(stretch.exists());
     std::fs::remove_file(selections.join("torn.json")).unwrap();
-    StackPreviewManager::default().prune_cache(cache.path());
+    StackPreviewManager::<AppState>::default().prune_cache(cache.path());
     assert!(!stretch.exists());
 }
 
@@ -144,11 +145,11 @@ fn an_unreadable_index_stops_the_sweep() {
     // An index from a newer build, or a torn write: what does it name?
     std::fs::write(stacks.join("latest-project-1.json"), "{not json").unwrap();
 
-    StackPreviewManager::default().prune_cache(cache.path());
+    StackPreviewManager::<AppState>::default().prune_cache(cache.path());
 
     assert!(job.exists());
     std::fs::remove_file(stacks.join("latest-project-1.json")).unwrap();
-    StackPreviewManager::default().prune_cache(cache.path());
+    StackPreviewManager::<AppState>::default().prune_cache(cache.path());
     assert!(!job.exists());
 }
 
@@ -742,7 +743,7 @@ fn a_saved_channel_with_the_old_master_progress_still_loads() {
 
 #[test]
 fn a_project_queued_by_channel_may_go_past_the_remembered_cap() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     for index in 0..MAX_REMEMBERED_JOBS + 10 {
         let mut queued = completed_job(&format!("{index:064x}"), vec![]);
         queued.state = StackJobState::Queued;
@@ -759,7 +760,7 @@ fn a_project_queued_by_channel_may_go_past_the_remembered_cap() {
 
 #[test]
 fn color_waits_while_another_build_still_stacks_the_target() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     let mut red = ready_group(42, "R", 0);
     red.state = StackGroupState::Queued;
     let mut waiting = completed_job("waiting-red", vec![red]);
@@ -807,7 +808,7 @@ fn the_calibration_share_only_grows_across_masters() {
 
 #[tokio::test]
 async fn the_line_decides_which_waiting_build_runs_next() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     // Something holds the worker while three builds line up.
     let busy = manager.line.reserve_main().await;
     for job in ["a", "b", "c"] {
@@ -846,7 +847,7 @@ fn a_server_stop_keeps_its_builds_without_counting_a_cut_off() {
         attempts: 0,
         running,
     };
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     for (job_id, project_id, state) in [
         ("running", 1, StackJobState::Running),
         ("waiting", 2, StackJobState::Queued),
@@ -896,7 +897,7 @@ fn a_server_stop_keeps_its_builds_without_counting_a_cut_off() {
 
 #[test]
 fn cancel_reaches_a_tracked_job_and_nothing_else() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     assert!(!manager.request_cancel("never-queued"));
 
     let flag = manager.track_job("queued");
@@ -971,7 +972,7 @@ fn a_cancelled_job_still_remembers_the_channel_it_finished() {
 
 #[test]
 fn active_reports_running_jobs_and_hides_finished_ones() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
 
     let mut running_group = ready_group(42, "Ha", 1);
     running_group.state = StackGroupState::Running;
@@ -1003,7 +1004,7 @@ fn active_reports_running_jobs_and_hides_finished_ones() {
 
 #[test]
 fn active_counts_ready_groups_as_finished_frames() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     let mut running_group = ready_group(42, "OIII", 2);
     running_group.index = 1;
     running_group.state = StackGroupState::Running;
@@ -2233,8 +2234,8 @@ fn a_worker_s_running_image_is_written_into_a_fresh_build_s_folder() {
     let job = "b".repeat(64);
     let live_path = live::path(cache.path(), &job, 0);
     assert!(!live_path.parent().unwrap().exists());
-    live::show_received(&state, cache.path(), &job, 0, b"first", 1);
-    live::show_received(&state, cache.path(), &job, 0, b"second", 2);
+    live::show_received(state.as_ref(), cache.path(), &job, 0, b"first", 1);
+    live::show_received(state.as_ref(), cache.path(), &job, 0, b"second", 2);
     assert_eq!(std::fs::read(&live_path).unwrap(), b"second");
     assert_eq!(
         std::fs::read_dir(live_path.parent().unwrap())
@@ -2347,7 +2348,7 @@ fn publish(
 }
 
 /// Put a test entry in the line, dispatched like any other.
-fn submit_test_entry(state: &Arc<AppState>, entry: crate::server::job_line::Entry) {
+fn submit_test_entry(state: &Arc<AppState>, entry: crate::server::job_line::Entry<AppState>) {
     ensure_dispatching(state);
     assert!(state.jobs.stack_previews.line.submit(entry, None).is_ok());
 }
@@ -2848,7 +2849,7 @@ async fn a_queued_reapply_waits_in_line_behind_a_persons_work() {
     .await;
     // A person starts work: the queued re-apply keeps its place, behind
     // the person's work.
-    interrupt_automatic(&state);
+    interrupt_automatic(state.as_ref());
     let person = crate::server::job_line::testing::entry("person", Lane::Main, Stop::new());
     assert!(state.jobs.stack_previews.line.submit(person, None).is_ok());
     let run = the_automatic_run(&state).expect("it left the line");
@@ -2893,7 +2894,7 @@ async fn a_persons_rebuild_reapplies_next_ahead_of_their_other_builds() {
             if run_id == &run.job_id)
         }));
     // Work a person starts does not push it aside.
-    interrupt_automatic(&state);
+    interrupt_automatic(state.as_ref());
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert_eq!(
         the_reapply_run(&state).map(|entry| entry.job_id),
@@ -3158,7 +3159,7 @@ async fn the_activity_endpoint_lists_a_reapply_waiting_for_a_persons_work() {
 
 #[test]
 fn a_stopped_task_finishing_late_keeps_the_new_jobs_stop_flag() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     let stopped = manager.track_job("same");
     // A resumed refresh asks for the same job id.
     let resumed = manager.track_job("same");
@@ -3505,23 +3506,28 @@ fn only_a_finished_stack_with_an_older_preview_renders_again() {
     // version its id was built with.
     let renders_old = JOB_ID_STRETCH_VERSION != stretch::SEIZA_STRETCH_OUTPUT_VERSION;
     assert_eq!(
-        preview_needs_render(&state, &ctx, &job_id, &group),
+        preview_needs_render(state.as_ref(), &ctx, &job_id, &group),
         renders_old
     );
     group.preview_stretch_version = Some(stretch::SEIZA_STRETCH_OUTPUT_VERSION.into());
-    assert!(!preview_needs_render(&state, &ctx, &job_id, &group));
+    assert!(!preview_needs_render(state.as_ref(), &ctx, &job_id, &group));
     group.preview_stretch_version = Some("0.2.2".into());
-    assert!(preview_needs_render(&state, &ctx, &job_id, &group));
+    assert!(preview_needs_render(state.as_ref(), &ctx, &job_id, &group));
     // A render that failed at this release is not tried again.
     group.preview_render_failed = Some(stretch::SEIZA_STRETCH_OUTPUT_VERSION.into());
-    assert!(!preview_needs_render(&state, &ctx, &job_id, &group));
+    assert!(!preview_needs_render(state.as_ref(), &ctx, &job_id, &group));
     group.preview_render_failed = Some("0.2.2".into());
-    assert!(preview_needs_render(&state, &ctx, &job_id, &group));
+    assert!(preview_needs_render(state.as_ref(), &ctx, &job_id, &group));
     // Nothing to render from without a finished channel and its FITS.
     group.state = StackGroupState::Error;
-    assert!(!preview_needs_render(&state, &ctx, &job_id, &group));
+    assert!(!preview_needs_render(state.as_ref(), &ctx, &job_id, &group));
     group.state = StackGroupState::Ready;
-    assert!(!preview_needs_render(&state, &ctx, &"4".repeat(64), &group));
+    assert!(!preview_needs_render(
+        state.as_ref(),
+        &ctx,
+        &"4".repeat(64),
+        &group
+    ));
 }
 
 /// Project 1 of a catalog with four Ha frames in two exposure groups,
@@ -3729,7 +3735,7 @@ async fn a_build_stopped_while_it_is_prepared_queues_nothing() {
 
 #[tokio::test]
 async fn a_build_being_prepared_holds_its_place_without_holding_up_the_line() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     manager.queue_test_build("ahead");
     manager.hold_place("slot", Vec::new(), false);
     manager.queue_test_build("behind");
@@ -3805,7 +3811,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let queued_id = prepare_job(&after_ctx, 1, &queued_request, None)
         .unwrap()
         .public;
-    let mut journal = journal::snapshot(&before);
+    let mut journal = journal::snapshot(before.as_ref());
     journal.stack.insert(
         0,
         journal::JournaledStackJob::mono(&ctx.id, 1, &queued_request, &queued_id, false),
@@ -3920,7 +3926,7 @@ async fn a_build_put_back_that_cannot_be_prepared_yet_waits_to_try_again() {
 
 #[tokio::test]
 async fn a_persons_stop_after_a_preemption_keeps_the_build_stopped() {
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     let mut job = running_build("auto");
     job.automatic = true;
     assert!(manager.insert(job));
@@ -4993,7 +4999,7 @@ mod processing_runs {
         tokio::time::timeout(std::time::Duration::from_secs(5), before.shutdown.drained())
             .await
             .unwrap();
-        journal::write_now(&before);
+        journal::write_now(before.as_ref());
         let path = journal::journal_path(&registry);
         let written = journal::read(&path).unwrap();
         assert!(matches!(
@@ -5210,7 +5216,7 @@ fn mosaic_preparation_groups_the_panels_but_keeps_panel_builds_separate() {
             group.sky_orientation = Some(sky_orientation());
         }
     }
-    let manager = StackPreviewManager::new();
+    let manager = StackPreviewManager::<AppState>::new();
     manager.persist_latest(&ctx, &panels.public).unwrap();
     manager.persist_latest(&ctx, &mosaic.public).unwrap();
     let read = || {

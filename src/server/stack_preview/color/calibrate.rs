@@ -8,6 +8,7 @@ use super::{
     StackColorKind, StackColorProcessing, StackColorProgressPhase, StackColorSource,
     StackNarrowbandPalette,
 };
+use crate::server::stack_preview::host::StackHost;
 use psf_studio_core::color::StackColorRole;
 use seiza_stacking::{resample_to_reference_with_gpu, LinearImage, ReferenceRegion};
 use seiza_stretch::StretchStack;
@@ -414,8 +415,8 @@ pub(super) fn calibrate_and_stretch_composition(
 }
 
 /// Report a calibration's outcome on the job's progress.
-pub(super) fn report_calibration(
-    progress: &ColorProgressTracker<'_>,
+pub(super) fn report_calibration<S: StackHost>(
+    progress: &ColorProgressTracker<'_, S>,
     outcome: &StackColorCalibrationOutcome,
 ) {
     match outcome {

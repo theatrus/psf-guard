@@ -2,12 +2,13 @@
 //! Stacks page lists it, and the routes that move, stop or start it.
 
 use super::*;
+use crate::server::stack_preview::host::StackHost;
 
 /// Cross-database view of stack builds still in flight. The manager is
 /// process-global, so this stays outside the per-database routes and lets the
 /// header report stacking from any view.
-pub async fn get_stack_activity(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_activity<S: StackHost>(
+    State(state): State<Arc<S>>,
 ) -> Json<ApiResponse<StackActivity>> {
     // Names of scheduled refreshes come from the catalogs: a short read
     // each, off the runtime.
@@ -38,18 +39,21 @@ pub(crate) enum RefreshPlanning {
 /// The stack work queued, running or waiting on every database. Reads a
 /// short query per scheduled refresh to name its project, so call it off
 /// the async runtime.
-pub(crate) fn stack_activity(state: &Arc<AppState>, planning: RefreshPlanning) -> StackActivity {
-    let scheduled = state.jobs.auto_stacks.scheduled();
+pub(crate) fn stack_activity<S: StackHost>(
+    state: &Arc<S>,
+    planning: RefreshPlanning,
+) -> StackActivity {
+    let scheduled = state.auto_stacks().scheduled();
     let scheduled = if scheduled.is_empty() {
         Vec::new()
     } else {
-        name_scheduled(state, scheduled, planning)
+        name_scheduled(state.as_ref(), scheduled, planning)
     };
-    let waiting_reapplies = waiting_reapplies(state, &scheduled);
+    let waiting_reapplies = waiting_reapplies(state.as_ref(), &scheduled);
     // Read after the refreshes and re-applies, so one that started
     // meanwhile is in the line by now; it is listed once, as its build or
     // run.
-    let active = state.jobs.stack_previews.active();
+    let active = state.stack_previews().active();
     StackActivity {
         schema_version: 1,
         scheduled: without_started(scheduled, &active),
@@ -64,12 +68,12 @@ pub(crate) fn stack_activity(state: &Arc<AppState>, planning: RefreshPlanning) -
 /// for a re-apply, the build or run holding the worker or the line ahead of
 /// it, a person's work, or a quiet moment after it. `None` when it is free
 /// to start at the scheduler's next look.
-pub(super) fn automatic_work_waits_for(
-    state: &AppState,
+pub(super) fn automatic_work_waits_for<S: StackHost>(
+    state: &S,
     database_id: &str,
     reapply: bool,
 ) -> Option<String> {
-    let manager = &state.jobs.stack_previews;
+    let manager = state.stack_previews();
     let held = if reapply {
         !manager.active().is_empty()
     } else {
@@ -90,10 +94,7 @@ pub(super) fn automatic_work_waits_for(
         .or_else(|| {
             let ctx = state.get_database(database_id)?;
             // A paused analysis holds no refresh.
-            let paused = state
-                .jobs
-                .catalogs
-                .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx);
+            let paused = state.quality_paused(&ctx);
             (crate::server::quality_backfill::snapshot(&ctx.quality_backfill).running && !paused)
                 .then(|| format!("the quality analysis of {}", ctx.name))
         })
@@ -142,11 +143,11 @@ pub(super) fn without_started(
 }
 
 /// Re-applies of processing out of the line, waiting for their turn.
-pub(super) fn waiting_reapplies(
-    state: &AppState,
+pub(super) fn waiting_reapplies<S: StackHost>(
+    state: &S,
     scheduled: &[ScheduledRefreshView],
 ) -> Vec<WaitingReapplyView> {
-    let mut waiting = state.jobs.stack_previews.waiting_reapplies();
+    let mut waiting = state.stack_previews().waiting_reapplies();
     waiting.sort_by_key(|(since, _)| *since);
     waiting
         .into_iter()
@@ -154,8 +155,7 @@ pub(super) fn waiting_reapplies(
             if view.personal {
                 // A person's waits only for their re-apply ahead of it.
                 view.waiting_for = state
-                    .jobs
-                    .stack_previews
+                    .stack_previews()
                     .personal_reapply_in_line()
                     .map(|label| format!("the processing of {label}"));
                 return view;
@@ -178,8 +178,8 @@ pub(super) fn waiting_reapplies(
         .collect()
 }
 
-pub(super) fn name_scheduled(
-    state: &AppState,
+pub(super) fn name_scheduled<S: StackHost>(
+    state: &S,
     scheduled: Vec<automatic::ScheduledRefresh>,
     planning: RefreshPlanning,
 ) -> Vec<ScheduledRefreshView> {
@@ -193,12 +193,12 @@ pub(super) fn name_scheduled(
             let ctx = state.get_database(&refresh.database_id)?;
             let expected = match planning {
                 RefreshPlanning::Plan => Some(automatic::expected_channels(
-                    &state.jobs.auto_stacks,
+                    state.auto_stacks(),
                     &ctx,
                     &refresh,
                 )),
                 RefreshPlanning::CachedOnly => {
-                    automatic::cached_expected_channels(&state.jobs.auto_stacks, &refresh)
+                    automatic::cached_expected_channels(state.auto_stacks(), &refresh)
                 }
             };
             // Not planned yet: a refresh due and waiting is listed, since
@@ -269,11 +269,11 @@ impl ScheduledRefreshRequest {
 
 /// `POST /api/stack-activity/scheduled/skip` — drop a waiting automatic
 /// refresh. The next arrival or grade change schedules it again.
-pub async fn skip_scheduled_refresh(
-    State(state): State<Arc<AppState>>,
+pub async fn skip_scheduled_refresh<S: StackHost>(
+    State(state): State<Arc<S>>,
     Json(request): Json<ScheduledRefreshRequest>,
 ) -> Result<Json<ApiResponse<StackActivity>>, AppError> {
-    if !state.jobs.auto_stacks.skip(&request.key()) {
+    if !state.auto_stacks().skip(&request.key()) {
         return Err(AppError::NotFound);
     }
     Ok(get_stack_activity(State(state)).await)
@@ -281,11 +281,11 @@ pub async fn skip_scheduled_refresh(
 
 /// `POST /api/stack-activity/scheduled/run-now` — start a waiting automatic
 /// refresh at the scheduler's next look, within seconds.
-pub async fn run_scheduled_refresh_now(
-    State(state): State<Arc<AppState>>,
+pub async fn run_scheduled_refresh_now<S: StackHost>(
+    State(state): State<Arc<S>>,
     Json(request): Json<ScheduledRefreshRequest>,
 ) -> Result<Json<ApiResponse<StackActivity>>, AppError> {
-    if !state.jobs.auto_stacks.run_now(&request.key()) {
+    if !state.auto_stacks().run_now(&request.key()) {
         return Err(AppError::NotFound);
     }
     Ok(get_stack_activity(State(state)).await)
@@ -298,15 +298,14 @@ pub struct MoveStackJobRequest {
 }
 
 /// `POST /api/stack-activity/{job_id}/move` — change when a waiting build runs.
-pub async fn move_stack_job(
-    State(state): State<Arc<AppState>>,
+pub async fn move_stack_job<S: StackHost>(
+    State(state): State<Arc<S>>,
     Path(job_id): Path<String>,
     Json(request): Json<MoveStackJobRequest>,
 ) -> Result<Json<ApiResponse<StackActivity>>, AppError> {
     validate_job_id(&job_id)?;
     if !state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .move_in_line(&job_id, request.position)
     {
         return Err(AppError::BadRequest(
@@ -318,8 +317,8 @@ pub async fn move_stack_job(
 
 /// `POST /api/stack-activity/{job_id}/cancel` — stop a mono or color build,
 /// or a processing run, from any view, waiting or running.
-pub async fn cancel_stack_activity_job(
-    State(state): State<Arc<AppState>>,
+pub async fn cancel_stack_activity_job<S: StackHost>(
+    State(state): State<Arc<S>>,
     Path(job_id): Path<String>,
 ) -> Result<Json<ApiResponse<StackActivity>>, AppError> {
     validate_job_id(&job_id)?;
@@ -327,12 +326,12 @@ pub async fn cancel_stack_activity_job(
     // running RC-Astro tool in it is killed.
     // A running stretch or deconvolution has no point to stop at; it
     // finishes in moments. An RC-Astro run stops its tool at once.
-    if state.jobs.stack_previews.processing_unstoppable(&job_id) {
+    if state.stack_previews().processing_unstoppable(&job_id) {
         return Err(AppError::BadRequest(
             "A running stretch or deconvolution cannot be stopped; it finishes shortly".into(),
         ));
     }
-    if !state.jobs.stack_previews.request_cancel(&job_id) {
+    if !state.stack_previews().request_cancel(&job_id) {
         return Err(AppError::BadRequest(
             "This build has already finished".into(),
         ));

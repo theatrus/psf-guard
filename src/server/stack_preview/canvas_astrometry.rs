@@ -6,6 +6,7 @@ use crate::astrometry::{
     AstrometryAnalysis, AstrometryAnalysisStatus, AstrometryAttemptOutcome, AstrometryContext,
     AstrometrySolutionResponse, AstrometrySolveMode,
 };
+use crate::server::stack_preview::host::StackHost;
 use std::path::{Path, PathBuf};
 
 // The astrometry engine's response needs an ID. Zero is local to this
@@ -88,8 +89,8 @@ pub(super) fn ensure(astrometry: &AstrometryContext, path: &Path) -> Result<bool
     Ok(true)
 }
 
-pub(super) fn ensure_in_job(
-    state: &super::AppState,
+pub(super) fn ensure_in_job<S: StackHost>(
+    state: &S,
     path: &Path,
     priority: crate::concurrency::Priority,
 ) -> Result<bool, String> {
@@ -105,7 +106,7 @@ pub(super) fn ensure_in_job(
     let lease = state.lease_workers(priority, budget.workers);
     let pool = crate::concurrency::ComputePool::take("mosaic-astrometry", lease.workers)
         .map_err(|error| error.to_string())?;
-    pool.install(|| ensure(&state.astrometry, path))
+    pool.install(|| ensure(state.astrometry(), path))
 }
 
 #[cfg(test)]

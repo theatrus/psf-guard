@@ -4,6 +4,7 @@ use super::{
     color, LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState, StackPreviewJob,
 };
 use crate::file_body::file_body;
+use crate::server::stack_preview::host::StackHost;
 use axum::{
     extract::{Path, Query, State},
     http::{
@@ -29,7 +30,6 @@ use crate::{
         extract::DbContext,
         handlers::GenerationStatusBatch,
         preview_queue::{GenJob, GenKind, GenerationState, GenerationStatus},
-        state::AppState,
     },
 };
 use psf_guard_api::error::AppError;
@@ -234,16 +234,15 @@ fn matching_group(
         .cloned()
 }
 
-fn load_mono_group(
-    state: &AppState,
+fn load_mono_group<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
 ) -> Result<StackGroupStatus, AppError> {
     validate_source(source)?;
     let mut project_id = None;
     if let Some(job) = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .get(&source.job_id)
         .filter(|j| j.database_id == ctx.id && j.job_id == source.job_id)
     {
@@ -286,8 +285,8 @@ fn load_mono_group(
     Err(AppError::NotFound)
 }
 
-fn load_color_job(
-    state: &AppState,
+fn load_color_job<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
 ) -> Result<color::StackColorJob, AppError> {
@@ -300,8 +299,7 @@ fn load_color_job(
             && job.state == StackJobState::Completed
     };
     if let Some(job) = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .get_color(&source.job_id)
         .filter(|j| j.database_id == ctx.id && j.job_id == source.job_id)
     {
@@ -453,8 +451,8 @@ fn add_calibration(
     }
 }
 
-fn recorded_masters(
-    state: &AppState,
+fn recorded_masters<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
 ) -> Result<(Vec<RecordedMaster>, Vec<String>), AppError> {
@@ -630,8 +628,8 @@ fn master_sources(
     )))
 }
 
-fn catalog(
-    state: &AppState,
+fn catalog<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
 ) -> Result<MasterCatalog, AppError> {
@@ -679,8 +677,8 @@ fn catalog(
     Ok(MasterCatalog { masters, notes })
 }
 
-fn resolve_master(
-    state: &AppState,
+fn resolve_master<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     source: &MasterSource,
     id: &str,
@@ -763,9 +761,9 @@ pub(crate) fn master_preview_job(
     })
 }
 
-pub(crate) fn generation_status(state: &Arc<AppState>, job: GenJob) -> GenerationStatus {
+pub(crate) fn generation_status<S: StackHost>(state: &Arc<S>, job: GenJob) -> GenerationStatus {
     if let Some(status) = state
-        .image_previews
+        .image_previews()
         .queue
         .status_for_source(&job.cache_path, &job.fits_path)
     {
@@ -778,21 +776,21 @@ pub(crate) fn generation_status(state: &Arc<AppState>, job: GenJob) -> Generatio
     }
 }
 
-pub async fn get_catalog(
-    State(state): State<Arc<AppState>>,
+pub async fn get_catalog<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
 ) -> Result<Json<ApiResponse<MasterCatalog>>, AppError> {
     let source = path.source(query.revision);
-    let result = tokio::task::spawn_blocking(move || catalog(&state, &ctx, &source))
+    let result = tokio::task::spawn_blocking(move || catalog(state.as_ref(), &ctx, &source))
         .await
         .map_err(|_| AppError::InternalError("Master inspection failed".into()))??;
     Ok(Json(ApiResponse::success(result)))
 }
 
-pub async fn get_preview(
-    State(state): State<Arc<AppState>>,
+pub async fn get_preview<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
@@ -801,7 +799,7 @@ pub async fn get_preview(
     let source = path.source(query.revision);
     let id = path.master_id.ok_or(AppError::NotFound)?;
     let (status, cache_path) = tokio::task::spawn_blocking(move || {
-        let (master, source_path) = resolve_master(&state, &ctx, &source, &id)?;
+        let (master, source_path) = resolve_master(state.as_ref(), &ctx, &source, &id)?;
         let job = preview_job(&ctx, &master, source_path, &display)?;
         let path = job.cache_path.clone();
         Ok::<_, AppError>((generation_status(&state, job), path))
@@ -824,8 +822,8 @@ pub async fn get_preview(
     }
 }
 
-pub async fn download_fits(
-    State(state): State<Arc<AppState>>,
+pub async fn download_fits<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
@@ -833,7 +831,7 @@ pub async fn download_fits(
     let source = path.source(query.revision);
     let id = path.master_id.ok_or(AppError::NotFound)?;
     let (master, path) =
-        tokio::task::spawn_blocking(move || resolve_master(&state, &ctx, &source, &id))
+        tokio::task::spawn_blocking(move || resolve_master(state.as_ref(), &ctx, &source, &id))
             .await
             .map_err(|_| AppError::InternalError("Master download preparation failed".into()))??;
     serve_file(&path, "application/fits", Some(&master.label)).await
@@ -841,8 +839,8 @@ pub async fn download_fits(
 
 /// GET …/calibration-masters/{master}/fits/window: a rectangle of the master
 /// file that route downloads, for the inspector's pointer readout.
-pub async fn read_window(
-    State(state): State<Arc<AppState>>,
+pub async fn read_window<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path(path): Path<MasterPath>,
     Query(query): Query<MasterQuery>,
@@ -850,9 +848,10 @@ pub async fn read_window(
 ) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
     let source = path.source(query.revision);
     let id = path.master_id.ok_or(AppError::NotFound)?;
-    let (_, path) = tokio::task::spawn_blocking(move || resolve_master(&state, &ctx, &source, &id))
-        .await
-        .map_err(|_| AppError::InternalError("Master lookup failed".into()))??;
+    let (_, path) =
+        tokio::task::spawn_blocking(move || resolve_master(state.as_ref(), &ctx, &source, &id))
+            .await
+            .map_err(|_| AppError::InternalError("Master lookup failed".into()))??;
     crate::server::pixel_window::read(path, window).await
 }
 
@@ -885,8 +884,8 @@ pub(crate) async fn serve_file(
         .map_err(|_| AppError::InternalError("Could not serve master file".into()))
 }
 
-pub async fn post_generation_status(
-    State(state): State<Arc<AppState>>,
+pub async fn post_generation_status<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Json(request): Json<MasterStatusRequest>,
 ) -> Result<Json<ApiResponse<GenerationStatusBatch>>, AppError> {
@@ -900,7 +899,7 @@ pub async fn post_generation_status(
             .requests
             .into_iter()
             .map(|item| {
-                let result = resolve_master(&state, &ctx, &item.source, &item.master_id)
+                let result = resolve_master(state.as_ref(), &ctx, &item.source, &item.master_id)
                     .and_then(|(master, path)| preview_job(&ctx, &master, path, &item.display));
                 match result {
                     Ok(job) => generation_status(&state, job),

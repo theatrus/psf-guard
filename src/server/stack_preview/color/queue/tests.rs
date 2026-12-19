@@ -1,6 +1,7 @@
 //! Tests of the quick lane, stopping, and preparing a composition at its turn.
 
 use super::*;
+use crate::server::state::AppState;
 // Only the tests that run the stand-in rc-astro use these two.
 #[cfg(unix)]
 use crate::server::stack_preview::color::identity::color_rc_astro_chain_ids;
@@ -191,7 +192,7 @@ fn a_composition_whose_channel_tools_a_card_ran_runs_quickly() {
 
 #[test]
 fn a_running_quick_composition_is_not_named_as_holding_the_worker() {
-    let manager = crate::server::stack_preview::StackPreviewManager::new();
+    let manager = crate::server::stack_preview::StackPreviewManager::<AppState>::new();
     let running = running_color_job(&"c".repeat(64), StackJobState::Running);
     assert!(manager.insert_color(running.clone()));
     assert_eq!(

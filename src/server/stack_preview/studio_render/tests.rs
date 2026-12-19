@@ -227,12 +227,12 @@ impl Server {
         .unwrap();
     }
 
-    fn line(&self) -> &StudioRenderLine {
+    fn line(&self) -> &StudioRenderLine<AppState> {
         &self.state.jobs.stack_previews.studio_renders
     }
 
     fn documents(&self) -> StudioDocuments {
-        picture::documents(&self.state, &self.ctx).unwrap()
+        picture::documents(self.state.as_ref(), &self.ctx).unwrap()
     }
 
     fn fingerprints(&self) -> Vec<StackFingerprint> {
@@ -1441,7 +1441,7 @@ fn a_stores_name_follows_the_stacks_and_the_linear_steps() {
     let document = document();
     let id = server.save(&document);
     let store_of = |server: &Server, wanted: &Wanted| {
-        super::look(&server.state, &server.ctx, &id, wanted)
+        super::look(server.state.as_ref(), &server.ctx, &id, wanted)
             .unwrap()
             .plan
             .store
@@ -1522,7 +1522,7 @@ fn a_store_in_the_cameras_colors_is_prepared_again() {
     server.rendered(&id, PREVIEW);
     let store = server.stores(&id).remove(0);
     let ready = || {
-        super::look(&server.state, &server.ctx, &id, &Wanted::Newest)
+        super::look(server.state.as_ref(), &server.ctx, &id, &Wanted::Newest)
             .unwrap()
             .readiness
             .store_key

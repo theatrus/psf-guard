@@ -74,6 +74,7 @@ pub mod scoring_defaults;
 pub mod sky_coverage;
 pub mod sky_map_admin;
 pub mod spatial_scan;
+mod stack_host;
 pub mod stack_preview;
 pub mod stack_settings;
 pub mod star_detection_settings;

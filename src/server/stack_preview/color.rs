@@ -79,7 +79,6 @@ use std::sync::Arc;
 use crate::server::extract::DbContext;
 use psf_guard_api::error::AppError;
 // Shared with PSF Studio.
-use crate::server::state::AppState;
 use calibrate::RGB_ROLES;
 use inputs::cached_color_inputs;
 pub use psf_studio_core::color::{StackBackgroundExtraction, StackColorRole};

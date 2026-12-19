@@ -19,7 +19,7 @@ use super::{
     StackColorSource, StackNarrowbandPalette, TargetSources, COLOR_CHANNEL_TOOLS_VERSION,
     SEIZA_BACKGROUND_VERSION, STACK_COLOR_CACHE_VERSION,
 };
-use crate::server::state::AppState;
+use crate::server::stack_preview::host::StackHost;
 use psf_guard_api::error::AppError;
 use psf_studio_core::color::StackColorRole;
 use seiza_background::ProtectedRegion;
@@ -226,8 +226,8 @@ fn refused_rc_astro_steps(role: StackColorRole, follows_cards: bool, error: Stri
     })
 }
 
-pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve(
-    state: &AppState,
+pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: StackHost>(
+    state: &S,
     ctx: &crate::server::database_context::DatabaseContext,
     project_id: i32,
     request: &StackColorRequest,
@@ -235,8 +235,8 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve(
 ) -> Result<PreparedColorJob, AppError> {
     let prepared = prepare_color_job(
         ctx,
-        &state.astrometry,
-        &state.jobs.workers,
+        state.astrometry(),
+        state.workers(),
         project_id,
         request,
     )?;
@@ -263,8 +263,8 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve(
     match super::super::canvas_astrometry::ensure_in_job(state, &path, priority) {
         Ok(true) => prepare_color_job(
             ctx,
-            &state.astrometry,
-            &state.jobs.workers,
+            state.astrometry(),
+            state.workers(),
             project_id,
             request,
         ),

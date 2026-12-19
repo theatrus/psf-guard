@@ -82,7 +82,7 @@ impl Server {
     }
 
     fn documents(&self) -> StudioDocuments {
-        picture::documents(&self.state, &self.ctx).unwrap()
+        picture::documents(self.state.as_ref(), &self.ctx).unwrap()
     }
 
     /// Saves `document` as a new picture that uses `files`.

@@ -20,6 +20,7 @@
 //! changes a document in memory, and the picture is rendered by the job
 //! the render route queues.
 
+use crate::server::stack_preview::host::StackHost;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -36,7 +37,6 @@ use super::picture::{self, Draft, Wanted};
 use crate::auth_registry::unix_now;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::state::AppState;
 use crate::studio::{
     apply_edits, control_value, palettes_for, recipes_for, shown_controls, step_controls,
     tree_rows, Document, EditCommand, LayerRecord, LayerSource, MaskRecord, Place, Row, StageKind,
@@ -417,16 +417,15 @@ fn layer_edit(document: &Document, layer: &LayerRecord) -> RowEdit {
 
 /// The notes on the tools of a picture's steps, by step: a Linear tool
 /// the server cannot run, and a later tool that has not run or cannot.
-fn tool_notes(
-    state: &AppState,
+fn tool_notes<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     document_id: &str,
     wanted: &Wanted,
 ) -> Result<HashMap<Uuid, String>, AppError> {
     let looked = super::look(state, ctx, document_id, wanted)?;
     let mut notes = HashMap::new();
-    for (step, why) in
-        picture::unavailable_linear_tools(&looked.picture.document, &state.jobs.workers)
+    for (step, why) in picture::unavailable_linear_tools(&looked.picture.document, state.workers())
     {
         notes.insert(
             step,
@@ -642,8 +641,8 @@ async fn off_the_runtime<T: Send + 'static>(
 }
 
 /// A draft the server still has, or the 404 that asks for it again.
-fn kept_draft(
-    state: &AppState,
+fn kept_draft<S: StackHost>(
+    state: &S,
     database_id: &str,
     document_id: &str,
     sha: &str,
@@ -654,8 +653,7 @@ fn kept_draft(
         )));
     }
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .studio_renders
         .draft(database_id, document_id, sha)
         .ok_or_else(|| AppError::NotFoundMessage(super::DRAFT_GONE.into()))
@@ -663,8 +661,8 @@ fn kept_draft(
 
 /// The picture's record, read under the lock every Studio document
 /// request takes.
-fn record_of(
-    state: &AppState,
+fn record_of<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     id: &str,
 ) -> Result<DocumentRecord, AppError> {
@@ -674,7 +672,7 @@ fn record_of(
         )));
     }
     let _one_at_a_time = state
-        .studio
+        .studio()
         .documents_write
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -695,8 +693,8 @@ pub struct TreeQuery {
 }
 
 /// The tree of the document a request names.
-fn tree(
-    state: &AppState,
+fn tree<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     id: &str,
     revision: Option<u32>,
@@ -722,8 +720,8 @@ fn tree(
 }
 
 /// `GET /studio-documents/{id}/tree`
-pub async fn tree_route(
-    State(state): State<Arc<AppState>>,
+pub async fn tree_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<TreeQuery>,
@@ -731,7 +729,7 @@ pub async fn tree_route(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let answer = off_the_runtime(move || {
         tree(
-            &job_state,
+            job_state.as_ref(),
             &job_ctx,
             &id,
             query.revision,
@@ -774,8 +772,8 @@ const MAX_COMMANDS: usize = 512;
 /// `POST /studio-documents/{id}/edit`: applies commands to a revision or a
 /// draft, and keeps the result as a draft. Nothing is saved and nothing is
 /// rendered: the page asks the render route for the draft's picture.
-pub async fn edit_route(
-    State(state): State<Arc<AppState>>,
+pub async fn edit_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
     Json(body): Json<EditRequest>,
@@ -794,22 +792,21 @@ pub async fn edit_route(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let answer = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
-        let record = record_of(state, ctx, &id)?;
+        let record = record_of(state.as_ref(), ctx, &id)?;
         let wanted = match &body.base {
             Base::Revision(revision) => Wanted::Revision(*revision),
-            Base::Draft(sha) => Wanted::Draft(kept_draft(state, &ctx.id, &id, sha)?),
+            Base::Draft(sha) => Wanted::Draft(kept_draft(state.as_ref(), &ctx.id, &id, sha)?),
         };
-        let base = picture::load(state, ctx, &id, &wanted)?;
+        let base = picture::load(state.as_ref(), ctx, &id, &wanted)?;
         let (edited, commands) = apply_edits(&base.document, commands)
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
         let draft =
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .studio_renders
                 .keep_draft(&ctx.id, &id, Draft::new(edited));
         let before = rows_of(&base.document, &HashMap::new());
-        let notes = tool_notes(state, ctx, &id, &Wanted::Draft(draft.clone()));
+        let notes = tool_notes(state.as_ref(), ctx, &id, &Wanted::Draft(draft.clone()));
         let tree = tree_of(
             &record,
             &draft.document,
@@ -864,15 +861,15 @@ fn saved_by(access: Option<Extension<RequestAccess>>) -> String {
 /// web page changes none of them, and a revision that left them out would
 /// let the store delete files the picture still shows. 409 with the record
 /// as it is when another save arrived first, as PSF Studio's save answers.
-pub async fn save_route(
-    State(state): State<Arc<AppState>>,
+pub async fn save_route<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Json(body): Json<SaveRequest>,
 ) -> Result<Response, AppError> {
     let by = saved_by(access);
-    let draft = kept_draft(&state, &ctx.id, &id, &body.draft)?;
+    let draft = kept_draft(state.as_ref(), &ctx.id, &id, &body.draft)?;
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let saved = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
@@ -882,12 +879,12 @@ pub async fn save_route(
             )));
         }
         let _one_at_a_time = state
-            .studio
+            .studio()
             .documents_write
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        crate::server::studio_home::refuse_write_during_move(state, &ctx.id)?;
-        let store = picture::documents(state, ctx)?;
+        state.refuse_studio_write_during_move(&ctx.id)?;
+        let store = picture::documents(state.as_ref(), ctx)?;
         let record = store
             .record(&id)
             .map_err(|error| AppError::BadRequest(error.to_string()))?

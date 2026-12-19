@@ -104,6 +104,7 @@ pub struct UpkeepStatus {
 }
 
 impl CatalogWork for CatalogUpkeep {
+    type Host = AppState;
     type Queue = Queue;
     type Status = UpkeepStatus;
     type Item = Item;

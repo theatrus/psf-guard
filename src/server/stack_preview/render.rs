@@ -2,13 +2,14 @@
 //! older stretch release or an out-of-date color calibration rendered them.
 
 use super::*;
+use crate::server::stack_preview::host::StackHost;
 
 /// Whether a finished channel's card preview should be rendered again from
 /// its FITS: an older stretch release rendered it, or a one-shot-color
 /// stack's color calibration is out of date. The stack itself is current. A
 /// render that already failed at this stretch release is not tried again.
-pub(super) fn preview_needs_render(
-    state: &AppState,
+pub(super) fn preview_needs_render<S: StackHost>(
+    state: &S,
     ctx: &DatabaseContext,
     job_id: &str,
     group: &StackGroupStatus,
@@ -43,8 +44,8 @@ pub(super) fn preview_needs_render(
 /// `automatic` is false for a person's Build, which makes the job theirs;
 /// `color_defaults` replaces the job's stored defaults when given. Reads
 /// files, so call it off the async runtime where that matters.
-pub(super) fn queue_preview_render(
-    state: &Arc<AppState>,
+pub(super) fn queue_preview_render<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     finished: &StackPreviewJob,
     automatic: bool,
@@ -53,22 +54,19 @@ pub(super) fn queue_preview_render(
     let stale = finished
         .groups
         .iter()
-        .filter(|group| preview_needs_render(state, ctx, &finished.job_id, group))
+        .filter(|group| preview_needs_render(state.as_ref(), ctx, &finished.job_id, group))
         .map(|group| group.index)
         .collect::<Vec<_>>();
     if stale.is_empty()
-        || !state.jobs.stack_previews.begin_preview_render(
-            finished,
-            &stale,
-            automatic,
-            color_defaults,
-        )
+        || !state
+            .stack_previews()
+            .begin_preview_render(finished, &stale, automatic, color_defaults)
     {
         return None;
     }
     let job_id = finished.job_id.clone();
-    let cancel = state.jobs.stack_previews.track_job(&job_id);
-    let work = state.shutdown.hold(format!(
+    let cancel = state.stack_previews().track_job(&job_id);
+    let work = state.shutdown().hold(format!(
         "stack preview render for project {} (db={})",
         finished.project_id, finished.database_id
     ));
@@ -81,7 +79,7 @@ pub(super) fn queue_preview_render(
         job_id: job_id.clone(),
         stale,
     };
-    let submission = Submission::<RenderWork>::new(
+    let submission = Submission::<RenderWork<S>, S>::new(
         "a stack preview render",
         &spec,
         move |state, rendered| {
@@ -96,23 +94,19 @@ pub(super) fn queue_preview_render(
         let (job_id, cancel) = (job_id.clone(), cancel.clone());
         let database_id = ctx.id.clone();
         submission.finally(move |state, _| {
-            state.jobs.stack_previews.forget_job_of(&job_id, &cancel);
+            state.stack_previews().forget_job_of(&job_id, &cancel);
             drop(work);
             // Stopped for a person's work: render what is still out of date
             // again, after it.
-            if state.jobs.stack_previews.line.take_preempted(&job_id)
-                && !state.shutdown.is_stopping()
-                && let Some(finished) = state.jobs.stack_previews.get(&job_id)
+            if state.stack_previews().line.take_preempted(&job_id)
+                && !state.shutdown().is_stopping()
+                && let Some(finished) = state.stack_previews().get(&job_id)
                 && let Some(ctx) = state.get_database(&database_id)
             {
-                let automatic = state.jobs.stack_previews.is_automatic(&job_id);
+                let automatic = state.stack_previews().is_automatic(&job_id);
                 queue_preview_render(state, &ctx, &finished, automatic, None);
                 if automatic {
-                    state
-                        .jobs
-                        .stack_previews
-                        .line
-                        .move_ahead_of_automatic(&job_id);
+                    state.stack_previews().line.move_ahead_of_automatic(&job_id);
                 }
             }
         })
@@ -126,14 +120,14 @@ pub(super) fn queue_preview_render(
         Err(error) => {
             tracing::warn!(job_id, "Stack preview render could not be queued: {error}");
             finish_preview_render(state, ctx, &job_id);
-            state.jobs.stack_previews.forget_job_of(&job_id, &cancel);
+            state.stack_previews().forget_job_of(&job_id, &cancel);
         }
     }
-    state.jobs.stack_previews.get(&job_id)
+    state.stack_previews().get(&job_id)
 }
 
 /// A finished build's card previews rendered again from its FITS.
-pub(super) struct RenderWork;
+pub(super) struct RenderWork<S>(std::marker::PhantomData<fn() -> S>);
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct RenderSpec {
@@ -143,15 +137,16 @@ pub(super) struct RenderSpec {
     stale: Vec<usize>,
 }
 
-impl LineWork for RenderWork {
+impl<S: StackHost> LineWork for RenderWork<S> {
+    type Host = S;
     type Spec = RenderSpec;
     type Output = ();
     /// It reads the build's FITS from this server's stack cache and records
     /// each channel's progress on the build.
     const NEEDS: Needs = Needs::ThisServer;
 
-    fn execute(spec: RenderSpec, worker: &Worker<'_>) {
-        let state = worker.server();
+    fn execute(spec: RenderSpec, worker: &Worker<'_, S>) {
+        let state = &worker.server();
         let Some(ctx) = state.get_database(&spec.database_id) else {
             return;
         };
@@ -167,23 +162,23 @@ impl LineWork for RenderWork {
 /// Render each listed channel's card previews again from its FITS. A
 /// channel that cannot be rendered keeps the preview it had, says why on
 /// its card, and is not tried again at this stretch release.
-pub(super) fn render_stale_previews(
-    state: &Arc<AppState>,
+pub(super) fn render_stale_previews<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DatabaseContext,
     job_id: &str,
     stale: &[usize],
     cancel: &Stop,
 ) {
-    state.jobs.stack_previews.update(job_id, |job| {
+    state.stack_previews().update(job_id, |job| {
         job.state = StackJobState::Running;
     });
-    let priority = job_priority(state.jobs.stack_previews.is_automatic(job_id));
+    let priority = job_priority(state.stack_previews().is_automatic(job_id));
     let worker_policy = state.worker_policy();
     for &index in stale {
         if cancel.requested() {
             return;
         }
-        state.jobs.stack_previews.update(job_id, |job| {
+        state.stack_previews().update(job_id, |job| {
             job.groups[index].phase = PHASE_RENDERING.into();
         });
         let fits = fits_path(&ctx.stack_root, job_id, index);
@@ -204,7 +199,7 @@ pub(super) fn render_stale_previews(
                         .then(|| read_clipped(&clipped_path(&ctx.stack_root, job_id, index)))
                         .flatten();
                     render_group_previews(
-                        state,
+                        state.as_ref(),
                         ctx,
                         &ctx.stack_root,
                         job_id,
@@ -215,7 +210,7 @@ pub(super) fn render_stale_previews(
                 })
             });
         let revision = new_artifact_revision();
-        state.jobs.stack_previews.update(job_id, |job| {
+        state.stack_previews().update(job_id, |job| {
             let group = &mut job.groups[index];
             match &rendered {
                 Ok(()) => {
@@ -240,8 +235,8 @@ pub(super) fn render_stale_previews(
 /// new previews. Every channel is ready: the stack was finished before the
 /// render and still is, so the next Build reuses it. Color is not composed
 /// again: it never waited for the render, and its inputs did not change.
-pub(super) fn finish_preview_render(
-    state: &Arc<AppState>,
+pub(super) fn finish_preview_render<S: StackHost>(
+    state: &Arc<S>,
     ctx: &Arc<DatabaseContext>,
     job_id: &str,
 ) {
@@ -253,7 +248,7 @@ pub(super) fn finish_preview_render(
         }
         job.state = StackJobState::Completed;
     };
-    let Some(mut job) = state.jobs.stack_previews.get(job_id) else {
+    let Some(mut job) = state.stack_previews().get(job_id) else {
         return;
     };
     settle(&mut job);
@@ -267,5 +262,5 @@ pub(super) fn finish_preview_render(
     if let Err(error) = persist_latest_and_reapply(state, ctx, &job, !job.automatic) {
         tracing::warn!("Failed to persist latest stack preview index: {error}");
     }
-    state.jobs.stack_previews.update(job_id, settle);
+    state.stack_previews().update(job_id, settle);
 }

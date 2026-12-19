@@ -268,6 +268,7 @@ pub(crate) struct FlatMeasure;
 type Job = CatalogJob<FlatMeasure>;
 
 impl CatalogWork for FlatMeasure {
+    type Host = AppState;
     type Queue = Queue;
     type Status = FlatMeasureStatus;
     type Item = Scope;

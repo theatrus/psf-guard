@@ -277,10 +277,8 @@ no longer import from the server either.
 
 Open:
 
-- `stack_preview` still uses `AppState`. Its groups
-  ([Group the server's shared state](#group-the-servers-shared-state))
-  are the units a crate could take in place of the whole state, or a
-  trait as `director` has.
+- `stack_preview` still reaches the server's modules; its route handlers
+  take `AppState`. The steps for it follow the planner's below.
 
 Measured on 2026-12-18, before any of this is started. `director` has
 107 route handlers that take the whole `AppState` and 49 helpers that
@@ -390,6 +388,36 @@ to do it, in this order, a pull request each:
      `crate::sync_plugin::SyncContact`) or from `psf_guard_api`
      (`psf_guard_api::error::AppError`), and from `psf_stacking` for the
      stacking types `stack_preview` used to re-export.
+     Measured after the move on the same Mac, in the development profile
+     with a warm cache: one line in a function in
+     `crates/director/src/activation.rs` costs 44–52 s of
+     `cargo build --lib`, and one line in a function in
+     `src/server/stack_preview.rs` costs 39–52 s (70 s on 2026-12-15).
+     `cargo check --lib` takes 5 s for either.
+
+`stack_preview` is next. Measured on 2026-12-18: it has 61,000 lines, 48
+route handlers that take the whole `AppState` and 61 helpers that take
+it as an argument. Most of its reads of the state go to its own manager
+(`state.jobs.stack_previews`, 330); the rest go to the database map, the
+workers and their leases, the interactive-job guard, the scheduled
+refreshes, astrometry and shutdown. It imports from 11 server modules,
+most often `storage`, `database_context`, `job_line`, `handlers`,
+`workers::rc_astro` and `exposure_groups`.
+
+1. Done on 2026-12-18: a `StackHost` trait
+   (`server/stack_preview/host.rs`) holds every read above, and the
+   module's work types, line holders, `StackPreviewManager` and helpers
+   are generic over it. `AppState` is the one host
+   (`server/stack_host.rs`). The job line takes the server's type: a
+   line, its entries and its tasks are generic over it (`JobLine<H>`,
+   `Task<H>`, `Worker<'_, H>`), a line's dispatch rules are a trait
+   (`DispatchRules<H>`), and each kind of work names its server
+   (`LineWork::Host`, `CatalogWork::Host`). Leases and key holds stay one
+   type for every line. The route handlers still take `AppState`.
+2. Open: `job_line`, `storage`, `database_context` and the other server
+   modules `stack_preview` uses move below the server or behind the
+   trait, as they did for `director`; then the route handlers become
+   generic and `stack_preview` moves to its own crate.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

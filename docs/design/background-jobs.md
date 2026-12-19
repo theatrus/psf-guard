@@ -184,6 +184,7 @@ A job with one runner per catalog implements `CatalogWork`
 pub(crate) struct MyJob;
 
 impl CatalogWork for MyJob {
+    type Host = AppState;           // the server the job runs in
     type Queue = Queue;             // merged requests and retries
     type Status = MyJobStatus;      // what the status route answers
     type Item = Scope;              // one pass

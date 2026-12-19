@@ -17,7 +17,7 @@ use super::storage::{
 use super::{emission, StackColorCatalog, StackColorJob, StackColorRequest};
 use crate::file_body::file_body;
 use crate::server::extract::DbContext;
-use crate::server::state::AppState;
+use crate::server::stack_preview::host::StackHost;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::StatusCode;
@@ -28,7 +28,7 @@ use psf_guard_api::response::ApiResponse;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-impl StackPreviewManager {
+impl<S: StackHost> StackPreviewManager<S> {
     /// Whether another queued or running composition than `except` prepares
     /// the inputs `input_id` names.
     pub(super) fn color_inputs_in_flight(&self, input_id: &str, except: &str) -> bool {
@@ -101,8 +101,8 @@ pub(in crate::server::stack_preview) fn load_persisted_color_job(
         .map_err(|error| AppError::InternalError(format!("Invalid color manifest: {error}")))
 }
 
-pub async fn get_stack_color_catalog(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_color_catalog<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<StackColorCatalog>>, AppError> {
@@ -111,7 +111,7 @@ pub async fn get_stack_color_catalog(
     let targets = availability(&sources);
     let mut jobs = load_latest_colors(&ctx, project_id)?.jobs;
     for job in &mut jobs {
-        job.outdated_reason = color_job_outdated_reason(&ctx, &state.astrometry, job, &latest)?;
+        job.outdated_reason = color_job_outdated_reason(&ctx, state.astrometry(), job, &latest)?;
         job.outdated = job.outdated_reason.is_some();
     }
     jobs.sort_by(|left, right| {
@@ -133,8 +133,8 @@ pub async fn get_stack_color_catalog(
 /// `202` and that composition, which a client follows through `replaced_by`
 /// once it is prepared. While the target's channels are still building it
 /// waits for them, then composes from their new stacks.
-pub async fn start_stack_color(
-    State(state): State<Arc<AppState>>,
+pub async fn start_stack_color<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(request): Json<StackColorRequest>,
@@ -145,13 +145,13 @@ pub async fn start_stack_color(
     Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(job))))
 }
 
-pub async fn get_stack_color_job(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_color_job<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
 ) -> Result<Json<ApiResponse<StackColorJob>>, AppError> {
     super::super::validate_job_id(&job_id)?;
-    if let Some(job) = state.jobs.stack_previews.get_color(&job_id) {
+    if let Some(job) = state.stack_previews().get_color(&job_id) {
         if job.database_id != ctx.id || job.project_id != project_id {
             return Err(AppError::NotFound);
         }
@@ -164,7 +164,7 @@ pub async fn get_stack_color_job(
     if job.database_id != ctx.id || job.project_id != project_id {
         return Err(AppError::NotFound);
     }
-    let _ = state.jobs.stack_previews.insert_color(job.clone());
+    let _ = state.stack_previews().insert_color(job.clone());
     Ok(Json(ApiResponse::success(job)))
 }
 
@@ -181,8 +181,8 @@ pub async fn get_stack_color_image(
     stream_artifact(path, "image/png", None).await
 }
 
-pub async fn get_stack_color_continuum_artifact(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_color_continuum_artifact<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db, job, role, kind)): Path<(String, String, String, String)>,
 ) -> Result<Response, AppError> {

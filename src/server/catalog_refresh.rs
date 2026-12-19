@@ -47,6 +47,7 @@ pub(crate) enum Item {
 }
 
 impl CatalogWork for CatalogRefresh {
+    type Host = AppState;
     type Queue = Queue;
     type Status = ();
     type Item = Item;

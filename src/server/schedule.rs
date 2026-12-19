@@ -11,6 +11,8 @@
 //! The work a run starts belongs on the job machinery: a run decides what
 //! is due and asks a catalog job or a line for it.
 
+use crate::server::job_line::LineHost;
+#[cfg(test)]
 use crate::server::state::AppState;
 use std::future::Future;
 use std::sync::Arc;
@@ -19,17 +21,17 @@ use crate::schedule::{every_until, Every};
 
 /// Run `run` on the `when` timer until the server stops or its state is
 /// dropped. `name` identifies the timer in the log, as "automatic import".
-pub fn every<F, Fut>(
-    state: &Arc<AppState>,
+pub fn every<H: LineHost, F, Fut>(
+    state: &Arc<H>,
     name: &'static str,
     when: Every,
     run: F,
 ) -> tokio::task::JoinHandle<()>
 where
-    F: FnMut(Arc<AppState>) -> Fut + Send + 'static,
+    F: FnMut(Arc<H>) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    every_until(state, &state.shutdown, name, when, run)
+    every_until(state, state.shutdown(), name, when, run)
 }
 
 #[cfg(test)]

@@ -51,6 +51,7 @@ pub(crate) struct Queue {
 }
 
 impl CatalogWork for Arrivals {
+    type Host = AppState;
     type Queue = Queue;
     type Status = ();
     type Item = ();

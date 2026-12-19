@@ -24,7 +24,7 @@ use super::{
 use crate::concurrency::{ComputePool, Priority, Stop};
 use crate::server::database_context::DatabaseContext;
 use crate::server::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
-use crate::server::state::AppState;
+use crate::server::stack_preview::host::StackHost;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::osc::{self, OscMode, OscSplit};
 use serde::{Deserialize, Serialize};
@@ -575,20 +575,26 @@ pub struct OscChannels {
 
 /// What `GET …/stack-previews/osc` answers with, from `stacks`, the
 /// project's cards, when no split is pending.
+#[cfg(test)]
 pub fn view(
     ctx: &DatabaseContext,
     project_id: i32,
     stacks: &[LatestStackPreviewGroup],
 ) -> OscChannels {
-    view_with(ctx, project_id, stacks, &OscSplitLine::default())
+    view_with(
+        ctx,
+        project_id,
+        stacks,
+        &OscSplitLine::<crate::server::state::AppState>::default(),
+    )
 }
 
 /// [`view`], with each filter's pending or failed split from `line`.
-pub(super) fn view_with(
+pub(super) fn view_with<S: StackHost>(
     ctx: &DatabaseContext,
     project_id: i32,
     stacks: &[LatestStackPreviewGroup],
-    line: &OscSplitLine,
+    line: &OscSplitLine<S>,
 ) -> OscChannels {
     let modes = load_modes(ctx, project_id);
     let mut names: Vec<&str> = stacks
@@ -754,9 +760,10 @@ impl SplitStatuses {
 
 /// The splits a person started by choosing a mode: one runner per database,
 /// one filter's stacks at a time.
-pub(super) struct OscSplits;
+pub(super) struct OscSplits<S>(std::marker::PhantomData<fn() -> S>);
 
-impl CatalogWork for OscSplits {
+impl<S: StackHost> CatalogWork for OscSplits<S> {
+    type Host = S;
     type Queue = SplitQueue;
     type Status = SplitStatuses;
     type Item = SplitRequest;
@@ -764,7 +771,7 @@ impl CatalogWork for OscSplits {
     /// A stop ends the split before its next stack.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some(WAITED_FOR);
 
-    fn next(_: &AppState, _: &str, queue: &mut SplitQueue, _: Instant) -> Step<SplitRequest> {
+    fn next(_: &S, _: &str, queue: &mut SplitQueue, _: Instant) -> Step<SplitRequest> {
         match queue.pending.pop_front() {
             Some(request) => {
                 queue.running = Some(request.job_id.clone());
@@ -777,13 +784,7 @@ impl CatalogWork for OscSplits {
         }
     }
 
-    fn run(
-        state: &Arc<AppState>,
-        _: &str,
-        job: &CatalogJob<Self>,
-        request: SplitRequest,
-        stop: &Stop,
-    ) {
+    fn run(state: &Arc<S>, _: &str, job: &CatalogJob<Self>, request: SplitRequest, stop: &Stop) {
         run_split(state, job, &request, stop);
     }
 
@@ -808,14 +809,14 @@ impl CatalogWork for OscSplits {
 
 /// A job's publish: the stacks of the request's filter, each split on
 /// leased workers, with its progress in the job's status.
-struct JobRun<'a> {
-    state: &'a AppState,
-    job: &'a CatalogJob<OscSplits>,
+struct JobRun<'a, S: StackHost> {
+    state: &'a S,
+    job: &'a CatalogJob<OscSplits<S>>,
     request: &'a SplitRequest,
     stop: &'a Stop,
 }
 
-impl JobRun<'_> {
+impl<S: StackHost> JobRun<'_, S> {
     fn update(&self, edit: impl FnOnce(&mut OscSplitStatus)) {
         self.job.update(|status| {
             if let Some(split) = status.of(&self.request.job_id) {
@@ -825,13 +826,13 @@ impl JobRun<'_> {
     }
 }
 
-impl SplitRun for JobRun<'_> {
+impl<S: StackHost> SplitRun for JobRun<'_, S> {
     fn splits(&self, filter_name: &str) -> bool {
         filter_name == self.request.filter_name
     }
 
     fn stopped(&self) -> bool {
-        self.stop.requested() || self.state.shutdown.is_stopping()
+        self.stop.requested() || self.state.shutdown().is_stopping()
     }
 
     fn found(&self, stacks: usize) {
@@ -866,15 +867,15 @@ impl SplitRun for JobRun<'_> {
 /// Split the stacks of one filter, as a person's work, and record how it
 /// ended: a failure stays in the status for the card to show, and a split
 /// that ended well or was stopped leaves it.
-fn run_split(
-    state: &Arc<AppState>,
-    job: &CatalogJob<OscSplits>,
+fn run_split<S: StackHost>(
+    state: &Arc<S>,
+    job: &CatalogJob<OscSplits<S>>,
     request: &SplitRequest,
     stop: &Stop,
 ) {
     let _person = state.begin_named_interactive_job(WAITED_FOR);
     let run = JobRun {
-        state,
+        state: state.as_ref(),
         job,
         request,
         stop,
@@ -921,20 +922,28 @@ fn run_split(
 
 /// The split jobs of every database, and the projects whose build is
 /// publishing its cards, which splits their stacks as its last step.
-#[derive(Default)]
-pub(super) struct OscSplitLine {
-    catalogs: CatalogJobs<OscSplits>,
+pub(super) struct OscSplitLine<S: StackHost> {
+    catalogs: CatalogJobs<OscSplits<S>>,
     /// By database and project, how many builds are publishing.
     publishing: Mutex<HashMap<(String, i32), usize>>,
 }
 
+impl<S: StackHost> Default for OscSplitLine<S> {
+    fn default() -> Self {
+        Self {
+            catalogs: Default::default(),
+            publishing: Default::default(),
+        }
+    }
+}
+
 /// Marks a project as publishing a build's cards until dropped.
-pub(super) struct Publishing<'a> {
-    line: &'a OscSplitLine,
+pub(super) struct Publishing<'a, S: StackHost> {
+    line: &'a OscSplitLine<S>,
     key: (String, i32),
 }
 
-impl Drop for Publishing<'_> {
+impl<S: StackHost> Drop for Publishing<'_, S> {
     fn drop(&mut self) {
         let mut publishing = self.line.publishing();
         if let Some(count) = publishing.get_mut(&self.key) {
@@ -946,7 +955,7 @@ impl Drop for Publishing<'_> {
     }
 }
 
-impl OscSplitLine {
+impl<S: StackHost> OscSplitLine<S> {
     fn publishing(&self) -> std::sync::MutexGuard<'_, HashMap<(String, i32), usize>> {
         self.publishing
             .lock()
@@ -955,7 +964,7 @@ impl OscSplitLine {
 
     /// Mark the project as publishing a build's cards, for as long as the
     /// result lives.
-    pub(super) fn begin_publishing(&self, database_id: &str, project_id: i32) -> Publishing<'_> {
+    pub(super) fn begin_publishing(&self, database_id: &str, project_id: i32) -> Publishing<'_, S> {
         let key = (database_id.to_string(), project_id);
         *self.publishing().entry(key.clone()).or_default() += 1;
         Publishing { line: self, key }
@@ -973,7 +982,7 @@ impl OscSplitLine {
     /// the job's id.
     pub(super) fn start(
         &self,
-        state: &Arc<AppState>,
+        state: &Arc<S>,
         ctx: &Arc<DatabaseContext>,
         project_id: i32,
         filter_name: &str,
@@ -1073,6 +1082,7 @@ mod tests {
         StackGroupStatus, StackInputImage, StackScoringSettings, StackSkyOrientation,
     };
     use super::*;
+    use crate::server::state::AppState;
     use axum::extract::{Path as RoutePath, State};
     use axum::http::StatusCode;
     use axum::Json;
@@ -1233,7 +1243,7 @@ mod tests {
     #[test]
     fn a_split_job_splits_the_stacks_of_its_filter_and_no_other() {
         let (_temp, state, ctx, cards) = fixture();
-        let line = &state.jobs.stack_previews.osc_splits;
+        let line = &state.stack_previews().osc_splits;
         save_mode(&ctx, 1, "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
 
         let job_id = line.start(&state, &ctx, 1, "L-eXtreme");
@@ -1261,7 +1271,7 @@ mod tests {
     #[test]
     fn a_split_is_followed_in_the_view_and_stop_ends_it() {
         let (_temp, state, ctx, cards) = fixture();
-        let line = &state.jobs.stack_previews.osc_splits;
+        let line = &state.stack_previews().osc_splits;
         save_mode(&ctx, 1, "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
         let split_of = |name: &str| {
             view_with(&ctx, 1, &cards, line)
@@ -1310,7 +1320,7 @@ mod tests {
     #[test]
     fn a_failed_split_is_shown_with_the_saved_mode_until_the_next_split() {
         let (_temp, state, ctx, cards) = fixture();
-        let line = &state.jobs.stack_previews.osc_splits;
+        let line = &state.stack_previews().osc_splits;
         save_mode(&ctx, 1, "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
         let stack = super::super::fits_path(&ctx.stack_root, &cards[0].job_id, 0);
         let kept = stack.with_extension("kept");
@@ -1349,7 +1359,7 @@ mod tests {
     #[test]
     fn a_publishing_build_reads_as_a_running_split() {
         let (_temp, state, ctx, cards) = fixture();
-        let line = &state.jobs.stack_previews.osc_splits;
+        let line = &state.stack_previews().osc_splits;
         let publishing = line.begin_publishing(&ctx.id, 1);
         let view = view_with(&ctx, 1, &cards, line);
         assert_eq!(view.filters.len(), 2);
@@ -1472,13 +1482,13 @@ mod tests {
             }
             _ => panic!("a filter with no color stack is refused"),
         }
-        let line = &state.jobs.stack_previews.osc_splits;
+        let line = &state.stack_previews().osc_splits;
         let idle = || line.is_idle(&ctx.id);
         tokio::task::spawn_blocking({
             let (state, ctx) = (Arc::clone(&state), Arc::clone(&ctx));
             move || {
                 wait_until("the split ends", || {
-                    state.jobs.stack_previews.osc_splits.is_idle(&ctx.id)
+                    state.stack_previews().osc_splits.is_idle(&ctx.id)
                 })
             }
         })

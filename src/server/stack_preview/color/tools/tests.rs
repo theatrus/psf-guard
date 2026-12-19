@@ -5,6 +5,7 @@ use crate::server::stack_preview::color::sources::color_artifacts_exist;
 use crate::server::stack_preview::color::storage::color_input_fits_path;
 use crate::server::stack_preview::color::tests::*;
 use crate::server::stack_preview::color::*;
+use crate::server::state::AppState;
 
 // Only the tests that run the stand-in rc-astro use the imports below. Those
 // tests are Unix only.

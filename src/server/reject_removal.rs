@@ -206,6 +206,7 @@ pub(crate) struct PendingRun {
 }
 
 impl CatalogWork for RejectRemoval {
+    type Host = AppState;
     type Queue = Queue;
     type Status = RemovalJobStatus;
     type Item = PendingRun;

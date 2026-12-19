@@ -69,10 +69,13 @@ The stack line:
   waits, and the dispatcher leaves the lane to it, as the old semaphore's
   first-come order did. An artifact search is a person's entry in the line
   like a build.
-- **One dispatcher per lane, for every line.** `DispatchRules` names a
-  line, its lanes and how each entry runs (its priority, and whether
-  background work pauses for it). `JobLine::ensure_dispatching` starts the
-  lanes' dispatchers when work first joins.
+- **One dispatcher per lane, for every line.** A line's `DispatchRules`
+  implementation names the line, its lanes and how each entry runs (its
+  priority, and whether background work pauses for it).
+  `JobLine::ensure_dispatching` starts the lanes' dispatchers when work
+  first joins. A line, its entries and its tasks take the type of the
+  server they run on (`JobLine<H>`, `Task<H>`), so stack previews can run
+  on any server that implements their host trait.
 - **The line tracks each job.** From its request until it ends, a job has
   a stop flag and, when the journal keeps it, a journal record stored as
   JSON (`track`, `set_journal`, `journals`). A build is tracked while it is
@@ -418,6 +421,7 @@ implements `CatalogWork`:
 
 ```rust
 trait CatalogWork {
+    type Host: LineHost;            // the server the work runs in
     type Queue: Default + Send;     // merged requests, retries, paused work
     type Status: Default + Clone;   // progress for the status route
     type Item: Send;                // one unit of work

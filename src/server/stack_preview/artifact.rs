@@ -6,6 +6,7 @@ use super::{
     StackPreviewManager, MAX_REMEMBERED_JOBS,
 };
 use crate::file_body::file_body;
+use crate::server::stack_preview::host::StackHost;
 use axum::{
     extract::{Path, State},
     http::{
@@ -28,10 +29,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::{
-    db::Database,
-    server::{extract::DbContext, state::AppState},
-};
+use crate::{db::Database, server::extract::DbContext};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 
@@ -169,7 +167,7 @@ struct SampleGrid {
     values: Vec<f32>,
 }
 
-impl StackPreviewManager {
+impl<S: StackHost> StackPreviewManager<S> {
     fn get_artifact_search(&self, search_id: &str) -> Option<ArtifactSearchJob> {
         self.artifact_jobs.lock().unwrap().get(search_id).cloned()
     }
@@ -203,8 +201,8 @@ impl StackPreviewManager {
     }
 }
 
-pub async fn start_mono_artifact_search(
-    State(state): State<Arc<AppState>>,
+pub async fn start_mono_artifact_search<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
     Json(request): Json<ArtifactSearchRequest>,
@@ -252,8 +250,8 @@ pub async fn start_mono_artifact_search(
     start_prepared_search(state, &ctx, prepared)
 }
 
-pub async fn start_color_artifact_search(
-    State(state): State<Arc<AppState>>,
+pub async fn start_color_artifact_search<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, job_id)): Path<(String, String)>,
     Json(request): Json<ArtifactSearchRequest>,
@@ -279,8 +277,8 @@ pub async fn start_color_artifact_search(
     start_prepared_search(state, &ctx, prepared)
 }
 
-pub async fn get_artifact_search(
-    State(state): State<Arc<AppState>>,
+pub async fn get_artifact_search<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, search_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
@@ -293,8 +291,8 @@ pub async fn get_artifact_search(
     Ok(Json(ApiResponse::success(job)))
 }
 
-pub async fn get_artifact_crop(
-    State(state): State<Arc<AppState>>,
+pub async fn get_artifact_crop<S: StackHost>(
+    State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, search_id, image_id)): Path<(String, String, i32)>,
 ) -> Result<Response, AppError> {
@@ -321,14 +319,13 @@ pub async fn get_artifact_crop(
         .map_err(|error| AppError::InternalError(format!("Failed to serve artifact crop: {error}")))
 }
 
-fn start_prepared_search(
-    state: Arc<AppState>,
+fn start_prepared_search<S: StackHost>(
+    state: Arc<S>,
     ctx: &DbContext,
     prepared: PreparedSearch,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
     if let Some(mut existing) = state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .get_artifact_search(&prepared.public.search_id)
         && matches!(
             existing.state,
@@ -339,8 +336,7 @@ fn start_prepared_search(
     {
         refresh_result_grades(ctx, &mut existing)?;
         let _ = state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .insert_artifact_search(existing.clone());
         return Ok(Json(ApiResponse::success(existing)));
     }
@@ -352,15 +348,13 @@ fn start_prepared_search(
     {
         refresh_result_grades(ctx, &mut existing)?;
         let _ = state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .insert_artifact_search(existing.clone());
         return Ok(Json(ApiResponse::success(existing)));
     }
     let response = prepared.public.clone();
     if !state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .insert_artifact_search(response.clone())
     {
         return Err(AppError::BadRequest(format!(
@@ -396,12 +390,12 @@ fn refresh_result_grades(ctx: &DbContext, job: &mut ArtifactSearchJob) -> Result
     Ok(())
 }
 
-fn load_stack_job(
-    state: &Arc<AppState>,
+fn load_stack_job<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DbContext,
     job_id: &str,
 ) -> Result<StackPreviewJob, AppError> {
-    if let Some(job) = state.jobs.stack_previews.get(job_id) {
+    if let Some(job) = state.stack_previews().get(job_id) {
         return Ok(job);
     }
     let bytes = std::fs::read(super::manifest_path(&ctx.stack_root, job_id))
@@ -410,21 +404,20 @@ fn load_stack_job(
         .map_err(|error| AppError::InternalError(format!("Invalid stack manifest: {error}")))
 }
 
-fn load_color_job(
-    state: &Arc<AppState>,
+fn load_color_job<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DbContext,
     job_id: &str,
 ) -> Result<StackColorJob, AppError> {
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .get_color(job_id)
         .map(Ok)
         .unwrap_or_else(|| color::load_persisted_color_job(&ctx.stack_root, job_id))
 }
 
-fn load_color_stack_sources(
-    state: &Arc<AppState>,
+fn load_color_stack_sources<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DbContext,
     color_job: &StackColorJob,
 ) -> Result<Vec<StackSearchGroup>, AppError> {
@@ -643,19 +636,21 @@ fn prepare_search(
 
 /// A search waiting in the stack line, as a person's work: it reads and
 /// calibrates source frames on the stack worker.
-struct SearchTask {
+struct SearchTask<S> {
+    host: std::marker::PhantomData<fn() -> S>,
     prepared: PreparedSearch,
     /// The entry's stop flag, which the line tracks until the search ends.
     stop: crate::concurrency::Stop,
 }
 
-impl super::Task for SearchTask {
+impl<S: StackHost> super::Task<S> for SearchTask<S> {
     fn what(&self) -> &'static str {
         "an artifact search"
     }
 
-    fn run(self: Box<Self>, state: &Arc<AppState>, worker: &super::Worker<'_>) {
+    fn run(self: Box<Self>, state: &Arc<S>, worker: &super::Worker<'_, S>) {
         let SearchTask {
+            host: _,
             prepared,
             stop: own,
         } = *self;
@@ -665,14 +660,12 @@ impl super::Task for SearchTask {
             run_search(state, prepared, stop)
         }));
         state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .line
             .forget_if_current(&search_id, &own);
         if ran.is_err() {
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .update_artifact_search(&search_id, |job| {
                     job.state = ArtifactSearchState::Failed;
                     job.error = Some("The artifact search stopped unexpectedly.".into());
@@ -680,16 +673,14 @@ impl super::Task for SearchTask {
         }
     }
 
-    fn stopped(self: Box<Self>, state: &Arc<AppState>) {
+    fn stopped(self: Box<Self>, state: &Arc<S>) {
         let search_id = &self.prepared.public.search_id;
         state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .line
             .forget_if_current(search_id, &self.stop);
         state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_artifact_search(search_id, |job| {
                 job.state = ArtifactSearchState::Failed;
                 job.phase = "Stopped before it started".into();
@@ -700,36 +691,42 @@ impl super::Task for SearchTask {
 
 /// Queue the search in the stack line. A person is waiting on it: it goes
 /// ahead of automatic work, and stops an automatic build that is running.
-fn enqueue_search(state: Arc<AppState>, prepared: PreparedSearch) {
+fn enqueue_search<S: StackHost>(state: Arc<S>, prepared: PreparedSearch) {
     let search_id = prepared.public.search_id.clone();
     // Tracked, so Stop in the header reaches it by its id.
-    let stop = state.jobs.stack_previews.line.track(&search_id);
+    let stop = state.stack_previews().line.track(&search_id);
     let entry = super::Entry::new(
         search_id.as_str(),
         super::Lane::Main,
         stop.clone(),
-        Box::new(SearchTask { prepared, stop }),
+        Box::new(SearchTask {
+            host: std::marker::PhantomData::<fn() -> S>,
+            prepared,
+            stop,
+        }),
     )
     .tier(super::tier_of(false));
     super::submit_entry(&state, entry, None);
-    super::interrupt_automatic(&state);
+    super::interrupt_automatic(state.as_ref());
 }
 
-fn run_search(state: &Arc<AppState>, prepared: PreparedSearch, stop: &crate::concurrency::Stop) {
+fn run_search<S: StackHost>(
+    state: &Arc<S>,
+    prepared: PreparedSearch,
+    stop: &crate::concurrency::Stop,
+) {
     let search_id = prepared.public.search_id.clone();
     let database_id = prepared.public.database_id.clone();
     let stack_root = prepared.stack_root.clone();
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .update_artifact_search(&search_id, |job| {
             job.state = ArtifactSearchState::Running;
             job.phase = "Preparing source frames".into();
         });
     let result = run_search_inner(state, &prepared, stop);
     state
-        .jobs
-        .stack_previews
+        .stack_previews()
         .update_artifact_search(&search_id, |job| match result {
             Ok(results) => {
                 job.results = results;
@@ -743,7 +740,7 @@ fn run_search(state: &Arc<AppState>, prepared: PreparedSearch, stop: &crate::con
                 job.error = Some(error);
             }
         });
-    if let Some(job) = state.jobs.stack_previews.get_artifact_search(&search_id)
+    if let Some(job) = state.stack_previews().get_artifact_search(&search_id)
         && let Err(error) = persist_artifact_job(&stack_root, &job)
     {
         tracing::warn!("Failed to persist artifact search {search_id}: {error}");
@@ -751,8 +748,8 @@ fn run_search(state: &Arc<AppState>, prepared: PreparedSearch, stop: &crate::con
     tracing::info!("Artifact search {search_id} finished for database {database_id}");
 }
 
-fn run_search_inner(
-    state: &Arc<AppState>,
+fn run_search_inner<S: StackHost>(
+    state: &Arc<S>,
     prepared: &PreparedSearch,
     stop: &crate::concurrency::Stop,
 ) -> Result<Vec<ArtifactSearchResult>, String> {
@@ -778,8 +775,7 @@ fn run_search_inner(
     for group in &prepared.groups {
         let render_during_scan = group.sources.len() <= MAX_RESULTS_PER_GROUP;
         state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_artifact_search(&prepared.public.search_id, |job| {
                 job.phase = if render_during_scan {
                     format!("Scanning and rendering {} source frames", group.label)
@@ -878,15 +874,13 @@ fn run_search_inner(
                 )?;
             }
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .update_artifact_search(&prepared.public.search_id, |job| {
                     job.completed_work_units += if render_during_scan { 2 } else { 1 }
                 });
         }
         state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .update_artifact_search(&prepared.public.search_id, |job| {
                 job.phase = format!("Ranking {} source frames", group.label);
             });
@@ -897,7 +891,7 @@ fn run_search_inner(
         )?;
         if ranked.len() > MAX_RESULTS_PER_GROUP {
             state
-                .jobs.stack_previews
+                .stack_previews()
                 .update_artifact_search(&prepared.public.search_id, |job| {
                     job.notes.push(format!(
                         "{} shows the {MAX_RESULTS_PER_GROUP} strongest source matches out of {} frames",
@@ -909,8 +903,7 @@ fn run_search_inner(
         }
         if !render_during_scan {
             state
-                .jobs
-                .stack_previews
+                .stack_previews()
                 .update_artifact_search(&prepared.public.search_id, |job| {
                     job.phase = format!("Rendering {} source crops", group.label);
                 });
@@ -939,8 +932,7 @@ fn run_search_inner(
                     &original_path,
                 )?;
                 state
-                    .jobs
-                    .stack_previews
+                    .stack_previews()
                     .update_artifact_search(&prepared.public.search_id, |job| {
                         job.completed_work_units += 1
                     });
@@ -1422,12 +1414,12 @@ fn artifact_crop_path(stack_root: &FsPath, search_id: &str, image_id: i32) -> Pa
     artifact_dir(stack_root, search_id).join(format!("image-{image_id}.png"))
 }
 
-fn load_artifact_job(
-    state: &Arc<AppState>,
+fn load_artifact_job<S: StackHost>(
+    state: &Arc<S>,
     ctx: &DbContext,
     search_id: &str,
 ) -> Result<ArtifactSearchJob, AppError> {
-    if let Some(job) = state.jobs.stack_previews.get_artifact_search(search_id) {
+    if let Some(job) = state.stack_previews().get_artifact_search(search_id) {
         return Ok(job);
     }
     let bytes = std::fs::read(artifact_manifest_path(&ctx.stack_root, search_id))
@@ -1435,10 +1427,7 @@ fn load_artifact_job(
     let job = serde_json::from_slice::<ArtifactSearchJob>(&bytes).map_err(|error| {
         AppError::InternalError(format!("Invalid artifact search manifest: {error}"))
     })?;
-    let _ = state
-        .jobs
-        .stack_previews
-        .insert_artifact_search(job.clone());
+    let _ = state.stack_previews().insert_artifact_search(job.clone());
     Ok(job)
 }
 
@@ -1457,6 +1446,7 @@ fn persist_artifact_job(stack_root: &FsPath, job: &ArtifactSearchJob) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::state::AppState;
     use psf_stacking::stacking::StackFrameDecision;
     use seiza_stacking::LinearImage;
 
@@ -1486,8 +1476,7 @@ mod tests {
             error: None,
         };
         assert!(state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .insert_artifact_search(public.clone()));
         PreparedSearch {
             public,
@@ -1506,18 +1495,18 @@ mod tests {
         ));
         // The worker is busy: the search waits in line, listed with its
         // place.
-        let busy = state.jobs.stack_previews.line.reserve_main().await;
+        let busy = state.stack_previews().line.reserve_main().await;
         let prepared = queued_search(&state, "s1");
         enqueue_search(Arc::clone(&state), prepared);
-        let under_way = state.jobs.stack_previews.artifact_searches_under_way();
+        let under_way = state.stack_previews().artifact_searches_under_way();
         assert_eq!(under_way.len(), 1);
         assert_eq!(under_way[0].1, Some(0), "first in line");
 
-        assert!(state.jobs.stack_previews.request_cancel("s1"));
+        assert!(state.stack_previews().request_cancel("s1"));
         drop(busy);
         let started = std::time::Instant::now();
         loop {
-            let job = state.jobs.stack_previews.get_artifact_search("s1").unwrap();
+            let job = state.stack_previews().get_artifact_search("s1").unwrap();
             if job.state != ArtifactSearchState::Queued {
                 assert_eq!(job.state, ArtifactSearchState::Failed);
                 assert_eq!(job.error.as_deref(), Some("Stopped."));
@@ -1530,8 +1519,7 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         assert!(state
-            .jobs
-            .stack_previews
+            .stack_previews()
             .artifact_searches_under_way()
             .is_empty());
     }
