@@ -469,7 +469,7 @@ fn stretched(
 }
 
 fn write_png(image: &image::GrayImage, path: &Path) -> Result<()> {
-    let temporary = crate::server::preview_queue::temp_path(path);
+    let temporary = crate::preview_generation::temp_path(path);
     let written = image
         .save_with_format(&temporary, image::ImageFormat::Png)
         .map_err(anyhow::Error::from)
@@ -566,7 +566,7 @@ fn median_of(planes: &[Plane]) -> Plane {
 }
 
 fn write_median(path: &Path, plane: &Plane) -> Result<()> {
-    let temporary = crate::server::preview_queue::temp_path(path);
+    let temporary = crate::preview_generation::temp_path(path);
     let written = (|| -> Result<()> {
         let mut file = std::io::BufWriter::new(std::fs::File::create(&temporary)?);
         file.write_all(MEDIAN_MAGIC)?;

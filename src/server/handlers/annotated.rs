@@ -134,7 +134,7 @@ pub struct GenerationStatusRequest {
 #[derive(Debug, Serialize)]
 pub struct GenerationStatusBatch {
     /// Parallel to the request's `requests`.
-    pub statuses: Vec<crate::server::preview_queue::GenerationStatus>,
+    pub statuses: Vec<crate::preview_generation::GenerationStatus>,
 }
 
 pub(super) const MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH: usize = 8;
@@ -257,7 +257,7 @@ pub(super) fn status_for_item(
     lookup: &GenerationStatusLookup<'_>,
     delayed_probe: crate::server::database_context::DelayedFileProbe,
     canonical_roots: &mut Option<Vec<PathBuf>>,
-) -> crate::server::preview_queue::GenerationStatus {
+) -> crate::preview_generation::GenerationStatus {
     use crate::server::preview_queue::{GenJob, GenKind, GenerationState, GenerationStatus};
 
     let err = |msg: &str| GenerationStatus {
@@ -353,9 +353,7 @@ pub(super) fn status_for_item(
                     GenKind::Preview {
                         midtone,
                         shadow,
-                        max_dimensions: crate::server::preview_queue::max_dimensions_for_size(
-                            &size,
-                        ),
+                        max_dimensions: crate::preview_generation::max_dimensions_for_size(&size),
                         color,
                     },
                 ),

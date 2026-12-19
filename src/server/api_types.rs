@@ -151,7 +151,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::server::handlers::newest_lights::NewestLight>(),
             declaration::<crate::server::handlers::newest_lights::NightFrame>(),
             declaration::<crate::server::handlers::newest_lights::FrameNumbers>(),
-            declaration::<crate::server::preview_queue::GenerationStatus>(),
+            declaration::<crate::preview_generation::GenerationStatus>(),
             declaration::<crate::server::api::SequenceAnalysisQuery>(),
             declaration::<seiza_satellites::PixelPoint>(),
             declaration::<seiza_satellites::PixelSegment>(),
@@ -327,7 +327,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::astrometry::AstrometryAnalysis>(),
             declaration::<crate::server::api::BatchGradeEntry>(),
             declaration::<crate::server::api::BatchGradeResponse>(),
-            declaration::<crate::server::preview_queue::GenerationState>(),
+            declaration::<crate::preview_generation::GenerationState>(),
         ]],
     ),
     (

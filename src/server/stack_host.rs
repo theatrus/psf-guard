@@ -93,7 +93,7 @@ impl StackHost for AppState {
         &self,
         cache_path: &Path,
         source_path: &Path,
-    ) -> Option<crate::server::preview_queue::GenerationStatus> {
+    ) -> Option<crate::preview_generation::GenerationStatus> {
         self.image_previews
             .queue
             .status_for_source(cache_path, source_path)

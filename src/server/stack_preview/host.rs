@@ -28,7 +28,7 @@ pub trait StackHost:
         &self,
         cache_path: &std::path::Path,
         source_path: &std::path::Path,
-    ) -> Option<crate::server::preview_queue::GenerationStatus>;
+    ) -> Option<crate::preview_generation::GenerationStatus>;
     /// Held while a Studio picture is written, so writes do not overlap.
     fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()>;
     /// The color processing a new color preview starts from.

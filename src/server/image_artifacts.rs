@@ -452,8 +452,8 @@ pub(crate) fn generating_response() -> Response {
         StatusCode::ACCEPTED,
         [(CACHE_CONTROL, "no-store")],
         Json(ApiResponse::success(
-            crate::server::preview_queue::GenerationStatus {
-                state: crate::server::preview_queue::GenerationState::Generating,
+            crate::preview_generation::GenerationStatus {
+                state: crate::preview_generation::GenerationState::Generating,
                 error: None,
             },
         )),

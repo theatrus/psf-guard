@@ -766,7 +766,7 @@ pub(crate) fn master_preview_job(
         kind: GenKind::CalibrationMaster {
             midtone,
             shadow,
-            max_dimensions: crate::server::preview_queue::max_dimensions_for_size(size),
+            max_dimensions: crate::preview_generation::max_dimensions_for_size(size),
         },
         encoding: crate::preview_format::PreviewEncoding::png(),
     })

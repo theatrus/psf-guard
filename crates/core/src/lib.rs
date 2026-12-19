@@ -34,6 +34,7 @@ pub mod photometry;
 pub mod pixel_window;
 pub mod pixinsight;
 pub mod preview_format;
+pub mod preview_generation;
 pub mod processing_setups;
 pub mod remote_audit;
 pub mod remote_upload_response;

@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::sync::ChangedAcquiredImage;
 use crate::db_registry::DbEntry;
-use crate::server::preview_queue::GenerationState;
+use crate::preview_generation::GenerationState;
 use rusqlite::Connection;
 use std::io::Write;
 use std::path::Path as FsPath;

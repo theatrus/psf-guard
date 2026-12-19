@@ -393,7 +393,7 @@ pub(crate) struct StatusQuery<'a> {
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "StudioRenderStatus")]
 pub struct RenderStatus {
-    pub state: crate::server::preview_queue::GenerationState,
+    pub state: crate::preview_generation::GenerationState,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
@@ -711,7 +711,7 @@ impl<S: StackHost> StudioRenderLine<S> {
             place,
             save_to_project,
         } = query;
-        use crate::server::preview_queue::GenerationState;
+        use crate::preview_generation::GenerationState;
         let looked = look(state.as_ref(), ctx, document_id, wanted)?;
         let revision = match looked.picture.source {
             Source::Revision(revision) => Some(revision),

@@ -55,7 +55,7 @@ pub async fn get_image_preview(
             kind: crate::server::preview_queue::GenKind::Preview {
                 midtone,
                 shadow,
-                max_dimensions: crate::server::preview_queue::max_dimensions_for_size(size),
+                max_dimensions: crate::preview_generation::max_dimensions_for_size(size),
                 color,
             },
             encoding: state.image_previews.encoding(),
@@ -106,7 +106,7 @@ pub async fn get_image_preview(
         kind: crate::server::preview_queue::GenKind::Preview {
             midtone,
             shadow,
-            max_dimensions: crate::server::preview_queue::max_dimensions_for_size(size),
+            max_dimensions: crate::preview_generation::max_dimensions_for_size(size),
             color,
         },
         encoding: state.image_previews.encoding(),

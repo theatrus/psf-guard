@@ -256,7 +256,7 @@ async fn star_marks<S: StackHost>(
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
             render_atomically(&source, &token, &destination, |temporary| {
-                crate::server::preview_queue::generate_annotated(
+                crate::preview_generation::generate_annotated(
                     &source, temporary, &size, max_stars, encoding,
                 )
             })
