@@ -67,6 +67,9 @@ impl ServerSettings for AppState {
     fn database_management_allowed(&self) -> bool {
         self.access.database_management_allowed()
     }
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
+        crate::server::registry_edits::require_database_management_allowed(self)
+    }
     fn registry_path(&self) -> Option<std::path::PathBuf> {
         self.registry.path.read().unwrap().clone()
     }
@@ -212,9 +215,6 @@ impl StudioFolders for AppState {
     }
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots {
         &self.storage_roots
-    }
-    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
-        crate::server::registry_edits::require_database_management_allowed(self)
     }
 }
 

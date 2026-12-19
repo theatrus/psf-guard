@@ -162,6 +162,9 @@ impl ServerSettings for TestHost {
     fn database_management_allowed(&self) -> bool {
         true
     }
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
+        Ok(())
+    }
     fn registry_path(&self) -> Option<PathBuf> {
         self.registry.path.read().unwrap().clone()
     }

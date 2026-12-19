@@ -59,8 +59,8 @@ pub trait StudioSignIn: Send + Sync + 'static {
 }
 
 /// What the Studio folder routes need from a server: its Studio state and
-/// storage folders, with core's registry file, person's-work guard and
-/// shutdown hold for the move.
+/// storage folders, with core's registry file, database-management gate,
+/// person's-work guard and shutdown hold for the move.
 pub trait StudioFolders:
     StudioHost
     + psf_guard_core::host::InteractiveWork
@@ -71,6 +71,4 @@ pub trait StudioFolders:
     /// The server's cache, stack and calibration folders, which a Studio
     /// folder may not overlap.
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots;
-    /// Refuses unless this server lets people choose server folders.
-    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError>;
 }
