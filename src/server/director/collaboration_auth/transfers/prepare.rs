@@ -318,7 +318,7 @@ pub(super) fn manifest(
             }
             for (_, (image, target, _)) in &rows {
                 let path = evidence::saved_path(catalog, image, target)?;
-                let fingerprint = crate::server::stack_preview::source_fingerprint(&path);
+                let fingerprint = psf_stacking::stacking::source_fingerprint(&path);
                 if entry
                     .group
                     .frames

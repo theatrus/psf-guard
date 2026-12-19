@@ -251,7 +251,7 @@ pub(crate) trait Host: Send + Sync + 'static {
     ) -> std::collections::BTreeMap<String, crate::server::rig_plugins::SyncContact>;
     /// The live Target Scheduler sync of database `slug`, when one is
     /// running.
-    fn sync_live(&self, slug: &str, now_ms: u64) -> Option<crate::server::sync_sequence::SyncLive>;
+    fn sync_live(&self, slug: &str, now_ms: u64) -> Option<crate::sync_sequence::SyncLive>;
     /// Whether the person stopped the Target Scheduler sync of database
     /// `slug`.
     fn ts_sync_stopped(&self, slug: &str) -> bool;
@@ -366,9 +366,9 @@ impl Host for AppState {
     ) -> std::collections::BTreeMap<String, crate::server::rig_plugins::SyncContact> {
         self.remote.sync_contacts.for_catalog(catalog_id)
     }
-    fn sync_live(&self, slug: &str, now_ms: u64) -> Option<crate::server::sync_sequence::SyncLive> {
+    fn sync_live(&self, slug: &str, now_ms: u64) -> Option<crate::sync_sequence::SyncLive> {
         let catalog = AppState::get_database(self, slug)?;
-        crate::server::sync_sequence::SyncLive::for_catalog(self, &catalog, now_ms)
+        crate::server::sync_sequence::sync_live(self, &catalog, now_ms)
     }
     fn ts_sync_stopped(&self, slug: &str) -> bool {
         self.jobs.ts_sync.stopped(slug)
@@ -495,7 +495,7 @@ impl<H: Host> Host for Arc<H> {
     ) -> std::collections::BTreeMap<String, crate::server::rig_plugins::SyncContact> {
         (**self).sync_contacts_for(catalog_id)
     }
-    fn sync_live(&self, slug: &str, now_ms: u64) -> Option<crate::server::sync_sequence::SyncLive> {
+    fn sync_live(&self, slug: &str, now_ms: u64) -> Option<crate::sync_sequence::SyncLive> {
         (**self).sync_live(slug, now_ms)
     }
     fn ts_sync_stopped(&self, slug: &str) -> bool {

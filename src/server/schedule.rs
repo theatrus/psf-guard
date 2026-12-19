@@ -11,35 +11,11 @@
 //! The work a run starts belongs on the job machinery: a run decides what
 //! is due and asks a catalog job or a line for it.
 
+use crate::server::state::AppState;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
 
-use crate::server::state::AppState;
-
-/// When a timed task runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Every {
-    /// The wait before the first run.
-    pub first: Duration,
-    /// The wait between the end of one run and the start of the next.
-    pub then: Duration,
-}
-
-impl Every {
-    /// Every `period`, the first run one period after the start.
-    pub const fn period(period: Duration) -> Self {
-        Self {
-            first: period,
-            then: period,
-        }
-    }
-
-    /// The first run after `first`, then every `then`.
-    pub const fn after(first: Duration, then: Duration) -> Self {
-        Self { first, then }
-    }
-}
+pub use crate::schedule::{every_until, Every};
 
 /// Run `run` on the `when` timer until the server stops or its state is
 /// dropped. `name` identifies the timer in the log, as "automatic import".
@@ -56,48 +32,11 @@ where
     every_until(state, &state.shutdown, name, when, run)
 }
 
-/// [`every`] for any shared state, such as the planner's host, which stops
-/// when `shutdown` does or when `state` is dropped.
-pub fn every_until<S, F, Fut>(
-    state: &Arc<S>,
-    shutdown: &Arc<crate::server::shutdown::Shutdown>,
-    name: &'static str,
-    when: Every,
-    mut run: F,
-) -> tokio::task::JoinHandle<()>
-where
-    S: Send + Sync + 'static,
-    F: FnMut(Arc<S>) -> Fut + Send + 'static,
-    Fut: Future<Output = ()> + Send + 'static,
-{
-    let shutdown = Arc::clone(shutdown);
-    let state = Arc::downgrade(state);
-    tokio::spawn(async move {
-        let mut wait = when.first;
-        loop {
-            if !shutdown.sleep(wait).await {
-                return;
-            }
-            wait = when.then;
-            let Some(live) = state.upgrade() else {
-                return;
-            };
-            if let Err(error) = tokio::spawn(run(live)).await
-                && error.is_panic()
-            {
-                tracing::error!(
-                    "The {name} timer's run panicked; it runs again in {:?}",
-                    when.then
-                );
-            }
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     fn state() -> Arc<AppState> {
         Arc::new(AppState::new_for_test(

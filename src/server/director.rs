@@ -266,11 +266,11 @@ pub(crate) fn spawn_site_forecasts<S: Host>(state: &Arc<S>) {
 
 /// Keep the night plans someone read lately current.
 pub(crate) fn spawn_night_plan_refresh<S: Host>(state: &Arc<S>) {
-    crate::server::schedule::every_until(
+    crate::schedule::every_until(
         state,
         state.shutdown(),
         "night plan refresh",
-        crate::server::schedule::Every::period(night_plans::REFRESH_EVERY),
+        crate::schedule::Every::period(night_plans::REFRESH_EVERY),
         night_plans::refresh_kept::<S>,
     );
 }
@@ -278,11 +278,11 @@ pub(crate) fn spawn_night_plan_refresh<S: Host>(state: &Arc<S>) {
 /// Send each rig's plan for tonight before dusk at its site, while that
 /// alert is on.
 pub(crate) fn spawn_tonights_plan_alerts<S: Host>(state: &Arc<S>) {
-    crate::server::schedule::every_until(
+    crate::schedule::every_until(
         state,
         state.shutdown(),
         "tonight's plan alerts",
-        crate::server::schedule::Every::period(night_plans::tonights_plan::LOOK_EVERY),
+        crate::schedule::Every::period(night_plans::tonights_plan::LOOK_EVERY),
         night_plans::tonights_plan::look::<S>,
     );
 }
@@ -1372,7 +1372,7 @@ pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaratio
         declaration::<psf_guard_director_core::program::Control>(),
         declaration::<psf_guard_director_meta::catalog::ProjectMapping>(),
         declaration::<psf_guard_director_core::priority::Provenance>(),
-        declaration::<crate::server::sync_sequence::RecentEvents>(),
+        declaration::<crate::sync_sequence::RecentEvents>(),
         declaration::<psf_guard_director_meta::activation::RemotePush>(),
         declaration::<psf_guard_director_meta::rig_removal::RemovalBlocker>(),
         declaration::<psf_guard_director_core::priority::ResolvedPolicy>(),
@@ -1390,13 +1390,13 @@ pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaratio
         declaration::<psf_guard_director_meta::preferences::SchedulingOverrides>(),
         declaration::<psf_guard_director_meta::preferences::SchedulingValues>(),
         declaration::<psf_guard_director_core::priority::Scope>(),
-        declaration::<crate::server::sync_sequence::SequenceActivity>(),
-        declaration::<crate::server::sync_sequence::SequenceStatus>(),
+        declaration::<crate::sync_sequence::SequenceActivity>(),
+        declaration::<crate::sync_sequence::SequenceStatus>(),
         declaration::<psf_guard_director_meta::site_forecast::SiteForecast>(),
         declaration::<psf_guard_director_meta::site_profile::SiteProfile>(),
         declaration::<psf_guard_director_meta::profile::SkyQuality>(),
         declaration::<psf_guard_director_meta::profile::Source>(),
-        declaration::<crate::server::sync_sequence::SyncLive>(),
+        declaration::<crate::sync_sequence::SyncLive>(),
         declaration::<psf_guard_director_core::night::TargetNight>(),
         declaration::<psf_guard_director_core::night::TargetSample>(),
         declaration::<psf_guard_director_meta::plan::TemplateChoice>(),

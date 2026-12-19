@@ -53,8 +53,8 @@ pub use overview::{get_overall_stats, get_projects_overview, get_targets_overvie
 use quality_scan_routes::quality_scan_source;
 pub(crate) use quality_scan_routes::{
     filename_from_metadata, matching_pixel_analysis, merge_astrometry_metrics,
-    merge_photometric_signals, merge_spatial_metrics, rotator_position_from_metadata, row_facts,
-    scan_target, stored_entry_for, SolvedLight,
+    merge_photometric_signals, merge_spatial_metrics, row_facts, scan_target, stored_entry_for,
+    SolvedLight,
 };
 pub use quality_scan_routes::{get_spatial_scan_progress, start_spatial_scan};
 pub use sequence::{analyze_sequence, get_image_quality};
