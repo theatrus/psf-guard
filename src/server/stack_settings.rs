@@ -3,7 +3,7 @@
 //! integrates its frames with, and which of its passes run on the GPU.
 
 use crate::db_registry::{DbRegistry, StackAutomationSettings};
-use crate::server::handlers::{require_registry_path, update_registry};
+use crate::server::registry_edits::{require_registry_path, update_registry};
 use crate::server::stack_preview::automatic::{
     self, AutomationPolicy, MAX_DELAY_MINUTES, MAX_NEW_CHANNEL_WINDOW_DAYS,
 };

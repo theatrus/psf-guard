@@ -28,7 +28,7 @@ use std::sync::Arc;
 use crate::db_registry::DbRegistry;
 use crate::server::{
     calibration_settings::{catalog_rigs, rig_detail, rig_key, MAX_RIG_NAME},
-    handlers::{require_registry_path, update_registry},
+    registry_edits::{require_registry_path, update_registry},
     state::AppState,
 };
 use crate::star_detection::nina_profile;

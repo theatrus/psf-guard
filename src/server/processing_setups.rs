@@ -24,7 +24,8 @@ use crate::processing_setups::{
     ProcessingSetupKind, ProcessingSetupRecord, ProcessingSetupsRegistry,
 };
 use crate::server::{
-    handlers::require_registry_path, stack_preview::color::StackColorProcessing, state::AppState,
+    registry_edits::require_registry_path, stack_preview::color::StackColorProcessing,
+    state::AppState,
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;

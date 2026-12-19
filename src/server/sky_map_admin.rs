@@ -19,7 +19,7 @@ use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
-use crate::server::handlers::{require_database_management_allowed, update_registry};
+use crate::server::registry_edits::{require_database_management_allowed, update_registry};
 use crate::server::state::AppState;
 use crate::sky_map_install::{self as install, Set, Source};
 use crate::sky_maps;

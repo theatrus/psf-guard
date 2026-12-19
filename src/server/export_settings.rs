@@ -13,7 +13,7 @@ use crate::commands::export::wbpp::WbppOptions;
 use crate::commands::export::ExportLayout;
 use crate::db_registry::{DbRegistry, ExportSettings};
 use crate::server::{
-    handlers::{require_registry_path, update_registry},
+    registry_edits::{require_registry_path, update_registry},
     state::AppState,
 };
 use psf_guard_api::error::AppError;

@@ -63,6 +63,7 @@ pub mod quality_arrival;
 pub mod quality_backfill;
 pub mod quality_scan_work;
 pub mod quality_scans;
+pub mod registry_edits;
 pub mod reject_removal;
 pub mod remote_sync;
 pub mod remote_upload;

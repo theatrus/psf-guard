@@ -24,7 +24,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use crate::{
     db_registry::{DbRegistry, PeerEntry},
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
-    server::{handlers::require_registry_path, state::AppState},
+    server::{registry_edits::require_registry_path, state::AppState},
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;

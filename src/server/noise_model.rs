@@ -17,7 +17,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::remote_work::noise_model::{self, install, Config, Installed, Model};
-use crate::server::handlers::{require_database_management_allowed, update_registry};
+use crate::server::registry_edits::{require_database_management_allowed, update_registry};
 use crate::server::state::{AppState, InteractiveJobGuard};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;

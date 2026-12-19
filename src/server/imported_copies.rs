@@ -19,7 +19,7 @@ use crate::commands::reject_removal::RemovedFrame;
 use crate::imported_copies::{self, FoldOutcome, FoldPlan, Keepers};
 use crate::scheduler_connection::open_scheduler_connection;
 use crate::server::extract::DbContext;
-use crate::server::handlers::require_database_management_allowed;
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;

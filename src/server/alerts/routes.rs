@@ -14,7 +14,7 @@ use super::{
     MIN_BAD_FRAMES,
 };
 use crate::db_registry::DbRegistry;
-use crate::server::handlers::{require_registry_path, update_registry};
+use crate::server::registry_edits::{require_registry_path, update_registry};
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;

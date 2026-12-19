@@ -13,7 +13,7 @@ use crate::scheduler_connection::{
 };
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::require_database_management_allowed;
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use axum::extract::{Path, State};
 use axum::Json;

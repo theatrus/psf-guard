@@ -30,7 +30,7 @@ use crate::remote_work::protocol::{
 use psf_guard_api::response::ApiResponse;
 
 use crate::auth_registry::AccessRole;
-use crate::server::handlers::{require_database_management_allowed, update_registry};
+use crate::server::registry_edits::{require_database_management_allowed, update_registry};
 use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;

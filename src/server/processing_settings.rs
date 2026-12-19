@@ -1,7 +1,7 @@
 //! Shared processing defaults and explicit database overrides. Legacy
 //! registrations retain their choices; newly added databases inherit.
 use super::{
-    handlers::{require_database_management_allowed, require_registry_path},
+    registry_edits::{require_database_management_allowed, require_registry_path},
     state::AppState,
 };
 use crate::db_registry::{DbRegistry, ProcessingDefaults, ProcessingOverrides};

@@ -4,7 +4,7 @@
 //! backup API.
 
 use super::{
-    handlers::{require_database_management_allowed, require_registry_path},
+    registry_edits::{require_database_management_allowed, require_registry_path},
     state::AppState,
 };
 use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};

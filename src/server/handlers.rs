@@ -2,6 +2,7 @@ use crate::nina_metadata::filename_from_metadata;
 use crate::server::frame_files::*;
 use crate::server::image_artifacts::*;
 use crate::server::quality_scan_work::*;
+use crate::server::registry_edits::*;
 pub use annotated::{
     get_annotated_image, get_psf_visualization, post_generation_status, GenStatusItem,
     GenerationStatusBatch, GenerationStatusRequest, PsfMultiOptions,

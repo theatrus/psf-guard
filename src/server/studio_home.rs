@@ -25,7 +25,7 @@ use crate::auth_registry::unix_now;
 use crate::config::StorageRoots;
 use crate::db_registry::DbRegistry;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{require_database_management_allowed, require_registry_path};
+use crate::server::registry_edits::{require_database_management_allowed, require_registry_path};
 use crate::server::state::AppState;
 use crate::server::storage::relocate::{normalized, overlaps, same_folder};
 use crate::studio_documents::{StudioDocuments, Usage};

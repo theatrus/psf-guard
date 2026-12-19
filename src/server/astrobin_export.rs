@@ -25,7 +25,7 @@ use crate::db_registry::{AstroBinSettings, DbRegistry};
 use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::{
     extract::DbContext,
-    handlers::{require_registry_path, update_registry},
+    registry_edits::{require_registry_path, update_registry},
     state::AppState,
 };
 use psf_guard_api::error::AppError;

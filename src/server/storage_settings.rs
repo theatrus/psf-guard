@@ -6,7 +6,7 @@
 use crate::config::{FolderSource, StorageKind};
 use crate::db_registry::{DbRegistry, StorageSettings};
 use crate::server::cache_budget::{self, VolumeReport};
-use crate::server::handlers::{
+use crate::server::registry_edits::{
     require_database_management_allowed, require_registry_path, update_registry,
 };
 use crate::server::state::AppState;

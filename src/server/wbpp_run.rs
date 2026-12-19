@@ -39,7 +39,7 @@ use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::wbpp_queue::QueuedRun;
 use crate::server::{
     extract::DbContext,
-    handlers::{require_database_management_allowed, require_registry_path, update_registry},
+    registry_edits::{require_database_management_allowed, require_registry_path, update_registry},
     state::AppState,
 };
 use psf_guard_api::error::AppError;

@@ -17,7 +17,7 @@ use crate::calibration::flat_groups::{
 use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::require_database_management_allowed;
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use axum::extract::State;
 use axum::Json;

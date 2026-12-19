@@ -32,7 +32,7 @@ use crate::auth_registry::{hash_token, unix_now, AuthRegistry, TokenScope};
 use psf_guard_api::response::ApiResponse;
 
 use crate::auth_registry::AccessRole;
-use crate::server::handlers::require_registry_path;
+use crate::server::registry_edits::require_registry_path;
 use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;

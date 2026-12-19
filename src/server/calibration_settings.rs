@@ -32,7 +32,7 @@ use crate::calibration::{DarkChoice, ExternalMasterPolicy};
 use crate::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};
 use crate::server::{
     extract::DbContext,
-    handlers::{require_registry_path, update_registry},
+    registry_edits::{require_registry_path, update_registry},
     state::AppState,
 };
 use psf_guard_api::error::AppError;
