@@ -97,7 +97,7 @@ this order after item 10's last step.
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
-| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Started (2026-12-19): the Studio picture modules, the server's Studio state, and the picture and connect routes are in `crates/studio-pictures`; the Studio folder routes remain in the server |
+| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Done (2026-12-19): the server's Studio state and routes are in `crates/studio-pictures`; `CLAUDE.md` lists the crates PSF Studio builds |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -772,9 +772,19 @@ whose color types they use. The connect routes followed:
 `connect_routes` serves `/auth/studio/*` for any server that implements
 `StudioSignIn`, which covers the waiting connects, whether sign-in is
 on, spending a sign-in attempt, and minting and revoking a Studio token.
-`bearer_token` moved to `psf_guard_core::auth_registry`. Still in the
-server: `studio_home`, the Studio folder routes, which need registry
-edits, storage folders and a person's-work guard.
+`bearer_token` moved to `psf_guard_core::auth_registry`. Last, the
+folder routes: `folder_routes` serves `/studio-home` for any server that
+implements `StudioFolders`, which adds the Studio state, the storage
+folders, the database-management gate and the registry file's lock to
+core's `InteractiveWork`, `ServerRuntime` and `ServerSettings`.
+`require_registry_path` moved to `psf_guard_core::host`, and
+`same_folder` and `overlaps` to `psf_stacking::hosted` beside
+`normalized`. Two folder tests that need the server's whole state stay
+in the server (`studio_home_tests`).
+
+Step 3 is done: `CLAUDE.md`'s repository map states which crates PSF
+Studio builds. Of `src/server/studio_*`, only those two test modules
+remain: `studio_documents_tests` and `studio_home_tests`.
 
 ### Group the PSF Studio app's modules
 

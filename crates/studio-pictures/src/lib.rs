@@ -8,6 +8,7 @@
 pub mod connect_routes;
 pub mod connects;
 pub mod document_routes;
+pub mod folder_routes;
 pub mod home_moves;
 pub mod host;
 pub mod processing_setups;

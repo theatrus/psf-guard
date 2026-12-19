@@ -17,7 +17,7 @@ use psf_guard_stack_preview::automatic::AutomaticStackRefresh;
 use psf_guard_stack_preview::catalog::StackCatalog;
 use psf_guard_stack_preview::host::{StackCatalogs, StackHost, StackUpkeep};
 use psf_guard_stack_preview::StackPreviewManager;
-use psf_guard_studio_pictures::host::{StudioHost, StudioSignIn, StudioToken};
+use psf_guard_studio_pictures::host::{StudioFolders, StudioHost, StudioSignIn, StudioToken};
 use rusqlite::Connection;
 
 impl InteractiveWork for AppState {
@@ -152,7 +152,7 @@ impl StudioHost for AppState {
         &self,
         database: &str,
     ) -> Result<(), psf_guard_api::error::AppError> {
-        crate::server::studio_home::refuse_write_during_move(self, database)
+        psf_guard_studio_pictures::folder_routes::refuse_write_during_move(self, database)
     }
 
     fn studio_folder(
@@ -160,7 +160,7 @@ impl StudioHost for AppState {
         database: &str,
         home: &psf_guard_core::catalog::StudioHome,
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError> {
-        crate::server::studio_home::usable_folder(self, database, home)
+        psf_guard_studio_pictures::folder_routes::usable_folder(self, database, home)
     }
     fn studio_home(&self, database: &str) -> Option<psf_guard_core::catalog::StudioHome> {
         self.get_database(database)
@@ -170,6 +170,21 @@ impl StudioHost for AppState {
         if let Some(ctx) = self.get_database(database) {
             psf_guard_stack_preview::studio_render::sweep::forget(&ctx.cache_dir_path, document_id);
         }
+    }
+}
+
+impl StudioFolders for AppState {
+    fn studio_state(&self) -> &psf_guard_studio_pictures::StudioState {
+        &self.studio
+    }
+    fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots {
+        &self.storage_roots
+    }
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
+        crate::server::registry_edits::require_database_management_allowed(self)
+    }
+    fn lock_registry_file(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.registry.write.blocking_lock()
     }
 }
 

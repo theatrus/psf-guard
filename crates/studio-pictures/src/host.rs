@@ -57,3 +57,23 @@ pub trait StudioSignIn: Send + Sync + 'static {
     /// thread.
     fn revoke_studio_token(&self, secret: &str) -> Result<(), psf_guard_api::error::AppError>;
 }
+
+/// What the Studio folder routes need from a server: its Studio state,
+/// storage folders and registry file, a person's-work guard and the
+/// shutdown hold for the move.
+pub trait StudioFolders:
+    StudioHost
+    + psf_guard_core::host::InteractiveWork
+    + psf_guard_core::host::ServerRuntime
+    + psf_guard_core::host::ServerSettings
+{
+    fn studio_state(&self) -> &crate::StudioState;
+    /// The server's cache, stack and calibration folders, which a Studio
+    /// folder may not overlap.
+    fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots;
+    /// Refuses unless this server lets people choose server folders.
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError>;
+    /// The lock every edit of the registry file holds. Blocks, so it is
+    /// taken only on a job's thread.
+    fn lock_registry_file(&self) -> tokio::sync::MutexGuard<'_, ()>;
+}

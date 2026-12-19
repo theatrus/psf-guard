@@ -449,7 +449,7 @@ fn check_database_update(
     req: &UpdateDatabaseRequest,
 ) -> Result<(), AppError> {
     if req.slug.as_ref().is_some_and(|slug| slug != db_id) {
-        crate::server::studio_home::refuse_rename(state, registry_path, db_id)?;
+        psf_guard_studio_pictures::folder_routes::refuse_rename(state, registry_path, db_id)?;
     }
     if let Some(image_dirs) = &req.image_dirs {
         require_added_image_dirs_exist(image_dirs, &previous_entry.image_dirs)?;
@@ -656,7 +656,7 @@ fn replace_database_context(
     if new_id != db_id
         && previous_entry.studio_dir.is_none()
         && let Some(failure) =
-            crate::server::studio_home::follow_rename(registry_path, db_id, new_id)
+            psf_guard_studio_pictures::folder_routes::follow_rename(registry_path, db_id, new_id)
     {
         tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
         let kept = psf_guard_studio_pictures::studio_home::default_folder(registry_path, db_id)

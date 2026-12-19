@@ -17,6 +17,7 @@
 //! they sit inside the folder being moved.
 
 use super::{StorageKind, StorageRoots};
+use psf_stacking::hosted::{normalized, overlaps, same_folder};
 use std::path::{Path, PathBuf};
 
 const PARTIAL_SUFFIX: &str = ".partial";
@@ -197,21 +198,6 @@ pub fn follow_master_rows(
         ),
     }
 }
-
-/// Whether two paths name the same folder, made absolute against the
-/// working directory and with `.` and `..` resolved, without touching the
-/// disk: either may not exist yet.
-pub fn same_folder(left: &Path, right: &Path) -> bool {
-    normalized(left) == normalized(right)
-}
-
-/// Whether one folder is inside the other, or they are the same.
-pub fn overlaps(left: &Path, right: &Path) -> bool {
-    let (left, right) = (normalized(left), normalized(right));
-    left.starts_with(&right) || right.starts_with(&left)
-}
-
-pub use psf_stacking::hosted::normalized;
 
 /// Whether `path` is one of the protected folders or holds one.
 fn holds_protected(path: &Path, protected: &[PathBuf]) -> bool {

@@ -83,9 +83,24 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/studio-documents/{id}/save",
             post(psf_guard_stack_preview::studio_render::web_edit::save_route),
         )
-        .route("/studio-home", get(studio_home::get_route))
-        .route("/studio-home/preview", post(studio_home::preview_route))
-        .route("/studio-home/move", post(studio_home::move_route))
-        .route("/studio-home/move/stop", post(studio_home::stop_route))
-        .route("/studio-home/move/undo", post(studio_home::undo_route))
+        .route(
+            "/studio-home",
+            get(psf_guard_studio_pictures::folder_routes::get_route),
+        )
+        .route(
+            "/studio-home/preview",
+            post(psf_guard_studio_pictures::folder_routes::preview_route),
+        )
+        .route(
+            "/studio-home/move",
+            post(psf_guard_studio_pictures::folder_routes::move_route),
+        )
+        .route(
+            "/studio-home/move/stop",
+            post(psf_guard_studio_pictures::folder_routes::stop_route),
+        )
+        .route(
+            "/studio-home/move/undo",
+            post(psf_guard_studio_pictures::folder_routes::undo_route),
+        )
 }

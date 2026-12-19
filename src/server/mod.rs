@@ -88,7 +88,8 @@ pub mod storage;
 pub mod storage_settings;
 #[cfg(test)]
 mod studio_documents_tests;
-pub mod studio_home;
+#[cfg(test)]
+mod studio_home_tests;
 pub mod sync_client;
 pub mod sync_preview;
 pub mod sync_sequence;

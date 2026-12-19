@@ -531,7 +531,7 @@ impl DatabaseContext {
         // not keep the database from opening. Each Studio document route
         // answers 503 while the folder is missing, and `GET /studio-home`
         // gives the reason as `folder_error`
-        // (`server::studio_home::unavailable_folder`).
+        // (`psf_guard_studio_pictures::folder_routes::unavailable_folder`).
         context.studio_home.set(
             entry
                 .studio_dir
