@@ -31,31 +31,7 @@ const MAX_SESSIONS_PER_USER: usize = 128;
 const LOGIN_ATTEMPTS_PER_SECOND: f64 = 4.0;
 const LOGIN_ATTEMPT_BURST: f64 = 4.0;
 
-#[derive(Debug, Clone)]
-pub struct RequestAccess {
-    pub role: AccessRole,
-    pub username: Option<String>,
-    /// True when an `Authorization: Bearer psfg_…` token authenticated the
-    /// request rather than a browser session. Token management stays with
-    /// sessions, so a token cannot mint more tokens.
-    pub api_token: bool,
-    /// What the token may be used for; `All` for a session.
-    pub scope: TokenScope,
-    /// Whether the request may save Studio documents: an editor's session
-    /// or token, or a Studio token whose user is an editor.
-    pub studio_writes: bool,
-}
-
-impl RequestAccess {
-    /// Whether the request may manage the server: see server paths, change
-    /// the registry, and read full errors. An editor, on a server that
-    /// allows database management. A request with no access record comes
-    /// from a server without accounts, where everyone is an editor.
-    pub fn manages(access: Option<&Self>, state: &crate::server::state::AppState) -> bool {
-        access.is_none_or(|access| access.role == AccessRole::ReadWrite)
-            && state.access.database_management_allowed()
-    }
-}
+pub use psf_guard_api::access::RequestAccess;
 
 #[derive(Clone)]
 pub struct ServerAuth {

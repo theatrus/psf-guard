@@ -18,7 +18,7 @@ use seiza::{
 use serde::{Deserialize, Serialize};
 
 use super::{enabled, Error};
-use crate::server::api::ApiResponse;
+use psf_guard_api::response::ApiResponse;
 
 const MAX_LIMIT: usize = 1000;
 const DEFAULT_LIMIT: usize = 300;
@@ -410,8 +410,8 @@ pub(super) async fn marks<S: Host>(
 /// The types this module's routes send and receive, for the browser's
 /// generated types (`crate::server::api_types`).
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<SkyMarks>(),
         declaration::<MarksQuery>(),

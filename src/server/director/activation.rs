@@ -207,7 +207,7 @@ impl IntoResponse for ActivationError {
                             .into(),
                     ),
                     status: None,
-                    code: Some(crate::server::api::ApiErrorCode::Changed),
+                    code: Some(psf_guard_api::response::ApiErrorCode::Changed),
                 }),
             )
                 .into_response(),
@@ -4336,8 +4336,8 @@ mod goal_tests {
 /// The types this module's routes send and receive, for the browser's
 /// generated types (`crate::server::api_types`).
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<Apply>(),
         declaration::<Last>(),

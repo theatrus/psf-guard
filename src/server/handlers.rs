@@ -143,7 +143,7 @@ pub async fn get_server_info(
 ) -> Result<Json<ApiResponse<ServerInfo>>, AppError> {
     let manages = crate::server::auth::RequestAccess::manages(
         access.as_ref().map(|Extension(access)| access),
-        &state,
+        state.access.database_management_allowed(),
     );
     let info = ServerInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),

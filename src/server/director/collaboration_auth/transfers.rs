@@ -376,8 +376,8 @@ pub(in crate::server::director) fn spawn<S: Host>(state: Arc<S>) {
 }
 
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<Request>(),
         declaration::<Output>(),
@@ -405,5 +405,5 @@ pub(super) async fn policy<S: Host>(
     service
         .run(move |s| s.set_transfer_policy(connection, catalog, automatic, &mode))
         .await?;
-    reply(crate::server::api::Saved { saved: true })
+    reply(psf_guard_api::response::Saved { saved: true })
 }

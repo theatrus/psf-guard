@@ -5,9 +5,9 @@
 //! setting governs both plugins.
 use super::*;
 use crate::server::director::Host;
-use crate::server::handlers::AppError;
 use axum::extract::Multipart;
 use axum::http::{header::AUTHORIZATION, HeaderMap};
+use psf_guard_api::error::AppError;
 use psf_guard_director_meta::client::Client;
 
 /// The paired client behind this request, after the pairing middleware has

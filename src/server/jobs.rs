@@ -2345,7 +2345,10 @@ pub async fn get_jobs(
     State(state): State<Arc<AppState>>,
     access: Option<Extension<RequestAccess>>,
 ) -> Json<ApiResponse<JobsResponse>> {
-    let manages = RequestAccess::manages(access.as_ref().map(|Extension(access)| access), &state);
+    let manages = RequestAccess::manages(
+        access.as_ref().map(|Extension(access)| access),
+        state.access.database_management_allowed(),
+    );
     let transfers = match tokio::time::timeout(
         TRANSFERS_WAIT,
         crate::server::director::transfer_jobs(&state),

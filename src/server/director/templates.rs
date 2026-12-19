@@ -77,20 +77,20 @@ async fn remove<S: Host>(
     State(state): State<Arc<S>>,
     Path(id): Path<Uuid>,
     Query(query): Query<RemoveQuery>,
-) -> Result<Json<ApiResponse<crate::server::api::Deleted>>, Error> {
+) -> Result<Json<ApiResponse<psf_guard_api::response::Deleted>>, Error> {
     enabled(&state)?
         .run(move |store| store.delete_template(id, query.revision))
         .await?;
-    Ok(Json(ApiResponse::success(crate::server::api::Deleted {
-        deleted: true,
-    })))
+    Ok(Json(ApiResponse::success(
+        psf_guard_api::response::Deleted { deleted: true },
+    )))
 }
 
 /// The types this module's routes send and receive, for the browser's
 /// generated types (`crate::server::api_types`).
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<LibraryTemplate>(),
         declaration::<RemoveQuery>(),

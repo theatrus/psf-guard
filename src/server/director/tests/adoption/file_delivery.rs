@@ -590,7 +590,7 @@ async fn refreshing_a_preview_must_not_reapprove_changed_ts_fields() {
     )
     .await;
     assert!(
-        matches!(refreshed, Err(crate::server::handlers::AppError::NotFound)),
+        matches!(refreshed, Err(psf_guard_api::error::AppError::NotFound)),
         "Activation approvals cannot be refreshed by Sync"
     );
     assert!(a.f.state.transfers.previews.list("rig").unwrap().is_empty());

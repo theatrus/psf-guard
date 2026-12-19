@@ -169,7 +169,7 @@ async fn a_paired_rig_uploads_through_the_databases_image_upload_setting() {
 #[test]
 fn a_busy_import_answers_503_so_both_plugins_retry() {
     use axum::response::IntoResponse;
-    let response = crate::server::handlers::AppError::Busy(
+    let response = psf_guard_api::error::AppError::Busy(
         "another image import is already running for this database".into(),
     )
     .into_response();

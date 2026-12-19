@@ -1,7 +1,7 @@
 //! Opt-in coordinator management and scoped rig reporting, not acquisition authority.
 //! The outer API middleware owns browser authentication and write-role checks.
 
-use super::{api::ApiResponse, state::AppState};
+use super::state::AppState;
 use crate::server::database_context::DatabaseContext;
 use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
@@ -10,6 +10,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use psf_guard_api::response::ApiResponse;
 use psf_guard_director_meta::{
     CatalogIdentity, Error as StoreError, IdentityPage, MetaStore, NamedIdentity, Uuid,
 };
@@ -66,7 +67,7 @@ pub(in crate::server) use night_plans::API_TYPES as NIGHT_PLAN_API_TYPES;
 /// The collaboration types for the browser, module by module.
 #[cfg(test)]
 pub(in crate::server) const COLLABORATION_API_TYPES:
-    &[&[crate::server::api_types::Declaration]] = &[
+    &[&[psf_guard_api::declarations::Declaration]] = &[
     collaboration_auth::API_TYPES,
     collaboration_auth::WORK_API_TYPES,
     collaboration_auth::REPORT_API_TYPES,
@@ -77,7 +78,7 @@ pub(in crate::server) const COLLABORATION_API_TYPES:
 ];
 /// The planner's types for the browser, module by module.
 #[cfg(test)]
-pub(in crate::server) const PLANNER_API_TYPES: &[&[crate::server::api_types::Declaration]] = &[
+pub(in crate::server) const PLANNER_API_TYPES: &[&[psf_guard_api::declarations::Declaration]] = &[
     API_TYPES,
     activation::API_TYPES,
     catalog_adoption::API_TYPES,
@@ -592,7 +593,7 @@ impl From<crate::catalog_identity::Error> for Error {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        use crate::server::api::ApiErrorCode;
+        use psf_guard_api::response::ApiErrorCode;
         let code = match &self {
             Self::Mode(_) => Some(ApiErrorCode::RigMode),
             Self::Conflict | Self::Changed(_) => Some(ApiErrorCode::Changed),
@@ -1303,8 +1304,8 @@ mod preferences;
 /// The types this module's routes send and receive, for the browser's
 /// generated types (`crate::server::api_types`).
 #[cfg(test)]
-pub(in crate::server) const API_TYPES: &[crate::server::api_types::Declaration] = {
-    use crate::server::api_types::declaration;
+pub(in crate::server) const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
+    use psf_guard_api::declarations::declaration;
     &[
         declaration::<Status>(),
         declaration::<Page>(),
