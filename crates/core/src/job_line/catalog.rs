@@ -5,8 +5,8 @@
 //! quality scans, arrivals, the Calibration page's header reads, flat group
 //! use, catalog upkeep, the stack preparation line, Target Scheduler imports
 //! and syncs, backups, imports and exports of frames, cache refreshes, and
-//! preview pre-generation. The registry of them is
-//! `crate::server::catalog_jobs::CatalogJobRegistry`, on `AppState`. The
+//! preview pre-generation. The server keeps the registry of them
+//! (`server::catalog_jobs::CatalogJobRegistry`). The
 //! queue stores merged requests and retries that are due later. While a
 //! catalog's queue has work, one runner thread processes it one item at a
 //! time; the thread exits when the queue is empty.
@@ -538,7 +538,7 @@ fn run_queue<W: CatalogWork>(state: &Arc<W::Host>, catalog: &str, job: &CatalogJ
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::state::AppState;
+    use crate::job_line::testing::TestHost;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static RUNS: AtomicUsize = AtomicUsize::new(0);
@@ -547,18 +547,18 @@ mod tests {
     struct Counting;
 
     impl CatalogWork for Counting {
-        type Host = AppState;
+        type Host = TestHost;
         type Queue = Vec<u32>;
         type Status = Vec<u32>;
         type Item = u32;
         const RUNNER: &'static str = "counting";
         const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("counting");
 
-        fn next(_: &AppState, _: &str, queue: &mut Vec<u32>, _: Instant) -> Step<u32> {
+        fn next(_: &TestHost, _: &str, queue: &mut Vec<u32>, _: Instant) -> Step<u32> {
             queue.pop().map_or(Step::Exit, Step::Run)
         }
 
-        fn run(_: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, item: u32, stop: &Stop) {
+        fn run(_: &Arc<TestHost>, _: &str, job: &CatalogJob<Self>, item: u32, stop: &Stop) {
             assert!(!stop.requested());
             RUNS.fetch_add(1, Ordering::SeqCst);
             job.update(|done| done.push(item));
@@ -573,9 +573,7 @@ mod tests {
 
     #[test]
     fn a_catalog_runner_runs_each_item_then_exits() {
-        let state = Arc::new(AppState::new_for_test(
-            rusqlite::Connection::open_in_memory().unwrap(),
-        ));
+        let state = Arc::new(TestHost::default());
         for item in [1, 2, 3] {
             COUNTING.request(&state, "catalog.sqlite", |queue| queue.push(item));
         }
@@ -609,7 +607,7 @@ mod tests {
     struct Sleeper;
 
     impl CatalogWork for Sleeper {
-        type Host = AppState;
+        type Host = TestHost;
         /// When the queued number is due.
         type Queue = Option<(Instant, u32)>;
         type Status = Vec<u32>;
@@ -617,7 +615,7 @@ mod tests {
         const RUNNER: &'static str = "sleeper";
         const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-        fn next(_: &AppState, _: &str, queue: &mut Self::Queue, now: Instant) -> Step<u32> {
+        fn next(_: &TestHost, _: &str, queue: &mut Self::Queue, now: Instant) -> Step<u32> {
             match *queue {
                 None => Step::Exit,
                 Some((due, _)) if now < due => Step::Sleep(due - now),
@@ -628,7 +626,7 @@ mod tests {
             }
         }
 
-        fn run(_: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, item: u32, _: &Stop) {
+        fn run(_: &Arc<TestHost>, _: &str, job: &CatalogJob<Self>, item: u32, _: &Stop) {
             job.update(|done| done.push(item));
         }
 
@@ -638,7 +636,7 @@ mod tests {
     struct RuntimeCheck;
 
     impl CatalogWork for RuntimeCheck {
-        type Host = AppState;
+        type Host = TestHost;
         type Queue = bool;
         /// Whether the run found an async runtime.
         type Status = Option<bool>;
@@ -646,7 +644,7 @@ mod tests {
         const RUNNER: &'static str = "runtime-check";
         const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-        fn next(_: &AppState, _: &str, queue: &mut bool, _: Instant) -> Step<()> {
+        fn next(_: &TestHost, _: &str, queue: &mut bool, _: Instant) -> Step<()> {
             if std::mem::take(queue) {
                 Step::Run(())
             } else {
@@ -654,7 +652,7 @@ mod tests {
             }
         }
 
-        fn run(_: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, (): (), _: &Stop) {
+        fn run(_: &Arc<TestHost>, _: &str, job: &CatalogJob<Self>, (): (), _: &Stop) {
             let found = tokio::runtime::Handle::try_current().is_ok();
             job.update(|status| *status = Some(found));
         }
@@ -665,9 +663,7 @@ mod tests {
     #[test]
     fn a_runner_started_off_the_runtime_can_start_async_work() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let state = Arc::new(AppState::new_for_test(
-            rusqlite::Connection::open_in_memory().unwrap(),
-        ));
+        let state = Arc::new(TestHost::default());
         state.set_runtime(runtime.handle().clone());
         let jobs = Arc::new(CatalogJobs::<RuntimeCheck>::new());
         // A sync runner thread, say, raises the request: no runtime there.
@@ -692,9 +688,7 @@ mod tests {
     #[test]
     fn a_request_wakes_a_runner_that_sleeps_until_work_is_due() {
         let jobs = CatalogJobs::<Sleeper>::new();
-        let state = Arc::new(AppState::new_for_test(
-            rusqlite::Connection::open_in_memory().unwrap(),
-        ));
+        let state = Arc::new(TestHost::default());
         // Due in an hour: the runner sleeps.
         jobs.request(&state, "c", |queue| {
             *queue = Some((Instant::now() + Duration::from_secs(3600), 1))
@@ -751,20 +745,20 @@ mod tests {
     }
 
     impl CatalogWork for Held {
-        type Host = AppState;
+        type Host = TestHost;
         type Queue = HeldQueue;
         type Status = Vec<u32>;
         type Item = u32;
         const RUNNER: &'static str = "held";
         const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-        fn next(_: &AppState, _: &str, queue: &mut HeldQueue, _: Instant) -> Step<u32> {
+        fn next(_: &TestHost, _: &str, queue: &mut HeldQueue, _: Instant) -> Step<u32> {
             let item = queue.person.pop().or_else(|| queue.automatic.pop());
             item.map_or(Step::Exit, Step::Run)
         }
 
         fn next_while_paused(
-            _: &AppState,
+            _: &TestHost,
             _: &str,
             queue: &mut HeldQueue,
             _: Instant,
@@ -780,7 +774,7 @@ mod tests {
             !queue.person.is_empty()
         }
 
-        fn run(_: &Arc<AppState>, _: &str, job: &CatalogJob<Self>, item: u32, _: &Stop) {
+        fn run(_: &Arc<TestHost>, _: &str, job: &CatalogJob<Self>, item: u32, _: &Stop) {
             job.update(|done| done.push(item));
         }
 
@@ -798,9 +792,7 @@ mod tests {
     #[test]
     fn a_pause_holds_automatic_work_until_resume() {
         let jobs = CatalogJobs::<Held>::new();
-        let state = Arc::new(AppState::new_for_test(
-            rusqlite::Connection::open_in_memory().unwrap(),
-        ));
+        let state = Arc::new(TestHost::default());
         let job = jobs.job("c");
         assert!(job.pause());
         assert!(!job.pause(), "the job is paused already");
@@ -834,9 +826,7 @@ mod tests {
 
         // A runner that sleeps until its item is due exits at once.
         let jobs = CatalogJobs::<Sleeper>::new();
-        let state = Arc::new(AppState::new_for_test(
-            rusqlite::Connection::open_in_memory().unwrap(),
-        ));
+        let state = Arc::new(TestHost::default());
         jobs.request(&state, "c", |queue| {
             *queue = Some((Instant::now() + Duration::from_secs(3600), 1))
         });

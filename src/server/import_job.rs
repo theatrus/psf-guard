@@ -19,12 +19,12 @@
 //! connection never waits behind a long import), then `complete` or
 //! `error`.
 //!
-//! [`CatalogJobs`]: crate::server::job_line::catalog::CatalogJobs
+//! [`CatalogJobs`]: crate::job_line::catalog::CatalogJobs
 
 use crate::commands::import::{ImportOptions, ImportOutcome};
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use serde::Serialize;
 use std::sync::{Arc, RwLock};

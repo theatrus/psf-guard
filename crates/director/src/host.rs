@@ -167,6 +167,15 @@ pub trait NightPlanRun: Send + Sync + 'static {
     fn is_latest(&self) -> bool;
 }
 
+impl NightPlanRun for psf_guard_core::job_line::latest::LatestRun<String> {
+    fn stop(&self) -> &Stop {
+        psf_guard_core::job_line::latest::LatestRun::stop(self)
+    }
+    fn is_latest(&self) -> bool {
+        psf_guard_core::job_line::latest::LatestRun::is_latest(self)
+    }
+}
+
 /// What a planning push to a peer did.
 pub struct PlanningPush {
     /// The peer applied the rows.

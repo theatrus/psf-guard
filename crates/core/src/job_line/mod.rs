@@ -1039,8 +1039,8 @@ impl<H: 'static> JobLine<H> {
     }
 
     /// The quick lane, when nothing holds it, for tests that need it busy.
-    #[cfg(test)]
-    pub(crate) fn try_reserve_quick(&self) -> Option<Lease> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn try_reserve_quick(&self) -> Option<Lease> {
         let mut state = self.lock();
         if state.quick_busy {
             return None;
@@ -1141,8 +1141,8 @@ impl<H: 'static> JobLine<H> {
 impl<H: 'static> JobLine<H> {
     /// Take a place out of the line, whatever is in it, for tests that stand
     /// in for the work's own end.
-    #[cfg(test)]
-    pub(crate) fn remove(&self, id: &str) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn remove(&self, id: &str) {
         {
             let mut state = self.lock();
             state.order.retain(|place| place.id() != id);
@@ -1153,9 +1153,52 @@ impl<H: 'static> JobLine<H> {
 }
 
 /// Entries for tests of the line's order, which run a closure or nothing.
-#[cfg(test)]
-pub(crate) mod testing {
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing {
     use super::*;
+
+    /// A host for tests: its own stop and runtime, and a count of the
+    /// interactive work under way.
+    #[derive(Default)]
+    pub struct TestHost {
+        shutdown: Arc<crate::shutdown::Shutdown>,
+        runtime: Mutex<Option<tokio::runtime::Handle>>,
+        interactive: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl TestHost {
+        pub fn set_runtime(&self, runtime: tokio::runtime::Handle) {
+            *self.runtime.lock().unwrap() = Some(runtime);
+        }
+
+        pub fn interactive_job_active(&self) -> bool {
+            self.interactive.load(std::sync::atomic::Ordering::SeqCst) > 0
+        }
+    }
+
+    /// Counts as interactive work until it is dropped.
+    pub struct TestPerson(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl Drop for TestPerson {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl LineHost for TestHost {
+        type Guard = TestPerson;
+        fn begin_named_interactive_job(&self, _name: impl Into<String>) -> TestPerson {
+            self.interactive
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            TestPerson(Arc::clone(&self.interactive))
+        }
+        fn shutdown(&self) -> &Arc<crate::shutdown::Shutdown> {
+            &self.shutdown
+        }
+        fn runtime(&self) -> Option<tokio::runtime::Handle> {
+            self.runtime.lock().unwrap().clone()
+        }
+    }
 
     struct Run(Option<Box<dyn FnOnce() + Send>>);
 
@@ -1172,12 +1215,12 @@ pub(crate) mod testing {
     }
 
     /// An entry that does nothing when it runs.
-    pub(crate) fn entry<H>(id: &str, lane: Lane, stop: Stop) -> Entry<H> {
+    pub fn entry<H>(id: &str, lane: Lane, stop: Stop) -> Entry<H> {
         Entry::new(id, lane, stop, Box::new(Run(None)))
     }
 
     /// An entry that runs `run` on the worker.
-    pub(crate) fn entry_running<H>(
+    pub fn entry_running<H>(
         id: &str,
         lane: Lane,
         stop: Stop,

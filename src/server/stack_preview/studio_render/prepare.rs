@@ -14,8 +14,8 @@ use super::{
     rank, sooner, Ask, Ended, Looked, Rows, Stage, StudioRenderLine, StudioRow, Superseded,
 };
 use crate::concurrency::{ComputePool, Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 
 /// How often a job that waits for a person's work, or for channel builds,
 /// looks again.

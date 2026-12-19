@@ -20,7 +20,7 @@ use super::picture::{self, ExportFormat, Output, Sidecar, Source};
 use super::prepare::{leased_pool, percent_of, show, Halt, Turns, REPLACED, STOPPED};
 use super::{rank, sooner, Ask, Ended, Rows, Stage, StudioRenderLine, StudioRow, Superseded};
 use crate::concurrency::Stop;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 
 /// The render that runs now.
 pub(super) struct RunningRender {

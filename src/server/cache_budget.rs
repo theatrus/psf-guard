@@ -421,7 +421,7 @@ fn report_volume(
     device: u64,
     folders: &[Folder],
     limit: u8,
-    no_build: &dyn Fn() -> Option<crate::server::job_line::Lease>,
+    no_build: &dyn Fn() -> Option<crate::job_line::Lease>,
     studio_in_use: &dyn Fn() -> HashSet<PathBuf>,
 ) -> Option<VolumeReport> {
     let first = &folders.first()?.path;

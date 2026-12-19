@@ -22,8 +22,8 @@ use super::{
     STACK_PREVIEW_CACHE_VERSION,
 };
 use crate::concurrency::{ComputePool, Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use crate::server::stack_preview::host::StackHost;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::osc::{self, OscMode, OscSplit};

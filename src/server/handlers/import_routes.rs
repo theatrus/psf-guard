@@ -356,7 +356,7 @@ fn start_import_preview(
             .jobs
             .previews
             .import
-            .start(state, ctx.id.clone(), label)
+            .start(state.as_ref(), ctx.id.clone(), label)
     }) else {
         return false;
     };

@@ -31,9 +31,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::concurrency::Stop;
 use crate::db::Database;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::sequence_analysis::{ImageQualityResult, IssueCategory};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::state::AppState;
 
 pub(crate) use deliver::send_to_all;

@@ -280,7 +280,7 @@ fn submit_color<S: StackHost>(
         submission
             .starting_with(move |_| !start_stop.requested())
             .finally(move |state, ending| {
-                if let crate::server::job_line::Ending::Panicked(error) = ending {
+                if let crate::job_line::Ending::Panicked(error) = ending {
                     state.stack_previews().update_color(&job_id, |job| {
                         job.state = StackJobState::Failed;
                         job.phase = "Color worker failed".into();

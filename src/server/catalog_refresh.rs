@@ -9,14 +9,14 @@
 //! A request while the same refresh is queued adds nothing; one asked for
 //! while it runs runs once more after it.
 //!
-//! [`CatalogJobs`]: crate::server::job_line::catalog::CatalogJobs
+//! [`CatalogJobs`]: crate::job_line::catalog::CatalogJobs
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 
 /// A database's cache refreshes as a job with one runner per database.

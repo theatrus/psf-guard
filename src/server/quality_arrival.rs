@@ -16,8 +16,8 @@
 //! per database waits for arrivals to settle ([`CatalogJobs`]).
 
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::state::AppState;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

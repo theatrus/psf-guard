@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use super::state::AppState;
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 
 const MARKER: &str = ".psf-guard-wbpp.json";
 const JOB: &str = "wbpp-storage";

@@ -2348,7 +2348,7 @@ fn publish(
 }
 
 /// Put a test entry in the line, dispatched like any other.
-fn submit_test_entry(state: &Arc<AppState>, entry: crate::server::job_line::Entry<AppState>) {
+fn submit_test_entry(state: &Arc<AppState>, entry: crate::job_line::Entry<AppState>) {
     ensure_dispatching(state);
     assert!(state.jobs.stack_previews.line.submit(entry, None).is_ok());
 }
@@ -2850,7 +2850,7 @@ async fn a_queued_reapply_waits_in_line_behind_a_persons_work() {
     // A person starts work: the queued re-apply keeps its place, behind
     // the person's work.
     interrupt_automatic(state.as_ref());
-    let person = crate::server::job_line::testing::entry("person", Lane::Main, Stop::new());
+    let person = crate::job_line::testing::entry("person", Lane::Main, Stop::new());
     assert!(state.jobs.stack_previews.line.submit(person, None).is_ok());
     let run = the_automatic_run(&state).expect("it left the line");
     assert_eq!(state.jobs.stack_previews.line.order()[0], "person");
@@ -2926,7 +2926,7 @@ async fn a_persons_reapply_takes_the_worker_before_their_next_build() {
     let (done, later) = tokio::sync::oneshot::channel::<()>();
     submit_test_entry(
         &state,
-        crate::server::job_line::testing::entry_running("later", Lane::Main, cancel, move || {
+        crate::job_line::testing::entry_running("later", Lane::Main, cancel, move || {
             let _ = took.send(());
             let _ = released.recv();
             let _ = done.send(());
@@ -3755,7 +3755,7 @@ async fn a_build_being_prepared_holds_its_place_without_holding_up_the_line() {
         assert!(manager
             .line
             .submit(
-                crate::server::job_line::testing::entry(job_id, Lane::Main, stop),
+                crate::job_line::testing::entry(job_id, Lane::Main, stop),
                 Some("slot")
             )
             .is_ok());
@@ -3763,7 +3763,7 @@ async fn a_build_being_prepared_holds_its_place_without_holding_up_the_line() {
     manager.release_place("slot");
     assert_eq!(manager.line.order(), ["red", "green", "last"]);
     // Work already in the line keeps its place.
-    let again = crate::server::job_line::testing::entry("last", Lane::Main, Stop::new());
+    let again = crate::job_line::testing::entry("last", Lane::Main, Stop::new());
     assert!(manager.line.submit(again, Some("red")).is_err());
     assert_eq!(manager.line.order(), ["red", "green", "last"]);
 }
@@ -3931,12 +3931,11 @@ async fn a_persons_stop_after_a_preemption_keeps_the_build_stopped() {
     job.automatic = true;
     assert!(manager.insert(job));
     let stop = manager.track_job("auto");
-    let entry =
-        crate::server::job_line::testing::entry("auto", Lane::Main, stop).tier(Tier::Automatic);
+    let entry = crate::job_line::testing::entry("auto", Lane::Main, stop).tier(Tier::Automatic);
     assert!(manager.line.submit(entry, None).is_ok());
     let running = manager.line.next(Lane::Main).await;
     // A person's build preempts it, then the person stops it too.
-    let person = crate::server::job_line::testing::entry("person", Lane::Main, Stop::new());
+    let person = crate::job_line::testing::entry("person", Lane::Main, Stop::new());
     assert!(manager.line.submit(person, None).is_ok());
     assert!(manager.request_cancel("auto"));
     assert!(

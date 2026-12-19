@@ -25,6 +25,7 @@ pub mod frame_stars;
 pub mod grading;
 pub mod image_analysis;
 pub mod imported_copies;
+pub mod job_line;
 pub mod nina_metadata;
 pub mod photometry;
 pub mod pixinsight;

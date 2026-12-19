@@ -200,7 +200,7 @@ fn a_running_quick_composition_is_not_named_as_holding_the_worker() {
         Some("the color composition of Color target · SHO")
     );
     // In the quick lane's line, it does not hold the worker.
-    let quick = crate::server::job_line::testing::entry(
+    let quick = crate::job_line::testing::entry(
         &running.job_id,
         crate::server::stack_preview::Lane::Quick,
         crate::concurrency::Stop::new(),

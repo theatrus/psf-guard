@@ -2044,7 +2044,7 @@ fn submit_stretch_variant<S: StackHost>(
             .unwrap_or_else(|| "processing".into()),
         run_id: stretch_id.clone(),
     };
-    let (answer, receiver) = crate::server::job_line::Reply::channel();
+    let (answer, receiver) = crate::job_line::Reply::channel();
     let (answer_stopped, answer_last) = (answer.clone(), answer.clone());
     let (log_start, log_stopped, log_last) = (log.clone(), log.clone(), log.clone());
     let run_stop = cancel.clone();
@@ -2103,7 +2103,7 @@ fn submit_stretch_variant<S: StackHost>(
         // The request hears the answer once the run has left the activity
         // list and the in-flight set, as it did when it awaited the run.
         let submission = submission.finally(move |state, ending| {
-            if let crate::server::job_line::Ending::Panicked(error) = ending {
+            if let crate::job_line::Ending::Panicked(error) = ending {
                 log_last.park_failure(state, format!("Stretch worker panicked: {error}"), false);
                 answer_last.stage(None);
             }
@@ -2160,7 +2160,7 @@ fn submit_stretch_variant<S: StackHost>(
                 run_id: stretch_id.clone(),
             }
             .park_failure(&state, message, false);
-            let (answer, receiver) = crate::server::job_line::Reply::channel();
+            let (answer, receiver) = crate::job_line::Reply::channel();
             answer.send(None);
             return receiver;
         }

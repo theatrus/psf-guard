@@ -17,7 +17,7 @@
 //!   [`RETRY_LIMIT`] times; a new change to the rig starts again.
 //! - **Pause** holds every rig's work until Resume or the next start. A
 //!   pass paused midway puts its rigs back in line, and changes that come
-//!   meanwhile wait with them (see [`crate::server::job_line::catalog`]).
+//!   meanwhile wait with them (see [`crate::job_line::catalog`]).
 //! - **Prioritised.** A pass runs at [`Priority::Background`]. While a page
 //!   shows a rig's flats ([`watch`]) that rig goes first and runs at
 //!   [`Priority::Viewed`]: workers borrowed from the background share,
@@ -36,8 +36,8 @@ use crate::calibration::flat_groups::{
 };
 use crate::calibration::rules::RuleBook;
 use crate::concurrency::{ComputePool, Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::extract::DbContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::job_text::{joined, plural};
 use crate::server::state::AppState;
 use axum::extract::State;

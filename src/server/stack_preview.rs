@@ -67,9 +67,9 @@ use render::preview_needs_render;
 use render::queue_preview_render;
 
 use crate::file_body::file_body;
-pub(super) use crate::server::job_line::Entry;
-use crate::server::job_line::{DispatchRules, Lease, Tier, Turn};
-pub(super) use crate::server::job_line::{Lane, LineWork, Needs, Submission, Task, Worker};
+pub(super) use crate::job_line::Entry;
+use crate::job_line::{DispatchRules, Lease, Tier, Turn};
+pub(super) use crate::job_line::{Lane, LineWork, Needs, Submission, Task, Worker};
 use axum::{
     body::Body,
     extract::{Path, Query, State},
@@ -983,7 +983,7 @@ pub struct StackPreviewManager<S: StackHost> {
     /// worker they share. A color composition a person asked for that
     /// prepares nothing at length runs in its quick lane, beside the worker
     /// rather than behind it.
-    line: crate::server::job_line::JobLine<S>,
+    line: crate::job_line::JobLine<S>,
     /// What a server stop interrupted, for the journal's last write.
     stop_record: journal::StopRecord,
     /// One look at a time for a re-apply to start.
@@ -1023,7 +1023,7 @@ impl<S: StackHost> StackPreviewManager<S> {
             color_jobs: Mutex::new(HashMap::new()),
             artifact_jobs: Mutex::new(HashMap::new()),
             latest_write: Mutex::new(()),
-            line: crate::server::job_line::JobLine::new(),
+            line: crate::job_line::JobLine::new(),
             stop_record: journal::StopRecord::default(),
             reapply_looks: reapply::Looks::default(),
             journal_restored: journal::Restored::default(),
@@ -1622,7 +1622,7 @@ impl<S: StackHost> StackPreviewManager<S> {
         assert!(self
             .line
             .submit(
-                crate::server::job_line::testing::entry(job_id, Lane::Main, stop),
+                crate::job_line::testing::entry(job_id, Lane::Main, stop),
                 None
             )
             .is_ok());
@@ -1632,7 +1632,7 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// that runs, or one settled because it was stopped while it waited.
     /// The lane is free again as soon as this returns.
     pub(super) async fn dispatch_next(&self) -> (bool, String) {
-        use crate::server::job_line::Dispatch;
+        use crate::job_line::Dispatch;
         match self.line.next(Lane::Main).await {
             Dispatch::Run { id, .. } => (true, id),
             Dispatch::Stopped { id, .. } => (false, id),

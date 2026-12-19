@@ -93,7 +93,7 @@ pub(super) fn submit_build<S: StackHost>(
         submission
             .starting_with(move |_| !start_stop.requested())
             .finally(move |state, ending| {
-                if let crate::server::job_line::Ending::Panicked(error) = ending {
+                if let crate::job_line::Ending::Panicked(error) = ending {
                     state.stack_previews().update(&job_id, |job| {
                         job.state = StackJobState::Failed;
                         job.error = Some(format!("Stack worker panicked: {error}"));
@@ -201,7 +201,7 @@ pub(super) struct StackLine;
 impl<S: StackHost> DispatchRules<S> for StackLine {
     const NAME: &'static str = "stack";
     const LANES: &'static [Lane] = &[Lane::Main, Lane::Quick];
-    fn line(state: &S) -> &crate::server::job_line::JobLine<S> {
+    fn line(state: &S) -> &crate::job_line::JobLine<S> {
         &state.stack_previews().line
     }
     fn turn(state: &S, id: &str) -> Turn {

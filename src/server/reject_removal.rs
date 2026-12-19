@@ -29,13 +29,9 @@ use crate::commands::reject_removal::{
     TrashReport, Work,
 };
 use crate::concurrency::{Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::scheduler_connection::open_scheduler_connection;
-use crate::server::{
-    database_context::DatabaseContext,
-    extract::DbContext,
-    job_line::catalog::{CatalogJob, CatalogWork, Step},
-    state::AppState,
-};
+use crate::server::{database_context::DatabaseContext, extract::DbContext, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 

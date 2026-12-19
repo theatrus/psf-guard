@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::job_line::LineHost;
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::LineHost;
 use crate::server::stack_preview::automatic::AutomaticStackRefresh;
 use crate::server::stack_preview::host::StackHost;
 use crate::server::stack_preview::StackPreviewManager;

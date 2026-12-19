@@ -41,7 +41,7 @@ pub struct Worker<'a, H> {
 /// its runtime, and the interactive work background work yields to.
 pub trait LineHost: Send + Sync + 'static {
     /// Held while work a person started runs.
-    type Guard: Send + 'static;
+    type Guard: Send + Sync + 'static;
     /// Marks work a person started, with the name the job line shows.
     fn begin_named_interactive_job(&self, name: impl Into<String>) -> Self::Guard;
     /// The server's stop.

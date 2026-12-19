@@ -7,16 +7,16 @@ use std::time::Duration;
 
 use psf_guard_api::error::AppError;
 
+use crate::job_line::latest::LatestRun;
 use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use crate::server::database_context::DatabaseContext;
 use crate::server::handlers::{execute_scheduler_sync_paths, SyncGuardMode};
-use crate::server::job_line::latest::LatestRun;
 use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::{AppState, InteractiveJobGuard};
 use crate::star_detection::plugin_snapshot::{PluginProfileRequest, PluginProfileResponse};
 use crate::star_detection::RecordSource;
 use psf_guard_director::host::{
-    Catalog, FlatExchange, Host, NightPlanRun, PlanningPush, StackOutput, UploadAnswer,
+    Catalog, FlatExchange, Host, PlanningPush, StackOutput, UploadAnswer,
 };
 use psf_guard_director::Service;
 
@@ -364,15 +364,6 @@ impl Host for AppState {
                 sync_error(e)
             )
         })
-    }
-}
-
-impl NightPlanRun for LatestRun<String> {
-    fn stop(&self) -> &crate::concurrency::Stop {
-        LatestRun::stop(self)
-    }
-    fn is_latest(&self) -> bool {
-        LatestRun::is_latest(self)
     }
 }
 

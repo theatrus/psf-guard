@@ -330,7 +330,7 @@ pub async fn sync_with_peer(
     // stops it. A sync that writes is a person's work.
     let preview = request.dry_run.then(|| {
         state.jobs.previews.peer_sync.start(
-            &state,
+            state.as_ref(),
             context.id.clone(),
             format!("Previewing a sync with {}", peer.name),
         )

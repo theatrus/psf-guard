@@ -683,13 +683,12 @@ pub async fn preview_sync_database_route(
     request.dry_run = true;
     let (source_path, _destination_path) = sync_endpoint_paths(&state, &db_id, &request)?;
     // A newer preview from this database's page stops this one.
-    let run =
-        state
-            .jobs
-            .previews
-            .sync
-            .start(&state, db_id.clone(), sync_preview_label(&state, &request));
-    let replaced = |run: &crate::server::job_line::latest::LatestRun<String>| {
+    let run = state.jobs.previews.sync.start(
+        state.as_ref(),
+        db_id.clone(),
+        sync_preview_label(&state, &request),
+    );
+    let replaced = |run: &crate::job_line::latest::LatestRun<String>| {
         (!run.is_latest())
             .then(|| AppError::Conflict("A newer preview of this sync replaced this one.".into()))
     };

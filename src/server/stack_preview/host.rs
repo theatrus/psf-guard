@@ -11,7 +11,7 @@ use crate::server::database_context::DatabaseContext;
 pub trait StackHost:
     Sized
     + crate::server::extract::DatabaseLookup
-    + crate::server::job_line::LineHost<Guard = crate::server::state::InteractiveJobGuard>
+    + crate::job_line::LineHost<Guard = crate::server::state::InteractiveJobGuard>
 {
     /// The builds, compositions and processing runs, and the line they
     /// wait in.

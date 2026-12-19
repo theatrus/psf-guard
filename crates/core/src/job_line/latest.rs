@@ -14,8 +14,12 @@ use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use super::LineHost;
 use crate::concurrency::Stop;
-use crate::server::state::{AppState, InteractiveJobGuard};
+
+/// What marks a run as a person's work while it lives: the host's
+/// interactive job guard, of whatever type the host uses.
+type Person = Box<dyn Send + Sync>;
 
 /// The runs of one kind of preview, by subject. Clones share the record.
 pub struct LatestRequests<K>(Arc<Record<K>>);
@@ -73,21 +77,21 @@ impl<K: Clone + Eq + Hash> LatestRequests<K> {
 
     /// Start a run for `key` now, as a person's work named `label`. A run
     /// still under way for the same key is asked to stop.
-    pub fn start(&self, state: &AppState, key: K, label: impl Into<String>) -> LatestRun<K> {
+    pub fn start<H: LineHost>(&self, state: &H, key: K, label: impl Into<String>) -> LatestRun<K> {
         let label = label.into();
         let person = state.begin_named_interactive_job(label.clone());
-        self.start_run(key, label, Some(person))
+        self.start_run(key, label, Some(Box::new(person)))
     }
 
     /// [`Self::start`] for a person's work that already holds its
     /// interactive job guard, `person`, named `label`.
     pub fn start_as(
         &self,
-        person: InteractiveJobGuard,
+        person: impl Send + Sync + 'static,
         key: K,
         label: impl Into<String>,
     ) -> LatestRun<K> {
-        self.start_run(key, label.into(), Some(person))
+        self.start_run(key, label.into(), Some(Box::new(person)))
     }
 
     /// [`Self::start`] for a request that no one on this server made, such
@@ -96,12 +100,7 @@ impl<K: Clone + Eq + Hash> LatestRequests<K> {
         self.start_run(key, label.into(), None)
     }
 
-    fn start_run(
-        &self,
-        key: K,
-        label: String,
-        person: Option<InteractiveJobGuard>,
-    ) -> LatestRun<K> {
+    fn start_run(&self, key: K, label: String, person: Option<Person>) -> LatestRun<K> {
         let number = self.0.next.fetch_add(1, Ordering::Relaxed);
         let stop = Stop::new();
         let previous = self.runs().insert(
@@ -167,7 +166,7 @@ pub struct LatestRun<K: Clone + Eq + Hash> {
     number: u64,
     stop: Stop,
     /// Held while a person waits for the run.
-    _person: Option<InteractiveJobGuard>,
+    _person: Option<Person>,
 }
 
 impl<K: Clone + Eq + Hash> LatestRun<K> {
@@ -202,9 +201,10 @@ impl<K: Clone + Eq + Hash> Drop for LatestRun<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::job_line::testing::TestHost;
 
-    fn state() -> AppState {
-        AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap())
+    fn state() -> TestHost {
+        TestHost::default()
     }
 
     #[test]

@@ -7,7 +7,7 @@ use super::{
     handlers::{require_database_management_allowed, require_registry_path},
     state::AppState,
 };
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::{
     db_registry::{DbEntry, DbRegistry},
     ts_sync::Settings,

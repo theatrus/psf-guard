@@ -3,7 +3,7 @@
 //! second. Stop ends it before the next file; the files placed stay, and a
 //! later export skips them.
 //!
-//! [`CatalogJobs`]: crate::server::job_line::catalog::CatalogJobs
+//! [`CatalogJobs`]: crate::job_line::catalog::CatalogJobs
 //!
 //! Export stages: `planning` (catalog walk + calibration join) → `placing`
 //! (reflink-or-copy of every planned file) → `scripts` (WBPP runner) →
@@ -11,8 +11,8 @@
 
 use crate::commands::export::ExportSummary;
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use serde::Serialize;
 use std::sync::{Arc, RwLock};

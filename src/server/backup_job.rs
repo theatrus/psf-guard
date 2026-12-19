@@ -20,10 +20,10 @@ use crate::backup::{
 };
 use crate::concurrency::Stop;
 use crate::db_registry::DbRegistry;
+use crate::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use crate::server::handlers::{
     require_database_management_allowed, require_registry_path, update_registry,
 };
-use crate::server::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use crate::server::state::AppState;
 use anyhow::Context;
 use axum::{

@@ -1,5 +1,5 @@
 //! Quality scans and the database-wide quality analysis, run on one thread
-//! per catalog (see [`crate::server::job_line::catalog`]).
+//! per catalog (see [`crate::job_line::catalog`]).
 //!
 //! A person's scan of one target and the analysis share the database's
 //! scanner, so both wait in one queue per catalog. Scans a person requested
@@ -22,9 +22,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::concurrency::{Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::api::SpatialScanRequest;
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use crate::server::{quality_backfill, spatial_scan};
 

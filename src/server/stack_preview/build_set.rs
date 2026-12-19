@@ -7,7 +7,7 @@ use crate::server::stack_preview::host::StackHost;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
 
-use crate::server::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
+use crate::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 
 use super::*;
 

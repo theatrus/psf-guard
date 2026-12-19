@@ -23,10 +23,10 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::concurrency::{ComputePool, Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::models::AcquiredImage;
 use crate::server::database_context::DatabaseContext;
 use crate::server::handlers;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::preview_queue::{max_dimensions_for_size, GenJob, GenKind};
 use crate::server::state::AppState;
 

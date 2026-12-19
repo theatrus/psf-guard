@@ -19,15 +19,15 @@
 //!   and one that ends early has handed on what it placed.
 //! - **Pause** holds the job until Resume or the next start, and a pass
 //!   paused midway runs again at Resume (see
-//!   [`crate::server::job_line::catalog`]).
+//!   [`crate::job_line::catalog`]).
 //! - **Background.** Before each chunk it waits for interactive work a
 //!   person started, and says what it waits for.
 //! - **Tracked.** [`status`] feeds the header's job line.
 
 use crate::calibration::{backfill_frame_sites, SiteBackfill, SiteBackfillOutcome};
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::extract::DbContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use axum::extract::State;
 use axum::Json;

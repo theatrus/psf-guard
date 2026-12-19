@@ -92,8 +92,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::Serialize;
 
 use crate::concurrency::{Priority, Stop};
+use crate::job_line::catalog::CatalogJobs;
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::CatalogJobs;
 use crate::studio::Place;
 use picture::{Artifact, Draft, Output, Picture, Source, Wanted};
 use psf_guard_api::error::AppError;
