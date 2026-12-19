@@ -7,12 +7,12 @@ use super::{
     *,
 };
 use crate::commands::sync::{sync_planning, PlanningOptions};
+use crate::scheduler_sync::SchedulerSyncResponse;
 use crate::scheduler_sync::{
     connection_fingerprint, fingerprint_queries, planning_destination_fingerprint,
+    ts_planning_request, SchedulerSyncKind,
 };
-use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse};
 use crate::server::director::Host;
-use crate::server::handlers::{execute_scheduler_sync_paths, SyncGuardMode};
 use anyhow::Context;
 use psf_guard_director_meta::activation::{RemotePush, TsSyncDelivery, MAX_PUSH_ERROR_CHARS};
 use rusqlite::{params_from_iter, types::Value, Connection, OptionalExtension};
@@ -31,16 +31,19 @@ pub(super) struct Preview {
     source: Option<Arc<std::sync::Mutex<Connection>>>,
 }
 
+/// Forgets a staged transfer: database slug, then transfer ID.
+type Discard = Box<dyn Fn(&str, &str) + Send + Sync>;
+
 /// Remove staged transfers unless a durable activation record owns them.
 pub(super) struct Staged {
-    state: Arc<AppState>,
+    discard: Discard,
     previews: Vec<(String, String)>,
 }
 
 impl Staged {
     pub fn new<S: Host>(state: Arc<S>) -> Self {
         Self {
-            state: state.shared_server(),
+            discard: Box::new(move |slug, transfer| state.discard_ts_planning(slug, transfer)),
             previews: Vec::new(),
         }
     }
@@ -57,28 +60,15 @@ impl Staged {
 impl Drop for Staged {
     fn drop(&mut self) {
         for (slug, id) in &self.previews {
-            let _ = self.state.transfer_previews().discard(id, slug);
+            (self.discard)(slug, id);
         }
-    }
-}
-
-fn request(slug: &str) -> SchedulerSyncRequest {
-    SchedulerSyncRequest {
-        peer_db_id: format!("ts:{slug}"),
-        kind: SchedulerSyncKind::PushPlanning,
-        dry_run: true,
-        with_image_data: Some(false),
-        project: None,
-        target: None,
-        status: None,
-        reviewed_only: true,
     }
 }
 
 /// Bind all pre-existing planning values, including fields activation leaves
 /// alone, without binding randomly minted GUIDs on newly created plan rows.
 pub(super) fn local_fingerprint(source: &Connection) -> anyhow::Result<String> {
-    connection_fingerprint(source, &fingerprint_queries(&request("")))
+    connection_fingerprint(source, &fingerprint_queries(&ts_planning_request("")))
 }
 
 /// Planning sync is additive. Restrict its source to the project activated
@@ -422,28 +412,8 @@ pub(super) fn stage<S: Host>(state: &S, context: &str, push: &mut Push) -> anyho
         .context("Missing approved TS projection")?
         .lock()
         .map_err(|_| anyhow::anyhow!("Planning projection lock was poisoned"))?;
-    let snapshot = state.transfer_previews().create_empty_source_snapshot()?;
-    let store = || -> anyhow::Result<String> {
-        let path = state
-            .transfer_previews()
-            .source_snapshot_path_for_file(&snapshot)?;
-        copy.backup("main", &path, None::<fn(rusqlite::backup::Progress)>)?;
-        let record = state.transfer_previews().store_activation(
-            context.into(),
-            request(context),
-            snapshot.clone(),
-            fingerprint.clone(),
-            result.clone(),
-        )?;
-        Ok(record.id)
-    };
-    match store() {
-        Ok(id) => push.ts_sync.as_mut().unwrap().preview_id = Some(id),
-        Err(error) => {
-            state.transfer_previews().remove_source_snapshot(&snapshot);
-            return Err(error);
-        }
-    }
+    let id = state.stage_ts_planning(context, &copy, fingerprint.clone(), result.clone())?;
+    push.ts_sync.as_mut().unwrap().preview_id = Some(id);
     Ok(())
 }
 
@@ -499,23 +469,8 @@ async fn send_inner<S: Host>(
         let connected = state.get_database(context.id()).filter(|c| is_current(c, &delivery))
             .ok_or("This TS connection was removed or changed. Preview and activate again.")?;
         let preview_id = delivery.preview_id.as_ref().ok_or("TS was unavailable in the activation preview. Preview and activate again before sending planning.")?;
-        let record = state.transfer_previews().get(preview_id).map_err(|e| e.to_string())?
-            .filter(|r| r.activation && r.local_db_id == context.id() && r.request.peer_db_id == push.peer_id && matches!(r.request.kind, SchedulerSyncKind::PushPlanning))
-            .ok_or("The approved TS transfer expired or was removed. Preview and activate again.")?;
-        let source = state.transfer_previews().source_snapshot_path(&record).map_err(|e| e.to_string())?;
         let destination = PathBuf::from(&connected.ts_sync().unwrap().source_path);
-        let server = state.shared_server();
-        let run = |dry_run, guard| {
-            let mut request = record.request.clone(); request.dry_run = dry_run;
-            execute_scheduler_sync_paths(&server, source.clone(), destination.clone(), context.id().to_string(), push.peer_id.clone(), request, guard)
-        };
-        // Recover a TS commit whose receipt was interrupted. A no-op comparison
-        // acknowledges matching rows without overwriting anything TS changed.
-        let (comparison, _) = run(true, SyncGuardMode::PlanningPreview { stop: crate::concurrency::Stop::new() }).await.map_err(sync_error)?;
-        // Merged repeated templates count as a change: only the apply makes them.
-        if comparison.total_inserted == 0 && comparison.total_updated == 0 && comparison.exposuretemplate.deleted == 0 { return Ok(comparison); }
-        run(false, SyncGuardMode::PlanningApply { destination_fingerprint: record.destination_fingerprint }).await
-            .map(|(result, _)| result).map_err(|e| format!("{} Preview and activate again to review the current TS planning.", sync_error(e)))
+        state.send_ts_planning(context.id(), &push.peer_id, preview_id, destination).await
     }.await;
     match send {
         Ok(result) => {
@@ -550,25 +505,12 @@ async fn send_inner<S: Host>(
         && push.applied
         && let Some(id) = delivery.preview_id
     {
-        let _ = state.transfer_previews().discard(&id, context.id());
+        state.discard_ts_planning(context.id(), &id);
     }
     if let Err(error) = recorded {
         tracing::warn!(?error, "Could not record TS activation delivery");
     }
     push
-}
-
-fn sync_error(error: psf_guard_api::error::AppError) -> String {
-    use psf_guard_api::error::AppError;
-    match error {
-        AppError::DatabaseError(message)
-        | AppError::BadRequest(message)
-        | AppError::Conflict(message)
-        | AppError::Forbidden(message)
-        | AppError::InternalError(message)
-        | AppError::NotFoundMessage(message) => message,
-        _ => "The TS planning transfer could not be completed.".into(),
-    }
 }
 
 /// The ordinary TS sync job retries approved deliveries on its existing

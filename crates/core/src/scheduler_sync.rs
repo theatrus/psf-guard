@@ -380,3 +380,18 @@ fn hash_part(hasher: &mut Sha256, value: &[u8]) {
     hasher.update((value.len() as u64).to_le_bytes());
     hasher.update(value);
 }
+
+/// The transfer a planning activation stages for database `slug`'s
+/// Target Scheduler file.
+pub fn ts_planning_request(slug: &str) -> SchedulerSyncRequest {
+    SchedulerSyncRequest {
+        peer_db_id: format!("ts:{slug}"),
+        kind: SchedulerSyncKind::PushPlanning,
+        dry_run: true,
+        with_image_data: Some(false),
+        project: None,
+        target: None,
+        status: None,
+        reviewed_only: true,
+    }
+}

@@ -1,7 +1,6 @@
 //! Opt-in coordinator management and scoped rig reporting, not acquisition authority.
 //! The outer API middleware owns browser authentication and write-role checks.
 
-use super::state::AppState;
 use crate::server::director::host::Catalog;
 use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
@@ -22,7 +21,9 @@ use std::{
 };
 use tokio::sync::Semaphore;
 mod activation;
-mod host;
+pub(crate) mod host;
+#[cfg(test)]
+use crate::server::state::AppState;
 pub(crate) use host::Host;
 mod allocation;
 mod calibration;

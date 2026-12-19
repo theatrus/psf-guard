@@ -1,15 +1,12 @@
 //! A paired Director plugin's snapshot of its N.I.N.A. profile's star
 //! detection settings. The same body and store as the Sync plugin's
-//! (`/sync/v1/star-detection/profile`, see
-//! [`crate::server::star_detection_settings`]); the catalog comes from the
-//! rig's pairing rather than the body.
+//! (`/sync/v1/star-detection/profile`); the catalog comes from the rig's
+//! pairing rather than the body.
 use super::*;
 use crate::server::director::Host;
-use crate::server::star_detection_settings::store_plugin_snapshot;
 use crate::star_detection::plugin_snapshot::{
     plugin_body, PluginProfileRequest, PluginProfileResponse,
 };
-use crate::star_detection::RecordSource;
 use axum::http::HeaderMap;
 use psf_guard_api::error::AppError;
 
@@ -36,13 +33,9 @@ pub(super) async fn submit<S: Host>(
             "profile_id is not the profile this rig is paired with".into(),
         ));
     }
-    let response: PluginProfileResponse = store_plugin_snapshot(
-        &state.shared_server(),
-        RecordSource::DirectorPlugin,
-        client.catalog_id.to_string(),
-        request,
-    )
-    .await?;
+    let response: PluginProfileResponse = state
+        .store_plugin_snapshot(client.catalog_id.to_string(), request)
+        .await?;
     let mut response = Json(ApiResponse::success(response)).into_response();
     response.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,

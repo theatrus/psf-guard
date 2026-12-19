@@ -127,29 +127,21 @@ pub(super) fn outputs(
     let entries = catalog.contribution_outputs(image.project_id, image.target_id);
     let outputs = entries
         .into_iter()
-        .filter(|(e, _)| e.group.filter_name.eq_ignore_ascii_case(&image.filter_name))
-        .map(|(e, _)| {
+        .filter(|e| e.filter_name.eq_ignore_ascii_case(&image.filter_name))
+        .map(|e| {
             let membership = e
-                .group
                 .frames
                 .iter()
                 .filter(|f| matches!(f.disposition.as_str(), "reference" | "accepted"))
                 .map(|f| f.image_id)
                 .collect::<BTreeSet<_>>();
-            let program = if e.wbpp.is_some() {
-                "WBPP"
-            } else {
-                "PSF Guard"
-            };
+            let program = if e.imported { "WBPP" } else { "PSF Guard" };
             OutputChoice {
-                label: format!(
-                    "{program} · {} · {}",
-                    e.group.target_name, e.group.filter_name
-                ),
+                label: format!("{program} · {} · {}", e.target_name, e.filter_name),
                 job_id: e.job_id,
-                group_index: e.group.index,
+                group_index: e.group_index,
                 revision: e.artifact_revision,
-                wbpp: e.wbpp.is_some(),
+                wbpp: e.imported,
                 matches_selection: membership == ids,
             }
         })
@@ -288,24 +280,23 @@ pub(super) fn manifest(
     let mut output_manifest = Value::Null;
     if let Some(output) = &request.output {
         let image = &rows[0].1 .0;
-        let (entry, path) = catalog
+        let entry = catalog
             .contribution_outputs(image.project_id, image.target_id)
             .into_iter()
-            .find(|(e, _)| {
+            .find(|e| {
                 e.job_id == output.job_id
-                    && e.group.index == output.group_index
+                    && e.group_index == output.group_index
                     && e.artifact_revision == output.revision
-                    && e.group.filter_name.eq_ignore_ascii_case(&image.filter_name)
+                    && e.filter_name.eq_ignore_ascii_case(&image.filter_name)
             })
             .ok_or_else(|| held("The selected stack changed or is unavailable; select it again"))?;
-        if entry.wbpp.is_some() {
+        if entry.imported {
             if !request.confirm_wbpp_membership {
                 return Err(held("Confirm the WBPP stack contains the selected contribution images. WBPP does not record exact input membership"));
             }
             warnings.push("PSF Guard cannot check which images went into a WBPP stack. Uploading it adds no exposure credit.".into());
         } else {
             let integrated = entry
-                .group
                 .frames
                 .iter()
                 .filter(|f| matches!(f.disposition.as_str(), "reference" | "accepted"))
@@ -320,7 +311,6 @@ pub(super) fn manifest(
                 let path = evidence::saved_path(catalog, image, target)?;
                 let fingerprint = psf_stacking::stacking::source_fingerprint(&path);
                 if entry
-                    .group
                     .frames
                     .iter()
                     .filter(|f| f.image_id == image.id)
@@ -330,8 +320,8 @@ pub(super) fn manifest(
                 }
             }
         }
-        output_manifest = json!({"job_id":entry.job_id,"revision":entry.artifact_revision,"group":entry.group,"wbpp":entry.wbpp,"source":stamp(&path)?});
-        files.insert(("light".to_owned(), path), ());
+        output_manifest = json!({"job_id":entry.job_id,"revision":entry.artifact_revision,"group":entry.group,"wbpp":entry.imported_from,"source":stamp(&entry.path)?});
+        files.insert(("light".to_owned(), entry.path), ());
         warnings.push(
             "This is a stack, not a raw exposure, so uploading it creates no contribution report."
                 .into(),

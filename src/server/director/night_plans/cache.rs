@@ -26,6 +26,7 @@
 //! get the kept view, and automatic work leaves it alone for a while.
 
 use super::*;
+use crate::server::director::host::NightPlanRun;
 use crate::server::director::Host;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -493,20 +494,11 @@ impl Cache {
         reading: u64,
         waiting: Waiting,
     ) -> Outcome {
-        let previews = state.night_plan_previews();
-        let run = match waiting {
-            Waiting::Person => {
-                let label = label(&request, waiting);
-                previews.start_as(
-                    state.begin_named_interactive_job(label),
-                    key.to_owned(),
-                    label,
-                )
-            }
-            Waiting::Automatic => {
-                previews.start_unattended(key.to_owned(), label(&request, waiting))
-            }
-        };
+        let run = state.start_night_plan(
+            key.to_owned(),
+            label(&request, waiting).to_owned(),
+            waiting == Waiting::Person,
+        );
         // Read before computing: a change made while it runs shows as
         // changed on the next read.
         let inputs = Inputs::read(state, service);
@@ -596,11 +588,7 @@ impl Cache {
             (None, None) => format!("request:{}", self.next.fetch_add(1, Ordering::Relaxed)),
         };
         let label = label(&request, Waiting::Person);
-        let run = state.night_plan_previews().start_as(
-            state.begin_named_interactive_job(label),
-            key,
-            label,
-        );
+        let run = state.start_night_plan(key, label.to_owned(), true);
         let computed_at_ms = now_ms();
         let view = compute(state, request, run.stop()).await?;
         if !run.is_latest() {

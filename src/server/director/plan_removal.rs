@@ -436,10 +436,7 @@ async fn delete_now<S: Host>(
         .await?;
         match outcome {
             Ok(project_removal::Outcome::Removed { .. } | project_removal::Outcome::Missing) => {
-                state.refresh_auto_stacks(
-                    context.id(),
-                    crate::server::stack_preview::automatic::RefreshReason::Sync,
-                );
+                state.refresh_stacks_after_sync(context.id());
                 deleted.push(context.name().to_string());
                 gone.push((target.catalog, target.guid));
             }

@@ -22,6 +22,7 @@ pub mod catalog_upkeep;
 pub mod comets;
 pub mod database_context;
 pub mod director;
+mod director_host;
 pub mod embedded_static;
 pub mod export_job;
 pub mod export_settings;
