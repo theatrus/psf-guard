@@ -7,12 +7,12 @@ use axum::{
     extract::{Extension, Path, State},
     Json,
 };
+use psf_guard_core::host::require_registry_path;
 use serde::Deserialize;
 use std::{path::PathBuf, sync::Arc};
 
 use crate::server::{
     auth::{AuthTokenSummary, AuthUserSummary, MintedToken, ServerAuth},
-    registry_edits::require_registry_path,
     state::AppState,
 };
 use psf_guard_api::access::RequestAccess;

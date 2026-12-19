@@ -1,6 +1,7 @@
 //! Handlers that list, add, change and remove the server's databases.
 
 use super::*;
+use psf_guard_core::host::require_registry_path;
 
 /// List all configured databases. Used by the frontend to populate the DB
 /// switcher and resolve the default `?db=` value.

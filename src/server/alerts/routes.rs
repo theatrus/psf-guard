@@ -4,6 +4,7 @@
 //! to that channel. A Chatstronomy pairing's credential never leaves the
 //! server.
 
+use psf_guard_core::host::require_registry_path;
 use std::sync::Arc;
 
 use axum::{extract::State, Json};
@@ -13,7 +14,7 @@ use super::{
     deliver, Alert, AlertSettings, Destination, MAX_BAD_FRAMES, MAX_MINUTES_BEFORE_DUSK,
     MIN_BAD_FRAMES,
 };
-use crate::server::registry_edits::{require_registry_path, update_registry};
+use crate::server::registry_edits::update_registry;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;

@@ -21,13 +21,14 @@ use axum::{
     extract::{Path, State},
     Json,
 };
+use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::server::{
     calibration_settings::{catalog_rigs, rig_detail, rig_key, MAX_RIG_NAME},
-    registry_edits::{require_registry_path, update_registry},
+    registry_edits::update_registry,
     state::AppState,
 };
 use psf_guard_api::error::AppError;

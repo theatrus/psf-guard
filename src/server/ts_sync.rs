@@ -3,10 +3,7 @@
 //! HTTP handlers only enqueue imports. File copies use SQLite's online
 //! backup API.
 
-use super::{
-    registry_edits::{require_database_management_allowed, require_registry_path},
-    state::AppState,
-};
+use super::{registry_edits::require_database_management_allowed, state::AppState};
 use anyhow::{Context, Result};
 use axum::{
     extract::{Path as UrlPath, State},
@@ -15,6 +12,7 @@ use axum::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::host::require_registry_path;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::{
     db_registry::{DbEntry, DbRegistry},

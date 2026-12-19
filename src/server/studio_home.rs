@@ -14,6 +14,7 @@
 //! Choosing a folder and moving files are behind the database-management
 //! gate. Reading the folder in use is not.
 
+use psf_guard_core::host::require_registry_path;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -21,7 +22,7 @@ use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 
 use crate::server::extract::DbContext;
-use crate::server::registry_edits::{require_database_management_allowed, require_registry_path};
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use crate::server::storage::relocate::{normalized, overlaps, same_folder};
 use psf_guard_api::error::AppError;

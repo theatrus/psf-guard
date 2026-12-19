@@ -75,6 +75,17 @@ pub trait ServerSettings: Send + Sync + 'static {
     fn registry_path(&self) -> Option<std::path::PathBuf>;
 }
 
+/// The server's registry file: a 400 when the server keeps no registry.
+pub fn require_registry_path<S: ServerSettings + ?Sized>(
+    state: &S,
+) -> Result<std::path::PathBuf, psf_guard_api::error::AppError> {
+    state.registry_path().ok_or_else(|| {
+        psf_guard_api::error::AppError::BadRequest(
+            "database registry persistence is not configured for this server".into(),
+        )
+    })
+}
+
 /// A shared server is a server, so a helper that takes `&S` takes the
 /// `&Arc<S>` a route holds.
 impl<H: InteractiveWork> InteractiveWork for Arc<H> {

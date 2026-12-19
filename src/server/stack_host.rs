@@ -199,7 +199,7 @@ impl StudioSignIn for AppState {
             )
         })?;
         let registry = AuthRegistry::path_for_database_registry(
-            &crate::server::registry_edits::require_registry_path(self)?,
+            &psf_guard_core::host::require_registry_path(self)?,
         );
         let minted = auth
             .create_token(
@@ -228,7 +228,7 @@ impl StudioSignIn for AppState {
         })?;
         let id = auth.token_id_of(secret).ok_or(AppError::NotFound)?;
         let registry = psf_guard_core::auth_registry::AuthRegistry::path_for_database_registry(
-            &crate::server::registry_edits::require_registry_path(self)?,
+            &psf_guard_core::host::require_registry_path(self)?,
         );
         auth.revoke_token(&registry, &id, None)
             .map_err(|error| AppError::BadRequest(error.to_string()))

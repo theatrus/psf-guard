@@ -14,6 +14,7 @@ use axum::{
     extract::{Path, Query, State},
     Json,
 };
+use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -21,7 +22,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::server::{registry_edits::require_registry_path, state::AppState};
+use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::RemoteClientKind;

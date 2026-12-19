@@ -18,6 +18,7 @@ use axum::{
     extract::{Path, State},
     Json,
 };
+use psf_guard_core::host::require_registry_path;
 use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,11 +26,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::server::{
-    extract::DbContext,
-    registry_edits::{require_registry_path, update_registry},
-    state::AppState,
-};
+use crate::server::{extract::DbContext, registry_edits::update_registry, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};

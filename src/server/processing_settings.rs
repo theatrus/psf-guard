@@ -1,13 +1,11 @@
 //! Shared processing defaults and explicit database overrides. Legacy
 //! registrations retain their choices; newly added databases inherit.
-use super::{
-    registry_edits::{require_database_management_allowed, require_registry_path},
-    state::AppState,
-};
+use super::{registry_edits::require_database_management_allowed, state::AppState};
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, ProcessingDefaults, ProcessingOverrides};
+use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 

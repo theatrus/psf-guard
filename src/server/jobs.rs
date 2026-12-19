@@ -2209,8 +2209,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             paused: state.jobs.catalogs.paused_jobs(ctx),
         })
         .collect();
-    let backups_allowed =
-        manages && crate::server::registry_edits::require_registry_path(state).is_ok();
+    let backups_allowed = manages && psf_guard_core::host::require_registry_path(state).is_ok();
     Snapshot {
         databases,
         stacks: psf_guard_stack_preview::activity::stack_activity(

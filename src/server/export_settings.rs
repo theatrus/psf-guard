@@ -6,13 +6,11 @@
 //! every layout on each export — this only seeds the choice.
 
 use axum::{extract::State, Json};
+use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::server::{
-    registry_edits::{require_registry_path, update_registry},
-    state::AppState,
-};
+use crate::server::{registry_edits::update_registry, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, ExportSettings};

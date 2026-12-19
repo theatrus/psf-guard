@@ -2,11 +2,11 @@
 //! syncing under the apply guard, and classifying failures for the routes.
 
 use anyhow::Context as _;
+use psf_guard_core::host::require_registry_path;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use crate::server::database_context::{error_has_sqlite_failure, error_is_sqlite_contention};
-use crate::server::registry_edits::require_registry_path;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
