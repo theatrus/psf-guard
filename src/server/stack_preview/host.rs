@@ -55,7 +55,7 @@ pub trait StackHost:
     fn studio_folder(
         &self,
         database: &str,
-        home: &crate::server::studio_home::StudioHome,
+        home: &crate::catalog::StudioHome,
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError>;
     /// Whether a person paused the quality analysis of this catalog.
     fn quality_paused(&self, ctx: &dyn StackCatalog) -> bool;

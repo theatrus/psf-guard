@@ -181,7 +181,7 @@ fn scoring(satellite: f64, hfr_reject_above: Option<f64>) -> Value {
 
 /// Put the built-in defaults and automation off back in force.
 fn reset() {
-    scoring_defaults::configure(None);
+    psf_guard::scoring_defaults::configure(None);
     automatic::configure(AutomationPolicy::default());
 }
 
@@ -229,7 +229,7 @@ async fn viewers_read_the_defaults_and_only_editors_save_them() {
         serde_json::from_slice(&std::fs::read(server.dir.path().join("config.json")).unwrap())
             .unwrap();
     assert_eq!(registry["scoring"], scoring(0.5, Some(3.0)));
-    assert_eq!(scoring_defaults::current().penalty_satellite, 0.5);
+    assert_eq!(psf_guard::scoring_defaults::current().penalty_satellite, 0.5);
 
     // Saved as the built-in values, they stay stored: a page does not copy
     // a person's older values over them.
@@ -337,7 +337,7 @@ async fn the_first_editor_s_copy_wins_and_a_later_copy_takes_it() {
     assert_eq!(body["data"]["scoring"], scoring(0.5, None));
     assert_eq!(body["data"]["stored"], true);
     assert_eq!(server.state.jobs.auto_stacks.pending_count(), 0);
-    assert_eq!(scoring_defaults::current().penalty_satellite, 0.5);
+    assert_eq!(psf_guard::scoring_defaults::current().penalty_satellite, 0.5);
 
     // An ordinary save still replaces it.
     let (_, body) = send(

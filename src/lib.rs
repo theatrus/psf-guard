@@ -12,10 +12,10 @@ pub use psf_guard_core::{
     frame_stars, grading, host, image_analysis, imported_copies, job_line, nina_metadata,
     photometry, pixinsight, preview_format, processing_setups, remote_audit,
     remote_upload_response, remote_upload_template, remote_work, renamed_lights, satellites,
-    schedule, scheduler_connection, scheduler_sync, sequence_analysis, server_files, shutdown,
-    sky_map_install, sky_maps, sky_preview, slug, spatial_analysis, star_detection,
-    studio_documents, studio_home, sync_plugin, sync_sequence, template_repeats, ts_guids, ts_sync,
-    user_preferences, wbpp_output, web_step_defaults, workers, zero_point,
+    schedule, scheduler_connection, scheduler_sync, scoring_defaults, sequence_analysis,
+    server_files, shutdown, sky_map_install, sky_maps, sky_preview, slug, spatial_analysis,
+    star_detection, studio_documents, studio_home, sync_plugin, sync_sequence, template_repeats,
+    ts_guids, ts_sync, user_preferences, wbpp_output, web_step_defaults, workers, zero_point,
 };
 pub use psf_studio_core::verified_download;
 

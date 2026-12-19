@@ -1858,7 +1858,7 @@ pub(crate) fn score_with_defaults(
         images,
         &framing,
         &mapped_sources,
-        &crate::server::scoring_defaults::current(),
+        &crate::scoring_defaults::current(),
     ))
 }
 

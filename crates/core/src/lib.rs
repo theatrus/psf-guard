@@ -42,6 +42,7 @@ pub mod satellites;
 pub mod schedule;
 pub mod scheduler_connection;
 pub mod scheduler_sync;
+pub mod scoring_defaults;
 pub mod sequence_analysis;
 pub mod server_files;
 pub mod shutdown;

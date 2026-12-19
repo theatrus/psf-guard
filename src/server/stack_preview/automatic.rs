@@ -1202,7 +1202,7 @@ fn plan_refresh_mode(
         })
         .collect::<HashMap<_, _>>();
     // Read once, so every channel of the refresh scores the same way.
-    let scoring = crate::server::scoring_defaults::current();
+    let scoring = crate::scoring_defaults::current();
     let mut request =
         refresh_request(&latest, &[], &scoring).unwrap_or_else(|| StackPreviewRequest {
             mosaic: false,

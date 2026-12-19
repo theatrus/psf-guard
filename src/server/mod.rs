@@ -202,7 +202,7 @@ static SERVER_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
     crate::calibration::configure(registry.calibration.as_ref());
     stack_preview::automatic::configure_from_registry(registry.stacking.as_ref());
-    scoring_defaults::configure(registry.scoring.as_ref());
+    crate::scoring_defaults::configure(registry.scoring.as_ref());
     crate::star_detection::configure(registry.star_detection.as_ref());
     cache_budget::configure(registry.storage.as_ref());
     noise_model::configure(registry.noise_model.as_ref());
