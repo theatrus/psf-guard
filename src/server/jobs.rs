@@ -25,8 +25,6 @@ use axum::Json;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::server::api::ApiResponse;
-use crate::server::auth::RequestAccess;
 use crate::server::backup_job::{JobStatus as BackupJob, Location};
 use crate::server::calibration_duplicates::DuplicateJobStatus;
 use crate::server::catalog_install::{CatalogInstallPreset, CatalogInstallProgress};
@@ -44,6 +42,8 @@ use crate::server::stack_preview::{
 };
 use crate::server::state::{AppState, RefreshProgress, RefreshStage};
 use crate::server::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::response::ApiResponse;
 
 /// Where a job stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]

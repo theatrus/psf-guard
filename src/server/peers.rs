@@ -24,12 +24,10 @@ use std::{collections::BTreeMap, sync::Arc};
 use crate::{
     db_registry::{DbRegistry, PeerEntry},
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
-    server::{
-        api::ApiResponse,
-        handlers::{require_registry_path, AppError},
-        state::AppState,
-    },
+    server::{handlers::require_registry_path, state::AppState},
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// A peer as the browser sees it: everything but the key.
 #[derive(Debug, Serialize, ts_rs::TS)]

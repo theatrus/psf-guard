@@ -1434,7 +1434,7 @@ pub(super) fn prepare_whole(
                 continue;
             }
 
-            let Some(filename) = crate::server::handlers::filename_from_metadata(&image.metadata)
+            let Some(filename) = crate::nina_metadata::filename_from_metadata(&image.metadata)
             else {
                 missing_files += 1;
                 decisions.push(excluded_decision(

@@ -34,7 +34,6 @@ pub mod flat_group_use;
 pub mod flat_groups;
 pub mod flat_history;
 pub mod flat_measure;
-pub use crate::forecast;
 pub mod frame_shapes;
 pub mod frame_sites;
 pub mod handlers;
@@ -63,7 +62,6 @@ pub mod quality_arrival;
 pub mod quality_backfill;
 pub mod quality_scans;
 pub mod reject_removal;
-pub use crate::remote_audit;
 pub mod remote_sync;
 pub mod remote_upload;
 pub mod remote_upload_layout;
@@ -73,7 +71,6 @@ mod routes;
 pub mod schedule;
 pub mod scheduler;
 pub mod scoring_defaults;
-pub use crate::shutdown;
 pub mod sky_coverage;
 pub mod sky_map_admin;
 pub mod spatial_scan;
@@ -128,7 +125,7 @@ pub struct ServerConfig {
     pub static_dir: Option<String>,
     /// Storage folders the config file or command line fixes, and the
     /// default cache. Settings choose the rest.
-    pub storage: storage::StorageConfig,
+    pub storage: crate::config::StorageConfig,
     pub host: String,
     pub port: u16,
     pub pregeneration_config: PregenerationConfig,
@@ -167,7 +164,7 @@ pub struct ServerConfig {
     /// The server's stop, when the caller wants to see what a stop waits
     /// for: the desktop app does, to say why a restart is taking long.
     /// `None` makes a new one.
-    pub shutdown: Option<Arc<shutdown::Shutdown>>,
+    pub shutdown: Option<Arc<crate::shutdown::Shutdown>>,
     /// The TOML file the server started with, which a backup copies.
     pub config_path: Option<PathBuf>,
 }
@@ -407,9 +404,7 @@ async fn run_server_internal(
                 .access
                 .set_database_management(config.allow_database_management);
             state.access.set_site_banner(config.site_banner.clone());
-            state.set_forecast_client(crate::server::forecast::ForecastClient::new(
-                &config.forecasts,
-            ));
+            state.set_forecast_client(crate::forecast::ForecastClient::new(&config.forecasts));
             state.access.set_server_auth(config.auth.clone());
             if let (Some(auth), Some(registry_path)) = (&config.auth, &config.registry_path) {
                 user_preferences::forget_removed_users(auth, registry_path);

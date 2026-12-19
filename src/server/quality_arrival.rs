@@ -167,7 +167,7 @@ fn unmeasured_frames(ctx: &DatabaseContext) -> Option<Vec<(i32, i32)>> {
     // After a start or a database edit the store is empty until loaded, and
     // every frame would look unmeasured.
     crate::server::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
-    let connection = crate::server::database_context::open_scheduler_connection_with_flags(
+    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
         &ctx.database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )

@@ -31,11 +31,12 @@ use crate::calibration::rules::{self, FieldSpec, RuleValues, SettingKey};
 use crate::calibration::{DarkChoice, ExternalMasterPolicy};
 use crate::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};
 use crate::server::{
-    api::ApiResponse,
     extract::DbContext,
-    handlers::{require_registry_path, update_registry, AppError},
+    handlers::{require_registry_path, update_registry},
     state::AppState,
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use psf_studio_core::filter_sets::{filter_choices, FilterChoices, FilterSets};
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -429,7 +430,7 @@ pub(crate) async fn catalog_rigs(
         catalogs
             .into_iter()
             .filter_map(|(id, name, path)| {
-                let conn = crate::server::database_context::open_scheduler_connection_with_flags(
+                let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
                     &path,
                     OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
                 )

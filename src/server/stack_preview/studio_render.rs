@@ -92,11 +92,11 @@ use serde::Serialize;
 
 use crate::concurrency::{Priority, Stop};
 use crate::server::database_context::DatabaseContext;
-use crate::server::handlers::AppError;
 use crate::server::job_line::catalog::CatalogJobs;
 use crate::server::state::AppState;
 use crate::studio::Place;
 use picture::{Artifact, Draft, Output, Picture, Source, Wanted};
+use psf_guard_api::error::AppError;
 
 /// What background jobs and server shutdown show while they wait for a
 /// picture a person asked for.

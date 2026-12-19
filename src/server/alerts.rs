@@ -60,7 +60,7 @@ const GOAL_MEMORY_FOR: i64 = 24 * 60 * 60;
 const MEMORY_FILE: &str = "alerts-state.json";
 
 use crate::alert_message::*;
-pub use crate::alert_settings::*;
+use crate::alert_settings::*;
 
 // ----------------------------------------------------------------------
 // The job
@@ -256,7 +256,7 @@ struct CatalogMark {
 }
 
 fn open_read_only(ctx: &DatabaseContext) -> rusqlite::Result<rusqlite::Connection> {
-    crate::server::database_context::open_scheduler_connection_with_flags(
+    crate::scheduler_connection::open_scheduler_connection_with_flags(
         &ctx.database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )

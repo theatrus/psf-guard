@@ -17,11 +17,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::reject_removal::RemovedFrame;
 use crate::imported_copies::{self, FoldOutcome, FoldPlan, Keepers};
-use crate::server::api::ApiResponse;
-use crate::server::database_context::open_scheduler_connection;
+use crate::scheduler_connection::open_scheduler_connection;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{require_database_management_allowed, AppError};
+use crate::server::handlers::require_database_management_allowed;
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// What the check found.
 #[derive(Debug, Serialize, ts_rs::TS)]

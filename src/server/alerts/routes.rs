@@ -14,9 +14,10 @@ use super::{
     MIN_BAD_FRAMES,
 };
 use crate::db_registry::DbRegistry;
-use crate::server::api::ApiResponse;
-use crate::server::handlers::{require_registry_path, update_registry, AppError};
+use crate::server::handlers::{require_registry_path, update_registry};
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Serialize, schemars::JsonSchema, ts_rs::TS)]
 pub struct AlertSettingsResponse {

@@ -501,7 +501,7 @@ fn needs() -> TaskNeeds {
 /// this server only, and under workers first when such a worker is
 /// connected.
 pub(super) fn wanted(state: &AppState) -> bool {
-    use crate::server::workers::board::WorkPlacement;
+    use crate::db_registry::WorkPlacement;
     match state.jobs.workers.board.placement(TaskKind::StackChannel) {
         WorkPlacement::ThisServer => false,
         WorkPlacement::WorkersOnly => true,

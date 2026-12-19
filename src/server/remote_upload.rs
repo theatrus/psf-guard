@@ -25,10 +25,10 @@ use crate::remote_upload_response::MAX_IMAGE_BYTES;
 use crate::remote_upload_response::{
     RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
 };
-use crate::server::api::ApiResponse;
-use crate::server::database_context::open_scheduler_connection_with_flags;
+use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// How long an upload waits for another import into the same database.
 const IMPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -63,7 +63,7 @@ pub async fn upload_image(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use crate::server::remote_audit::AuditAction;
+    use crate::remote_audit::AuditAction;
     let catalog_id = ctx.id.clone();
     // Only a request with a valid key is the client's action; anything else
     // must not show up as what the rig last did.
@@ -95,7 +95,7 @@ pub(crate) async fn receive_director_image(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
-    use crate::server::remote_audit::AuditAction;
+    use crate::remote_audit::AuditAction;
     let catalog_id = ctx.id.clone();
     let result = receive_image(
         state.clone(),
@@ -127,10 +127,10 @@ enum Caller {
 fn record_upload(
     state: &crate::server::state::AppState,
     catalog_id: &str,
-    action: crate::server::remote_audit::AuditAction,
+    action: crate::remote_audit::AuditAction,
     result: &Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError>,
 ) {
-    use crate::server::remote_audit::{AuditOutcome, AuditRecord};
+    use crate::remote_audit::{AuditOutcome, AuditRecord};
     // Busy is neither the client's action failing nor a refusal: it retries.
     if matches!(result, Err(AppError::Busy(_))) {
         return;
@@ -935,7 +935,7 @@ fn upload_relative_destination(
         }
     }
 
-    crate::server::remote_upload_layout::validate_directory_template(&directory_layout.template)
+    crate::remote_upload_template::validate_directory_template(&directory_layout.template)
         .map_err(|error| {
             AppError::InternalError(format!("invalid configured remote upload layout: {error}"))
         })?;

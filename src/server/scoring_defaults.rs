@@ -10,8 +10,7 @@
 //! own values once (see `useScoringDefaultsMigration` in the frontend).
 
 use crate::db_registry::DbRegistry;
-use crate::server::api::ApiResponse;
-use crate::server::handlers::{require_registry_path, update_registry, AppError};
+use crate::server::handlers::{require_registry_path, update_registry};
 use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::stack_preview::StackScoringSettings;
 use crate::server::state::AppState;
@@ -22,6 +21,8 @@ use axum::{
     extract::{Query, State},
     Json,
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, PoisonError, RwLock};
 

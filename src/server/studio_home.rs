@@ -22,17 +22,16 @@ use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 
 use crate::auth_registry::unix_now;
+use crate::config::StorageRoots;
 use crate::db_registry::DbRegistry;
-use crate::server::api::ApiResponse;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{
-    require_database_management_allowed, require_registry_path, AppError,
-};
+use crate::server::handlers::{require_database_management_allowed, require_registry_path};
 use crate::server::state::AppState;
 use crate::server::storage::relocate::{normalized, overlaps, same_folder};
-use crate::server::storage::StorageRoots;
 use crate::studio_documents::{StudioDocuments, Usage};
 use crate::studio_home::{self, Copied, CopyProgress, Journal, MovePreview};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// The folder Settings chose for a database's Studio files, shared by
 /// every clone of the database's context. `None` is the default folder

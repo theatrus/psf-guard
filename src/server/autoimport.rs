@@ -232,7 +232,7 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
     crate::server::schedule::every(
         &state,
         "automatic import",
-        crate::server::schedule::Every::period(TICK),
+        crate::schedule::Every::period(TICK),
         |state| async move { tick(&state, Instant::now()).await },
     )
 }

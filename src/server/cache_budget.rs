@@ -24,8 +24,9 @@
 //! update it on read (`noatime`, NFS), so serving a cached preview sets it
 //! explicitly, at most once an hour per file.
 
+use crate::config::StorageKind;
 use crate::server::state::AppState;
-use crate::server::storage::{self, StorageKind, PREVIEW_CATEGORIES};
+use crate::server::storage::{self, PREVIEW_CATEGORIES};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -210,7 +211,7 @@ pub fn spawn(state: &Arc<AppState>) {
     crate::server::schedule::every(
         state,
         "cache budget",
-        crate::server::schedule::Every::after(Duration::from_secs(60), PASS_INTERVAL),
+        crate::schedule::Every::after(Duration::from_secs(60), PASS_INTERVAL),
         |state| async move {
             // A pass under way finishes the files it is removing.
             let work = state.shutdown.hold("cache budget pass");

@@ -505,7 +505,7 @@ pub fn spawn_writer(state: Arc<AppState>) {
     crate::server::schedule::every(
         &state,
         "job journal",
-        crate::server::schedule::Every::period(WRITE_INTERVAL),
+        crate::schedule::Every::period(WRITE_INTERVAL),
         move |state| {
             let (path, last) = (path.clone(), Arc::clone(&last));
             async move {

@@ -92,12 +92,12 @@ use crate::models::AcquiredImage;
 use crate::sequence_analysis::{
     extract_light_metrics, ImageQualityResult, SequenceAnalyzer, SequenceAnalyzerConfig,
 };
-use crate::server::api::ApiResponse;
 use crate::server::database_context::DatabaseContext;
 use crate::server::exposure_groups::{ExposureGroup, ProjectExposureGroups};
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 // A channel's integration, its checkpoint and the types they share live in
 // `psf-stacking`, which PSF Studio builds too.
 use psf_stacking::stacking::maps::{
@@ -2917,7 +2917,7 @@ pub fn spawn_janitor(state: &Arc<AppState>) {
     crate::server::schedule::every(
         state,
         "stack folder sweep",
-        crate::server::schedule::Every::after(
+        crate::schedule::Every::after(
             std::time::Duration::from_secs(10 * 60),
             std::time::Duration::from_secs(60 * 60),
         ),

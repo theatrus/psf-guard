@@ -318,7 +318,7 @@ async fn exported_profiles(
     plugin_capabilities: Option<&str>,
 ) -> (std::collections::BTreeMap<String, Vec<String>>, Value) {
     use crate::db_registry::DbEntry;
-    use crate::server::{handlers, remote_sync, rig_plugins};
+    use crate::server::{handlers, remote_sync};
     use axum::routing::{get, post};
     use tower::ServiceExt;
     const TOKEN: &str = "rig-sync-key-long-enough-to-pass";
@@ -390,9 +390,9 @@ async fn exported_profiles(
         .uri("/api/sync/v1/exports")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TOKEN}"))
-        .header(rig_plugins::PLUGIN_VERSION_HEADER, "0.4.0.99");
+        .header(crate::sync_plugin::PLUGIN_VERSION_HEADER, "0.4.0.99");
     if let Some(capabilities) = plugin_capabilities {
-        request = request.header(rig_plugins::PLUGIN_CAPABILITIES_HEADER, capabilities);
+        request = request.header(crate::sync_plugin::PLUGIN_CAPABILITIES_HEADER, capabilities);
     }
     let body = json!({"protocol_version": 1, "catalog_id": "rig", "operation": "push_planning"});
     let response = router

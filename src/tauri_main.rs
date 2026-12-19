@@ -2,7 +2,7 @@ use crate::cli::PregenerationConfig;
 use crate::db_registry::{DbEntry, DbRegistry};
 use crate::desktop_server::Settings as DesktopSettings;
 use crate::server::listener::SharedTcpListener;
-use crate::server::shutdown::Shutdown;
+use crate::shutdown::Shutdown;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 struct TauriServerConfig {
     static_dir: Option<String>,
     pregeneration: PregenerationConfig,
-    storage: crate::server::storage::StorageConfig,
+    storage: crate::config::StorageConfig,
 }
 
 #[derive(Clone)]
@@ -257,7 +257,7 @@ pub fn main() {
     let server_config = TauriServerConfig {
         static_dir: None,
         pregeneration: PregenerationConfig::default(),
-        storage: crate::server::storage::StorageConfig::defaulting_to(
+        storage: crate::config::StorageConfig::defaulting_to(
             dirs::cache_dir()
                 .unwrap_or_else(|| std::env::temp_dir().join("psf-guard-cache"))
                 .join("psf-guard"),
@@ -870,7 +870,7 @@ mod tests {
         let base = TauriServerConfig {
             static_dir: None,
             pregeneration: PregenerationConfig::default(),
-            storage: crate::server::storage::StorageConfig::defaulting_to(dir.path().join("cache")),
+            storage: crate::config::StorageConfig::defaulting_to(dir.path().join("cache")),
         };
         let url = state
             .start_server(

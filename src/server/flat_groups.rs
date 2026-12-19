@@ -5,10 +5,9 @@
 
 use crate::calibration::flat_groups::{self, job, metric, model, overrides, store};
 use crate::calibration::SettingKey;
-use crate::server::api::ApiResponse;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{generating_response, serve_cached_png, AppError};
+use crate::server::handlers::{generating_response, serve_cached_png};
 use crate::server::preview_queue::{GenJob, GenKind, GenerationState};
 use crate::server::state::AppState;
 use crate::server::storage::CALIBRATION_PREVIEWS;
@@ -16,6 +15,8 @@ use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::Json;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -580,7 +581,7 @@ fn member_pairs(book: &model::Book, group: &[usize]) -> (Vec<MemberPairView>, Op
 }
 
 fn read_only(path: &str) -> Result<rusqlite::Connection, AppError> {
-    crate::server::database_context::open_scheduler_connection_with_flags(
+    crate::scheduler_connection::open_scheduler_connection_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
     )

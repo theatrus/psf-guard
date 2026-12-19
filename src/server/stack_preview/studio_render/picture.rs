@@ -13,11 +13,11 @@ use sha2::{Digest, Sha256};
 
 use super::super::color::{self, StackColorSource};
 use crate::server::database_context::DatabaseContext;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
 use crate::server::studio_home;
 use crate::studio::{Document, Place, StageKind, StepKind};
 use crate::studio_documents::{StackFingerprint, StudioDocuments};
+use psf_guard_api::error::AppError;
 
 /// The folder below a database's cache folder that holds what the server
 /// prepares and renders of its Studio pictures, one folder per document.

@@ -1509,7 +1509,7 @@ async fn message_receiver() -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
 /// once, and remembers the night in the rig database's cache folder.
 #[tokio::test]
 async fn a_rig_near_dusk_gets_its_plan_for_tonight_once() {
-    use crate::server::alerts::{AlertSettings, Destination, DestinationKind, TonightsPlan};
+    use crate::alert_settings::{AlertSettings, Destination, DestinationKind, TonightsPlan};
     use psf_guard_director::night_plans::tonights_plan::look_with;
 
     let a = activated().await;

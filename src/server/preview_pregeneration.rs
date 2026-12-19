@@ -117,7 +117,7 @@ pub fn spawn(state: &Arc<AppState>) {
     crate::server::schedule::every(
         state,
         "preview pre-generation",
-        crate::server::schedule::Every::after(Duration::ZERO, PASS_EVERY),
+        crate::schedule::Every::after(Duration::ZERO, PASS_EVERY),
         |state| async move {
             for ctx in state.all_databases() {
                 request(&state, &ctx.id);

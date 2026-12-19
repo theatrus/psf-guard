@@ -419,7 +419,7 @@ pub async fn get_calibrated_copies(
 ) -> Result<Json<ApiResponse<CalibratedCopiesResponse>>, AppError> {
     let path = ctx.database_path.clone();
     let counts = tokio::task::spawn_blocking(move || {
-        let conn = crate::server::database_context::open_scheduler_connection_with_flags(
+        let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
             &path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )?;

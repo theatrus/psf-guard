@@ -15,7 +15,7 @@ use crate::server::state::AppState;
 use std::future::Future;
 use std::sync::Arc;
 
-pub use crate::schedule::{every_until, Every};
+use crate::schedule::{every_until, Every};
 
 /// Run `run` on the `when` timer until the server stops or its state is
 /// dropped. `name` identifies the timer in the log, as "automatic import".

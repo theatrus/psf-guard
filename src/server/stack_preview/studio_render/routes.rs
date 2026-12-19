@@ -36,13 +36,13 @@ use serde::{Deserialize, Serialize};
 use super::picture::{Draft, ExportFormat, Output, PreviewSize, Wanted};
 use super::{Asked, RenderStatus, Request, StatusQuery};
 use crate::concurrency::Priority;
-use crate::server::api::ApiResponse;
-use crate::server::auth::RequestAccess;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::preview_queue::GenerationState;
 use crate::server::state::AppState;
 use crate::studio::{Document, Place};
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// Who a request is from, for a row of work it started: "this computer"
 /// on a server without accounts, as a saved revision records it.

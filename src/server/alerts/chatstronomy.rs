@@ -26,7 +26,7 @@ const MAX_JPEG: usize = 512 * 1024;
 /// alert sent again unchanged keeps its ID and posts once.
 const EVENT_NAMESPACE: Uuid = Uuid::from_u128(0x5c1e_7a4d_2f0b_4e8a_9d3c_61b2_a7f4_e019);
 
-pub use crate::alert_settings::Pairing;
+use crate::alert_settings::Pairing;
 
 fn endpoint(hub: &url::Url, path: &str) -> Result<url::Url, String> {
     let mut base = hub.clone();

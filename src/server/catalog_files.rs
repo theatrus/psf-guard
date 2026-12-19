@@ -22,9 +22,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use crate::server::api::ApiResponse;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// The keys of the catalogs, in the order
 /// [`psf_studio_core::calibration::catalog_files`] lists them. A test checks

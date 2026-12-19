@@ -26,12 +26,12 @@
 
 use crate::calibration::{backfill_frame_sites, SiteBackfill, SiteBackfillOutcome};
 use crate::concurrency::Stop;
-use crate::server::api::ApiResponse;
 use crate::server::extract::DbContext;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use axum::extract::State;
 use axum::Json;
+use psf_guard_api::response::ApiResponse;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::sync::Arc;
@@ -401,7 +401,7 @@ pub fn spawn_away_watch(state: &Arc<AppState>) {
     crate::server::schedule::every(
         state,
         "away-frame watch",
-        crate::server::schedule::Every::period(AWAY_WATCH),
+        crate::schedule::Every::period(AWAY_WATCH),
         |state| async move {
             let paths: Vec<String> = state
                 .all_databases()

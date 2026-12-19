@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::server::database_context::open_scheduler_connection_with_flags;
+use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::remote_sync::{OptionalTables, SyncOperation};
 use crate::server::sync_client::{local_bundle, materialize, SyncClient};
 

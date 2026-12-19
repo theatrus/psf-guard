@@ -178,11 +178,11 @@ pub struct RemoteClients {
     pub preview_jobs: crate::server::remote_sync::PreviewJobStore,
     /// Append-only record of remote sync actions, so an operator can tell
     /// afterwards which token-holder changed the scheduler database and when.
-    pub audit: crate::server::remote_audit::RemoteAuditLog,
+    pub audit: crate::remote_audit::RemoteAuditLog,
     /// What N.I.N.A.'s sequence is doing, per database, as Sync reports it.
-    pub sync_sequences: crate::server::sync_sequence::SyncSequenceStatuses,
+    pub sync_sequences: crate::sync_sequence::SyncSequenceStatuses,
     /// When each paired Sync client last called, and what it reported.
-    pub sync_contacts: crate::server::rig_plugins::SyncContacts,
+    pub sync_contacts: crate::sync_plugin::SyncContacts,
 }
 
 impl RemoteClients {
@@ -193,9 +193,9 @@ impl RemoteClients {
             pairing: crate::server::pairing::PairingStore::new(),
             exports: crate::server::remote_sync::ExportStore::new(),
             preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
-            audit: crate::server::remote_audit::RemoteAuditLog::new(cache_dir),
+            audit: crate::remote_audit::RemoteAuditLog::new(cache_dir),
             sync_sequences: Default::default(),
-            sync_contacts: crate::server::rig_plugins::SyncContacts::new(cache_dir),
+            sync_contacts: crate::sync_plugin::SyncContacts::new(cache_dir),
         }
     }
 
@@ -206,9 +206,9 @@ impl RemoteClients {
             pairing: crate::server::pairing::PairingStore::new(),
             exports: crate::server::remote_sync::ExportStore::new(),
             preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
-            audit: crate::server::remote_audit::RemoteAuditLog::new(cache_dir.as_ref()),
+            audit: crate::remote_audit::RemoteAuditLog::new(cache_dir.as_ref()),
             sync_sequences: Default::default(),
-            sync_contacts: crate::server::rig_plugins::SyncContacts::in_memory(),
+            sync_contacts: crate::sync_plugin::SyncContacts::in_memory(),
         }
     }
 }

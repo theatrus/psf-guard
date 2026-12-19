@@ -35,20 +35,23 @@ use std::{
 };
 use uuid::Uuid;
 
+use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::scheduler_sync::{
     SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse, SchedulerSyncTableCounts,
 };
 use crate::server::{
-    api::{ApiRefreshStatus, ApiResponse},
     database_context::{
         error_has_sqlite_failure, error_is_sqlite_contention, error_is_sqlite_operational_failure,
-        open_scheduler_connection_with_flags, DatabaseContext,
+        DatabaseContext,
     },
-    handlers::{execute_scheduler_sync_paths, AppError, SyncGuardMode},
-    remote_audit::{AuditAction, AuditOutcome, AuditRecord},
-    rig_plugins::{WaitingRows, PLUGIN_WAITING_PROFILE_CAPABILITY},
+    handlers::{execute_scheduler_sync_paths, SyncGuardMode},
+    rig_plugins::WaitingRows,
     state::AppState,
 };
+use crate::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::{ApiRefreshStatus, ApiResponse};
 
 pub const MAX_SYNC_BODY_BYTES: usize = 512 * 1024 * 1024;
 const MAX_BUNDLE_ROWS: usize = 1_000_000;
@@ -538,7 +541,7 @@ pub async fn capabilities(
         PLUGIN_WAITING_PROFILE_CAPABILITY,
         // POST /sync/v1/sequence-status takes what N.I.N.A.'s sequence is
         // doing, for the Live page.
-        crate::server::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
+        crate::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
     ];
     if catalog
         .remote_image_upload

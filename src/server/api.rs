@@ -6,9 +6,7 @@ use crate::sequence_analysis::{
 use crate::server::state::RefreshStatus;
 use serde::{Deserialize, Serialize};
 
-pub use psf_guard_api::response::{
-    ApiErrorCode, ApiRefreshStatus, ApiResponse, Deleted, Saved, Updated,
-};
+use psf_guard_api::response::ApiRefreshStatus;
 
 impl From<RefreshStatus> for ApiRefreshStatus {
     fn from(status: RefreshStatus) -> Self {
@@ -548,8 +546,8 @@ pub struct SyncContactSummary {
     pub places_new_projects: bool,
 }
 
-impl From<crate::server::rig_plugins::SyncContact> for SyncContactSummary {
-    fn from(contact: crate::server::rig_plugins::SyncContact) -> Self {
+impl From<crate::sync_plugin::SyncContact> for SyncContactSummary {
+    fn from(contact: crate::sync_plugin::SyncContact) -> Self {
         Self {
             places_new_projects: contact.places_new_projects(),
             at: contact.at,

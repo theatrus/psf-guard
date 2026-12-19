@@ -27,9 +27,8 @@ use std::sync::Arc;
 
 use crate::db_registry::DbRegistry;
 use crate::server::{
-    api::ApiResponse,
     calibration_settings::{catalog_rigs, rig_detail, rig_key, MAX_RIG_NAME},
-    handlers::{require_registry_path, update_registry, AppError},
+    handlers::{require_registry_path, update_registry},
     state::AppState,
 };
 use crate::star_detection::nina_profile;
@@ -40,6 +39,8 @@ use crate::star_detection::{
     profile_key, HocusFocusKnobs, HocusFocusVersion, ProfileRecord, ProfileStarDetection,
     RecordSource, RigStarDetection, RigStarDetectionEntry, StarDetectionSettings,
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(rename = "StarDetectionSettings")]
@@ -264,7 +265,7 @@ async fn catalog_profiles(state: &Arc<AppState>) -> Vec<(String, String, usize)>
     tokio::task::spawn_blocking(move || {
         let mut listed = Vec::new();
         for (name, path) in catalogs {
-            let Ok(conn) = crate::server::database_context::open_scheduler_connection_with_flags(
+            let Ok(conn) = crate::scheduler_connection::open_scheduler_connection_with_flags(
                 &path,
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
             ) else {
@@ -771,7 +772,7 @@ pub async fn plugin_profile(
     headers: axum::http::HeaderMap,
     body: Result<Json<PluginProfileRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<ApiResponse<PluginProfileResponse>>, AppError> {
-    use crate::server::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let ctx = crate::server::remote_sync::authenticated_catalog(
         &state,
         &headers,

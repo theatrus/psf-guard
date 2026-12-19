@@ -19,9 +19,9 @@ use seiza_stacking::{ExternalToolRequest, ExternalToolSchema, LinearImage};
 use serde::{Deserialize, Serialize};
 
 use crate::remote_work::steps;
-use crate::server::api::ApiResponse;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 // The chain's types, its identities and the cache of its results are
 // shared with PSF Studio, which runs the same chains on its own computer.

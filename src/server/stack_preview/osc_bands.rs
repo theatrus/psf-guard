@@ -1412,7 +1412,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn the_modes_route_answers_202_and_refuses_an_unknown_filter() {
         use crate::server::extract::DbContext;
-        use crate::server::handlers::AppError;
+        use psf_guard_api::error::AppError;
         let (_temp, state, ctx, cards) = fixture();
         let request = |filter: &str| {
             Json(super::super::SetOscModeRequest {

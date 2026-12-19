@@ -41,7 +41,7 @@ pub struct AppState {
     pub databases: RwLock<HashMap<String, Arc<DatabaseContext>>>,
     /// The server's cache, stack and calibration folders; each database
     /// keeps a slug folder below every one.
-    pub storage_roots: crate::server::storage::StorageRoots,
+    pub storage_roots: crate::config::StorageRoots,
     /// Which folders the config file fixes, and what the start's folder move
     /// did, for Settings.
     pub storage_status: RwLock<StorageStatus>,
@@ -50,7 +50,7 @@ pub struct AppState {
     /// Process-global 24-hour cache for the public release notice feeds.
     pub update_notices: crate::server::update_notice::UpdateNoticeManager,
     /// Asks the cloud forecast providers, for the sites that take a forecast.
-    forecast_client: RwLock<crate::server::forecast::ForecastClient>,
+    forecast_client: RwLock<crate::forecast::ForecastClient>,
     /// The worker policy, the worker budgets jobs lease from, and the
     /// interactive jobs running now (see [`groups::Work`]).
     pub(crate) work: groups::Work,
@@ -81,7 +81,7 @@ pub struct AppState {
     /// This server's stop: background work reads it between units and holds
     /// it while a write must finish. Each server has its own, since the
     /// desktop app starts a new one in the same process.
-    pub shutdown: Arc<crate::server::shutdown::Shutdown>,
+    pub shutdown: Arc<crate::shutdown::Shutdown>,
 }
 
 /// The interactive jobs running now, oldest first, by the order they began.
@@ -396,7 +396,7 @@ impl FileCheckCache {
 /// What Settings needs to explain the storage folders in use.
 #[derive(Debug, Clone)]
 pub struct StorageStatus {
-    pub config: crate::server::storage::StorageConfig,
+    pub config: crate::config::StorageConfig,
     /// One line per folder this start moved or kept back.
     pub notes: Vec<String>,
 }
@@ -404,7 +404,7 @@ pub struct StorageStatus {
 impl StorageStatus {
     fn defaulting_to(cache: impl Into<PathBuf>) -> Self {
         Self {
-            config: crate::server::storage::StorageConfig::defaulting_to(cache),
+            config: crate::config::StorageConfig::defaulting_to(cache),
             notes: Vec::new(),
         }
     }
@@ -439,7 +439,7 @@ impl AppState {
     /// SQLite connection; failures bubble up immediately.
     pub fn from_databases(
         databases: Vec<DbEntry>,
-        roots: impl Into<crate::server::storage::StorageRoots>,
+        roots: impl Into<crate::config::StorageRoots>,
         pregeneration_config: PregenerationConfig,
     ) -> Result<Self> {
         Self::from_databases_with_astrometry(databases, roots, pregeneration_config, None)
@@ -448,7 +448,7 @@ impl AppState {
     /// Build state with optional process-global Seiza catalog configuration.
     pub fn from_databases_with_astrometry(
         databases: Vec<DbEntry>,
-        roots: impl Into<crate::server::storage::StorageRoots>,
+        roots: impl Into<crate::config::StorageRoots>,
         pregeneration_config: PregenerationConfig,
         astrometry_config: Option<crate::astrometry::AstrometryConfig>,
     ) -> Result<Self> {
@@ -474,7 +474,7 @@ impl AppState {
             storage_roots,
             director: None,
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
-            forecast_client: RwLock::new(crate::server::forecast::ForecastClient::default()),
+            forecast_client: RwLock::new(crate::forecast::ForecastClient::default()),
             work: groups::Work::default(),
             image_previews: groups::ImagePreviews::new(pregeneration_config),
             jobs: groups::Jobs::default(),
@@ -486,15 +486,15 @@ impl AppState {
             remote: groups::RemoteClients::new(&cache_dir),
             astrometry: Arc::new(crate::astrometry::AstrometryContext::new(astrometry_config)),
             satellites: Arc::new(satellites),
-            shutdown: crate::server::shutdown::Shutdown::new(),
+            shutdown: crate::shutdown::Shutdown::new(),
         })
     }
 
-    pub fn set_forecast_client(&self, client: crate::server::forecast::ForecastClient) {
+    pub fn set_forecast_client(&self, client: crate::forecast::ForecastClient) {
         *self.forecast_client.write().unwrap() = client;
     }
 
-    pub fn forecast_client(&self) -> crate::server::forecast::ForecastClient {
+    pub fn forecast_client(&self) -> crate::forecast::ForecastClient {
         self.forecast_client.read().unwrap().clone()
     }
 
@@ -732,11 +732,11 @@ impl AppState {
             api_router: std::sync::OnceLock::new(),
             runtime: std::sync::OnceLock::new(),
             databases: RwLock::new(databases),
-            storage_roots: crate::server::storage::StorageRoots::single("/tmp/psf-guard-test"),
+            storage_roots: crate::config::StorageRoots::single("/tmp/psf-guard-test"),
             storage_status: RwLock::new(StorageStatus::defaulting_to("/tmp/psf-guard-test")),
             director: None,
             update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
-            forecast_client: RwLock::new(crate::server::forecast::ForecastClient::default()),
+            forecast_client: RwLock::new(crate::forecast::ForecastClient::default()),
             work: groups::Work::default(),
             image_previews: groups::ImagePreviews::new(crate::cli::PregenerationConfig::default()),
             jobs: groups::Jobs::default(),
@@ -754,7 +754,7 @@ impl AppState {
                 )
                 .expect("test satellite context"),
             ),
-            shutdown: crate::server::shutdown::Shutdown::new(),
+            shutdown: crate::shutdown::Shutdown::new(),
         }
     }
 }

@@ -273,9 +273,9 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
     (
         "common.ts",
         &[&[
-            declaration::<crate::server::api::ApiErrorCode>(),
-            declaration::<crate::server::api::ApiRefreshStatus>(),
-            declaration::<crate::server::api::ApiResponse<()>>(),
+            declaration::<psf_guard_api::response::ApiErrorCode>(),
+            declaration::<psf_guard_api::response::ApiRefreshStatus>(),
+            declaration::<psf_guard_api::response::ApiResponse<()>>(),
             declaration::<seiza_stacking::ContinuumPsfOptions>(),
             declaration::<seiza_stacking::ExternalParameterValue>(),
             declaration::<seiza_background::ModelConfig>(),
@@ -453,7 +453,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::processing_setups::ProcessingSetupRecord>(),
             declaration::<crate::config::StorageKind>(),
             declaration::<crate::pixinsight::InstallSource>(),
-            declaration::<crate::server::storage::FolderSource>(),
+            declaration::<crate::config::FolderSource>(),
             declaration::<crate::server::wbpp_storage::Volume>(),
             declaration::<crate::star_detection::hocus_focus::Average>(),
             declaration::<psf_stacking::choices::Setting>(),

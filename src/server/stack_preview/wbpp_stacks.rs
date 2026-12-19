@@ -50,7 +50,7 @@ pub struct WbppStackSource {
     pub log_name: Option<String>,
 }
 
-pub use crate::wbpp_output::{choose_masters, parse_master_name, MasterName};
+use crate::wbpp_output::{choose_masters, parse_master_name, MasterName};
 
 pub(super) fn wbpp_index_path(stack_root: &Path, project_id: i32) -> PathBuf {
     crate::server::storage::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
@@ -92,7 +92,7 @@ pub fn find_stack_root(
     default_caches: &[PathBuf],
 ) -> Result<PathBuf, String> {
     let resolve = |default_cache: &Path, fixed_cache: Option<&Path>| {
-        let config = crate::server::storage::StorageConfig {
+        let config = crate::config::StorageConfig {
             default_cache: default_cache.to_path_buf(),
             cache: fixed_cache.map(Path::to_path_buf),
             stacks: stack_dir.map(Path::to_path_buf),

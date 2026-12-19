@@ -110,7 +110,7 @@ pub(super) fn summary_of(
 
 pub(super) fn remote_image_upload_summary(
     ctx: &crate::server::database_context::DatabaseContext,
-    contacts: &crate::server::rig_plugins::SyncContacts,
+    contacts: &crate::sync_plugin::SyncContacts,
 ) -> RemoteImageUploadSummary {
     let config = ctx.remote_image_upload.as_ref();
     let mut contacts = contacts.for_catalog(&ctx.id);
@@ -790,7 +790,7 @@ pub(super) fn apply_remote_image_upload_update(
         use crate::db_registry::{
             RemoteImageUploadDirectoryLayout, RemoteImageUploadTemplateSource,
         };
-        crate::server::remote_upload_layout::validate_directory_template(template)
+        crate::remote_upload_template::validate_directory_template(template)
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
         let template = template.trim().replace('\\', "/");
         // Is this template a choice, and does it hold against a catalog scan

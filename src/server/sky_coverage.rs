@@ -18,11 +18,11 @@ use axum::Json;
 use rusqlite::Connection;
 use serde::Serialize;
 
-use super::api::ApiResponse;
 use super::database_context::DatabaseContext;
 use super::extract::DbContext;
-use super::handlers::AppError;
 use crate::sky_preview::{SkyPreview, SkyTanWcs};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "SkyCoverage")]
@@ -214,7 +214,7 @@ fn load_lights(conn: &Connection) -> rusqlite::Result<Vec<LightRow>> {
             seconds: super::exposure_groups::exposure_seconds_from_metadata(&metadata)
                 .unwrap_or(0.0),
             profile: row.get(6)?,
-            file_name: super::handlers::filename_from_metadata(&metadata),
+            file_name: crate::nina_metadata::filename_from_metadata(&metadata),
         })
     })?;
     rows.collect()
@@ -232,7 +232,7 @@ pub use psf_stacking::hosted::{catalog_night_boundary, night_boundary, night_of}
 pub fn cached_night_boundary(
     ctx: &super::database_context::DatabaseContext,
     conn: &rusqlite::Connection,
-) -> Result<i64, super::handlers::AppError> {
+) -> Result<i64, psf_guard_api::error::AppError> {
     use super::exposure_groups::CatalogRevision;
     let revision = CatalogRevision::read(conn)?;
     let mut cache = ctx
@@ -259,7 +259,7 @@ pub fn cached_light_nights(
     ctx: &super::database_context::DatabaseContext,
     conn: &rusqlite::Connection,
     view: Option<crate::calibration::LightNightSplit>,
-) -> Result<std::sync::Arc<crate::calibration::LightNights>, super::handlers::AppError> {
+) -> Result<std::sync::Arc<crate::calibration::LightNights>, psf_guard_api::error::AppError> {
     use super::exposure_groups::CatalogRevision;
     let revision = CatalogRevision::read(conn)?;
     let rules = crate::calibration::rule_book().digest();

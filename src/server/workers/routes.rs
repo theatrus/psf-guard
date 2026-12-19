@@ -20,16 +20,20 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
-use super::board::{QueuedSummary, Refusal, SessionSummary, WorkPlacement, POLL};
+use super::board::{QueuedSummary, Refusal, SessionSummary, POLL};
 use super::license;
+use crate::db_registry::WorkPlacement;
 use crate::remote_work::protocol::{
     valid_file_name, Completion, Failure, ProbeAnswer, Progress, Registered, Registration,
     TaskKind, DIGEST_HEADER, FRAMES_HEADER, LEASE_HEADER, PROTOCOL_VERSION,
 };
-use crate::server::api::ApiResponse;
-use crate::server::auth::{AccessRole, RequestAccess};
-use crate::server::handlers::{require_database_management_allowed, update_registry, AppError};
+use psf_guard_api::response::ApiResponse;
+
+use crate::auth_registry::AccessRole;
+use crate::server::handlers::{require_database_management_allowed, update_registry};
 use crate::server::state::AppState;
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::error::AppError;
 
 /// The largest output a worker may upload.
 const MAX_OUTPUT_BYTES: u64 = 16 * 1024 * 1024 * 1024;

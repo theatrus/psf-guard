@@ -1,5 +1,6 @@
 use super::*;
-use crate::server::alerts::{AlertSettings, Destination, StacksRefreshed};
+
+use crate::alert_settings::{AlertSettings, Destination, StacksRefreshed};
 
 const HOUR: i64 = 3600;
 /// Midnight of the test night.

@@ -29,14 +29,15 @@ use crate::commands::reject_removal::{
     TrashReport, Work,
 };
 use crate::concurrency::{Priority, Stop};
+use crate::scheduler_connection::open_scheduler_connection;
 use crate::server::{
-    api::ApiResponse,
-    database_context::{open_scheduler_connection, DatabaseContext},
+    database_context::DatabaseContext,
     extract::DbContext,
-    handlers::AppError,
     job_line::catalog::{CatalogJob, CatalogWork, Step},
     state::AppState,
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]

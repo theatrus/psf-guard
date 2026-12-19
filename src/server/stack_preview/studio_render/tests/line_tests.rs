@@ -183,7 +183,7 @@ async fn an_export_is_kept_for_each_revision_that_asks() {
 /// a person's work; a reader's request is work a page shows.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_readers_request_is_never_a_persons_work() {
-    use crate::server::auth::RequestAccess;
+    use psf_guard_api::access::RequestAccess;
     let server = Server::new(Tools::None);
     let id = server.save(&document());
     // The picture waits, so its row can be read.

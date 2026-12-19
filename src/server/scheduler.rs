@@ -10,10 +10,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::db::Database;
-use crate::server::api::{ApiResponse, UpdateProjectRequest, UpdateTargetRequest};
+use crate::server::api::{UpdateProjectRequest, UpdateTargetRequest};
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "ProjectSchedulerDetails")]
@@ -871,7 +872,7 @@ pub async fn update_exposure_plan(
     ctx: DbContext,
     Path((_db_id, plan_id)): Path<(String, i32)>,
     Json(req): Json<UpdateExposurePlanRequest>,
-) -> Result<Json<ApiResponse<crate::server::api::Updated>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_api::response::Updated>>, AppError> {
     validate_plan_values(req.exposure, req.desired)?;
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
@@ -891,7 +892,9 @@ pub async fn update_exposure_plan(
             "exposure plan {plan_id} not found"
         )));
     }
-    Ok(Json(ApiResponse::success(crate::server::api::Updated::YES)))
+    Ok(Json(ApiResponse::success(
+        psf_guard_api::response::Updated::YES,
+    )))
 }
 
 /// `GET /api/db/{db_id}/exposure-templates`: every exposure template in

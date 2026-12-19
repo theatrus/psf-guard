@@ -14,7 +14,7 @@ use crate::server::remote_sync::{
     seal, BundleTable, CatalogBundle, SyncOperation, WireValue, WireValueKind,
 };
 
-pub use crate::sync_plugin::*;
+use crate::sync_plugin::*;
 
 /// How an export treats rows on PSF Guard's waiting profile for the plugin
 /// asking: `None` when they go out as they are, else the profile to give

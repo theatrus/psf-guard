@@ -32,8 +32,8 @@ use crate::db::Database;
 use crate::models::AcquiredImage;
 use crate::server::api::ScoringOverrideQuery;
 use crate::server::database_context::DatabaseContext;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -525,7 +525,7 @@ pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
     crate::server::schedule::every(
         &state,
         "stack refresh scheduler",
-        crate::server::schedule::Every::period(TICK),
+        crate::schedule::Every::period(TICK),
         |state| async move {
             // Refreshes first: a build they start keeps re-applies waiting.
             if ENABLED.load(Ordering::Relaxed) {

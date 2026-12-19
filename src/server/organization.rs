@@ -8,13 +8,14 @@ use rusqlite::{params, types::Value, Connection, OptionalExtension, TransactionB
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::api::ApiResponse;
-use super::database_context::{
-    open_scheduler_connection, open_scheduler_connection_with_flags, DatabaseContext,
-};
+use super::database_context::DatabaseContext;
 use super::extract::DbContext;
-use super::handlers::AppError;
 use super::state::AppState;
+use crate::scheduler_connection::{
+    open_scheduler_connection, open_scheduler_connection_with_flags,
+};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 const MAX_IMAGES: usize = 50_000;
 

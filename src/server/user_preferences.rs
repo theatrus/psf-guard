@@ -27,17 +27,15 @@ use std::{
 };
 
 use crate::{
-    server::{
-        api::ApiResponse,
-        auth::{RequestAccess, ServerAuth},
-        handlers::{require_registry_path, AppError},
-        state::AppState,
-    },
+    server::{auth::ServerAuth, handlers::require_registry_path, state::AppState},
     user_preferences::{
         sanitize_preference_changes, sanitize_preferences, update_file, DocumentTooLarge,
         UserPreferencesRegistry, CURRENT_SCHEMA_VERSION, MAX_REQUEST_BYTES,
     },
 };
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "AccountPreferences")]

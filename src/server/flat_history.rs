@@ -18,14 +18,15 @@ use uuid::Uuid;
 use crate::flat_history::*;
 
 use super::{
-    api::ApiResponse,
-    database_context::{open_scheduler_connection_with_flags, DatabaseContext},
+    database_context::DatabaseContext,
     extract::DbContext,
-    handlers::AppError,
-    remote_audit::{AuditAction, AuditOutcome, AuditRecord},
     remote_sync::{authenticated_catalog, require_catalog},
     state::AppState,
 };
+use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use crate::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 fn bad(message: &str) -> AppError {
     AppError::BadRequest(message.into())

@@ -21,11 +21,11 @@ use super::{sweep, Asked, Request, Stage, StatusQuery, StudioRenderLine};
 use crate::concurrency::Priority;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::preview_queue::GenerationState;
 use crate::server::state::AppState;
 use crate::studio::{tool_step, Document, Place, StageKind};
 use crate::studio_documents::{NewDocument, Saved, StackFingerprint, StudioDocuments};
+use psf_guard_api::error::AppError;
 use psf_studio_core::color::StackColorRole;
 
 const WIDTH: usize = 192;

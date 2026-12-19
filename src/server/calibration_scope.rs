@@ -25,14 +25,14 @@ use crate::calibration::{KeptHeader, ProjectLight};
 use crate::commands::import::headers::FrameMeta;
 use crate::concurrency::Stop;
 use crate::concurrency::{ComputePool, Priority};
-use crate::server::api::ApiResponse;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use axum::extract::{Query, State};
 use axum::Json;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
@@ -193,7 +193,7 @@ fn working_lock(job: &Job, project: i32) -> Arc<Mutex<()>> {
 
 fn read_only(path: &str) -> anyhow::Result<Connection> {
     Ok(
-        crate::server::database_context::open_scheduler_connection_with_flags(
+        crate::scheduler_connection::open_scheduler_connection_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )?,

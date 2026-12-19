@@ -3,14 +3,15 @@
 //! integrates its frames with, and which of its passes run on the GPU.
 
 use crate::db_registry::{DbRegistry, StackAutomationSettings};
-use crate::server::api::ApiResponse;
-use crate::server::handlers::{require_registry_path, update_registry, AppError};
+use crate::server::handlers::{require_registry_path, update_registry};
 use crate::server::stack_preview::automatic::{
     self, AutomationPolicy, MAX_DELAY_MINUTES, MAX_NEW_CHANNEL_WINDOW_DAYS,
 };
 use crate::server::stack_preview::{gpu, method, StackGpu, StackMethod};
 use crate::server::state::AppState;
 use axum::{extract::State, Json};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 

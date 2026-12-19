@@ -955,10 +955,7 @@ fn a_side_for_a_light_the_change_does_not_reach_is_refused() {
         None,
     );
     assert!(
-        matches!(
-            refused,
-            Err(crate::server::handlers::AppError::BadRequest(_))
-        ),
+        matches!(refused, Err(psf_guard_api::error::AppError::BadRequest(_))),
         "{refused:?}"
     );
     assert!(override_store::light_choices_of(&conn, &["g-5".into()])
@@ -1191,10 +1188,7 @@ fn one_light_outside_a_change_takes_a_side_only_of_a_change_its_panel_offers() {
     };
     let refused = crate::server::flat_choices::apply_light_choices(&conn, &request, None);
     assert!(
-        matches!(
-            refused,
-            Err(crate::server::handlers::AppError::BadRequest(_))
-        ),
+        matches!(refused, Err(psf_guard_api::error::AppError::BadRequest(_))),
         "{refused:?}"
     );
     let offered: std::collections::HashSet<String> = [event.key.clone()].into();

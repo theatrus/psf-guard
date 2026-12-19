@@ -1,3 +1,4 @@
+use crate::nina_metadata::filename_from_metadata;
 pub use annotated::{
     get_annotated_image, get_psf_visualization, post_generation_status, GenStatusItem,
     GenerationStatusBatch, GenerationStatusRequest, PsfMultiOptions,
@@ -51,12 +52,11 @@ pub use newest_lights::get_newest_lights;
 pub use overview::{get_overall_stats, get_projects_overview, get_targets_overview};
 #[cfg(test)]
 use quality_scan_routes::quality_scan_source;
-pub(crate) use quality_scan_routes::{
-    filename_from_metadata, matching_pixel_analysis, merge_astrometry_metrics,
-    merge_photometric_signals, merge_spatial_metrics, row_facts, scan_target, stored_entry_for,
-    SolvedLight,
-};
 pub use quality_scan_routes::{get_spatial_scan_progress, start_spatial_scan};
+pub(crate) use quality_scan_routes::{
+    matching_pixel_analysis, merge_astrometry_metrics, merge_photometric_signals,
+    merge_spatial_metrics, row_facts, scan_target, stored_entry_for, SolvedLight,
+};
 pub use sequence::{analyze_sequence, get_image_quality};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -76,14 +76,16 @@ use tokio::io::AsyncReadExt;
 
 use crate::db::Database;
 use crate::models::{GradingStatus, OverallDesiredStats, ProjectDesiredStats};
+use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::scheduler_sync::*;
 use crate::server::api::*;
 use crate::server::database_context::{
-    error_has_sqlite_failure, error_is_sqlite_contention, open_scheduler_connection_with_flags,
-    remote_image_file_identity, DatabaseContext,
+    error_has_sqlite_failure, error_is_sqlite_contention, remote_image_file_identity,
+    DatabaseContext,
 };
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
+use psf_guard_api::response::{ApiResponse, Updated};
 
 // Helper function to format RA/Dec coordinates
 fn format_coordinates(ra: Option<f64>, dec: Option<f64>) -> Option<String> {
@@ -114,7 +116,6 @@ mod astrometry_routes;
 mod cache_routes;
 mod calibration_routes;
 mod database_routes;
-mod error;
 mod project_routes;
 mod quality_backfill_routes;
 
@@ -122,8 +123,8 @@ pub use astrometry_routes::*;
 pub use cache_routes::*;
 pub use calibration_routes::*;
 pub use database_routes::*;
-pub use error::*;
 pub use project_routes::*;
+use psf_guard_api::error::AppError;
 pub use quality_backfill_routes::*;
 
 #[cfg(test)]
@@ -140,9 +141,9 @@ mod sync_routes;
 
 pub async fn get_server_info(
     State(state): State<Arc<AppState>>,
-    access: Option<Extension<crate::server::auth::RequestAccess>>,
+    access: Option<Extension<psf_guard_api::access::RequestAccess>>,
 ) -> Result<Json<ApiResponse<ServerInfo>>, AppError> {
-    let manages = crate::server::auth::RequestAccess::manages(
+    let manages = psf_guard_api::access::RequestAccess::manages(
         access.as_ref().map(|Extension(access)| access),
         state.access.database_management_allowed(),
     );

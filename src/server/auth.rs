@@ -20,10 +20,11 @@ use std::{
 use crate::{
     auth_registry::{AuthRegistry, AuthTokenRecord, AuthUserRecord, TokenScope, TOKEN_PREFIX},
     config::ServerAuthConfig,
-    server::{api::ApiResponse, state::AppState},
+    server::state::AppState,
 };
+use psf_guard_api::response::ApiResponse;
 
-pub use crate::auth_registry::AccessRole;
+use crate::auth_registry::AccessRole;
 
 const SESSION_COOKIE_PREFIX: &str = "psf_guard_session";
 const DEFAULT_SESSION_HOURS: u64 = 24 * 7;
@@ -31,7 +32,7 @@ const MAX_SESSIONS_PER_USER: usize = 128;
 const LOGIN_ATTEMPTS_PER_SECOND: f64 = 4.0;
 const LOGIN_ATTEMPT_BURST: f64 = 4.0;
 
-pub use psf_guard_api::access::RequestAccess;
+use psf_guard_api::access::RequestAccess;
 
 #[derive(Clone)]
 pub struct ServerAuth {

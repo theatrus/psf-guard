@@ -691,8 +691,8 @@ pub(super) fn fill_missing_star_metadata(
             // Hocus Focus as the rig's own detector is the scale its
             // N.I.N.A. records, so its values are written.
             .filter(|entry| {
-                entry.detector == scan::QUALITY_DETECTOR
-                    || entry.detector == scan::PRIMARY_HOCUS_FOCUS_DETECTOR
+                entry.detector == crate::frame_stars::QUALITY_DETECTOR
+                    || entry.detector == crate::frame_stars::PRIMARY_HOCUS_FOCUS_DETECTOR
             })?;
             scan::star_metrics_metadata_patch(
                 metadata,
@@ -709,14 +709,14 @@ pub(super) fn fill_missing_star_metadata(
 
     // A dedicated connection: this runs on a blocking scan thread and must
     // not tie up the shared request connection.
-    let mut conn =
-        match crate::server::database_context::open_scheduler_connection(&ctx.database_path) {
-            Ok(conn) => conn,
-            Err(e) => {
-                tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
-                return 0;
-            }
-        };
+    let mut conn = match crate::scheduler_connection::open_scheduler_connection(&ctx.database_path)
+    {
+        Ok(conn) => conn,
+        Err(e) => {
+            tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
+            return 0;
+        }
+    };
     // Reserve the writer before re-reading upload provenance. This makes the
     // source check and metadata CAS one serializable operation with a remote
     // upload's mapping update and stale-metadata cleanup.

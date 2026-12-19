@@ -30,8 +30,10 @@ use std::{
 
 use crate::{
     db::Database,
-    server::{api::ApiResponse, extract::DbContext, handlers::AppError, state::AppState},
+    server::{extract::DbContext, state::AppState},
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 const ARTIFACT_SEARCH_CACHE_VERSION: u32 = 4;
 const MIN_REGION_EDGE: usize = 8;
@@ -548,7 +550,7 @@ fn prepare_search(
         let mut sources = Vec::with_capacity(decisions.len());
         for decision in decisions {
             let image = images.get(&decision.image_id).ok_or(AppError::NotFound)?;
-            let filename = super::super::handlers::filename_from_metadata(&image.metadata)
+            let filename = crate::nina_metadata::filename_from_metadata(&image.metadata)
                 .ok_or_else(|| {
                     AppError::BadRequest("Stack input metadata has no FITS filename".into())
                 })?;
@@ -762,7 +764,7 @@ fn run_search_inner(
     // tables. Opening it raw is how a stack came to read a catalog whose
     // calibration tables predated a column the query names.
     let calibration_conn =
-        crate::server::database_context::open_scheduler_connection(&ctx.database_path)
+        crate::scheduler_connection::open_scheduler_connection(&ctx.database_path)
             .map_err(|error| format!("Opening calibration catalog: {error}"))?;
     let directory_tree = ctx
         .get_directory_tree()

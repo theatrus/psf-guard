@@ -20,15 +20,15 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::auth_registry::unix_now;
-use crate::server::api::ApiResponse;
-use crate::server::auth::RequestAccess;
 use crate::server::extract::DbContext;
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
 use crate::server::studio_home;
 use crate::studio_documents::{
     NewDocument, NewExport, Save, Saved, StudioDocuments, MAX_FILE_BYTES,
 };
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 /// The store of a database's Studio folder: the one Settings chose, or
 /// the default beside the registry. A chosen folder that is not there, as
@@ -137,7 +137,7 @@ pub(crate) fn saved_response(saved: Saved) -> Response {
                 )),
                 data: Some(record),
                 status: None,
-                code: Some(crate::server::api::ApiErrorCode::Changed),
+                code: Some(psf_guard_api::response::ApiErrorCode::Changed),
             }),
         )
             .into_response(),

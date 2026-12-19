@@ -24,10 +24,7 @@ const MAX_REMOTE_IMAGE_VERIFICATIONS: usize = 4096;
 const MAX_REMOTE_FILE_VERIFICATIONS: usize = 4096;
 
 // How the server opens its catalogs; see the module.
-pub(crate) use crate::scheduler_connection::{
-    db_open_flags, open_scheduler_connection, open_scheduler_connection_with_flags,
-    SCHEDULER_BUSY_TIMEOUT,
-};
+use crate::scheduler_connection::open_scheduler_connection;
 
 /// How long the index build waits for the catalog's write lock before giving
 /// up for now. Deliberately short: a Sync apply or an upload may be saving
@@ -572,7 +569,7 @@ impl DatabaseContext {
     /// the entry reaches the context in one place.
     pub fn from_entry(
         entry: &crate::db_registry::DbEntry,
-        roots: impl Into<crate::server::storage::StorageRoots>,
+        roots: impl Into<crate::config::StorageRoots>,
     ) -> Result<Self> {
         let mut context = Self::new(
             entry.id.clone(),
@@ -623,7 +620,7 @@ impl DatabaseContext {
         name: String,
         db_path: String,
         folders: DatabaseFolders,
-        roots: impl Into<crate::server::storage::StorageRoots>,
+        roots: impl Into<crate::config::StorageRoots>,
     ) -> Result<Self> {
         use std::path::Path;
         let DatabaseFolders {
@@ -2087,6 +2084,7 @@ impl Clone for DatabaseContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scheduler_connection::{db_open_flags, open_scheduler_connection_with_flags};
     use rusqlite::Connection;
 
     #[test]

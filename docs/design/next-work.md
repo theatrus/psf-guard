@@ -384,6 +384,12 @@ to do it, in this order, a pull request each:
      other tests stayed in the crate. Those tests use the planner's
      modules, so most of its items are `pub`, and the helpers and type
      lists they use are behind the crate's `test-support` feature.
+   - Done on 2026-12-18: the server modules no longer re-export what moved
+     to `crates/core` and `crates/api`. The server imports each item from
+     the crate root (`crate::config::StorageRoots`,
+     `crate::sync_plugin::SyncContact`) or from `psf_guard_api`
+     (`psf_guard_api::error::AppError`). `stack_preview` still re-exports
+     the stacking modules it took from `psf-stacking`.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

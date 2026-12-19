@@ -7,9 +7,8 @@
 
 use crate::concurrency::Stop;
 use crate::scheduler_sync::{SchedulerSyncRequest, SchedulerSyncResponse};
-use crate::server::database_context::{
-    open_scheduler_connection_with_flags, SCHEDULER_BUSY_TIMEOUT,
-};
+
+use crate::scheduler_connection::{open_scheduler_connection_with_flags, SCHEDULER_BUSY_TIMEOUT};
 use anyhow::{Context, Result};
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, OpenFlags};

@@ -2,7 +2,6 @@
 //! and token commands.
 
 use super::*;
-pub use crate::commands::users::{TokenCommand, UserCommand, UserRoleArg};
 
 /// What `psf-guard worker-service` does.
 #[derive(Subcommand, Debug)]

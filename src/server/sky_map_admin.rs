@@ -19,14 +19,15 @@ use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
-use crate::server::api::ApiResponse;
-use crate::server::auth::RequestAccess;
-use crate::server::handlers::{require_database_management_allowed, update_registry, AppError};
+use crate::server::handlers::{require_database_management_allowed, update_registry};
 use crate::server::state::AppState;
 use crate::sky_map_install::{self as install, Set, Source};
 use crate::sky_maps;
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
-pub use crate::db_registry::SkyMapsSettings;
+use crate::db_registry::SkyMapsSettings;
 
 /// Use `settings` from now on.
 pub fn configure(settings: Option<&SkyMapsSettings>) {
@@ -725,7 +726,7 @@ mod tests {
 
     #[test]
     fn only_an_editor_on_a_managed_server_is_given_paths() {
-        use crate::server::auth::AccessRole;
+        use crate::auth_registry::AccessRole;
         let state = AppState::from_databases(
             Vec::new(),
             tempfile::tempdir()

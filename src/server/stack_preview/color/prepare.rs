@@ -19,8 +19,8 @@ use super::{
     StackColorSource, StackNarrowbandPalette, TargetSources, COLOR_CHANNEL_TOOLS_VERSION,
     SEIZA_BACKGROUND_VERSION, STACK_COLOR_CACHE_VERSION,
 };
-use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use psf_guard_api::error::AppError;
 use psf_studio_core::color::StackColorRole;
 use seiza_background::ProtectedRegion;
 use sha2::{Digest, Sha256};

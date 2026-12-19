@@ -25,14 +25,15 @@ use std::{
 use crate::{
     calibration::{AppliedCalibration, CalibrationKind},
     server::{
-        api::ApiResponse,
         database_context::DatabaseContext,
         extract::DbContext,
-        handlers::{AppError, GenerationStatusBatch},
+        handlers::GenerationStatusBatch,
         preview_queue::{GenJob, GenKind, GenerationState, GenerationStatus},
         state::AppState,
     },
 };
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 const PREVIEW_VERSION: u32 = 1;
 const MAX_STATUS_BATCH: usize = 100;
