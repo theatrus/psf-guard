@@ -18,7 +18,7 @@ use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_core::auth_registry::{AccessRole, TokenScope};
-use psf_guard_core::studio_documents::{
+use psf_guard_studio_pictures::studio_documents::{
     FileUse, NewDocument, Saved, StudioDocuments, HISTORY_ROLE, SAVED_FROM_WEB,
 };
 use psf_studio_core::color::StackColorRole;

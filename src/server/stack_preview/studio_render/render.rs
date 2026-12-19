@@ -691,7 +691,7 @@ fn save_to_project<S: StackHost>(
         let stem: String = ask.name.chars().take(110).collect();
         let added = store.add_export(
             &ask.document_id,
-            psf_guard_core::studio_documents::NewExport {
+            psf_guard_studio_pictures::studio_documents::NewExport {
                 sha256: sha256.clone(),
                 revision: *revision,
                 name: format!("{}.{}", stem.trim(), format.extension()),

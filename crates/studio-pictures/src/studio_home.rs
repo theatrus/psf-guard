@@ -418,7 +418,7 @@ pub fn preview(from: &Path, to: &Path, journal: Option<&Journal>) -> Result<Move
         already_there: 0,
         conflicts: 0,
         conflicting_files: Vec::new(),
-        free_bytes: crate::pixinsight::free_bytes(to),
+        free_bytes: psf_stacking::hosted::free_bytes(to),
     };
     for (relative, size) in walk(from)? {
         if is_record(&relative) {

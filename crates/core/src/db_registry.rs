@@ -63,7 +63,7 @@ pub struct DbEntry {
     /// The folder that holds this database's PSF Studio files: pictures,
     /// their history, files from an editor and exports. Absent means
     /// `studio-documents/<id>/` beside this registry. Settings changes it
-    /// by moving the files (see `crate::studio_home`), so do not edit it
+    /// by moving the files (see `psf_guard_studio_pictures::studio_home`), so do not edit it
     /// by hand while the folder in use holds files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studio_dir: Option<String>,

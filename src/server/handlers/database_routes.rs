@@ -187,7 +187,8 @@ mod studio_folder_rename_tests {
         );
         state.registry.set_path(Some(registry.clone()));
         state.access.set_database_management(true);
-        let studio = psf_guard_core::studio_home::default_folder(&registry, "old").unwrap();
+        let studio =
+            psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
         std::fs::create_dir_all(studio.join("files")).unwrap();
         std::fs::write(studio.join("files").join("a".repeat(64)), b"pixels").unwrap();
         (state, registry)
@@ -210,8 +211,8 @@ mod studio_folder_rename_tests {
     async fn a_rename_that_fails_leaves_the_studio_folder_under_the_old_id() {
         let folder = tempfile::tempdir().unwrap();
         let (state, registry) = server(folder.path());
-        let old = psf_guard_core::studio_home::default_folder(&registry, "old").unwrap();
-        let new = psf_guard_core::studio_home::default_folder(&registry, "new").unwrap();
+        let old = psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
+        let new = psf_guard_studio_pictures::studio_home::default_folder(&registry, "new").unwrap();
         // The new slug is fine, but the database file cannot be opened, so
         // the save fails after the request was checked.
         let failed = rename(
@@ -236,8 +237,8 @@ mod studio_folder_rename_tests {
     async fn a_rename_that_is_saved_takes_the_studio_folder_with_it() {
         let folder = tempfile::tempdir().unwrap();
         let (state, registry) = server(folder.path());
-        let old = psf_guard_core::studio_home::default_folder(&registry, "old").unwrap();
-        let new = psf_guard_core::studio_home::default_folder(&registry, "new").unwrap();
+        let old = psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
+        let new = psf_guard_studio_pictures::studio_home::default_folder(&registry, "new").unwrap();
         let Json(renamed) = rename(
             &state,
             UpdateDatabaseRequest {
@@ -262,9 +263,9 @@ mod studio_folder_rename_tests {
     async fn a_studio_folder_that_cannot_follow_is_kept_as_the_chosen_one() {
         let folder = tempfile::tempdir().unwrap();
         let (state, registry) = server(folder.path());
-        let old = psf_guard_core::studio_home::default_folder(&registry, "old").unwrap();
+        let old = psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
         // A folder is already where the renamed one would go.
-        let new = psf_guard_core::studio_home::default_folder(&registry, "new").unwrap();
+        let new = psf_guard_studio_pictures::studio_home::default_folder(&registry, "new").unwrap();
         std::fs::create_dir_all(&new).unwrap();
         let Json(renamed) = rename(
             &state,
@@ -657,7 +658,7 @@ fn replace_database_context(
             crate::server::studio_home::follow_rename(registry_path, db_id, new_id)
     {
         tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
-        let kept = psf_guard_core::studio_home::default_folder(registry_path, db_id)
+        let kept = psf_guard_studio_pictures::studio_home::default_folder(registry_path, db_id)
             .map_err(|error| AppError::InternalError(error.to_string()))?;
         // In the running server first, so it reads the old folder even
         // if the registry cannot be saved a second time.

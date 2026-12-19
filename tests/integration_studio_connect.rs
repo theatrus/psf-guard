@@ -700,7 +700,8 @@ async fn a_document_of_psf_guard_steps_reads_as_color_processing() {
     let app = app(&directory);
     let (token, _) = connected(&app, "editor").await;
     let processing: psf_guard::server::stack_preview::color::StackColorProcessing =
-        serde_json::from_str(psf_guard_core::processing_setups::DEFAULT_COLOR_SETTINGS).unwrap();
+        serde_json::from_str(psf_guard_studio_pictures::processing_setups::DEFAULT_COLOR_SETTINGS)
+            .unwrap();
     let document = psf_guard::server::studio_flow::document_from_processing(
         "Nebula",
         &processing,
@@ -1134,7 +1135,7 @@ async fn a_move_never_overwrites_a_file_and_a_stopped_move_is_undone_or_finished
     // leaves it.
     let chosen = directory.path().join("tank").join("studio");
     let stop_part_way = || {
-        let mut journal = psf_guard_core::studio_home::Journal::begin(
+        let mut journal = psf_guard_studio_pictures::studio_home::Journal::begin(
             &journal_path,
             &default_folder,
             &chosen,
@@ -1147,8 +1148,8 @@ async fn a_move_never_overwrites_a_file_and_a_stopped_move_is_undone_or_finished
             asked.get() > 2
         };
         assert_eq!(
-            psf_guard_core::studio_home::copy(&mut journal, &stop, &mut |_| {}).unwrap(),
-            psf_guard_core::studio_home::Copied::Stopped
+            psf_guard_studio_pictures::studio_home::copy(&mut journal, &stop, &mut |_| {}).unwrap(),
+            psf_guard_studio_pictures::studio_home::Copied::Stopped
         );
     };
     stop_part_way();

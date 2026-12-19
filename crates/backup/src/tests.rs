@@ -766,7 +766,7 @@ fn an_archive_holding_a_catalog_the_new_one_lacks_is_kept() {
 
 mod studio_data {
     use super::*;
-    use psf_guard_core::studio_documents::{
+    use psf_guard_studio_pictures::studio_documents::{
         FileUse, NewDocument, NewExport, Save, Saved, StudioDocuments, HISTORY_ROLE,
     };
 
@@ -825,9 +825,11 @@ mod studio_data {
     /// revisions, each with a history file, a file a layer shows, a preview
     /// and an export. Veil has one revision and no files.
     fn pictures(setup: &Setup) -> Pictures {
-        let folder =
-            psf_guard_core::studio_home::default_folder(&setup.locations.registry, "imaging-rig")
-                .unwrap();
+        let folder = psf_guard_studio_pictures::studio_home::default_folder(
+            &setup.locations.registry,
+            "imaging-rig",
+        )
+        .unwrap();
         let store = StudioDocuments::at(folder);
         let history = put(&store, b"history: one step");
         let later_history = put(&store, b"history: two steps");

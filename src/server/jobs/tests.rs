@@ -1831,7 +1831,7 @@ fn a_move_of_studio_files_is_a_row_that_stops_only_while_it_copies() {
         from: "/srv/psf-guard/studio-documents/astro".into(),
         to: "/tank/studio".into(),
         stage,
-        progress: psf_guard_core::studio_home::CopyProgress {
+        progress: psf_guard_studio_pictures::studio_home::CopyProgress {
             done_files: 4,
             total_files: 22,
             done_bytes: 30 * 1024 * 1024,

@@ -23,7 +23,9 @@ use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_core::preview_generation::GenerationState;
-use psf_guard_core::studio_documents::{NewDocument, Saved, StackFingerprint, StudioDocuments};
+use psf_guard_studio_pictures::studio_documents::{
+    NewDocument, Saved, StackFingerprint, StudioDocuments,
+};
 use psf_stacking::concurrency::Priority;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::studio::{tool_step, Document, Place, StageKind};

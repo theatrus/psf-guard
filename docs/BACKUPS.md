@@ -268,7 +268,7 @@ Databases & rigs → Overview**, then choose **Database & files → Edit databas
 - PSF Studio pictures: `crates/backup/src/studio.rs`. The backup takes no lock. It
   copies a picture's revisions and history before its record, then writes
   the record cut down to the revisions it copied.
-  `FileUse::is_project_data` in `crates/core/src/studio_documents.rs` is the one place
+  `FileUse::is_project_data` in `crates/studio-pictures/src/studio_documents.rs` is the one place
   that decides which of a revision's files are project data: the history
   file is, and every other role is an image file.
 - Server job and routes: `src/server/backup_job.rs`, under `/api/backups`.

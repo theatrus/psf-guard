@@ -9,6 +9,7 @@ description = "Backups of PSF Guard's settings, its catalogs and their PSF Studi
 
 [dependencies]
 psf-guard-core = { path = "../core" }
+psf-guard-studio-pictures = { path = "../studio-pictures" }
 psf-studio-core = { path = "../psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
 seiza-fits.workspace = true
 anyhow = "1.0"

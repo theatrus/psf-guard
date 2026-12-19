@@ -40,7 +40,7 @@ use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::auth_registry::unix_now;
-use psf_guard_core::studio_documents::{DocumentRecord, Save, Saved, SAVED_FROM_WEB};
+use psf_guard_studio_pictures::studio_documents::{DocumentRecord, Save, Saved, SAVED_FROM_WEB};
 use psf_studio_core::studio::{
     apply_edits, control_value, palettes_for, recipes_for, shown_controls, step_controls,
     tree_rows, Document, EditCommand, LayerRecord, LayerSource, MaskRecord, Place, Row, StageKind,
@@ -649,7 +649,7 @@ fn kept_draft<S: StackHost>(
     document_id: &str,
     sha: &str,
 ) -> Result<Arc<Draft>, AppError> {
-    if !psf_guard_core::studio_documents::valid_sha256(sha) {
+    if !psf_guard_studio_pictures::studio_documents::valid_sha256(sha) {
         return Err(AppError::BadRequest(format!(
             "{sha:?} is not a draft's hash"
         )));
@@ -668,7 +668,7 @@ fn record_of<S: StackHost>(
     ctx: &dyn StackCatalog,
     id: &str,
 ) -> Result<DocumentRecord, AppError> {
-    if !psf_guard_core::studio_documents::valid_id(id) {
+    if !psf_guard_studio_pictures::studio_documents::valid_id(id) {
         return Err(AppError::BadRequest(format!(
             "{id:?} is not a document's id"
         )));
@@ -876,7 +876,7 @@ pub async fn save_route<S: StackHost>(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.stack_catalog()));
     let saved = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
-        if !psf_guard_core::studio_documents::valid_id(&id) {
+        if !psf_guard_studio_pictures::studio_documents::valid_id(&id) {
             return Err(AppError::BadRequest(format!(
                 "{id:?} is not a document's id"
             )));

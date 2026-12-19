@@ -184,7 +184,7 @@ pub fn validate_registry_separation(
     let protected = [
         registry.to_path_buf(),
         psf_guard_core::auth_registry::AuthRegistry::path_for_database_registry(registry),
-        psf_guard_core::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
+        psf_guard_studio_pictures::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
             registry,
         ),
         collaboration_auth::credential_path(registry),

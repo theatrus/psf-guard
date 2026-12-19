@@ -2015,7 +2015,7 @@ mod tests {
     }
 
     fn mark_default_color_setup(registry: &std::path::Path, target_median: f64) {
-        use psf_guard_core::processing_setups::{
+        use psf_guard_studio_pictures::processing_setups::{
             ProcessingSetupKind, ProcessingSetupRecord, ProcessingSetupsRegistry,
         };
         let path = ProcessingSetupsRegistry::path_for_database_registry(registry);

@@ -147,7 +147,7 @@ impl Locations {
             (
                 FileRole::ProcessingSetups,
                 FileKind::Json,
-                psf_guard_core::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
+                psf_guard_studio_pictures::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
                     registry,
                 ),
             ),

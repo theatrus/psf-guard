@@ -152,11 +152,12 @@ async fn an_export_is_kept_for_each_revision_that_asks() {
     // A revision that only renames the picture has the same pixels.
     let mut renamed = saved.clone();
     renamed.name = "Dumbbell".into();
-    let save: psf_guard_core::studio_documents::Save = serde_json::from_value(serde_json::json!({
-        "base_revision": 1,
-        "document": serde_json::from_str::<serde_json::Value>(&renamed.to_json()).unwrap(),
-    }))
-    .unwrap();
+    let save: psf_guard_studio_pictures::studio_documents::Save =
+        serde_json::from_value(serde_json::json!({
+            "base_revision": 1,
+            "document": serde_json::from_str::<serde_json::Value>(&renamed.to_json()).unwrap(),
+        }))
+        .unwrap();
     assert!(matches!(
         server.documents().save(&id, save, "tester", 2_000).unwrap(),
         Some(Saved::Saved(_))
@@ -348,11 +349,12 @@ fn a_page_does_not_take_a_persons_turn() {
     let mut changed = saved.clone();
     let layer = changed.layers()[0].id;
     changed.layer_mut(layer).unwrap().opacity = 0.5;
-    let save: psf_guard_core::studio_documents::Save = serde_json::from_value(serde_json::json!({
-        "base_revision": 1,
-        "document": serde_json::from_str::<serde_json::Value>(&changed.to_json()).unwrap(),
-    }))
-    .unwrap();
+    let save: psf_guard_studio_pictures::studio_documents::Save =
+        serde_json::from_value(serde_json::json!({
+            "base_revision": 1,
+            "document": serde_json::from_str::<serde_json::Value>(&changed.to_json()).unwrap(),
+        }))
+        .unwrap();
     server.documents().save(&id, save, "tester", 2_000).unwrap();
     server.rendered(&id, Output::Export(ExportFormat::Fits));
 

@@ -1,6 +1,6 @@
 //! `/api/db/{db}/studio-documents`: PSF Studio documents saved to a
 //! database's projects, the files they use, and their exports. See
-//! `psf_guard_core::studio_documents` for what is kept and where.
+//! `psf_guard_studio_pictures::studio_documents` for what is kept and where.
 //!
 //! A Studio token may make these writes when its user is an editor; the
 //! auth middleware checks that before a handler runs.
@@ -26,7 +26,7 @@ use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::auth_registry::unix_now;
-use psf_guard_core::studio_documents::{
+use psf_guard_studio_pictures::studio_documents::{
     NewDocument, NewExport, Save, Saved, StudioDocuments, MAX_FILE_BYTES,
 };
 
@@ -262,7 +262,7 @@ pub async fn rename_route(
     .await?
     {
         Some(record) => Ok(Json(ApiResponse::success(
-            psf_guard_core::studio_documents::DocumentSummary::from(&record),
+            psf_guard_studio_pictures::studio_documents::DocumentSummary::from(&record),
         ))
         .into_response()),
         None => Err(AppError::NotFound),
@@ -498,9 +498,11 @@ mod tests {
     async fn the_default_folder_is_made_by_the_first_save() {
         let folder = tempfile::tempdir().unwrap();
         let (state, ctx) = server(folder.path());
-        let default =
-            psf_guard_core::studio_home::default_folder(&folder.path().join("config.json"), "test")
-                .unwrap();
+        let default = psf_guard_studio_pictures::studio_home::default_folder(
+            &folder.path().join("config.json"),
+            "test",
+        )
+        .unwrap();
         assert!(list(&state, &ctx).await.is_ok());
         assert!(!default.exists(), "a list makes no folder");
         assert!(create(&state, &ctx).await.is_ok());

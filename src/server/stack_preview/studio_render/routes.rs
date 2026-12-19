@@ -138,7 +138,7 @@ fn wanted<S: StackHost>(
         (Some(revision), None) => Ok(Wanted::Revision(revision)),
         (None, None) => Ok(Wanted::Newest),
         (None, Some(sha)) => {
-            if !psf_guard_core::studio_documents::valid_sha256(sha) {
+            if !psf_guard_studio_pictures::studio_documents::valid_sha256(sha) {
                 return Err(AppError::BadRequest(format!(
                     "{sha:?} is not a draft's hash"
                 )));
@@ -412,7 +412,7 @@ fn batch_status<S: StackHost>(
         refused: Some(code_of(&error)),
         missing,
     };
-    if !psf_guard_core::studio_documents::valid_id(&item.document_id) {
+    if !psf_guard_studio_pictures::studio_documents::valid_id(&item.document_id) {
         return refused(
             AppError::BadRequest(format!("{:?} is not a document's id", item.document_id)),
             None,

@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use super::super::color::{self, StackColorSource};
 use psf_guard_api::error::AppError;
-use psf_guard_core::studio_documents::{StackFingerprint, StudioDocuments};
+use psf_guard_studio_pictures::studio_documents::{StackFingerprint, StudioDocuments};
 use psf_studio_core::studio::{Document, Place, StageKind, StepKind};
 
 /// The folder below a database's cache folder that holds what the server
@@ -213,7 +213,7 @@ pub(crate) struct Picture {
     pub stacks: Vec<StackFingerprint>,
     /// The exports the project keeps of the picture, each with the
     /// revision it was made from.
-    pub exports: Vec<psf_guard_core::studio_documents::ExportEntry>,
+    pub exports: Vec<psf_guard_studio_pictures::studio_documents::ExportEntry>,
     pub source: Source,
     pub document: Arc<Document>,
 }

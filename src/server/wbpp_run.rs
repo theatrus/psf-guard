@@ -339,7 +339,7 @@ fn settings_response(
     let runs_dir_free_bytes = settings
         .runs_dir
         .as_deref()
-        .and_then(|dir| pixinsight::free_bytes(Path::new(dir)));
+        .and_then(|dir| psf_stacking::hosted::free_bytes(Path::new(dir)));
     PixInsightSettingsResponse {
         binary: settings.binary,
         detection,
@@ -1030,7 +1030,7 @@ async fn prepare(
 
     let work_dir = root.join(run_dir_name(&scope));
     let output_dir = work_dir.join(OUTPUT_DIRECTORY);
-    let free_bytes = pixinsight::free_bytes(&root);
+    let free_bytes = psf_stacking::hosted::free_bytes(&root);
     let project_id = req.project_id;
     let target_id = req.target_id;
     update(&store, |progress| {

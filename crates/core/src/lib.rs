@@ -31,7 +31,6 @@ pub mod pixel_window;
 pub mod pixinsight;
 pub mod preview_format;
 pub mod preview_generation;
-pub mod processing_setups;
 pub mod remote_audit;
 pub mod remote_mappings;
 pub mod remote_upload_response;
@@ -47,8 +46,6 @@ pub mod sky_map_install;
 pub mod sky_maps;
 pub mod sky_preview;
 pub mod slug;
-pub mod studio_documents;
-pub mod studio_home;
 pub mod sync_plugin;
 pub mod sync_sequence;
 pub mod template_repeats;
@@ -56,7 +53,6 @@ pub mod ts_guids;
 pub mod ts_sync;
 pub mod user_preferences;
 pub mod wbpp_output;
-pub mod web_step_defaults;
 
 /// The PSF Guard release this crate is built for: the `psf-guard`
 /// package's version, which backups, workers and uploads report.

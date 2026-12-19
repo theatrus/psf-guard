@@ -274,6 +274,17 @@ pub fn available_bytes(path: &Path) -> Option<u64> {
     volume_usage(path).map(|usage| usage.available)
 }
 
+/// Bytes free on the volume that holds `path` or, when `path` does not
+/// exist yet, its nearest parent that does: room for files a run is about
+/// to write there.
+pub fn free_bytes(path: &Path) -> Option<u64> {
+    let mut probe = path;
+    while !probe.exists() {
+        probe = probe.parent()?;
+    }
+    available_bytes(probe)
+}
+
 #[cfg(unix)]
 pub fn volume_usage(path: &Path) -> Option<Usage> {
     use std::os::unix::ffi::OsStrExt;

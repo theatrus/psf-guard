@@ -193,7 +193,7 @@ fn metadata_cannot_claim_existing_or_future_registry_files() {
     let paths = [
         registry.clone(),
         AuthRegistry::path_for_database_registry(&registry),
-        psf_guard_core::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
+        psf_guard_studio_pictures::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
             &registry,
         ),
         psf_guard_director::collaboration_auth::credential_path(&registry),

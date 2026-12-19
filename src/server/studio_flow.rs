@@ -6,7 +6,7 @@
 //! exactly the settings a saved setup would.
 
 use crate::server::stack_preview::color::{StackColorProcessing, StackColorRole};
-use psf_guard_core::processing_setups::{ProcessingSetupKind, ProcessingSetupRecord};
+use psf_guard_studio_pictures::processing_setups::{ProcessingSetupKind, ProcessingSetupRecord};
 pub use psf_studio_core::color::role_name;
 use psf_studio_core::studio::{
     color_setup_from_document, document_from_color_setup, Document, StudioError,
@@ -59,7 +59,7 @@ pub fn processing_from_document(document: &Document) -> Result<StackColorProcess
 #[cfg(test)]
 mod tests {
     use super::*;
-    use psf_guard_core::processing_setups::DEFAULT_COLOR_SETTINGS;
+    use psf_guard_studio_pictures::processing_setups::DEFAULT_COLOR_SETTINGS;
     use psf_studio_core::studio::flow_operations as op;
     use serde_json::{json, Value};
 
