@@ -1,7 +1,7 @@
 //! A database's renamed lights in Settings: lights an import catalogued
 //! twice because their file was renamed after it was imported, and the
 //! merge that folds each twin into the first light (#1020). See
-//! [`psf_guard_core::renamed_lights`].
+//! [`psf_guard_frames::renamed_lights`].
 //!
 //! - **Check** (`GET …/renamed-lights`) reads the lights on its own
 //!   connection and looks for their files in the directory tree the server
@@ -21,9 +21,9 @@ use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::commands::reject_removal::RemovedFrame;
-use psf_guard_core::renamed_lights::{self, FileFinder, HeldPair, RenamedPair};
 use psf_guard_core::scheduler_connection::open_scheduler_connection;
+use psf_guard_frames::commands::reject_removal::RemovedFrame;
+use psf_guard_frames::renamed_lights::{self, FileFinder, HeldPair, RenamedPair};
 
 /// What the check found.
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -92,7 +92,7 @@ pub async fn report(
     let ctx = Arc::clone(&ctx.0);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<RenamedLightsReport> {
         let path = std::path::Path::new(&ctx.database_path);
-        let writable = psf_guard_core::ts_guids::is_writable(path);
+        let writable = psf_guard_frames::ts_guids::is_writable(path);
         let missing_folders = missing_folders(&ctx);
         if !missing_folders.is_empty() {
             return Ok(RenamedLightsReport {
@@ -102,7 +102,7 @@ pub async fn report(
                 missing_folders,
             });
         }
-        let conn = psf_guard_core::ts_guids::open_existing(path, false)?;
+        let conn = psf_guard_frames::ts_guids::open_existing(path, false)?;
         let report = renamed_lights::plan(&conn, &finder(&ctx, false)?, &protected)?;
         Ok(RenamedLightsReport {
             pairs: report.pairs,

@@ -366,7 +366,7 @@ fn write(context: &dyn Catalog, changes: &TsChanges) -> Result<Saved, Error> {
     let catalog_tx = catalog
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(store_error)?;
-    let reported = psf_guard_core::sync_plugin::reported_profile(context.catalog().id.as_str());
+    let reported = psf_guard_sync::sync_plugin::reported_profile(context.catalog().id.as_str());
     let profile = super::activation::resolve_profile(&catalog_tx, reported.as_deref())
         .map_err(store_error)?
         .ok_or_else(|| Error::Changed("The rig's database has no N.I.N.A. profile.".into()))?;

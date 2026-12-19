@@ -20,7 +20,7 @@ use std::sync::Arc;
 use super::{extract::DbContext, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::comet_targets::*;
+use psf_guard_frames::comet_targets::*;
 
 /// The minor-body catalog, or why it could not be read.
 fn catalog(state: &AppState) -> Result<Arc<seiza::minor_bodies::MinorBodyCatalog>, String> {

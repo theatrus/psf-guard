@@ -248,7 +248,7 @@ pub(crate) fn newest_lights(conn: &Connection) -> rusqlite::Result<NewestLights>
 
 /// When a plugin's upload of the frame reached the server, if one did.
 fn received_at(conn: &Connection, id: i32) -> rusqlite::Result<Option<i64>> {
-    if !psf_guard_core::renamed_lights::table_exists(conn, "psf_guard_remote_image_file") {
+    if !psf_stacking::ts_schema::table_exists(conn, "psf_guard_remote_image_file") {
         return Ok(None);
     }
     let seconds = conn

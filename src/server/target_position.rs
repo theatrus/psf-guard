@@ -317,7 +317,7 @@ pub(crate) struct TargetRows {
     name: String,
     stored: Option<SkyPosition>,
     images: Vec<psf_stacking::models::AcquiredImage>,
-    mapped: psf_guard_core::remote_mappings::MappedLightSources,
+    mapped: psf_guard_frames::remote_mappings::MappedLightSources,
 }
 
 /// The target's row and lights. None when the target does not exist.
@@ -335,7 +335,8 @@ pub(crate) fn read_rows(
         .into_iter()
         .map(|(image, _, _)| image)
         .collect();
-    let mapped = psf_guard_core::remote_mappings::mapped_light_sources(conn, image_roots, &images)?;
+    let mapped =
+        psf_guard_frames::remote_mappings::mapped_light_sources(conn, image_roots, &images)?;
     Ok(Some(TargetRows {
         target_id,
         name,

@@ -189,7 +189,7 @@ pub fn manifest(
                 "A selected image has not arrived; retry scheduled",
             )
         })?;
-        let light = psf_guard_core::commands::import::headers::read_frame_meta(&path);
+        let light = psf_stacking::frame_headers::read_frame_meta(&path);
         if !light.readable {
             return Err(held("A selected image header is unreadable"));
         }

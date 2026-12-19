@@ -211,7 +211,7 @@ impl CatalogFiles {
 /// Clones share the live settings.
 #[derive(Clone)]
 pub struct CatalogSettings {
-    pub ts_sync: Option<psf_guard_core::ts_sync::Settings>,
+    pub ts_sync: Option<psf_guard_core::ts_sync_settings::Settings>,
     pub remote_image_upload: Option<psf_guard_core::db_registry::RemoteImageUploadConfig>,
     pub remote_image_upload_dir: Option<PathBuf>,
     /// Operator-configured destination for UI-triggered exports. Consent to
@@ -225,7 +225,7 @@ pub struct CatalogSettings {
     /// Automatic import of new frames, when the operator turned it on.
     pub autoimport: Option<psf_guard_core::db_registry::AutoImportSettings>,
     /// What every import from the image folders leaves out.
-    pub scan_rules: psf_guard_core::commands::import::scan_rules::ScanRules,
+    pub scan_rules: psf_guard_core::scan_rules::ScanRules,
     /// Scan frames that arrive by sync, upload or auto-import for quality.
     /// Settings changes it on the live context.
     pub analyze_new_frames: psf_stacking::concurrency::LiveSetting,
@@ -1062,7 +1062,7 @@ impl DatabaseContext {
     /// fresh project or target is visible before the file cache refreshes.
     pub(crate) fn register_remote_image_arrivals(
         &self,
-        changed_images: &[psf_guard_core::commands::sync::ChangedAcquiredImage],
+        changed_images: &[psf_guard_sync::commands::sync::ChangedAcquiredImage],
     ) {
         if changed_images.is_empty() {
             return;
@@ -2199,7 +2199,7 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [psf_guard_core::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_sync::commands::sync::ChangedAcquiredImage {
             id: 500,
             project_id: 42,
             target_id: 84,
@@ -2238,7 +2238,7 @@ mod tests {
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
         ctx.register_remote_image_arrivals(&[
-            psf_guard_core::commands::sync::ChangedAcquiredImage {
+            psf_guard_sync::commands::sync::ChangedAcquiredImage {
                 id: 500,
                 project_id: 42,
                 target_id: 84,
@@ -2281,7 +2281,7 @@ mod tests {
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
         let changed: Vec<_> = (1..=10)
-            .map(|id| psf_guard_core::commands::sync::ChangedAcquiredImage {
+            .map(|id| psf_guard_sync::commands::sync::ChangedAcquiredImage {
                 id,
                 project_id: 42,
                 target_id: 84,
@@ -2313,7 +2313,7 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [psf_guard_core::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_sync::commands::sync::ChangedAcquiredImage {
             id: 500,
             project_id: 42,
             target_id: 84,
@@ -2336,7 +2336,7 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [psf_guard_core::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_sync::commands::sync::ChangedAcquiredImage {
             id: 500,
             project_id: 42,
             target_id: 84,

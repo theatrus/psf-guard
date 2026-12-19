@@ -178,11 +178,11 @@ pub struct RemoteClients {
     pub preview_jobs: crate::server::remote_sync::PreviewJobStore,
     /// Append-only record of remote sync actions, so an operator can tell
     /// afterwards which token-holder changed the scheduler database and when.
-    pub audit: psf_guard_core::remote_audit::RemoteAuditLog,
+    pub audit: psf_guard_sync::remote_audit::RemoteAuditLog,
     /// What N.I.N.A.'s sequence is doing, per database, as Sync reports it.
-    pub sync_sequences: psf_guard_core::sync_sequence::SyncSequenceStatuses,
+    pub sync_sequences: psf_guard_sync::sync_sequence::SyncSequenceStatuses,
     /// When each paired Sync client last called, and what it reported.
-    pub sync_contacts: psf_guard_core::sync_plugin::SyncContacts,
+    pub sync_contacts: psf_guard_sync::sync_plugin::SyncContacts,
 }
 
 impl RemoteClients {
@@ -193,9 +193,9 @@ impl RemoteClients {
             pairing: crate::server::pairing::PairingStore::new(),
             exports: crate::server::remote_sync::ExportStore::new(),
             preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
-            audit: psf_guard_core::remote_audit::RemoteAuditLog::new(cache_dir),
+            audit: psf_guard_sync::remote_audit::RemoteAuditLog::new(cache_dir),
             sync_sequences: Default::default(),
-            sync_contacts: psf_guard_core::sync_plugin::SyncContacts::new(cache_dir),
+            sync_contacts: psf_guard_sync::sync_plugin::SyncContacts::new(cache_dir),
         }
     }
 
@@ -206,9 +206,9 @@ impl RemoteClients {
             pairing: crate::server::pairing::PairingStore::new(),
             exports: crate::server::remote_sync::ExportStore::new(),
             preview_jobs: crate::server::remote_sync::PreviewJobStore::new(),
-            audit: psf_guard_core::remote_audit::RemoteAuditLog::new(cache_dir.as_ref()),
+            audit: psf_guard_sync::remote_audit::RemoteAuditLog::new(cache_dir.as_ref()),
             sync_sequences: Default::default(),
-            sync_contacts: psf_guard_core::sync_plugin::SyncContacts::in_memory(),
+            sync_contacts: psf_guard_sync::sync_plugin::SyncContacts::in_memory(),
         }
     }
 }

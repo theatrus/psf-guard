@@ -83,9 +83,7 @@ fn server() -> Server {
     for (index, level) in [503.0, 503.0, 503.0, 900.0].into_iter().enumerate() {
         let path = root.join(format!("dark-{index}.fits"));
         write_dark(&path, level, index as u64 + 1);
-        darks.push(psf_guard_core::commands::import::headers::read_frame_meta(
-            &path,
-        ));
+        darks.push(psf_stacking::frame_headers::read_frame_meta(&path));
     }
     let tx = connection.transaction().unwrap();
     psf_stacking::calibration::import_calibration_frames(&tx, &darks, Some("p")).unwrap();

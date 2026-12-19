@@ -707,7 +707,7 @@ async fn the_image_list_names_each_lights_night_at_its_rigs_local_noon() {
         [],
     )
     .unwrap();
-    let light = psf_guard_core::commands::import::headers::FrameMeta {
+    let light = psf_stacking::frame_headers::FrameMeta {
         camera: Some("ASI2600MM".into()),
         telescope: Some("C925".into()),
         width: Some(6248),

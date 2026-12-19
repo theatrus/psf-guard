@@ -1,7 +1,7 @@
 //! A database's imported copies in Settings: lights catalogued twice, once
 //! as Target Scheduler recorded them and once by an import of the same
 //! file, and the merge that removes the copies and the empty projects the
-//! import made (#1100). See [`psf_guard_core::imported_copies`].
+//! import made (#1100). See [`psf_guard_frames::imported_copies`].
 //!
 //! - **Check** (`GET …/imported-copies`) plans on its own read-only
 //!   connection. It writes nothing.
@@ -20,9 +20,9 @@ use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::commands::reject_removal::RemovedFrame;
-use psf_guard_core::imported_copies::{self, FoldOutcome, FoldPlan, Keepers};
 use psf_guard_core::scheduler_connection::open_scheduler_connection;
+use psf_guard_frames::commands::reject_removal::RemovedFrame;
+use psf_guard_frames::imported_copies::{self, FoldOutcome, FoldPlan, Keepers};
 
 /// What the check found.
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -89,10 +89,10 @@ pub async fn report(
     let ctx = Arc::clone(&ctx.0);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<ImportedCopiesReport> {
         let path = std::path::Path::new(&ctx.database_path);
-        let conn = psf_guard_core::ts_guids::open_existing(path, false)?;
+        let conn = psf_guard_frames::ts_guids::open_existing(path, false)?;
         Ok(ImportedCopiesReport {
             plan: imported_copies::plan(&conn, &keepers)?,
-            writable: psf_guard_core::ts_guids::is_writable(path),
+            writable: psf_guard_frames::ts_guids::is_writable(path),
         })
     })
     .await
@@ -127,7 +127,7 @@ pub async fn merge(
                 return Ok(MergeOutcome::Changed {
                     preview: ImportedCopiesReport {
                         plan,
-                        writable: psf_guard_core::ts_guids::is_writable(path),
+                        writable: psf_guard_frames::ts_guids::is_writable(path),
                     },
                 });
             }

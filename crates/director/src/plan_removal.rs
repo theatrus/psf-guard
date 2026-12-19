@@ -18,10 +18,10 @@ use super::*;
 use crate::Host;
 use axum::{http::HeaderMap, Extension};
 use psf_guard_api::access::RequestAccess;
-use psf_guard_core::commands::project_removal;
 use psf_guard_core::scheduler_connection::{
     open_scheduler_connection, open_scheduler_connection_with_flags,
 };
+use psf_guard_frames::commands::project_removal;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 

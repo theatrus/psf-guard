@@ -7,7 +7,7 @@
 use super::framing::{cover_warnings, rig_field, ShootingRig};
 use super::*;
 use crate::Host;
-use psf_guard_core::{db_registry::PeerEntry, sync_plugin};
+use psf_guard_core::db_registry::PeerEntry;
 use psf_guard_director_core::{bandpass::frames_for_hours, framing::Panel};
 use psf_guard_director_meta::{
     activation::{
@@ -19,6 +19,7 @@ use psf_guard_director_meta::{
     preferences::{ResolvedScheduling, SchedulingValues},
     CatalogIdentity, SYNC_PLACED_PROFILE,
 };
+use psf_guard_sync::sync_plugin;
 use psf_stacking::ts_schema::new_guid;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{
@@ -1855,12 +1856,13 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
         .filter_map(|contribution| contribution.template.template_guid)
         .map(|guid| guid.to_string())
         .collect();
-    let merged =
-        psf_guard_core::template_repeats::merge_repeated(tx, &library_guids).map_err(|error| {
+    let merged = psf_guard_frames::template_repeats::merge_repeated(tx, &library_guids).map_err(
+        |error| {
             RigError::Skip(format!(
                 "Its repeated exposure templates could not be merged: {error:#}."
             ))
-        })?;
+        },
+    )?;
     for merged in merged {
         changes.push(Change {
             kind: "template",
@@ -3261,7 +3263,7 @@ fn new_row_profile(
     Ok(known.unwrap_or_else(|| {
         // Target Scheduler adds a preference row of its own when it needs one.
         if let Err(error) =
-            psf_guard_core::commands::import::ensure_profile_preference(tx, SYNC_PLACED_PROFILE)
+            psf_guard_import::commands::import::ensure_profile_preference(tx, SYNC_PLACED_PROFILE)
         {
             tracing::debug!(%error, "No preference row for PSF Guard's profile");
         }
@@ -3540,7 +3542,7 @@ fn insert_project(
         ],
     )?;
     let project_id = tx.last_insert_rowid();
-    for (rule, weight) in psf_guard_core::commands::import::DEFAULT_RULE_WEIGHTS {
+    for (rule, weight) in psf_guard_import::commands::import::DEFAULT_RULE_WEIGHTS {
         tx.execute(
             "INSERT INTO ruleweight (name, weight, projectid) VALUES (?1, ?2, ?3)",
             params![rule, weight, project_id],

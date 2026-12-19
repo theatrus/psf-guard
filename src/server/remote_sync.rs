@@ -46,12 +46,12 @@ use crate::server::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::{ApiRefreshStatus, ApiResponse};
-use psf_guard_core::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_core::scheduler_sync::{
+use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use psf_guard_sync::scheduler_sync::{
     SchedulerSyncKind, SchedulerSyncRequest, SchedulerSyncResponse, SchedulerSyncTableCounts,
 };
-use psf_guard_core::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
+use psf_guard_sync::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
 
 pub const MAX_SYNC_BODY_BYTES: usize = 512 * 1024 * 1024;
 const MAX_BUNDLE_ROWS: usize = 1_000_000;
@@ -105,7 +105,7 @@ const PROJECT_TOMBSTONE_COLUMNS: &[&str] =
     &["project_guid", "name", "removed_at", "allowed_back_at"];
 /// Exposure templates the sending catalog deleted. A bundle carries only
 /// the `template_guid` (a UUID), `name` and `removed_at` columns.
-const TEMPLATE_TOMBSTONES_TABLE: &str = psf_guard_core::commands::template_removal::TABLE;
+const TEMPLATE_TOMBSTONES_TABLE: &str = psf_guard_frames::commands::template_removal::TABLE;
 /// The columns of [`TEMPLATE_TOMBSTONES_TABLE`] a bundle carries.
 const TEMPLATE_TOMBSTONE_COLUMNS: &[&str] = &["template_guid", "name", "removed_at"];
 
@@ -541,7 +541,7 @@ pub async fn capabilities(
         PLUGIN_WAITING_PROFILE_CAPABILITY,
         // POST /sync/v1/sequence-status takes what N.I.N.A.'s sequence is
         // doing, for the Live page.
-        psf_guard_core::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
+        psf_guard_sync::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
     ];
     if catalog
         .settings
@@ -1661,7 +1661,7 @@ pub(crate) fn export_bundle(
             // made again with the GUID (activation can) is not deleted.
             let standing = format!(
                 "template_guid IS NOT NULL AND {}",
-                psf_guard_core::commands::template_removal::STANDING
+                psf_guard_frames::commands::template_removal::STANDING
             );
             let mut table = read_bundle_columns(
                 &connection,
@@ -1718,7 +1718,7 @@ pub(crate) fn seal(bundle: &mut CatalogBundle) -> anyhow::Result<()> {
 /// A light this catalog moved to a renamed file goes out under the name it
 /// had before, which is what a peer's own copy of the file has (#1020).
 fn send_source_file_names(connection: &Connection, table: &mut BundleTable) -> anyhow::Result<()> {
-    let renamed = psf_guard_core::renamed_lights::renamed(connection)?;
+    let renamed = psf_guard_frames::renamed_lights::renamed(connection)?;
     if renamed.is_empty() {
         return Ok(());
     }
@@ -1741,7 +1741,7 @@ fn send_source_file_names(connection: &Connection, table: &mut BundleTable) -> a
         };
         if let Some(sent) = row.values[metadata].value.as_deref()
             && let Some(source) =
-                psf_guard_core::renamed_lights::exported_metadata(connection, renamed, sent)?
+                psf_guard_frames::renamed_lights::exported_metadata(connection, renamed, sent)?
         {
             row.values[metadata].value = Some(source);
         }
@@ -2397,7 +2397,7 @@ mod tests {
         // With records, they go only to a receiver that asked for them, and
         // the receiver accepts and materializes them.
         let connection = Connection::open(&path).unwrap();
-        psf_guard_core::frame_derivatives::ensure_schema(&connection).unwrap();
+        psf_guard_frames::frame_derivatives::ensure_schema(&connection).unwrap();
         connection
             .execute(
                 "INSERT INTO psf_guard_frame_derivative
@@ -2434,7 +2434,7 @@ mod tests {
         materialize_bundle(&staged, &path, &paired).unwrap();
         let staged_connection = Connection::open(&staged).unwrap();
         assert_eq!(
-            psf_guard_core::frame_derivatives::derivatives_for_light(&staged_connection, "ig")
+            psf_guard_frames::frame_derivatives::derivatives_for_light(&staged_connection, "ig")
                 .unwrap()
                 .len(),
             1
@@ -2470,7 +2470,7 @@ mod tests {
         let path = temp_snapshot("deleted-templates");
         let mut connection = scheduler(&path);
         for id in [2, 3] {
-            psf_guard_core::commands::template_removal::remove(&mut connection, id)
+            psf_guard_frames::commands::template_removal::remove(&mut connection, id)
                 .unwrap()
                 .unwrap();
         }
@@ -2522,13 +2522,13 @@ mod tests {
         drop(scheduler(&rig_path));
         let source = Connection::open(&staged).unwrap();
         let rig = Connection::open(&rig_path).unwrap();
-        let summary = psf_guard_core::commands::sync::sync_planning(
+        let summary = psf_guard_sync::commands::sync::sync_planning(
             &source,
             &rig,
-            &psf_guard_core::commands::sync::PlanningOptions {
+            &psf_guard_sync::commands::sync::PlanningOptions {
                 dry_run: false,
                 project_filter: None,
-                destination: psf_guard_core::commands::sync::SyncDestination::Scheduler,
+                destination: psf_guard_sync::commands::sync::SyncDestination::Scheduler,
                 deletions: Default::default(),
             },
         )
@@ -2807,7 +2807,7 @@ mod tests {
     /// took its copy gets the name its own copy has.
     #[test]
     fn a_renamed_light_goes_to_a_peer_under_the_name_its_copy_has() {
-        use psf_guard_core::renamed_lights::tests::{relinked_with_source, OLD_NAME};
+        use psf_guard_import::frame_tests::renamed_lights::{relinked_with_source, OLD_NAME};
         let (catalog, _source, _) = relinked_with_source();
         let bundle = export_bundle(
             &catalog.db,

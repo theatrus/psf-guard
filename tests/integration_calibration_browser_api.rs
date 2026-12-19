@@ -175,7 +175,7 @@ fn server() -> Server {
     }
     let metas: Vec<_> = written
         .iter()
-        .map(|path| psf_guard_core::commands::import::headers::read_frame_meta(path))
+        .map(|path| psf_stacking::frame_headers::read_frame_meta(path))
         .collect();
     let tx = connection.transaction().unwrap();
     psf_stacking::calibration::import_calibration_frames(&tx, &metas, Some("p")).unwrap();

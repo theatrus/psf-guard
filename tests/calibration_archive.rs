@@ -2,10 +2,10 @@
 //! by hand move into the image folder's archive and back, and each frame's
 //! record follows its file, so a rescan adds nothing.
 
-use psf_guard_core::commands::calibration_archive::{
+use psf_guard_frames::commands::calibration_archive::{
     ensure_schema, move_kept_out, restore, MoveOptions, RestoreOptions,
 };
-use psf_guard_core::commands::reject_archive::RejectArchiveConfig;
+use psf_guard_frames::commands::reject_archive::RejectArchiveConfig;
 use rusqlite::Connection;
 use std::io::Write as _;
 use std::path::Path;
@@ -43,7 +43,7 @@ fn write_dark(path: &Path, minute: u32) {
 fn import(connection: &mut Connection, paths: &[std::path::PathBuf]) {
     let metas: Vec<_> = paths
         .iter()
-        .map(|path| psf_guard_core::commands::import::headers::read_frame_meta(path))
+        .map(|path| psf_stacking::frame_headers::read_frame_meta(path))
         .collect();
     let tx = connection.transaction().unwrap();
     psf_stacking::calibration::import_calibration_frames(&tx, &metas, Some("p")).unwrap();

@@ -341,7 +341,7 @@ fn target_progress(
 ) -> rusqlite::Result<BTreeMap<i64, Vec<TargetProgress>>> {
     let mut by_project: BTreeMap<i64, Vec<TargetProgress>> = BTreeMap::new();
     // `rotation` arrived with a later Target Scheduler schema.
-    let rotation = if import_drafts::has_column(connection, "target", "rotation") {
+    let rotation = if psf_stacking::ts_schema::has_column(connection, "target", "rotation") {
         "t.rotation"
     } else {
         "NULL"
@@ -357,7 +357,7 @@ fn target_progress(
     .collect();
     // Rejects removed from the catalog still count: Target Scheduler's
     // acquired counter includes them.
-    if import_drafts::has_column(connection, "psf_guard_removed_image", "target_id") {
+    if psf_stacking::ts_schema::has_column(connection, "psf_guard_removed_image", "target_id") {
         for (target, count) in rows_of(
             connection,
             "SELECT target_id, COUNT(*) FROM psf_guard_removed_image WHERE target_id IS NOT NULL GROUP BY target_id",

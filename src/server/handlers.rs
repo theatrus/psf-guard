@@ -53,7 +53,7 @@ use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::response::{ApiResponse, Updated};
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
-use psf_guard_core::scheduler_sync::*;
+use psf_guard_sync::scheduler_sync::*;
 use psf_stacking::db::Database;
 use psf_stacking::models::{GradingStatus, OverallDesiredStats, ProjectDesiredStats};
 

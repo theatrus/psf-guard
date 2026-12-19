@@ -1,0 +1,13 @@
+//! Sync between catalogs: Target Scheduler sync, the plugin's sync
+//! records, the planning push, remote audits and the `sync` command. It
+//! builds on the frames crate's frame identity and removals, and knows
+//! nothing of the server's routes or state.
+
+pub mod commands;
+#[cfg(test)]
+mod frame_tests;
+pub mod remote_audit;
+pub mod scheduler_sync;
+pub mod sync_plugin;
+pub mod sync_sequence;
+pub mod ts_sync;

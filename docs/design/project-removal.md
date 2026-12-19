@@ -6,7 +6,7 @@ Last updated: 2026-10-22
 
 A person can delete a project from a catalog: its targets, exposure plans
 and frame rows, and what PSF Guard keeps about them. The image files stay
-on disk. The core is in `crates/core/src/commands/project_removal.rs` and the routes are
+on disk. The core is in `crates/frames/src/commands/project_removal.rs` and the routes are
 in `src/server/project_removal.rs`.
 
 ## Where to run it
@@ -221,7 +221,7 @@ while it is Active.
 A sync applies the source catalog's deletions to its destination, in every
 direction that writes project rows: a full pull, the automatic arrival
 sync, a pull from a peer and a planning push (`apply_source_deletions` in
-`crates/core/src/commands/sync/pull.rs`). `sync_structure` follows the source's Allow
+`crates/sync/src/commands/sync/pull.rs`). `sync_structure` follows the source's Allow
 again first, so a project allowed back returns in the same sync, and
 deletes last, after the targets and exposure plans are synced. A target
 the source moved out of the deleted project into another one is then

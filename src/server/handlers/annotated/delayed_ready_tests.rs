@@ -1,7 +1,7 @@
 use super::*;
-use psf_guard_core::commands::sync::ChangedAcquiredImage;
 use psf_guard_core::db_registry::DbEntry;
 use psf_guard_core::preview_generation::GenerationState;
+use psf_guard_sync::commands::sync::ChangedAcquiredImage;
 use rusqlite::Connection;
 use std::io::Write;
 use std::path::Path as FsPath;
@@ -158,7 +158,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
             .delayed_file_probes_for_batch(&[IMAGE_ID], MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH)
             [&IMAGE_ID];
         let mut canonical_roots = None;
-        let mapped_sources = psf_guard_core::remote_mappings::MappedLightSources::default();
+        let mapped_sources = psf_guard_frames::remote_mappings::MappedLightSources::default();
         let lookup = GenerationStatusLookup {
             images: &images,
             target_names: &targets,

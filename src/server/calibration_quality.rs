@@ -350,9 +350,7 @@ mod tests {
             write_frame(&path, "DARK", (64, 64), "2026-09-10T10:00:00", |x, y| {
                 level + 5.0 * noise(x, y, index as u64)
             });
-            frames.push(psf_guard_core::commands::import::headers::read_frame_meta(
-                &path,
-            ));
+            frames.push(psf_stacking::frame_headers::read_frame_meta(&path));
         }
         let path = root.join("catalog.sqlite");
         let mut conn = Connection::open(&path).unwrap();

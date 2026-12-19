@@ -15,11 +15,11 @@ use axum::extract::{Path, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::commands::{project_removal, reject_removal};
 use psf_guard_core::scheduler_connection::{
     open_scheduler_connection, open_scheduler_connection_with_flags,
 };
 use psf_guard_director_meta::merge::SourcePlan;
+use psf_guard_frames::commands::{project_removal, reject_removal};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -146,8 +146,8 @@ fn planning_guid(plan: &project_removal::RemovalPlan) -> Option<Uuid> {
 pub(crate) async fn sync_deletion_rules(
     state: &AppState,
     db_slug: Option<&str>,
-) -> Result<psf_guard_core::commands::sync::SourceDeletionRules, AppError> {
-    let mut rules = psf_guard_core::commands::sync::SourceDeletionRules {
+) -> Result<psf_guard_sync::commands::sync::SourceDeletionRules, AppError> {
+    let mut rules = psf_guard_sync::commands::sync::SourceDeletionRules {
         protected_frames: protected(state).await?,
         ..Default::default()
     };

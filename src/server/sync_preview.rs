@@ -5,7 +5,7 @@
 //! destination after taking SQLite's write lock, so it writes the same source
 //! data the user reviewed or refuses a stale destination.
 
-use psf_guard_core::scheduler_sync::{SchedulerSyncRequest, SchedulerSyncResponse};
+use psf_guard_sync::scheduler_sync::{SchedulerSyncRequest, SchedulerSyncResponse};
 use psf_stacking::concurrency::Stop;
 
 use anyhow::{Context, Result};
@@ -529,10 +529,10 @@ fn snapshot_path(directory: &Path, filename: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use psf_guard_core::scheduler_sync::{
+    use psf_guard_sync::scheduler_sync::{
         database_fingerprint, planning_destination_fingerprint, FingerprintQuery,
     };
-    use psf_guard_core::scheduler_sync::{
+    use psf_guard_sync::scheduler_sync::{
         SchedulerSyncGradeCounts, SchedulerSyncKind, SchedulerSyncTableCounts,
     };
     use std::borrow::Cow;

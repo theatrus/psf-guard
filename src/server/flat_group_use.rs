@@ -29,7 +29,6 @@ use axum::extract::{Query, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::commands::import::headers::FrameMeta;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_stacking::calibration::browse::{self, RecordedLibraryMaster};
 use psf_stacking::calibration::flat_groups::FlatBasis;
@@ -37,6 +36,7 @@ use psf_stacking::calibration::project_scope::{master_frames, MasterFrames};
 use psf_stacking::calibration::{CalibrationKind, LibrarySnapshot};
 use psf_stacking::concurrency::Stop;
 use psf_stacking::concurrency::{ComputePool, Priority};
+use psf_stacking::frame_headers::FrameMeta;
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -653,7 +653,7 @@ mod tests {
         let light = |name: &str, at: &str| {
             let path = temp.path().join(format!("{name}.fits"));
             write_frame(&path, "LIGHT", (32, 32), at, |_, _| 1_000.0);
-            psf_guard_core::commands::import::headers::read_frame_meta(&path)
+            psf_stacking::frame_headers::read_frame_meta(&path)
         };
         // Before the change, after it, and during it with nothing to place it.
         let before = light("before", "2026-09-09T03:00:00");

@@ -192,26 +192,30 @@ pub fn add_comets(
     limit: usize,
 ) {
     let sun = psf_guard_director_core::ephemeris::sun_position((now_seconds * 1000.0) as u64);
-    let comets: Vec<SearchHit> =
-        psf_guard_core::comet_targets::find_comets(catalog, query, now_seconds, limit.div_ceil(2))
-            .into_iter()
-            .filter_map(|found| {
-                let (ra, dec) = (found.ra_degrees?, found.dec_degrees?);
-                Some(SearchHit {
-                    common_name: String::new(),
-                    kind: "comet",
-                    tail_pa_degrees: sun.map(|s| {
-                        (super::sky_objects::bearing(ra, dec, s.ra_degrees, s.dec_degrees) + 180.0)
-                            .rem_euclid(360.0)
-                    }),
-                    ra_degrees: ra,
-                    dec_degrees: dec,
-                    matched: found.name.clone(),
-                    name: found.name,
-                    source: COMET_SOURCE,
-                })
-            })
-            .collect();
+    let comets: Vec<SearchHit> = psf_guard_frames::comet_targets::find_comets(
+        catalog,
+        query,
+        now_seconds,
+        limit.div_ceil(2),
+    )
+    .into_iter()
+    .filter_map(|found| {
+        let (ra, dec) = (found.ra_degrees?, found.dec_degrees?);
+        Some(SearchHit {
+            common_name: String::new(),
+            kind: "comet",
+            tail_pa_degrees: sun.map(|s| {
+                (super::sky_objects::bearing(ra, dec, s.ra_degrees, s.dec_degrees) + 180.0)
+                    .rem_euclid(360.0)
+            }),
+            ra_degrees: ra,
+            dec_degrees: dec,
+            matched: found.name.clone(),
+            name: found.name,
+            source: COMET_SOURCE,
+        })
+    })
+    .collect();
     if comets.is_empty() {
         return;
     }

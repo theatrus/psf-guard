@@ -510,9 +510,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     for index in 0..3 {
         let path = directory.path().join(format!("flat-{index}.fits"));
         write_calibration_test_fits(&path, "FLAT", 94.7);
-        flats.push(psf_guard_core::commands::import::headers::read_frame_meta(
-            &path,
-        ));
+        flats.push(psf_stacking::frame_headers::read_frame_meta(&path));
     }
     let tx = conn.transaction().unwrap();
     psf_stacking::calibration::import_calibration_frames(&tx, &flats, Some("profile")).unwrap();

@@ -87,7 +87,7 @@ async fn progress_counts_each_objectives_exposure_plans_and_keeps_the_rest_apart
     assert_eq!(rig["note"], Value::Null);
 
     // A reject removed from the catalog still counts as rejected.
-    psf_guard_core::commands::reject_removal::ensure_schema(&a.db).unwrap();
+    psf_guard_frames::commands::reject_removal::ensure_schema(&a.db).unwrap();
     a.db.execute(
         "INSERT INTO psf_guard_removed_image (acquired_image_guid, acquired_image_id, project_id, target_id, exposure_id,
             batch_id, removed_at, trash_until, rows_json, files_json)

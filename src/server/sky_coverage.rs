@@ -10,6 +10,7 @@
 //! capture profile together with the planned rotation, else nothing but the
 //! target's coordinates. The response says which.
 
+use psf_stacking::ts_schema::has_column;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -155,12 +156,6 @@ pub async fn get_sky_coverage(
     .await
     .map_err(|error| AppError::InternalError(format!("sky coverage task failed: {error}")))?;
     Ok(Json(ApiResponse::success(response)))
-}
-
-/// Whether a table has a column, for the optional ones older schemas lack.
-fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
-    conn.prepare(&format!("SELECT {column} FROM {table} LIMIT 0"))
-        .is_ok()
 }
 
 fn load_targets(conn: &Connection) -> rusqlite::Result<Vec<TargetRow>> {
@@ -545,7 +540,7 @@ mod tests {
         use std::sync::Arc;
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         psf_stacking::calibration::ensure_schema(&conn).unwrap();
-        let light = psf_guard_core::commands::import::headers::FrameMeta {
+        let light = psf_stacking::frame_headers::FrameMeta {
             camera: Some("ASI2600MM".into()),
             telescope: Some("C925".into()),
             width: Some(6248),

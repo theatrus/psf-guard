@@ -1104,7 +1104,7 @@ async fn compute<S: Host>(
                 if stopped.requested() {
                     return input;
                 }
-                let reported = psf_guard_core::sync_plugin::reported_profile(&input.catalog_slug);
+                let reported = psf_guard_sync::sync_plugin::reported_profile(&input.catalog_slug);
                 let reading = std::time::Instant::now();
                 let read = ts_snapshot::read(&input.database_path, reported.as_deref());
                 tracing::debug!(

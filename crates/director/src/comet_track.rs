@@ -78,7 +78,7 @@ impl CometOrbits {
             return Ok(None);
         };
         let catalog = self.catalog.as_deref().map_err(String::as_str);
-        psf_guard_core::comet_targets::target_comet(connection, catalog, id)
+        psf_guard_frames::comet_targets::target_comet(connection, catalog, id)
             .map(|comet| comet.comet)
             .map_err(|error| format!("{error:?}"))
     }

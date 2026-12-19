@@ -41,6 +41,7 @@
 
 use super::rules::{rules_for_rig, LightNightSplit};
 use crate::frame_headers::{parse_fits_datetime, FrameMeta};
+use crate::ts_schema::table_exists;
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -116,18 +117,6 @@ pub fn add_site_table(conn: &Connection) -> Result<bool> {
         }
     }
     Ok(changed)
-}
-
-fn table_exists(conn: &Connection, name: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-        [name],
-        |_| Ok(()),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .is_some()
 }
 
 fn frame_columns_exist(conn: &Connection) -> bool {

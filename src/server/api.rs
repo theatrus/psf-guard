@@ -1,10 +1,10 @@
 use crate::server::state::RefreshStatus;
-use psf_guard_core::scheduler_sync::SchedulerSyncResponse;
 use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
 use psf_guard_quality::sequence_analysis::{
     ImageQualityResult, NormalizedMetrics, ReferenceValues, ScoredSequence, SequenceSummary,
     TargetFilterRollup,
 };
+use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
 use serde::{Deserialize, Serialize};
 
 use psf_guard_api::response::ApiRefreshStatus;
@@ -209,8 +209,8 @@ pub struct ImageCopy {
     pub available: Option<bool>,
 }
 
-impl From<&psf_guard_core::frame_derivatives::DerivativeRecord> for ImageCopy {
-    fn from(record: &psf_guard_core::frame_derivatives::DerivativeRecord) -> Self {
+impl From<&psf_guard_frames::frame_derivatives::DerivativeRecord> for ImageCopy {
+    fn from(record: &psf_guard_frames::frame_derivatives::DerivativeRecord) -> Self {
         Self {
             uuid: record.derivative_uuid.clone(),
             kind: record.kind,
@@ -462,7 +462,7 @@ pub struct DatabaseSummary {
     pub database_path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub ts_sync: Option<psf_guard_core::ts_sync::Settings>,
+    pub ts_sync: Option<psf_guard_core::ts_sync_settings::Settings>,
     pub image_directories: Vec<String>,
     pub remote_image_upload: RemoteImageUploadSummary,
     /// Operator-configured server-side export destination. When present the
@@ -482,7 +482,7 @@ pub struct DatabaseSummary {
     /// What every import from the image folders leaves out, when set.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub scan_rules: Option<psf_guard_core::commands::import::scan_rules::ScanRules>,
+    pub scan_rules: Option<psf_guard_core::scan_rules::ScanRules>,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -547,8 +547,8 @@ pub struct SyncContactSummary {
     pub places_new_projects: bool,
 }
 
-impl From<psf_guard_core::sync_plugin::SyncContact> for SyncContactSummary {
-    fn from(contact: psf_guard_core::sync_plugin::SyncContact) -> Self {
+impl From<psf_guard_sync::sync_plugin::SyncContact> for SyncContactSummary {
+    fn from(contact: psf_guard_sync::sync_plugin::SyncContact) -> Self {
         Self {
             places_new_projects: contact.places_new_projects(),
             at: contact.at,
@@ -672,7 +672,7 @@ pub struct CreateDatabaseRequest {
     pub fill_metadata: Option<bool>,
     /// Applied to the first import and saved for subsequent imports.
     #[serde(default)]
-    pub scan_rules: Option<psf_guard_core::commands::import::scan_rules::ScanRules>,
+    pub scan_rules: Option<psf_guard_core::scan_rules::ScanRules>,
 }
 
 /// `POST /api/databases/create` response: the registered database plus the
@@ -714,7 +714,7 @@ pub struct ImportRequest {
     /// Which frame kinds to import: `all` (default), `lights`, or
     /// `calibration`.
     #[serde(default)]
-    pub scope: Option<psf_guard_core::commands::import::ImportScope>,
+    pub scope: Option<psf_guard_core::import_settings::ImportScope>,
     /// Leave processing artifacts (integration masters and intermediate
     /// files) out of the catalog (default false).
     #[serde(default)]
@@ -757,12 +757,12 @@ pub struct ExportQuery {
     pub filter_name: Option<String>,
     /// How the destination tree is arranged.
     #[serde(default)]
-    pub layout: psf_guard_core::commands::export::ExportLayout,
+    pub layout: psf_stacking::hosted::ExportLayout,
     /// `reference` streams only the WBPP runner scripts, which name the
     /// frames where they are, instead of the frames; anything else streams
     /// the frames. Needs the WBPP layout.
     #[serde(default)]
-    pub placement: Option<psf_guard_core::commands::export::Placement>,
+    pub placement: Option<psf_guard_import::commands::export::Placement>,
     /// For a referenced export: the folder the runner names frames below,
     /// as the server sees it. Absent, the frames' common parent.
     #[serde(default)]
@@ -774,21 +774,21 @@ pub struct ExportQuery {
     /// The WBPP settings the runner passes, one query parameter each since a
     /// query string carries no nesting. Absent means the defaults.
     #[serde(default)]
-    pub wbpp_quality: Option<psf_guard_core::commands::export::wbpp::WbppQuality>,
+    pub wbpp_quality: Option<psf_guard_core::wbpp_options::WbppQuality>,
     #[serde(default)]
-    pub wbpp_fast_integration: Option<psf_guard_core::commands::export::wbpp::WbppFastIntegration>,
+    pub wbpp_fast_integration: Option<psf_guard_core::wbpp_options::WbppFastIntegration>,
     #[serde(default)]
-    pub wbpp_drizzle: Option<psf_guard_core::commands::export::wbpp::WbppDrizzle>,
+    pub wbpp_drizzle: Option<psf_guard_core::wbpp_options::WbppDrizzle>,
     #[serde(default)]
     pub wbpp_autocrop: Option<bool>,
     #[serde(default)]
-    pub wbpp_rejection: Option<psf_guard_core::commands::export::wbpp::WbppRejection>,
+    pub wbpp_rejection: Option<psf_guard_core::wbpp_options::WbppRejection>,
 }
 
 impl ExportQuery {
-    pub fn wbpp_options(&self) -> psf_guard_core::commands::export::wbpp::WbppOptions {
-        let defaults = psf_guard_core::commands::export::wbpp::WbppOptions::default();
-        psf_guard_core::commands::export::wbpp::WbppOptions {
+    pub fn wbpp_options(&self) -> psf_guard_core::wbpp_options::WbppOptions {
+        let defaults = psf_guard_core::wbpp_options::WbppOptions::default();
+        psf_guard_core::wbpp_options::WbppOptions {
             quality: self.wbpp_quality.unwrap_or(defaults.quality),
             fast_integration: self
                 .wbpp_fast_integration
@@ -822,7 +822,7 @@ pub struct LocalExportRequest {
     pub filter_name: Option<String>,
     /// How the destination tree is arranged.
     #[serde(default)]
-    pub layout: psf_guard_core::commands::export::ExportLayout,
+    pub layout: psf_stacking::hosted::ExportLayout,
     /// Hardlink instead of copy (instant, no extra disk on the same
     /// filesystem; automatically falls back to copy). Default true. Older
     /// spelling of `placement`, which wins when both are given.
@@ -831,10 +831,10 @@ pub struct LocalExportRequest {
     /// How the frames land: copy, hardlink, reflink, symlink, or reference
     /// (place nothing; the WBPP runner names the originals).
     #[serde(default)]
-    pub placement: Option<psf_guard_core::commands::export::Placement>,
+    pub placement: Option<psf_guard_import::commands::export::Placement>,
     /// The WBPP settings the runner passes. Absent means the defaults.
     #[serde(default)]
-    pub wbpp: Option<psf_guard_core::commands::export::wbpp::WbppOptions>,
+    pub wbpp: Option<psf_guard_core::wbpp_options::WbppOptions>,
     /// For a referenced export: the folder the runner names frames below,
     /// as this machine sees it. Absent, the frames' common parent.
     #[serde(default)]
@@ -866,7 +866,7 @@ pub struct ServerExportRequest {
     #[serde(default)]
     pub filter_name: Option<String>,
     #[serde(default)]
-    pub layout: psf_guard_core::commands::export::ExportLayout,
+    pub layout: psf_stacking::hosted::ExportLayout,
     /// Folder created below the configured directory, so repeated exports
     /// of different scopes do not interleave. Sanitized to one path
     /// component; empty or absent exports into the directory itself.
@@ -879,7 +879,7 @@ pub struct ServerExportRequest {
     /// can, a copy elsewhere. Symlink points the tree at the originals;
     /// reference places nothing and names them in the WBPP runner.
     #[serde(default)]
-    pub placement: Option<psf_guard_core::commands::export::Placement>,
+    pub placement: Option<psf_guard_import::commands::export::Placement>,
     /// For a referenced export: the folder the runner names frames below,
     /// as the server sees it. Absent, the frames' common parent.
     #[serde(default)]
@@ -890,7 +890,7 @@ pub struct ServerExportRequest {
     pub remote_root: Option<String>,
     /// The WBPP settings the runner passes. Absent means the defaults.
     #[serde(default)]
-    pub wbpp: Option<psf_guard_core::commands::export::wbpp::WbppOptions>,
+    pub wbpp: Option<psf_guard_core::wbpp_options::WbppOptions>,
 }
 
 /// Response of both methods on `/api/db/{db_id}/export/server`. On POST,
@@ -988,7 +988,7 @@ pub struct MergeProjectResponse {
 #[derive(Debug, Deserialize, Default)]
 pub struct UpdateDatabaseRequest {
     #[serde(default)]
-    pub ts_sync: Option<psf_guard_core::ts_sync::Settings>,
+    pub ts_sync: Option<psf_guard_core::ts_sync_settings::Settings>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
@@ -1012,7 +1012,7 @@ pub struct UpdateDatabaseRequest {
     /// Replace the scan rules. Absent leaves them alone; rules that change
     /// nothing clear them. A bad pattern answers 400 and says which.
     #[serde(default)]
-    pub scan_rules: Option<psf_guard_core::commands::import::scan_rules::ScanRules>,
+    pub scan_rules: Option<psf_guard_core::scan_rules::ScanRules>,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]

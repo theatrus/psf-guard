@@ -38,16 +38,13 @@ pub trait StackHost:
     fn record_wbpp_cut_off(
         self: &Arc<Self>,
         db_id: &str,
-        request: &psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
+        request: &psf_guard_core::wbpp_options::StartWbppRunRequest,
         pid: Option<u32>,
     );
     /// Puts back the WBPP runs that waited when the server stopped.
     fn restore_wbpp_queue(
         self: &Arc<Self>,
-        runs: Vec<(
-            String,
-            psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
-        )>,
+        runs: Vec<(String, psf_guard_core::wbpp_options::StartWbppRunRequest)>,
     );
     /// Refuses a Studio write in a database whose Studio folder is moving.
     fn refuse_studio_write_during_move(
@@ -63,7 +60,7 @@ pub trait StackHost:
     /// Whether a person paused the quality analysis of this catalog.
     fn quality_paused(&self, ctx: &dyn StackCatalog) -> bool;
     /// The WBPP runs waiting in line, for the job journal.
-    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::commands::export::wbpp::QueuedRun>;
+    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::wbpp_options::QueuedRun>;
     /// Whether the Seiza noise model is installed, and its state.
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall;
     /// Removes calibration master files left by interrupted builds.

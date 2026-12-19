@@ -199,7 +199,7 @@ fn now_ms() -> u64 {
 /// A plugin older than a capability refuses a program that uses it, so the
 /// rig is told to update the plugin before any new work starts.
 pub fn require_plugin_support(program: &Program, headers: &HeaderMap) -> Result<(), PullError> {
-    let supports = |capability| psf_guard_core::sync_plugin::plugin_supports(headers, capability);
+    let supports = |capability| psf_guard_sync::sync_plugin::plugin_supports(headers, capability);
     if program
         .assignment
         .goals

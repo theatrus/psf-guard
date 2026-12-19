@@ -126,7 +126,7 @@ pub(crate) fn find_fits_file_inner(
     allow_tree_build: bool,
     shared_canonical_roots: Option<&[PathBuf]>,
 ) -> Result<std::path::PathBuf, AppError> {
-    use psf_guard_core::commands::filter_rejected::get_possible_paths;
+    use psf_guard_frames::commands::filter_rejected::get_possible_paths;
 
     tracing::debug!(
         "find_fits_file called for image_id={}, filename={}, target={}, base_dirs={:?}",
@@ -421,7 +421,7 @@ pub(crate) fn metadata_exposure_start(image: &psf_stacking::models::AcquiredImag
         .ok()?
         .get("ExposureStartTime")?
         .as_str()
-        .and_then(psf_guard_core::commands::import::headers::parse_fits_datetime)
+        .and_then(psf_stacking::frame_headers::parse_fits_datetime)
 }
 
 /// Candidate paths made only from safe suffixes of a remote scheduler path.
@@ -528,7 +528,7 @@ fn distinct_contained_files(candidates: Vec<PathBuf>, canonical_roots: &[PathBuf
 fn readable_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
     let readable: Vec<PathBuf> = files
         .iter()
-        .filter(|path| psf_guard_core::commands::import::headers::read_frame_meta(path).readable)
+        .filter(|path| psf_stacking::frame_headers::read_frame_meta(path).readable)
         .cloned()
         .collect();
     if readable.is_empty() {
@@ -544,7 +544,7 @@ fn readable_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
 fn files_share_one_capture(files: &[PathBuf]) -> bool {
     let metas: Vec<_> = files
         .iter()
-        .map(|path| psf_guard_core::commands::import::headers::read_frame_meta(path))
+        .map(|path| psf_stacking::frame_headers::read_frame_meta(path))
         .collect();
     let Some(first) = metas.first() else {
         return false;
@@ -708,7 +708,7 @@ pub(crate) fn basename_headers_match(
     path: &FsPath,
     image: &psf_stacking::models::AcquiredImage,
 ) -> bool {
-    let headers = psf_guard_core::commands::import::headers::read_frame_meta(path);
+    let headers = psf_stacking::frame_headers::read_frame_meta(path);
     if !headers.readable {
         return false;
     }

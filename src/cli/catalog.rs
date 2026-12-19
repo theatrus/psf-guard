@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// CLI spelling of [`psf_guard_core::commands::export::ExportLayout`].
+/// CLI spelling of [`psf_stacking::hosted::ExportLayout`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum ExportLayoutArg {
     /// Grouped by target, PSF Guard's own tree.
@@ -13,7 +13,7 @@ pub enum ExportLayoutArg {
     Wbpp,
 }
 
-impl From<ExportLayoutArg> for psf_guard_core::commands::export::ExportLayout {
+impl From<ExportLayoutArg> for psf_stacking::hosted::ExportLayout {
     fn from(value: ExportLayoutArg) -> Self {
         match value {
             ExportLayoutArg::Standard => Self::Standard,
@@ -22,7 +22,7 @@ impl From<ExportLayoutArg> for psf_guard_core::commands::export::ExportLayout {
     }
 }
 
-/// CLI spelling of [`psf_guard_core::commands::export::Placement`].
+/// CLI spelling of [`psf_guard_import::commands::export::Placement`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum ExportPlacementArg {
     /// Copy every frame.
@@ -38,7 +38,7 @@ pub enum ExportPlacementArg {
     Reference,
 }
 
-impl From<ExportPlacementArg> for psf_guard_core::commands::export::Placement {
+impl From<ExportPlacementArg> for psf_guard_import::commands::export::Placement {
     fn from(value: ExportPlacementArg) -> Self {
         match value {
             ExportPlacementArg::Copy => Self::Copy,
@@ -50,7 +50,7 @@ impl From<ExportPlacementArg> for psf_guard_core::commands::export::Placement {
     }
 }
 
-/// Mirror of [`psf_guard_core::astrobin::AstroBinDetail`] for the command line.
+/// Mirror of [`psf_guard_import::astrobin::AstroBinDetail`] for the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum AstroBinDetailArg {
     /// Date, filter, number and duration.
@@ -59,7 +59,7 @@ pub enum AstroBinDetailArg {
     Full,
 }
 
-impl From<AstroBinDetailArg> for psf_guard_core::astrobin::AstroBinDetail {
+impl From<AstroBinDetailArg> for psf_guard_import::astrobin::AstroBinDetail {
     fn from(value: AstroBinDetailArg) -> Self {
         match value {
             AstroBinDetailArg::Essentials => Self::Essentials,
@@ -77,7 +77,7 @@ pub enum WbppQualityArg {
     Fast,
 }
 
-impl From<WbppQualityArg> for psf_guard_core::commands::export::wbpp::WbppQuality {
+impl From<WbppQualityArg> for psf_guard_core::wbpp_options::WbppQuality {
     fn from(value: WbppQualityArg) -> Self {
         match value {
             WbppQualityArg::Maximum => Self::Maximum,
@@ -95,7 +95,7 @@ pub enum WbppFastIntegrationArg {
     On,
 }
 
-impl From<WbppFastIntegrationArg> for psf_guard_core::commands::export::wbpp::WbppFastIntegration {
+impl From<WbppFastIntegrationArg> for psf_guard_core::wbpp_options::WbppFastIntegration {
     fn from(value: WbppFastIntegrationArg) -> Self {
         match value {
             WbppFastIntegrationArg::Off => Self::Off,
@@ -115,7 +115,7 @@ pub enum WbppDrizzleArg {
     Scale3,
 }
 
-impl From<WbppDrizzleArg> for psf_guard_core::commands::export::wbpp::WbppDrizzle {
+impl From<WbppDrizzleArg> for psf_guard_core::wbpp_options::WbppDrizzle {
     fn from(value: WbppDrizzleArg) -> Self {
         match value {
             WbppDrizzleArg::Off => Self::Off,
@@ -135,7 +135,7 @@ pub enum WbppRejectionArg {
     Auto,
 }
 
-impl From<WbppRejectionArg> for psf_guard_core::commands::export::wbpp::WbppRejection {
+impl From<WbppRejectionArg> for psf_guard_core::wbpp_options::WbppRejection {
     fn from(value: WbppRejectionArg) -> Self {
         match value {
             WbppRejectionArg::PercentileClip => Self::PercentileClip,
@@ -174,7 +174,7 @@ pub struct WbppOptionArgs {
     pub wbpp_rejection: Option<WbppRejectionArg>,
 }
 
-impl From<&WbppOptionArgs> for psf_guard_core::commands::export::wbpp::WbppOptions {
+impl From<&WbppOptionArgs> for psf_guard_core::wbpp_options::WbppOptions {
     fn from(args: &WbppOptionArgs) -> Self {
         Self {
             quality: args.wbpp_quality.into(),
@@ -323,7 +323,7 @@ pub struct CreateDbArgs {
 
     /// Time gap (days) between frames of the same rig that starts a new
     /// project.
-    #[arg(long, default_value_t = psf_guard_core::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
+    #[arg(long, default_value_t = psf_guard_import::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
     pub time_gap_days: f64,
 
     /// Profile ID to attach imported rows to (defaults to a fresh one).
@@ -363,7 +363,7 @@ pub struct ImportArgs {
 
     /// Time gap (days) between frames of the same rig that starts a new
     /// project.
-    #[arg(long, default_value_t = psf_guard_core::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
+    #[arg(long, default_value_t = psf_guard_import::commands::import::grouping::DEFAULT_TIME_GAP_DAYS)]
     pub time_gap_days: f64,
 
     /// Profile ID to attach imported rows to (defaults to the database's
@@ -382,7 +382,7 @@ pub struct ImportArgs {
 
     /// Coordinate-match radius (degrees) for attaching to an existing
     /// target.
-    #[arg(long, default_value_t = psf_guard_core::commands::import::DEFAULT_MATCH_RADIUS_DEG)]
+    #[arg(long, default_value_t = psf_guard_import::commands::import::DEFAULT_MATCH_RADIUS_DEG)]
     pub match_radius_deg: f64,
 
     /// Import only light frames; calibration files are counted and

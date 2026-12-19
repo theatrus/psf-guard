@@ -14,7 +14,7 @@ pub async fn export_archive_route(
 ) -> Result<axum::response::Response, AppError> {
     use axum::body::Body;
     use axum::http::header;
-    use psf_guard_core::commands::export::{plan_export_in, ExportOptions};
+    use psf_guard_import::commands::export::{plan_export_in, ExportOptions};
 
     let options = ExportOptions {
         include_pending: query.include_pending,
@@ -30,7 +30,7 @@ pub async fn export_archive_route(
     // the scripts name the frames where they are.
     let placement = query
         .placement
-        .unwrap_or(psf_guard_core::commands::export::Placement::Copy);
+        .unwrap_or(psf_guard_import::commands::export::Placement::Copy);
     let files = wbpp_files(
         placement,
         query.local_root.clone(),
@@ -120,7 +120,7 @@ pub async fn export_archive_route(
         // are listed in notes beside the frames.
         if let Some(note) = plan.uncalibrated_note() {
             let entry = ZipEntryBuilder::new(
-                psf_guard_core::commands::export::UNCALIBRATED_NOTE
+                psf_guard_import::commands::export::UNCALIBRATED_NOTE
                     .to_string()
                     .into(),
                 Compression::Stored,
@@ -132,7 +132,7 @@ pub async fn export_archive_route(
         }
         if let Some(note) = plan.missing_calibration_note() {
             let entry = ZipEntryBuilder::new(
-                psf_guard_core::commands::export::MISSING_CALIBRATION_NOTE
+                psf_guard_import::commands::export::MISSING_CALIBRATION_NOTE
                     .to_string()
                     .into(),
                 Compression::Stored,
@@ -144,7 +144,7 @@ pub async fn export_archive_route(
         }
         if let Some(note) = plan.flat_note() {
             let entry = ZipEntryBuilder::new(
-                psf_guard_core::commands::export::FLATS_NOTE
+                psf_guard_import::commands::export::FLATS_NOTE
                     .to_string()
                     .into(),
                 Compression::Stored,
@@ -158,10 +158,10 @@ pub async fn export_archive_route(
         // the machine PixInsight runs on already knows how to hand itself to
         // WBPP. A zip has no destination path, so nothing here can be
         // inexpressible the way a comma in a local path can be.
-        if layout == psf_guard_core::commands::export::ExportLayout::Wbpp {
-            use psf_guard_core::commands::export::wbpp;
+        if layout == psf_stacking::hosted::ExportLayout::Wbpp {
+            use psf_guard_import::commands::export::wbpp;
             let spec = wbpp::WbppScriptSpec {
-                run: wbpp::WbppRun::default(),
+                run: psf_guard_core::wbpp_options::WbppRun::default(),
                 files,
                 options: wbpp_options,
                 bpp_main: None,
@@ -212,12 +212,13 @@ pub async fn export_archive_route(
 /// asked for. A referenced export places nothing, so it is only the runner:
 /// that needs the WBPP layout, and the request is refused without it.
 pub(super) fn wbpp_files(
-    placement: psf_guard_core::commands::export::Placement,
+    placement: psf_guard_import::commands::export::Placement,
     local_root: Option<String>,
     remote_root: Option<String>,
-    layout: psf_guard_core::commands::export::ExportLayout,
-) -> Result<psf_guard_core::commands::export::wbpp::WbppFiles, AppError> {
-    use psf_guard_core::commands::export::{wbpp::WbppFiles, ExportLayout, Placement};
+    layout: psf_stacking::hosted::ExportLayout,
+) -> Result<psf_guard_core::wbpp_options::WbppFiles, AppError> {
+    use psf_guard_core::wbpp_options::WbppFiles;
+    use psf_guard_import::commands::export::{ExportLayout, Placement};
     if placement != Placement::Reference {
         return Ok(WbppFiles::Placed);
     }
@@ -247,8 +248,8 @@ pub async fn export_local_route(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Json(req): Json<LocalExportRequest>,
-) -> Result<Json<ApiResponse<psf_guard_core::commands::export::ExportSummary>>, AppError> {
-    use psf_guard_core::commands::export::{
+) -> Result<Json<ApiResponse<psf_guard_import::commands::export::ExportSummary>>, AppError> {
+    use psf_guard_import::commands::export::{
         execute_plan_with, plan_export_in, ExportOptions, Placement,
     };
 
@@ -302,13 +303,13 @@ pub async fn export_local_route(
             dry_run,
             &mut |_, _| {},
         );
-        if options.layout == psf_guard_core::commands::export::ExportLayout::Wbpp && !dry_run {
-            use psf_guard_core::commands::export::{wbpp, write_wbpp_scripts};
+        if options.layout == psf_stacking::hosted::ExportLayout::Wbpp && !dry_run {
+            use psf_guard_import::commands::export::{wbpp, write_wbpp_scripts};
             // With frames placed, a runner that cannot be written is worth
             // logging but never worth failing the export over. A referenced
             // export IS the runner, so there it is the failure.
             let spec = wbpp::WbppScriptSpec {
-                run: wbpp::WbppRun::default(),
+                run: psf_guard_core::wbpp_options::WbppRun::default(),
                 files: files.clone(),
                 options: req.wbpp.clone().unwrap_or_default(),
                 bpp_main: None,
@@ -356,7 +357,7 @@ pub async fn start_server_export_route(
     Json(req): Json<crate::server::api::ServerExportRequest>,
 ) -> Result<Json<ApiResponse<crate::server::api::ExportStatusResponse>>, AppError> {
     use crate::server::export_job;
-    use psf_guard_core::commands::export::{sanitize_component, ExportOptions, Placement};
+    use psf_guard_import::commands::export::{sanitize_component, ExportOptions, Placement};
 
     let Some(export_root) = ctx.0.settings.export_dir.clone() else {
         return Err(AppError::BadRequest(

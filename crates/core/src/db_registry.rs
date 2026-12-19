@@ -30,7 +30,7 @@ pub struct DbEntry {
     pub db_path: String,
     /// External TS file retained after importing an owned working catalog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ts_sync: Option<crate::ts_sync::Settings>,
+    pub ts_sync: Option<crate::ts_sync_settings::Settings>,
     #[serde(default)]
     pub image_dirs: Vec<String>,
     /// Per-DB overrides for the out-of-tree reject-archive feature (see
@@ -73,7 +73,7 @@ pub struct DbEntry {
     /// What every import from the image folders leaves out: exclude and
     /// include patterns, and the light filters. Absent means none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scan_rules: Option<crate::commands::import::scan_rules::ScanRules>,
+    pub scan_rules: Option<crate::scan_rules::ScanRules>,
     /// Run the background quality scan on frames that arrive by sync, peer
     /// pull, remote upload or auto-import. Off unless a person turns it on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -163,7 +163,7 @@ pub struct AutoImportSettings {
     /// open.
     pub interval_minutes: u32,
     /// Lights, calibration frames, or both.
-    pub scope: crate::commands::import::ImportScope,
+    pub scope: crate::import_settings::ImportScope,
     /// Queue the background quality scan for the frames a run brings in.
     pub backfill: bool,
     /// Take lights from a rig the catalog has not recorded. Off by default,
@@ -174,7 +174,7 @@ pub struct AutoImportSettings {
     /// catalog has and holds the rest for a person to review, because the
     /// scheduler database is often shared with N.I.N.A. and synced to the
     /// rig. An entry saved before this setting existed reads the same way.
-    pub new_targets: crate::commands::import::NewTargets,
+    pub new_targets: crate::import_settings::NewTargets,
 }
 
 /// The longest schedule: once a week.
@@ -186,10 +186,10 @@ impl Default for AutoImportSettings {
             enabled: false,
             on_open: true,
             interval_minutes: 0,
-            scope: crate::commands::import::ImportScope::All,
+            scope: crate::import_settings::ImportScope::All,
             backfill: true,
             accept_other_rigs: false,
-            new_targets: crate::commands::import::NewTargets::Ask,
+            new_targets: crate::import_settings::NewTargets::Ask,
         }
     }
 }
@@ -1018,7 +1018,7 @@ pub struct ExportSettings {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub default_layout: Option<crate::commands::export::ExportLayout>,
+    pub default_layout: Option<psf_stacking::hosted::ExportLayout>,
     /// The WBPP settings an export or an in-app run starts from. Absent
     /// means the defaults.
     #[serde(
@@ -1026,7 +1026,7 @@ pub struct ExportSettings {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub wbpp: Option<crate::commands::export::wbpp::WbppOptions>,
+    pub wbpp: Option<crate::wbpp_options::WbppOptions>,
 }
 
 /// Cleanup of the external stacking program's work folders. Zero master
@@ -1456,9 +1456,38 @@ pub struct SkyMapsSettings {
     pub folder: Option<String>,
 }
 
+/// Resolve a `--from`/`--to` argument to a database file path. Prefers a
+/// registry slug match (when a registry is available); otherwise treats the
+/// argument as a path to an existing `.sqlite` file. A raw path needs no
+/// registry entry.
+pub fn resolve_db_path(
+    registry: Option<&DbRegistry>,
+    arg: &str,
+) -> anyhow::Result<std::path::PathBuf> {
+    if let Some(reg) = registry
+        && let Some(entry) = reg.find(arg)
+    {
+        return Ok(std::path::PathBuf::from(&entry.db_path));
+    }
+    let path = std::path::PathBuf::from(arg);
+    if path.is_file() {
+        return Ok(path);
+    }
+    Err(anyhow::anyhow!(
+        "Could not resolve '{}': not a known registry slug and not an existing file path",
+        arg
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_db_path_prefers_path_when_no_registry() {
+        // A non-existent arg with no registry errors out.
+        assert!(resolve_db_path(None, "definitely-not-a-real-file.sqlite").is_err());
+    }
     use std::collections::BTreeMap;
     use tempfile::tempdir;
 
@@ -1933,7 +1962,7 @@ mod tests {
         let path = dir.path().join("config.json");
         let reg = DbRegistry {
             export: Some(ExportSettings {
-                default_layout: Some(crate::commands::export::ExportLayout::Wbpp),
+                default_layout: Some(psf_stacking::hosted::ExportLayout::Wbpp),
                 wbpp: None,
             }),
             ..Default::default()

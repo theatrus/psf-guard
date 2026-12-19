@@ -24,25 +24,11 @@ impl SchemaCapabilities {
     /// Detect schema capabilities by checking for guid columns
     pub fn detect(conn: &Connection) -> Self {
         Self {
-            has_acquiredimage_guid: Self::table_has_column(conn, "acquiredimage", "guid"),
-            has_project_guid: Self::table_has_column(conn, "project", "guid"),
-            has_project_state: Self::table_has_column(conn, "project", "state"),
-            has_target_guid: Self::table_has_column(conn, "target", "guid"),
+            has_acquiredimage_guid: crate::ts_schema::has_column(conn, "acquiredimage", "guid"),
+            has_project_guid: crate::ts_schema::has_column(conn, "project", "guid"),
+            has_project_state: crate::ts_schema::has_column(conn, "project", "state"),
+            has_target_guid: crate::ts_schema::has_column(conn, "target", "guid"),
         }
-    }
-
-    fn table_has_column(conn: &Connection, table: &str, column: &str) -> bool {
-        let query = format!("PRAGMA table_info({})", table);
-        if let Ok(mut stmt) = conn.prepare(&query)
-            && let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(1))
-        {
-            for col_name in rows.flatten() {
-                if col_name.eq_ignore_ascii_case(column) {
-                    return true;
-                }
-            }
-        }
-        false
     }
 }
 
@@ -60,9 +46,8 @@ impl SchemaCapabilities {
 /// link (or without plans at all) is a no-op. Returns the number of plans
 /// whose counter changed.
 pub fn reconcile_accepted_counts(conn: &Connection) -> Result<usize> {
-    let has_column = |table: &str, column: &str| -> bool {
-        SchemaCapabilities::table_has_column(conn, table, column)
-    };
+    let has_column =
+        |table: &str, column: &str| -> bool { crate::ts_schema::has_column(conn, table, column) };
     if !has_column("acquiredimage", "exposureId") || !has_column("exposureplan", "accepted") {
         return Ok(0);
     }
@@ -118,8 +103,8 @@ pub fn record_rejection_times_where_kept(conn: &Connection) -> Result<usize> {
 
 /// [`record_rejection_times`] with the clock given, in Unix seconds.
 pub fn record_rejection_times_at(conn: &Connection, now: i64) -> Result<usize> {
-    if !SchemaCapabilities::table_has_column(conn, "acquiredimage", "guid")
-        || !SchemaCapabilities::table_has_column(conn, "acquiredimage", "gradingStatus")
+    if !crate::ts_schema::has_column(conn, "acquiredimage", "guid")
+        || !crate::ts_schema::has_column(conn, "acquiredimage", "gradingStatus")
     {
         return Ok(0);
     }

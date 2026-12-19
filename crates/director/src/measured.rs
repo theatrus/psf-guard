@@ -164,7 +164,7 @@ fn planned(
     target_id: i64,
 ) -> rusqlite::Result<Option<(Option<IcrsPosition>, Option<f64>)>> {
     let column = |name: &'static str| {
-        if super::import_drafts::has_column(connection, "target", name) {
+        if psf_stacking::ts_schema::has_column(connection, "target", name) {
             name
         } else {
             "NULL"

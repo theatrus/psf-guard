@@ -56,7 +56,7 @@ pub trait StackCatalog: Send + Sync + 'static {
     fn running_wbpp_request(
         &self,
     ) -> Option<(
-        psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
+        psf_guard_core::wbpp_options::StartWbppRunRequest,
         Option<u32>,
     )>;
 }
@@ -126,7 +126,7 @@ macro_rules! forward_stack_catalog {
             }
             fn running_wbpp_request(
                 &self,
-            ) -> Option<(psf_guard_core::commands::export::wbpp::StartWbppRunRequest, Option<u32>)> {
+            ) -> Option<(psf_guard_core::wbpp_options::StartWbppRunRequest, Option<u32>)> {
                 let $this = self;
                 $catalog.running_wbpp_request()
             }

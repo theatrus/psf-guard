@@ -401,7 +401,7 @@ fn a_side_chosen_by_hand_wins_over_time_session_and_pixels() {
             light,
             "Target",
             None,
-            psf_guard_core::commands::export::ExportLayout::Standard,
+            psf_stacking::hosted::ExportLayout::Standard,
             &psf_stacking::calibration::Nights::load(&conn),
             false,
         )
