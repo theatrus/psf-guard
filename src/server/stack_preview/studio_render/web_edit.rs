@@ -2,12 +2,12 @@
 //! Studio picture's tree, and the edits a person makes to it on the web.
 //!
 //! - `GET …/{id}/tree?revision=|draft=`: the rows of the picture's tree in
-//!   the order PSF Studio lists them (`crate::studio::tree_rows`), each
+//!   the order PSF Studio lists them (`psf_studio_core::studio::tree_rows`), each
 //!   with its name and words, the place the render route takes for it, the
 //!   controls it has here with their values, and notes such as a tool the
 //!   server cannot run.
 //! - `POST …/{id}/edit` `{ base: {revision}|{draft}, commands: [...] }`:
-//!   applies edit commands (`crate::studio::EditCommand`) to the base
+//!   applies edit commands (`psf_studio_core::studio::EditCommand`) to the base
 //!   document and keeps the result as a draft, in the store drafts posted
 //!   to the render route are kept in. Answers the draft's hash, the
 //!   commands as applied, the draft's tree and the rows that changed.
@@ -35,17 +35,17 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::picture::{self, Draft, Wanted};
-use crate::auth_registry::unix_now;
 use crate::server::extract::DbContext;
-use crate::studio::{
+use psf_guard_api::access::RequestAccess;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
+use psf_guard_core::auth_registry::unix_now;
+use psf_guard_studio_pictures::studio_documents::{DocumentRecord, Save, Saved, SAVED_FROM_WEB};
+use psf_studio_core::studio::{
     apply_edits, control_value, palettes_for, recipes_for, shown_controls, step_controls,
     tree_rows, Document, EditCommand, LayerRecord, LayerSource, MaskRecord, Place, Row, StageKind,
     StepControls, StepKind, StepRecord, TreeFolds, TreeSection, DEFAULT_HDR_KNEE, RANGE_BRIGHTEST,
 };
-use crate::studio_documents::{DocumentRecord, Save, Saved, SAVED_FROM_WEB};
-use psf_guard_api::access::RequestAccess;
-use psf_guard_api::error::AppError;
-use psf_guard_api::response::ApiResponse;
 
 /// A control a row has here, by its id in the control schema, with the
 /// value it shows.
@@ -258,14 +258,14 @@ pub struct TreeAnswer {
 /// The values a row's choice `control` offers, when they are fewer than
 /// the control has in `every`, the step's whole list of controls.
 fn offered_choices(
-    control: &crate::studio::Control,
-    every: &[crate::studio::Control],
+    control: &psf_studio_core::studio::Control,
+    every: &[psf_studio_core::studio::Control],
 ) -> Option<Vec<String>> {
-    let crate::studio::ControlKind::Choice { choices } = &control.kind else {
+    let psf_studio_core::studio::ControlKind::Choice { choices } = &control.kind else {
         return None;
     };
     let all = every.iter().find(|other| other.id == control.id)?;
-    let crate::studio::ControlKind::Choice { choices: whole } = &all.kind else {
+    let psf_studio_core::studio::ControlKind::Choice { choices: whole } = &all.kind else {
         return None;
     };
     (choices.len() < whole.len())
@@ -302,7 +302,7 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
     if let StepControls::NoControls(reason) = step_controls(operation) {
         edit.in_studio.push(reason.to_string());
     }
-    if operation == crate::studio::step_operations::TONE_CURVE {
+    if operation == psf_studio_core::studio::step_operations::TONE_CURVE {
         let points: Vec<[f64; 2]> = settings["points"]
             .as_array()
             .map(|points| {
@@ -318,11 +318,11 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
         );
         edit.curve_points = Some(points);
     }
-    if operation == crate::studio::flow_operations::BACKGROUND {
+    if operation == psf_studio_core::studio::flow_operations::BACKGROUND {
         edit.in_studio
             .push("A reference image and protected regions are chosen in PSF Studio.".to_string());
     }
-    if operation == crate::studio::step_operations::PIXEL_MATH {
+    if operation == psf_studio_core::studio::step_operations::PIXEL_MATH {
         edit.pixel_math_templates = document
             .pixel_math_templates()
             .into_iter()
@@ -343,7 +343,7 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
 }
 
 fn is_addable(operation: &str) -> bool {
-    crate::studio::web_picture_steps()
+    psf_studio_core::studio::web_picture_steps()
         .iter()
         .any(|(name, _)| *name == operation)
 }
@@ -468,7 +468,9 @@ pub(crate) fn rows_of(document: &Document, notes: &HashMap<Uuid, String>) -> Vec
                     let mut edit = RowEdit {
                         picture: Some(PictureSettings {
                             hdr: document.headroom.is_some(),
-                            headroom: document.headroom.unwrap_or(crate::studio::DEFAULT_HEADROOM),
+                            headroom: document
+                                .headroom
+                                .unwrap_or(psf_studio_core::studio::DEFAULT_HEADROOM),
                             hdr_knee: document.hdr_knee.unwrap_or(DEFAULT_HDR_KNEE),
                         }),
                         ..RowEdit::default()
@@ -526,7 +528,7 @@ pub(crate) fn rows_of(document: &Document, notes: &HashMap<Uuid, String>) -> Vec
                 // What happens to a stack's empty edges changes how the
                 // picture is prepared from its stacks.
                 Row::InputStack(channel)
-                    if crate::studio::InputName::is_stack(channel.as_str()) =>
+                    if psf_studio_core::studio::InputName::is_stack(channel.as_str()) =>
                 {
                     (
                         None,
@@ -601,7 +603,7 @@ fn tree_of(
             .into_iter()
             // Its stretch is matched to the picture in PSF Studio, which
             // the page cannot do.
-            .filter(|recipe| recipe.change != crate::studio::PartialChange::CoreStretch)
+            .filter(|recipe| recipe.change != psf_studio_core::studio::PartialChange::CoreStretch)
             .filter_map(|recipe| {
                 let mut changed = document.clone();
                 let changes = changed.use_partial_recipe(recipe, &inputs);
@@ -647,7 +649,7 @@ fn kept_draft<S: StackHost>(
     document_id: &str,
     sha: &str,
 ) -> Result<Arc<Draft>, AppError> {
-    if !crate::studio_documents::valid_sha256(sha) {
+    if !psf_guard_studio_pictures::studio_documents::valid_sha256(sha) {
         return Err(AppError::BadRequest(format!(
             "{sha:?} is not a draft's hash"
         )));
@@ -666,7 +668,7 @@ fn record_of<S: StackHost>(
     ctx: &dyn StackCatalog,
     id: &str,
 ) -> Result<DocumentRecord, AppError> {
-    if !crate::studio_documents::valid_id(id) {
+    if !psf_guard_studio_pictures::studio_documents::valid_id(id) {
         return Err(AppError::BadRequest(format!(
             "{id:?} is not a document's id"
         )));
@@ -742,7 +744,7 @@ pub struct EditRequest {
     /// The document the commands change: a saved revision, or a draft an
     /// edit made before.
     pub base: Base,
-    /// The commands, in order, as `crate::studio::EditCommand` reads them.
+    /// The commands, in order, as `psf_studio_core::studio::EditCommand` reads them.
     pub commands: Vec<Value>,
 }
 
@@ -874,7 +876,7 @@ pub async fn save_route<S: StackHost>(
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.stack_catalog()));
     let saved = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
-        if !crate::studio_documents::valid_id(&id) {
+        if !psf_guard_studio_pictures::studio_documents::valid_id(&id) {
             return Err(AppError::BadRequest(format!(
                 "{id:?} is not a document's id"
             )));

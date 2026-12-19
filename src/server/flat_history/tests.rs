@@ -522,7 +522,7 @@ fn http_fixture() -> (tempfile::TempDir, Arc<AppState>, Router) {
     let directory = tempfile::tempdir().unwrap();
     let state = AppState::new_for_test(Connection::open_in_memory().unwrap());
     let mut state = state;
-    state.remote.audit = crate::remote_audit::RemoteAuditLog::new(directory.path());
+    state.remote.audit = psf_guard_core::remote_audit::RemoteAuditLog::new(directory.path());
     let state = Arc::new(state);
     let mut databases = state.databases.write().unwrap();
     databases.clear();
@@ -537,7 +537,7 @@ fn http_fixture() -> (tempfile::TempDir, Arc<AppState>, Router) {
         let mut ctx = DatabaseContext::new_for_test(conn);
         ctx.id = id.into();
         ctx.database_path = path.to_string_lossy().into_owned();
-        let mut config = crate::db_registry::RemoteImageUploadConfig {
+        let mut config = psf_guard_core::db_registry::RemoteImageUploadConfig {
             sync_enabled,
             ..Default::default()
         };

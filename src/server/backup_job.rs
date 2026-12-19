@@ -14,13 +14,6 @@
 //!
 //! See `docs/BACKUPS.md` and `src/backup/`.
 
-use crate::backup::{
-    self, schedule::BackupSettings, secrets::SecretsSummary, BackupScope, Listing, Locations,
-    Trigger,
-};
-use crate::concurrency::Stop;
-use crate::db_registry::DbRegistry;
-use crate::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use crate::server::registry_edits::{
     require_database_management_allowed, require_registry_path, update_registry,
 };
@@ -36,6 +29,11 @@ use chrono::{DateTime, TimeZone, Utc};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_backup::{secrets::SecretsSummary, Listing, Locations, Trigger};
+use psf_guard_core::backup_settings::{self, BackupScope, BackupSettings};
+use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
+use psf_stacking::concurrency::Stop;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -370,7 +368,7 @@ impl BackupManager {
         {
             return *newest;
         }
-        let newest = backup::list(folder)
+        let newest = psf_guard_backup::list(folder)
             .into_iter()
             .find(|listing| {
                 listing.trigger == Trigger::Schedule
@@ -398,7 +396,7 @@ impl BackupManager {
         let last = newest
             .max(held)
             .and_then(|s| Utc.timestamp_opt(s, 0).single());
-        let next = backup::schedule::next_run(settings, last, now, &chrono::Local)?.timestamp();
+        let next = backup_settings::next_run(settings, last, now, &chrono::Local)?.timestamp();
         Some(retry.map_or(next, |retry| next.max(retry)))
     }
 
@@ -449,7 +447,7 @@ fn warnings_for(state: &AppState, registry: &DbRegistry, folder: &Path) -> Vec<S
         state.storage_roots.stacks.clone(),
         state.storage_roots.calibration.clone(),
     ];
-    backup::destination_warnings(folder, registry, &generated)
+    psf_guard_backup::destination_warnings(folder, registry, &generated)
 }
 
 /// Queue a run on the backup runner. Returns its status as it starts.
@@ -647,7 +645,7 @@ fn run(
             });
         }
     };
-    let progress = |progress: &backup::Progress| {
+    let progress = |progress: &psf_guard_backup::Progress| {
         manager.update(|job| {
             job.stage = progress.stage.to_string();
             job.current = progress.current.clone();
@@ -657,7 +655,7 @@ fn run(
             job.bytes_total = progress.bytes_total;
         })
     };
-    let hooks = backup::Hooks {
+    let hooks = psf_guard_backup::Hooks {
         cancelled: &cancelled,
         yield_now: &yield_now,
         progress: &progress,
@@ -665,7 +663,7 @@ fn run(
             .step_pause
             .read()
             .unwrap()
-            .unwrap_or(backup::SQLITE_STEP_PAUSE),
+            .unwrap_or(psf_guard_backup::SQLITE_STEP_PAUSE),
     };
 
     // The download area is PSF Guard's own, below the cache: made as needed.
@@ -677,15 +675,16 @@ fn run(
     };
     let registry = ready.and_then(|_| DbRegistry::load_or_init(&registry_path));
     let result = registry.and_then(|registry| {
-        let plan = backup::plan(
+        let plan = psf_guard_backup::plan(
             &locations(state, registry_path.clone()),
             &registry,
             request.scope,
             request.include_secrets,
         );
         // Accounted against the background share: deflating is one core.
-        let _lease = state.lease_workers(crate::concurrency::Priority::Background, 1);
-        let written = backup::write(&plan, &destination, request.trigger, started, &hooks)?;
+        let _lease = state.lease_workers(psf_stacking::concurrency::Priority::Background, 1);
+        let written =
+            psf_guard_backup::write(&plan, &destination, request.trigger, started, &hooks)?;
         Ok((registry, written))
     });
 
@@ -741,7 +740,12 @@ fn run(
                         .as_ref()
                         .map(|s| s.retention)
                         .unwrap_or_default();
-                    match backup::prune(&destination, retention, Some(&written.path), finished_at) {
+                    match psf_guard_backup::prune(
+                        &destination,
+                        retention,
+                        Some(&written.path),
+                        finished_at,
+                    ) {
                         Ok(pruned) => {
                             last.pruned = pruned.removed;
                             last.prune_kept = pruned.kept;
@@ -770,7 +774,11 @@ fn run(
                 tidy_downloads(&destination, Some(&written.path), finished_at);
             }
         }
-        Err(error) if error.downcast_ref::<backup::Cancelled>().is_some() => {
+        Err(error)
+            if error
+                .downcast_ref::<psf_guard_backup::Cancelled>()
+                .is_some() =>
+        {
             tracing::info!("Backup stopped");
             last.outcome = Outcome::Stopped;
             if scheduled {
@@ -795,13 +803,13 @@ fn run(
 /// Archives made for a download are kept a day, three at most. Swept after
 /// each download run, on every tick of the schedule and at start.
 fn tidy_downloads(folder: &Path, keep: Option<&Path>, now_unix: i64) {
-    for (index, listing) in backup::list(folder).into_iter().enumerate() {
+    for (index, listing) in psf_guard_backup::list(folder).into_iter().enumerate() {
         let old = now_unix - listing.created_unix > DOWNLOADS_MAX_AGE.as_secs() as i64;
         if keep != Some(listing.path.as_path()) && (index >= DOWNLOADS_KEPT || old) {
             let _ = std::fs::remove_file(&listing.path);
         }
     }
-    backup::remove_stale_temporaries(folder);
+    psf_guard_backup::remove_stale_temporaries(folder);
 }
 
 /// Look at the schedule once: start a run when one is due. Returns whether
@@ -820,7 +828,7 @@ pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
     let Some(settings) = registry.backups.clone() else {
         return false;
     };
-    let install = backup::install_id(&registry, &registry_path);
+    let install = psf_guard_backup::install_id(&registry, &registry_path);
     let Some(next) = state.jobs.backups.next_run_at(&settings, &install, now) else {
         return false;
     };
@@ -859,10 +867,10 @@ pub fn spawn(state: Arc<AppState>) {
     tokio::task::spawn_blocking(move || {
         tidy_downloads(&downloads_folder(&sweeping), None, Utc::now().timestamp())
     });
-    crate::server::schedule::every(
+    psf_guard_core::schedule::every(
         &state,
         "backup",
-        crate::schedule::Every::period(TICK),
+        psf_guard_core::schedule::Every::period(TICK),
         |state| async move {
             let _ = tokio::task::spawn_blocking(move || tick(&state, Utc::now())).await;
         },
@@ -925,7 +933,7 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
         .map_err(|error| AppError::InternalError(format!("{error:#}")))?;
     let settings = registry.backups.clone().unwrap_or_default();
     let locations = locations(state, registry_path.to_path_buf());
-    let plan = backup::plan(&locations, &registry, BackupScope::Full, false);
+    let plan = psf_guard_backup::plan(&locations, &registry, BackupScope::Full, false);
     let (catalog_bytes, meta_bytes) = plan.items.iter().fold((0, 0), |(c, m), item| {
         // A catalog and its PSF Studio project data.
         if item.catalog_id.is_some() {
@@ -939,7 +947,7 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
     if let Some(folder) = settings.destination_path().map(PathBuf::from) {
         destination_warnings = warnings_for(state, &registry, &folder);
         backups.extend(
-            backup::list(&folder)
+            psf_guard_backup::list(&folder)
                 .into_iter()
                 .map(|listing| ListedBackup {
                     download_path: format!("/backups/files/destination/{}", listing.file_name),
@@ -949,7 +957,7 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
         );
     }
     backups.extend(
-        backup::list(&downloads_folder(state))
+        psf_guard_backup::list(&downloads_folder(state))
             .into_iter()
             .map(|listing| ListedBackup {
                 download_path: format!("/backups/files/downloads/{}", listing.file_name),
@@ -961,10 +969,10 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
     Ok(BackupsOverview {
         next_run_at: state.jobs.backups.next_run_at(
             &settings,
-            &backup::install_id(&registry, registry_path),
+            &psf_guard_backup::install_id(&registry, registry_path),
             Utc::now(),
         ),
-        suggested_destination: backup::default_destination()
+        suggested_destination: psf_guard_backup::default_destination()
             .unwrap_or_else(|| registry_path.with_file_name("backups"))
             .display()
             .to_string(),
@@ -973,7 +981,7 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
         last_run: state.jobs.backups.last_run(),
         destination_warnings,
         backups,
-        secrets: backup::secrets::summary(&locations),
+        secrets: psf_guard_backup::secrets::summary(&locations),
         meta_bytes,
         catalog_bytes,
         catalogs: plan.catalogs.iter().filter(|c| c.included).count(),
@@ -1040,7 +1048,7 @@ pub async fn update_backup_settings(
     if wanted.enabled
         && let Some(folder) = wanted.destination_path().map(PathBuf::from)
         && !folder.is_dir()
-        && !backup::make_default_destination(&folder).map_err(|error| {
+        && !psf_guard_backup::make_default_destination(&folder).map_err(|error| {
             AppError::BadRequest(format!("could not create {}: {error:#}", folder.display()))
         })?
     {
@@ -1211,7 +1219,7 @@ pub async fn download_backup(
     UrlPath((location, name)): UrlPath<(String, String)>,
 ) -> Result<Response, AppError> {
     let registry_path = require_backups(&state)?;
-    if !backup::is_archive_name(&name) {
+    if !psf_guard_backup::is_archive_name(&name) {
         return Err(AppError::NotFound);
     }
     let folder = match location.as_str() {
@@ -1234,8 +1242,8 @@ pub async fn download_backup(
     let holds_secrets = {
         let path = path.clone();
         tokio::task::spawn_blocking(move || {
-            backup::read_manifest(&path)
-                .map(|manifest| manifest.secrets == backup::SecretsMode::Included)
+            psf_guard_backup::read_manifest(&path)
+                .map(|manifest| manifest.secrets == psf_guard_backup::SecretsMode::Included)
                 .unwrap_or(true)
         })
         .await
@@ -1252,7 +1260,7 @@ pub async fn download_backup(
         .await
         .map_err(|_| AppError::NotFoundMessage("That backup is no longer there.".into()))?;
     let length = file.metadata().await.map(|meta| meta.len()).ok();
-    let body = crate::file_body::file_body(file);
+    let body = psf_guard_core::file_body::file_body(file);
     let mut response = Response::builder()
         .header(header::CONTENT_TYPE, "application/zip")
         .header(

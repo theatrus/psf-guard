@@ -5,12 +5,12 @@ use super::identity::{channel_tools, color_rc_astro_chain_ids};
 use super::progress::color_progress;
 use super::queue::ColorStop;
 use super::*;
-use crate::concurrency::Stop;
 use crate::server::stack_preview::{
     LatestStackPreviewGroup, StackGroupState, StackGroupStatus, SEIZA_COMPOSE_OUTPUT_VERSION,
 };
 use crate::server::state::AppState;
-use crate::server::workers::Workers;
+use psf_guard_workers::workers::Workers;
+use psf_stacking::concurrency::Stop;
 use psf_stacking::stacking::StackSkyOrientation;
 use psf_studio_core::color::classify_filter;
 use seiza_background::{BackgroundConfig, CorrectionMode};
@@ -83,7 +83,7 @@ pub(super) fn source_group(filter_name: &str, index: usize) -> LatestStackPrevie
             preview_url: None,
             fits_url: None,
             error: None,
-            calibration: crate::calibration::AppliedCalibration::default(),
+            calibration: psf_stacking::calibration::AppliedCalibration::default(),
             input_images: Vec::new(),
             frames: Vec::new(),
         },
@@ -503,16 +503,18 @@ pub(super) fn calibration_basis(size_bytes: u64) -> StackColorCalibrationBasis {
         sensor: None,
         gaia_spectra: None,
         space: None,
-        catalog: Some(crate::astrometry::AstrometryCatalogFileSignature {
-            name: "gaia_photometry".into(),
-            path: "/catalogs/stars-gaia-photometry.bin".into(),
-            format: "SEIZAPH1".into(),
-            size_bytes,
-            modified_unix_seconds: 1,
-            modified_subsec_nanos: 0,
-            sha256: None,
-            companions: None,
-        }),
+        catalog: Some(
+            psf_guard_quality::astrometry::AstrometryCatalogFileSignature {
+                name: "gaia_photometry".into(),
+                path: "/catalogs/stars-gaia-photometry.bin".into(),
+                format: "SEIZAPH1".into(),
+                size_bytes,
+                modified_unix_seconds: 1,
+                modified_subsec_nanos: 0,
+                sha256: None,
+                companions: None,
+            },
+        ),
         observation_epoch: None,
     }
 }

@@ -15,10 +15,10 @@
 //! database that asks, for frames that arrived while it was down. One job
 //! per database waits for arrivals to settle ([`CatalogJobs`]).
 
-use crate::concurrency::Stop;
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
+use psf_stacking::concurrency::Stop;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -167,8 +167,8 @@ fn untried(tried: &mut HashMap<i32, Instant>, unmeasured: &[(i32, i32)], now: In
 fn unmeasured_frames(ctx: &DatabaseContext) -> Option<Vec<(i32, i32)>> {
     // After a start or a database edit the store is empty until loaded, and
     // every frame would look unmeasured.
-    crate::server::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
-    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+    psf_guard_quality::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
+    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
         &ctx.database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
@@ -184,8 +184,8 @@ fn unmeasured_frames(ctx: &DatabaseContext) -> Option<Vec<(i32, i32)>> {
     Some(
         rows.into_iter()
             .filter_map(|(image_id, target_id, metadata)| {
-                let (filename, fwhm) = crate::server::quality_scan_work::row_facts(&metadata)?;
-                crate::server::spatial_scan::valid_quality_entry(
+                let (filename, fwhm) = psf_guard_quality::quality_merge::row_facts(&metadata)?;
+                psf_guard_quality::spatial_scan::valid_quality_entry(
                     &ctx.spatial_metrics,
                     image_id,
                     &filename,
@@ -246,7 +246,7 @@ mod tests {
     fn frames_without_a_measurement_are_listed_with_their_targets() {
         let temp = tempfile::tempdir().unwrap();
         let database = temp.path().join("catalog.sqlite");
-        crate::ts_schema::create_fresh_db(&database).unwrap();
+        psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
         let images = temp.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
         let ctx = DatabaseContext::new(

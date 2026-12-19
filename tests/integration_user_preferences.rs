@@ -6,10 +6,10 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::{
+use psf_guard::server::{auth::ServerAuth, state::AppState};
+use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
-    server::{auth::ServerAuth, state::AppState},
     user_preferences::{UserPreferencesRegistry, MAX_REQUEST_BYTES},
 };
 use rusqlite::Connection;

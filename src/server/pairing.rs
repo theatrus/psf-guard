@@ -21,11 +21,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::db_registry::RemoteClientKind;
-use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
 use crate::server::{registry_edits::require_registry_path, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::db_registry::RemoteClientKind;
+use psf_guard_core::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
 
 /// Pairing codes die after an hour, matching chatstronomy's TTL: long
 /// enough to walk to the telescope machine, short enough that a leaked
@@ -200,8 +200,8 @@ pub async fn pair_route(
     headers: axum::http::HeaderMap,
     Json(request): Json<PairRequest>,
 ) -> Result<Json<ApiResponse<PairResult>>, AppError> {
-    use crate::db_registry::{DbRegistry, RemoteImageUploadConfig};
     use crate::server::database_context::DatabaseContext;
+    use psf_guard_core::db_registry::{DbRegistry, RemoteImageUploadConfig};
 
     let audit = |db_id: &str, outcome, detail: Option<&str>| {
         state.remote.audit.record(
@@ -226,7 +226,7 @@ pub async fn pair_route(
     // code's kind, as plugins older than this did.
     let caller = request.client_kind.or_else(|| {
         headers
-            .contains_key(crate::sync_plugin::PLUGIN_VERSION_HEADER)
+            .contains_key(psf_guard_core::sync_plugin::PLUGIN_VERSION_HEADER)
             .then_some(RemoteClientKind::Plugin)
     });
     if let (Some(caller), Some(issued_for)) = (
@@ -325,8 +325,8 @@ pub async fn revoke_client_route(
     State(state): State<Arc<AppState>>,
     Path((db_id, client_uuid)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<bool>>, AppError> {
-    use crate::db_registry::DbRegistry;
     use crate::server::database_context::DatabaseContext;
+    use psf_guard_core::db_registry::DbRegistry;
 
     let registry_path = require_registry_path(&state)?;
     let _registry_guard = state.registry.write.lock().await;

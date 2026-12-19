@@ -12,10 +12,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-use psf_guard::concurrency::ComputePool;
-use psf_guard::preview_format::PreviewEncoding;
 use psf_guard::server::preview_queue::{GenJob, GenKind};
-use psf_guard::server::spatial_scan::{ScanWorkItem, SpatialMetricsStore};
+use psf_guard_core::preview_format::PreviewEncoding;
+use psf_guard_quality::spatial_scan::{ScanWorkItem, SpatialMetricsStore};
+use psf_stacking::concurrency::ComputePool;
 use seiza_fits::{F32ImageData, HeaderValue, WriteHeaderCard};
 
 const WIDTH: usize = 640;
@@ -104,9 +104,9 @@ async fn budgeted_jobs_keep_seiza_inside_their_pools() {
             light_path: None,
             profile_id: None,
             captured_at: None,
-            fwhm: psf_guard::star_detection::FwhmEvidence::Absent,
+            fwhm: psf_guard_quality::star_detection::FwhmEvidence::Absent,
         };
-        psf_guard::server::spatial_scan::run_scan(&store, &cache, &[item], 2, &|| true);
+        psf_guard_quality::spatial_scan::run_scan(&store, &cache, &[item], 2, &|| true);
         let store = store.into_inner().unwrap();
         (store.metrics.len(), store.progress.errors)
     })

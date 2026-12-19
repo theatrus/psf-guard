@@ -3,7 +3,7 @@ use super::*;
 use crate::collaboration_activation::{associations, matching};
 use crate::Host;
 use collaboration::{FrameEvidence, MeasuredFootprint, PreparedImport};
-use psf_guard_core::astrometry::{wcs_from_response, AstrometrySolutionResponse};
+use psf_guard_quality::astrometry::{wcs_from_response, AstrometrySolutionResponse};
 use std::collections::{BTreeMap, BTreeSet};
 pub mod automatic;
 pub mod measurements;

@@ -4530,12 +4530,16 @@ dependencies = [
  "mime_guess",
  "nalgebra",
  "psf-guard-api",
+ "psf-guard-backup",
  "psf-guard-core",
  "psf-guard-director",
  "psf-guard-director-core",
  "psf-guard-director-interop",
  "psf-guard-director-meta",
+ "psf-guard-quality",
+ "psf-guard-studio-pictures",
  "psf-guard-ts-planner",
+ "psf-guard-workers",
  "psf-stacking",
  "psf-studio-core",
  "psf-studio-scene",
@@ -4604,6 +4608,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "psf-guard-backup"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs",
+ "dunce",
+ "libc",
+ "psf-guard-core",
+ "psf-guard-studio-pictures",
+ "psf-studio-core",
+ "regex",
+ "rusqlite",
+ "seiza-fits",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "toml_edit",
+ "tracing",
+ "ts-rs",
+ "zip",
+]
+
+[[package]]
 name = "psf-guard-core"
 version = "0.1.0"
 dependencies = [
@@ -4625,6 +4654,7 @@ dependencies = [
  "psf-guard-director-core",
  "psf-guard-director-interop",
  "psf-guard-director-meta",
+ "psf-guard-quality",
  "psf-stacking",
  "psf-studio-core",
  "psf-studio-scene",
@@ -4678,6 +4708,8 @@ dependencies = [
  "psf-guard-director-core",
  "psf-guard-director-interop",
  "psf-guard-director-meta",
+ "psf-guard-quality",
+ "psf-guard-studio-pictures",
  "psf-guard-ts-planner",
  "psf-stacking",
  "psf-studio-core",
@@ -4781,6 +4813,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "psf-guard-quality"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "dunce",
+ "image",
+ "psf-guard-api",
+ "psf-stacking",
+ "psf-studio-core",
+ "quick-xml",
+ "rand 0.10.5",
+ "rayon",
+ "rusqlite",
+ "seiza",
+ "seiza-fits",
+ "seiza-image-io",
+ "seiza-satellites",
+ "seiza-stacking",
+ "seiza-stars",
+ "seiza-stretch",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "toml_edit",
+ "tracing",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "psf-guard-studio-pictures"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "psf-stacking",
+ "psf-studio-core",
+ "seiza-compose",
+ "seiza-fits",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
 name = "psf-guard-ts-planner"
 version = "0.1.0"
 dependencies = [
@@ -4789,6 +4871,32 @@ dependencies = [
  "serde_json",
  "sofars",
  "ts-rs",
+]
+
+[[package]]
+name = "psf-guard-workers"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "libc",
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-stacking",
+ "psf-studio-core",
+ "rand 0.10.5",
+ "rayon",
+ "seiza-fits",
+ "seiza-stacking",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "uuid",
 ]
 
 [[package]]

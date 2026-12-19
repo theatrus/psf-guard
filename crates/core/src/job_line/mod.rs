@@ -30,7 +30,7 @@
 //! [`Task::stopped`] run, whatever else is running. The line stores no
 //! knowledge of what its entries do. See `docs/design/job-line.md`.
 
-use crate::concurrency::Stop;
+use psf_stacking::concurrency::Stop;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

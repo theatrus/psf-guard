@@ -37,13 +37,13 @@ use serde::{Deserialize, Serialize};
 
 use super::picture::{Draft, ExportFormat, Output, PreviewSize, Wanted};
 use super::{Asked, RenderStatus, Request, StatusQuery};
-use crate::concurrency::Priority;
 use crate::server::extract::DbContext;
-use crate::server::preview_queue::GenerationState;
-use crate::studio::{Document, Place};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::preview_generation::GenerationState;
+use psf_stacking::concurrency::Priority;
+use psf_studio_core::studio::{Document, Place};
 
 /// Who a request is from, for a row of work it started: "this computer"
 /// on a server without accounts, as a saved revision records it.
@@ -138,7 +138,7 @@ fn wanted<S: StackHost>(
         (Some(revision), None) => Ok(Wanted::Revision(revision)),
         (None, None) => Ok(Wanted::Newest),
         (None, Some(sha)) => {
-            if !crate::studio_documents::valid_sha256(sha) {
+            if !psf_guard_studio_pictures::studio_documents::valid_sha256(sha) {
                 return Err(AppError::BadRequest(format!(
                     "{sha:?} is not a draft's hash"
                 )));
@@ -201,7 +201,7 @@ async fn serve(
         .map_err(|error| AppError::InternalError(error.to_string()))?
         .len();
     // The storage budget culls the least recently served first.
-    crate::server::cache_budget::note_served_soon(path);
+    psf_guard_core::cache::note_served_soon(path);
     let mut response = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
@@ -228,7 +228,7 @@ async fn serve(
         );
     }
     response
-        .body(crate::file_body::file_body(file))
+        .body(psf_guard_core::file_body::file_body(file))
         .map_err(|error| AppError::InternalError(error.to_string()))
 }
 
@@ -412,7 +412,7 @@ fn batch_status<S: StackHost>(
         refused: Some(code_of(&error)),
         missing,
     };
-    if !crate::studio_documents::valid_id(&item.document_id) {
+    if !psf_guard_studio_pictures::studio_documents::valid_id(&item.document_id) {
         return refused(
             AppError::BadRequest(format!("{:?} is not a document's id", item.document_id)),
             None,

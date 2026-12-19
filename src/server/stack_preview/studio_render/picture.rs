@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::super::color::{self, StackColorSource};
-use crate::studio::{Document, Place, StageKind, StepKind};
-use crate::studio_documents::{StackFingerprint, StudioDocuments};
 use psf_guard_api::error::AppError;
+use psf_guard_studio_pictures::studio_documents::{StackFingerprint, StudioDocuments};
+use psf_studio_core::studio::{Document, Place, StageKind, StepKind};
 
 /// The folder below a database's cache folder that holds what the server
 /// prepares and renders of its Studio pictures, one folder per document.
@@ -213,7 +213,7 @@ pub(crate) struct Picture {
     pub stacks: Vec<StackFingerprint>,
     /// The exports the project keeps of the picture, each with the
     /// revision it was made from.
-    pub exports: Vec<crate::studio_documents::ExportEntry>,
+    pub exports: Vec<psf_guard_studio_pictures::studio_documents::ExportEntry>,
     pub source: Source,
     pub document: Arc<Document>,
 }
@@ -430,7 +430,7 @@ pub(crate) fn unavailable_linear_tools<H: ToolHost + ?Sized>(
         let StepKind::Operation { settings, .. } = &step.kind else {
             continue;
         };
-        let tool = crate::studio::tool_of(step)
+        let tool = psf_studio_core::studio::tool_of(step)
             .or_else(|| psf_studio_core::background_method::tool(settings));
         let Some(provider) = tool.and_then(|tool| tool["provider"].as_str()) else {
             continue;
@@ -878,7 +878,7 @@ pub(crate) struct StoredFiles {
 }
 
 impl psf_studio_scene::render::LayerFiles for StoredFiles {
-    fn path(&self, file: &crate::studio::LayerFile) -> Option<PathBuf> {
+    fn path(&self, file: &psf_studio_core::studio::LayerFile) -> Option<PathBuf> {
         // `file_path` refuses a hash that is not 64 hex digits, and the
         // stored name's extension is letters and digits only.
         let kept = self.store.file_path(&file.stamp.sha256).ok()?;

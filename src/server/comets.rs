@@ -18,9 +18,9 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 use super::{extract::DbContext, state::AppState};
-use crate::comet_targets::*;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::comet_targets::*;
 
 /// The minor-body catalog, or why it could not be read.
 fn catalog(state: &AppState) -> Result<Arc<seiza::minor_bodies::MinorBodyCatalog>, String> {
@@ -78,7 +78,7 @@ pub async fn set_target_comet(
                     ))
                 })?;
                 Some(
-                    crate::comet::find(catalog, name)
+                    psf_stacking::comet::find(catalog, name)
                         .map_err(AppError::BadRequest)?
                         .name
                         .clone(),
@@ -147,7 +147,12 @@ pub async fn search_comets(
                 "Comet search needs the Seiza minor-body catalog on this server: {error}"
             ))
         })?;
-        let found = find_comets(&catalog, &search.q, at_seconds, crate::comet::SEARCH_LIMIT);
+        let found = find_comets(
+            &catalog,
+            &search.q,
+            at_seconds,
+            psf_stacking::comet::SEARCH_LIMIT,
+        );
         Ok::<_, AppError>(found)
     })
     .await

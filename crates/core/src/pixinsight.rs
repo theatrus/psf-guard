@@ -279,16 +279,6 @@ pub fn wbpp_command(
     })
 }
 
-/// Bytes free on the filesystem holding `path` (or its nearest existing
-/// parent), for the person to weigh before a run writes gigabytes.
-pub fn free_bytes(path: &Path) -> Option<u64> {
-    let mut probe = path;
-    while !probe.exists() {
-        probe = probe.parent()?;
-    }
-    psf_stacking::hosted::available_bytes(probe)
-}
-
 /// WBPP's newest log below an output folder, if it has written one yet.
 pub fn newest_log(output_dir: &Path) -> Option<PathBuf> {
     let logs = std::fs::read_dir(output_dir.join("logs")).ok()?;

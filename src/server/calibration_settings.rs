@@ -9,8 +9,8 @@
 //! restart.
 //!
 //! A value comes from the light's rig when it has one, then the server's,
-//! then the default (see [`crate::calibration::rules`]). Every value is
-//! checked against [`crate::calibration::rules::fields`] here: a key the
+//! then the default (see [`psf_stacking::calibration::rules`]). Every value is
+//! checked against [`psf_stacking::calibration::rules::fields`] here: a key the
 //! list does not know, a value of the wrong kind or out of range is refused
 //! with a message naming it.
 
@@ -25,11 +25,6 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::calibration::overscan::{OverscanLevel, RigOverscan, SensorRegion};
-use crate::calibration::rig_filters::RigFilters;
-use crate::calibration::rules::{self, FieldSpec, RuleValues, SettingKey};
-use crate::calibration::{DarkChoice, ExternalMasterPolicy};
-use crate::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};
 use crate::server::{
     extract::DbContext,
     registry_edits::{require_registry_path, update_registry},
@@ -37,6 +32,11 @@ use crate::server::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};
+use psf_stacking::calibration::overscan::{OverscanLevel, RigOverscan, SensorRegion};
+use psf_stacking::calibration::rig_filters::RigFilters;
+use psf_stacking::calibration::rules::{self, FieldSpec, RuleValues, SettingKey};
+use psf_stacking::calibration::{DarkChoice, ExternalMasterPolicy};
 use psf_studio_core::filter_sets::{filter_choices, FilterChoices, FilterSets};
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -289,15 +289,15 @@ fn current_response(
             .and_then(|settings| settings.flat_star_masking)
             .unwrap_or(false),
         dark_reach_days: number(SettingKey::DarkReachDays),
-        default_dark_reach_days: crate::calibration::DEFAULT_DARK_REACH_DAYS,
+        default_dark_reach_days: psf_stacking::calibration::DEFAULT_DARK_REACH_DAYS,
         complete_dark_frames: values
             .get(SettingKey::CompleteDarkFrames.as_str())
             .and_then(Value::as_u64)
             .map(|frames| frames as usize),
-        default_complete_dark_frames: crate::calibration::DEFAULT_COMPLETE_DARK_FRAMES,
+        default_complete_dark_frames: psf_stacking::calibration::DEFAULT_COMPLETE_DARK_FRAMES,
         dark_choice: resolved.dark_choice,
         flat_max_age_days: number(SettingKey::FlatMaxAgeDays),
-        default_flat_max_age_days: crate::calibration::DEFAULT_FLAT_MAX_AGE_DAYS,
+        default_flat_max_age_days: psf_stacking::calibration::DEFAULT_FLAT_MAX_AGE_DAYS,
         exclude_uncalibrated: settings
             .and_then(|settings| settings.exclude_uncalibrated)
             .unwrap_or(false),
@@ -420,7 +420,7 @@ async fn rig_views(
 /// rigs). A catalog that cannot be read lists none.
 pub(crate) async fn catalog_rigs(
     state: &Arc<AppState>,
-) -> Vec<(String, String, Vec<crate::calibration::RigListing>)> {
+) -> Vec<(String, String, Vec<psf_stacking::calibration::RigListing>)> {
     let catalogs: Vec<(String, String, String)> = state
         .all_databases()
         .iter()
@@ -430,12 +430,13 @@ pub(crate) async fn catalog_rigs(
         catalogs
             .into_iter()
             .filter_map(|(id, name, path)| {
-                let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
-                    &path,
-                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-                )
-                .ok()?;
-                match crate::calibration::rig_listing(&conn) {
+                let conn =
+                    psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
+                        &path,
+                        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+                    )
+                    .ok()?;
+                match psf_stacking::calibration::rig_listing(&conn) {
                     Ok(rigs) => Some((id, name, rigs)),
                     Err(error) => {
                         tracing::debug!("listing rigs in {path}: {error:#}");
@@ -452,7 +453,7 @@ pub(crate) async fn catalog_rigs(
 /// Merges each catalog's rigs by UUID, keeping the catalogs that record a
 /// rig by name and by id, then adds the rigs with values of their own.
 fn merge_rig_views(
-    listed: Vec<(String, String, Vec<crate::calibration::RigListing>)>,
+    listed: Vec<(String, String, Vec<psf_stacking::calibration::RigListing>)>,
     settings: Option<&CalibrationSettings>,
 ) -> Vec<RigSettingsView> {
     let mut views: BTreeMap<String, RigSettingsView> = BTreeMap::new();
@@ -568,7 +569,7 @@ fn merge_rig_views(
 }
 
 /// A rig's raw frame size and binning, when its frames recorded a size.
-fn rig_sensor(rig: &crate::calibration::RigListing) -> Option<RigSensor> {
+fn rig_sensor(rig: &psf_stacking::calibration::RigListing) -> Option<RigSensor> {
     let (width, height) = rig
         .width
         .zip(rig.height)
@@ -582,7 +583,7 @@ fn rig_sensor(rig: &crate::calibration::RigListing) -> Option<RigSensor> {
     })
 }
 
-pub(crate) fn rig_detail(rig: &crate::calibration::RigListing) -> Option<String> {
+pub(crate) fn rig_detail(rig: &psf_stacking::calibration::RigListing) -> Option<String> {
     let size = rig
         .width
         .zip(rig.height)
@@ -649,9 +650,9 @@ async fn save_and_apply(
 /// when a setting grading reads changed (the health pass follows the
 /// grading), else only the lights' health. No pixels are read for either.
 fn apply(state: &Arc<AppState>, settings: Option<&CalibrationSettings>) {
-    let before = crate::calibration::rule_book();
-    crate::calibration::configure(settings);
-    let after = crate::calibration::rule_book();
+    let before = psf_stacking::calibration::rule_book();
+    psf_stacking::calibration::configure(settings);
+    let after = psf_stacking::calibration::rule_book();
     if before.grades_differ(&after) {
         crate::server::calibration_quality::request_all(state);
     } else {
@@ -800,7 +801,7 @@ fn overscan_setting(
         level: request.level,
         hide_in_viewer: request.hide_in_viewer,
     };
-    crate::calibration::overscan::validate(&setting).map_err(AppError::BadRequest)?;
+    psf_stacking::calibration::overscan::validate(&setting).map_err(AppError::BadRequest)?;
     Ok(setting)
 }
 
@@ -948,7 +949,7 @@ fn image_rig(path: &std::path::Path) -> Result<ImageRig, AppError> {
     }
     Ok(ImageRig {
         rig_uuid: rules::light_rig_uuid(&meta),
-        filters: crate::calibration::rig_filters::for_frame(&meta),
+        filters: psf_stacking::calibration::rig_filters::for_frame(&meta),
         telescope: meta.telescope,
         camera: meta.camera,
     })
@@ -1204,7 +1205,7 @@ mod tests {
 
     #[test]
     fn an_image_s_rig_has_the_filters_set_for_it() {
-        use crate::calibration::rig_filters;
+        use psf_stacking::calibration::rig_filters;
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("light.fits");
         psf_stacking::test_support::write_test_fits(&path, "LIGHT", 1);
@@ -1238,7 +1239,7 @@ mod tests {
 
     #[test]
     fn a_rig_names_every_catalog_that_records_it_by_name_and_id() {
-        let rig = |uuid: &str, frames| crate::calibration::RigListing {
+        let rig = |uuid: &str, frames| psf_stacking::calibration::RigListing {
             rig_uuid: uuid.into(),
             name: "C925".into(),
             camera: Some("ASI2600MM Pro".into()),

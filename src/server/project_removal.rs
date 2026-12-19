@@ -7,10 +7,6 @@
 //! files deleted after it belong to the project's frames. Deleting needs
 //! database management and an editor's account.
 
-use crate::commands::{project_removal, reject_removal};
-use crate::scheduler_connection::{
-    open_scheduler_connection, open_scheduler_connection_with_flags,
-};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::registry_edits::require_database_management_allowed;
@@ -19,6 +15,10 @@ use axum::extract::{Path, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::commands::{project_removal, reject_removal};
+use psf_guard_core::scheduler_connection::{
+    open_scheduler_connection, open_scheduler_connection_with_flags,
+};
 use psf_guard_director_meta::merge::SourcePlan;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -146,8 +146,8 @@ fn planning_guid(plan: &project_removal::RemovalPlan) -> Option<Uuid> {
 pub(crate) async fn sync_deletion_rules(
     state: &AppState,
     db_slug: Option<&str>,
-) -> Result<crate::commands::sync::SourceDeletionRules, AppError> {
-    let mut rules = crate::commands::sync::SourceDeletionRules {
+) -> Result<psf_guard_core::commands::sync::SourceDeletionRules, AppError> {
+    let mut rules = psf_guard_core::commands::sync::SourceDeletionRules {
         protected_frames: protected(state).await?,
         ..Default::default()
     };
@@ -361,7 +361,7 @@ pub(crate) fn after_removal(
     reject_removal::forget_image_caches(&context.cache_dir_path, &removed);
     for frame in frames {
         if let Ok(id) = i32::try_from(frame.image_id) {
-            crate::server::spatial_scan::invalidate_image_source(
+            psf_guard_quality::spatial_scan::invalidate_image_source(
                 &context.spatial_metrics,
                 &context.cache_dir_path,
                 id,

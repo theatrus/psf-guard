@@ -98,12 +98,12 @@ pub struct RemoveRejectsArgs {
     pub db: String,
 
     /// Remove only frames rejected at least this many days ago.
-    #[arg(long, default_value_t = crate::commands::reject_removal::DEFAULT_MIN_AGE_DAYS)]
+    #[arg(long, default_value_t = psf_guard_core::commands::reject_removal::DEFAULT_MIN_AGE_DAYS)]
     pub days: u32,
 
     /// Keep removed files in the trash this many days before
     /// `empty-reject-trash` may delete them.
-    #[arg(long, default_value_t = crate::commands::reject_removal::DEFAULT_RETENTION_DAYS)]
+    #[arg(long, default_value_t = psf_guard_core::commands::reject_removal::DEFAULT_RETENTION_DAYS)]
     pub retention_days: u32,
 
     /// Only this project (by Id).

@@ -10,17 +10,17 @@ use crate::server::state::AppState;
 // Only the tests that run the stand-in rc-astro use the imports below. Those
 // tests are Unix only.
 #[cfg(unix)]
-use crate::concurrency::Stop;
-#[cfg(unix)]
 use crate::server::stack_preview::color::identity::{channel_tools, color_rc_astro_chain_ids};
 #[cfg(unix)]
 use crate::server::stack_preview::color::progress::color_progress;
 #[cfg(unix)]
 use crate::server::stack_preview::color::storage::persist_latest_color;
 #[cfg(unix)]
-use crate::server::workers::rc_astro::RcAstroRunner;
+use psf_guard_workers::workers::rc_astro::RcAstroRunner;
 #[cfg(unix)]
-use crate::server::workers::Workers;
+use psf_guard_workers::workers::Workers;
+#[cfg(unix)]
+use psf_stacking::concurrency::Stop;
 
 #[test]
 fn a_color_build_runs_channel_tools_before_registration_and_shares_them() {
@@ -56,9 +56,10 @@ fn a_color_build_runs_channel_tools_before_registration_and_shares_them() {
     };
 
     // Blue's card deconvolved its stack first, the way the card does.
-    let blue_stack =
-        crate::image_io::open_linear_frame(crate::server::stack_preview::fits_path(root, &blue, 0))
-            .unwrap();
+    let blue_stack = psf_studio_core::image_io::open_linear_frame(
+        crate::server::stack_preview::fits_path(root, &blue, 0),
+    )
+    .unwrap();
     let (restored, blue_card) = crate::server::stack_preview::stretch::apply_deconvolution(
         &blue_stack.image,
         deconvolution,
@@ -129,7 +130,7 @@ fn a_color_build_runs_channel_tools_before_registration_and_shares_them() {
     // Green's uncovered strip stays a gap through deconvolution and
     // alignment, near the left edge; the middle of the field is data.
     let green_input =
-        crate::image_io::open_linear_frame(color_input_fits_path(root, &input_id, Green))
+        psf_studio_core::image_io::open_linear_frame(color_input_fits_path(root, &input_id, Green))
             .unwrap()
             .image;
     let (width, height) = (green_input.width, green_input.height);
@@ -224,9 +225,10 @@ fn one_rc_astro_run_serves_a_color_build_and_the_channel_card() {
 
     // The card runs the same chain on the same stack: it reads the
     // result, and the tool does not start again.
-    let red_stack =
-        crate::image_io::open_linear_frame(crate::server::stack_preview::fits_path(root, &red, 0))
-            .unwrap();
+    let red_stack = psf_studio_core::image_io::open_linear_frame(
+        crate::server::stack_preview::fits_path(root, &red, 0),
+    )
+    .unwrap();
     let card_chain = crate::server::stack_preview::rc_astro::rc_astro_chain_ids(
         "db",
         &crate::server::stack_preview::stretch::mono_source_key(&red, 0),
@@ -341,7 +343,7 @@ fn rc_astro_on_the_color_channels_runs_once_for_any_stretch() {
     assert!(result.stars_fits_url.is_none());
     let id = first.color_rc_astro_id.as_deref().unwrap();
     assert!(result.fits_url.ends_with(&format!("/rc-astro/{id}/fits")));
-    let processed = crate::image_io::open_linear_frame(
+    let processed = psf_studio_core::image_io::open_linear_frame(
         crate::server::stack_preview::rc_astro::rc_astro_fits_path(root, id),
     )
     .unwrap()
@@ -354,7 +356,7 @@ fn rc_astro_on_the_color_channels_runs_once_for_any_stretch() {
     // with the few samples above 1 at 1, as PixInsight clamps them, so
     // those come back at 1.
     let read = |job: &StackColorJob| {
-        crate::image_io::open_linear_frame(color_fits_path(root, &job.job_id))
+        psf_studio_core::image_io::open_linear_frame(color_fits_path(root, &job.job_id))
             .unwrap()
             .image
     };
@@ -574,9 +576,9 @@ fn a_color_build_reads_the_rc_astro_result_its_channel_card_stored() {
     )]);
 
     // Green's card runs BlurXTerminator on its stack first.
-    let green_stack = crate::image_io::open_linear_frame(crate::server::stack_preview::fits_path(
-        root, &green, 0,
-    ))
+    let green_stack = psf_studio_core::image_io::open_linear_frame(
+        crate::server::stack_preview::fits_path(root, &green, 0),
+    )
     .unwrap();
     let card_chain = crate::server::stack_preview::rc_astro::rc_astro_chain_ids(
         "db",
@@ -694,9 +696,10 @@ fn a_composition_whose_rc_astro_chain_a_card_finished_runs_quickly_and_deconvolv
     std::fs::remove_file(&processed).unwrap();
 
     // The card deconvolves Red's stack and runs BlurXTerminator on it.
-    let red_stack =
-        crate::image_io::open_linear_frame(crate::server::stack_preview::fits_path(root, &red, 0))
-            .unwrap();
+    let red_stack = psf_studio_core::image_io::open_linear_frame(
+        crate::server::stack_preview::fits_path(root, &red, 0),
+    )
+    .unwrap();
     let (restored, result) =
         crate::server::stack_preview::stretch::apply_deconvolution(&red_stack.image, deconvolution)
             .unwrap();

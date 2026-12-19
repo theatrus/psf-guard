@@ -1,6 +1,6 @@
 //! `/api/db/{db}/studio-documents`: PSF Studio documents saved to a
 //! database's projects, the files they use, and their exports. See
-//! `crate::studio_documents` for what is kept and where.
+//! `psf_guard_studio_pictures::studio_documents` for what is kept and where.
 //!
 //! A Studio token may make these writes when its user is an editor; the
 //! auth middleware checks that before a handler runs.
@@ -19,16 +19,16 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
-use crate::auth_registry::unix_now;
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use crate::server::studio_home;
-use crate::studio_documents::{
-    NewDocument, NewExport, Save, Saved, StudioDocuments, MAX_FILE_BYTES,
-};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::auth_registry::unix_now;
+use psf_guard_studio_pictures::studio_documents::{
+    NewDocument, NewExport, Save, Saved, StudioDocuments, MAX_FILE_BYTES,
+};
 
 /// The store of a database's Studio folder: the one Settings chose, or
 /// the default beside the registry. A chosen folder that is not there, as
@@ -189,7 +189,7 @@ pub async fn processing_route(
     })
     .await?
     .ok_or(AppError::NotFound)?;
-    let document = crate::studio::Document::from_json(&text)
+    let document = psf_studio_core::studio::Document::from_json(&text)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
     let processing =
         crate::server::studio_flow::processing_from_document(&document).map_err(|error| {
@@ -262,7 +262,7 @@ pub async fn rename_route(
     .await?
     {
         Some(record) => Ok(Json(ApiResponse::success(
-            crate::studio_documents::DocumentSummary::from(&record),
+            psf_guard_studio_pictures::studio_documents::DocumentSummary::from(&record),
         ))
         .into_response()),
         None => Err(AppError::NotFound),
@@ -319,7 +319,7 @@ pub async fn file_route(
                 "private, max-age=31536000, immutable".to_string(),
             ),
         ],
-        crate::file_body::file_body(file),
+        psf_guard_core::file_body::file_body(file),
     )
         .into_response())
 }
@@ -414,10 +414,10 @@ mod tests {
 
     fn new_document() -> NewDocument {
         serde_json::from_value(serde_json::json!({
-            "name": "Iris",
+            "name": "Nebula",
             "project_id": 11,
             "document": serde_json::from_str::<serde_json::Value>(
-                &crate::studio::Document::new("Iris").to_json()
+                &psf_studio_core::studio::Document::new("Nebula").to_json()
             )
             .unwrap(),
         }))
@@ -498,8 +498,11 @@ mod tests {
     async fn the_default_folder_is_made_by_the_first_save() {
         let folder = tempfile::tempdir().unwrap();
         let (state, ctx) = server(folder.path());
-        let default =
-            crate::studio_home::default_folder(&folder.path().join("config.json"), "test").unwrap();
+        let default = psf_guard_studio_pictures::studio_home::default_folder(
+            &folder.path().join("config.json"),
+            "test",
+        )
+        .unwrap();
         assert!(list(&state, &ctx).await.is_ok());
         assert!(!default.exists(), "a list makes no folder");
         assert!(create(&state, &ctx).await.is_ok());

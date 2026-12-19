@@ -63,7 +63,7 @@ pub(super) fn summary_of(
 
 pub(super) fn remote_image_upload_summary(
     ctx: &crate::server::database_context::DatabaseContext,
-    contacts: &crate::sync_plugin::SyncContacts,
+    contacts: &psf_guard_core::sync_plugin::SyncContacts,
 ) -> RemoteImageUploadSummary {
     let config = ctx.settings.remote_image_upload.as_ref();
     let mut contacts = contacts.for_catalog(&ctx.id);
@@ -79,11 +79,12 @@ pub(super) fn remote_image_upload_summary(
         directory_template: config
             .map(|config| config.fallback_directory_template().to_string())
             .unwrap_or_else(|| {
-                crate::db_registry::DEFAULT_REMOTE_UPLOAD_DIRECTORY_TEMPLATE.to_string()
+                psf_guard_core::db_registry::DEFAULT_REMOTE_UPLOAD_DIRECTORY_TEMPLATE.to_string()
             }),
         catalog_directory_template: directory_layout
             .filter(|layout| {
-                layout.source == crate::db_registry::RemoteImageUploadTemplateSource::Catalog
+                layout.source
+                    == psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog
             })
             .map(|layout| layout.template.clone()),
         directory_template_source: directory_layout
@@ -111,7 +112,7 @@ pub(super) fn remote_image_upload_summary(
             .unwrap_or_default(),
         key_contact: config
             .filter(|config| config.legacy_key_configured())
-            .and_then(|_| contacts.remove(crate::db_registry::LEGACY_KEY_HOLDER))
+            .and_then(|_| contacts.remove(psf_guard_core::db_registry::LEGACY_KEY_HOLDER))
             .map(Into::into),
     }
 }
@@ -186,7 +187,8 @@ mod studio_folder_rename_tests {
         );
         state.registry.set_path(Some(registry.clone()));
         state.access.set_database_management(true);
-        let studio = crate::studio_home::default_folder(&registry, "old").unwrap();
+        let studio =
+            psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
         std::fs::create_dir_all(studio.join("files")).unwrap();
         std::fs::write(studio.join("files").join("a".repeat(64)), b"pixels").unwrap();
         (state, registry)
@@ -199,8 +201,8 @@ mod studio_folder_rename_tests {
         update_database_route(State(state.clone()), Path("old".to_string()), Json(request)).await
     }
 
-    fn registry_entry(registry: &std::path::Path) -> crate::db_registry::DbEntry {
-        let registry = crate::db_registry::DbRegistry::load_or_init(registry).unwrap();
+    fn registry_entry(registry: &std::path::Path) -> psf_guard_core::db_registry::DbEntry {
+        let registry = psf_guard_core::db_registry::DbRegistry::load_or_init(registry).unwrap();
         assert_eq!(registry.databases.len(), 1);
         registry.databases[0].clone()
     }
@@ -209,8 +211,8 @@ mod studio_folder_rename_tests {
     async fn a_rename_that_fails_leaves_the_studio_folder_under_the_old_id() {
         let folder = tempfile::tempdir().unwrap();
         let (state, registry) = server(folder.path());
-        let old = crate::studio_home::default_folder(&registry, "old").unwrap();
-        let new = crate::studio_home::default_folder(&registry, "new").unwrap();
+        let old = psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
+        let new = psf_guard_studio_pictures::studio_home::default_folder(&registry, "new").unwrap();
         // The new slug is fine, but the database file cannot be opened, so
         // the save fails after the request was checked.
         let failed = rename(
@@ -235,8 +237,8 @@ mod studio_folder_rename_tests {
     async fn a_rename_that_is_saved_takes_the_studio_folder_with_it() {
         let folder = tempfile::tempdir().unwrap();
         let (state, registry) = server(folder.path());
-        let old = crate::studio_home::default_folder(&registry, "old").unwrap();
-        let new = crate::studio_home::default_folder(&registry, "new").unwrap();
+        let old = psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
+        let new = psf_guard_studio_pictures::studio_home::default_folder(&registry, "new").unwrap();
         let Json(renamed) = rename(
             &state,
             UpdateDatabaseRequest {
@@ -261,9 +263,9 @@ mod studio_folder_rename_tests {
     async fn a_studio_folder_that_cannot_follow_is_kept_as_the_chosen_one() {
         let folder = tempfile::tempdir().unwrap();
         let (state, registry) = server(folder.path());
-        let old = crate::studio_home::default_folder(&registry, "old").unwrap();
+        let old = psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
         // A folder is already where the renamed one would go.
-        let new = crate::studio_home::default_folder(&registry, "new").unwrap();
+        let new = psf_guard_studio_pictures::studio_home::default_folder(&registry, "new").unwrap();
         std::fs::create_dir_all(&new).unwrap();
         let Json(renamed) = rename(
             &state,
@@ -296,8 +298,8 @@ pub async fn add_database_route(
     State(state): State<Arc<AppState>>,
     Json(req): Json<AddDatabaseRequest>,
 ) -> Result<Json<ApiResponse<DatabaseSummary>>, AppError> {
-    use crate::db_registry::DbRegistry;
     use crate::server::database_context::DatabaseContext;
+    use psf_guard_core::db_registry::DbRegistry;
 
     require_database_management_allowed(&state)?;
     require_added_image_dirs_exist(&req.image_dirs, &[])?;
@@ -332,7 +334,7 @@ pub async fn add_database_route(
     crate::server::flat_measure::queue(
         &state,
         &ctx.key(),
-        crate::calibration::flat_groups::job::Scope::everything(),
+        psf_stacking::calibration::flat_groups::job::Scope::everything(),
     );
 
     Ok(Json(ApiResponse::success(summary_of(&state, &ctx))))
@@ -346,7 +348,7 @@ pub async fn update_database_route(
     Path(db_id): Path<String>,
     Json(req): Json<UpdateDatabaseRequest>,
 ) -> Result<Json<ApiResponse<DatabaseSummary>>, AppError> {
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
 
     require_database_management_allowed(&state)?;
     let registry_path = require_registry_path(&state)?;
@@ -424,9 +426,9 @@ pub async fn update_database_route(
 
 /// The registry entry with this id, after `DbRegistry::update` renamed it.
 fn registry_entry_mut<'a>(
-    reg: &'a mut crate::db_registry::DbRegistry,
+    reg: &'a mut psf_guard_core::db_registry::DbRegistry,
     id: &str,
-) -> Result<&'a mut crate::db_registry::DbEntry, AppError> {
+) -> Result<&'a mut psf_guard_core::db_registry::DbEntry, AppError> {
     reg.databases
         .iter_mut()
         .find(|entry| entry.id == id)
@@ -442,7 +444,7 @@ fn check_database_update(
     state: &AppState,
     registry_path: &std::path::Path,
     db_id: &str,
-    previous_entry: &crate::db_registry::DbEntry,
+    previous_entry: &psf_guard_core::db_registry::DbEntry,
     req: &UpdateDatabaseRequest,
 ) -> Result<(), AppError> {
     if req.slug.as_ref().is_some_and(|slug| slug != db_id) {
@@ -468,9 +470,9 @@ fn check_database_update(
 /// database update. Returns whether the request chose a folder layout for
 /// remote uploads, which a catalog scan in the same save must not override.
 fn apply_connection_updates(
-    reg: &mut crate::db_registry::DbRegistry,
+    reg: &mut psf_guard_core::db_registry::DbRegistry,
     new_id: &str,
-    previous_entry: &crate::db_registry::DbEntry,
+    previous_entry: &psf_guard_core::db_registry::DbEntry,
     req: &UpdateDatabaseRequest,
 ) -> Result<bool, AppError> {
     if let Some(settings) = req.ts_sync.as_ref() {
@@ -496,9 +498,9 @@ fn apply_connection_updates(
 /// Matches the remote upload folder layout to the catalog's folders when
 /// the update changed what the layout depends on, or asked for a rescan.
 async fn scan_remote_image_layout(
-    reg: &mut crate::db_registry::DbRegistry,
+    reg: &mut psf_guard_core::db_registry::DbRegistry,
     new_id: &str,
-    previous_entry: &crate::db_registry::DbEntry,
+    previous_entry: &psf_guard_core::db_registry::DbEntry,
     req: &UpdateDatabaseRequest,
     layout_chosen: bool,
 ) -> Result<(), AppError> {
@@ -512,7 +514,7 @@ async fn scan_remote_image_layout(
         .as_ref()
         .filter(|config| {
             config.enabled
-                && config.placement == crate::db_registry::RemoteImageUploadPlacement::TargetTree
+                && config.placement == psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree
                 // A scan whose result a layout chosen in this save would
                 // discard is not run: it walks the receive root under the
                 // registry write lock. An explicit rescan is run and wins.
@@ -579,7 +581,7 @@ fn absolute_folder_or_none(value: &str, label: &str) -> Result<Option<String>, A
 /// Applies the export and process folders, the automatic import settings
 /// and the scan rules of a database update.
 fn apply_folder_and_import_updates(
-    reg: &mut crate::db_registry::DbRegistry,
+    reg: &mut psf_guard_core::db_registry::DbRegistry,
     new_id: &str,
     req: &UpdateDatabaseRequest,
 ) -> Result<(), AppError> {
@@ -598,7 +600,7 @@ fn apply_folder_and_import_updates(
         // Off with default choices reads as unset, so a registry that never
         // heard of the feature stays as it was.
         registry_entry_mut(reg, new_id)?.autoimport =
-            if *autoimport == crate::db_registry::AutoImportSettings::default() {
+            if *autoimport == psf_guard_core::db_registry::AutoImportSettings::default() {
                 None
             } else {
                 Some(autoimport.clone())
@@ -621,7 +623,7 @@ fn apply_folder_and_import_updates(
 /// update kept the slug.
 struct DatabaseRename<'a> {
     registry_path: &'a std::path::Path,
-    previous_entry: &'a crate::db_registry::DbEntry,
+    previous_entry: &'a psf_guard_core::db_registry::DbEntry,
     old_id: &'a str,
     new_id: &'a str,
 }
@@ -631,7 +633,7 @@ struct DatabaseRename<'a> {
 /// slug.
 fn replace_database_context(
     state: &Arc<AppState>,
-    reg: &mut crate::db_registry::DbRegistry,
+    reg: &mut psf_guard_core::db_registry::DbRegistry,
     rename: DatabaseRename<'_>,
     new_ctx: &Arc<crate::server::database_context::DatabaseContext>,
 ) -> Result<(), AppError> {
@@ -656,7 +658,7 @@ fn replace_database_context(
             crate::server::studio_home::follow_rename(registry_path, db_id, new_id)
     {
         tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
-        let kept = crate::studio_home::default_folder(registry_path, db_id)
+        let kept = psf_guard_studio_pictures::studio_home::default_folder(registry_path, db_id)
             .map_err(|error| AppError::InternalError(error.to_string()))?;
         // In the running server first, so it reads the old folder even
         // if the registry cannot be saved a second time.
@@ -683,7 +685,7 @@ fn replace_database_context(
 /// request chose a folder layout, which a catalog scan in the same save must
 /// not override.
 pub(super) fn apply_remote_image_upload_update(
-    entry: &mut crate::db_registry::DbEntry,
+    entry: &mut psf_guard_core::db_registry::DbEntry,
     update: &RemoteImageUploadUpdate,
 ) -> Result<bool, AppError> {
     let mut config = entry.remote_image_upload.clone().unwrap_or_default();
@@ -712,7 +714,7 @@ pub(super) fn apply_remote_image_upload_update(
     }
     if let Some(peer_sync_enabled) = update.peer_sync_enabled {
         let has_peer_credential = config.legacy_key_configured()
-            || config.has_client_of(crate::db_registry::RemoteClientKind::Peer);
+            || config.has_client_of(psf_guard_core::db_registry::RemoteClientKind::Peer);
         // Checked when the grant turns on. A save that leaves it on, such
         // as one that removes the key, is not refused.
         if peer_sync_enabled && !peers_were_syncing && !has_peer_credential {
@@ -723,8 +725,9 @@ pub(super) fn apply_remote_image_upload_update(
         config.peer_sync_enabled = Some(peer_sync_enabled);
     }
     let target_tree_was_selected = update.placement.is_some_and(|placement| {
-        placement == crate::db_registry::RemoteImageUploadPlacement::TargetTree
-            && config.placement != crate::db_registry::RemoteImageUploadPlacement::TargetTree
+        placement == psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree
+            && config.placement
+                != psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree
     });
     if let Some(placement) = update.placement {
         config.placement = placement;
@@ -737,13 +740,13 @@ pub(super) fn apply_remote_image_upload_update(
         // used for anything, so it is neither validated nor stored.
         .filter(|_| {
             update.directory_template_source
-                != Some(crate::db_registry::RemoteImageUploadTemplateSource::Catalog)
+                != Some(psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog)
         })
     {
-        use crate::db_registry::{
+        use psf_guard_core::db_registry::{
             RemoteImageUploadDirectoryLayout, RemoteImageUploadTemplateSource,
         };
-        crate::remote_upload_template::validate_directory_template(template)
+        psf_guard_core::remote_upload_template::validate_directory_template(template)
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
         let template = template.trim().replace('\\', "/");
         // Is this template a choice, and does it hold against a catalog scan
@@ -815,7 +818,7 @@ pub(super) fn apply_remote_image_upload_update(
 /// is exactly what #399 reported. An empty or failed scan returns a catalog
 /// layout to its fallback and leaves a chosen one alone.
 pub(super) fn adopt_detected_layout(
-    config: &mut crate::db_registry::RemoteImageUploadConfig,
+    config: &mut psf_guard_core::db_registry::RemoteImageUploadConfig,
     detected: Option<crate::server::remote_upload_layout::DetectedDirectoryLayout>,
     layout_chosen: bool,
 ) {
@@ -826,20 +829,22 @@ pub(super) fn adopt_detected_layout(
     }
     match detected {
         Some(detected) => {
-            config.directory_layout = Some(crate::db_registry::RemoteImageUploadDirectoryLayout {
-                template: detected.template,
-                fallback_template: config.fallback_directory_template().to_string(),
-                source: crate::db_registry::RemoteImageUploadTemplateSource::Catalog,
-                samples: detected.samples,
-            });
+            config.directory_layout = Some(
+                psf_guard_core::db_registry::RemoteImageUploadDirectoryLayout {
+                    template: detected.template,
+                    fallback_template: config.fallback_directory_template().to_string(),
+                    source: psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog,
+                    samples: detected.samples,
+                },
+            );
         }
         None => reset_catalog_directory_layout(config),
     }
 }
 
 pub(super) fn remote_image_layout_needs_scan(
-    previous: &crate::db_registry::DbEntry,
-    updated: &crate::db_registry::DbEntry,
+    previous: &psf_guard_core::db_registry::DbEntry,
+    updated: &psf_guard_core::db_registry::DbEntry,
     request: Option<&RemoteImageUploadUpdate>,
 ) -> bool {
     if request.is_some_and(|request| request.rescan_directory_layout) {
@@ -862,18 +867,20 @@ pub(super) fn remote_image_layout_needs_scan(
 }
 
 pub(super) fn reset_catalog_directory_layout(
-    config: &mut crate::db_registry::RemoteImageUploadConfig,
+    config: &mut psf_guard_core::db_registry::RemoteImageUploadConfig,
 ) {
     if config.directory_layout.as_ref().is_some_and(|layout| {
-        layout.source == crate::db_registry::RemoteImageUploadTemplateSource::Catalog
+        layout.source == psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog
     }) {
         let fallback = config.fallback_directory_template().to_string();
-        config.directory_layout = Some(crate::db_registry::RemoteImageUploadDirectoryLayout {
-            template: fallback.clone(),
-            fallback_template: fallback,
-            source: crate::db_registry::RemoteImageUploadTemplateSource::Preset,
-            samples: 0,
-        });
+        config.directory_layout = Some(
+            psf_guard_core::db_registry::RemoteImageUploadDirectoryLayout {
+                template: fallback.clone(),
+                fallback_template: fallback,
+                source: psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset,
+                samples: 0,
+            },
+        );
     }
 }
 
@@ -885,7 +892,7 @@ pub async fn remove_database_route(
     State(state): State<Arc<AppState>>,
     Path(db_id): Path<String>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
     use psf_guard_director::rig_removal::RemovalError;
 
     require_database_management_allowed(&state)?;
@@ -935,7 +942,7 @@ pub async fn create_database_route(
     State(state): State<Arc<AppState>>,
     Json(req): Json<CreateDatabaseRequest>,
 ) -> Result<Json<ApiResponse<CreateDatabaseResponse>>, AppError> {
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
 
     require_database_management_allowed(&state)?;
     let registry_path = require_registry_path(&state)?;
@@ -983,7 +990,7 @@ pub async fn create_database_route(
 
     // Bootstrap on a blocking thread (fast, but it is filesystem + SQL work).
     let bootstrap_path = db_path.clone();
-    tokio::task::spawn_blocking(move || crate::ts_schema::create_fresh_db(&bootstrap_path))
+    tokio::task::spawn_blocking(move || psf_stacking::ts_schema::create_fresh_db(&bootstrap_path))
         .await
         .map_err(|e| AppError::InternalError(format!("bootstrap task failed: {}", e)))?
         .map_err(|e| AppError::BadRequest(format!("creating database: {}", e)))?;
@@ -1016,10 +1023,10 @@ pub async fn create_database_route(
 
     state.add_database(ctx.clone());
 
-    let options = crate::commands::import::ImportOptions {
+    let options = psf_guard_core::commands::import::ImportOptions {
         time_gap_days: req
             .time_gap_days
-            .unwrap_or(crate::commands::import::grouping::DEFAULT_TIME_GAP_DAYS),
+            .unwrap_or(psf_guard_core::commands::import::grouping::DEFAULT_TIME_GAP_DAYS),
         profile_id: req.profile_id.clone(),
         dry_run: false,
         ..Default::default()

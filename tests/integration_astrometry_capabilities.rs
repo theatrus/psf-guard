@@ -7,9 +7,9 @@ use axum::http::{Request, StatusCode};
 use axum::routing::{get, post};
 use axum::Router;
 use http_body_util::BodyExt;
-use psf_guard::astrometry::{AstrometryConfig, AstrometryResourceStatus};
 use psf_guard::server::handlers;
 use psf_guard::server::state::AppState;
+use psf_guard_quality::astrometry::{AstrometryConfig, AstrometryResourceStatus};
 use seiza::objects::{ObjectCatalog, ObjectKind, ObjectMetadata, SkyObject};
 use serde_json::Value;
 use tempfile::tempdir;
@@ -42,11 +42,14 @@ fn locked(name: &str) -> (String, Option<String>) {
 #[test]
 fn cache_versions_follow_the_resolved_seiza_crates() {
     for (name, version) in [
-        ("seiza", psf_guard::astrometry::SEIZA_VERSION),
-        ("seiza-fits", psf_guard::astrometry::SEIZA_FITS_VERSION),
+        ("seiza", psf_guard_quality::astrometry::SEIZA_VERSION),
+        (
+            "seiza-fits",
+            psf_guard_quality::astrometry::SEIZA_FITS_VERSION,
+        ),
         (
             "seiza-satellites",
-            psf_guard::satellites::SEIZA_SATELLITES_VERSION,
+            psf_guard_quality::satellites::SEIZA_SATELLITES_VERSION,
         ),
         (
             "seiza-background",

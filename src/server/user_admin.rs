@@ -10,17 +10,15 @@ use axum::{
 use serde::Deserialize;
 use std::{path::PathBuf, sync::Arc};
 
-use crate::{
-    auth_registry::{AccessRole, AuthRegistry},
-    server::{
-        auth::{AuthTokenSummary, AuthUserSummary, MintedToken, ServerAuth},
-        registry_edits::require_registry_path,
-        state::AppState,
-    },
+use crate::server::{
+    auth::{AuthTokenSummary, AuthUserSummary, MintedToken, ServerAuth},
+    registry_edits::require_registry_path,
+    state::AppState,
 };
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::auth_registry::{AccessRole, AuthRegistry};
 
 #[derive(Debug, Deserialize, ts_rs::TS)]
 #[ts(rename = "CreateAuthUserRequest", optional_fields)]
@@ -155,7 +153,7 @@ pub async fn remove_user(
             .user_preferences_write
             .lock()
             .unwrap();
-        crate::user_preferences::forget_user(&database_registry_path, &username)
+        psf_guard_core::user_preferences::forget_user(&database_registry_path, &username)
     })
     .await;
     match forgotten {
@@ -236,7 +234,7 @@ pub async fn create_token(
             &request.label,
             request.read_only,
             request.expires_in_days,
-            crate::auth_registry::TokenScope::All,
+            psf_guard_core::auth_registry::TokenScope::All,
         )
     })
     .await

@@ -6,8 +6,8 @@
 //! waiting run there. While a run waits or runs, the header's activity list
 //! shows it with what holds the worker or how far it has got.
 
-use crate::concurrency::Stop;
 use crate::server::stack_preview::host::StackHost;
+use psf_stacking::concurrency::Stop;
 
 use serde::{Deserialize, Serialize};
 

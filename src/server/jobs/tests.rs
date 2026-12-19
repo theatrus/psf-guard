@@ -106,7 +106,7 @@ fn wbpp(running: Vec<WbppActiveRun>, queued: Vec<Value>) -> WbppActivity {
             .map(|run| WbppQueuedActivity {
                 db_id: run["db_id"].as_str().unwrap().into(),
                 db_name: run["db_name"].as_str().unwrap().into(),
-                run: crate::server::wbpp_queue::QueuedRunSummary {
+                run: psf_guard_core::commands::export::wbpp::QueuedRunSummary {
                     id: run["id"].as_str().unwrap().into(),
                     scope: run["scope"].as_str().unwrap().into(),
                     project_id: run["project_id"].as_i64().map(|id| id as i32),
@@ -889,10 +889,10 @@ fn duplicate_checks_and_repairs_show_their_stage() {
     );
 }
 
-fn backup_job(trigger: crate::backup::Trigger) -> BackupJob {
+fn backup_job(trigger: psf_guard_backup::Trigger) -> BackupJob {
     BackupJob {
         trigger,
-        scope: crate::backup::BackupScope::Full,
+        scope: psf_guard_core::backup_settings::BackupScope::Full,
         include_secrets: false,
         destination: "/backups".into(),
         location: Location::Elsewhere,
@@ -914,7 +914,7 @@ fn backup_job(trigger: crate::backup::Trigger) -> BackupJob {
 #[test]
 fn backups_show_their_progress_and_trigger() {
     let snapshot = Snapshot {
-        backup: Some(backup_job(crate::backup::Trigger::Manual)),
+        backup: Some(backup_job(psf_guard_backup::Trigger::Manual)),
         ..Snapshot::default()
     };
     let row = row_list(&snapshot).remove(0);
@@ -931,9 +931,9 @@ fn backups_show_their_progress_and_trigger() {
 
     let scheduled = Snapshot {
         backup: Some(BackupJob {
-            scope: crate::backup::BackupScope::Meta,
+            scope: psf_guard_core::backup_settings::BackupScope::Meta,
             waiting_for: Some("a stack build".into()),
-            ..backup_job(crate::backup::Trigger::Schedule)
+            ..backup_job(psf_guard_backup::Trigger::Schedule)
         }),
         ..Snapshot::default()
     };
@@ -1141,8 +1141,8 @@ fn a_split_of_color_stacks_is_a_persons_work_that_stop_ends() {
 
 #[test]
 fn a_studio_picture_is_listed_by_what_the_server_does_for_it() {
-    use crate::concurrency::Priority;
     use crate::server::stack_preview::studio_render::{Stage, StudioRow, Work};
+    use psf_stacking::concurrency::Priority;
     let picture = |job_id: &str, work: Work, stage: Stage, priority: Priority| StudioRow {
         job_id: job_id.into(),
         database_id: "db-1".into(),
@@ -1437,7 +1437,7 @@ fn no_row_repeats_what_its_detail_says() {
         stack("R", "running", 12, 40),
         stack_with("RGB", "running", 1, 4, json!({"kind": "color"})),
     ];
-    snapshot.backup = Some(backup_job(crate::backup::Trigger::Manual));
+    snapshot.backup = Some(backup_job(psf_guard_backup::Trigger::Manual));
     let rows = row_list(&snapshot);
     assert!(rows.len() > 4);
     for row in rows {
@@ -1586,7 +1586,7 @@ async fn the_route_lists_a_queued_wbpp_run_and_each_database() {
         &state,
         &db_id,
         "project Bubble".into(),
-        crate::server::wbpp_run::StartWbppRunRequest {
+        psf_guard_core::commands::export::wbpp::StartWbppRunRequest {
             project_id: Some(1),
             ..Default::default()
         },
@@ -1615,7 +1615,7 @@ async fn the_route_lists_a_queued_wbpp_run_and_each_database() {
 #[test]
 fn a_queued_scan_says_it_finds_its_frames_first() {
     let rows = row_list(&with_db(DatabaseState {
-        scan: scan(0, 0, crate::server::spatial_scan::STAGE_PREPARING),
+        scan: scan(0, 0, psf_guard_quality::spatial_scan::STAGE_PREPARING),
         ..db("a", "Askar")
     }));
     assert_eq!(rows.len(), 1);
@@ -1831,7 +1831,7 @@ fn a_move_of_studio_files_is_a_row_that_stops_only_while_it_copies() {
         from: "/srv/psf-guard/studio-documents/astro".into(),
         to: "/tank/studio".into(),
         stage,
-        progress: crate::studio_home::CopyProgress {
+        progress: psf_guard_studio_pictures::studio_home::CopyProgress {
             done_files: 4,
             total_files: 22,
             done_bytes: 30 * 1024 * 1024,

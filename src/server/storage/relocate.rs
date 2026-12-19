@@ -182,7 +182,7 @@ pub fn follow_master_rows(
     let Ok(mut connection) = connection.lock() else {
         return;
     };
-    match crate::calibration::rewrite_master_paths(&mut connection, from, to) {
+    match psf_stacking::calibration::rewrite_master_paths(&mut connection, from, to) {
         Ok(0) => {}
         Ok(rows) => tracing::info!(
             "{}: {rows} calibration master records now point at {}",

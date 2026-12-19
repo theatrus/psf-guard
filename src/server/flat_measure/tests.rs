@@ -1,11 +1,11 @@
 use super::*;
-use crate::calibration::flat_groups::job::{Rigs, Scope};
-use crate::calibration::flat_groups::store;
-use crate::calibration::import_calibration_frames;
-use crate::commands::import::headers::{read_frame_meta, FrameMeta};
 use crate::server::extract::DbContext;
 use axum::extract::State;
 use axum::Json;
+use psf_guard_core::commands::import::headers::{read_frame_meta, FrameMeta};
+use psf_stacking::calibration::flat_groups::job::{Rigs, Scope};
+use psf_stacking::calibration::flat_groups::store;
+use psf_stacking::calibration::import_calibration_frames;
 use psf_stacking::test_support::write_frame_with;
 use serde_json::json;
 
@@ -26,7 +26,7 @@ fn session(
     (0..3)
         .map(|index| {
             let path = dir.join(format!("{name}-{index}.fits"));
-            let plane = crate::calibration::flat_groups::testing::synthetic(
+            let plane = psf_stacking::calibration::flat_groups::testing::synthetic(
                 SIZE.0,
                 SIZE.1,
                 dust,
@@ -118,7 +118,7 @@ impl Library {
     fn pass_until(&self, state: &AppState, job: &Job, scope: Scope, stop: &Stop) -> PassOutcome {
         run_with(
             state,
-            &crate::catalog::CatalogKey::of(&self.path),
+            &psf_guard_core::catalog::CatalogKey::of(&self.path),
             job,
             &scope,
             stop,
@@ -249,7 +249,7 @@ fn forgetting_a_flat_measures_only_its_session_again() {
         .unwrap();
     // As the route does: the frame's rig, read before it goes.
     let touched = rigs_of_frames(&library.conn, std::slice::from_ref(&uuid));
-    crate::calibration::forget_frame(&mut library.conn, &uuid).unwrap();
+    psf_stacking::calibration::forget_frame(&mut library.conn, &uuid).unwrap();
     assert_eq!(touched, Rigs::of([library.a.clone()]));
     let outcome = library.pass(&state, &job, Scope::flats(touched));
     // Two flats still make a response: the session is measured again from
@@ -287,13 +287,13 @@ fn a_rig_grouped_by_time_is_not_measured_until_it_is_switched() {
     let library = library();
     let state = test_state();
     let job = Job::default();
-    let before = crate::calibration::rule_book();
+    let before = psf_stacking::calibration::rule_book();
     {
         let _time = psf_stacking::test_support::RulesInForce::with(
             &[],
             &[(library.a.as_str(), "A", &[("flat_grouping", json!("time"))])],
         );
-        let time = crate::calibration::rule_book();
+        let time = psf_stacking::calibration::rule_book();
         // Switching to time asks nothing of the job.
         assert_eq!(rigs_to_measure_after(&before, &time), Rigs::None);
         let outcome = library.pass(&state, &job, Scope::everything());
@@ -306,7 +306,7 @@ fn a_rig_grouped_by_time_is_not_measured_until_it_is_switched() {
 
         // Back to measured: rig A alone is queued, and measured.
         let _measured = psf_stacking::test_support::RulesInForce::global(&[]);
-        let measured = crate::calibration::rule_book();
+        let measured = psf_stacking::calibration::rule_book();
         let rigs_now = rigs_to_measure_after(&time, &measured);
         assert_eq!(rigs_now, Rigs::of([library.a.clone()]));
         let outcome = library.pass(&state, &job, Scope::flats(rigs_now));
@@ -324,10 +324,10 @@ fn a_grouping_limit_regroups_without_grading_or_reading() {
     let book = flat_groups::load_book(&library.conn).unwrap();
     assert_eq!(book.events.len(), 1, "rig A's new dust splits its mornings");
 
-    let before = crate::calibration::rule_book();
+    let before = psf_stacking::calibration::rule_book();
     let _loose =
         psf_stacking::test_support::RulesInForce::global(&[("flat_split_dust_pct", json!(10.0))]);
-    let after = crate::calibration::rule_book();
+    let after = psf_stacking::calibration::rule_book();
     assert!(!before.grades_differ(&after), "no regrade");
     // Regrouped from the stored rows, on read.
     let book = flat_groups::load_book(&library.conn).unwrap();
@@ -344,7 +344,7 @@ fn a_grouping_limit_regroups_without_grading_or_reading() {
 
 #[test]
 fn a_rig_whose_night_zone_changes_is_planned_again() {
-    use crate::calibration::rules::{RigLayer, RuleBook};
+    use psf_stacking::calibration::rules::{RigLayer, RuleBook};
     let auto = RuleBook::new(Default::default(), Default::default());
     let rig = |zone: &str| {
         RuleBook::new(
@@ -490,25 +490,25 @@ fn an_unreadable_session_is_queued_again() {
     let path = state.all_databases()[0].database_path.clone();
     queue(
         &state,
-        &crate::catalog::CatalogKey::of(&path),
+        &psf_guard_core::catalog::CatalogKey::of(&path),
         Scope::flats(Rigs::of([library.a.clone()])),
     );
     let deadline = Instant::now() + Duration::from_secs(60);
-    while status(&state, &crate::catalog::CatalogKey::of(&path))
+    while status(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
         .finished_at
         .is_none()
     {
         assert!(Instant::now() < deadline, "the pass never ran");
         std::thread::sleep(Duration::from_millis(100));
     }
-    let after = status(&state, &crate::catalog::CatalogKey::of(&path));
+    let after = status(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert_eq!(after.last.as_ref().unwrap().unreadable, 1, "{after:?}");
     assert!(after.last.as_ref().unwrap().retry.contains(&library.a));
     // The share comes back; the rig waits for its next try.
     for (file, moved) in &away {
         std::fs::rename(moved, file).unwrap();
     }
-    let now = status(&state, &crate::catalog::CatalogKey::of(&path));
+    let now = status(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert_eq!(now.state, "queued", "{now:?}");
     assert_eq!(now.rigs, std::slice::from_ref(&library.a));
     assert!(now.retry_at.is_some());
@@ -516,7 +516,7 @@ fn an_unreadable_session_is_queued_again() {
         .jobs
         .catalogs
         .flat_measure
-        .job(&crate::catalog::CatalogKey::of(&path))
+        .job(&psf_guard_core::catalog::CatalogKey::of(&path))
         .pause();
 }
 
@@ -599,13 +599,13 @@ async fn forgetting_through_the_route_queues_its_rig() {
     )
     .await
     .unwrap();
-    let queued = status(&state, &crate::catalog::CatalogKey::of(&path));
+    let queued = status(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert_eq!(queued.rigs, std::slice::from_ref(&library.b), "{queued:?}");
     state
         .jobs
         .catalogs
         .flat_measure
-        .job(&crate::catalog::CatalogKey::of(&path))
+        .job(&psf_guard_core::catalog::CatalogKey::of(&path))
         .pause();
 }
 
@@ -620,21 +620,29 @@ async fn forgetting_through_the_route_queues_its_rig() {
 fn a_viewed_pass_leaves_a_persons_stack_its_share() {
     let state = test_state();
     let path = "/viewed/catalog.sqlite";
-    let job = job(&state, &crate::catalog::CatalogKey::of(path));
+    let job = job(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     watch_at(&mut job.queue(), "rig-a", Instant::now());
     assert!(watched(
         &state,
-        &crate::catalog::CatalogKey::of(path),
+        &psf_guard_core::catalog::CatalogKey::of(path),
         "rig-a"
     ));
     assert!(
-        !watched(&state, &crate::catalog::CatalogKey::of(path), "rig-b"),
+        !watched(
+            &state,
+            &psf_guard_core::catalog::CatalogKey::of(path),
+            "rig-b"
+        ),
         "another rig stays in the background"
     );
     let workers = PriorityWorkers::new(&state, "rig-a", None, &job);
-    let stack_share =
-        crate::concurrency::plan_workers(None, &state.worker_policy(), Priority::Interactive, None)
-            .workers;
+    let stack_share = psf_stacking::concurrency::plan_workers(
+        None,
+        &state.worker_policy(),
+        Priority::Interactive,
+        None,
+    )
+    .workers;
     let mut seen = None;
     workers.run(&mut || {
         let stack = state.lease_workers(Priority::Interactive, stack_share);
@@ -657,7 +665,7 @@ fn a_viewed_pass_leaves_a_persons_stack_its_share() {
     );
     assert!(!watched(
         &state,
-        &crate::catalog::CatalogKey::of(path),
+        &psf_guard_core::catalog::CatalogKey::of(path),
         "rig-a"
     ));
     workers.run(&mut || {});
@@ -674,7 +682,7 @@ fn a_pass_waits_for_the_persons_work_at_either_tier() {
         } else {
             "/waits/background.sqlite"
         };
-        let job = job(&state, &crate::catalog::CatalogKey::of(path));
+        let job = job(&state, &psf_guard_core::catalog::CatalogKey::of(path));
         if watch_it {
             watch_at(&mut job.queue(), "rig", Instant::now());
         }
@@ -705,25 +713,29 @@ fn rigs_that_find_their_sites_are_graded_and_planned_again() {
     let library = library();
     let state = Arc::new(test_state());
     let path = library.path.as_str();
-    sites_found(&state, &crate::catalog::CatalogKey::of(path), Vec::new());
-    assert!(job(&state, &crate::catalog::CatalogKey::of(path))
+    sites_found(
+        &state,
+        &psf_guard_core::catalog::CatalogKey::of(path),
+        Vec::new(),
+    );
+    assert!(job(&state, &psf_guard_core::catalog::CatalogKey::of(path))
         .queue()
         .pending
         .is_empty());
     assert!(
         !crate::server::calibration_quality::progress(
             &state,
-            &crate::catalog::CatalogKey::of(path)
+            &psf_guard_core::catalog::CatalogKey::of(path)
         )
         .running
     );
     sites_found(
         &state,
-        &crate::catalog::CatalogKey::of(path),
+        &psf_guard_core::catalog::CatalogKey::of(path),
         vec![library.a.clone()],
     );
     assert_eq!(
-        job(&state, &crate::catalog::CatalogKey::of(path))
+        job(&state, &psf_guard_core::catalog::CatalogKey::of(path))
             .queue()
             .pending,
         Scope::flats(Rigs::of([library.a.clone()]))
@@ -732,7 +744,7 @@ fn rigs_that_find_their_sites_are_graded_and_planned_again() {
     let started = std::time::Instant::now();
     while crate::server::calibration_quality::progress(
         &state,
-        &crate::catalog::CatalogKey::of(path),
+        &psf_guard_core::catalog::CatalogKey::of(path),
     )
     .finished_at
     .is_none()
@@ -743,7 +755,7 @@ fn rigs_that_find_their_sites_are_graded_and_planned_again() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
-    job(&state, &crate::catalog::CatalogKey::of(path))
+    job(&state, &psf_guard_core::catalog::CatalogKey::of(path))
         .queue()
         .pending = Scope::default();
 }
@@ -757,52 +769,68 @@ fn a_page_looking_at_a_rig_asks_for_a_check_now_and_then() {
     let state = Arc::new(test_state());
     let path = library.path.as_str();
     // The job is paused: a look queues nothing, though it lifts the rig.
-    assert!(job(&state, &crate::catalog::CatalogKey::of(path)).pause());
-    watch(&state, &crate::catalog::CatalogKey::of(path), &library.b);
-    assert!(job(&state, &crate::catalog::CatalogKey::of(path))
+    assert!(job(&state, &psf_guard_core::catalog::CatalogKey::of(path)).pause());
+    watch(
+        &state,
+        &psf_guard_core::catalog::CatalogKey::of(path),
+        &library.b,
+    );
+    assert!(job(&state, &psf_guard_core::catalog::CatalogKey::of(path))
         .queue()
         .pending
         .is_empty());
     assert!(watched(
         &state,
-        &crate::catalog::CatalogKey::of(path),
+        &psf_guard_core::catalog::CatalogKey::of(path),
         &library.b
     ));
     assert!(state
         .jobs
         .catalogs
         .flat_measure
-        .resume(&state, &crate::catalog::CatalogKey::of(path)));
+        .resume(&state, &psf_guard_core::catalog::CatalogKey::of(path)));
     // Rig A is idle: one check, then none until WATCH_RECHECK.
-    watch(&state, &crate::catalog::CatalogKey::of(path), &library.a);
-    let first = job(&state, &crate::catalog::CatalogKey::of(path))
+    watch(
+        &state,
+        &psf_guard_core::catalog::CatalogKey::of(path),
+        &library.a,
+    );
+    let first = job(&state, &psf_guard_core::catalog::CatalogKey::of(path))
         .queue()
         .pending
         .clone();
     assert_eq!(first, Scope::flats(Rigs::of([library.a.clone()])));
-    job(&state, &crate::catalog::CatalogKey::of(path))
+    job(&state, &psf_guard_core::catalog::CatalogKey::of(path))
         .queue()
         .pending = Scope::default();
-    watch(&state, &crate::catalog::CatalogKey::of(path), &library.a);
+    watch(
+        &state,
+        &psf_guard_core::catalog::CatalogKey::of(path),
+        &library.a,
+    );
     assert!(
-        job(&state, &crate::catalog::CatalogKey::of(path))
+        job(&state, &psf_guard_core::catalog::CatalogKey::of(path))
             .queue()
             .pending
             .is_empty(),
         "rate-limited"
     );
     // A rig the catalog does not record: nothing at all.
-    watch(&state, &crate::catalog::CatalogKey::of(path), "no-such-rig");
-    assert!(job(&state, &crate::catalog::CatalogKey::of(path))
+    watch(
+        &state,
+        &psf_guard_core::catalog::CatalogKey::of(path),
+        "no-such-rig",
+    );
+    assert!(job(&state, &psf_guard_core::catalog::CatalogKey::of(path))
         .queue()
         .pending
         .is_empty());
     assert!(!watched(
         &state,
-        &crate::catalog::CatalogKey::of(path),
+        &psf_guard_core::catalog::CatalogKey::of(path),
         "no-such-rig"
     ));
-    let job = job(&state, &crate::catalog::CatalogKey::of(path));
+    let job = job(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     let queue = job.queue();
     assert!(queue.looks.contains_key(&library.a));
     assert!(
@@ -814,7 +842,7 @@ fn a_page_looking_at_a_rig_asks_for_a_check_now_and_then() {
         .jobs
         .catalogs
         .flat_measure
-        .job(&crate::catalog::CatalogKey::of(path))
+        .job(&psf_guard_core::catalog::CatalogKey::of(path))
         .pause();
 }
 
@@ -833,25 +861,25 @@ fn every_rig_counts_as_changed_when_a_state_cannot_be_read() {
 fn a_pause_holds_requests_until_resume() {
     let state = Arc::new(test_state());
     let path = "/paused/catalog.sqlite";
-    let job = job(&state, &crate::catalog::CatalogKey::of(path));
+    let job = job(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     assert!(job.pause());
     queue(
         &state,
-        &crate::catalog::CatalogKey::of(path),
+        &psf_guard_core::catalog::CatalogKey::of(path),
         Scope::flats(Rigs::of(["a"])),
     );
     assert!(!job.queue().has_runner(), "the request waits for Resume");
-    let paused = status(&state, &crate::catalog::CatalogKey::of(path));
+    let paused = status(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     assert_eq!(paused.state, "paused");
     assert_eq!(paused.rigs, ["a"]);
     assert!(state
         .jobs
         .catalogs
         .flat_measure
-        .resume(&state, &crate::catalog::CatalogKey::of(path)));
+        .resume(&state, &psf_guard_core::catalog::CatalogKey::of(path)));
     assert!(job.queue().has_runner());
     assert_eq!(
-        status(&state, &crate::catalog::CatalogKey::of(path)).state,
+        status(&state, &psf_guard_core::catalog::CatalogKey::of(path)).state,
         "queued"
     );
     job.pause();
@@ -882,10 +910,10 @@ fn excluding_every_flat_of_a_rig_drops_its_responses() {
             .unwrap()
     };
     let touched = rigs_of_frames(&library.conn, &uuids);
-    crate::calibration::set_overrides(
+    psf_stacking::calibration::set_overrides(
         &library.conn,
         &uuids,
-        Some(crate::calibration::QualityOverride::Exclude),
+        Some(psf_stacking::calibration::QualityOverride::Exclude),
     )
     .unwrap();
     library.pass(&state, &job, Scope::flats(touched));
@@ -905,7 +933,7 @@ fn looks_are_pruned() {
     for index in 0..500 {
         watch(
             &state,
-            &crate::catalog::CatalogKey::of(path),
+            &psf_guard_core::catalog::CatalogKey::of(path),
             &format!("rig-{index}"),
         );
     }
@@ -913,9 +941,9 @@ fn looks_are_pruned() {
         .jobs
         .catalogs
         .flat_measure
-        .job(&crate::catalog::CatalogKey::of(path))
+        .job(&psf_guard_core::catalog::CatalogKey::of(path))
         .pause();
-    let kept = job(&state, &crate::catalog::CatalogKey::of(path))
+    let kept = job(&state, &psf_guard_core::catalog::CatalogKey::of(path))
         .queue()
         .looks
         .len();
@@ -982,7 +1010,7 @@ fn the_rig_a_page_shows_goes_first() {
         goes_first: &|rig| rig == last,
         find_light: &|_| None,
         pool: None,
-        solves: &crate::astrometry::CachedPixelSolves,
+        solves: &psf_guard_quality::astrometry::CachedPixelSolves,
     })
     .unwrap();
     assert_eq!(order.first(), Some(&last), "{order:?}");
@@ -1009,7 +1037,7 @@ fn a_pass_counts_the_rigs_after_this_one() {
         goes_first: &|_| false,
         find_light: &|_| None,
         pool: None,
-        solves: &crate::astrometry::CachedPixelSolves,
+        solves: &psf_guard_quality::astrometry::CachedPixelSolves,
     })
     .unwrap();
     let counts: Vec<usize> = after.iter().map(|(_, count)| *count).collect();
@@ -1022,7 +1050,7 @@ fn a_pass_counts_the_rigs_after_this_one() {
 fn the_status_lists_what_waits_for_the_next_pass() {
     let state = test_state();
     let path = "/next-pass/catalog.sqlite";
-    let job = job(&state, &crate::catalog::CatalogKey::of(path));
+    let job = job(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     {
         let mut queue = job.queue();
         queue.add(
@@ -1032,11 +1060,11 @@ fn the_status_lists_what_waits_for_the_next_pass() {
         );
     }
     // Nothing runs: the waiting rig is simply queued.
-    let waiting = status(&state, &crate::catalog::CatalogKey::of(path));
+    let waiting = status(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     assert_eq!(waiting.state, "queued");
     assert!(waiting.next_pass.is_empty());
     job.queue().running = Some(Scope::flats(Rigs::of(["a"])));
-    let running = status(&state, &crate::catalog::CatalogKey::of(path));
+    let running = status(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     assert_eq!(running.rigs, ["a", "b"]);
     assert_eq!(running.next_pass, ["b"]);
     // A retry due by now joins the next pass; one due later does not.
@@ -1046,7 +1074,7 @@ fn the_status_lists_what_waits_for_the_next_pass() {
         queue.due.insert("c".into(), now - Duration::from_secs(1));
         queue.due.insert("d".into(), now + Duration::from_secs(600));
     }
-    let retrying = status(&state, &crate::catalog::CatalogKey::of(path));
+    let retrying = status(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     assert_eq!(retrying.next_pass, ["b", "c"]);
     assert_eq!(retrying.rigs, ["a", "b", "c", "d"]);
     let mut queue = job.queue();
@@ -1090,13 +1118,13 @@ async fn a_keep_out_choice_through_the_route_queues_its_rig() {
     )
     .await
     .unwrap();
-    let queued = status(&state, &crate::catalog::CatalogKey::of(&path));
+    let queued = status(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert_eq!(queued.rigs, std::slice::from_ref(&library.a), "{queued:?}");
     state
         .jobs
         .catalogs
         .flat_measure
-        .job(&crate::catalog::CatalogKey::of(&path))
+        .job(&psf_guard_core::catalog::CatalogKey::of(&path))
         .pause();
 }
 
@@ -1117,7 +1145,7 @@ fn a_new_pedestal_measures_the_session_dust_again() {
         .collect();
     assert!(!keys.is_empty());
     let dust = |key: &str| {
-        std::fs::read(crate::calibration::flat_groups::dust_path(
+        std::fs::read(psf_stacking::calibration::flat_groups::dust_path(
             &library.dir,
             key,
         ))
@@ -1157,7 +1185,7 @@ fn a_new_pedestal_measures_the_session_dust_again() {
     for key in &keys {
         let row = rows.iter().find(|row| &row.response_key == key).unwrap();
         assert_eq!(row.pedestal_adu, Some(3000.0), "the bias sets the pedestal");
-        std::fs::remove_file(crate::calibration::flat_groups::dust_path(
+        std::fs::remove_file(psf_stacking::calibration::flat_groups::dust_path(
             &library.dir,
             key,
         ))
@@ -1207,7 +1235,7 @@ fn a_session_without_dust_is_not_read_every_pass() {
     let pass = || {
         run_with(
             &state,
-            &crate::catalog::CatalogKey::of(&catalog),
+            &psf_guard_core::catalog::CatalogKey::of(&catalog),
             &Job::default(),
             &Scope::everything(),
             &Stop::new(),
@@ -1237,14 +1265,15 @@ fn session_dust_reads_no_flat_once_the_flats_are_measured() {
         .into_iter()
         .map(|row| row.response_key)
         .collect();
-    let dust = |key: &str| crate::calibration::flat_groups::read_dust(&library.dir, key).unwrap();
+    let dust =
+        |key: &str| psf_stacking::calibration::flat_groups::read_dust(&library.dir, key).unwrap();
     // Before the flats are graded, the stack's dust stands alone.
     assert!(keys.iter().all(|key| !dust(key).persistence));
 
-    crate::calibration::measure_and_grade(&library.conn).unwrap();
+    psf_stacking::calibration::measure_and_grade(&library.conn).unwrap();
     // As after an upgrade: responses on disk, no dust beside them.
     for key in &keys {
-        std::fs::remove_file(crate::calibration::flat_groups::dust_path(
+        std::fs::remove_file(psf_stacking::calibration::flat_groups::dust_path(
             &library.dir,
             key,
         ))

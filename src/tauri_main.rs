@@ -1,8 +1,8 @@
 use crate::cli::PregenerationConfig;
-use crate::db_registry::{DbEntry, DbRegistry};
 use crate::desktop_server::Settings as DesktopSettings;
 use crate::server::listener::SharedTcpListener;
-use crate::shutdown::Shutdown;
+use psf_guard_core::db_registry::{DbEntry, DbRegistry};
+use psf_guard_core::shutdown::Shutdown;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 struct TauriServerConfig {
     static_dir: Option<String>,
     pregeneration: PregenerationConfig,
-    storage: crate::config::StorageConfig,
+    storage: psf_guard_core::config::StorageConfig,
 }
 
 #[derive(Clone)]
@@ -257,7 +257,7 @@ pub fn main() {
     let server_config = TauriServerConfig {
         static_dir: None,
         pregeneration: PregenerationConfig::default(),
-        storage: crate::config::StorageConfig::defaulting_to(
+        storage: psf_guard_core::config::StorageConfig::defaulting_to(
             dirs::cache_dir()
                 .unwrap_or_else(|| std::env::temp_dir().join("psf-guard-cache"))
                 .join("psf-guard"),
@@ -611,7 +611,7 @@ fn get_nina_database_path() -> Option<String> {
 async fn start_server_for_tauri(
     socket: ReadyListener,
     databases: Vec<DbEntry>,
-    astrometry_config: Option<crate::astrometry::AstrometryConfig>,
+    astrometry_config: Option<psf_guard_quality::astrometry::AstrometryConfig>,
     server_config: TauriServerConfig,
     registry_path: PathBuf,
     shutdown_rx: oneshot::Receiver<()>,
@@ -656,10 +656,10 @@ async fn start_server_for_tauri(
         site_banner: None,
         // Tauri binds localhost and does not use browser authentication.
         auth: None,
-        worker_policy: crate::config::Config::default().get_worker_policy(),
+        worker_policy: psf_guard_core::config::Config::default().get_worker_policy(),
         // The desktop app has disk to spare and no operator to ask, so it
         // keeps the exact rendition.
-        preview_encoding: crate::preview_format::PreviewEncoding::png(),
+        preview_encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
         preview_color_default: true,
         keep_failed_uploads: false,
         forecasts: Default::default(),
@@ -805,7 +805,7 @@ fn is_configuration_valid(state: tauri::State<ServerState>) -> Result<bool, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db_registry::CURRENT_SCHEMA_VERSION;
+    use psf_guard_core::db_registry::CURRENT_SCHEMA_VERSION;
     use tempfile::tempdir;
 
     fn registry_with_root(root: &Path) -> DbRegistry {
@@ -870,7 +870,7 @@ mod tests {
         let base = TauriServerConfig {
             static_dir: None,
             pregeneration: PregenerationConfig::default(),
-            storage: crate::config::StorageConfig::defaulting_to(dir.path().join("cache")),
+            storage: psf_guard_core::config::StorageConfig::defaulting_to(dir.path().join("cache")),
         };
         let url = state
             .start_server(

@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::alert_settings::{AlertSettings, Destination, StacksRefreshed};
+use psf_guard_core::alert_settings::{AlertSettings, Destination, StacksRefreshed};
 
 const HOUR: i64 = 3600;
 /// Midnight of the test night.
@@ -16,7 +16,7 @@ struct Catalog {
 fn catalog() -> Catalog {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("catalog.sqlite");
-    crate::ts_schema::create_fresh_db(&database).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
     let ctx = DatabaseContext::new(
         "obs".into(),
         "Observatory".into(),

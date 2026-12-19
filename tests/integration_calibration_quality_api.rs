@@ -78,15 +78,17 @@ fn server() -> Server {
     let root = dir.path().to_path_buf();
     let database = root.join("rig.sqlite");
     let mut connection = Connection::open(&database).unwrap();
-    psf_guard::ts_schema::apply_schema(&connection).unwrap();
+    psf_stacking::ts_schema::apply_schema(&connection).unwrap();
     let mut darks = Vec::new();
     for (index, level) in [503.0, 503.0, 503.0, 900.0].into_iter().enumerate() {
         let path = root.join(format!("dark-{index}.fits"));
         write_dark(&path, level, index as u64 + 1);
-        darks.push(psf_guard::commands::import::headers::read_frame_meta(&path));
+        darks.push(psf_guard_core::commands::import::headers::read_frame_meta(
+            &path,
+        ));
     }
     let tx = connection.transaction().unwrap();
-    psf_guard::calibration::import_calibration_frames(&tx, &darks, Some("p")).unwrap();
+    psf_stacking::calibration::import_calibration_frames(&tx, &darks, Some("p")).unwrap();
     tx.commit().unwrap();
     drop(connection);
 
@@ -195,7 +197,7 @@ fn frame<'a>(details: &'a Value, name: &str) -> &'a Value {
 async fn every_frame_a_filter_keeps_takes_one_choice() {
     let server = server();
     let connection = Connection::open(&server.database).unwrap();
-    psf_guard::calibration::measure_and_grade(&connection).unwrap();
+    psf_stacking::calibration::measure_and_grade(&connection).unwrap();
     drop(connection);
     let stray = format!("{MATCHING}?reason=level_excess");
 
@@ -261,7 +263,7 @@ async fn grades_are_counted_listed_and_overridden() {
 
     // What the background pass does, on the catalog itself.
     let connection = Connection::open(&server.database).unwrap();
-    psf_guard::calibration::measure_and_grade(&connection).unwrap();
+    psf_stacking::calibration::measure_and_grade(&connection).unwrap();
     drop(connection);
 
     let (_, body) = call(&server.app, "GET", QUALITY, Value::Null).await;
@@ -361,7 +363,7 @@ async fn grades_are_counted_listed_and_overridden() {
 /// The real API with user accounts, as the server wires it, over the same
 /// catalog: a viewer and an editor, database management off.
 async fn signed_in(server: &Server) -> (Router, String, String, String) {
-    use psf_guard::auth_registry::{AccessRole, AuthRegistry, AuthUserRecord};
+    use psf_guard_core::auth_registry::{AccessRole, AuthRegistry, AuthUserRecord};
     let mut users = AuthRegistry::default();
     users
         .add(
@@ -379,7 +381,7 @@ async fn signed_in(server: &Server) -> (Router, String, String, String) {
     users
         .save(&AuthRegistry::path_for_database_registry(&registry))
         .unwrap();
-    let config = psf_guard::config::ServerAuthConfig {
+    let config = psf_guard_core::config::ServerAuthConfig {
         session_hours: Some(1),
         secure_cookie: Some(false),
         allow_read_only_compute: false,

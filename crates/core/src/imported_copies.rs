@@ -586,7 +586,7 @@ fn fold_with(
         }
         project_removal::remove_planned(&tx, &removal, now)?;
     }
-    crate::db::record_rejection_times(&tx)?;
+    psf_stacking::db::record_rejection_times(&tx)?;
     tx.commit()?;
     Ok(FoldOutcome::Folded(plan))
 }

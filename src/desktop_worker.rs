@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::remote_work::protocol::{FileMode, PathMap};
 use crate::worker::control::{Connection, ControlClient, ControlFile};
 use crate::worker::{login, WorkerSettings, WorkerStatus};
+use psf_guard_workers::remote_work::protocol::{FileMode, PathMap};
 
 /// How long Start waits for the worker to answer, and Stop for it to go.
 const START_LIMIT: Duration = Duration::from_secs(10);
@@ -229,10 +229,10 @@ pub async fn pause_desktop_worker(paused: bool) -> Result<DesktopWorker, String>
 /// Where this computer's worker finds ONNX Runtime and the model: its saved
 /// ONNX Runtime path, when it has one, and PSF Guard's own folder. The
 /// worker's saved choice of engines comes with it.
-fn noise_model_config() -> Result<crate::remote_work::noise_model::Config, String> {
+fn noise_model_config() -> Result<psf_guard_workers::remote_work::noise_model::Config, String> {
     let saved = WorkerSettings::load(&settings_path()?).map_err(|error| format!("{error:#}"))?;
     let both_engines = saved.as_ref().is_some_and(|saved| saved.both_engines);
-    Ok(crate::remote_work::noise_model::Config::new(
+    Ok(psf_guard_workers::remote_work::noise_model::Config::new(
         saved
             .and_then(|settings| settings.onnxruntime)
             .map(PathBuf::from),
@@ -245,7 +245,7 @@ fn noise_model_config() -> Result<crate::remote_work::noise_model::Config, Strin
 /// model on this computer.
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkerNoiseModel {
-    pub installed: crate::remote_work::noise_model::Installed,
+    pub installed: psf_guard_workers::remote_work::noise_model::Installed,
     /// The ONNX Runtime release PSF Guard downloads for this computer, or
     /// `None` when it has none for this kind of computer.
     pub runtime_download: Option<String>,
@@ -264,7 +264,7 @@ pub struct WorkerNoiseModel {
 /// another library than the server's. The worker opens its own.
 #[tauri::command]
 pub async fn get_worker_noise_model() -> Result<WorkerNoiseModel, String> {
-    use crate::remote_work::noise_model::{install, SeizaEngine};
+    use psf_guard_workers::remote_work::noise_model::{install, SeizaEngine};
     let config = noise_model_config()?;
     let installed = tokio::task::spawn_blocking(move || SeizaEngine::new(config).on_disk())
         .await
@@ -272,8 +272,10 @@ pub async fn get_worker_noise_model() -> Result<WorkerNoiseModel, String> {
     Ok(WorkerNoiseModel {
         installed,
         runtime_download: install::release().map(|_| install::ONNXRUNTIME_VERSION.to_string()),
-        runtime_in_app: crate::remote_work::noise_model::running_app_library().is_some(),
-        offers_both_engines: crate::remote_work::noise_model::computer_has_both_engines(),
+        runtime_in_app: psf_guard_workers::remote_work::noise_model::running_app_library()
+            .is_some(),
+        offers_both_engines: psf_guard_workers::remote_work::noise_model::computer_has_both_engines(
+        ),
     })
 }
 
@@ -287,7 +289,7 @@ pub async fn download_worker_noise_model(
     model: bool,
     sharpen: Option<bool>,
 ) -> Result<WorkerNoiseModel, String> {
-    use crate::remote_work::noise_model::{install, Model};
+    use psf_guard_workers::remote_work::noise_model::{install, Model};
     let config = noise_model_config()?;
     if runtime {
         install::download_runtime(&config, false, &|_| {}).await?;

@@ -232,7 +232,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: S
     ctx: &dyn StackCatalog,
     project_id: i32,
     request: &StackColorRequest,
-    priority: crate::concurrency::Priority,
+    priority: psf_stacking::concurrency::Priority,
 ) -> Result<PreparedColorJob, AppError> {
     let prepared = prepare_color_job(
         ctx,
@@ -283,8 +283,8 @@ pub(in crate::server::stack_preview) fn prepare_color_job_with_mosaic_solve<S: S
 
 pub(in crate::server::stack_preview) fn prepare_color_job(
     ctx: &dyn StackCatalog,
-    astrometry: &crate::astrometry::AstrometryContext,
-    workers: &crate::server::workers::Workers,
+    astrometry: &psf_guard_quality::astrometry::AstrometryContext,
+    workers: &psf_guard_workers::workers::Workers,
     project_id: i32,
     request: &StackColorRequest,
 ) -> Result<PreparedColorJob, AppError> {
@@ -631,7 +631,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
         let mut hash = Sha256::new();
         hash.update(base_job_id.as_bytes());
         hash.update(
-            crate::remote_work::steps::identity_json(
+            psf_guard_workers::remote_work::steps::identity_json(
                 &stars_plan
                     .as_ref()
                     .map(|plan| (&plan.nebula_chain, &plan.rgb_chain)),
@@ -777,7 +777,7 @@ pub(in crate::server::stack_preview) fn prepare_color_job(
 /// or its generated mosaic canvas's pixel solve, and the stack's sky layout.
 pub(super) fn plan_color_calibration(
     ctx: &dyn StackCatalog,
-    astrometry: &crate::astrometry::AstrometryContext,
+    astrometry: &psf_guard_quality::astrometry::AstrometryContext,
     kind: StackColorKind,
     sources: &[StackColorSource],
     settings: StackColorCalibration,
@@ -863,10 +863,10 @@ pub(in crate::server::stack_preview) fn reference_camera(
     {
         return known.clone();
     }
-    let camera = crate::server::image_artifacts::resolve_image_meta(ctx, image_id)
+    let camera = psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), image_id)
         .ok()
         .and_then(|(image, file, target)| ctx.find_frame_file(&image, &target, &file).ok())
-        .and_then(|path| crate::image_analysis::FitsImage::extract_camera_model(&path));
+        .and_then(|path| psf_guard_quality::image_analysis::FitsImage::extract_camera_model(&path));
     CAMERAS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1041,7 +1041,7 @@ pub(super) fn resolve_background_protection(
 }
 
 fn background_regions_from_solution(
-    solution: &crate::astrometry::AstrometrySolutionResponse,
+    solution: &psf_guard_quality::astrometry::AstrometrySolutionResponse,
     orientation: &super::super::StackSkyOrientation,
 ) -> (Vec<ProtectedRegion>, Vec<String>) {
     let width = orientation.output_width;
@@ -1052,7 +1052,9 @@ fn background_regions_from_solution(
 
     let mut regions = Vec::new();
     let mut object_names = Vec::new();
-    for object in crate::sequence_analysis::cataloged_extended_emission_objects(solution) {
+    for object in
+        psf_guard_quality::sequence_analysis::cataloged_extended_emission_objects(solution)
+    {
         let before = regions.len();
         for outline in &object.outlines {
             if !matches!(outline.quality.as_str(), "catalog" | "curated") {

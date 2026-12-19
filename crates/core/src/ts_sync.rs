@@ -289,7 +289,7 @@ pub fn synchronize_with(
             }
         }
         if !acknowledged.is_empty() {
-            crate::db::reconcile_accepted_counts(&tx)?;
+            psf_stacking::db::reconcile_accepted_counts(&tx)?;
         }
         tx.commit()?;
         report.grades_written = acknowledged.len();

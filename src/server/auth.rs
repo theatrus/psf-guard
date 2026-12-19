@@ -17,14 +17,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{
+use crate::server::state::AppState;
+use psf_guard_api::response::ApiResponse;
+use psf_guard_core::{
     auth_registry::{AuthRegistry, AuthTokenRecord, AuthUserRecord, TokenScope, TOKEN_PREFIX},
     config::ServerAuthConfig,
-    server::state::AppState,
 };
-use psf_guard_api::response::ApiResponse;
 
-use crate::auth_registry::AccessRole;
+use psf_guard_core::auth_registry::AccessRole;
 
 const SESSION_COOKIE_PREFIX: &str = "psf_guard_session";
 const DEFAULT_SESSION_HOURS: u64 = 24 * 7;
@@ -222,7 +222,7 @@ impl ServerAuth {
         };
         let password = password.to_string();
         let matches = tokio::task::spawn_blocking(move || {
-            crate::auth_registry::verify_password_hash(&password_hash, &password)
+            psf_guard_core::auth_registry::verify_password_hash(&password_hash, &password)
         })
         .await
         .unwrap_or(false);
@@ -418,7 +418,7 @@ impl ServerAuth {
     /// requests do not renew it again; [`Self::keep_token_expiry`] writes it
     /// to the registry file.
     pub(crate) fn token_access(&self, secret: &str) -> Option<TokenGrant> {
-        let now = crate::auth_registry::unix_now();
+        let now = psf_guard_core::auth_registry::unix_now();
         let mut renewed = None;
         let token = {
             let mut tokens = self.tokens.write().unwrap();
@@ -817,7 +817,8 @@ pub async fn authorize_api(
                 && let Ok(path) = crate::server::registry_edits::require_registry_path(&state)
             {
                 // The request goes on; the registry is written beside it.
-                let path = crate::auth_registry::AuthRegistry::path_for_database_registry(&path);
+                let path =
+                    psf_guard_core::auth_registry::AuthRegistry::path_for_database_registry(&path);
                 let auth = auth.clone();
                 tokio::task::spawn_blocking(move || {
                     if let Err(error) = auth.keep_token_expiry(&path, &id, expires_at) {
@@ -917,7 +918,8 @@ pub(super) fn setup_owner(state: &AppState, headers: &HeaderMap) -> Option<Strin
         Some(auth) => {
             let token = cookie_value(headers, &auth.session_cookie_name)?;
             let session = auth.session(token)?;
-            (session.role == AccessRole::ReadWrite).then(|| crate::auth_registry::hash_token(token))
+            (session.role == AccessRole::ReadWrite)
+                .then(|| psf_guard_core::auth_registry::hash_token(token))
         }
     }
 }
@@ -1786,7 +1788,7 @@ mod tests {
         let mut registry = AuthRegistry::default();
         registry
             .add(
-                crate::auth_registry::AuthUserRecord::new(
+                psf_guard_core::auth_registry::AuthUserRecord::new(
                     "viewer",
                     AccessRole::ReadOnly,
                     "viewer-password",
@@ -1859,7 +1861,7 @@ mod tests {
                 false,
             )
             .unwrap();
-        let now = crate::auth_registry::unix_now();
+        let now = psf_guard_core::auth_registry::unix_now();
         let (studio_secret, mut studio) = AuthTokenRecord::mint_scoped(
             "editor",
             "PSF Studio on a Mac",

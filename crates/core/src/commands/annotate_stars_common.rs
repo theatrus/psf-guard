@@ -2,7 +2,7 @@ use anyhow::Result;
 use image::{ImageBuffer, Rgb};
 use imageproc::drawing::{draw_filled_circle_mut, draw_hollow_circle_mut};
 
-use crate::image_analysis::FitsImage;
+use psf_guard_quality::image_analysis::FitsImage;
 use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stretch::{stretch_u16_to_u16, StretchParams};
 

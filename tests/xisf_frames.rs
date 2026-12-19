@@ -1,8 +1,8 @@
 //! PSF Guard's own readers take a PixInsight XISF frame through
 //! `psf_studio_core::image_io`, on the same scale as a camera frame.
 
-use psf_guard::astrometry_headers::FitsAstrometryHeaders;
-use psf_guard::FitsImage;
+use psf_guard_quality::image_analysis::FitsImage;
+use psf_stacking::astrometry_headers::FitsAstrometryHeaders;
 use seiza_fits::{HeaderValue, WriteHeaderCard};
 use std::path::{Path, PathBuf};
 

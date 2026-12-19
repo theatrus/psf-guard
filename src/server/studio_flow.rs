@@ -1,14 +1,16 @@
 //! A PSF-Studio document from PSF Guard's color processing settings.
 //!
-//! [`crate::studio::document_from_color_setup`] works on the settings as
+//! [`psf_studio_core::studio::document_from_color_setup`] works on the settings as
 //! JSON. This module is the typed side: it takes and returns
 //! [`StackColorProcessing`], so a document made here gives the color pipeline
 //! exactly the settings a saved setup would.
 
-use crate::processing_setups::{ProcessingSetupKind, ProcessingSetupRecord};
 use crate::server::stack_preview::color::{StackColorProcessing, StackColorRole};
-use crate::studio::{color_setup_from_document, document_from_color_setup, Document, StudioError};
+use psf_guard_studio_pictures::processing_setups::{ProcessingSetupKind, ProcessingSetupRecord};
 pub use psf_studio_core::color::role_name;
+use psf_studio_core::studio::{
+    color_setup_from_document, document_from_color_setup, Document, StudioError,
+};
 
 fn refuse(reason: impl std::fmt::Display) -> StudioError {
     StudioError::Document(reason.to_string())
@@ -57,8 +59,8 @@ pub fn processing_from_document(document: &Document) -> Result<StackColorProcess
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::processing_setups::DEFAULT_COLOR_SETTINGS;
-    use crate::studio::flow_operations as op;
+    use psf_guard_studio_pictures::processing_setups::DEFAULT_COLOR_SETTINGS;
+    use psf_studio_core::studio::flow_operations as op;
     use serde_json::{json, Value};
 
     const SHO: [StackColorRole; 3] = [

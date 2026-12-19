@@ -2,8 +2,8 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, UNIX_EPOCH};
 
-use crate::studio::{MemoryBudget, RegionReader, SampleFormat, StoreOptions, TileStore};
-use crate::studio_frames::FrameSource;
+use psf_studio_core::studio::{MemoryBudget, RegionReader, SampleFormat, StoreOptions, TileStore};
+use psf_studio_core::studio_frames::FrameSource;
 
 /// Writes a PSF-Studio tile store from a FITS or XISF frame.
 ///

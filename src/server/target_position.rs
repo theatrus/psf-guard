@@ -11,14 +11,14 @@
 //! Only fresh pixel-derived solves count. A FITS header or embedded WCS does
 //! not prove where the pixels are.
 
-use crate::astrometry::AstrometryEvidenceCache;
-use crate::db::Database;
 use crate::server::extract::DbContext;
-use crate::server::quality_scan_work::matching_pixel_analysis;
 use axum::extract::Path as AxumPath;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_quality::astrometry::AstrometryEvidenceCache;
+use psf_guard_quality::quality_merge::matching_pixel_analysis;
+use psf_stacking::db::Database;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -301,7 +301,9 @@ fn stored_target(
         found.map(|(name, ra_hours, dec_deg)| {
             let stored = ra_hours
                 .zip(dec_deg)
-                .and_then(|(ra, dec)| crate::astrometry::target_scheduler_coordinates(ra, dec))
+                .and_then(|(ra, dec)| {
+                    psf_guard_quality::astrometry::target_scheduler_coordinates(ra, dec)
+                })
                 .map(|(ra_deg, dec_deg)| SkyPosition { ra_deg, dec_deg });
             (name, stored)
         })
@@ -314,8 +316,8 @@ pub(crate) struct TargetRows {
     target_id: i32,
     name: String,
     stored: Option<SkyPosition>,
-    images: Vec<crate::models::AcquiredImage>,
-    mapped: crate::server::remote_upload::MappedLightSources,
+    images: Vec<psf_stacking::models::AcquiredImage>,
+    mapped: psf_guard_core::remote_mappings::MappedLightSources,
 }
 
 /// The target's row and lights. None when the target does not exist.
@@ -333,7 +335,7 @@ pub(crate) fn read_rows(
         .into_iter()
         .map(|(image, _, _)| image)
         .collect();
-    let mapped = crate::server::remote_upload::mapped_light_sources(conn, image_roots, &images)?;
+    let mapped = psf_guard_core::remote_mappings::mapped_light_sources(conn, image_roots, &images)?;
     Ok(Some(TargetRows {
         target_id,
         name,
@@ -369,8 +371,9 @@ pub(crate) fn measure(
         ) else {
             continue;
         };
-        let pixel_solved = crate::sequence_analysis::astrometry_metrics_from_analysis(&analysis)
-            .is_some_and(|metrics| metrics.pixel_solved);
+        let pixel_solved =
+            psf_guard_quality::sequence_analysis::astrometry_metrics_from_analysis(&analysis)
+                .is_some_and(|metrics| metrics.pixel_solved);
         let Some(solution) = analysis.solution.filter(|_| pixel_solved) else {
             continue;
         };
@@ -475,8 +478,8 @@ pub fn apply(
                 .map_err(AppError::db)?;
         }
     }
-    crate::db::reconcile_accepted_counts(&tx).map_err(AppError::db)?;
-    crate::db::record_rejection_times(&tx).map_err(AppError::db)?;
+    psf_stacking::db::reconcile_accepted_counts(&tx).map_err(AppError::db)?;
+    psf_stacking::db::record_rejection_times(&tx).map_err(AppError::db)?;
     tx.commit().map_err(AppError::db)?;
     Ok(Some(MoveOutcome::Moved {
         preview: TargetPositionPreview {

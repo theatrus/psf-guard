@@ -9,7 +9,7 @@ const NOW: i64 = 1_790_000_000;
 /// record; M42 (Id 2) with one of each, which deleting M31 must leave.
 fn catalog() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch(
         r#"INSERT INTO project (Id, profileId, name, state, guid) VALUES
              (1, 'p', 'M31', 3, 'pg-m31'), (2, 'p', 'M42', 1, 'pg-m42');
@@ -747,7 +747,7 @@ fn a_planning_push_deletes_a_project_the_source_deleted_when_the_rig_has_no_fram
     delete(&source, 1);
 
     let rig = Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&rig).unwrap();
+    psf_stacking::ts_schema::apply_schema(&rig).unwrap();
     rig.execute_batch(
         r#"INSERT INTO project (Id, profileId, name, state, guid) VALUES
              (1, 'p', 'M31', 1, 'pg-m31'), (2, 'p', 'M42', 1, 'pg-m42');
@@ -1522,7 +1522,7 @@ fn a_name_filter_still_leaves_out_frames_of_projects_it_excludes() {
         .execute("UPDATE target SET projectid = 2 WHERE Id = 10", [])
         .unwrap();
     let local = Connection::open_in_memory().unwrap();
-    crate::ts_schema::apply_schema(&local).unwrap();
+    psf_stacking::ts_schema::apply_schema(&local).unwrap();
     let mut options = pull_options(false);
     options.project_filter = Some("M42".into());
     let summary = sync_pull(&source, &local, &options).unwrap();

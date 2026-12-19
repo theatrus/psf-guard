@@ -4,10 +4,10 @@ use super::{
     registry_edits::{require_database_management_allowed, require_registry_path},
     state::AppState,
 };
-use crate::db_registry::{DbRegistry, ProcessingDefaults, ProcessingOverrides};
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::db_registry::{DbRegistry, ProcessingDefaults, ProcessingOverrides};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -154,7 +154,7 @@ mod tests {
         let mut registry = DbRegistry::default();
         for id in ["legacy", "inherited"] {
             let file = dir.path().join(format!("{id}.sqlite"));
-            drop(crate::ts_schema::create_fresh_db(&file).unwrap());
+            drop(psf_stacking::ts_schema::create_fresh_db(&file).unwrap());
             let entry = registry
                 .add(
                     id.into(),

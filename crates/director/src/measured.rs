@@ -59,7 +59,7 @@ fn whole_turn(degrees: f64) -> f64 {
 /// sequence analysis reads, turned to sky handedness. The same angle Target
 /// Scheduler stores as a target's rotation.
 fn position_angle_from_cd(cd: [[f64; 2]; 2]) -> Option<f64> {
-    let (rotation, mirrored) = psf_guard_core::sequence_analysis::field_rotation_from_cd(cd)?;
+    let (rotation, mirrored) = psf_guard_quality::sequence_analysis::field_rotation_from_cd(cd)?;
     let angle = if mirrored { -rotation } else { rotation };
     angle.is_finite().then(|| whole_turn(angle))
 }
@@ -89,7 +89,8 @@ fn solved_sample(context: &dyn Catalog, frame: &Frame) -> Option<FrameSample> {
         frame.id,
         None,
     )?;
-    let metrics = psf_guard_core::sequence_analysis::astrometry_metrics_from_analysis(&analysis)?;
+    let metrics =
+        psf_guard_quality::sequence_analysis::astrometry_metrics_from_analysis(&analysis)?;
     if !metrics.pixel_solved {
         return None;
     }
@@ -258,7 +259,8 @@ pub fn measure_target(
         .iter()
         .flat_map(|tree| {
             frames.iter().filter_map(move |frame| {
-                let name = psf_guard_core::nina_metadata::filename_from_metadata(&frame.metadata)?;
+                let name =
+                    psf_guard_quality::nina_metadata::filename_from_metadata(&frame.metadata)?;
                 let path = tree.find_file_first(&name)?.clone();
                 Some((path, frame))
             })
@@ -268,7 +270,9 @@ pub fn measure_target(
             header_sample(&path).map(|sample| {
                 (
                     sample,
-                    psf_guard_core::nina_metadata::rotator_position_from_metadata(&frame.metadata),
+                    psf_guard_quality::nina_metadata::rotator_position_from_metadata(
+                        &frame.metadata,
+                    ),
                 )
             })
         })
@@ -451,7 +455,7 @@ mod tests {
             let (sin, cos) = turn.to_radians().sin_cos();
             let cd = [[-s * cos, -s * sin], [s * sin, -s * cos]];
             let (rotation, mirrored) =
-                psf_guard_core::sequence_analysis::field_rotation_from_cd(cd).unwrap();
+                psf_guard_quality::sequence_analysis::field_rotation_from_cd(cd).unwrap();
             assert!(!mirrored);
             assert!((rotation - turn).abs() < 1e-9, "{turn}: {rotation}");
             let angle = position_angle_from_cd(cd).unwrap();

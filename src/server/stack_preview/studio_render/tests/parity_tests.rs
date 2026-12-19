@@ -12,8 +12,8 @@
 //! `docs/design/psf-studio.md`.
 
 use super::*;
-use crate::image_steps::Accepts;
-use crate::studio::{
+use psf_studio_core::image_steps::Accepts;
+use psf_studio_core::studio::{
     adjustment_layer, flow_operations, step_operations, BlendMode, CropRecord, FileStamp,
     HealSurface, LayerFile, LayerSource, MaskRecord, SharedMask, StepKind, StepRecord, Stroke,
     StrokeMode,
@@ -171,11 +171,11 @@ fn full_document(server: &Server) -> (Document, uuid::Uuid, uuid::Uuid) {
         flow_operations::OUTPUT_STRETCH,
         json!({
             "color_strategy": "linked",
-            "model": crate::studio::starting_stretch("auto-mtf"),
+            "model": psf_studio_core::studio::starting_stretch("auto-mtf"),
         }),
     ));
     let filled = |operation: &str, changes: serde_json::Value| {
-        let mut settings = crate::studio::starting_settings(operation);
+        let mut settings = psf_studio_core::studio::starting_settings(operation);
         for (key, value) in changes.as_object().unwrap() {
             settings[key] = value.clone();
         }
@@ -226,7 +226,7 @@ fn full_document(server: &Server) -> (Document, uuid::Uuid, uuid::Uuid) {
                 flow_operations::OUTPUT_STRETCH,
                 json!({
                     "color_strategy": "linked",
-                    "model": crate::studio::starting_stretch("auto-mtf"),
+                    "model": psf_studio_core::studio::starting_stretch("auto-mtf"),
                 }),
             )),
         )
@@ -342,8 +342,8 @@ fn the_server_renders_a_full_document_as_render_document_does() {
 /// samples differ and by how much at most. Empty when the stores hold the
 /// same samples, bit for bit.
 fn planes_that_differ(first: &Path, second: &Path) -> Vec<String> {
-    use crate::image_steps::Region;
-    use crate::studio::{RegionReader, TileStore};
+    use psf_studio_core::image_steps::Region;
+    use psf_studio_core::studio::{RegionReader, TileStore};
     let (first, second) = (
         TileStore::open(first).unwrap(),
         TileStore::open(second).unwrap(),
@@ -468,7 +468,7 @@ fn a_real_store_prepared_twice_holds_the_same_planes() {
         "prepared {files} stacks twice in {:.1} s",
         started.elapsed().as_secs_f64()
     );
-    let store = crate::studio::TileStore::open(&first).unwrap();
+    let store = psf_studio_core::studio::TileStore::open(&first).unwrap();
     println!(
         "store: {:?}, {} levels, channels {:?}",
         store.shape(),

@@ -14,7 +14,7 @@
 //! targets mixes them, and its masters are not taken in.
 //!
 //! A folder import finds masters too, and the lights the run's log lists
-//! tell it their target (see `crate::commands::import::wbpp_masters`).
+//! tell it their target (see `psf_guard_core::commands::import::wbpp_masters`).
 //! Either way the run's log is copied beside the stacks, so the stack keeps
 //! a record of how WBPP made it after the output folder is gone.
 
@@ -50,7 +50,7 @@ pub struct WbppStackSource {
     pub log_name: Option<String>,
 }
 
-use crate::wbpp_output::{choose_masters, parse_master_name, MasterName};
+use psf_guard_core::wbpp_output::{choose_masters, parse_master_name, MasterName};
 
 pub(super) fn wbpp_index_path(stack_root: &Path, project_id: i32) -> PathBuf {
     psf_stacking::hosted::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
@@ -85,14 +85,14 @@ impl<'a> From<&'a dyn StackCatalog> for StackStore<'a> {
 /// exists is used: the server creates that folder for every database it
 /// opens.
 pub fn find_stack_root(
-    storage: Option<&crate::db_registry::StorageSettings>,
+    storage: Option<&psf_guard_core::db_registry::StorageSettings>,
     database_id: &str,
     stack_dir: Option<&Path>,
     cache_dir: Option<&Path>,
     default_caches: &[PathBuf],
 ) -> Result<PathBuf, String> {
     let resolve = |default_cache: &Path, fixed_cache: Option<&Path>| {
-        let config = crate::config::StorageConfig {
+        let config = psf_guard_core::config::StorageConfig {
             default_cache: default_cache.to_path_buf(),
             cache: fixed_cache.map(Path::to_path_buf),
             stacks: stack_dir.map(Path::to_path_buf),
@@ -206,7 +206,8 @@ fn write_master(stack_root: &Path, job_id: &str, master: &Path) -> Result<usize,
     } else {
         master
     };
-    let frame = crate::image_io::open_linear_frame(source).map_err(|error| error.to_string())?;
+    let frame =
+        psf_studio_core::image_io::open_linear_frame(source).map_err(|error| error.to_string())?;
     if !fits.is_file() {
         let directory = super::stack_dir(stack_root, job_id);
         std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
@@ -272,7 +273,7 @@ pub fn import_masters(
     target: (i32, String),
     output_dir: &Path,
 ) -> Result<WbppImport, String> {
-    let files = crate::pixinsight::list_outputs(output_dir)
+    let files = psf_guard_core::pixinsight::list_outputs(output_dir)
         .into_iter()
         .filter(|file| file.kind == "master")
         .map(|file| output_dir.join(&file.path))
@@ -294,7 +295,7 @@ pub fn import_masters(
 /// target's WBPP stacks, and record on each plan what happened to it.
 pub fn import_planned(
     store: StackStore<'_>,
-    plans: &mut [crate::commands::import::wbpp_masters::WbppMasterPlan],
+    plans: &mut [psf_guard_core::commands::import::wbpp_masters::WbppMasterPlan],
 ) {
     let mut groups: std::collections::BTreeMap<(i32, i32, String, String), Vec<usize>> =
         std::collections::BTreeMap::new();
@@ -366,7 +367,7 @@ pub fn import_master_files(
 ) -> Result<WbppImport, String> {
     let mut outcome = WbppImport::default();
     let stack_root = store.stack_root;
-    let log = crate::wbpp_output::read_log(output_dir);
+    let log = psf_guard_core::wbpp_output::read_log(output_dir);
     let log_text = log.as_ref().and_then(|(path, _)| {
         let name = path.file_name()?.to_string_lossy().into_owned();
         Some((name, std::fs::read(path).ok()?))
@@ -470,7 +471,7 @@ pub fn import_master_files(
             final_pass: None,
             calibration_progress: None,
             error: None,
-            calibration: crate::calibration::AppliedCalibration::default(),
+            calibration: psf_stacking::calibration::AppliedCalibration::default(),
             input_images: Vec::new(),
             frames: Vec::new(),
             comet: None,
@@ -568,7 +569,7 @@ mod tests {
     #[test]
     fn masters_belong_to_a_target_only_when_the_run_covered_one() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(
             "INSERT INTO project(Id,name,profileId,guid) VALUES(1,'One','p','g1'),(2,'Mosaic','p','g2');
              INSERT INTO target(Id,name,projectId,active,ra,dec,epochcode,rotation,roi,guid)
@@ -592,7 +593,7 @@ mod tests {
     fn an_import_takes_good_masters_skips_a_broken_one_and_repeats_cleanly() {
         let temp = tempfile::tempdir().unwrap();
         let database_path = temp.path().join("scheduler.sqlite");
-        let connection = crate::ts_schema::create_fresh_db(&database_path).unwrap();
+        let connection = psf_stacking::ts_schema::create_fresh_db(&database_path).unwrap();
         connection
             .execute_batch(
                 "INSERT INTO project (Id, profileId, name) VALUES (1, 'default', 'Project');
@@ -687,7 +688,7 @@ mod tests {
         // A stack folder chosen in Settings wins over the defaults.
         let chosen = temp.path().join("stacks");
         std::fs::create_dir_all(chosen.join("db-1")).unwrap();
-        let settings = crate::db_registry::StorageSettings {
+        let settings = psf_guard_core::db_registry::StorageSettings {
             stack_dir: Some(chosen.to_string_lossy().into_owned()),
             ..Default::default()
         };
@@ -711,7 +712,7 @@ mod tests {
     fn a_folder_import_adds_matched_masters_with_the_runs_log() {
         let temp = tempfile::tempdir().unwrap();
         let database_path = temp.path().join("scheduler.sqlite");
-        drop(crate::ts_schema::create_fresh_db(&database_path).unwrap());
+        drop(psf_stacking::ts_schema::create_fresh_db(&database_path).unwrap());
         let ctx = DatabaseContext::new(
             "test".into(),
             "Test".into(),
@@ -749,7 +750,7 @@ mod tests {
              [2026-01-01 00:00:00] * End integration of Light frames\n",
         )
         .unwrap();
-        let plan = crate::commands::import::wbpp_masters::WbppMasterPlan {
+        let plan = psf_guard_core::commands::import::wbpp_masters::WbppMasterPlan {
             path: run.join("master").join(master).display().to_string(),
             file: master.into(),
             filter: "R".into(),
@@ -760,11 +761,11 @@ mod tests {
             target: Some("M31".into()),
             ..Default::default()
         };
-        let unmatched = crate::commands::import::wbpp_masters::WbppMasterPlan {
+        let unmatched = psf_guard_core::commands::import::wbpp_masters::WbppMasterPlan {
             reason: Some("no target".into()),
             ..plan.clone()
         };
-        let unmatched = crate::commands::import::wbpp_masters::WbppMasterPlan {
+        let unmatched = psf_guard_core::commands::import::wbpp_masters::WbppMasterPlan {
             project_id: None,
             target_id: None,
             ..unmatched

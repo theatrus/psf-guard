@@ -7,7 +7,7 @@
 use super::Service;
 use psf_guard_api::error::AppError;
 use psf_guard_core::scheduler_sync::SchedulerSyncResponse;
-use psf_guard_core::star_detection::plugin_snapshot::{
+use psf_guard_quality::star_detection::plugin_snapshot::{
     PluginProfileRequest, PluginProfileResponse,
 };
 use psf_stacking::concurrency::Stop;
@@ -25,7 +25,7 @@ pub trait Catalog: Send + Sync + 'static {
     fn remote_image_upload(&self) -> Option<&psf_guard_core::db_registry::RemoteImageUploadConfig>;
     fn remote_image_upload_dir(&self) -> Option<&Path>;
     /// Plate solves measured from the catalog's frames.
-    fn astrometry_evidence(&self) -> &Arc<psf_guard_core::astrometry::AstrometryEvidenceCache>;
+    fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache>;
     /// Held while files in the image folders are moved or renamed.
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>>;
     /// The files in the image folders, from the last scan.
@@ -91,7 +91,7 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     fn remote_image_upload_dir(&self) -> Option<&Path> {
         (**self).remote_image_upload_dir()
     }
-    fn astrometry_evidence(&self) -> &Arc<psf_guard_core::astrometry::AstrometryEvidenceCache> {
+    fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache> {
         (**self).astrometry_evidence()
     }
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>> {

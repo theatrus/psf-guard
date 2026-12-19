@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::state::AppState;
-use crate::concurrency::Stop;
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::concurrency::Stop;
 
 const MARKER: &str = ".psf-guard-wbpp.json";
 const JOB: &str = "wbpp-storage";
@@ -748,10 +748,10 @@ pub fn status(state: &AppState) -> Status {
         .unwrap_or_default()
 }
 pub fn spawn(state: &Arc<AppState>) {
-    super::schedule::every(
+    psf_guard_core::schedule::every(
         state,
         "WBPP storage",
-        crate::schedule::Every::after(Duration::from_secs(60), Duration::from_secs(300)),
+        psf_guard_core::schedule::Every::after(Duration::from_secs(60), Duration::from_secs(300)),
         |state| async move {
             request(&state);
         },
@@ -761,7 +761,7 @@ pub fn spawn(state: &Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db_registry::{DbRegistry, PixInsightSettings, WbppStoragePolicy};
+    use psf_guard_core::db_registry::{DbRegistry, PixInsightSettings, WbppStoragePolicy};
 
     fn fixture(policy: WbppStoragePolicy) -> (tempfile::TempDir, Arc<AppState>) {
         let dir = tempfile::tempdir().unwrap();

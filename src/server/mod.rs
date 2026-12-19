@@ -6,7 +6,6 @@ pub mod astrobin_export;
 pub mod auth;
 pub mod autoimport;
 pub mod backup_job;
-pub mod cache;
 pub mod cache_budget;
 pub mod calibration_browser;
 pub mod calibration_duplicates;
@@ -53,7 +52,8 @@ pub mod organization;
 pub mod page_build;
 pub mod pairing;
 pub mod peers;
-pub mod pixel_window;
+#[cfg(test)]
+mod pixel_window;
 pub mod preview_pregeneration;
 pub mod preview_queue;
 pub mod previews;
@@ -72,13 +72,13 @@ pub mod remote_upload_layout;
 pub mod renamed_lights;
 pub mod rig_plugins;
 mod routes;
-pub mod schedule;
+#[cfg(test)]
+mod schedule;
 pub mod scheduler;
 pub mod scheduler_sync_run;
 pub mod scoring_defaults;
 pub mod sky_coverage;
 pub mod sky_map_admin;
-pub mod spatial_scan;
 mod stack_host;
 pub mod stack_preview;
 pub mod stack_settings;
@@ -127,11 +127,11 @@ use tokio::sync::oneshot;
 pub struct ServerConfig {
     /// Every database the server should load at startup. Empty means the
     /// server still runs (the UI shows an empty state).
-    pub databases: Vec<crate::db_registry::DbEntry>,
+    pub databases: Vec<psf_guard_core::db_registry::DbEntry>,
     pub static_dir: Option<String>,
     /// Storage folders the config file or command line fixes, and the
     /// default cache. Settings choose the rest.
-    pub storage: crate::config::StorageConfig,
+    pub storage: psf_guard_core::config::StorageConfig,
     pub host: String,
     pub port: u16,
     pub pregeneration_config: PregenerationConfig,
@@ -150,27 +150,27 @@ pub struct ServerConfig {
     /// Off by default. Loopback binds are trusted without it.
     pub allow_anonymous_access: bool,
     /// Optional notice shown below the application header.
-    pub site_banner: Option<crate::config::SiteBannerConfig>,
+    pub site_banner: Option<psf_guard_core::config::SiteBannerConfig>,
     /// Optional browser/server authentication. Tauri always leaves this off.
     pub auth: Option<auth::ServerAuth>,
     /// Tuning policy for the parallel scans and background pre-generation.
     /// See `concurrency::WorkerPolicy`.
-    pub worker_policy: crate::concurrency::WorkerPolicy,
+    pub worker_policy: psf_stacking::concurrency::WorkerPolicy,
     /// How generated previews are encoded. PNG unless the TOML `[server]`
     /// section asks for JPEG.
-    pub preview_encoding: crate::preview_format::PreviewEncoding,
+    pub preview_encoding: psf_guard_core::preview_format::PreviewEncoding,
     /// Whether previews default to colour.
     pub preview_color_default: bool,
     /// Keep a failed remote upload's staging file for inspection.
     pub keep_failed_uploads: bool,
     /// Where cloud forecasts come from, for the sites that take one.
-    pub forecasts: crate::config::ForecastsConfig,
+    pub forecasts: psf_guard_core::config::ForecastsConfig,
     /// Process-global Seiza catalog configuration from the shared registry.
-    pub astrometry_config: Option<crate::astrometry::AstrometryConfig>,
+    pub astrometry_config: Option<psf_guard_quality::astrometry::AstrometryConfig>,
     /// The server's stop, when the caller wants to see what a stop waits
     /// for: the desktop app does, to say why a restart is taking long.
     /// `None` makes a new one.
-    pub shutdown: Option<Arc<crate::shutdown::Shutdown>>,
+    pub shutdown: Option<Arc<psf_guard_core::shutdown::Shutdown>>,
     /// The TOML file the server started with, which a backup copies.
     pub config_path: Option<PathBuf>,
 }
@@ -198,15 +198,15 @@ static SERVER_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// Apply the process-wide settings the registry holds. The one place that
 /// does, so the server and the desktop app start the same way and a restart
 /// picks up what Settings saved. Runs before any catalog opens.
-fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
-    crate::calibration::configure(registry.calibration.as_ref());
+fn apply_registry_settings(registry: &psf_guard_core::db_registry::DbRegistry) {
+    psf_stacking::calibration::configure(registry.calibration.as_ref());
     stack_preview::automatic::configure_from_registry(registry.stacking.as_ref());
-    scoring_defaults::configure(registry.scoring.as_ref());
-    crate::star_detection::configure(registry.star_detection.as_ref());
+    psf_guard_core::scoring_defaults::configure(registry.scoring.as_ref());
+    psf_guard_quality::star_detection::configure(registry.star_detection.as_ref());
     cache_budget::configure(registry.storage.as_ref());
     noise_model::configure(registry.noise_model.as_ref());
     sky_map_admin::configure(registry.sky_maps.as_ref());
-    crate::alert_settings::configure(registry.alerts.as_ref());
+    psf_guard_core::alert_settings::configure(registry.alerts.as_ref());
 }
 
 /// Have this server's Seiza model runs lease their threads from the shared
@@ -228,19 +228,20 @@ fn lease_noise_model_threads(state: &Arc<AppState>) {
     let state = Arc::downgrade(state);
     workers::set_local_compute(Arc::new(move |person| {
         let Some(state) = state.upgrade() else {
-            return crate::remote_work::Compute {
+            return psf_guard_workers::remote_work::Compute {
                 threads: 1,
                 hold: None,
             };
         };
         let priority = if person {
-            crate::concurrency::Priority::Interactive
+            psf_stacking::concurrency::Priority::Interactive
         } else {
-            crate::concurrency::Priority::Viewed
+            psf_stacking::concurrency::Priority::Viewed
         };
-        let budget = crate::concurrency::plan_workers(None, &state.worker_policy(), priority, None);
+        let budget =
+            psf_stacking::concurrency::plan_workers(None, &state.worker_policy(), priority, None);
         let lease = state.lease_workers(priority, budget.workers);
-        crate::remote_work::Compute {
+        psf_guard_workers::remote_work::Compute {
             threads: lease.workers,
             hold: Some(Box::new(lease)),
         }
@@ -384,7 +385,7 @@ async fn run_server_internal(
     let registry = config
         .registry_path
         .as_deref()
-        .and_then(|path| crate::db_registry::DbRegistry::load_or_init(path).ok());
+        .and_then(|path| psf_guard_core::db_registry::DbRegistry::load_or_init(path).ok());
     if let Some(registry) = &registry {
         apply_registry_settings(registry);
     }
@@ -411,7 +412,9 @@ async fn run_server_internal(
                 .access
                 .set_database_management(config.allow_database_management);
             state.access.set_site_banner(config.site_banner.clone());
-            state.set_forecast_client(crate::forecast::ForecastClient::new(&config.forecasts));
+            state.set_forecast_client(psf_guard_core::forecast::ForecastClient::new(
+                &config.forecasts,
+            ));
             state.access.set_server_auth(config.auth.clone());
             if let (Some(auth), Some(registry_path)) = (&config.auth, &config.registry_path) {
                 user_preferences::forget_removed_users(auth, registry_path);
@@ -484,7 +487,7 @@ async fn run_server_internal(
                 "Worker ratios — interactive {:.2}, background {:.2} (of {} logical cores)",
                 policy.interactive_ratio,
                 policy.background_ratio,
-                crate::concurrency::logical_cores()
+                psf_stacking::concurrency::logical_cores()
             );
             report_preview_settings(&state, &config);
             if config.allow_database_management {
@@ -574,21 +577,27 @@ async fn run_server_internal(
             })
             .unwrap_or_default();
         for path in paths {
-            crate::server::catalog_upkeep::start(&state, &crate::catalog::CatalogKey::of(&path));
+            crate::server::catalog_upkeep::start(
+                &state,
+                &psf_guard_core::catalog::CatalogKey::of(&path),
+            );
             // Frames imported before the catalog kept their sites: a rig
             // whose sites it reads is graded again and its flats planned
             // again as each chunk commits.
-            crate::server::frame_sites::queue(&state, &crate::catalog::CatalogKey::of(&path));
+            crate::server::frame_sites::queue(
+                &state,
+                &psf_guard_core::catalog::CatalogKey::of(&path),
+            );
             crate::server::calibration_quality::request(
                 &state,
-                &crate::catalog::CatalogKey::of(&path),
+                &psf_guard_core::catalog::CatalogKey::of(&path),
             );
             // Only what is unfinished or stale: a catalog that is up to date
             // reads no pixels.
             crate::server::flat_measure::queue(
                 &state,
-                &crate::catalog::CatalogKey::of(&path),
-                crate::calibration::flat_groups::job::Scope::everything(),
+                &psf_guard_core::catalog::CatalogKey::of(&path),
+                psf_stacking::calibration::flat_groups::job::Scope::everything(),
             );
         }
     }
@@ -797,8 +806,8 @@ fn report_preview_settings(state: &AppState, config: &ServerConfig) {
         "Previews: {} ({}), colour {} by default",
         encoding.extension(),
         match encoding.format {
-            crate::preview_format::PreviewFormat::Png => "exact".to_string(),
-            crate::preview_format::PreviewFormat::Jpeg =>
+            psf_guard_core::preview_format::PreviewFormat::Png => "exact".to_string(),
+            psf_guard_core::preview_format::PreviewFormat::Jpeg =>
                 format!("lossy, quality {}", encoding.jpeg_quality),
         },
         if config.preview_color_default {
@@ -825,14 +834,16 @@ fn report_preview_settings(state: &AppState, config: &ServerConfig) {
 /// Bytes of cached preview artifacts that are *not* in the configured format.
 fn stale_format_bytes(
     cache_dir: &std::path::Path,
-    keeping: crate::preview_format::PreviewFormat,
+    keeping: psf_guard_core::preview_format::PreviewFormat,
 ) -> u64 {
     crate::server::storage::ENCODED_PREVIEW_CATEGORIES
         .iter()
         .flat_map(|category| std::fs::read_dir(cache_dir.join(category)))
         .flatten()
         .flatten()
-        .filter(|entry| crate::preview_format::PreviewFormat::of_path(&entry.path()) != keeping)
+        .filter(|entry| {
+            psf_guard_core::preview_format::PreviewFormat::of_path(&entry.path()) != keeping
+        })
         .filter_map(|entry| entry.metadata().ok().map(|meta| meta.len()))
         .sum()
 }

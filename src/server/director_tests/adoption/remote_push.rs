@@ -3,9 +3,9 @@
 
 use super::activation::activated;
 use super::*;
-use crate::db_registry::{DbEntry, DbRegistry, PeerEntry, RemoteImageUploadConfig};
 use crate::server::remote_sync;
 use axum::routing::{get, post};
+use psf_guard_core::db_registry::{DbEntry, DbRegistry, PeerEntry, RemoteImageUploadConfig};
 
 const TOKEN: &str = "observatory-key-long-enough-to-pass";
 
@@ -13,7 +13,7 @@ const TOKEN: &str = "observatory-key-long-enough-to-pass";
 /// and opened for sync with one token.
 async fn peer_server(dir: &std::path::Path) -> (String, Connection) {
     let path = dir.join("peer.sqlite");
-    let db = crate::ts_schema::create_fresh_db(&path).unwrap();
+    let db = psf_stacking::ts_schema::create_fresh_db(&path).unwrap();
     let mut access = RemoteImageUploadConfig::default();
     access.set_token(TOKEN).unwrap();
     access.sync_enabled = true;
@@ -561,7 +561,7 @@ async fn a_peer_pull_deletes_only_what_its_preview_listed() {
         )
         .unwrap();
     }
-    crate::commands::project_removal::ensure_schema(&peer_db).unwrap();
+    psf_guard_core::commands::project_removal::ensure_schema(&peer_db).unwrap();
     let delete_on_peer = |guid: &str| {
         peer_db
             .execute(

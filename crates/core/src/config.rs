@@ -733,25 +733,25 @@ impl Config {
     /// pre-generation. The on-disk TOML surfaces the two core ratios and memory budget. Other
     /// knobs keep their compiled-in defaults. Ratios are clamped to
     /// `[0.05, 1.0]` so a typo can't disable the work or over-subscribe.
-    pub fn get_worker_policy(&self) -> crate::concurrency::WorkerPolicy {
+    pub fn get_worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
         let interactive = self
             .server
             .scan_worker_ratio
-            .unwrap_or(crate::concurrency::DEFAULT_INTERACTIVE_RATIO)
+            .unwrap_or(psf_stacking::concurrency::DEFAULT_INTERACTIVE_RATIO)
             .clamp(0.05, 1.0);
         let background = self
             .server
             .background_worker_ratio
-            .unwrap_or(crate::concurrency::DEFAULT_BACKGROUND_RATIO)
+            .unwrap_or(psf_stacking::concurrency::DEFAULT_BACKGROUND_RATIO)
             .clamp(0.05, 1.0);
-        crate::concurrency::WorkerPolicy {
+        psf_stacking::concurrency::WorkerPolicy {
             memory_budget_fraction: self
                 .server
                 .memory_budget_fraction
                 .filter(|v| v.is_finite())
-                .unwrap_or(crate::concurrency::DEFAULT_MEMORY_BUDGET_FRACTION)
+                .unwrap_or(psf_stacking::concurrency::DEFAULT_MEMORY_BUDGET_FRACTION)
                 .clamp(0.05, 1.0),
-            ..crate::concurrency::WorkerPolicy::default()
+            ..psf_stacking::concurrency::WorkerPolicy::default()
                 .with_interactive_ratio(interactive)
                 .with_background_ratio(background)
         }
@@ -1212,11 +1212,11 @@ directory = "./cache"
         let policy = config.get_worker_policy();
         assert_eq!(
             policy.interactive_ratio,
-            crate::concurrency::DEFAULT_INTERACTIVE_RATIO
+            psf_stacking::concurrency::DEFAULT_INTERACTIVE_RATIO
         );
         assert_eq!(
             policy.background_ratio,
-            crate::concurrency::DEFAULT_BACKGROUND_RATIO
+            psf_stacking::concurrency::DEFAULT_BACKGROUND_RATIO
         );
 
         // Configured values are honored.
@@ -1284,11 +1284,11 @@ directory = "./cache"
         let policy = config.get_worker_policy();
         assert_eq!(
             policy.interactive_ratio,
-            crate::concurrency::DEFAULT_INTERACTIVE_RATIO
+            psf_stacking::concurrency::DEFAULT_INTERACTIVE_RATIO
         );
         assert_eq!(
             policy.background_ratio,
-            crate::concurrency::DEFAULT_BACKGROUND_RATIO
+            psf_stacking::concurrency::DEFAULT_BACKGROUND_RATIO
         );
 
         // Default serialization omits the keys (kept clean like the other

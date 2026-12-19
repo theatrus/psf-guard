@@ -14,10 +14,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 
 use crate::commands::filter_rejected::get_possible_paths;
-use crate::db::{Database, SchemaCapabilities};
 use crate::db_registry::RejectArchiveOverrides;
-use crate::directory_tree::DirectoryTree;
-use crate::models::GradingStatus;
+use psf_stacking::db::{Database, SchemaCapabilities};
+use psf_stacking::directory_tree::DirectoryTree;
+use psf_stacking::models::GradingStatus;
 
 /// Compiled-in defaults for the reject-archive feature. Overridden by
 /// per-DB registry fields (`DbEntry.reject_archive`), then by per-invocation
@@ -312,7 +312,7 @@ fn validate_sidecar_ext(ext: &str) -> Result<()> {
             ext
         ));
     }
-    if crate::image_io::is_image_extension(ext) {
+    if psf_studio_core::image_io::is_image_extension(ext) {
         return Err(anyhow::anyhow!(
             "reject_archive.sidecar_exts entry '{}' is an image container's extension. \
              PSF Guard catalogs those as frames with their own grade, so \
@@ -900,7 +900,7 @@ pub fn move_rejects(
 /// The FITS basename from an acquiredimage metadata JSON blob; `FileName`
 /// can be a full path from N.I.N.A.
 pub fn parse_filename_from_metadata(metadata_json: &str) -> Option<String> {
-    crate::nina_metadata::filename_from_metadata(metadata_json)
+    psf_guard_quality::nina_metadata::filename_from_metadata(metadata_json)
 }
 
 /// Per-image move context — kept as a struct rather than positional args so

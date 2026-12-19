@@ -8,12 +8,12 @@ use rusqlite::OpenFlags;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::directory_tree::DirectoryTree;
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_stacking::directory_tree::DirectoryTree;
 
 const MAX_LAYOUT_SAMPLES: i64 = 2_000;
 
-use crate::remote_upload_template::validate_directory_template;
+use psf_guard_core::remote_upload_template::validate_directory_template;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetectedDirectoryLayout {
@@ -159,7 +159,7 @@ fn catalog_layout_samples(connection: &rusqlite::Connection) -> Result<Vec<Catal
                 metadata
                     .as_ref()
                     .and_then(|value| metadata_text(value, "ExposureStartTime"))
-                    .and_then(crate::commands::import::headers::parse_fits_datetime)
+                    .and_then(psf_guard_core::commands::import::headers::parse_fits_datetime)
             }),
         });
     }
@@ -307,7 +307,7 @@ fn sample_capture_dates(
     path: &Path,
     sample: &CatalogLayoutSample,
 ) -> (Option<String>, Option<String>) {
-    let frame = crate::commands::import::headers::read_frame_meta(path);
+    let frame = psf_guard_core::commands::import::headers::read_frame_meta(path);
     let header_date = frame
         .date_local
         .as_deref()
@@ -319,7 +319,7 @@ fn sample_capture_dates(
         .date_local
         .as_deref()
         .or(frame.date_obs.as_deref())
-        .and_then(crate::commands::import::headers::parse_fits_datetime)
+        .and_then(psf_guard_core::commands::import::headers::parse_fits_datetime)
         .or(frame.timestamp)
         .or(sample.capture_time);
     let Some(timestamp) =
@@ -565,7 +565,7 @@ mod tests {
                 "Crescent Nebula",
                 "O",
                 filename,
-                crate::commands::import::headers::parse_fits_datetime(captured).unwrap(),
+                psf_guard_core::commands::import::headers::parse_fits_datetime(captured).unwrap(),
             );
         }
         drop(connection);
@@ -647,8 +647,10 @@ mod tests {
                 "M31",
                 "L",
                 &filename,
-                crate::commands::import::headers::parse_fits_datetime("2025-12-20T04:00:00")
-                    .unwrap(),
+                psf_guard_core::commands::import::headers::parse_fits_datetime(
+                    "2025-12-20T04:00:00",
+                )
+                .unwrap(),
             );
         }
         for (night, captured) in [
@@ -667,7 +669,7 @@ mod tests {
                 "M31",
                 "L",
                 &filename,
-                crate::commands::import::headers::parse_fits_datetime(captured).unwrap(),
+                psf_guard_core::commands::import::headers::parse_fits_datetime(captured).unwrap(),
             );
         }
         drop(connection);
@@ -705,7 +707,7 @@ mod tests {
                 "M31",
                 "L",
                 filename,
-                crate::commands::import::headers::parse_fits_datetime(captured).unwrap(),
+                psf_guard_core::commands::import::headers::parse_fits_datetime(captured).unwrap(),
             );
         }
         drop(connection);
@@ -746,7 +748,8 @@ mod tests {
                     "M31",
                     "L",
                     &filename,
-                    crate::commands::import::headers::parse_fits_datetime(captured).unwrap(),
+                    psf_guard_core::commands::import::headers::parse_fits_datetime(captured)
+                        .unwrap(),
                 );
             }
         }
@@ -786,7 +789,7 @@ mod tests {
                 "M31",
                 "L",
                 filename,
-                crate::commands::import::headers::parse_fits_datetime(captured).unwrap(),
+                psf_guard_core::commands::import::headers::parse_fits_datetime(captured).unwrap(),
             );
         }
         drop(connection);
@@ -825,7 +828,7 @@ mod tests {
                 "M31",
                 "L",
                 filename,
-                crate::commands::import::headers::parse_fits_datetime(captured).unwrap(),
+                psf_guard_core::commands::import::headers::parse_fits_datetime(captured).unwrap(),
             );
         }
         drop(connection);
@@ -858,8 +861,10 @@ mod tests {
                 "M31",
                 "L",
                 filename,
-                crate::commands::import::headers::parse_fits_datetime("2025-12-15T04:00:00")
-                    .unwrap(),
+                psf_guard_core::commands::import::headers::parse_fits_datetime(
+                    "2025-12-15T04:00:00",
+                )
+                .unwrap(),
             );
         }
         drop(connection);
@@ -903,7 +908,7 @@ mod tests {
                 target,
                 "L",
                 filename,
-                crate::commands::import::headers::parse_fits_datetime(captured).unwrap(),
+                psf_guard_core::commands::import::headers::parse_fits_datetime(captured).unwrap(),
             );
         }
         drop(connection);
@@ -939,7 +944,8 @@ mod tests {
             "Pinwheel Galaxy",
             "L",
             filename,
-            crate::commands::import::headers::parse_fits_datetime("2026-04-07T04:00:00").unwrap(),
+            psf_guard_core::commands::import::headers::parse_fits_datetime("2026-04-07T04:00:00")
+                .unwrap(),
         );
         drop(connection);
 
@@ -973,7 +979,8 @@ mod tests {
             "M 31",
             "L",
             filename,
-            crate::commands::import::headers::parse_fits_datetime("2026-01-03T04:00:00").unwrap(),
+            psf_guard_core::commands::import::headers::parse_fits_datetime("2026-01-03T04:00:00")
+                .unwrap(),
         );
         drop(connection);
 
@@ -1008,7 +1015,8 @@ mod tests {
             "Target/One",
             "Ha/OIII",
             filename,
-            crate::commands::import::headers::parse_fits_datetime("2026-04-07T04:00:00").unwrap(),
+            psf_guard_core::commands::import::headers::parse_fits_datetime("2026-04-07T04:00:00")
+                .unwrap(),
         );
         drop(connection);
 
@@ -1045,7 +1053,8 @@ mod tests {
             "M 31",
             "L",
             filename,
-            crate::commands::import::headers::parse_fits_datetime("2026-04-07T04:00:00").unwrap(),
+            psf_guard_core::commands::import::headers::parse_fits_datetime("2026-04-07T04:00:00")
+                .unwrap(),
         );
         drop(connection);
 
@@ -1081,7 +1090,8 @@ mod tests {
             "Pinwheel Galaxy",
             "L",
             filename,
-            crate::commands::import::headers::parse_fits_datetime("2026-04-07T20:00:00").unwrap(),
+            psf_guard_core::commands::import::headers::parse_fits_datetime("2026-04-07T20:00:00")
+                .unwrap(),
         );
         drop(connection);
 

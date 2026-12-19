@@ -8,9 +8,9 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::{
     cli::PregenerationConfig,
-    db_registry::DbRegistry,
     server::{handlers, state::AppState, ts_sync},
 };
+use psf_guard_core::db_registry::DbRegistry;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -39,7 +39,7 @@ async fn import_owns_a_complete_snapshot_and_retains_a_writeback_connection() {
     let source = dir.path().join("telescope.sqlite");
     let images = dir.path().join("images");
     std::fs::create_dir(&images).unwrap();
-    psf_guard::ts_schema::create_fresh_db(&source).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&source).unwrap();
     let conn = Connection::open(&source).unwrap();
     conn.execute_batch("CREATE TABLE psf_guard_existing_note(value TEXT); INSERT INTO psf_guard_existing_note VALUES('keep my processing data')").unwrap();
     conn.execute_batch("INSERT INTO project(Id,profileId,name,guid) VALUES(1,'p','M42','project-guid');
@@ -244,7 +244,7 @@ async fn import_owns_a_complete_snapshot_and_retains_a_writeback_connection() {
 async fn legacy_registration_keeps_direct_target_scheduler_access() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("legacy.sqlite");
-    psf_guard::ts_schema::create_fresh_db(&source).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&source).unwrap();
     let registry = dir.path().join("config.json");
     DbRegistry::default().save(&registry).unwrap();
     let state = Arc::new(
@@ -338,7 +338,7 @@ async fn standalone_import_keeps_psf_data_and_uses_an_advanced_destination() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("old-catalog.sqlite");
     let target = dir.path().join("restored-catalog.sqlite");
-    let db = psf_guard::ts_schema::create_fresh_db(&source).unwrap();
+    let db = psf_stacking::ts_schema::create_fresh_db(&source).unwrap();
     db.execute_batch("CREATE TABLE psf_guard_existing_note(value TEXT); INSERT INTO psf_guard_existing_note VALUES('my analysis');
         CREATE TABLE psf_guard_ts_sync_pending(guid TEXT,grade INTEGER,reason TEXT);
         INSERT INTO psf_guard_ts_sync_pending VALUES('old-capture',2,'saved review');").unwrap();
@@ -378,7 +378,7 @@ async fn advanced_import_destination_never_overwrites_an_existing_file() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("source.sqlite");
     let target = dir.path().join("existing.sqlite");
-    drop(psf_guard::ts_schema::create_fresh_db(&source).unwrap());
+    drop(psf_stacking::ts_schema::create_fresh_db(&source).unwrap());
     std::fs::write(&target, b"existing catalog must survive").unwrap();
     let job = run_import_in_fixture(dir.path(), json!({"name":"Import","db_path":source,"destination_path":target,"image_dirs":[dir.path()]})).await;
     assert!(

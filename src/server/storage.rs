@@ -34,7 +34,7 @@ pub use psf_stacking::hosted::{
     STACK_SCRATCH,
 };
 
-use crate::config::{FolderSource, StorageConfig, StorageKind, StorageRoots};
+use psf_guard_core::config::{FolderSource, StorageConfig, StorageKind, StorageRoots};
 
 /// The folders `kind` owns below each database's slug folder. The cache
 /// owns everything the other two do not.
@@ -54,13 +54,13 @@ pub fn planned_moves(
     in_use: &StorageRoots,
     next: &StorageRoots,
     sources: &[FolderSource; 3],
-) -> Vec<crate::db_registry::StorageMove> {
+) -> Vec<psf_guard_core::db_registry::StorageMove> {
     let text = |path: &Path| relocate::normalized(path).to_string_lossy().into_owned();
     StorageKind::ALL
         .into_iter()
         .filter(|kind| sources[*kind as usize] != FolderSource::ServerConfig)
         .filter(|kind| !relocate::same_folder(in_use.get(*kind), next.get(*kind)))
-        .map(|kind| crate::db_registry::StorageMove {
+        .map(|kind| psf_guard_core::db_registry::StorageMove {
             kind,
             from: text(in_use.get(kind)),
             to: text(next.get(kind)),
@@ -115,17 +115,18 @@ pub fn prepare(
     allow_moves: bool,
 ) -> StartupStorage {
     let mut notes = Vec::new();
-    let mut registry = match registry_path.map(crate::db_registry::DbRegistry::load_or_init) {
-        Some(Ok(registry)) => Some(registry),
-        Some(Err(error)) => {
-            notes.push(StorageNote::Problem(format!(
-                "Could not read the settings file, so folders chosen in Settings are not \
+    let mut registry =
+        match registry_path.map(psf_guard_core::db_registry::DbRegistry::load_or_init) {
+            Some(Ok(registry)) => Some(registry),
+            Some(Err(error)) => {
+                notes.push(StorageNote::Problem(format!(
+                    "Could not read the settings file, so folders chosen in Settings are not \
                  used: {error:#}"
-            )));
-            None
-        }
-        None => None,
-    };
+                )));
+                None
+            }
+            None => None,
+        };
     let settings = registry
         .as_ref()
         .and_then(|registry| registry.storage.as_ref());
@@ -214,7 +215,7 @@ pub mod relocate;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db_registry::{DbRegistry, StorageMove, StorageSettings};
+    use psf_guard_core::db_registry::{DbRegistry, StorageMove, StorageSettings};
 
     #[test]
     fn the_config_file_wins_then_settings_then_the_cache() {

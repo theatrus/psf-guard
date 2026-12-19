@@ -126,11 +126,11 @@ pub fn open_scheduler_connection(path: &str) -> rusqlite::Result<Connection> {
 /// already present; otherwise its readers report no library rather than
 /// failing. The warning says which catalog to look at.
 fn upgrade_psf_guard_tables(conn: &Connection, path: &str) {
-    match crate::calibration::migrate_existing(conn) {
+    match psf_stacking::calibration::migrate_existing(conn) {
         Ok(true) => tracing::info!("Upgraded PSF Guard tables in {path}"),
         Ok(false) => {}
         Err(error) => {
-            let effect = if crate::calibration::schema_supports_current_reads(conn) {
+            let effect = if psf_stacking::calibration::schema_supports_current_reads(conn) {
                 "The existing calibration tables remain readable."
             } else {
                 "Calibration will be reported as unavailable for this catalog."

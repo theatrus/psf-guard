@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
 use crate::server::database_context::DatabaseContext;
 use crate::server::stack_preview::automatic::AutomaticStackRefresh;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use crate::server::stack_preview::StackPreviewManager;
 use crate::server::state::{AppState, InteractiveJobGuard};
+use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
 use rusqlite::Connection;
 
 impl InteractiveWork for AppState {
@@ -43,20 +43,20 @@ impl InteractiveWork for AppState {
 }
 
 impl ComputeBudget for AppState {
-    fn worker_policy(&self) -> crate::concurrency::WorkerPolicy {
+    fn worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
         AppState::worker_policy(self)
     }
     fn lease_workers(
         &self,
-        priority: crate::concurrency::Priority,
+        priority: psf_stacking::concurrency::Priority,
         wanted: usize,
-    ) -> crate::concurrency::WorkerLease {
+    ) -> psf_stacking::concurrency::WorkerLease {
         AppState::lease_workers(self, priority, wanted)
     }
 }
 
 impl ServerSettings for AppState {
-    fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext> {
+    fn astrometry(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryContext> {
         &self.astrometry
     }
     fn database_management_allowed(&self) -> bool {
@@ -68,7 +68,7 @@ impl ServerSettings for AppState {
 }
 
 impl ServerRuntime for AppState {
-    fn shutdown(&self) -> &Arc<crate::shutdown::Shutdown> {
+    fn shutdown(&self) -> &Arc<psf_guard_core::shutdown::Shutdown> {
         &self.shutdown
     }
     fn runtime(&self) -> Option<tokio::runtime::Handle> {
@@ -86,14 +86,14 @@ impl StackHost for AppState {
     fn workers(&self) -> &crate::server::workers::Workers {
         &self.jobs.workers
     }
-    fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding {
+    fn preview_encoding(&self) -> psf_guard_core::preview_format::PreviewEncoding {
         self.image_previews.encoding()
     }
     fn preview_status(
         &self,
         cache_path: &Path,
         source_path: &Path,
-    ) -> Option<crate::server::preview_queue::GenerationStatus> {
+    ) -> Option<psf_guard_core::preview_generation::GenerationStatus> {
         self.image_previews
             .queue
             .status_for_source(cache_path, source_path)
@@ -112,14 +112,17 @@ impl StackHost for AppState {
     fn record_wbpp_cut_off(
         self: &Arc<Self>,
         db_id: &str,
-        request: &crate::server::wbpp_run::StartWbppRunRequest,
+        request: &psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
         pid: Option<u32>,
     ) {
         crate::server::wbpp_run::record_cut_off(self, db_id, request, pid)
     }
     fn restore_wbpp_queue(
         self: &Arc<Self>,
-        runs: Vec<(String, crate::server::wbpp_run::StartWbppRunRequest)>,
+        runs: Vec<(
+            String,
+            psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
+        )>,
     ) {
         crate::server::wbpp_run::restore_queue(self, runs)
     }
@@ -144,16 +147,10 @@ impl StackHost for AppState {
                     .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
             })
     }
-    fn protect_wbpp_output(
-        &self,
-        path: &std::path::Path,
-    ) -> crate::server::wbpp_storage::Protected {
-        self.jobs.wbpp_storage.protect(path)
-    }
-    fn wbpp_journal_entries(&self) -> Vec<crate::server::wbpp_queue::QueuedRun> {
+    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::commands::export::wbpp::QueuedRun> {
         self.jobs.wbpp_queue.journal_entries()
     }
-    fn noise_model_install(&self) -> crate::server::noise_model::SeizaInstall {
+    fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
         crate::server::noise_model::install_state(self)
     }
     fn sweep_masters(&self, catalog: &dyn StackCatalog, now: std::time::SystemTime) -> usize {
@@ -177,10 +174,10 @@ impl StackHost for AppState {
 }
 
 impl StackCatalog for DatabaseContext {
-    fn catalog(&self) -> &crate::catalog::Catalog {
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
         &self.catalog
     }
-    fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
+    fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache> {
         &self.astrometry_evidence
     }
     fn astrometry_solve_mutex(&self) -> &Arc<tokio::sync::Mutex<()>> {
@@ -191,13 +188,13 @@ impl StackCatalog for DatabaseContext {
     }
     fn find_frame_file(
         &self,
-        image: &crate::models::AcquiredImage,
+        image: &psf_stacking::models::AcquiredImage,
         target_name: &str,
         filename: &str,
     ) -> Result<PathBuf, psf_guard_api::error::AppError> {
         crate::server::frame_files::find_fits_file(self, image, target_name, filename)
     }
-    fn directory_tree(&self) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>> {
+    fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
         self.get_directory_tree()
     }
     fn exposure_groups(
@@ -206,27 +203,39 @@ impl StackCatalog for DatabaseContext {
         project_id: i32,
         mosaic: bool,
     ) -> Result<
-        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+        Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
     > {
-        crate::server::exposure_groups::cached_groups(self, conn, project_id, mosaic)
+        psf_guard_core::exposure_groups::cached_groups(
+            &self.exposure_groups_cache,
+            conn,
+            project_id,
+            mosaic,
+        )
     }
     fn project_exposure_groups(
         &self,
         conn: &Connection,
         project_id: i32,
     ) -> Result<
-        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+        Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
     > {
-        crate::server::exposure_groups::cached_project_groups(self, conn, project_id)
+        psf_guard_core::exposure_groups::cached_project_groups(
+            &self.exposure_groups_cache,
+            conn,
+            project_id,
+        )
     }
-    fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore {
+    fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
         &self.spatial_metrics
     }
     fn running_wbpp_request(
         &self,
-    ) -> Option<(crate::server::wbpp_run::StartWbppRunRequest, Option<u32>)> {
+    ) -> Option<(
+        psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
+        Option<u32>,
+    )> {
         self.jobs.wbpp_run.read().unwrap().running_request()
     }
 }

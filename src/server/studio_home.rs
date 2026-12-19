@@ -1,6 +1,6 @@
 //! `/api/db/{db}/studio-home`: the folder that holds a database's PSF
 //! Studio files, and the job that moves them when Settings chooses another.
-//! See `crate::studio_home` for the folder, the move and its journal.
+//! See `psf_guard_studio_pictures::studio_home` for the folder, the move and its journal.
 //!
 //! The move is a tracked job with one runner thread per database and a row
 //! in the job line. While it copies, the old folder stays in use and whole:
@@ -21,19 +21,19 @@ use std::sync::{Arc, Mutex};
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 
-use crate::auth_registry::unix_now;
-use crate::config::StorageRoots;
-use crate::db_registry::DbRegistry;
 use crate::server::extract::DbContext;
 use crate::server::registry_edits::{require_database_management_allowed, require_registry_path};
 use crate::server::state::AppState;
 use crate::server::storage::relocate::{normalized, overlaps, same_folder};
-use crate::studio_documents::{StudioDocuments, Usage};
-use crate::studio_home::{self, Copied, CopyProgress, Journal, MovePreview};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::auth_registry::unix_now;
+use psf_guard_core::config::StorageRoots;
+use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_studio_pictures::studio_documents::{StudioDocuments, Usage};
+use psf_guard_studio_pictures::studio_home::{self, Copied, CopyProgress, Journal, MovePreview};
 
-pub use crate::catalog::StudioHome;
+pub use psf_guard_core::catalog::StudioHome;
 
 /// What a running move is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ts_rs::TS)]

@@ -3,8 +3,8 @@ use image::ColorType;
 use image::{ImageBuffer, Luma};
 use std::path::{Path, PathBuf};
 
-use crate::image_analysis::{ColorFrame, FitsImage};
 use crate::preview_format::PreviewEncoding;
+use psf_guard_quality::image_analysis::{ColorFrame, FitsImage};
 
 pub fn stretch_to_png(
     fits_path: &str,
@@ -166,7 +166,7 @@ pub fn render_preview(
     let fits_path = Path::new(fits_path);
     println!("Loading FITS file: {}", fits_path.display());
 
-    let fits = crate::image_io::open(fits_path)
+    let fits = psf_studio_core::image_io::open(fits_path)
         .map_err(|e| anyhow::anyhow!("Failed to load FITS file {}: {e:?}", fits_path.display()))?;
 
     let colour = (!logarithmic && !invert)
@@ -291,7 +291,7 @@ pub fn render_preview(
 
 fn apply_mtf_stretch(
     image: &FitsImage,
-    stats: &crate::image_analysis::ImageStatistics,
+    stats: &psf_guard_quality::image_analysis::ImageStatistics,
     midtone_factor: f64,
     shadow_clipping: f64,
     invert: bool,

@@ -9,13 +9,13 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::{
+use psf_guard::server::{
+    auth::{self, ServerAuth},
+    state::AppState,
+};
+use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
-    server::{
-        auth::{self, ServerAuth},
-        state::AppState,
-    },
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -116,11 +116,11 @@ async fn send(
 }
 
 fn document() -> Value {
-    serde_json::from_str(&psf_guard::studio::Document::new("Iris").to_json()).unwrap()
+    serde_json::from_str(&psf_studio_core::studio::Document::new("Nebula").to_json()).unwrap()
 }
 
 fn new_document() -> Value {
-    json!({ "name": "Iris", "project_id": 11, "target_id": 17, "document": document() })
+    json!({ "name": "Nebula", "project_id": 11, "target_id": 17, "document": document() })
 }
 
 async fn login(app: &Router, username: &str) -> String {
@@ -539,7 +539,7 @@ async fn studio_saves_revisions_files_and_exports_and_a_stale_save_conflicts() {
         StatusCode::OK
     );
     let mut new = new_document();
-    new["files"] = json!([{ "role": "edited", "sha256": sha, "name": "Iris.edit.tif" }]);
+    new["files"] = json!([{ "role": "edited", "sha256": sha, "name": "Nebula.edit.tif" }]);
     let (status, created) = call(Method::POST, base.to_string(), new).await;
     assert_eq!(status, StatusCode::OK, "{created}");
     let id = created["data"]["id"].as_str().unwrap().to_string();
@@ -555,7 +555,7 @@ async fn studio_saves_revisions_files_and_exports_and_a_stale_save_conflicts() {
     assert_eq!(status, StatusCode::OK, "{again}");
     assert_eq!(again["data"]["revisions"].as_array().unwrap().len(), 2);
     let other: Value =
-        serde_json::from_str(&psf_guard::studio::Document::new("Other").to_json()).unwrap();
+        serde_json::from_str(&psf_studio_core::studio::Document::new("Other").to_json()).unwrap();
     let stale = json!({ "base_revision": 1, "document": other });
     let (status, conflict) = call(Method::PUT, format!("{base}/{id}"), stale).await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -565,7 +565,7 @@ async fn studio_saves_revisions_files_and_exports_and_a_stale_save_conflicts() {
     let (status, revision) =
         call(Method::GET, format!("{base}/{id}/revisions/2"), Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(revision["name"], "Iris");
+    assert_eq!(revision["name"], "Nebula");
     let request = Request::builder()
         .uri(format!("{base}/files/{sha}"))
         .header("authorization", format!("Bearer {token}"))
@@ -583,7 +583,7 @@ async fn studio_saves_revisions_files_and_exports_and_a_stale_save_conflicts() {
     let (status, exported) = call(
         Method::POST,
         format!("{base}/{id}/exports"),
-        json!({ "sha256": export_sha, "revision": 2, "name": "Iris.tif", "format": "tif" }),
+        json!({ "sha256": export_sha, "revision": 2, "name": "Nebula.tif", "format": "tif" }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{exported}");
@@ -591,7 +591,7 @@ async fn studio_saves_revisions_files_and_exports_and_a_stale_save_conflicts() {
 
     let (_, listed) = call(Method::GET, format!("{base}?project=11"), Value::Null).await;
     assert_eq!(listed["data"][0]["revision"], 2);
-    assert_eq!(listed["data"][0]["exports"][0]["name"], "Iris.tif");
+    assert_eq!(listed["data"][0]["exports"][0]["name"], "Nebula.tif");
 
     // Delete removes it, and the files only it used.
     let (status, _) = call(Method::DELETE, format!("{base}/{id}"), Value::Null).await;
@@ -631,7 +631,7 @@ async fn a_create_sent_again_with_its_id_makes_one_document() {
 
     // Once another computer saved, the same create is a conflict.
     let changed: Value =
-        serde_json::from_str(&psf_guard::studio::Document::new("Changed").to_json()).unwrap();
+        serde_json::from_str(&psf_studio_core::studio::Document::new("Changed").to_json()).unwrap();
     let save = json!({ "base_revision": 1, "document": changed });
     let (status, _, _) = send(
         &app,
@@ -700,9 +700,10 @@ async fn a_document_of_psf_guard_steps_reads_as_color_processing() {
     let app = app(&directory);
     let (token, _) = connected(&app, "editor").await;
     let processing: psf_guard::server::stack_preview::color::StackColorProcessing =
-        serde_json::from_str(psf_guard::processing_setups::DEFAULT_COLOR_SETTINGS).unwrap();
+        serde_json::from_str(psf_guard_studio_pictures::processing_setups::DEFAULT_COLOR_SETTINGS)
+            .unwrap();
     let document = psf_guard::server::studio_flow::document_from_processing(
-        "Iris",
+        "Nebula",
         &processing,
         &[
             StackColorRole::Red,
@@ -713,7 +714,7 @@ async fn a_document_of_psf_guard_steps_reads_as_color_processing() {
     .unwrap();
     let base = "/api/db/test/studio-documents";
     let new = json!({
-        "name": "Iris", "project_id": 11, "target_id": 17,
+        "name": "Nebula", "project_id": 11, "target_id": 17,
         "document": serde_json::from_str::<Value>(&document.to_json()).unwrap(),
     });
     let (_, created, _) = send(&app, Method::POST, base, new, None, Some(&token)).await;
@@ -749,13 +750,13 @@ async fn an_editor_renames_a_document_without_a_new_revision_and_a_viewer_cannot
         &app,
         Method::PATCH,
         &format!("{base}/{id}"),
-        json!({ "name": "  Iris, Ha blend  " }),
+        json!({ "name": "  Nebula, Ha blend  " }),
         None,
         Some(&token),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(renamed["data"]["name"], "Iris, Ha blend");
+    assert_eq!(renamed["data"]["name"], "Nebula, Ha blend");
     assert_eq!(renamed["data"]["revision"], 1, "a rename adds no revision");
     // An empty name is refused.
     let (status, _, _) = send(
@@ -858,7 +859,7 @@ async fn saved_picture(app: &Router, token: &str) -> (String, String) {
         app,
         Method::POST,
         &format!("{base}/{id}/exports"),
-        json!({ "sha256": export_sha, "revision": 1, "name": "Iris.tif", "format": "tif" }),
+        json!({ "sha256": export_sha, "revision": 1, "name": "Nebula.tif", "format": "tif" }),
         None,
         Some(token),
     )
@@ -1006,7 +1007,7 @@ async fn studio_files_move_to_a_chosen_folder_and_are_served_from_it() {
     assert_eq!(file["role"], "layer:7f3a/image");
     assert_eq!(file["name"], "nebula.tif");
     assert_eq!(file["sha256"], layer_sha);
-    assert_eq!(record["data"]["exports"][0]["name"], "Iris.tif");
+    assert_eq!(record["data"]["exports"][0]["name"], "Nebula.tif");
     let (status, bytes) = file_bytes(&app, &layer_sha, &token).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(bytes, b"an image a layer shows");
@@ -1027,7 +1028,7 @@ async fn studio_files_move_to_a_chosen_folder_and_are_served_from_it() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(revision["name"], "Iris");
+    assert_eq!(revision["name"], "Nebula");
     // A save after the move lands in the new folder.
     let (status, saved, _) = send(
         &app,
@@ -1134,17 +1135,21 @@ async fn a_move_never_overwrites_a_file_and_a_stopped_move_is_undone_or_finished
     // leaves it.
     let chosen = directory.path().join("tank").join("studio");
     let stop_part_way = || {
-        let mut journal =
-            psf_guard::studio_home::Journal::begin(&journal_path, &default_folder, &chosen, 100)
-                .unwrap();
+        let mut journal = psf_guard_studio_pictures::studio_home::Journal::begin(
+            &journal_path,
+            &default_folder,
+            &chosen,
+            100,
+        )
+        .unwrap();
         let asked = std::cell::Cell::new(0);
         let stop = || {
             asked.set(asked.get() + 1);
             asked.get() > 2
         };
         assert_eq!(
-            psf_guard::studio_home::copy(&mut journal, &stop, &mut |_| {}).unwrap(),
-            psf_guard::studio_home::Copied::Stopped
+            psf_guard_studio_pictures::studio_home::copy(&mut journal, &stop, &mut |_| {}).unwrap(),
+            psf_guard_studio_pictures::studio_home::Copied::Stopped
         );
     };
     stop_part_way();

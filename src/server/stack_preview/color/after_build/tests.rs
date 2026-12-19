@@ -129,7 +129,7 @@ fn a_composition_that_waited_takes_the_newest_stack_of_each_family() {
     let cache = tempfile::tempdir().unwrap();
     let exposed = |filter: &str, index: usize, seconds: f64| {
         let mut group = source_group(filter, index);
-        group.group.exposure_group = Some(crate::server::exposure_groups::ExposureGroup {
+        group.group.exposure_group = Some(psf_guard_core::exposure_groups::ExposureGroup {
             key: format!("{seconds}"),
             label: format!("{seconds} s"),
             min_seconds: Some(seconds),

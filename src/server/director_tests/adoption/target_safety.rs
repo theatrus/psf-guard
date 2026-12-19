@@ -80,7 +80,10 @@ fn link_lone_target(a: &super::activation::Activated, name: &str, ra_degrees: f6
         [],
     )
     .unwrap();
-    let catalog = crate::catalog_identity::read(&a.db).unwrap().unwrap().id;
+    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+        .unwrap()
+        .unwrap()
+        .id;
     a.f.state
         .director
         .as_ref()
@@ -225,7 +228,7 @@ async fn a_retired_single_panel_is_not_read_as_a_mosaic() {
     let row =
         a.db.query_row("SELECT Id FROM project", [], |r| r.get::<_, i32>(0))
             .unwrap();
-    let mosaic = crate::server::mosaic_scope::project_mosaic(&a.db, row).unwrap();
+    let mosaic = psf_guard_director::mosaic_scope::project_mosaic(&a.db, row).unwrap();
     assert!(mosaic.is_none(), "{:?}", mosaic.map(|m| m.panels.len()));
 }
 
@@ -298,7 +301,7 @@ async fn the_library_bands_a_wide_free_row_far_north() {
     let row =
         a.db.query_row("SELECT Id FROM project", [], |r| r.get::<_, i32>(0))
             .unwrap();
-    let mosaic = crate::server::mosaic_scope::project_mosaic(&a.db, row)
+    let mosaic = psf_guard_director::mosaic_scope::project_mosaic(&a.db, row)
         .unwrap()
         .unwrap();
     assert_eq!((mosaic.rows, mosaic.columns), (2, 5));

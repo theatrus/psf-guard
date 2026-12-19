@@ -28,14 +28,14 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::auth_registry::{hash_token, unix_now, AuthRegistry, TokenScope};
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::auth_registry::{hash_token, unix_now, AuthRegistry, TokenScope};
 
-use crate::auth_registry::AccessRole;
 use crate::server::registry_edits::require_registry_path;
 use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
+use psf_guard_core::auth_registry::AccessRole;
 
 /// How long a code waits for approval.
 pub const CONNECT_SECONDS: i64 = 10 * 60;

@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use crate::db::Database;
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_stacking::db::Database;
 
 /// Start an import into one database: a preview runs at once, and a run
 /// that writes queues on the database's import runner. Optional quality
@@ -17,7 +17,7 @@ pub(crate) fn spawn_import_job(
     state: &Arc<AppState>,
     ctx: Arc<DatabaseContext>,
     dirs: Vec<String>,
-    options: crate::commands::import::ImportOptions,
+    options: psf_guard_core::commands::import::ImportOptions,
     backfill: bool,
     fill_metadata: bool,
 ) -> bool {
@@ -28,7 +28,7 @@ pub(crate) fn spawn_import_job_with_trigger(
     state: &Arc<AppState>,
     ctx: Arc<DatabaseContext>,
     dirs: Vec<String>,
-    options: crate::commands::import::ImportOptions,
+    options: psf_guard_core::commands::import::ImportOptions,
     backfill: bool,
     fill_metadata: bool,
     trigger: &str,
@@ -79,7 +79,7 @@ fn start_import_preview(
     state: &Arc<AppState>,
     ctx: Arc<DatabaseContext>,
     dirs: Vec<String>,
-    options: crate::commands::import::ImportOptions,
+    options: psf_guard_core::commands::import::ImportOptions,
 ) -> bool {
     use crate::server::import_job as job;
 
@@ -143,7 +143,7 @@ fn start_import_preview(
 pub(crate) fn run_import(
     state: &Arc<AppState>,
     run: crate::server::import_job::ImportRun,
-    stop: &crate::concurrency::Stop,
+    stop: &psf_stacking::concurrency::Stop,
 ) {
     use crate::server::import_job as job;
 
@@ -267,13 +267,13 @@ pub(crate) fn run_import_blocking(
     autoimport: &crate::server::autoimport::AutoImportScheduler,
     ctx: &DatabaseContext,
     dirs: &[std::path::PathBuf],
-    options: &crate::commands::import::ImportOptions,
+    options: &psf_guard_core::commands::import::ImportOptions,
     claim: crate::server::import_job::Claim,
-    stop: &crate::concurrency::Stop,
+    stop: &psf_stacking::concurrency::Stop,
     stopping: &(dyn Fn() -> bool + Sync),
-) -> anyhow::Result<crate::commands::import::ImportOutcome> {
-    use crate::commands::import as imp;
+) -> anyhow::Result<psf_guard_core::commands::import::ImportOutcome> {
     use crate::server::import_job as job;
+    use psf_guard_core::commands::import as imp;
     use rayon::prelude::*;
 
     // The database's scan rules apply to every import from its folders:
@@ -375,7 +375,7 @@ pub(crate) fn run_import_blocking(
     options.light_filter = light_filter;
     options.match_by_position = ctx.settings.scan_rules.match_by_position;
     options.find_files = walked_names.map(|walked| {
-        crate::renamed_lights::FileFinder::in_folders(
+        psf_guard_core::renamed_lights::FileFinder::in_folders(
             ctx.files.directory_tree_cache.read().unwrap().clone(),
             ctx.image_dir_paths.clone(),
             Some(walked),
@@ -413,7 +413,7 @@ pub(crate) fn fill_missing_star_metadata(
     ctx: &DatabaseContext,
     pending: &[(i32, String, String, Option<String>)],
 ) -> usize {
-    use crate::server::spatial_scan as scan;
+    use psf_guard_quality::spatial_scan as scan;
 
     let patches: Vec<(i32, &String, String, Option<String>)> = pending
         .iter()
@@ -423,15 +423,16 @@ pub(crate) fn fill_missing_star_metadata(
                 *image_id,
                 filename,
                 mapped_source_revision.as_deref(),
-                crate::star_detection::FwhmEvidence::of_metadata(metadata),
+                psf_guard_quality::star_detection::FwhmEvidence::of_metadata(metadata),
             )
             // HocusFocus's stand-in values stay in the scan cache: written
             // into the catalog they would read as N.I.N.A.'s own scale.
             // Hocus Focus as the rig's own detector is the scale its
             // N.I.N.A. records, so its values are written.
             .filter(|entry| {
-                entry.detector == crate::frame_stars::QUALITY_DETECTOR
-                    || entry.detector == crate::frame_stars::PRIMARY_HOCUS_FOCUS_DETECTOR
+                entry.detector == psf_guard_quality::frame_stars::QUALITY_DETECTOR
+                    || entry.detector
+                        == psf_guard_quality::frame_stars::PRIMARY_HOCUS_FOCUS_DETECTOR
             })?;
             scan::star_metrics_metadata_patch(
                 metadata,
@@ -448,14 +449,14 @@ pub(crate) fn fill_missing_star_metadata(
 
     // A dedicated connection: this runs on a blocking scan thread and must
     // not tie up the shared request connection.
-    let mut conn = match crate::scheduler_connection::open_scheduler_connection(&ctx.database_path)
-    {
-        Ok(conn) => conn,
-        Err(e) => {
-            tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
-            return 0;
-        }
-    };
+    let mut conn =
+        match psf_guard_core::scheduler_connection::open_scheduler_connection(&ctx.database_path) {
+            Ok(conn) => conn,
+            Err(e) => {
+                tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
+                return 0;
+            }
+        };
     // Reserve the writer before re-reading upload provenance. This makes the
     // source check and metadata CAS one serializable operation with a remote
     // upload's mapping update and stale-metadata cleanup.
@@ -478,7 +479,7 @@ pub(crate) fn fill_missing_star_metadata(
             return 0;
         }
     };
-    let mapped_sources = match crate::server::remote_upload::mapped_light_sources(
+    let mapped_sources = match psf_guard_core::remote_mappings::mapped_light_sources(
         &transaction,
         &ctx.image_dir_paths,
         images.iter(),

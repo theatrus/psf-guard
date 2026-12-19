@@ -30,7 +30,7 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 
 use super::LineHost;
-use crate::concurrency::Stop;
+use psf_stacking::concurrency::Stop;
 
 /// The longest a sleeping runner thread waits before it looks again, so it
 /// sees a server stop.

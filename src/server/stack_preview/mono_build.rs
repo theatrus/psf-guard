@@ -95,7 +95,7 @@ pub(super) fn solved_orientation(
             .ok()?;
         cached_or_embedded_wcs(ctx, frame, &headers)
     })?;
-    crate::sequence_analysis::field_rotation_from_cd(wcs.cd)
+    psf_guard_quality::sequence_analysis::field_rotation_from_cd(wcs.cd)
 }
 
 /// Put Seiza's choice of reference at the front of every group that will
@@ -126,20 +126,21 @@ pub(super) fn choose_references<S: StackHost>(
             return;
         }
         let priority = job_priority(state.stack_previews().is_automatic(job_id));
-        let budget = crate::concurrency::plan_workers(
+        let budget = psf_stacking::concurrency::plan_workers(
             None,
             worker_policy,
             priority,
-            crate::concurrency::probe_frame_pixels(&group.frames[0].path),
+            psf_stacking::concurrency::probe_frame_pixels(&group.frames[0].path),
         );
         let lease = state.lease_workers(priority, budget.workers);
-        let pool = match crate::concurrency::ComputePool::take("stack-reference", lease.workers) {
-            Ok(pool) => pool,
-            Err(error) => {
-                tracing::warn!("Reference scoring pool: {error}");
-                continue;
-            }
-        };
+        let pool =
+            match psf_stacking::concurrency::ComputePool::take("stack-reference", lease.workers) {
+                Ok(pool) => pool,
+                Err(error) => {
+                    tracing::warn!("Reference scoring pool: {error}");
+                    continue;
+                }
+            };
         let index = group.index;
         let Some(scores) =
             reference::scores(&group.frames, stack_root, &pool, cancel, |done, count| {
@@ -197,11 +198,11 @@ pub(super) fn add_note(note: &mut Option<String>, sentence: &str) {
 /// The core share a build may use: a person's build takes the interactive
 /// share, and an automatic refresh the background share, like the other
 /// work nobody is waiting on.
-pub(super) fn job_priority(automatic: bool) -> crate::concurrency::Priority {
+pub(super) fn job_priority(automatic: bool) -> psf_stacking::concurrency::Priority {
     if automatic {
-        crate::concurrency::Priority::Background
+        psf_stacking::concurrency::Priority::Background
     } else {
-        crate::concurrency::Priority::Interactive
+        psf_stacking::concurrency::Priority::Interactive
     }
 }
 
@@ -389,7 +390,7 @@ pub(super) struct GroupJob<'a> {
     /// Which passes run on the GPU, for every channel of the build.
     gpu: super::StackGpu,
     order: snr::StackFrameOrder,
-    worker_policy: &'a crate::concurrency::WorkerPolicy,
+    worker_policy: &'a psf_stacking::concurrency::WorkerPolicy,
     cancel: &'a Stop,
 }
 
@@ -416,23 +417,23 @@ pub(super) fn run_group<S: StackHost>(
     // Read for each channel: a build adopted part way takes the person's
     // share from its next channel on.
     let priority = job_priority(state.stack_previews().is_automatic(job_id));
-    let available_memory = crate::concurrency::available_memory_bytes();
+    let available_memory = psf_stacking::concurrency::available_memory_bytes();
     let reference_path = &group
         .frames
         .first()
         .ok_or_else(|| "Stack group has no input frames".to_string())?
         .path;
-    let budget = crate::concurrency::plan_workers(
+    let budget = psf_stacking::concurrency::plan_workers(
         None,
         worker_policy,
         priority,
-        crate::concurrency::probe_frame_pixels(reference_path),
+        psf_stacking::concurrency::probe_frame_pixels(reference_path),
     );
     // Held until the group is built: its workers come out of the budget the
     // other jobs of this priority share.
     let lease = state.lease_workers(priority, budget.workers);
     let threads = execution::ThreadBudget::from_total(lease.workers);
-    let pool = crate::concurrency::ComputePool::take("stack-preview", lease.workers)
+    let pool = psf_stacking::concurrency::ComputePool::take("stack-preview", lease.workers)
         .map_err(|error| error.to_string())?;
     tracing::info!(
         job_id,
@@ -454,7 +455,7 @@ pub(super) fn run_group<S: StackHost>(
     // timeout as every other and the same in-place upgrade of PSF Guard's
     // tables. Opening it raw is how a stack came to read a catalog whose
     // calibration tables predated a column the query names.
-    let calibration_conn = crate::scheduler_connection::open_scheduler_connection(
+    let calibration_conn = psf_guard_core::scheduler_connection::open_scheduler_connection(
         ctx.catalog().database_path.as_str(),
     )
     .map_err(|error| format!("Opening calibration catalog: {error}"))?;
@@ -472,7 +473,7 @@ pub(super) fn run_group<S: StackHost>(
         let state = Arc::clone(state);
         let job_id = job_id.to_string();
         let index = group.index;
-        crate::calibration::MasterBuildWatch {
+        psf_stacking::calibration::MasterBuildWatch {
             report: Some(Arc::new(move |progress| {
                 state.stack_previews().update(&job_id, |job| {
                     job.groups[index].calibration_progress = Some(progress);
@@ -632,7 +633,7 @@ pub(super) fn run_group<S: StackHost>(
                 .map(|status| status.frames.clone())
         })
         .unwrap_or_default();
-    let stack_here = |pool: &crate::concurrency::ComputePool,
+    let stack_here = |pool: &psf_stacking::concurrency::ComputePool,
                       checkpoint: Option<resume::ResumeState>| {
         let mut events = CardEvents {
             state,
@@ -720,7 +721,7 @@ pub(super) fn run_group<S: StackHost>(
                 &mut events,
             );
             let lease = state.lease_workers(priority, budget.workers);
-            let pool = crate::concurrency::ComputePool::take("stack-preview", lease.workers)
+            let pool = psf_stacking::concurrency::ComputePool::take("stack-preview", lease.workers)
                 .map_err(|error| error.to_string())?;
             let integrated = match remote {
                 Ok(outcome) => outcome,
@@ -735,7 +736,7 @@ pub(super) fn run_group<S: StackHost>(
                 ) if state
                     .workers()
                     .board
-                    .placement(crate::remote_work::protocol::TaskKind::StackChannel)
+                    .placement(psf_guard_workers::remote_work::protocol::TaskKind::StackChannel)
                     .allows(true) =>
                 {
                     tracing::warn!(job_id, "{message}; this server stacks the channel");
@@ -794,7 +795,7 @@ pub(super) fn run_group<S: StackHost>(
         .is_some()
         .then(|| seiza_image_io::read_header(&outputs.fits).ok())
         .flatten()
-        .and_then(|header| crate::comet::StackedComet::from_cards(&header.cards));
+        .and_then(|header| psf_stacking::comet::StackedComet::from_cards(&header.cards));
     state.stack_previews().update(job_id, |job| {
         let status = &mut job.groups[group.index];
         status.snr = Some(built.progressive);
@@ -1067,12 +1068,12 @@ pub(super) fn cached_or_embedded_wcs(
         .and_then(|analysis| analysis.solution)
     {
         return Some((
-            crate::astrometry::wcs_from_response(&solution.wcs),
+            psf_guard_quality::astrometry::wcs_from_response(&solution.wcs),
             "cached_pixel_solve".into(),
         ));
     }
-    let embedded =
-        crate::astrometry_headers::FitsAstrometryHeaders::from_headers(headers).embedded_wcs?;
+    let embedded = psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_headers(headers)
+        .embedded_wcs?;
     let value = embedded.value;
     Some((
         seiza::Wcs {
@@ -1099,7 +1100,7 @@ fn place_comet<S: StackHost>(
     let catalog = state.astrometry().minor_body_catalog().map_err(|error| {
         format!("Stacking on {name} needs the Seiza minor-body catalog: {error}")
     })?;
-    let body = crate::comet::find(&catalog, &name)?;
+    let body = psf_stacking::comet::find(&catalog, &name)?;
     let reference = &group.frames[0];
     let headers = seiza_image_io::read_header(&reference.path)
         .map(|header| header.cards)
@@ -1112,7 +1113,7 @@ fn place_comet<S: StackHost>(
         .iter()
         .filter_map(|frame| frame.acquired_date)
         .collect::<Vec<_>>();
-    let placed = crate::comet::track_on_reference(body, &wcs, &headers, &times)?;
+    let placed = psf_stacking::comet::track_on_reference(body, &wcs, &headers, &times)?;
     tracing::info!(
         comet = %name,
         nucleus_x = placed.nucleus.0,
@@ -1161,7 +1162,7 @@ pub(super) fn resolve_stack_wcs<S: StackHost>(
         )
     })?;
     Ok((
-        crate::astrometry::wcs_from_response(&solution.wcs),
+        psf_guard_quality::astrometry::wcs_from_response(&solution.wcs),
         "stack_reference_solve".into(),
     ))
 }

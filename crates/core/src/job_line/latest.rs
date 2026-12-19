@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::LineHost;
-use crate::concurrency::Stop;
+use psf_stacking::concurrency::Stop;
 
 /// What marks a run as a person's work while it lives: the host's
 /// interactive job guard, of whatever type the host uses.

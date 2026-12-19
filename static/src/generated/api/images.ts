@@ -10,11 +10,10 @@ import type { StarSource } from './stacking';
 
 /**
  * Scoring overrides (penalty scales and absolute reject limits) for
- * endpoints that score without the full sequence query (the per-image
- * quality context). Same semantics as the matching fields on
- * [`SequenceAnalysisQuery`], which converts into this via
- * [`SequenceAnalysisQuery::scoring_overrides`] so both endpoints apply
- * overrides through one method.
+ * endpoints that score without the full sequence query, such as the
+ * per-image quality context. The fields mean what the matching fields of
+ * the server's `SequenceAnalysisQuery` mean; its `scoring_overrides`
+ * converts to this type, so both endpoints apply overrides the same way.
  */
 export type PenaltyScaleParams = {
   penalty_satellite?: number;
@@ -432,7 +431,7 @@ export type Image = {
   acquired_date: number | null;
   /**
    * The observing night the light belongs to, `YYYY-MM-DD`, split at its
-   * rig's local noon ([`crate::calibration::LightNights`]). Absent for a
+   * rig's local noon ([`psf_stacking::calibration::LightNights`]). Absent for a
    * light with no capture time, and from the single-image view.
    */
   night?: string;

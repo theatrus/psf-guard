@@ -1,5 +1,5 @@
-use crate::directory_tree::DirectoryTree;
 use anyhow::Result;
+use psf_stacking::directory_tree::DirectoryTree;
 use serde_json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -151,7 +151,7 @@ pub struct ImageInfo {
 
 /// Read metadata from a FITS file
 pub fn read_fits_metadata(path: &Path) -> Result<FitsMetadata> {
-    let fits = crate::image_io::open(path)
+    let fits = psf_studio_core::image_io::open(path)
         .map_err(|e| anyhow::anyhow!("Failed to open image file {}: {:?}", path.display(), e))?;
 
     let filename = path

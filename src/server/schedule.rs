@@ -1,38 +1,15 @@
-//! Work the server does on a timer: automatic imports, Target Scheduler
-//! syncs, backups, the job journal, the refresh scheduler and the other
-//! periodic checks.
+//! Tests of the server's timers, run through `psf_guard_core::schedule::every` on
+//! the server's own state: automatic imports, Target Scheduler syncs,
+//! backups, the job journal and the other periodic checks.
 //!
-//! [`every`] runs each on its timer until the server stops. Each run is a
-//! task of its own: a run that panics is logged, and the next runs on time,
-//! where a panic used to end the loop for good. The timer wakes as soon as
-//! the server stops, and holds the server state weakly, so a state the
-//! desktop app replaced is not kept alive by its timers.
-//!
-//! The work a run starts belongs on the job machinery: a run decides what
-//! is due and asks a catalog job or a line for it.
+//! Each run is a task of its own: a run that panics is logged, and the next
+//! runs on time. The timer wakes as soon as the server stops, and holds the
+//! server state weakly, so a state the desktop app replaced is not kept
+//! alive by its timers.
 
-use crate::job_line::LineHost;
-#[cfg(test)]
 use crate::server::state::AppState;
-use std::future::Future;
+use psf_guard_core::schedule::{every, Every};
 use std::sync::Arc;
-
-use crate::schedule::{every_until, Every};
-
-/// Run `run` on the `when` timer until the server stops or its state is
-/// dropped. `name` identifies the timer in the log, as "automatic import".
-pub fn every<H: LineHost, F, Fut>(
-    state: &Arc<H>,
-    name: &'static str,
-    when: Every,
-    run: F,
-) -> tokio::task::JoinHandle<()>
-where
-    F: FnMut(Arc<H>) -> Fut + Send + 'static,
-    Fut: Future<Output = ()> + Send + 'static,
-{
-    every_until(state, state.shutdown(), name, when, run)
-}
 
 #[cfg(test)]
 mod tests {

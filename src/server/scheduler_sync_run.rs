@@ -5,13 +5,13 @@ use anyhow::Context as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use crate::concurrency::Stop;
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
-use crate::scheduler_sync::*;
 use crate::server::database_context::{error_has_sqlite_failure, error_is_sqlite_contention};
 use crate::server::registry_edits::require_registry_path;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_guard_core::scheduler_sync::*;
+use psf_stacking::concurrency::Stop;
 
 pub(crate) async fn execute_scheduler_sync(
     state: &Arc<AppState>,
@@ -205,7 +205,7 @@ struct SyncRun {
     /// The destination fingerprint a preview recorded.
     fingerprint: Option<String>,
     /// Frames the sync inserted or updated, whose files may arrive later.
-    changed_images: Vec<crate::commands::sync::ChangedAcquiredImage>,
+    changed_images: Vec<psf_guard_core::commands::sync::ChangedAcquiredImage>,
     /// GUIDs of the destination projects the sync deleted because the
     /// source catalog deleted them.
     deleted_projects: Vec<String>,
@@ -220,7 +220,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
     req: SchedulerSyncRequest,
     guard_mode: SyncGuardMode,
 ) -> Result<(SchedulerSyncResponse, Option<String>), AppError> {
-    use crate::commands::sync::{
+    use psf_guard_core::commands::sync::{
         parse_status, sync_grades, sync_grades_in_transaction, sync_planning,
         sync_planning_in_transaction, sync_pull, sync_pull_in_transaction, PlanningOptions,
         PullOptions, SyncGradesOptions,
@@ -236,21 +236,21 @@ pub(crate) async fn execute_scheduler_sync_paths(
             "A planning guard requires a planning transfer.".into(),
         ));
     }
-    let fingerprint_queries = crate::scheduler_sync::fingerprint_queries(&req);
+    let fingerprint_queries = psf_guard_core::scheduler_sync::fingerprint_queries(&req);
     // A planning push into a registered catalog writes a PSF Guard catalog,
     // which records a project it deletes as a tombstone. A push into a
     // Target Scheduler file (a `ts:` connection, Director file delivery)
     // writes no PSF Guard table there.
     let destination_is_catalog = state.get_database(&destination_id).is_some();
     let planning_destination = if destination_is_catalog && !scoped_planning {
-        crate::commands::sync::SyncDestination::Catalog
+        psf_guard_core::commands::sync::SyncDestination::Catalog
     } else {
-        crate::commands::sync::SyncDestination::Scheduler
+        psf_guard_core::commands::sync::SyncDestination::Scheduler
     };
     // What keeps the sync from deleting a project its source deleted. A
     // grade push deletes nothing.
     let deletions = if matches!(req.kind, SchedulerSyncKind::PushGrades) {
-        crate::commands::sync::SourceDeletionRules::default()
+        psf_guard_core::commands::sync::SourceDeletionRules::default()
     } else {
         // A `ts:<slug>` connection is the rig file of catalog `<slug>`,
         // whose projects Planning links: its collaborations protect them.
@@ -284,7 +284,9 @@ pub(crate) async fn execute_scheduler_sync_paths(
     let flats_before = if !dry_run && matches!(kind, SchedulerSyncKind::Pull) {
         let path = destination_path.display().to_string();
         tokio::task::spawn_blocking(move || {
-            crate::server::flat_measure::rig_state_at(&crate::catalog::CatalogKey::of(&path))
+            crate::server::flat_measure::rig_state_at(&psf_guard_core::catalog::CatalogKey::of(
+                &path,
+            ))
         })
         .await
         .ok()
@@ -319,7 +321,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
 
         let run = |transaction: Option<&Transaction<'_>>| -> anyhow::Result<(
             SchedulerSyncResponse,
-            Vec<crate::commands::sync::ChangedAcquiredImage>,
+            Vec<psf_guard_core::commands::sync::ChangedAcquiredImage>,
             Vec<String>,
         )> {
             let (response, changed_image_ids, deleted_projects) = match kind {
@@ -492,9 +494,15 @@ pub(crate) async fn execute_scheduler_sync_paths(
 
         let fingerprint = |destination: &Connection| {
             if scoped_planning {
-                crate::scheduler_sync::planning_destination_fingerprint(&source, destination)
+                psf_guard_core::scheduler_sync::planning_destination_fingerprint(
+                    &source,
+                    destination,
+                )
             } else {
-                crate::scheduler_sync::connection_fingerprint(destination, &fingerprint_queries)
+                psf_guard_core::scheduler_sync::connection_fingerprint(
+                    destination,
+                    &fingerprint_queries,
+                )
             }
         };
         match guard_mode {
@@ -606,7 +614,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
                 let _ = tokio::task::spawn_blocking(move || {
                     crate::server::flat_measure::queue_change(
                         &state,
-                        &crate::catalog::CatalogKey::of(&path),
+                        &psf_guard_core::catalog::CatalogKey::of(&path),
                         flats_before.as_ref(),
                         new_lights,
                     )
@@ -630,8 +638,9 @@ pub(crate) fn sync_endpoint_paths(
     }
     let local = state.get_database(local_db_id).ok_or(AppError::NotFound)?;
     let peer_path = if let Some(owner) = request.peer_db_id.strip_prefix("ts:") {
-        let registry = crate::db_registry::DbRegistry::load_or_init(&require_registry_path(state)?)
-            .map_err(|e| AppError::InternalError(e.to_string()))?;
+        let registry =
+            psf_guard_core::db_registry::DbRegistry::load_or_init(&require_registry_path(state)?)
+                .map_err(|e| AppError::InternalError(e.to_string()))?;
         let settings = registry
             .find(owner)
             .and_then(|e| e.ts_sync.as_ref())

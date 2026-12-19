@@ -134,15 +134,15 @@ pub struct GenerationStatusRequest {
 #[derive(Debug, Serialize)]
 pub struct GenerationStatusBatch {
     /// Parallel to the request's `requests`.
-    pub statuses: Vec<crate::server::preview_queue::GenerationStatus>,
+    pub statuses: Vec<psf_guard_core::preview_generation::GenerationStatus>,
 }
 
 pub(super) const MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH: usize = 8;
 
 pub(super) struct GenerationStatusLookup<'a> {
-    images: &'a HashMap<i32, crate::models::AcquiredImage>,
+    images: &'a HashMap<i32, psf_stacking::models::AcquiredImage>,
     target_names: &'a HashMap<i32, String>,
-    mapped_sources: &'a crate::server::remote_upload::MappedLightSources,
+    mapped_sources: &'a psf_guard_core::remote_mappings::MappedLightSources,
 }
 
 pub(super) fn consume_delayed_batch_probe(
@@ -182,9 +182,9 @@ pub async fn post_generation_status(
     // terminal.
     let ids: Vec<i32> = req.requests.iter().map(|r| r.image_id).collect();
     let (images_by_id, target_names, mapped_sources): (
-        HashMap<i32, crate::models::AcquiredImage>,
+        HashMap<i32, psf_stacking::models::AcquiredImage>,
         HashMap<i32, String>,
-        crate::server::remote_upload::MappedLightSources,
+        psf_guard_core::remote_mappings::MappedLightSources,
     ) = {
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
@@ -192,7 +192,7 @@ pub async fn post_generation_status(
         let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
         let target_ids: Vec<i32> = images.iter().map(|i| i.target_id).collect();
         let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
-        let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             images.iter(),
@@ -257,8 +257,9 @@ pub(super) fn status_for_item(
     lookup: &GenerationStatusLookup<'_>,
     delayed_probe: crate::server::database_context::DelayedFileProbe,
     canonical_roots: &mut Option<Vec<PathBuf>>,
-) -> crate::server::preview_queue::GenerationStatus {
-    use crate::server::preview_queue::{GenJob, GenKind, GenerationState, GenerationStatus};
+) -> psf_guard_core::preview_generation::GenerationStatus {
+    use crate::server::preview_queue::{GenJob, GenKind};
+    use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
 
     let err = |msg: &str| GenerationStatus {
         state: GenerationState::Error,
@@ -353,7 +354,7 @@ pub(super) fn status_for_item(
                     GenKind::Preview {
                         midtone,
                         shadow,
-                        max_dimensions: crate::server::preview_queue::max_dimensions_for_size(
+                        max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(
                             &size,
                         ),
                         color,
@@ -460,10 +461,10 @@ pub async fn get_psf_visualization(
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(options): Query<PsfMultiOptions>,
 ) -> Result<impl IntoResponse, AppError> {
-    use crate::commands::visualize_psf_multi_common::create_psf_multi_image;
-    use crate::image_analysis::FitsImage;
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::{ColorType, ImageEncoder};
+    use psf_guard_core::commands::visualize_psf_multi_common::create_psf_multi_image;
+    use psf_guard_quality::image_analysis::FitsImage;
     use seiza_stars::psf_fitting::PSFType;
 
     // Get image metadata from database

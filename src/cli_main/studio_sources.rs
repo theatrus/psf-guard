@@ -5,7 +5,7 @@ use std::time::Instant;
 use crate::server::stack_preview::color::{StackColorRole, StackColorSource};
 use crate::server::stack_preview::studio_sources::{RegisteredChannels, Server};
 use crate::server::workers::Workers;
-use crate::studio::Document;
+use psf_studio_core::studio::Document;
 
 pub struct StudioSourcesOptions {
     pub server: String,
@@ -120,8 +120,8 @@ fn title_of_sources(folder: &Path) -> String {
     folder
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
-        .filter(|stem| !crate::studio::is_generated_name(stem))
-        .unwrap_or_else(|| crate::studio::UNTITLED_PICTURE.to_string())
+        .filter(|stem| !psf_studio_core::studio::is_generated_name(stem))
+        .unwrap_or_else(|| psf_studio_core::studio::UNTITLED_PICTURE.to_string())
 }
 
 /// A sources folder's plate solve of its first stack, which the crate PSF
@@ -200,7 +200,7 @@ pub fn studio_files(options: StudioFilesOptions) -> Result<()> {
 
     // The first file is the grid every channel is registered to. Its own
     // pixels are solved, so color calibration can find Gaia's stars on it.
-    let frame = crate::image_io::open_linear_frame(&first)
+    let frame = psf_studio_core::image_io::open_linear_frame(&first)
         .with_context(|| format!("reading {}", first.display()))?;
     // The picture is named after what the first file shows, or the file.
     let title = psf_studio_core::prepare::picture_title(&frame.headers, &first);
@@ -692,9 +692,12 @@ mod tests {
 
     #[test]
     fn every_provider_has_the_tool_step_studio_gives_it() {
-        use crate::remote_work::steps::{Category, PROVIDERS};
-        use crate::studio::flow_operations as op;
-        assert_eq!(crate::studio::TOOL_PROVIDERS.len(), PROVIDERS.len());
+        use psf_guard_workers::remote_work::steps::{Category, PROVIDERS};
+        use psf_studio_core::studio::flow_operations as op;
+        assert_eq!(
+            psf_studio_core::studio::TOOL_PROVIDERS.len(),
+            PROVIDERS.len()
+        );
         for provider in PROVIDERS {
             let wanted = match provider.category {
                 Category::Background => op::BACKGROUND,
@@ -704,7 +707,7 @@ mod tests {
             };
             assert_eq!(provider.category.label(), wanted);
             assert_eq!(
-                crate::studio::tool_operation(provider.key),
+                psf_studio_core::studio::tool_operation(provider.key),
                 wanted,
                 "{}",
                 provider.key

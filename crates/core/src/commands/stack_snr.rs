@@ -102,7 +102,7 @@ fn accumulate(
 ) -> Result<(Vec<snr::SnrPoint>, Vec<f64>)> {
     use seiza_stacking::{FrameDisposition, LiveStacker, NormalizationMode, StackOptions};
 
-    let reference = crate::image_io::open_linear_frame(&candidates[0].path)
+    let reference = psf_studio_core::image_io::open_linear_frame(&candidates[0].path)
         .map_err(|error| anyhow::anyhow!("Opening the reference frame: {error:?}"))?;
     let mut stacker = LiveStacker::new(
         reference,
@@ -116,7 +116,7 @@ fn accumulate(
     .map_err(|error| anyhow::anyhow!("Starting the stack: {error}"))?;
 
     let pipeline = seiza_stacking::PipelineOptions {
-        normalized_full_scale: Some(crate::image_io::NORMALIZED_FULL_SCALE),
+        normalized_full_scale: Some(psf_studio_core::image_io::NORMALIZED_FULL_SCALE),
         ..seiza_stacking::PipelineOptions::default()
     };
     let mut points = Vec::new();
@@ -199,7 +199,7 @@ fn score_frames(candidates: &mut [Candidate], threads: Option<usize>) -> Result<
 
     let frame_pixels = candidates
         .first()
-        .and_then(|candidate| crate::concurrency::probe_frame_pixels(&candidate.path));
+        .and_then(|candidate| psf_stacking::concurrency::probe_frame_pixels(&candidate.path));
     let budget = quality_worker_budget(threads, frame_pixels);
     println!(
         "Detecting stars in {} frames with {} worker(s) — {}",
@@ -213,7 +213,9 @@ fn score_frames(candidates: &mut [Candidate], threads: Option<usize>) -> Result<
         .context("Building the detection pool")?;
     pool.install(|| {
         candidates.par_iter_mut().for_each(|candidate| {
-            let Ok(image) = crate::image_analysis::FitsImage::from_file(&candidate.path) else {
+            let Ok(image) =
+                psf_guard_quality::image_analysis::FitsImage::from_file(&candidate.path)
+            else {
                 return;
             };
             let params = seiza_stars::hocus_focus_star_detection::HocusFocusParams::default();
@@ -241,11 +243,11 @@ fn score_frames(candidates: &mut [Candidate], threads: Option<usize>) -> Result<
 fn quality_worker_budget(
     requested: Option<usize>,
     frame_pixels: Option<usize>,
-) -> crate::concurrency::WorkerBudget {
-    crate::concurrency::plan_workers(
+) -> psf_stacking::concurrency::WorkerBudget {
+    psf_stacking::concurrency::plan_workers(
         requested,
-        &crate::concurrency::WorkerPolicy::all_cores(),
-        crate::concurrency::Priority::Interactive,
+        &psf_stacking::concurrency::WorkerPolicy::all_cores(),
+        psf_stacking::concurrency::Priority::Interactive,
         frame_pixels,
     )
 }
@@ -330,7 +332,7 @@ fn collect_frames(paths: &[String]) -> Result<Vec<PathBuf>> {
         let path = Path::new(path);
         if path.is_dir() {
             walk(path, &mut found)?;
-        } else if crate::image_io::is_image_path(path) {
+        } else if psf_studio_core::image_io::is_image_path(path) {
             found.push(path.to_path_buf());
         } else {
             bail!("{} is not a frame this tool reads", path.display());
@@ -350,7 +352,7 @@ fn walk(directory: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
             .path();
         if path.is_dir() {
             walk(&path, found)?;
-        } else if crate::image_io::is_image_path(&path) {
+        } else if psf_studio_core::image_io::is_image_path(&path) {
             found.push(path);
         }
     }

@@ -19,11 +19,11 @@ pub(super) fn run_move_rejects(args: MoveRejectsArgs) -> Result<()> {
         verbose,
         calibration,
     } = args;
-    use crate::commands::reject_archive::{
+    use psf_guard_core::commands::reject_archive::{
         ensure_archive_schema, move_rejects, require_target_scheduler_guid, resolve_config,
         MoveRejectsOptions,
     };
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
     use std::path::PathBuf;
 
     let registry_path = match registry {
@@ -50,7 +50,9 @@ pub(super) fn run_move_rejects(args: MoveRejectsArgs) -> Result<()> {
     let conn = Connection::open(&entry.db_path)
         .with_context(|| format!("opening database at {}", entry.db_path))?;
     if calibration {
-        use crate::commands::calibration_archive::{ensure_schema, move_kept_out, MoveOptions};
+        use psf_guard_core::commands::calibration_archive::{
+            ensure_schema, move_kept_out, MoveOptions,
+        };
         if !dry_run {
             ensure_schema(&conn)?;
         }
@@ -130,10 +132,10 @@ pub(super) fn run_restore_rejects(args: RestoreRejectsArgs) -> Result<()> {
         verbose,
         calibration,
     } = args;
-    use crate::commands::reject_archive::{
+    use psf_guard_core::commands::reject_archive::{
         require_target_scheduler_guid, restore_rejects, RestoreRejectsOptions,
     };
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
     use std::path::PathBuf;
 
     let registry_path = match registry {
@@ -153,7 +155,7 @@ pub(super) fn run_restore_rejects(args: RestoreRejectsArgs) -> Result<()> {
     let conn = Connection::open(&entry.db_path)
         .with_context(|| format!("opening database at {}", entry.db_path))?;
     if calibration {
-        use crate::commands::calibration_archive::{restore, RestoreOptions};
+        use psf_guard_core::commands::calibration_archive::{restore, RestoreOptions};
         let summary = restore(
             &conn,
             &RestoreOptions {
@@ -210,7 +212,7 @@ pub(super) fn run_remove_rejects(args: RemoveRejectsArgs) -> Result<()> {
         cache_dir,
         registry,
     } = args;
-    use crate::commands::reject_removal::{self, PlanOptions, Scope};
+    use psf_guard_core::commands::reject_removal::{self, PlanOptions, Scope};
     let (registry_path, entry) = removal_entry(registry, &db)?;
     let conn = Connection::open(&entry.db_path)
         .with_context(|| format!("opening database at {}", entry.db_path))?;
@@ -302,7 +304,7 @@ pub(super) fn run_restore_removed(args: RestoreRemovedArgs) -> Result<()> {
         cache_dir,
         registry,
     } = args;
-    use crate::commands::reject_removal::{self, RestoreSelection};
+    use psf_guard_core::commands::reject_removal::{self, RestoreSelection};
     if batch.is_none() && guid.is_empty() {
         anyhow::bail!("Give a --batch or at least one --guid to restore.");
     }
@@ -358,7 +360,7 @@ pub(super) fn run_list_removed(db: String, registry: Option<String>) -> Result<(
             .map(|at| at.format("%Y-%m-%d").to_string())
             .unwrap_or_default()
     };
-    let batches = crate::commands::reject_removal::batches(&conn)?;
+    let batches = psf_guard_core::commands::reject_removal::batches(&conn)?;
     if batches.is_empty() {
         println!("Nothing has been removed from {db}.");
     }
@@ -390,7 +392,7 @@ pub(super) fn run_purge_removed(
     let (_, entry) = removal_entry(registry, &db)?;
     let conn = Connection::open(&entry.db_path)
         .with_context(|| format!("opening database at {}", entry.db_path))?;
-    let report = crate::commands::reject_removal::purge(
+    let report = psf_guard_core::commands::reject_removal::purge(
         &conn,
         batch.as_deref(),
         chrono::Utc::now().timestamp(),
@@ -408,8 +410,10 @@ pub(super) fn run_empty_reject_trash(db: String, registry: Option<String>) -> Re
     let (_, entry) = removal_entry(registry, &db)?;
     let conn = Connection::open(&entry.db_path)
         .with_context(|| format!("opening database at {}", entry.db_path))?;
-    let report =
-        crate::commands::reject_removal::empty_trash(&conn, chrono::Utc::now().timestamp())?;
+    let report = psf_guard_core::commands::reject_removal::empty_trash(
+        &conn,
+        chrono::Utc::now().timestamp(),
+    )?;
     for problem in &report.problems {
         println!("KEPT    {problem}");
     }
@@ -465,8 +469,8 @@ pub(super) fn run_filter_rejected(args: FilterRejectedArgs) -> Result<()> {
 pub(super) fn removal_entry(
     registry: Option<String>,
     db: &str,
-) -> Result<(std::path::PathBuf, crate::db_registry::DbEntry)> {
-    use crate::db_registry::DbRegistry;
+) -> Result<(std::path::PathBuf, psf_guard_core::db_registry::DbEntry)> {
+    use psf_guard_core::db_registry::DbRegistry;
     let registry_path = match registry {
         Some(path) => std::path::PathBuf::from(path),
         None => DbRegistry::default_path().context("resolving default registry path")?,

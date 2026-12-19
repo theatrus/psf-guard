@@ -3,8 +3,6 @@
 //! chooses where the cache, stacks and calibration masters go from the next
 //! start on.
 
-use crate::config::{FolderSource, StorageKind};
-use crate::db_registry::{DbRegistry, StorageSettings};
 use crate::server::cache_budget::{self, VolumeReport};
 use crate::server::registry_edits::{
     require_database_management_allowed, require_registry_path, update_registry,
@@ -14,6 +12,8 @@ use crate::server::storage::relocate::{overlaps, same_folder};
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::config::{FolderSource, StorageKind};
+use psf_guard_core::db_registry::{DbRegistry, StorageSettings};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 

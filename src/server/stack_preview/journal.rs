@@ -14,7 +14,7 @@ use super::color::StackColorRequest;
 use super::{StackPreviewJob, StackPreviewRequest};
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
-use crate::server::wbpp_run::StartWbppRunRequest;
+use psf_guard_core::commands::export::wbpp::StartWbppRunRequest;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -495,10 +495,10 @@ pub fn spawn_writer<S: StackHost>(state: Arc<S>) {
     };
     // The journal last written, which a run compares the current one with.
     let last = Arc::new(Mutex::new(read(&path).unwrap_or_default()));
-    crate::server::schedule::every(
+    psf_guard_core::schedule::every(
         &state,
         "job journal",
-        crate::schedule::Every::period(WRITE_INTERVAL),
+        psf_guard_core::schedule::Every::period(WRITE_INTERVAL),
         move |state| {
             let (path, last) = (path.clone(), Arc::clone(&last));
             async move {

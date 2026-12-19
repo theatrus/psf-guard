@@ -2,7 +2,7 @@
 //! sync routes. Running a sync is in `server::scheduler_sync_run`.
 
 use super::*;
-use crate::concurrency::Stop;
+use psf_stacking::concurrency::Stop;
 
 /// `POST /api/databases/{db_id}/sync` — preview or run one safe scheduler
 /// database sync. The path database is the local working copy. A pull reads
@@ -51,7 +51,7 @@ pub async fn preview_sync_database_route(
         db_id.clone(),
         sync_preview_label(&state, &request),
     );
-    let replaced = |run: &crate::job_line::latest::LatestRun<String>| {
+    let replaced = |run: &psf_guard_core::job_line::latest::LatestRun<String>| {
         (!run.is_latest())
             .then(|| AppError::Conflict("A newer preview of this sync replaced this one.".into()))
     };

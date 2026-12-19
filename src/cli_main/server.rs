@@ -143,8 +143,8 @@ pub(super) fn run_server(args: ServerArgs) -> Result<()> {
         director_meta,
         allow_anonymous_access,
     } = args;
-    use crate::config::Config;
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::config::Config;
+    use psf_guard_core::db_registry::DbRegistry;
     use std::path::PathBuf;
 
     // 1) Resolve and load the database registry.
@@ -221,8 +221,8 @@ pub(super) fn run_server(args: ServerArgs) -> Result<()> {
     let site_banner = app_config.get_site_banner()?;
     let forecasts = app_config.get_forecasts()?;
     let auth_registry_path =
-        crate::auth_registry::AuthRegistry::path_for_database_registry(&registry_path);
-    let auth_registry = crate::auth_registry::AuthRegistry::load(&auth_registry_path)
+        psf_guard_core::auth_registry::AuthRegistry::path_for_database_registry(&registry_path);
+    let auth_registry = psf_guard_core::auth_registry::AuthRegistry::load(&auth_registry_path)
         .with_context(|| {
             format!(
                 "loading browser users from {}",
@@ -238,7 +238,7 @@ pub(super) fn run_server(args: ServerArgs) -> Result<()> {
     // This edits the in-memory list only — the registry on disk keeps
     // whatever the desktop Settings panel put there.
     let mut databases = db_registry.databases.clone();
-    let remote_access = crate::config::apply_remote_access(
+    let remote_access = psf_guard_core::config::apply_remote_access(
         &mut databases,
         &app_config.remote_sync,
         &app_config.remote_upload,
@@ -288,7 +288,7 @@ pub(super) fn run_backup(args: BackupArgs) -> Result<()> {
         config,
         director_meta,
     } = args;
-    crate::commands::backup::run(crate::commands::backup::BackupArgs {
+    psf_guard_backup::command::run(psf_guard_backup::command::BackupArgs {
         destination: destination.into(),
         scope,
         include_secrets,
@@ -306,7 +306,7 @@ pub(super) fn run_calibration(action: CalibrationCommand) -> Result<()> {
             db,
             dry_run,
             map_prefix,
-        } => crate::commands::calibration_repair::repair_duplicates(
+        } => psf_guard_core::commands::calibration_repair::repair_duplicates(
             Path::new(&db),
             dry_run,
             map_prefix.as_deref(),
@@ -325,7 +325,7 @@ pub(super) fn run_flat_groups(args: FlatGroupsArgs) -> Result<()> {
         lights,
         fresh,
     } = args;
-    crate::commands::flat_groups::run(
+    psf_guard_core::commands::flat_groups::run(
         Path::new(&catalog),
         Path::new(&work),
         &images,

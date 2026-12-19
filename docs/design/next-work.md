@@ -82,6 +82,23 @@ The sixth round, proposed on 2026-12-18: an issue filed that day. See
 |---|---|---|
 | 33 | [Act on many calibration frames at once](#act-on-many-calibration-frames-at-once) ([#1335](https://github.com/theatrus/psf-guard/issues/1335)) | Done (2026-12-18, [#1347](https://github.com/theatrus/psf-guard/pull/1347)): all three steps, no file deletion |
 
+The seventh round, asked for on 2026-12-18.
+
+| # | Item | Status |
+|---|---|---|
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Proposed (2026-12-18); follows item 10 |
+
+The eighth round, asked for on 2026-12-19: the structural work, done in
+this order after item 10's last step.
+
+| # | Item | Status |
+|---|---|---|
+| 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures` |
+| 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
+| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Proposed (2026-12-19); extends item 16 |
+| 38 | [Small traits between the crates](#small-traits-between-the-crates) | Proposed (2026-12-19) |
+| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19) |
+
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
 
@@ -126,8 +143,8 @@ module's shared types and re-exports, and its parts are files under
 `<part>/tests.rs`, and the helpers that several parts' tests share are in
 `calibration/tests.rs`.
 
-`crates/core/src/sequence_analysis.rs` was 8,349 lines. It now holds the types its parts
-share and the re-exports. Its parts are files under `crates/core/src/sequence_analysis/`:
+`crates/quality/src/sequence_analysis.rs` was 8,349 lines. It now holds the types its parts
+share and the re-exports. Its parts are files under `crates/quality/src/sequence_analysis/`:
 `analyzer`, `astrometry`, `config`, `issues`, `limits`, `metadata`, `overlay`,
 `pointing`, `scoring`, `stars`, `target_context` and `temporal`. Each part's
 tests are in `<part>/tests.rs`, and the helpers that several parts' tests
@@ -485,13 +502,30 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       `scheduler_sync_run`, and `run_server_export` in `export_job`.
       Other modules now reach `handlers` only to mount its routes and for
       a few response types.
-   5. Then the route handlers become generic and `stack_preview` moves to
-      its own crate.
-   Counted on 2026-12-18 after step 4, by the paths that name them:
-   `workers` (31, now a re-export of `crate::workers`), `exposure_groups`
-   (17), `handlers` (14), `extract` (14), `pixel_window` (12),
-   `sky_coverage` (8), `preview_queue` (8), and others with six or fewer.
-   `state` and `database_context` are named only by tests.
+   5. Started on 2026-12-18: the route handlers become generic and
+      `stack_preview` (61,600 lines) moves to its own crate. Done: server
+      timers run through `crate::schedule::every`, and the scoring
+      defaults in force and the scoring overrides a request sends are in
+      core. Outside its tests, `stack_preview` no longer names `AppState`
+      or `DatabaseContext`. On 2026-12-19 the exposure groups and night
+      caches, image artifacts, preview generation, the cache, the quality
+      merges, remote mappings, the pixel window and the Seiza install
+      state moved to core; the sky solutions a stack uses moved into
+      `stack_preview/sky.rs`; a project's mosaic panels moved into the
+      planner crate; and the outside stacking run's request and queue
+      entries moved beside its export options. Taking a run's masters in
+      as stacks is served from the run's module. Still to move:
+      - the preview queue's job (`GenJob`), the catalog lookup the
+        routes use (`DatabaseLookup`) and the saved Studio picture
+        response;
+      - the routes, which take `State<Arc<AppState>>` and `DbContext`;
+      On 2026-12-19 the re-exports that kept old paths working were
+      removed: the root crate's lists of core, `psf-stacking`,
+      `psf-studio-core` and planner modules, core's own lists, and the
+      server modules' shims. Each caller names the crate that holds the
+      item. A re-export stays only where it makes a crate's own API
+      simpler to use.
+      Each group is a change of its own. The crate split comes last.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left
@@ -499,6 +533,121 @@ optimized. It is not a setting to turn on as it is: the unit tests then
 stop in `cli::tests::backup_parses_its_scope_and_dry_run`, where the
 command parser overflows the test thread's stack. How much slower the
 tests and the browser tests' server run that way is not measured.
+
+### Divide the server into Guard and sync crates
+
+Asked for on 2026-12-18. On that day the root crate held 203,000 lines of
+Rust, 189,000 of them in `src/server`, and `crates/` held 380,000. Most of
+the code should be in `crates/`, divided by what it is for, so that a
+change to one part rebuilds only that part:
+
+- **Guard**: the catalog, grading, quality scans, previews and their
+  routes.
+- **Sync**: Target Scheduler sync, data transfer between catalogs, remote
+  upload and the sync client, with their routes.
+- **Stack previews**: item 10's crate.
+
+The root crate would keep the binaries: the CLI, the server's startup,
+the desktop app and the worker. Each crate exposes a router that the
+server mounts, and reaches shared state through the small traits in
+`crates/core/src/host.rs`, as the planner and stack previews do.
+
+Item 10 comes first: it moves the shared pieces that every part uses
+into `crates/core`, and item 35 splits core by domain. The exact
+division and crate names need a design before code moves.
+
+### Split `crates/core` into domain crates
+
+Item 10 moves shared pieces into `crates/core`, so it grew from 94,900
+lines on `main` on 2026-12-18 to 99,500 on the item 10 branch. Split it
+by domain. Each domain crate depends only on crates below it, and none
+depends on the server:
+
+| Crate | Modules | Lines | State |
+|---|---|---|---|
+| `psf-guard-quality` | `sequence_analysis`, `star_detection`, `spatial_analysis`, `spatial_scan`, `quality_merge`, `photometry`, `astrometry`, `satellites`, `grading`, `frame_stars`, `image_analysis`, `acquisition_context`, `zero_point`, `nina_metadata` | 22,500 | Done (2026-12-19) |
+| Imports and exports | `commands/import`, `commands/export`, `frame_derivatives`, `imported_copies`, `renamed_lights`, `astrobin`, `wbpp_output` | about 18,000 | Proposed |
+| Sync | `scheduler_sync`, `sync_plugin`, `sync_sequence`, `ts_sync`, `scheduler_connection`, `remote_audit`, `commands/sync` | 8,700 | Proposed; the base of item 34's sync crate |
+| `psf-guard-workers` | `workers`, `remote_work`, `seiza_install`, and the `noise-model` and `rc-astro` commands | 8,900 | Done (2026-12-19) |
+| `psf-guard-backup` | `backup` and the `backup` command; the settings and scope stay in core as `backup_settings` | 3,600 | Done (2026-12-19) |
+| `psf-guard-studio-pictures` | `studio_documents`, `studio_home`, `processing_setups`, `web_step_defaults` | 3,600 | Done (2026-12-19); it depends on `psf-stacking` and `psf-studio-core` only. Item 39 moves the server's Studio routes beside it |
+
+What stays in core is what every part needs: the catalog and its key,
+the job line and host traits, scheduling, settings and the registries.
+The command-line commands go with the domain they run.
+
+By the end of 2026-12-19 core was 61,000 lines. The rest of the
+proposed cuts share frame identity, so they go in this order:
+
+1. **Frames** (`psf-guard-frames`): `frame_derivatives`,
+   `renamed_lights`, `imported_copies`, `template_repeats`, `ts_guids`,
+   and the removals (`project_removal`, `template_removal`,
+   `reject_removal`, `reject_archive`). Import and sync both use these.
+   Only their tests call sync's pull; those tests move to the sync
+   crate, so the dependency runs one way.
+2. **Sync** (`psf-guard-sync`): `scheduler_sync`, `sync_plugin`,
+   `sync_sequence`, `ts_sync`, `remote_audit` and `commands/sync`,
+   above frames. `scheduler_connection` stays in core, because a
+   catalog opens through it. The registry stores `ts_sync::Settings`,
+   so that type moves to core.
+3. **Imports and exports** (`psf-guard-import`): `commands/import`,
+   `commands/export`, `astrobin` and `wbpp_output`, above frames. The
+   registry stores scan rules, the import scope, the new-target choice,
+   the export layout and the outside run's options; those types move to
+   core first.
+
+After these, core holds the catalog, the registry and its settings
+types, the job line and host traits, scheduling, and the small shared
+helpers.
+
+Rules for each move:
+
+- Rewrite every caller to the new crate path. Leave no `pub use` at the
+  old path. A re-export is fine where it makes a crate's own API simpler
+  to use, not to keep an old path working.
+- Where a module reaches up into another domain, as `db_registry` does
+  into imports and sync, replace the call with a trait in core that the
+  upper crate implements, or with a plain type in core.
+- A crate owns its build-time inputs. The quality crate reads the Seiza
+  versions its caches record from the lock file in its own `build.rs`.
+
+### Typed values at each crate's entry points
+
+Many functions at crate boundaries take an `i32` project or target id,
+a `&str` database id, or a `String` path. Give each a newtype in core
+(`ProjectId`, `TargetId`, `ImageId`, `DatabaseId`) and a typed request
+struct where a function takes several of them. Start with the domain
+crates' public functions, since those are what item 35 exposes. Keep
+the wire format unchanged: the newtypes serialize as the plain value.
+
+### An error type for each domain crate
+
+Item 16 gave typed errors to the places that chose by PSF Guard's own
+text. Each domain crate from item 35 gets one error enum for its public
+functions, with variants a caller can act on, and the API maps it to an
+`AppError` in one place. Functions inside a crate may keep `String` or
+`anyhow` errors where no caller chooses by them.
+
+### Small traits between the crates
+
+The planner and stack previews reach the server through the small host
+traits in `crates/core/src/host.rs`, not through `AppState`. Do the same
+for the domain crates: each trait covers one need, such as
+`InteractiveWork` or `ComputeBudget`. No trait collects every need of a
+crate. A shared handle is a named type, not a bare `Arc`.
+
+### Divide PSF Studio and PSF Guard in the repository
+
+On 2026-12-19 PSF Studio's code was in four places: the `studio/`
+workspace, `crates/psf-studio-core` and `crates/psf-studio-scene`, the
+server's Studio routes (`src/server/studio_*`, 2,800 lines), and core's
+Studio picture modules (3,500 lines). Make the division visible:
+
+- Move the server's Studio routes and core's Studio picture modules into
+  one crate that PSF Guard's server mounts and PSF Studio can read.
+- Keep the crates both products build under `crates/`, and keep
+  `scripts/check-studio-scene-deps.sh` passing.
+- State in `CLAUDE.md`'s repository map which crates each product builds.
 
 ### Group the PSF Studio app's modules
 
@@ -551,7 +700,7 @@ fewer and were only removed.
 
 The largest files that date from August and September 2025 and still
 change every week are `crates/psf-stacking/src/db.rs`, `src/cli.rs`,
-`src/cli_main.rs`, `crates/core/src/config.rs`, `crates/core/src/grading.rs`, and the server's
+`src/cli_main.rs`, `crates/core/src/config.rs`, `crates/quality/src/grading.rs`, and the server's
 `handlers.rs`, `api.rs`, `state.rs`, `database_context.rs` and `mod.rs`.
 
 ### Remove leftovers
@@ -561,10 +710,10 @@ Done on 2026-12-15:
 - Five modules in `src/` each only re-exported a module that had moved to
   `seiza-stars`. Callers now use the `seiza_stars::` paths, and the five
   modules are deleted. `params_for_frame_path`, which chooses Hocus Focus
-  settings from a frame's headers, is in `crates/core/src/star_detection/`.
+  settings from a frame's headers, is in `crates/quality/src/star_detection/`.
 - `src/test_star_detection.rs` had seven tests on synthetic frames. The
   five that had been ignored since 2025 are deleted. The two that run are
-  in `crates/core/src/star_detection/synthetic_tests.rs`, with the same noise on every
+  in `crates/quality/src/star_detection/synthetic_tests.rs`, with the same noise on every
   run.
 - Log lines no longer start with emoji.
 - `grading.rs` and `image_analysis.rs` each defined an `ImageStatistics`.

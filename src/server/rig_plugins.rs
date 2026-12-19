@@ -1,5 +1,5 @@
 //! The N.I.N.A. plugins that serve a database: what the server knows of a
-//! rig's Sync plugin ([`crate::sync_plugin`], re-exported here), and how a
+//! rig's Sync plugin ([`psf_guard_core::sync_plugin`], re-exported here), and how a
 //! catalog export treats rows on PSF Guard's waiting profile for a plugin
 //! that cannot place them.
 //!
@@ -14,7 +14,7 @@ use crate::server::remote_sync::{
     seal, BundleTable, CatalogBundle, SyncOperation, WireValue, WireValueKind,
 };
 
-use crate::sync_plugin::*;
+use psf_guard_core::sync_plugin::*;
 
 /// How an export treats rows on PSF Guard's waiting profile for the plugin
 /// asking: `None` when they go out as they are, else the profile to give

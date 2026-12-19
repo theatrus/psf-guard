@@ -23,17 +23,17 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::commands::reject_removal::{
+use crate::server::{database_context::DatabaseContext, extract::DbContext, state::AppState};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
+use psf_guard_core::commands::reject_removal::{
     self, ApplyReport, PlanOptions, PurgeReport, RemovalPlan, RemovedBatch, RemovedEntry,
     RemovedFrame, RestoreReport, RestoreSelection, Scope, Stage, StaleRemovalPlan, Stopped,
     TrashReport, Work,
 };
-use crate::concurrency::{Priority, Stop};
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
-use crate::scheduler_connection::open_scheduler_connection;
-use crate::server::{database_context::DatabaseContext, extract::DbContext, state::AppState};
-use psf_guard_api::error::AppError;
-use psf_guard_api::response::ApiResponse;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_core::scheduler_connection::open_scheduler_connection;
+use psf_stacking::concurrency::{Priority, Stop};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -237,7 +237,7 @@ impl CatalogWork for RejectRemoval {
     }
 }
 
-fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
+fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.reject_removal.job(path)
 }
 
@@ -250,7 +250,7 @@ fn progress(job: &Job, stage: Stage, done: usize, total: usize) {
 }
 
 /// Where the reject removal job stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> RemovalJobStatus {
+pub fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> RemovalJobStatus {
     let mut status = job(state, path).status();
     if status.state.is_empty() {
         status.state = "idle".into();
@@ -285,7 +285,7 @@ pub fn label(stage: Option<&str>, done: usize, total: usize) -> String {
 }
 
 /// Stop the run between frames: the frames done stay done.
-pub fn stop(state: &AppState, path: &crate::catalog::CatalogKey) -> RemovalJobStatus {
+pub fn stop(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> RemovalJobStatus {
     let job = job(state, path);
     job.stop(|queue| {
         // A run that is pending, and not started by the runner thread, is
@@ -562,7 +562,7 @@ pub(crate) fn after_change(
     reject_removal::forget_image_caches(&context.cache_dir_path, frames);
     for frame in frames {
         if let Ok(id) = i32::try_from(frame.image_id) {
-            crate::server::spatial_scan::invalidate_image_source(
+            psf_guard_quality::spatial_scan::invalidate_image_source(
                 &context.spatial_metrics,
                 &context.cache_dir_path,
                 id,

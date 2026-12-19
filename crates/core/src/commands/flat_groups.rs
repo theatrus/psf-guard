@@ -7,8 +7,8 @@
 //! split, the rig-wide change events and the angle term, and with
 //! `--lights` how every light's flats would be chosen.
 
-use crate::calibration::flat_groups::{self, model::Book};
 use anyhow::{Context, Result};
+use psf_stacking::calibration::flat_groups::{self, model::Book};
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -153,10 +153,10 @@ pub fn run(
         )?;
         println!("{changed} calibration path(s) now under {to}");
     }
-    crate::calibration::migrate_existing(&conn)?;
+    psf_stacking::calibration::migrate_existing(&conn)?;
     flat_groups::store::add_tables(&conn)?;
     // Where each rig is, so its nights split at its own noon.
-    let sites = crate::calibration::backfill_rig_sites(&conn, || true, || {})?;
+    let sites = psf_stacking::calibration::backfill_rig_sites(&conn, || true, || {})?;
     if sites.pending > 0 {
         println!(
             "rig sites: {} located, {} by clock, {} unplaced, {} unreadable",
@@ -169,7 +169,7 @@ pub fn run(
     let tree = if roots.is_empty() {
         None
     } else {
-        Some(crate::directory_tree::DirectoryTree::build_multiple(
+        Some(psf_stacking::directory_tree::DirectoryTree::build_multiple(
             &roots,
         )?)
     };
@@ -196,7 +196,7 @@ pub fn run(
         goes_first: &|_| false,
         find_light: &find_light,
         pool: None,
-        solves: &crate::astrometry::CachedPixelSolves,
+        solves: &psf_guard_quality::astrometry::CachedPixelSolves,
     })?;
     let book = flat_groups::load_book(&conn)?;
     let mut report = Report {
@@ -342,18 +342,18 @@ fn light_reports(
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let nights_of = crate::calibration::Nights::load(conn);
+    let nights_of = psf_stacking::calibration::Nights::load(conn);
     let boundary = nights_of.catalog();
     let mut out = Vec::new();
     for (id, target, filter, metadata) in rows {
-        let Some(name) = crate::utils::extract_filename(&metadata) else {
+        let Some(name) = psf_stacking::utils::extract_filename(&metadata) else {
             continue;
         };
-        let Some(path) = find(crate::utils::file_name_of(&name)) else {
+        let Some(path) = find(psf_stacking::utils::file_name_of(&name)) else {
             continue;
         };
         let meta = crate::commands::import::headers::read_frame_meta(&path);
-        let selected = crate::calibration::select_for_light(conn, &meta)?;
+        let selected = psf_stacking::calibration::select_for_light(conn, &meta)?;
         let mut nights: Vec<String> = selected
             .flat
             .iter()
@@ -363,7 +363,7 @@ fn light_reports(
             .collect();
         nights.sort();
         nights.dedup();
-        let delivered = crate::calibration::delivery_selection(selected.clone());
+        let delivered = psf_stacking::calibration::delivery_selection(selected.clone());
         let mut master: Vec<String> = delivered
             .flat
             .iter()
@@ -407,7 +407,7 @@ fn light_reports(
             target,
             night: meta
                 .timestamp
-                .map(|at| crate::calibration::night_of(at, boundary))
+                .map(|at| psf_stacking::calibration::night_of(at, boundary))
                 .unwrap_or_default(),
             filter,
             rotation: meta.rotator_position,

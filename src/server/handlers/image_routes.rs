@@ -61,8 +61,8 @@ pub async fn get_images(
         for project_id in projects {
             exposure_groups.insert(
                 project_id,
-                crate::server::exposure_groups::cached_groups(
-                    &ctx,
+                psf_guard_core::exposure_groups::cached_groups(
+                    &ctx.exposure_groups_cache,
                     &conn,
                     project_id,
                     params.mosaic,
@@ -74,12 +74,13 @@ pub async fn get_images(
             .iter()
             .filter_map(|(image, _, _)| image.guid.as_deref())
             .collect();
-        let mut copies = crate::frame_derivatives::derivatives_for_lights(&conn, &guids)
-            .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?;
+        let mut copies =
+            psf_guard_core::frame_derivatives::derivatives_for_lights(&conn, &guids)
+                .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?;
         // Each light's observing night, split at its rig's local noon, so every
         // view groups and marks nights from this one answer.
-        let light_nights = crate::server::sky_coverage::cached_light_nights(
-            &ctx,
+        let light_nights = psf_guard_core::exposure_groups::cached_light_nights(
+            &ctx.exposure_groups_cache,
             &conn,
             nights_view(params.nights.as_deref()),
         )?;
@@ -207,7 +208,7 @@ pub async fn get_image(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<ImageResponse>>, AppError> {
-    use crate::image_analysis::FitsImage;
+    use psf_guard_quality::image_analysis::FitsImage;
 
     // Get image data from database first (before any async operations)
     let (image, proj_name, target_name, mut metadata, ambiguous_names, exposure_group) = {
@@ -234,11 +235,14 @@ pub async fn get_image(
         let metadata: serde_json::Value = serde_json::from_str(&image.metadata)
             .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
 
-        let exposure_group =
-            crate::server::exposure_groups::cached_project_groups(&ctx, &conn, image.project_id)?
-                .by_image
-                .get(&image.id)
-                .cloned();
+        let exposure_group = psf_guard_core::exposure_groups::cached_project_groups(
+            &ctx.exposure_groups_cache,
+            &conn,
+            image.project_id,
+        )?
+        .by_image
+        .get(&image.id)
+        .cloned();
         (
             image,
             proj_name,
@@ -413,7 +417,7 @@ pub async fn get_image(
 /// A light's copies, each checked against the image folders.
 pub(super) async fn image_copies_on_disk(
     ctx: &Arc<DatabaseContext>,
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
 ) -> Result<Vec<ImageCopy>, AppError> {
     let Some(guid) = image.guid.clone() else {
         return Ok(Vec::new());
@@ -423,7 +427,7 @@ pub(super) async fn image_copies_on_disk(
         let records = {
             let connection = ctx.db();
             let connection = connection.lock().map_err(AppError::db)?;
-            crate::frame_derivatives::derivatives_for_light(&connection, &guid)
+            psf_guard_core::frame_derivatives::derivatives_for_light(&connection, &guid)
                 .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?
         };
         if records.is_empty() {
@@ -438,7 +442,9 @@ pub(super) async fn image_copies_on_disk(
                 available: Some(
                     tree.find_file(&record.file_name)
                         .and_then(|candidates| {
-                            crate::frame_derivatives::resolve_record_path(record, candidates)
+                            psf_guard_core::frame_derivatives::resolve_record_path(
+                                record, candidates,
+                            )
                         })
                         .is_some(),
                 ),

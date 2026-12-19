@@ -83,7 +83,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route(
             "/settings/star-detection/profiles/import",
             post(star_detection_settings::import_profile).layer(DefaultBodyLimit::max(
-                crate::star_detection::nina_profile::MAX_PROFILE_BYTES + 1024,
+                psf_guard_quality::star_detection::nina_profile::MAX_PROFILE_BYTES + 1024,
             )),
         )
         .route(

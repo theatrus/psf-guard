@@ -14,8 +14,8 @@ use super::picture::{self, Source};
 use super::{
     rank, sooner, Ask, Ended, Looked, Rows, Stage, StudioRenderLine, StudioRow, Superseded,
 };
-use crate::concurrency::{ComputePool, Priority, Stop};
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::concurrency::{ComputePool, Priority, Stop};
 
 /// How often a job that waits for a person's work, or for channel builds,
 /// looks again.
@@ -787,12 +787,12 @@ pub(super) fn leased_pool<S: StackHost>(
     priority: Priority,
     stack: &Path,
     name: &'static str,
-) -> Result<(crate::concurrency::WorkerLease, ComputePool), String> {
-    let budget = crate::concurrency::plan_workers(
+) -> Result<(psf_stacking::concurrency::WorkerLease, ComputePool), String> {
+    let budget = psf_stacking::concurrency::plan_workers(
         None,
         &state.worker_policy(),
         priority,
-        crate::concurrency::probe_frame_pixels(stack),
+        psf_stacking::concurrency::probe_frame_pixels(stack),
     );
     let lease = state.lease_workers(priority, budget.workers);
     let pool = ComputePool::take(name, lease.workers).map_err(|error| error.to_string())?;
@@ -933,22 +933,22 @@ fn keep_solve<S: StackHost>(
         return;
     };
     let mut camera = None;
-    let solved = (|| -> Result<Option<crate::astrometry::AstrometrySolutionResponse>, String> {
+    let solved = (|| -> Result<Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>, String> {
         // One solve of a frame at a time, as the frame's own route does.
         let _one_solve = runtime.block_on(ctx.astrometry_solve_mutex().lock());
         let (path, expected) = runtime
-            .block_on(crate::server::frame_files::resolve_astrometry_input(
-                ctx, image_id,
-            ))
+            .block_on(
+                crate::server::stack_preview::catalog::resolve_astrometry_input(ctx, image_id),
+            )
             .map_err(|error| error.message())?;
-        camera = crate::image_analysis::FitsImage::extract_camera_model(&path);
+        camera = psf_guard_quality::image_analysis::FitsImage::extract_camera_model(&path);
         let astrometry = state.astrometry();
         let fresh = astrometry.analyze_image(image_id, &path, expected)?;
         let known = astrometry.with_cached_solution(ctx.catalog().cache_dir_path.as_path(), fresh);
         // Only a solve of the pixels shows where the stars are; a WCS
         // from the file's header may describe other pixels.
         let pixel_solve = known.solution.is_some()
-            && known.mode != Some(crate::astrometry::AstrometrySolveMode::EmbeddedWcs);
+            && known.mode != Some(psf_guard_quality::astrometry::AstrometrySolveMode::EmbeddedWcs);
         if pixel_solve {
             return Ok(known.solution);
         }
@@ -958,7 +958,7 @@ fn keep_solve<S: StackHost>(
             .as_ref()
             .is_some_and(|attempt| attempt.cacheable)
         {
-            crate::astrometry::persist_pixel_analysis(
+            psf_guard_quality::astrometry::persist_pixel_analysis(
                 ctx.catalog().cache_dir_path.as_path(),
                 &analysis,
             )?;

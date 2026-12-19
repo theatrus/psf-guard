@@ -11,9 +11,9 @@
 
 use crate::commands::filter_rejected::get_possible_paths;
 use crate::commands::reject_archive;
-use crate::directory_tree::DirectoryTree;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
+use psf_stacking::directory_tree::DirectoryTree;
 use rusqlite::{
     params, types::Value as SqlValue, Connection, OptionalExtension, Transaction,
     TransactionBehavior,
@@ -414,7 +414,8 @@ pub fn plan_with(
     }
     // Stamp new rejects with the preview's clock, so the stamps and the
     // cutoff below share one reading.
-    crate::db::record_rejection_times_at(conn, options.now).context("dating rejected frames")?;
+    psf_stacking::db::record_rejection_times_at(conn, options.now)
+        .context("dating rejected frames")?;
     let exposure = if has_column(conn, "acquiredimage", "exposureId") {
         "ai.exposureId"
     } else {
@@ -871,8 +872,8 @@ pub fn apply_with(
         }
     }
     if !report.removed.is_empty() {
-        crate::db::reconcile_accepted_counts(conn)?;
-        crate::db::record_rejection_times(conn)?;
+        psf_stacking::db::reconcile_accepted_counts(conn)?;
+        psf_stacking::db::record_rejection_times(conn)?;
     }
     Ok(report)
 }
@@ -1592,7 +1593,7 @@ pub fn restore_with(
         }
     }
     if !report.restored.is_empty() {
-        crate::db::reconcile_accepted_counts(conn)?;
+        psf_stacking::db::reconcile_accepted_counts(conn)?;
     }
     Ok(report)
 }
@@ -1726,7 +1727,7 @@ pub fn empty_trash_with(conn: &Connection, now: i64, work: &Work<'_>) -> Result<
 mod tests {
     use super::*;
     use crate::frame_derivatives::{self, DerivativeRecord};
-    use crate::image_io::{FrameKind, KindEvidence, ProcessingSteps, Producer};
+    use psf_studio_core::image_io::{FrameKind, KindEvidence, ProcessingSteps, Producer};
 
     const NOW: i64 = 2_000_000_000;
 
@@ -1759,7 +1760,7 @@ mod tests {
         }
         std::fs::write(process.join("M31_L_001_c.xisf"), vec![9u8; 500]).unwrap();
         let conn = Connection::open(root.join("catalog.sqlite")).unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(
             r#"INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p', 'M31', 'pg');
              INSERT INTO target (Id, name, active, epochcode, projectId, guid) VALUES (10, 'M31', 1, 0, 1, 'tg');
@@ -1797,7 +1798,7 @@ mod tests {
         )
         .unwrap();
         // Rejected a month before NOW.
-        crate::db::record_rejection_times_at(&conn, NOW - 30 * DAY).unwrap();
+        psf_stacking::db::record_rejection_times_at(&conn, NOW - 30 * DAY).unwrap();
         Catalog {
             _dir: dir,
             root,

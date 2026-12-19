@@ -68,7 +68,7 @@ fn server() -> Server {
     std::fs::create_dir_all(&images).unwrap();
     let database = root.join("rig.sqlite");
     let mut connection = Connection::open(&database).unwrap();
-    psf_guard::ts_schema::apply_schema(&connection).unwrap();
+    psf_stacking::ts_schema::apply_schema(&connection).unwrap();
     connection
         .execute_batch(
             r#"INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p', 'M42', 'pg');
@@ -96,10 +96,12 @@ fn server() -> Server {
     for index in 0..3 {
         let path = root.join(format!("flat-{index}.fits"));
         write_fits(&path, "FLAT", 94.7);
-        flats.push(psf_guard::commands::import::headers::read_frame_meta(&path));
+        flats.push(psf_guard_core::commands::import::headers::read_frame_meta(
+            &path,
+        ));
     }
     let tx = connection.transaction().unwrap();
-    psf_guard::calibration::import_calibration_frames(&tx, &flats, Some("p")).unwrap();
+    psf_stacking::calibration::import_calibration_frames(&tx, &flats, Some("p")).unwrap();
     tx.commit().unwrap();
     drop(connection);
 

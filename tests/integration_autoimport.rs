@@ -356,7 +356,7 @@ async fn run_now_waits_for_the_import_lock_rather_than_refusing() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["started"], true);
     // A scheduled run gives way to the holder.
-    let settings = psf_guard::db_registry::AutoImportSettings::default();
+    let settings = psf_guard_core::db_registry::AutoImportSettings::default();
     assert!(!autoimport::start(
         &state,
         &ctx,

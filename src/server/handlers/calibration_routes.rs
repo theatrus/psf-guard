@@ -6,20 +6,20 @@ use super::*;
 /// Reading an untouched database does not create any sibling tables.
 pub async fn get_calibration_library(
     ctx: DbContext,
-) -> Result<Json<ApiResponse<crate::calibration::CalibrationLibrarySummary>>, AppError> {
+) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationLibrarySummary>>, AppError> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let summary = crate::calibration::library_summary(&conn).map_err(AppError::db)?;
+    let summary = psf_stacking::calibration::library_summary(&conn).map_err(AppError::db)?;
     Ok(Json(ApiResponse::success(summary)))
 }
 
 pub async fn get_calibration_library_details(
     ctx: DbContext,
-) -> Result<Json<ApiResponse<crate::calibration::CalibrationLibraryDetails>>, AppError> {
+) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationLibraryDetails>>, AppError> {
     let details = {
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
-        crate::calibration::library_details(&conn).map_err(AppError::db)?
+        psf_stacking::calibration::library_details(&conn).map_err(AppError::db)?
     };
     // A frame outside the database's folders reads as missing; see
     // `ReadableRoots`.
@@ -42,20 +42,21 @@ pub async fn forget_calibration_frame(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Path((_db_id, frame_uuid)): Path<(String, String)>,
-) -> Result<Json<ApiResponse<crate::calibration::CalibrationMutationOutcome>>, AppError> {
+) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationMutationOutcome>>, AppError> {
     let conn = ctx.db();
     let mut conn = conn.lock().map_err(AppError::db)?;
     // Its rig, read before the row goes: its flat session is measured
     // again, from the flats left.
     let rigs =
         crate::server::flat_measure::rigs_of_frames(&conn, std::slice::from_ref(&frame_uuid));
-    let outcome = crate::calibration::forget_frame(&mut conn, &frame_uuid).map_err(AppError::db)?;
+    let outcome =
+        psf_stacking::calibration::forget_frame(&mut conn, &frame_uuid).map_err(AppError::db)?;
     // A forgotten frame may have been a peer the others were judged by.
     crate::server::calibration_quality::request(&state, &ctx.key());
     crate::server::flat_measure::queue(
         &state,
         &ctx.key(),
-        crate::calibration::flat_groups::job::Scope::flats(rigs),
+        psf_stacking::calibration::flat_groups::job::Scope::flats(rigs),
     );
     if outcome.frames_removed == 0 {
         return Err(AppError::NotFound);
@@ -74,7 +75,7 @@ pub async fn forget_calibration_frames(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Json(request): Json<ForgetCalibrationFramesRequest>,
-) -> Result<Json<ApiResponse<crate::calibration::CalibrationMutationOutcome>>, AppError> {
+) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationMutationOutcome>>, AppError> {
     if request.frame_uuids.is_empty() {
         return Err(AppError::BadRequest("no frames given".into()));
     }
@@ -83,14 +84,14 @@ pub async fn forget_calibration_frames(
     // Their rigs, read before the rows go: their flat sessions are
     // measured again, from the flats left.
     let rigs = crate::server::flat_measure::rigs_of_frames(&conn, &request.frame_uuids);
-    let outcome =
-        crate::calibration::forget_frames(&mut conn, &request.frame_uuids).map_err(AppError::db)?;
+    let outcome = psf_stacking::calibration::forget_frames(&mut conn, &request.frame_uuids)
+        .map_err(AppError::db)?;
     // A forgotten frame may have been a peer the others were judged by.
     crate::server::calibration_quality::request(&state, &ctx.key());
     crate::server::flat_measure::queue(
         &state,
         &ctx.key(),
-        crate::calibration::flat_groups::job::Scope::flats(rigs),
+        psf_stacking::calibration::flat_groups::job::Scope::flats(rigs),
     );
     if outcome.frames_removed == 0 {
         return Err(AppError::NotFound);
@@ -119,8 +120,8 @@ pub async fn set_calibration_validity(
 ) -> Result<Json<ApiResponse<SetCalibrationValidityResponse>>, AppError> {
     let direction = match request.direction.as_str() {
         "both" => None,
-        "forward" => Some(crate::calibration::ValidDirection::Forward),
-        "backward" => Some(crate::calibration::ValidDirection::Backward),
+        "forward" => Some(psf_stacking::calibration::ValidDirection::Forward),
+        "backward" => Some(psf_stacking::calibration::ValidDirection::Backward),
         other => {
             return Err(AppError::BadRequest(format!(
                 "direction must be both, forward, or backward, not {other:?}"
@@ -132,8 +133,9 @@ pub async fn set_calibration_validity(
     }
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let updated = crate::calibration::set_frames_validity(&conn, &request.frame_uuids, direction)
-        .map_err(|error| AppError::BadRequest(error.to_string()))?;
+    let updated =
+        psf_stacking::calibration::set_frames_validity(&conn, &request.frame_uuids, direction)
+            .map_err(|error| AppError::BadRequest(error.to_string()))?;
     if updated == 0 {
         return Err(AppError::NotFound);
     }
@@ -172,11 +174,11 @@ pub async fn set_calibration_quality_override(
 /// A frame choice as a request spells it: `use`, `exclude` or `clear`.
 pub(crate) fn quality_choice(
     choice: &str,
-) -> Result<Option<crate::calibration::QualityOverride>, AppError> {
+) -> Result<Option<psf_stacking::calibration::QualityOverride>, AppError> {
     match choice {
         "clear" => Ok(None),
-        "use" => Ok(Some(crate::calibration::QualityOverride::Use)),
-        "exclude" => Ok(Some(crate::calibration::QualityOverride::Exclude)),
+        "use" => Ok(Some(psf_stacking::calibration::QualityOverride::Use)),
+        "exclude" => Ok(Some(psf_stacking::calibration::QualityOverride::Exclude)),
         other => Err(AppError::BadRequest(format!(
             "choice must be use, exclude, or clear, not {other:?}"
         ))),
@@ -190,11 +192,11 @@ pub(crate) fn apply_quality_choice(
     state: &Arc<AppState>,
     ctx: &DbContext,
     frame_uuids: &[String],
-    choice: Option<crate::calibration::QualityOverride>,
+    choice: Option<psf_stacking::calibration::QualityOverride>,
 ) -> Result<usize, AppError> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let updated = crate::calibration::set_overrides(&conn, frame_uuids, choice)
+    let updated = psf_stacking::calibration::set_overrides(&conn, frame_uuids, choice)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
     if updated == 0 {
         return Err(AppError::NotFound);
@@ -205,7 +207,7 @@ pub(crate) fn apply_quality_choice(
     crate::server::flat_measure::queue(
         state,
         &ctx.key(),
-        crate::calibration::flat_groups::job::Scope::flats(
+        psf_stacking::calibration::flat_groups::job::Scope::flats(
             crate::server::flat_measure::rigs_of_frames(&conn, frame_uuids),
         ),
     );
@@ -215,7 +217,7 @@ pub(crate) fn apply_quality_choice(
 pub async fn clear_calibration_masters(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-) -> Result<Json<ApiResponse<crate::calibration::CalibrationMutationOutcome>>, AppError> {
+) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationMutationOutcome>>, AppError> {
     let _permit = state
         .jobs
         .stack_previews
@@ -235,12 +237,16 @@ pub async fn clear_calibration_masters(
     }
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let outcome = crate::calibration::clear_generated_masters(&conn).map_err(AppError::db)?;
+    let outcome =
+        psf_stacking::calibration::clear_generated_masters(&conn).map_err(AppError::db)?;
     Ok(Json(ApiResponse::success(outcome)))
 }
 
-pub(super) fn nights_view(raw: Option<&str>) -> Option<crate::calibration::LightNightSplit> {
-    raw.and_then(|text| text.parse::<crate::calibration::LightNightSplit>().ok())
+pub(super) fn nights_view(raw: Option<&str>) -> Option<psf_stacking::calibration::LightNightSplit> {
+    raw.and_then(|text| {
+        text.parse::<psf_stacking::calibration::LightNightSplit>()
+            .ok()
+    })
 }
 
 /// `GET /api/db/{db_id}/projects/{project_id}/calibration-report` — how the
@@ -250,7 +256,7 @@ pub async fn get_project_calibration_report(
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Query(query): Query<CalibrationReportQuery>,
-) -> Result<Json<ApiResponse<crate::calibration::ProjectCalibrationReport>>, AppError> {
+) -> Result<Json<ApiResponse<psf_stacking::calibration::ProjectCalibrationReport>>, AppError> {
     let directory_tree = ctx
         .get_directory_tree()
         .map_err(|error| AppError::InternalError(format!("indexing image folders: {error}")))?;
@@ -261,7 +267,7 @@ pub async fn get_project_calibration_report(
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
-        crate::calibration::project_calibration_report(
+        psf_stacking::calibration::project_calibration_report(
             &conn,
             project_id,
             &directory_tree,
@@ -280,8 +286,8 @@ pub async fn get_project_calibration_report(
 pub(super) async fn project_calibration_gaps(
     ctx: &DbContext,
     project_id: i32,
-    nights: Option<crate::calibration::LightNightSplit>,
-) -> Result<crate::calibration::ProjectCalibrationGaps, AppError> {
+    nights: Option<psf_stacking::calibration::LightNightSplit>,
+) -> Result<psf_stacking::calibration::ProjectCalibrationGaps, AppError> {
     let directory_tree = ctx
         .get_directory_tree()
         .map_err(|error| AppError::InternalError(format!("indexing image folders: {error}")))?;
@@ -292,7 +298,12 @@ pub(super) async fn project_calibration_gaps(
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
-        crate::calibration::project_calibration_gaps(&conn, project_id, &directory_tree, nights)
+        psf_stacking::calibration::project_calibration_gaps(
+            &conn,
+            project_id,
+            &directory_tree,
+            nights,
+        )
     })
     .await
     .map_err(|error| AppError::InternalError(format!("calibration check task: {error}")))?
@@ -306,7 +317,7 @@ pub async fn get_project_calibration_gaps(
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Query(query): Query<NightsQuery>,
-) -> Result<Json<ApiResponse<crate::calibration::ProjectCalibrationGaps>>, AppError> {
+) -> Result<Json<ApiResponse<psf_stacking::calibration::ProjectCalibrationGaps>>, AppError> {
     Ok(Json(ApiResponse::success(
         project_calibration_gaps(&ctx, project_id, nights_view(query.nights.as_deref())).await?,
     )))
@@ -357,7 +368,7 @@ pub async fn get_image_calibration(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(query): Query<NightsQuery>,
-) -> Result<Json<ApiResponse<crate::calibration::CalibrationExplanation>>, AppError> {
+) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationExplanation>>, AppError> {
     let (image, filename, target_name) = resolve_image_meta(&ctx, image_id)?;
     let path = find_fits_file(&ctx, &image, &target_name, &filename)?;
     // The light's night as the grid names it, so the panel's same-night
@@ -365,8 +376,8 @@ pub async fn get_image_calibration(
     let light_night = {
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
-        let nights = crate::server::sky_coverage::cached_light_nights(
-            &ctx,
+        let nights = psf_guard_core::exposure_groups::cached_light_nights(
+            &ctx.exposure_groups_cache,
             &conn,
             nights_view(query.nights.as_deref()),
         )?;
@@ -381,8 +392,8 @@ pub async fn get_image_calibration(
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
-        let light = crate::commands::import::headers::read_frame_meta(&path);
-        crate::calibration::explain_calibration(&conn, &light)
+        let light = psf_guard_core::commands::import::headers::read_frame_meta(&path);
+        psf_stacking::calibration::explain_calibration(&conn, &light)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("calibration explanation task: {error}")))?
@@ -401,7 +412,7 @@ pub struct CalibratedCopiesResponse {
     pub pair: bool,
     /// Measure quality on calibrated copies instead of raw files.
     pub scan_calibrated: bool,
-    pub counts: crate::frame_derivatives::PairingCounts,
+    pub counts: psf_guard_core::frame_derivatives::PairingCounts,
 }
 
 #[derive(Debug, Deserialize)]
@@ -419,11 +430,11 @@ pub async fn get_calibrated_copies(
 ) -> Result<Json<ApiResponse<CalibratedCopiesResponse>>, AppError> {
     let path = ctx.database_path.clone();
     let counts = tokio::task::spawn_blocking(move || {
-        let conn = crate::scheduler_connection::open_scheduler_connection_with_flags(
+        let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
             &path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )?;
-        crate::frame_derivatives::pairing_counts(&conn)
+        psf_guard_core::frame_derivatives::pairing_counts(&conn)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("counting pairings: {error}")))?

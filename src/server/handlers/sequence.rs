@@ -9,7 +9,7 @@ pub async fn analyze_sequence(
     ctx: DbContext,
     Query(params): Query<crate::server::api::SequenceAnalysisQuery>,
 ) -> Result<Json<ApiResponse<crate::server::api::SequenceAnalysisResponse>>, AppError> {
-    use crate::sequence_analysis::{
+    use psf_guard_quality::sequence_analysis::{
         extract_light_metrics, QualityWeights, SequenceAnalyzer, SequenceAnalyzerConfig,
     };
 
@@ -59,8 +59,8 @@ pub async fn analyze_sequence(
             }
         };
 
-        let mut resolver =
-            crate::acquisition_context::FramingResolver::new(&conn).map_err(AppError::db)?;
+        let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
+            .map_err(AppError::db)?;
         let mut images_data = Vec::new();
         let mut expected_by_image = std::collections::HashMap::new();
         let mut planned_rotation_by_image = std::collections::HashMap::new();
@@ -72,7 +72,7 @@ pub async fn analyze_sequence(
                 .as_ref()
                 .is_none_or(|target_ids| target_ids.contains(&image.target_id))
                 && filter_name.as_ref().is_none_or(|filter| {
-                    crate::utils::filter_names_match(&image.filter_name, filter)
+                    psf_stacking::utils::filter_names_match(&image.filter_name, filter)
                 })
         }) {
             expected_by_image.insert(
@@ -91,7 +91,7 @@ pub async fn analyze_sequence(
             images_data.push(image);
         }
 
-        let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             images_data.iter().map(|(image, _, _)| image),
@@ -115,7 +115,7 @@ pub async fn analyze_sequence(
 
     // Extract metrics and group by filter. A prior quality scan supplies fresh
     // star/HFR measurements plus the spatial fields N.I.N.A. does not store.
-    crate::server::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
+    psf_guard_quality::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
     let spatial_store = ctx.spatial_metrics.clone();
     let astrometry_cache_dir = ctx.cache_dir_path.clone();
     let astrometry_evidence = ctx.astrometry_evidence.clone();
@@ -187,7 +187,7 @@ pub async fn analyze_sequence(
             let group = (
                 img.target_id,
                 target_name.clone(),
-                crate::utils::normalized_filter_name(&img.filter_name),
+                psf_stacking::utils::normalized_filter_name(&img.filter_name),
             );
             display_filter_names
                 .entry(group.clone())
@@ -266,9 +266,9 @@ pub async fn analyze_sequence(
 pub async fn get_image_quality(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
-    Query(overrides): Query<crate::server::api::ScoringOverrideQuery>,
+    Query(overrides): Query<psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery>,
 ) -> Result<Json<ApiResponse<crate::server::api::ImageQualityContextResponse>>, AppError> {
-    use crate::sequence_analysis::{
+    use psf_guard_quality::sequence_analysis::{
         extract_light_metrics, SequenceAnalyzer, SequenceAnalyzerConfig,
     };
 
@@ -304,11 +304,14 @@ pub async fn get_image_quality(
             .into_iter()
             .filter(|(img, _, _)| {
                 img.target_id == target_image.target_id
-                    && crate::utils::filter_names_match(&img.filter_name, &target_image.filter_name)
+                    && psf_stacking::utils::filter_names_match(
+                        &img.filter_name,
+                        &target_image.filter_name,
+                    )
             })
             .collect();
-        let mut resolver =
-            crate::acquisition_context::FramingResolver::new(&conn).map_err(AppError::db)?;
+        let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
+            .map_err(AppError::db)?;
         let expected_by_image = filter_images
             .iter()
             .map(|(image, _, _)| {
@@ -328,7 +331,7 @@ pub async fn get_image_quality(
             .collect::<Result<std::collections::HashMap<_, _>, _>>()
             .map_err(AppError::db)?;
 
-        let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+        let mapped_sources = psf_guard_core::remote_mappings::mapped_light_sources(
             &conn,
             &ctx.image_dir_paths,
             filter_images.iter().map(|(image, _, _)| image),
@@ -361,7 +364,7 @@ pub async fn get_image_quality(
     let filter_name_for_task = filter_name.clone();
     let seq_target_id = target_image.target_id;
     let target_name_clone = target_name.clone();
-    crate::server::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
+    psf_guard_quality::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
     let spatial_store = ctx.spatial_metrics.clone();
     let astrometry_cache_dir = ctx.cache_dir_path.clone();
     let astrometry_evidence = ctx.astrometry_evidence.clone();

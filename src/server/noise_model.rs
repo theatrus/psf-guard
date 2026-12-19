@@ -8,21 +8,22 @@
 //! Runtime they installed, the model's step is not offered and a request
 //! for it fails with what to click.
 
+use psf_guard_workers::seiza_install::{DownloadPart, DownloadProgress, SeizaInstall};
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::State;
 use axum::Json;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-use crate::remote_work::noise_model::{self, install, Config, Installed, Model};
 use crate::server::registry_edits::{require_database_management_allowed, update_registry};
 use crate::server::state::{AppState, InteractiveJobGuard};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_workers::remote_work::noise_model::{self, install, Config};
 
-use crate::db_registry::NoiseModelSettings;
+use psf_guard_core::db_registry::NoiseModelSettings;
 
 /// `PUT /api/settings/noise-model`. An absent `onnxruntime` clears the
 /// path; an absent `both_engines` keeps the saved choice, so a client from
@@ -49,74 +50,9 @@ impl NoiseModelSettingsRequest {
     }
 }
 
-pub use crate::remote_work::noise_model::{configure_local as configure, local_config as config};
-
-/// What this server has installed for Seiza's models, and the download
-/// under way: one part of `GET /api/tools/processing`.
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
-#[ts(rename = "SeizaNoiseModel")]
-pub struct SeizaInstall {
-    /// ONNX Runtime, the noise model and the sharpen model on this server.
-    pub installed: Installed,
-    /// The ONNX Runtime path a person set, when one is set.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub onnxruntime: Option<String>,
-    /// The ONNX Runtime release PSF Guard downloads for this server, or
-    /// absent when it has none for this kind of computer.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub runtime_download: Option<String>,
-    /// Whether ONNX Runtime is inside the macOS app this server runs from.
-    /// The app then uses that library and no other.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    #[ts(optional, as = "Option<_>")]
-    pub runtime_in_app: bool,
-    /// The saved choice to run a model on the GPU and the Neural Engine at
-    /// once. `installed.both_engines_available` is whether this server can.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    #[ts(optional, as = "Option<_>")]
-    pub both_engines: bool,
-    pub download: DownloadProgress,
-}
-
-impl SeizaInstall {
-    /// Every viewer may see what is installed; folders and library paths
-    /// on the server stay with the operator role.
-    pub fn for_viewer(mut self) -> Self {
-        self.installed.runtime_path = None;
-        self.installed.folder = String::new();
-        self.onnxruntime = None;
-        // A problem other than "not installed" quotes a path or a loader's
-        // error, and so does each backend's reason.
-        let plain = |problem: &mut Option<String>, missing: &str, broken: &str| {
-            if problem.as_deref().is_some_and(|text| text != missing) {
-                *problem = Some(broken.to_string());
-            }
-        };
-        plain(
-            &mut self.installed.runtime_problem,
-            noise_model::RUNTIME_MISSING,
-            "ONNX Runtime on this server cannot be used",
-        );
-        plain(
-            &mut self.installed.model_problem,
-            noise_model::MODEL_MISSING,
-            "The noise model on this server cannot be used",
-        );
-        plain(
-            &mut self.installed.sharpen.problem,
-            noise_model::SHARPEN_MODEL_MISSING,
-            "The sharpen model on this server cannot be used",
-        );
-        self.installed.backends.clear();
-        if self.download.error.is_some() {
-            self.download.error = Some("The download failed".into());
-            self.download.message = "The download failed".into();
-        }
-        self
-    }
-}
+pub use psf_guard_workers::remote_work::noise_model::{
+    configure_local as configure, local_config as config,
+};
 
 /// What is installed now. Opens ONNX Runtime when its library is on disk.
 pub fn install_state(state: &AppState) -> SeizaInstall {
@@ -161,34 +97,6 @@ pub async fn update_settings(
     Ok(Json(ApiResponse::success(installed)))
 }
 
-/// What a download fetches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(rename = "NoiseModelDownloadPart")]
-#[serde(rename_all = "snake_case")]
-pub enum DownloadPart {
-    /// ONNX Runtime: Microsoft's release archive, from the first of
-    /// `install::SOURCES` that serves it.
-    Runtime,
-    /// The latest noise model Seiza publishes.
-    Model,
-    /// The latest sharpen model Seiza publishes.
-    SharpenModel,
-}
-
-impl DownloadPart {
-    /// Every part, in the order a download fetches them.
-    pub const ALL: [DownloadPart; 3] = [Self::Runtime, Self::Model, Self::SharpenModel];
-
-    /// The model the part is, when it is one.
-    pub fn model(self) -> Option<Model> {
-        match self {
-            Self::Runtime => None,
-            Self::Model => Some(Model::Noise),
-            Self::SharpenModel => Some(Model::Sharpen),
-        }
-    }
-}
-
 /// A download of `parts`, as the job line and a wait for it say it: the
 /// sharpen model's when it has that and not the noise model.
 fn download_name(parts: &[DownloadPart]) -> &'static str {
@@ -208,39 +116,12 @@ pub struct DownloadRequest {
     pub force: bool,
 }
 
-/// A download's state, for Settings and the job line.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
-#[ts(rename = "NoiseModelDownloadProgress")]
-pub struct DownloadProgress {
-    pub running: bool,
-    /// The part being fetched now.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub part: Option<DownloadPart>,
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub bytes_completed: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub bytes_total: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub error: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub started_at: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub finished_at: Option<u64>,
-}
-
 /// The one download that may run at a time.
 #[derive(Clone, Default)]
 pub struct NoiseModelDownloads {
     progress: Arc<RwLock<DownloadProgress>>,
     /// The stop of the download under way, or of the last one.
-    stop: Arc<RwLock<crate::concurrency::Stop>>,
+    stop: Arc<RwLock<psf_stacking::concurrency::Stop>>,
 }
 /// What fetching one part of a download did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -365,7 +246,7 @@ impl NoiseModelDownloads {
                 ..Default::default()
             };
         }
-        let stop = crate::concurrency::Stop::new();
+        let stop = psf_stacking::concurrency::Stop::new();
         *self.stop.write().unwrap_or_else(PoisonError::into_inner) = stop.clone();
         let downloads = self.clone();
         tokio::spawn(async move {
@@ -462,6 +343,7 @@ fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_guard_workers::remote_work::noise_model::{Installed, Model};
     use std::sync::Mutex;
 
     async fn finished(downloads: &NoiseModelDownloads) -> DownloadProgress {

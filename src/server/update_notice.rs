@@ -95,10 +95,10 @@ impl UpdateNoticeManager {
     /// runs.
     pub fn start_refresh_loop(&self, state: &std::sync::Arc<crate::server::state::AppState>) {
         self.refresh_in_background_if_stale();
-        crate::server::schedule::every(
+        psf_guard_core::schedule::every(
             state,
             "update notice",
-            crate::schedule::Every::period(CACHE_TTL),
+            psf_guard_core::schedule::Every::period(CACHE_TTL),
             |state| async move { state.update_notices.refresh_in_background_if_stale() },
         );
     }

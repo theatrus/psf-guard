@@ -11,17 +11,19 @@
 //! (spatial) and sequence-relative (temporal) signals contribute. Prints a
 //! per-frame verdict: OK / WARN / REJECT.
 
-use crate::image_analysis::FitsImage;
-use crate::photometry::{
+use anyhow::Result;
+use psf_guard_quality::image_analysis::FitsImage;
+use psf_guard_quality::photometry::{
     sequence_screening_signals, split_sessions, CatalogStar, FrameCatalog, FrameInputs,
     PhotometryConfig,
 };
-use crate::sequence_analysis::{
+use psf_guard_quality::sequence_analysis::{
     AstrometryFrameMetrics, ImageMetrics, IssueCategory, QualityRegionEvidence, SequenceAnalyzer,
     SequenceAnalyzerConfig, StarMeasure,
 };
-use crate::spatial_analysis::{compute_spatial_metrics, PixelCalibration, SpatialAnalysisConfig};
-use anyhow::Result;
+use psf_guard_quality::spatial_analysis::{
+    compute_spatial_metrics, PixelCalibration, SpatialAnalysisConfig,
+};
 use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stars::nina_star_detection::{
     detect_stars_with_original, NoiseReduction, StarDetectionParams, StarSensitivity,
@@ -90,7 +92,7 @@ struct FrameRecord {
     bg_glow_max: f64,
     bg_glow_cells: Vec<bool>,
     astrometry: Option<AstrometryFrameMetrics>,
-    satellite: Option<crate::sequence_analysis::SatelliteFrameMetrics>,
+    satellite: Option<psf_guard_quality::sequence_analysis::SatelliteFrameMetrics>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -136,8 +138,8 @@ struct ScreenResult {
     quality_score: Option<f64>,
     category: Option<IssueCategory>,
     flags: Vec<IssueCategory>,
-    pointing: Option<crate::sequence_analysis::PointingQuality>,
-    satellite: Option<crate::sequence_analysis::SatelliteFrameMetrics>,
+    pointing: Option<psf_guard_quality::sequence_analysis::PointingQuality>,
+    satellite: Option<psf_guard_quality::sequence_analysis::SatelliteFrameMetrics>,
     regrade_reason: Option<String>,
     details: Option<String>,
     verdict: Verdict,
@@ -202,7 +204,7 @@ pub fn screen_fits(path: &str, options: &ScreenOptions) -> Result<()> {
 fn annotate_flagged(
     results: &[ScreenResult],
     records: &[FrameRecord],
-    signals: &HashMap<usize, crate::photometry::FrameSignals>,
+    signals: &HashMap<usize, psf_guard_quality::photometry::FrameSignals>,
     dir: &str,
 ) -> Result<()> {
     use crate::commands::screen_annotate::{render_annotated_frame, AnnotationData};
@@ -315,8 +317,8 @@ fn enrich_astrometry_for_regrade(
     options: &ScreenOptions,
 ) -> Result<()> {
     use crate::commands::sync::resolve_db_path;
-    use crate::db::Database;
     use crate::db_registry::DbRegistry;
+    use psf_stacking::db::Database;
     use rusqlite::Connection;
 
     let Some(db_arg) = options.regrade_db.as_deref() else {
@@ -334,7 +336,7 @@ fn enrich_astrometry_for_regrade(
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     let db = Database::new(&conn);
-    let mut resolver = crate::acquisition_context::FramingResolver::new(&conn)?;
+    let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)?;
     let mut by_basename: HashMap<String, Vec<RegradeAstrometryMatch>> = HashMap::new();
     for (image, _, _) in db.query_images(None, None, None, None)? {
         let Some(filename) = serde_json::from_str::<serde_json::Value>(&image.metadata)
@@ -362,8 +364,9 @@ fn enrich_astrometry_for_regrade(
         .as_ref()
         .and_then(|registry| registry.astrometry.clone())
         .unwrap_or_default();
-    let astrometry = crate::astrometry::AstrometryContext::new(astrometry_config.clone());
-    let satellite_context = crate::satellites::SatelliteContext::new(
+    let astrometry =
+        psf_guard_quality::astrometry::AstrometryContext::new(astrometry_config.clone());
+    let satellite_context = psf_guard_quality::satellites::SatelliteContext::new(
         Path::new(&options.cache_dir).join("satellites"),
         astrometry_config.satellite_elements_path(),
     )
@@ -408,13 +411,15 @@ fn enrich_astrometry_for_regrade(
         match astrometry.solve_image_for_quality(image_id, &record.path, expected) {
             Ok(analysis) => {
                 record.astrometry =
-                    crate::sequence_analysis::astrometry_metrics_from_analysis(&analysis);
+                    psf_guard_quality::sequence_analysis::astrometry_metrics_from_analysis(
+                        &analysis,
+                    );
                 if let Some(astrometry) = record.astrometry.as_mut() {
                     astrometry.planned_rotation_deg = planned_rotation;
                 }
                 match satellite_context.cached_for_exposure(&record.path) {
                     Ok(Some(snapshot)) => {
-                        match crate::satellites::predict_tracks(
+                        match psf_guard_quality::satellites::predict_tracks(
                             image_id,
                             &record.path,
                             &analysis,
@@ -422,10 +427,10 @@ fn enrich_astrometry_for_regrade(
                         ) {
                             Ok(prediction) => {
                                 record.satellite =
-                                    Some(crate::sequence_analysis::SatelliteFrameMetrics::from(
+                                    Some(psf_guard_quality::sequence_analysis::SatelliteFrameMetrics::from(
                                         &prediction,
                                     ));
-                                if let Err(error) = crate::satellites::persist_analysis(
+                                if let Err(error) = psf_guard_quality::satellites::persist_analysis(
                                     &prediction_cache,
                                     &prediction,
                                 ) {
@@ -456,9 +461,9 @@ fn enrich_astrometry_for_regrade(
 /// is exactly the case this screening exists for.
 fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions) -> Result<()> {
     use crate::commands::sync::resolve_db_path;
-    use crate::db::Database;
     use crate::db_registry::DbRegistry;
-    use crate::models::GradingStatus;
+    use psf_stacking::db::Database;
+    use psf_stacking::models::GradingStatus;
     use rusqlite::Connection;
 
     let registry = match &options.registry {
@@ -601,11 +606,11 @@ fn analyze_frames(files: &[PathBuf], options: &ScreenOptions) -> Result<Vec<Fram
     // Foreground CLI work, so the interactive tier applies.
     let frame_pixels = files
         .first()
-        .and_then(|p| crate::concurrency::probe_frame_pixels(p));
-    let budget = crate::concurrency::plan_workers(
+        .and_then(|p| psf_stacking::concurrency::probe_frame_pixels(p));
+    let budget = psf_stacking::concurrency::plan_workers(
         options.threads,
-        &crate::concurrency::WorkerPolicy::all_cores(),
-        crate::concurrency::Priority::Interactive,
+        &psf_stacking::concurrency::WorkerPolicy::all_cores(),
+        psf_stacking::concurrency::Priority::Interactive,
         frame_pixels,
     );
     eprintln!(
@@ -619,7 +624,7 @@ fn analyze_frames(files: &[PathBuf], options: &ScreenOptions) -> Result<Vec<Fram
 
     // In a pool of the workers, so `--threads` also holds Seiza's own
     // parallel work to that many threads.
-    crate::concurrency::parallel_in_pool(total, budget.workers, |i| {
+    psf_stacking::concurrency::parallel_in_pool(total, budget.workers, |i| {
         let path = &files[i];
         match analyze_one_frame(path, options) {
             Ok(record) => {
@@ -699,7 +704,7 @@ type DetectionSummary = (usize, f64, Vec<(f64, f64)>, FrameCatalog);
 
 fn detect_stars(
     fits: &FitsImage,
-    stats: &crate::image_analysis::ImageStatistics,
+    stats: &psf_guard_quality::image_analysis::ImageStatistics,
     detector: &str,
 ) -> Result<DetectionSummary> {
     match detector.to_lowercase().as_str() {
@@ -815,7 +820,7 @@ fn score_records(
     options: &ScreenOptions,
 ) -> (
     Vec<ScreenResult>,
-    HashMap<usize, crate::photometry::FrameSignals>,
+    HashMap<usize, psf_guard_quality::photometry::FrameSignals>,
 ) {
     let mut config = SequenceAnalyzerConfig {
         session_gap_minutes: options.session_gap_minutes,
@@ -884,7 +889,8 @@ fn score_records(
     let grid = (spatial_config.grid_cols, spatial_config.grid_rows);
     let phot_config = PhotometryConfig::default();
     let gap_seconds = (options.session_gap_minutes * 60) as i64;
-    let mut signals_by_idx: HashMap<usize, crate::photometry::FrameSignals> = HashMap::new();
+    let mut signals_by_idx: HashMap<usize, psf_guard_quality::photometry::FrameSignals> =
+        HashMap::new();
 
     for ((filter, _exp), indices) in &groups {
         // Photometric + per-cell temporal signals, per session, before
@@ -928,7 +934,7 @@ fn score_records(
                 });
                 ImageMetrics {
                     image_id: idx as i32,
-                    pixel_domain: crate::sequence_analysis::PixelDomain::Raw,
+                    pixel_domain: psf_guard_quality::sequence_analysis::PixelDomain::Raw,
                     timestamp: r.timestamp,
                     session_id: None,
                     capture_profile: r.exposure_s.map(|e| format!("exposure={e:.3}")),
@@ -1277,12 +1283,14 @@ mod tests {
         let mut records: Vec<_> = (0..6)
             .map(|i| make_record(i, i as i64 * 300, 500, 2.5))
             .collect();
-        records[3].satellite = Some(crate::sequence_analysis::SatelliteFrameMetrics {
-            pixel_aligned_count: 1,
-            pixel_aligned_high_risk_count: 1,
-            reject_recommended: true,
-            ..Default::default()
-        });
+        records[3].satellite = Some(
+            psf_guard_quality::sequence_analysis::SatelliteFrameMetrics {
+                pixel_aligned_count: 1,
+                pixel_aligned_high_risk_count: 1,
+                reject_recommended: true,
+                ..Default::default()
+            },
+        );
 
         let (checked, _) = score_records(&records, &test_options());
         let trailed = checked.iter().find(|r| r.record_idx == 3).unwrap();

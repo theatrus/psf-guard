@@ -35,10 +35,10 @@
 //!
 //! A removed master that is needed again is built again from its frames.
 
-use crate::calibration::{self, RecordedMasterFile};
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
 use crate::server::storage;
+use psf_stacking::calibration::{self, RecordedMasterFile};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -180,7 +180,7 @@ fn masters_in_folder(
             return None;
         }
     }
-    let connection = crate::scheduler_connection::open_scheduler_connection_with_flags(
+    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
         &ctx.database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
@@ -435,7 +435,7 @@ mod tests {
     fn fixture(masters: &[(char, i64, &str)]) -> Fixture {
         let temp = tempfile::tempdir().unwrap();
         let database = temp.path().join("catalog.sqlite");
-        crate::ts_schema::create_fresh_db(&database).unwrap();
+        psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
         let images = temp.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
         let ctx = DatabaseContext::new(

@@ -18,11 +18,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::astrobin::{
-    AstroBinDetail, AstroBinExport, AstroBinExportRequest, AstroBinFilterEntry, SeenFilter,
-};
-use crate::db_registry::{AstroBinSettings, DbRegistry};
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::{
     extract::DbContext,
     registry_edits::{require_registry_path, update_registry},
@@ -30,6 +25,11 @@ use crate::server::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::astrobin::{
+    AstroBinDetail, AstroBinExport, AstroBinExportRequest, AstroBinFilterEntry, SeenFilter,
+};
+use psf_guard_core::db_registry::{AstroBinSettings, DbRegistry};
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 
 #[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "AstroBinSettings")]
@@ -104,8 +104,9 @@ pub struct AstroBinFilterMapResponse {
 }
 
 fn seen_filters(ctx: &DbContext, conn: &rusqlite::Connection) -> Result<Vec<SeenFilter>, AppError> {
-    let boundary = crate::server::sky_coverage::cached_night_boundary(ctx, conn)?;
-    crate::astrobin::seen_filters(conn, boundary)
+    let boundary =
+        psf_guard_core::exposure_groups::cached_night_boundary(&ctx.exposure_groups_cache, conn)?;
+    psf_guard_core::astrobin::seen_filters(conn, boundary)
         .map_err(|error| AppError::InternalError(format!("reading filter names: {error:#}")))
 }
 
@@ -122,7 +123,7 @@ pub async fn get_astrobin_filters(
 ) -> Result<Json<ApiResponse<AstroBinFilterMapResponse>>, AppError> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let entries = crate::astrobin::load_filter_entries(&conn)
+    let entries = psf_guard_core::astrobin::load_filter_entries(&conn)
         .map_err(|error| AppError::InternalError(format!("reading the filter map: {error:#}")))?;
     let seen = seen_filters(&ctx, &conn)?;
     Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
@@ -140,7 +141,7 @@ pub async fn update_astrobin_filters(
 ) -> Result<Json<ApiResponse<AstroBinFilterMapResponse>>, AppError> {
     let conn = ctx.db();
     let mut conn = conn.lock().map_err(AppError::db)?;
-    let entries = crate::astrobin::save_filter_entries(&mut conn, &request.entries)
+    let entries = psf_guard_core::astrobin::save_filter_entries(&mut conn, &request.entries)
         .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
     let seen = seen_filters(&ctx, &conn)?;
     Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
@@ -164,7 +165,7 @@ async fn build(
     state: &AppState,
     ctx: &DbContext,
     query: AstroBinExportQuery,
-    stop: crate::concurrency::Stop,
+    stop: psf_stacking::concurrency::Stop,
 ) -> Result<AstroBinExport, AppError> {
     if query.project_id.is_none() && query.target_id.is_none() {
         return Err(AppError::BadRequest(
@@ -177,7 +178,7 @@ async fn build(
         target_id: query.target_id,
         include_pending: query.include_pending,
         detail: query.detail,
-        exclude_uncalibrated: crate::calibration::exclude_uncalibrated_enabled(),
+        exclude_uncalibrated: psf_stacking::calibration::exclude_uncalibrated_enabled(),
     };
     // Full detail reads frames from disk, and so does leaving out the
     // lights that can't be calibrated; only they need the folder index.
@@ -197,7 +198,7 @@ async fn build(
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
-        crate::astrobin::export(&conn, directory_tree.as_deref(), &filter_ids, &request)
+        psf_guard_core::astrobin::export(&conn, directory_tree.as_deref(), &filter_ids, &request)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("export task: {error}")))?
@@ -239,7 +240,7 @@ pub async fn get_astrobin_csv(
     ctx: DbContext,
     Query(query): Query<AstroBinExportQuery>,
 ) -> Result<axum::response::Response, AppError> {
-    let export = build(&state, &ctx, query, crate::concurrency::Stop::new()).await?;
+    let export = build(&state, &ctx, query, psf_stacking::concurrency::Stop::new()).await?;
     axum::response::Response::builder()
         .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
         .header(

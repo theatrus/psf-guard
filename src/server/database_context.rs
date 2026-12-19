@@ -9,9 +9,9 @@
 //! used to be on `AppState`; `AppState` keeps thin compatibility shims for
 //! handlers until B2 nests them under `/api/db/{slug}/...`.
 
-use crate::directory_tree::DirectoryTree;
 use crate::server::state::{FileCheckCache, RefreshProgress, RefreshStage, RefreshStatus};
 use anyhow::Result;
+use psf_stacking::directory_tree::DirectoryTree;
 use rusqlite::Connection;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -24,7 +24,7 @@ const MAX_REMOTE_IMAGE_VERIFICATIONS: usize = 4096;
 const MAX_REMOTE_FILE_VERIFICATIONS: usize = 4096;
 
 // How the server opens its catalogs; see the module.
-use crate::scheduler_connection::open_scheduler_connection;
+use psf_guard_core::scheduler_connection::open_scheduler_connection;
 
 /// How long the index build waits for the catalog's write lock before giving
 /// up for now. Deliberately short: a Sync apply or an upload may be saving
@@ -32,7 +32,7 @@ use crate::scheduler_connection::open_scheduler_connection;
 /// capture that waits.
 pub(crate) const INDEX_BUILD_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
-use crate::catalog::lock_recover;
+use psf_guard_core::catalog::lock_recover;
 
 /// Whether an operation exhausted SQLite's configured lock wait.
 ///
@@ -118,14 +118,14 @@ impl ServerLink {
 pub struct DatabaseContext {
     /// The slug, name and file, the folders, and the connection. The
     /// context dereferences to it, so `ctx.id` and `ctx.db()` read it.
-    pub catalog: crate::catalog::Catalog,
+    pub catalog: psf_guard_core::catalog::Catalog,
     /// The catalog's settings from the registry and Settings.
     pub settings: CatalogSettings,
     /// The server whose jobs work for this catalog, once one has started
     /// work for it. A finished directory refresh tells those jobs.
     pub server: ServerLink,
     pub(crate) exposure_groups_cache:
-        Arc<Mutex<crate::server::exposure_groups::ProjectExposureGroupsCache>>,
+        Arc<Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>>,
     /// Frame sizes by camera setup, for the grid's thumbnails. A setup's
     /// size does not change with the catalog, so a reopen keeps them.
     pub(crate) frame_shapes: Arc<Mutex<crate::server::frame_shapes::FrameShapes>>,
@@ -139,10 +139,10 @@ pub struct DatabaseContext {
     pub astrometry_solve_mutex: Arc<TokioMutex<()>>,
     /// In-memory view of the persisted astrometry evidence, so sequence
     /// requests do not re-read and re-parse one JSON per frame per request.
-    pub astrometry_evidence: Arc<crate::astrometry::AstrometryEvidenceCache>,
+    pub astrometry_evidence: Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache>,
     /// Per-DB spatial (occlusion) metrics store + scan progress; persisted
     /// under `cache_dir` as spatial_metrics.json.
-    pub spatial_metrics: crate::server::spatial_scan::SharedSpatialStore,
+    pub spatial_metrics: psf_guard_quality::spatial_scan::SharedSpatialStore,
     /// The catalog's import, export, outside stacking run and quality
     /// analysis, each with the record its page polls.
     pub jobs: CatalogJobRecords,
@@ -184,7 +184,7 @@ pub struct CatalogFiles {
     tree_build_lock: Arc<Mutex<()>>,
     /// Marked while a stale-revalidation or progress tree rebuild is
     /// scheduled or running.
-    tree_rebuild_inflight: crate::concurrency::InFlight,
+    tree_rebuild_inflight: psf_stacking::concurrency::InFlight,
     /// Held while the file cache or folder index is refreshed.
     pub refresh_mutex: Arc<TokioMutex<()>>,
 }
@@ -201,7 +201,7 @@ impl CatalogFiles {
             remote_file_verifications: Arc::new(Mutex::new(HashSet::new())),
             remote_image_verification_locks: Arc::new(Mutex::new(HashMap::new())),
             tree_build_lock: Arc::new(Mutex::new(())),
-            tree_rebuild_inflight: crate::concurrency::InFlight::default(),
+            tree_rebuild_inflight: psf_stacking::concurrency::InFlight::default(),
             refresh_mutex: Arc::new(TokioMutex::new(())),
         }
     }
@@ -211,8 +211,8 @@ impl CatalogFiles {
 /// Clones share the live settings.
 #[derive(Clone)]
 pub struct CatalogSettings {
-    pub ts_sync: Option<crate::ts_sync::Settings>,
-    pub remote_image_upload: Option<crate::db_registry::RemoteImageUploadConfig>,
+    pub ts_sync: Option<psf_guard_core::ts_sync::Settings>,
+    pub remote_image_upload: Option<psf_guard_core::db_registry::RemoteImageUploadConfig>,
     pub remote_image_upload_dir: Option<PathBuf>,
     /// Operator-configured destination for UI-triggered exports. Consent to
     /// write here was given when the directory was configured, so the export
@@ -223,17 +223,17 @@ pub struct CatalogSettings {
     /// configured.
     pub process_dir: Option<PathBuf>,
     /// Automatic import of new frames, when the operator turned it on.
-    pub autoimport: Option<crate::db_registry::AutoImportSettings>,
+    pub autoimport: Option<psf_guard_core::db_registry::AutoImportSettings>,
     /// What every import from the image folders leaves out.
-    pub scan_rules: crate::commands::import::scan_rules::ScanRules,
+    pub scan_rules: psf_guard_core::commands::import::scan_rules::ScanRules,
     /// Scan frames that arrive by sync, upload or auto-import for quality.
     /// Settings changes it on the live context.
-    pub analyze_new_frames: crate::concurrency::LiveSetting,
+    pub analyze_new_frames: psf_stacking::concurrency::LiveSetting,
     /// Pair calibrated and registered copies with their lights, on import
     /// and in the background pass. Settings changes it on the live context.
-    pub pair_calibrated_copies: crate::concurrency::LiveSetting,
+    pub pair_calibrated_copies: psf_stacking::concurrency::LiveSetting,
     /// Measure quality on calibrated copies instead of raw files.
-    pub scan_calibrated_copies: crate::concurrency::LiveSetting,
+    pub scan_calibrated_copies: psf_stacking::concurrency::LiveSetting,
 }
 
 /// One catalog's jobs, each with the record its page polls. Clones share
@@ -478,7 +478,7 @@ pub struct DatabaseFolders {
     /// The folders its frames are in; at least one.
     pub image_dirs: Vec<String>,
     /// Where uploaded frames go, when it takes them.
-    pub remote_image_upload: Option<crate::db_registry::RemoteImageUploadConfig>,
+    pub remote_image_upload: Option<psf_guard_core::db_registry::RemoteImageUploadConfig>,
     pub export_dir: Option<String>,
     pub process_dir: Option<String>,
 }
@@ -508,8 +508,8 @@ impl DatabaseContext {
     /// an entry into a live context goes through here, so a setting added to
     /// the entry reaches the context in one place.
     pub fn from_entry(
-        entry: &crate::db_registry::DbEntry,
-        roots: impl Into<crate::config::StorageRoots>,
+        entry: &psf_guard_core::db_registry::DbEntry,
+        roots: impl Into<psf_guard_core::config::StorageRoots>,
     ) -> Result<Self> {
         let mut context = Self::new(
             entry.id.clone(),
@@ -565,7 +565,7 @@ impl DatabaseContext {
         name: String,
         db_path: String,
         folders: DatabaseFolders,
-        roots: impl Into<crate::config::StorageRoots>,
+        roots: impl Into<psf_guard_core::config::StorageRoots>,
     ) -> Result<Self> {
         use std::path::Path;
         let DatabaseFolders {
@@ -657,16 +657,16 @@ impl DatabaseContext {
         let conn = open_scheduler_connection(&db_path)?;
         // Write-ahead logging on a local disk, the rollback journal on a
         // network share; only PSF Guard opens its catalogs.
-        crate::catalog_journal::choose(&conn, Path::new(&db_path));
+        psf_guard_core::catalog_journal::choose(&conn, Path::new(&db_path));
         // Master builds find a catalog's measured flat responses by its path.
-        crate::calibration::flat_groups::register_response_dir(
+        psf_stacking::calibration::flat_groups::register_response_dir(
             Path::new(&db_path),
-            cache_dir_path.join(crate::calibration::flat_groups::CACHE_CATEGORY),
+            cache_dir_path.join(psf_stacking::calibration::flat_groups::CACHE_CATEGORY),
         );
 
-        let connection = crate::catalog::CatalogConnection::new(conn, &db_path);
+        let connection = psf_guard_core::catalog::CatalogConnection::new(conn, &db_path);
         Ok(Self {
-            catalog: crate::catalog::Catalog {
+            catalog: psf_guard_core::catalog::Catalog {
                 id,
                 name,
                 database_path: db_path,
@@ -686,9 +686,9 @@ impl DatabaseContext {
                 process_dir,
                 autoimport: None,
                 scan_rules: Default::default(),
-                analyze_new_frames: crate::concurrency::LiveSetting::new(false),
-                pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
-                scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
+                analyze_new_frames: psf_stacking::concurrency::LiveSetting::new(false),
+                pair_calibrated_copies: psf_stacking::concurrency::LiveSetting::new(true),
+                scan_calibrated_copies: psf_stacking::concurrency::LiveSetting::new(false),
             },
             server: ServerLink::default(),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
@@ -696,7 +696,9 @@ impl DatabaseContext {
             organization_mutex: Arc::new(Mutex::new(())),
             files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
-            astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
+            astrometry_evidence: Arc::new(
+                psf_guard_quality::astrometry::AstrometryEvidenceCache::new(),
+            ),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
             jobs: CatalogJobRecords::default(),
         }
@@ -805,7 +807,7 @@ impl DatabaseContext {
         }
     }
 
-    fn try_mark_directory_tree_rebuild(&self) -> Option<crate::concurrency::InFlightClaim> {
+    fn try_mark_directory_tree_rebuild(&self) -> Option<psf_stacking::concurrency::InFlightClaim> {
         self.files.tree_rebuild_inflight.claim()
     }
 
@@ -977,7 +979,9 @@ impl DatabaseContext {
         lock_recover(&self.files.remote_image_verifications).remove(&image_id);
     }
 
-    pub fn get_directory_tree_stats(&self) -> Option<crate::directory_tree::DirectoryTreeStats> {
+    pub fn get_directory_tree_stats(
+        &self,
+    ) -> Option<psf_stacking::directory_tree::DirectoryTreeStats> {
         let cache = self.files.directory_tree_cache.read().unwrap();
         cache.as_ref().map(|tree| tree.stats())
     }
@@ -987,7 +991,7 @@ impl DatabaseContext {
     /// does not reset either cache's age or scan the configured roots.
     pub(crate) fn record_resolved_image_file(
         &self,
-        image: &crate::models::AcquiredImage,
+        image: &psf_stacking::models::AcquiredImage,
         path: &std::path::Path,
     ) {
         let tree_needs_update = self.files.tree_rebuild_inflight.is_marked() || {
@@ -1058,7 +1062,7 @@ impl DatabaseContext {
     /// fresh project or target is visible before the file cache refreshes.
     pub(crate) fn register_remote_image_arrivals(
         &self,
-        changed_images: &[crate::commands::sync::ChangedAcquiredImage],
+        changed_images: &[psf_guard_core::commands::sync::ChangedAcquiredImage],
     ) {
         if changed_images.is_empty() {
             return;
@@ -1334,7 +1338,7 @@ impl DatabaseContext {
             .map_err(|e| anyhow::anyhow!("Opening refresh connection: {}", e))?;
 
         let projects = {
-            let db = crate::db::Database::new(&refresh_conn);
+            let db = psf_stacking::db::Database::new(&refresh_conn);
             db.get_projects_with_images()
                 .map_err(|e| anyhow::anyhow!("Failed to get projects: {}", e))?
         };
@@ -1372,7 +1376,7 @@ impl DatabaseContext {
             // One query per project; per-target tallies are grouped in memory
             // so the refresh never rescans the whole image table per target.
             let images = {
-                let db = crate::db::Database::new(&refresh_conn);
+                let db = psf_stacking::db::Database::new(&refresh_conn);
                 db.get_images_by_project_id(project.id).map_err(|e| {
                     anyhow::anyhow!("Failed to get images for project {}: {}", project.id, e)
                 })?
@@ -1724,10 +1728,11 @@ impl DatabaseContext {
                         ));
                     };
 
-                let tree = crate::directory_tree::DirectoryTree::build_multiple_with_progress(
-                    &roots,
-                    &mut progress_callback,
-                )?;
+                let tree =
+                    psf_stacking::directory_tree::DirectoryTree::build_multiple_with_progress(
+                        &roots,
+                        &mut progress_callback,
+                    )?;
                 let tree = publish_directory_tree_cache(
                     directory_tree_cache.as_ref(),
                     directory_tree_additions.as_ref(),
@@ -1780,18 +1785,13 @@ impl DatabaseContext {
         Ok(tree_result)
     }
 
-    /// This database's per-image cache files.
-    pub fn cache(&self) -> crate::server::cache::CacheManager {
-        crate::server::cache::CacheManager::new(&self.cache_dir_path)
-    }
-
     /// Point the cache, stacks and calibration masters all at one folder,
     /// for tests.
     #[doc(hidden)]
     pub fn use_storage_for_test(&mut self, directory: &Path) {
-        crate::calibration::flat_groups::register_response_dir(
+        psf_stacking::calibration::flat_groups::register_response_dir(
             Path::new(&self.database_path),
-            directory.join(crate::calibration::flat_groups::CACHE_CATEGORY),
+            directory.join(psf_stacking::calibration::flat_groups::CACHE_CATEGORY),
         );
         self.cache_dir_path = directory.to_path_buf();
         self.stack_root = directory.to_path_buf();
@@ -1803,7 +1803,7 @@ impl DatabaseContext {
     #[doc(hidden)]
     pub fn new_for_test(conn: Connection) -> Self {
         Self {
-            catalog: crate::catalog::Catalog {
+            catalog: psf_guard_core::catalog::Catalog {
                 id: "test".to_string(),
                 name: "Test".to_string(),
                 database_path: ":memory:".to_string(),
@@ -1813,7 +1813,7 @@ impl DatabaseContext {
                 stack_root: PathBuf::from("/tmp/psf-guard-test"),
                 calibration_root: PathBuf::from("/tmp/psf-guard-test"),
                 studio_home: Default::default(),
-                connection: crate::catalog::CatalogConnection::new(conn, ":memory:"),
+                connection: psf_guard_core::catalog::CatalogConnection::new(conn, ":memory:"),
             },
             settings: CatalogSettings {
                 ts_sync: None,
@@ -1823,9 +1823,9 @@ impl DatabaseContext {
                 process_dir: None,
                 autoimport: None,
                 scan_rules: Default::default(),
-                analyze_new_frames: crate::concurrency::LiveSetting::new(false),
-                pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
-                scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
+                analyze_new_frames: psf_stacking::concurrency::LiveSetting::new(false),
+                pair_calibrated_copies: psf_stacking::concurrency::LiveSetting::new(true),
+                scan_calibrated_copies: psf_stacking::concurrency::LiveSetting::new(false),
             },
             server: ServerLink::default(),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
@@ -1833,7 +1833,9 @@ impl DatabaseContext {
             organization_mutex: Arc::new(Mutex::new(())),
             files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
-            astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
+            astrometry_evidence: Arc::new(
+                psf_guard_quality::astrometry::AstrometryEvidenceCache::new(),
+            ),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
             jobs: CatalogJobRecords::default(),
         }
@@ -1860,15 +1862,15 @@ impl Clone for DatabaseContext {
 }
 
 impl std::ops::Deref for DatabaseContext {
-    type Target = crate::catalog::Catalog;
+    type Target = psf_guard_core::catalog::Catalog;
 
-    fn deref(&self) -> &crate::catalog::Catalog {
+    fn deref(&self) -> &psf_guard_core::catalog::Catalog {
         &self.catalog
     }
 }
 
 impl std::ops::DerefMut for DatabaseContext {
-    fn deref_mut(&mut self) -> &mut crate::catalog::Catalog {
+    fn deref_mut(&mut self) -> &mut psf_guard_core::catalog::Catalog {
         &mut self.catalog
     }
 }
@@ -1876,7 +1878,9 @@ impl std::ops::DerefMut for DatabaseContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scheduler_connection::{db_open_flags, open_scheduler_connection_with_flags};
+    use psf_guard_core::scheduler_connection::{
+        db_open_flags, open_scheduler_connection_with_flags,
+    };
     use rusqlite::Connection;
 
     #[test]
@@ -1889,14 +1893,24 @@ mod tests {
         let before = {
             let db = ctx.db();
             let conn = db.lock().unwrap();
-            crate::server::exposure_groups::cached_project_groups(&ctx, &conn, 1).unwrap()
+            psf_guard_core::exposure_groups::cached_project_groups(
+                &ctx.exposure_groups_cache,
+                &conn,
+                1,
+            )
+            .unwrap()
         };
         let shared = ctx.clone();
         ctx.reopen();
         let after = {
             let db = shared.db();
             let conn = db.lock().unwrap();
-            crate::server::exposure_groups::cached_project_groups(&shared, &conn, 1).unwrap()
+            psf_guard_core::exposure_groups::cached_project_groups(
+                &shared.exposure_groups_cache,
+                &conn,
+                1,
+            )
+            .unwrap()
         };
         assert!(!Arc::ptr_eq(&before, &after));
     }
@@ -1965,7 +1979,7 @@ mod tests {
         drop(Connection::open(&path).unwrap());
 
         for flags in [
-            crate::scheduler_connection::db_read_only_flags(),
+            psf_guard_core::scheduler_connection::db_read_only_flags(),
             db_open_flags(),
         ] {
             let connection = open_scheduler_connection_with_flags(&path, flags).unwrap();
@@ -2003,7 +2017,10 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(version, crate::calibration::CALIBRATION_SCHEMA_VERSION);
+        assert_eq!(
+            version,
+            psf_stacking::calibration::CALIBRATION_SCHEMA_VERSION
+        );
         let has_rotation = conn
             .prepare("PRAGMA table_info('psf_guard_calibration_frame')")
             .unwrap()
@@ -2134,7 +2151,7 @@ mod tests {
             present.to_string_lossy().into_owned(),
         ];
         // An upload folder that went with it refuses uploads, not the open.
-        let mut upload = crate::db_registry::RemoteImageUploadConfig {
+        let mut upload = psf_guard_core::db_registry::RemoteImageUploadConfig {
             enabled: true,
             image_dir: moved.to_string_lossy().into_owned(),
             ..Default::default()
@@ -2142,7 +2159,7 @@ mod tests {
         upload.set_token("a-token-long-enough-to-be-valid").unwrap();
 
         let state = crate::server::state::AppState::from_databases(
-            vec![crate::db_registry::DbEntry {
+            vec![psf_guard_core::db_registry::DbEntry {
                 ts_sync: None,
                 id: "moved".into(),
                 name: "Moved".into(),
@@ -2182,7 +2199,7 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [crate::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_core::commands::sync::ChangedAcquiredImage {
             id: 500,
             project_id: 42,
             target_id: 84,
@@ -2220,12 +2237,14 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        ctx.register_remote_image_arrivals(&[crate::commands::sync::ChangedAcquiredImage {
-            id: 500,
-            project_id: 42,
-            target_id: 84,
-            acquired_date: Some(12_345),
-        }]);
+        ctx.register_remote_image_arrivals(&[
+            psf_guard_core::commands::sync::ChangedAcquiredImage {
+                id: 500,
+                project_id: 42,
+                target_id: 84,
+                acquired_date: Some(12_345),
+            },
+        ]);
 
         assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Probe);
         assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Wait);
@@ -2262,7 +2281,7 @@ mod tests {
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
         let changed: Vec<_> = (1..=10)
-            .map(|id| crate::commands::sync::ChangedAcquiredImage {
+            .map(|id| psf_guard_core::commands::sync::ChangedAcquiredImage {
                 id,
                 project_id: 42,
                 target_id: 84,
@@ -2294,7 +2313,7 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [crate::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_core::commands::sync::ChangedAcquiredImage {
             id: 500,
             project_id: 42,
             target_id: 84,
@@ -2317,7 +2336,7 @@ mod tests {
         let db_path = tmp.path().join("sched.sqlite");
         make_file_refresh_db(&db_path);
         let ctx = build_ctx(tmp.path(), &db_path);
-        let changed = [crate::commands::sync::ChangedAcquiredImage {
+        let changed = [psf_guard_core::commands::sync::ChangedAcquiredImage {
             id: 500,
             project_id: 42,
             target_id: 84,
@@ -2507,7 +2526,7 @@ mod tests {
 
     #[test]
     fn corruption_errors_are_classified() {
-        use crate::catalog::{error_is_corruption, is_corruption_error};
+        use psf_guard_core::catalog::{error_is_corruption, is_corruption_error};
         use rusqlite::ffi::{
             Error as FfiError, SQLITE_BUSY, SQLITE_CORRUPT, SQLITE_IOERR, SQLITE_LOCKED,
             SQLITE_NOTADB, SQLITE_SCHEMA,

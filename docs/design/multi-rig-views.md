@@ -62,7 +62,7 @@ Terms:
 | Detail, Compare | No. Image IDs are per-database integers; `ImageComparisonView` takes one `dbId`. |
 | Sequence (`SequenceView.tsx`), Stacks (`stacks/StacksView.tsx`) | No. One database, one target or `mosaic=1`. |
 | Calibration (`calibration/CalibrationPage.tsx`) | No. `useCalibrationHealth` fans out for the Library only. |
-| Scoring (`crates/core/src/sequence_analysis.rs`), colour (`src/server/stack_preview/color.rs`) | No. One database each. |
+| Scoring (`crates/quality/src/sequence_analysis.rs`), colour (`src/server/stack_preview/color.rs`) | No. One database each. |
 
 ## 3. Decision
 

@@ -186,7 +186,8 @@ pub(super) fn available_sources(target: &TargetSources) -> String {
         .collect();
     values.sort();
     Sha256::digest(
-        crate::remote_work::steps::identity_json(&values).expect("source identities serialize"),
+        psf_guard_workers::remote_work::steps::identity_json(&values)
+            .expect("source identities serialize"),
     )
     .iter()
     .map(|byte| format!("{byte:02x}"))
@@ -207,7 +208,7 @@ type ResolvedSources = (
 );
 
 pub(super) fn resolve(
-    workers: &crate::server::workers::Workers,
+    workers: &psf_guard_workers::workers::Workers,
     target: &TargetSources,
     request: &mut StackColorRequest,
 ) -> Result<ResolvedSources, AppError> {
@@ -430,7 +431,8 @@ pub(super) fn resolve(
 fn validate_separation(config: &super::super::rc_astro::RcAstroProcessing) -> Result<(), String> {
     config.validate()?;
     if config.steps.len() != 1
-        || config.steps[0].category() != Some(crate::remote_work::steps::Category::StarRemoval)
+        || config.steps[0].category()
+            != Some(psf_guard_workers::remote_work::steps::Category::StarRemoval)
     {
         return Err("Managed star separation supports only StarXTerminator".into());
     }
@@ -570,7 +572,7 @@ fn same_exposure_band(selected: &[&StackColorSource], candidate: &StackColorSour
 pub(super) fn defer_channel_star_removal(processing: &mut StackColorProcessing) {
     for config in processing.input_rc_astro.values_mut() {
         config.steps.retain(|step| {
-            step.category() != Some(crate::remote_work::steps::Category::StarRemoval)
+            step.category() != Some(psf_guard_workers::remote_work::steps::Category::StarRemoval)
         });
     }
     processing
@@ -578,7 +580,7 @@ pub(super) fn defer_channel_star_removal(processing: &mut StackColorProcessing) 
         .retain(|_, config| !config.steps.is_empty());
     if let Some(config) = &mut processing.color_rc_astro {
         config.steps.retain(|step| {
-            step.category() != Some(crate::remote_work::steps::Category::StarRemoval)
+            step.category() != Some(psf_guard_workers::remote_work::steps::Category::StarRemoval)
         });
         if config.steps.is_empty() {
             processing.color_rc_astro = None;
@@ -665,7 +667,7 @@ pub(super) fn separate_stars<S: StackHost>(
         None,
         None,
     );
-    let runner = crate::server::workers::rc_astro::RcAstroRunner {
+    let runner = psf_guard_workers::workers::rc_astro::RcAstroRunner {
         workers: state.workers(),
         person: !job.automatic,
     };
@@ -981,12 +983,12 @@ mod tests {
     use super::super::storage::{persist_color_manifest, persist_latest_color};
     use super::*;
     #[cfg(unix)]
-    use crate::concurrency::Stop;
-    #[cfg(unix)]
     use crate::server::stack_preview::color_calibration;
     #[cfg(unix)]
     use crate::server::state::AppState;
-    use crate::server::workers::Workers;
+    use psf_guard_workers::workers::Workers;
+    #[cfg(unix)]
+    use psf_stacking::concurrency::Stop;
 
     fn source(role: StackColorRole) -> StackColorSource {
         serde_json::from_value(serde_json::json!({
@@ -1161,7 +1163,7 @@ mod tests {
             } else {
                 300.0
             };
-            sources[0].exposure_group = Some(crate::server::exposure_groups::ExposureGroup {
+            sources[0].exposure_group = Some(psf_guard_core::exposure_groups::ExposureGroup {
                 key: seconds.to_string(),
                 label: format!("{seconds} s"),
                 min_seconds: Some(seconds),
@@ -1189,7 +1191,7 @@ mod tests {
             } else {
                 300.0
             };
-            sources[0].exposure_group = Some(crate::server::exposure_groups::ExposureGroup {
+            sources[0].exposure_group = Some(psf_guard_core::exposure_groups::ExposureGroup {
                 key: seconds.to_string(),
                 label: format!("{seconds} s"),
                 min_seconds: Some(seconds),

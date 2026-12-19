@@ -35,22 +35,22 @@ pub(super) fn run_analyze_fits(cli: &GlobalArgs, args: AnalyzeFitsArgs) -> Resul
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )
         .with_context(|| format!("Failed to open database: {}", cli.database))?;
-        let rig = crate::commands::analyze_fits::scan_settings(
+        let rig = psf_guard_core::commands::analyze_fits::scan_settings(
             &scan_detector,
             &scan_sensitivity,
             &scan_noise_reduction,
             &hocus_focus_version,
         )?;
         let mut settings = match registry {
-            Some(registry) => {
-                crate::db_registry::DbRegistry::load_or_init(std::path::Path::new(&registry))?
-                    .star_detection
-                    .unwrap_or_default()
-            }
+            Some(registry) => psf_guard_core::db_registry::DbRegistry::load_or_init(
+                std::path::Path::new(&registry),
+            )?
+            .star_detection
+            .unwrap_or_default(),
             None => Default::default(),
         };
         settings.default = rig;
-        crate::commands::analyze_fits::analyze_as_scan(&conn, &path, &settings)?;
+        psf_guard_core::commands::analyze_fits::analyze_as_scan(&conn, &path, &settings)?;
         return Ok(());
     }
     let conn = Connection::open(&cli.database)
@@ -58,7 +58,7 @@ pub(super) fn run_analyze_fits(cli: &GlobalArgs, args: AnalyzeFitsArgs) -> Resul
     analyze_fits_and_compare(
         &conn,
         &path,
-        &crate::commands::analyze_fits::AnalyzeOptions {
+        &psf_guard_core::commands::analyze_fits::AnalyzeOptions {
             format: &format,
             detector: &detector,
             sensitivity: &sensitivity,
@@ -90,8 +90,8 @@ pub(super) fn run_screen_fits(args: ScreenFitsArgs) -> Result<()> {
         annotate,
         verbose,
     } = args;
-    crate::debug::init_debug(verbose);
-    let options = crate::commands::screen_fits::ScreenOptions {
+    psf_guard_core::debug::init_debug(verbose);
+    let options = psf_guard_core::commands::screen_fits::ScreenOptions {
         detector,
         format,
         min_score,
@@ -123,7 +123,7 @@ pub(super) fn run_visualize_psf(args: VisualizePsfArgs) -> Result<()> {
         sort_by,
         verbose,
     } = args;
-    use crate::commands::visualize_psf::visualize_psf_multi;
+    use psf_guard_core::commands::visualize_psf::visualize_psf_multi;
 
     // If a specific star index is requested, show just that one
     let num_stars = if star_index.is_some() { 1 } else { max_stars };
@@ -131,7 +131,7 @@ pub(super) fn run_visualize_psf(args: VisualizePsfArgs) -> Result<()> {
     visualize_psf_multi(
         &fits_path,
         output,
-        &crate::commands::visualize_psf::PsfGrid {
+        &psf_guard_core::commands::visualize_psf::PsfGrid {
             num_stars,
             psf_type: &psf_type,
             sort_by: &sort_by,
@@ -153,7 +153,7 @@ pub(super) fn run_stack_snr(args: StackSnrArgs) -> Result<()> {
         threads,
         weight_by_noise,
     } = args;
-    let options = crate::commands::stack_snr::StackSnrOptions {
+    let options = psf_guard_core::commands::stack_snr::StackSnrOptions {
         order: order.into(),
         json,
         csv,
@@ -164,7 +164,7 @@ pub(super) fn run_stack_snr(args: StackSnrArgs) -> Result<()> {
             psf_stacking::stacking::StackWeighting::Equal
         },
     };
-    crate::commands::stack_snr(&paths, &options)
+    psf_guard_core::commands::stack_snr(&paths, &options)
 }
 
 /// Runs `psf-guard stretch-to-png`.
@@ -204,7 +204,7 @@ pub(super) fn run_annotate_stars(args: AnnotateStarsArgs) -> Result<()> {
     annotate_stars(
         &fits_path,
         output,
-        &crate::commands::annotate_stars::AnnotateOptions {
+        &psf_guard_core::commands::annotate_stars::AnnotateOptions {
             max_stars,
             detector: &detector,
             sensitivity: &sensitivity,
@@ -219,7 +219,7 @@ pub(super) fn run_annotate_stars(args: AnnotateStarsArgs) -> Result<()> {
 
 /// Runs `psf-guard visualize-psf-multi`.
 pub(super) fn run_visualize_psf_multi(args: VisualizePsfMultiArgs) -> Result<()> {
-    use crate::commands::visualize_psf::visualize_psf_multi;
+    use psf_guard_core::commands::visualize_psf::visualize_psf_multi;
 
     let VisualizePsfMultiArgs {
         fits_path,
@@ -234,7 +234,7 @@ pub(super) fn run_visualize_psf_multi(args: VisualizePsfMultiArgs) -> Result<()>
     visualize_psf_multi(
         &fits_path,
         output,
-        &crate::commands::visualize_psf::PsfGrid {
+        &psf_guard_core::commands::visualize_psf::PsfGrid {
             num_stars,
             psf_type: &psf_type,
             sort_by: &sort_by,
@@ -259,11 +259,11 @@ pub(super) fn run_benchmark_detection(args: BenchmarkDetectionArgs) -> Result<()
         preset,
         verbose,
     } = args;
-    crate::debug::init_debug(verbose);
-    crate::commands::benchmark_detection::benchmark_detection(
+    psf_guard_core::debug::init_debug(verbose);
+    psf_guard_core::commands::benchmark_detection::benchmark_detection(
         &manifest,
         &output,
-        &crate::commands::benchmark_detection::BenchmarkOptions {
+        &psf_guard_core::commands::benchmark_detection::BenchmarkOptions {
             structure: &structure,
             binning,
             keep_saturated,

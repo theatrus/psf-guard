@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 
 use super::StackSkyOrientation;
-use crate::astrometry::{AstrometryCatalogFileSignature, AstrometrySolutionResponse};
+use psf_guard_quality::astrometry::{AstrometryCatalogFileSignature, AstrometrySolutionResponse};
 
 /// The primaries of PSF Guard's color previews: sRGB, whose profile their
 /// PNGs carry. A calibration through filters' curves carries red, green and
@@ -136,7 +136,9 @@ pub(crate) struct OpenedGaia {
 
 impl OpenedGaia {
     /// The server's catalogs, with the photometry catalog opened.
-    pub(crate) fn open(astrometry: &crate::astrometry::AstrometryContext) -> Result<Self, String> {
+    pub(crate) fn open(
+        astrometry: &psf_guard_quality::astrometry::AstrometryContext,
+    ) -> Result<Self, String> {
         let (photometry, _) = astrometry.gaia_photometry_catalog()?;
         Ok(Self {
             photometry,
@@ -213,7 +215,7 @@ pub(super) fn plan(
             "Gaia colors are not installed",
         )),
         (Some(solution), Some(orientation)) => Ok(StarPlacement {
-            wcs: crate::astrometry::wcs_from_response(&solution.wcs),
+            wcs: psf_guard_quality::astrometry::wcs_from_response(&solution.wcs),
             orientation: orientation.clone(),
             observation_epoch: observation_epoch(solution),
         }),
@@ -1619,7 +1621,7 @@ pub(super) mod tests {
             rms_arcsec: 0.5,
             image_width: 1000,
             image_height: 800,
-            wcs: crate::astrometry::WcsResponse {
+            wcs: psf_guard_quality::astrometry::WcsResponse {
                 crval: [wcs.crval.0, wcs.crval.1],
                 crpix: [wcs.crpix.0, wcs.crpix.1],
                 cd: wcs.cd,

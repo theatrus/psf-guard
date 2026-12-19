@@ -11,11 +11,11 @@ use sha2::{Digest, Sha256};
 use super::database_context::DatabaseContext;
 use super::extract::DbContext;
 use super::state::AppState;
-use crate::scheduler_connection::{
-    open_scheduler_connection, open_scheduler_connection_with_flags,
-};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::scheduler_connection::{
+    open_scheduler_connection, open_scheduler_connection_with_flags,
+};
 
 const MAX_IMAGES: usize = 50_000;
 
@@ -1235,7 +1235,7 @@ fn clone_row(
         .iter()
         .map(|column| {
             if column.eq_ignore_ascii_case("guid") {
-                values.push(Value::Text(crate::ts_schema::new_guid()));
+                values.push(Value::Text(psf_stacking::ts_schema::new_guid()));
                 "?".to_string()
             } else if let Some((_, value)) = overrides
                 .iter()
@@ -1315,7 +1315,7 @@ fn apply_plan(
             )?;
             let new_project =
                 i32::try_from(id).map_err(|_| invalid("new project ID exceeds supported range"))?;
-            crate::server::exposure_groups::copy_project_settings(
+            psf_guard_core::exposure_groups::copy_project_settings(
                 tx,
                 plan.source.project_id,
                 new_project,
@@ -1651,7 +1651,7 @@ mod tests {
 
     fn catalog() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
              INSERT INTO project (Id, profileId, name, state, guid) VALUES
@@ -2554,7 +2554,7 @@ mod tests {
     }
 
     fn removed_reject(conn: &Connection, guid: &str, target_id: i32, project_id: i32) {
-        crate::commands::reject_removal::ensure_schema(conn).unwrap();
+        psf_guard_core::commands::reject_removal::ensure_schema(conn).unwrap();
         conn.execute(
             "INSERT INTO psf_guard_removed_image (acquired_image_guid, acquired_image_id, project_id, target_id,
                 batch_id, removed_at, trash_until, rows_json, files_json)
@@ -2752,7 +2752,7 @@ mod tests {
         .unwrap();
         let result = preview_and_apply(&mut conn, move_target(1, None, Some("Spring campaign")));
         let settings =
-            crate::server::exposure_groups::load_settings(&conn, result.project_id).unwrap();
+            psf_guard_core::exposure_groups::load_settings(&conn, result.project_id).unwrap();
         assert!(!settings.split_exposure_groups);
         assert_eq!(settings.process_folder.as_deref(), Some("iris"));
         assert_eq!(
@@ -2847,7 +2847,7 @@ mod http_tests {
         let images = dir.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
         let conn = rusqlite::Connection::open(&path).unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(
             "INSERT INTO project (Id,profileId,name,state,guid) VALUES
                 (1,'p','Bubble',1,'pg1'), (2,'p','Cassiopeia',1,'pg2'), (3,'other','Other rig',1,'pg3');

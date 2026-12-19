@@ -294,7 +294,7 @@ async fn serve(listed: Listed, range: Option<&str>) -> Response {
     }
     let body = Body::from_stream(tokio_util::io::ReaderStream::with_capacity(
         file.take(length),
-        crate::file_body::CHUNK,
+        psf_guard_core::file_body::CHUNK,
     ));
     let mut response = Response::new(body);
     *response.status_mut() = if range.is_some() {

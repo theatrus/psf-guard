@@ -1,5 +1,5 @@
 use super::*;
-use crate::preview_format::{PreviewEncoding, PreviewFormat};
+use psf_guard_core::preview_format::{PreviewEncoding, PreviewFormat};
 use std::io::Write;
 
 fn write_fits(path: &std::path::Path) {
@@ -31,7 +31,7 @@ fn write_fits(path: &std::path::Path) {
 /// screen previews as JPEG.
 fn catalog(temp: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
     let database = temp.join("scheduler.sqlite");
-    crate::ts_schema::create_fresh_db(&database).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
     let images = temp.join("images");
     std::fs::create_dir_all(&images).unwrap();
     write_fits(&images.join("frame.fits"));

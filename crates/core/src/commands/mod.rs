@@ -1,7 +1,6 @@
 pub mod analyze_fits;
 pub mod annotate_stars;
 pub mod annotate_stars_common;
-pub mod backup;
 pub mod benchmark_detection;
 pub mod benchmark_psf;
 pub mod calibration_archive;
@@ -13,9 +12,7 @@ pub mod flat_groups;
 pub mod import;
 pub mod list_projects;
 pub mod list_targets;
-pub mod noise_model;
 pub mod project_removal;
-pub mod rc_astro;
 pub mod read_fits;
 pub mod regrade;
 pub mod reject_archive;

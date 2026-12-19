@@ -19,9 +19,9 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::directory_tree::DirectoryTree;
-use crate::models::{AcquiredImage, GradingStatus};
+use psf_stacking::directory_tree::DirectoryTree;
 use psf_stacking::hosted::{catalog_night_boundary, night_of};
+use psf_stacking::models::{AcquiredImage, GradingStatus};
 
 /// How much of AstroBin's CSV to fill in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
@@ -644,7 +644,7 @@ pub fn export(
         load_filter_entries(conn).context("reading the catalog's filter map")?,
         default_filter_ids.clone(),
     );
-    let db = crate::db::Database::new(conn);
+    let db = psf_stacking::db::Database::new(conn);
     let rows = db
         .query_images_scoped(None, request.project_id, request.target_id, None, 0)
         .context("querying lights")?;
@@ -669,7 +669,10 @@ pub fn export(
     let mut basenames: Vec<(AstroBinFrame, Option<String>)> = Vec::new();
     for (image, _, _) in rows.iter().filter(|(image, _, _)| counted(image)) {
         if let Some(frame) = AstroBinFrame::from_image(image) {
-            basenames.push((frame, crate::utils::extract_filename(&image.metadata)));
+            basenames.push((
+                frame,
+                psf_stacking::utils::extract_filename(&image.metadata),
+            ));
         }
     }
 
@@ -684,7 +687,7 @@ pub fn export(
     if request.exclude_uncalibrated {
         match directory_tree {
             Some(tree) => {
-                let judge = crate::calibration::GapJudge::load(conn)
+                let judge = psf_stacking::calibration::GapJudge::load(conn)
                     .context("reading the calibration library")?;
                 let mut kept = Vec::with_capacity(basenames.len());
                 let mut example = None;
@@ -797,7 +800,7 @@ fn night_filter_extras(
     let mut extras = NightFilterExtrasMap::new();
     let mut missing = 0usize;
     // The library is read once, not once a night and filter.
-    let library = crate::calibration::LibrarySnapshot::load(conn)
+    let library = psf_stacking::calibration::LibrarySnapshot::load(conn)
         .context("reading the calibration library")?;
     for (key, mut lights) in groups {
         lights.sort();
@@ -814,7 +817,7 @@ fn night_filter_extras(
         };
         let meta = crate::commands::import::headers::read_frame_meta(&path);
         let selection = library.select(&meta);
-        let counts = crate::calibration::master_input_counts(&selection);
+        let counts = psf_stacking::calibration::master_input_counts(&selection);
         extras.insert(
             key,
             NightFilterExtras {

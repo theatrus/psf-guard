@@ -18,7 +18,7 @@ use anyhow::Result;
 use image::{ImageBuffer, Rgb};
 use std::path::Path;
 
-use crate::image_analysis::FitsImage;
+use psf_guard_quality::image_analysis::FitsImage;
 use seiza_stretch::{stretch_u16_to_u16, StretchParams};
 
 /// Per-frame data the renderer needs beyond the FITS itself.

@@ -134,7 +134,7 @@ export type WbppRunProgress = {
   uncalibrated_lights: number;
   /**
    * Lights in the run with no flats, which WBPP calibrates without
-   * flats ([`crate::commands::export::ExportPlan::without_flats`]).
+   * flats ([`psf_guard_core::commands::export::ExportPlan::without_flats`]).
    */
   lights_without_flats: number;
   /**
@@ -305,6 +305,10 @@ export type WbppRunStatus = {
   progress: WbppRunProgress;
 };
 
+/**
+ * A request to start an outside stacking run for a project, a target or
+ * one filter.
+ */
 export type StartWbppRunRequest = {
   project_id?: number;
   target_id?: number;
@@ -318,7 +322,8 @@ export type StartWbppRunRequest = {
   filter_name?: string;
   options?: WbppOptions;
   /**
-   * Further `name=value` WBPP automation parameters, passed as given.
+   * Further `name=value` automation parameters for the stacking run,
+   * passed as given.
    */
   extra_params?: Array<string>;
   /**

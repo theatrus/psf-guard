@@ -15,7 +15,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBeha
 
 use uuid::Uuid;
 
-use crate::flat_history::*;
+use psf_guard_core::flat_history::*;
 
 use super::{
     database_context::DatabaseContext,
@@ -23,10 +23,10 @@ use super::{
     remote_sync::{authenticated_catalog, require_catalog},
     state::AppState,
 };
-use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 
 fn bad(message: &str) -> AppError {
     AppError::BadRequest(message.into())

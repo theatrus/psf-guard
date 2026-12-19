@@ -57,6 +57,7 @@ pub use activation::create_director_tables as create_rig_tables_for_tests;
 pub use import_drafts::inferred_mosaic;
 pub mod measured;
 pub mod mosaic;
+pub mod mosaic_scope;
 pub mod night_availability;
 pub mod night_overrides;
 pub mod night_plans;
@@ -183,7 +184,7 @@ pub fn validate_registry_separation(
     let protected = [
         registry.to_path_buf(),
         psf_guard_core::auth_registry::AuthRegistry::path_for_database_registry(registry),
-        psf_guard_core::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
+        psf_guard_studio_pictures::processing_setups::ProcessingSetupsRegistry::path_for_database_registry(
             registry,
         ),
         collaboration_auth::credential_path(registry),
@@ -869,7 +870,7 @@ pub fn routes<S: Host>() -> Router<Arc<S>> {
         .route(
             "/rigs/{rig}/star-detection-settings",
             axum::routing::post(star_detection::submit::<S>).layer(DefaultBodyLimit::max(
-                psf_guard_core::star_detection::plugin_snapshot::MAX_PLUGIN_BODY_BYTES,
+                psf_guard_quality::star_detection::plugin_snapshot::MAX_PLUGIN_BODY_BYTES,
             )),
         )
         .route(

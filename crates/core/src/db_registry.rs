@@ -63,7 +63,7 @@ pub struct DbEntry {
     /// The folder that holds this database's PSF Studio files: pictures,
     /// their history, files from an editor and exports. Absent means
     /// `studio-documents/<id>/` beside this registry. Settings changes it
-    /// by moving the files (see `crate::studio_home`), so do not edit it
+    /// by moving the files (see `psf_guard_studio_pictures::studio_home`), so do not edit it
     /// by hand while the folder in use holds files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studio_dir: Option<String>,
@@ -642,7 +642,7 @@ pub struct DbRegistry {
     /// Additive within registry v2: an absent block lets Seiza search its
     /// standard environment, executable-adjacent, and platform data paths.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub astrometry: Option<crate::astrometry::AstrometryConfig>,
+    pub astrometry: Option<psf_guard_quality::astrometry::AstrometryConfig>,
     /// Remote PSF Guard instances this one can sync with. Additive within
     /// registry v2; absent means none are configured.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -660,7 +660,7 @@ pub struct DbRegistry {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::star_detection::deserialize_lenient"
+        deserialize_with = "psf_guard_quality::star_detection::deserialize_lenient"
     )]
     pub star_detection: Option<StarDetectionSettings>,
     /// Process-global export defaults shared by every database, edited from
@@ -699,7 +699,7 @@ pub struct DbRegistry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    pub backups: Option<crate::backup::schedule::BackupSettings>,
+    pub backups: Option<crate::backup_settings::BackupSettings>,
     /// The server's scoring defaults, edited in Settings › Review: what every
     /// view's scoring starts from and automatic stack builds use. Absent
     /// until first saved, which means the built-in values. A block this
@@ -799,16 +799,6 @@ impl WorkPlacement {
     /// Only this server: where stack builds run unless chosen otherwise.
     pub fn this_server() -> Self {
         WorkPlacement::ThisServer
-    }
-
-    /// Where a kind of work runs before anyone chooses: stack builds on
-    /// this server, everything else on workers first.
-    pub fn default_for(kind: crate::remote_work::protocol::TaskKind) -> Self {
-        match kind {
-            crate::remote_work::protocol::TaskKind::StackChannel => Self::this_server(),
-            crate::remote_work::protocol::TaskKind::RcAstroStep
-            | crate::remote_work::protocol::TaskKind::ProcessingStep => Self::default(),
-        }
     }
 
     /// Whether a worker may run the work: this server's own, or another
@@ -951,8 +941,8 @@ impl WorkerSettings {
     /// `base` with these shares over it, each clamped to 5–100%.
     pub fn apply(
         &self,
-        base: crate::concurrency::WorkerPolicy,
-    ) -> crate::concurrency::WorkerPolicy {
+        base: psf_stacking::concurrency::WorkerPolicy,
+    ) -> psf_stacking::concurrency::WorkerPolicy {
         let mut policy = base;
         if let Some(ratio) = self.interactive_ratio {
             policy = policy.with_interactive_ratio(ratio.clamp(0.05, 1.0));
@@ -1014,8 +1004,8 @@ pub struct StackAutomationSettings {
 
 pub use psf_stacking::calibration::settings::{CalibrationSettings, RigCalibrationSettings};
 
-/// How the quality scan detects stars, by rig: see [`crate::star_detection`].
-pub use crate::star_detection::{RigStarDetectionEntry, StarDetectionSettings};
+/// How the quality scan detects stars, by rig: see [`psf_guard_quality::star_detection`].
+pub use psf_guard_quality::star_detection::{RigStarDetectionEntry, StarDetectionSettings};
 
 /// What the export dialog starts from. The dialog still offers every layout
 /// on each export; this only seeds the choice.
@@ -1793,12 +1783,16 @@ mod tests {
             calibration.rules.get("dark_choice"),
             Some(&serde_json::json!("by_gain"))
         );
-        let book = crate::calibration::RuleBook::new(calibration.rules.clone(), Default::default());
+        let book =
+            psf_stacking::calibration::RuleBook::new(calibration.rules.clone(), Default::default());
         let rules = book.global();
-        assert_eq!(rules.dark_choice, crate::calibration::DarkChoice::Complete);
+        assert_eq!(
+            rules.dark_choice,
+            psf_stacking::calibration::DarkChoice::Complete
+        );
         assert_eq!(
             rules.external_masters,
-            crate::calibration::ExternalMasterPolicy::Fallback
+            psf_stacking::calibration::ExternalMasterPolicy::Fallback
         );
         assert_eq!(rules.complete_dark_frames, 20);
         let stacking = reg.stacking.unwrap();
@@ -1815,12 +1809,13 @@ mod tests {
     fn round_trips_calibration_settings_and_absence_stays_absent() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("config.json");
-        let values = |pairs: &[(&str, serde_json::Value)]| -> crate::calibration::RuleValues {
-            pairs
-                .iter()
-                .map(|(key, value)| (key.to_string(), value.clone()))
-                .collect()
-        };
+        let values =
+            |pairs: &[(&str, serde_json::Value)]| -> psf_stacking::calibration::RuleValues {
+                pairs
+                    .iter()
+                    .map(|(key, value)| (key.to_string(), value.clone()))
+                    .collect()
+            };
         let reg = DbRegistry {
             calibration: Some(CalibrationSettings {
                 rules: values(&[
@@ -1846,32 +1841,32 @@ mod tests {
                 )]),
                 overscan: BTreeMap::from([(
                     "5a1e0000-0000-5000-8000-000000000002".to_string(),
-                    crate::calibration::overscan::RigOverscan {
+                    psf_stacking::calibration::overscan::RigOverscan {
                         name: Some("RASA · QHY600M".into()),
                         camera: Some("QHY600M".into()),
                         width: 9600,
                         height: 6422,
                         binning_x: 1,
                         binning_y: 1,
-                        image: crate::calibration::overscan::SensorRegion {
+                        image: psf_stacking::calibration::overscan::SensorRegion {
                             x: 24,
                             y: 0,
                             width: 9576,
                             height: 6388,
                         },
-                        bias: vec![crate::calibration::overscan::SensorRegion {
+                        bias: vec![psf_stacking::calibration::overscan::SensorRegion {
                             x: 0,
                             y: 0,
                             width: 20,
                             height: 6388,
                         }],
-                        level: crate::calibration::overscan::OverscanLevel::Row,
+                        level: psf_stacking::calibration::overscan::OverscanLevel::Row,
                         hide_in_viewer: true,
                     },
                 )]),
                 filters: BTreeMap::from([(
                     "5a1e0000-0000-5000-8000-000000000003".to_string(),
-                    crate::calibration::rig_filters::RigFilters {
+                    psf_stacking::calibration::rig_filters::RigFilters {
                         name: Some("C925 · ASI6200MM Pro".into()),
                         sets: psf_studio_core::filter_sets::FilterSets {
                             lrgb: Some("chroma".into()),
@@ -1962,7 +1957,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("config.json");
         let reg = DbRegistry {
-            astrometry: Some(crate::astrometry::AstrometryConfig {
+            astrometry: Some(psf_guard_quality::astrometry::AstrometryConfig {
                 data_dir: Some("/catalogs/seiza".to_string()),
                 objects: None,
                 stars: Some("stars-lite-tycho2.bin".to_string()),
@@ -2177,7 +2172,7 @@ mod tests {
         let star_detection = reg.star_detection.unwrap();
         assert_eq!(
             star_detection.default.detector,
-            crate::star_detection::DetectorChoice::Nina
+            psf_guard_quality::star_detection::DetectorChoice::Nina
         );
         assert_eq!(star_detection.profiles.len(), 1);
 

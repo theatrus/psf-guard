@@ -29,11 +29,11 @@ use anyhow::Result;
 use rusqlite::{params, Connection, TransactionBehavior};
 use serde::Serialize;
 
-use crate::directory_tree::DirectoryTree;
 use crate::frame_derivatives::{
     identities_match, identities_match_ignoring_target, identity_of, light_identity, FrameIdentity,
 };
-use crate::image_io::FrameKind;
+use psf_stacking::directory_tree::DirectoryTree;
+use psf_studio_core::image_io::FrameKind;
 
 /// PSF Guard's record of each twin [`merge`] removed, so a sync from a
 /// catalog that still has the twin does not bring it back. `target_guid`
@@ -993,8 +993,8 @@ pub fn merge(
             removal.uncount(&tx, removed, false)?;
         }
     }
-    crate::db::reconcile_accepted_counts(&tx)?;
-    crate::db::record_rejection_times(&tx)?;
+    psf_stacking::db::reconcile_accepted_counts(&tx)?;
+    psf_stacking::db::record_rejection_times(&tx)?;
     tx.commit()?;
     Ok(MergeOutcome {
         merged: report.pairs,
@@ -1111,7 +1111,7 @@ pub mod tests {
             let images = dir.path().join("images");
             std::fs::create_dir_all(&images).unwrap();
             let mut conn = Connection::open(&db).unwrap();
-            crate::ts_schema::apply_schema(&conn).unwrap();
+            psf_stacking::ts_schema::apply_schema(&conn).unwrap();
             std::fs::write(images.join(OLD_NAME), b"fits").unwrap();
             let outcome = import_frames(
                 &mut conn,
@@ -1297,7 +1297,7 @@ pub mod tests {
         let (first, twin) = (lights[0].clone(), lights[1].clone());
         // The renamed file was graded, as it is the one with pixels.
         catalog.grade(twin.0, 1);
-        crate::db::reconcile_accepted_counts(&catalog.conn).unwrap();
+        psf_stacking::db::reconcile_accepted_counts(&catalog.conn).unwrap();
         assert_eq!(catalog.plan_counts(), (2, 1));
         let finder = catalog.finder(None);
         let protected = BTreeSet::new();
@@ -1555,7 +1555,7 @@ pub mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        crate::db::reconcile_accepted_counts(&catalog.conn).unwrap();
+        psf_stacking::db::reconcile_accepted_counts(&catalog.conn).unwrap();
         assert_eq!(counts(&catalog, &import_plan), (2, 1));
         assert_eq!(counts(&catalog, "ts-plan"), (1, 1));
         let before = placed(&catalog);
@@ -1630,7 +1630,7 @@ pub mod tests {
                 params![focuser, twin.0],
             )
             .unwrap();
-        crate::db::reconcile_accepted_counts(&catalog.conn).unwrap();
+        psf_stacking::db::reconcile_accepted_counts(&catalog.conn).unwrap();
         (catalog, ts_id, old_path, twin)
     }
 

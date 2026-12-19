@@ -55,7 +55,7 @@ pub async fn get_image_preview(
             kind: crate::server::preview_queue::GenKind::Preview {
                 midtone,
                 shadow,
-                max_dimensions: crate::server::preview_queue::max_dimensions_for_size(size),
+                max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
                 color,
             },
             encoding: state.image_previews.encoding(),
@@ -106,7 +106,7 @@ pub async fn get_image_preview(
         kind: crate::server::preview_queue::GenKind::Preview {
             midtone,
             shadow,
-            max_dimensions: crate::server::preview_queue::max_dimensions_for_size(size),
+            max_dimensions: psf_guard_core::preview_generation::max_dimensions_for_size(size),
             color,
         },
         encoding: state.image_previews.encoding(),
@@ -121,14 +121,14 @@ pub async fn get_image_window(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(copy_query): Query<CopyQuery>,
-    Query(window): Query<crate::server::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     let (image, file_only, target_name) = resolve_image_meta(&ctx, image_id)?;
     let path = match resolve_copy_async(&ctx.0, &image, copy_query.copy.as_deref()).await? {
         Some(copy) => copy.path,
         None => find_fits_file_async(&ctx.0, &image, &target_name, &file_only).await?,
     };
-    crate::server::pixel_window::read(path, window).await
+    psf_guard_core::pixel_window::read(path, window).await
 }
 
 pub async fn get_image_stars(
@@ -136,7 +136,7 @@ pub async fn get_image_stars(
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(copy_query): Query<CopyQuery>,
 ) -> Result<Json<ApiResponse<StarDetectionResponse>>, AppError> {
-    use crate::image_analysis::FitsImage;
+    use psf_guard_quality::image_analysis::FitsImage;
     use seiza_stars::hocus_focus_star_detection::detect_stars_hocus_focus;
     use seiza_stars::psf_fitting::PSFType;
 
@@ -205,7 +205,7 @@ pub async fn get_image_stars(
         if let Ok(cached_data) = tokio::fs::read_to_string(&cache_path).await
             && let Ok(mut response) = serde_json::from_str::<StarDetectionResponse>(&cached_data)
         {
-            crate::server::cache_budget::note_served_soon(&cache_path);
+            psf_guard_core::cache::note_served_soon(&cache_path);
             // The tilt analysis is derived, cheap, and versionless: compute
             // it on serve rather than trusting what an older build cached.
             if let (Some(width), Some(height)) = (response.width, response.height) {
@@ -228,8 +228,9 @@ pub async fn get_image_stars(
 
             // Telescope-class preset from the frame's headers, with the
             // endpoint's PSF fitting on top.
-            let (mut params, _class) =
-                crate::star_detection::params_for_frame_path(std::path::Path::new(&fits_path_str));
+            let (mut params, _class) = psf_guard_quality::star_detection::params_for_frame_path(
+                std::path::Path::new(&fits_path_str),
+            );
             params.psf_type = PSFType::Moffat4;
 
             let detection_result =

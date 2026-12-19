@@ -33,7 +33,7 @@ pub async fn get_projects_overview(
         let cache = ctx.files.file_check_cache.read().unwrap();
         cache.projects_with_files.clone()
     };
-    let mut recent_images_by_project: HashMap<i32, Vec<crate::models::RecentImageSummary>> =
+    let mut recent_images_by_project: HashMap<i32, Vec<psf_stacking::models::RecentImageSummary>> =
         HashMap::new();
     for image in db
         .get_recent_images_by_project(RECENT_IMAGES_PER_PROJECT)
@@ -260,7 +260,8 @@ pub async fn get_overall_stats(
 
     // For now, we'll return empty recent activity - this could be enhanced later
     let recent_activity = Vec::new();
-    let night_boundary_seconds = crate::server::sky_coverage::cached_night_boundary(&ctx, &conn)?;
+    let night_boundary_seconds =
+        psf_guard_core::exposure_groups::cached_night_boundary(&ctx.exposure_groups_cache, &conn)?;
 
     let response = OverallStatsResponse {
         total_projects: stats.total_projects,

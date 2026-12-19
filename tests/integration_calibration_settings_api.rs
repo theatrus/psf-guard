@@ -13,15 +13,15 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::{
+use psf_guard::server::{
+    auth::{self, ServerAuth},
+    calibration_settings,
+    database_context::DatabaseContext,
+    state::AppState,
+};
+use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
-    server::{
-        auth::{self, ServerAuth},
-        calibration_settings,
-        database_context::DatabaseContext,
-        state::AppState,
-    },
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -79,15 +79,17 @@ fn server() -> Server {
     let root = dir.path().to_path_buf();
     let database = root.join("rig.sqlite");
     let mut connection = Connection::open(&database).unwrap();
-    psf_guard::ts_schema::apply_schema(&connection).unwrap();
+    psf_stacking::ts_schema::apply_schema(&connection).unwrap();
     let mut flats = Vec::new();
     for index in 0..3 {
         let path = root.join(format!("flat-{index}.fits"));
         write_fits(&path, "FLAT", "2026-09-09T12:00:00");
-        flats.push(psf_guard::commands::import::headers::read_frame_meta(&path));
+        flats.push(psf_guard_core::commands::import::headers::read_frame_meta(
+            &path,
+        ));
     }
     let tx = connection.transaction().unwrap();
-    psf_guard::calibration::import_calibration_frames(&tx, &flats, Some("p")).unwrap();
+    psf_stacking::calibration::import_calibration_frames(&tx, &flats, Some("p")).unwrap();
     tx.commit().unwrap();
     let rig_uuid: String = connection
         .query_row("SELECT rig_uuid FROM psf_guard_rig", [], |row| row.get(0))
@@ -223,7 +225,7 @@ fn rig_path(rig_uuid: &str) -> String {
 
 /// Put the defaults back in force for the next test.
 fn reset() {
-    psf_guard::calibration::configure(None);
+    psf_stacking::calibration::configure(None);
 }
 
 #[tokio::test]
@@ -263,7 +265,7 @@ async fn viewers_read_the_settings_and_only_editors_change_them() {
         assert_eq!(status, StatusCode::UNAUTHORIZED, "nobody's {method} {uri}");
     }
     assert_eq!(
-        psf_guard::calibration::rule_book()
+        psf_stacking::calibration::rule_book()
             .global()
             .dark_temperature_c,
         3.0
@@ -423,13 +425,13 @@ async fn a_rigs_values_are_kept_beside_the_global_ones_and_put_in_force() {
     );
 
     // In force at once: the rig's value, then the global, then the default.
-    let book = psf_guard::calibration::rule_book();
+    let book = psf_stacking::calibration::rule_book();
     let rules = book.for_rig(&server.rig_uuid);
     assert_eq!(rules.flat_max_age_days, 365.0);
     assert_eq!(rules.flat.illumination.suspect, 0.05);
     assert_eq!(
-        rules.mode(psf_guard::calibration::Check::MixedFlats),
-        psf_guard::calibration::CheckMode::Off
+        rules.mode(psf_stacking::calibration::Check::MixedFlats),
+        psf_stacking::calibration::CheckMode::Off
     );
     assert_eq!(rules.dark_reach_days, 183.0);
     assert_eq!(book.for_rig("someone-else").flat_max_age_days, 90.0);
@@ -465,7 +467,7 @@ async fn a_rigs_values_are_kept_beside_the_global_ones_and_put_in_force() {
         .iter()
         .all(|rig| rig["rules"] == json!({})));
     assert_eq!(
-        psf_guard::calibration::rule_book()
+        psf_stacking::calibration::rule_book()
             .for_rig(&server.rig_uuid)
             .flat_max_age_days,
         90.0,
@@ -520,7 +522,7 @@ async fn a_rigs_filters_are_kept_and_checked_and_removed() {
     let viewer = login(&server.app, "viewer", "viewer-secret").await;
     let path = format!("{}/filters", rig_path(&server.rig_uuid));
     let light = server.dir.path().join("flat-0.fits");
-    let in_force = || psf_guard::calibration::rig_filters::for_path(&light);
+    let in_force = || psf_stacking::calibration::rig_filters::for_path(&light);
     let put = |cookie: String, body: Value| {
         let (app, path) = (server.app.clone(), path.clone());
         async move { send(&app, Method::PUT, &path, &cookie, Some(body)).await }
@@ -603,7 +605,7 @@ async fn a_change_the_registry_could_not_save_is_not_put_in_force() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
     assert_eq!(rig_status, StatusCode::INTERNAL_SERVER_ERROR);
     // Still the saved value, for every rig.
-    let book = psf_guard::calibration::rule_book();
+    let book = psf_stacking::calibration::rule_book();
     assert_eq!(book.global().thin_master_frames, 4);
     assert_eq!(book.for_rig(&server.rig_uuid).flat_max_age_days, 60.0);
     reset();
@@ -678,7 +680,7 @@ async fn tolerances_wider_than_the_stackers_defaults_are_accepted() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let rules = psf_guard::calibration::rule_book().for_rig(&server.rig_uuid);
+    let rules = psf_stacking::calibration::rule_book().for_rig(&server.rig_uuid);
     let tolerances = rules.tolerances();
     assert_eq!(
         (
@@ -700,7 +702,7 @@ fn shared_settings_retain_the_existing_ui_schema() {
     ))
     .unwrap();
     let expected = &captured["fields"];
-    let actual = serde_json::to_value(psf_guard::calibration::rules::fields()).unwrap();
+    let actual = serde_json::to_value(psf_stacking::calibration::rules::fields()).unwrap();
     assert_eq!(
         &actual, expected,
         "settings, ranges, defaults and help must remain compatible"

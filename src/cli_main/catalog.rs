@@ -21,8 +21,8 @@ pub(super) fn run_astrobin_csv(args: AstrobinCsvArgs) -> Result<()> {
         image_dirs,
         registry,
     } = args;
-    use crate::astrobin::{AstroBinDetail, AstroBinExportRequest};
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::astrobin::{AstroBinDetail, AstroBinExportRequest};
+    use psf_guard_core::db_registry::DbRegistry;
 
     if target_id.is_none() && project_id.is_none() {
         return Err(anyhow::anyhow!("name --target-id or --project-id"));
@@ -32,7 +32,7 @@ pub(super) fn run_astrobin_csv(args: AstrobinCsvArgs) -> Result<()> {
         None => DbRegistry::default_path().context("resolving default registry path")?,
     };
     let reg = DbRegistry::load_or_init(&registry_path).ok();
-    let db_path = crate::commands::sync::resolve_db_path(reg.as_ref(), &db)?;
+    let db_path = psf_guard_core::commands::sync::resolve_db_path(reg.as_ref(), &db)?;
     let mut ids = reg
         .as_ref()
         .and_then(|r| r.astrobin.clone())
@@ -52,8 +52,8 @@ pub(super) fn run_astrobin_csv(args: AstrobinCsvArgs) -> Result<()> {
     let detail: AstroBinDetail = detail.into();
     // Count calibration frames, and judge which lights can't be
     // calibrated, by the settings the app matches with.
-    crate::calibration::configure(reg.as_ref().and_then(|r| r.calibration.as_ref()));
-    let exclude_uncalibrated = crate::calibration::exclude_uncalibrated_enabled();
+    psf_stacking::calibration::configure(reg.as_ref().and_then(|r| r.calibration.as_ref()));
+    let exclude_uncalibrated = psf_stacking::calibration::exclude_uncalibrated_enabled();
     // Full detail reads frames, and so does leaving out the lights
     // that can't be calibrated; only they need the folders.
     let tree = if detail == AstroBinDetail::Full || exclude_uncalibrated {
@@ -71,7 +71,7 @@ pub(super) fn run_astrobin_csv(args: AstrobinCsvArgs) -> Result<()> {
             let roots: Vec<PathBuf> = dirs.iter().map(PathBuf::from).collect();
             let refs: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
             Some(
-                crate::directory_tree::DirectoryTree::build_multiple(&refs)
+                psf_stacking::directory_tree::DirectoryTree::build_multiple(&refs)
                     .context("indexing image directories")?,
             )
         }
@@ -84,7 +84,7 @@ pub(super) fn run_astrobin_csv(args: AstrobinCsvArgs) -> Result<()> {
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
     )
     .with_context(|| format!("opening database at {}", db_path.display()))?;
-    let export = crate::astrobin::export(
+    let export = psf_guard_core::astrobin::export(
         &conn,
         tree.as_ref(),
         &ids,
@@ -124,7 +124,7 @@ pub(super) fn run_remove_imported(
     dry_run: bool,
     registry: Option<String>,
 ) -> Result<()> {
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
     use rusqlite::OpenFlags;
     use std::path::PathBuf;
 
@@ -133,7 +133,7 @@ pub(super) fn run_remove_imported(
         None => DbRegistry::default_path().context("resolving default registry path")?,
     };
     let reg = DbRegistry::load_or_init(&registry_path).ok();
-    let db_path = crate::commands::sync::resolve_db_path(reg.as_ref(), &db)?;
+    let db_path = psf_guard_core::commands::sync::resolve_db_path(reg.as_ref(), &db)?;
     let mut conn = Connection::open_with_flags(
         &db_path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI,
@@ -141,7 +141,7 @@ pub(super) fn run_remove_imported(
     .with_context(|| format!("opening database at {}", db_path.display()))?;
 
     let (projects, targets, plans, images) =
-        crate::commands::import::remove_imported(&mut conn, dry_run)?;
+        psf_guard_core::commands::import::remove_imported(&mut conn, dry_run)?;
     println!(
         "Remove-imported {}: {} project(s), {} target(s), {} plan(s), {} image row(s)",
         if dry_run { "(dry-run)" } else { "(live)" },
@@ -173,10 +173,10 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
         image_dirs,
         registry,
     } = args;
-    use crate::commands::export::{
+    use psf_guard_core::commands::export::{
         execute_plan_with, plan_export, wbpp, ExportLayout, ExportOptions, Placement,
     };
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
     use rusqlite::OpenFlags;
     use std::path::PathBuf;
 
@@ -185,7 +185,7 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
         None => DbRegistry::default_path().context("resolving default registry path")?,
     };
     let reg = DbRegistry::load_or_init(&registry_path).ok();
-    let db_path = crate::commands::sync::resolve_db_path(reg.as_ref(), &db)?;
+    let db_path = psf_guard_core::commands::sync::resolve_db_path(reg.as_ref(), &db)?;
     // Image dirs: explicit flag > registry entry.
     let dirs = match image_dirs {
         Some(dirs) if !dirs.is_empty() => dirs,
@@ -210,14 +210,14 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
 
     // Match calibration frames by the settings the app uses, global
     // and per rig, as a stack in the app would.
-    crate::calibration::configure(reg.as_ref().and_then(|r| r.calibration.as_ref()));
+    psf_stacking::calibration::configure(reg.as_ref().and_then(|r| r.calibration.as_ref()));
     let options = ExportOptions {
         include_pending,
         project_filter: project,
         target_filter: target,
         filter_name: filter,
         layout: layout.into(),
-        exclude_uncalibrated: crate::calibration::exclude_uncalibrated_enabled(),
+        exclude_uncalibrated: psf_stacking::calibration::exclude_uncalibrated_enabled(),
         exclude_calibration: no_calibration,
         ..Default::default()
     };
@@ -244,7 +244,7 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
     let dest_root = PathBuf::from(&dest);
     let summary = execute_plan_with(&plan, &dest_root, placement, dry_run, &mut |_, _| {});
     if options.layout == ExportLayout::Wbpp && !dry_run {
-        use crate::commands::export::write_wbpp_scripts;
+        use psf_guard_core::commands::export::write_wbpp_scripts;
         let spec = wbpp::WbppScriptSpec {
             run: wbpp::WbppRun::default(),
             files,
@@ -364,11 +364,11 @@ pub(super) fn run_create_db(args: CreateDbArgs) -> Result<()> {
         exclude,
         registry,
     } = args;
-    use crate::commands::import::{
+    use psf_guard_core::commands::import::{
         collect_image_files, import_frames, print_outcome, scan_frames, scan_rules::ScanRules,
         ImportOptions,
     };
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::db_registry::DbRegistry;
     use std::path::PathBuf;
 
     let dirs: Vec<PathBuf> = directories.iter().map(PathBuf::from).collect();
@@ -384,11 +384,11 @@ pub(super) fn run_create_db(args: CreateDbArgs) -> Result<()> {
     let frames = scan_frames(&files);
 
     let db_path = PathBuf::from(&database);
-    let mut conn = crate::ts_schema::create_fresh_db(&db_path)?;
+    let mut conn = psf_stacking::ts_schema::create_fresh_db(&db_path)?;
     println!(
         "Created Target Scheduler database at {} (schema v{})",
         db_path.display(),
-        crate::ts_schema::TS_SCHEMA_VERSION
+        psf_stacking::ts_schema::TS_SCHEMA_VERSION
     );
 
     let options = ImportOptions {
@@ -460,11 +460,11 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
         stack_dir,
         cache_dir,
     } = args;
-    use crate::commands::import::{
+    use psf_guard_core::commands::import::{
         collect_image_files, import_frames, print_outcome, scan_frames, ImportOptions,
     };
-    use crate::commands::sync::{require_pull_capable, resolve_db_path};
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::commands::sync::{require_pull_capable, resolve_db_path};
+    use psf_guard_core::db_registry::DbRegistry;
     use rusqlite::OpenFlags;
     use std::path::PathBuf;
 
@@ -519,11 +519,11 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
         match_radius_deg,
         match_by_position: rules.match_by_position,
         scope: if lights_only {
-            crate::commands::import::ImportScope::Lights
+            psf_guard_core::commands::import::ImportScope::Lights
         } else if calibration_only {
-            crate::commands::import::ImportScope::Calibration
+            psf_guard_core::commands::import::ImportScope::Calibration
         } else {
-            crate::commands::import::ImportScope::All
+            psf_guard_core::commands::import::ImportScope::All
         },
         skip_processed,
         pair_derivatives: !no_pairing,
@@ -531,7 +531,7 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
         only_new: false,
         light_filter: rules.light_filter(),
         // A person ran this import; it creates what matches nothing.
-        new_targets: crate::commands::import::NewTargets::Create,
+        new_targets: psf_guard_core::commands::import::NewTargets::Create,
         admit_removed_names: false,
         // The folders named here may not be all of the catalog's.
         find_files: None,
@@ -548,7 +548,7 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
     {
         use crate::server::stack_preview::wbpp_stacks;
         let default_caches = [
-            PathBuf::from(crate::config::DEFAULT_CACHE_DIRECTORY),
+            PathBuf::from(psf_guard_core::config::DEFAULT_CACHE_DIRECTORY),
             dirs::cache_dir()
                 .unwrap_or_else(|| std::env::temp_dir().join("psf-guard-cache"))
                 .join("psf-guard"),
@@ -600,7 +600,7 @@ pub(super) fn run_merge_renamed_lights(args: MergeRenamedLightsArgs) -> Result<(
         cache_dir,
         registry,
     } = args;
-    use crate::renamed_lights::{self, FileFinder, HeldPair, RenamedPair};
+    use psf_guard_core::renamed_lights::{self, FileFinder, HeldPair, RenamedPair};
     let (registry_path, entry) = removal_entry(registry, &db)?;
     let missing: Vec<&String> = entry
         .image_dirs
@@ -620,7 +620,7 @@ pub(super) fn run_merge_renamed_lights(args: MergeRenamedLightsArgs) -> Result<(
         .map(std::path::PathBuf::from)
         .collect();
     let refs: Vec<&std::path::Path> = roots.iter().map(|root| root.as_path()).collect();
-    let tree = crate::directory_tree::DirectoryTree::build_multiple(&refs)
+    let tree = psf_stacking::directory_tree::DirectoryTree::build_multiple(&refs)
         .context("indexing image directories")?;
     let finder = FileFinder::in_folders(Some(std::sync::Arc::new(tree)), roots, None);
     let show = |pairs: &[RenamedPair], held: &[HeldPair], verb: &str| {
@@ -650,7 +650,7 @@ pub(super) fn run_merge_renamed_lights(args: MergeRenamedLightsArgs) -> Result<(
     };
     let path = std::path::Path::new(&entry.db_path);
     if !apply {
-        let conn = crate::ts_guids::open_existing(path, false)?;
+        let conn = psf_guard_core::ts_guids::open_existing(path, false)?;
         let report = renamed_lights::plan(&conn, &finder, &protected)?;
         show(&report.pairs, &report.held, "MERGE");
         println!(
@@ -665,20 +665,23 @@ pub(super) fn run_merge_renamed_lights(args: MergeRenamedLightsArgs) -> Result<(
     }
     let repaired = renamed_lights::repair_database(path, &finder, &protected)?;
     show(&repaired.outcome.merged, &repaired.outcome.held, "MERGED");
-    let removed: Vec<crate::commands::reject_removal::RemovedFrame> = repaired
+    let removed: Vec<psf_guard_core::commands::reject_removal::RemovedFrame> = repaired
         .outcome
         .merged
         .iter()
         .flat_map(|pair| pair.removed())
-        .map(|light| crate::commands::reject_removal::RemovedFrame {
-            image_id: light.id,
-            guid: light.guid.clone(),
-            project_id: light.project_id,
-            target_id: light.target_id,
-        })
+        .map(
+            |light| psf_guard_core::commands::reject_removal::RemovedFrame {
+                image_id: light.id,
+                guid: light.guid.clone(),
+                project_id: light.project_id,
+                target_id: light.target_id,
+            },
+        )
         .collect();
     let caches = std::path::Path::new(&cache_dir).join(&entry.id);
-    let forgotten = crate::commands::reject_removal::forget_image_caches(&caches, &removed);
+    let forgotten =
+        psf_guard_core::commands::reject_removal::forget_image_caches(&caches, &removed);
     if forgotten > 0 {
         println!(
             "Deleted {forgotten} cache file(s) under {}.",
@@ -704,7 +707,7 @@ pub(super) fn run_merge_imported_copies(args: MergeImportedCopiesArgs) -> Result
         cache_dir,
         registry,
     } = args;
-    use crate::imported_copies::{self, FoldOutcome, FoldPlan, Keepers};
+    use psf_guard_core::imported_copies::{self, FoldOutcome, FoldPlan, Keepers};
     let (registry_path, entry) = removal_entry(registry, &db)?;
     let keepers = Keepers {
         reported: reported_image_guids(&registry_path)?,
@@ -762,7 +765,7 @@ pub(super) fn run_merge_imported_copies(args: MergeImportedCopiesArgs) -> Result
         )
     };
     if !apply {
-        let conn = crate::ts_guids::open_existing(path, false)?;
+        let conn = psf_guard_core::ts_guids::open_existing(path, false)?;
         let plan = imported_copies::plan(&conn, &keepers)?;
         show(&plan, "MERGE");
         println!("\n{}.", summary(&plan));
@@ -776,17 +779,20 @@ pub(super) fn run_merge_imported_copies(args: MergeImportedCopiesArgs) -> Result
         anyhow::bail!("the database changed while it was being merged; nothing was changed");
     };
     show(&plan, "MERGED");
-    let removed: Vec<crate::commands::reject_removal::RemovedFrame> = plan
+    let removed: Vec<psf_guard_core::commands::reject_removal::RemovedFrame> = plan
         .removed()
-        .map(|light| crate::commands::reject_removal::RemovedFrame {
-            image_id: light.id,
-            guid: light.guid.clone(),
-            project_id: light.project_id,
-            target_id: light.target_id,
-        })
+        .map(
+            |light| psf_guard_core::commands::reject_removal::RemovedFrame {
+                image_id: light.id,
+                guid: light.guid.clone(),
+                project_id: light.project_id,
+                target_id: light.target_id,
+            },
+        )
         .collect();
     let caches = std::path::Path::new(&cache_dir).join(&entry.id);
-    let forgotten = crate::commands::reject_removal::forget_image_caches(&caches, &removed);
+    let forgotten =
+        psf_guard_core::commands::reject_removal::forget_image_caches(&caches, &removed);
     if forgotten > 0 {
         println!(
             "Deleted {forgotten} cache file(s) under {}.",
@@ -807,8 +813,8 @@ pub(super) fn run_merge_imported_copies(args: MergeImportedCopiesArgs) -> Result
 /// Runs `psf-guard fill-guids`.
 pub(super) fn run_fill_guids(cli: &GlobalArgs, dry_run: bool) -> Result<()> {
     let path = std::path::Path::new(&cli.database);
-    let conn = crate::ts_guids::open_existing(path, false)?;
-    let gaps = crate::ts_guids::missing_guids(&conn)?;
+    let conn = psf_guard_core::ts_guids::open_existing(path, false)?;
+    let gaps = psf_guard_core::ts_guids::missing_guids(&conn)?;
     drop(conn);
     for gap in &gaps {
         println!(
@@ -816,7 +822,7 @@ pub(super) fn run_fill_guids(cli: &GlobalArgs, dry_run: bool) -> Result<()> {
             gap.table, gap.missing, gap.total
         );
     }
-    let missing = crate::ts_guids::total_missing(&gaps);
+    let missing = psf_guard_core::ts_guids::total_missing(&gaps);
     if gaps.is_empty() {
         println!(
             "This database predates Target Scheduler's GUID columns (schema 22); nothing to fill."
@@ -826,13 +832,13 @@ pub(super) fn run_fill_guids(cli: &GlobalArgs, dry_run: bool) -> Result<()> {
     } else if dry_run {
         println!("Dry run: {missing} rows would get a GUID.");
     } else {
-        let outcome = crate::ts_guids::fill_database(path)?;
+        let outcome = psf_guard_core::ts_guids::fill_database(path)?;
         if let Some(backup) = &outcome.backup {
             println!("Copied the database to {}", backup.display());
         }
         println!(
             "Gave {} rows a GUID.",
-            crate::ts_guids::total_missing(&outcome.filled)
+            psf_guard_core::ts_guids::total_missing(&outcome.filled)
         );
     }
     Ok(())

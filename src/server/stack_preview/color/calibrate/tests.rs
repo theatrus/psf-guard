@@ -230,7 +230,7 @@ fn a_calibration_that_cannot_run_leaves_the_channels_alone() {
 fn a_layered_hdr_channel_stretch_stays_within_sdr_white_in_a_color_build() {
     let stage: crate::server::stack_preview::stretch::StackStretchRequest =
         serde_json::from_value(serde_json::json!({
-            "model": crate::studio::starting_stretch("layered-hdr"),
+            "model": psf_studio_core::studio::starting_stretch("layered-hdr"),
             "color_strategy": "linked"
         }))
         .unwrap();

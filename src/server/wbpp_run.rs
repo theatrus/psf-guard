@@ -19,6 +19,7 @@ use axum::{
     http::header,
     Json,
 };
+use psf_guard_core::commands::export::wbpp::StartWbppRunRequest;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -26,17 +27,6 @@ use std::pin::Pin;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use crate::commands::export::wbpp::{
-    WbppFiles, WbppOptions, WbppRun, WbppScriptSpec, OUTPUT_DIRECTORY,
-};
-use crate::commands::export::{plan_export, sanitize_component, ExportLayout, ExportOptions};
-use crate::concurrency::Stop;
-use crate::db_registry::{DbRegistry, PixInsightSettings};
-use crate::pixinsight::{
-    self, detect, display_plan, Detection, DisplayPlan, OutputFile, PixInsightInstall,
-};
-use crate::scheduler_connection::open_scheduler_connection_with_flags;
-use crate::server::wbpp_queue::QueuedRun;
 use crate::server::{
     extract::DbContext,
     registry_edits::{require_database_management_allowed, require_registry_path, update_registry},
@@ -44,6 +34,19 @@ use crate::server::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::commands::export::wbpp::QueuedRun;
+use psf_guard_core::commands::export::wbpp::{
+    WbppFiles, WbppOptions, WbppRun, WbppScriptSpec, OUTPUT_DIRECTORY,
+};
+use psf_guard_core::commands::export::{
+    plan_export, sanitize_component, ExportLayout, ExportOptions,
+};
+use psf_guard_core::db_registry::{DbRegistry, PixInsightSettings};
+use psf_guard_core::pixinsight::{
+    self, detect, display_plan, Detection, DisplayPlan, OutputFile, PixInsightInstall,
+};
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_stacking::concurrency::Stop;
 
 /// How many log lines the status carries.
 const LOG_TAIL: usize = 40;
@@ -83,7 +86,7 @@ pub struct WbppRunProgress {
     #[serde(default)]
     pub uncalibrated_lights: usize,
     /// Lights in the run with no flats, which WBPP calibrates without
-    /// flats ([`crate::commands::export::ExportPlan::without_flats`]).
+    /// flats ([`psf_guard_core::commands::export::ExportPlan::without_flats`]).
     #[serde(default)]
     pub lights_without_flats: usize,
     /// The calibration settings that chose the frames and differ from the
@@ -290,7 +293,7 @@ pub struct PixInsightSettingsResponse {
     pub runs_dir: Option<String>,
     /// Bytes free where that folder is (or would be), when known.
     pub runs_dir_free_bytes: Option<u64>,
-    pub storage: crate::db_registry::WbppStoragePolicy,
+    pub storage: psf_guard_core::db_registry::WbppStoragePolicy,
     pub storage_report: super::wbpp_storage::Report,
 }
 
@@ -303,7 +306,7 @@ pub struct UpdatePixInsightSettingsRequest {
     #[serde(default)]
     pub runs_dir: Option<String>,
     #[serde(default)]
-    pub storage: Option<crate::db_registry::WbppStoragePolicy>,
+    pub storage: Option<psf_guard_core::db_registry::WbppStoragePolicy>,
 }
 
 fn clean(value: Option<String>) -> Option<String> {
@@ -336,7 +339,7 @@ fn settings_response(
     let runs_dir_free_bytes = settings
         .runs_dir
         .as_deref()
-        .and_then(|dir| pixinsight::free_bytes(Path::new(dir)));
+        .and_then(|dir| psf_stacking::hosted::free_bytes(Path::new(dir)));
     PixInsightSettingsResponse {
         binary: settings.binary,
         detection,
@@ -476,39 +479,6 @@ pub async fn update_pixinsight_settings(
 // ----------------------------------------------------------------------------
 // Runs
 // ----------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
-#[ts(optional_fields)]
-pub struct StartWbppRunRequest {
-    #[serde(default)]
-    pub project_id: Option<i32>,
-    #[serde(default)]
-    pub target_id: Option<i32>,
-    /// Count ungraded lights too. Rejects never go in.
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub include_pending: bool,
-    /// Restrict to one filter name (exact, case-insensitive).
-    #[serde(default)]
-    pub filter_name: Option<String>,
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub options: WbppOptions,
-    /// Further `name=value` WBPP automation parameters, passed as given.
-    #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
-    pub extra_params: Vec<String>,
-    /// Display label for the progress line ("project Bubble").
-    #[serde(default)]
-    pub scope_label: Option<String>,
-    /// Where this run's folder goes, overriding the settings for one run.
-    #[serde(default)]
-    pub work_root: Option<String>,
-    /// Save the masters below the database's process directory when the run
-    /// finishes, in this folder (`<process_dir>/<folder>/master/`).
-    #[serde(default)]
-    pub publish_folder: Option<String>,
-}
 
 #[derive(Debug, Deserialize)]
 pub struct PublishRequest {
@@ -650,7 +620,7 @@ fn publish_and_record(
     {
         let conn = ctx.db();
         if let Ok(mut conn) = conn.lock()
-            && let Err(error) = crate::server::exposure_groups::remember_process_folder(
+            && let Err(error) = psf_guard_core::exposure_groups::remember_process_folder(
                 &mut conn, project_id, &name,
             )
         {
@@ -673,7 +643,7 @@ pub struct WbppRunStatusResponse {
     pub queue_id: Option<String>,
     /// This database's runs waiting their turn, with their place in the
     /// server-wide line.
-    pub queued: Vec<crate::server::wbpp_queue::QueuedRunSummary>,
+    pub queued: Vec<psf_guard_core::commands::export::wbpp::QueuedRunSummary>,
     pub progress: WbppRunProgress,
 }
 
@@ -1060,7 +1030,7 @@ async fn prepare(
 
     let work_dir = root.join(run_dir_name(&scope));
     let output_dir = work_dir.join(OUTPUT_DIRECTORY);
-    let free_bytes = pixinsight::free_bytes(&root);
+    let free_bytes = psf_stacking::hosted::free_bytes(&root);
     let project_id = req.project_id;
     let target_id = req.target_id;
     update(&store, |progress| {
@@ -1077,7 +1047,7 @@ async fn prepare(
         target_id: req.target_id,
         filter_name: req.filter_name.clone(),
         layout: ExportLayout::Wbpp,
-        exclude_uncalibrated: crate::calibration::exclude_uncalibrated_enabled(),
+        exclude_uncalibrated: psf_stacking::calibration::exclude_uncalibrated_enabled(),
         ..Default::default()
     };
     let job_ctx = ctx.clone();
@@ -1337,7 +1307,7 @@ async fn run(
         let lights = plan
             .items
             .iter()
-            .filter(|item| item.kind == crate::commands::export::FrameKind::Light)
+            .filter(|item| item.kind == psf_guard_core::commands::export::FrameKind::Light)
             .count();
         if lights == 0 {
             anyhow::bail!(
@@ -1359,8 +1329,8 @@ async fn run(
             bpp_main: Some(bpp_main),
             stale_frames: Vec::new(),
         };
-        crate::commands::export::write_wbpp_scripts(&plan, &plan_work_dir, &spec)?;
-        let runner = plan_work_dir.join(crate::commands::export::wbpp::JS_RUNNER);
+        psf_guard_core::commands::export::write_wbpp_scripts(&plan, &plan_work_dir, &spec)?;
+        let runner = plan_work_dir.join(psf_guard_core::commands::export::wbpp::JS_RUNNER);
         let summary = PlanSummary {
             frames: plan.items.len(),
             lights,
@@ -1612,7 +1582,7 @@ pub struct WbppQueuedActivity {
     pub db_id: String,
     pub db_name: String,
     #[serde(flatten)]
-    pub run: crate::server::wbpp_queue::QueuedRunSummary,
+    pub run: psf_guard_core::commands::export::wbpp::QueuedRunSummary,
 }
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -1855,7 +1825,7 @@ pub async fn get_wbpp_run_file(
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|e| AppError::InternalError(format!("opening {}: {e}", path.display())))?;
-    let body = crate::file_body::file_body_with_guard(file, protected);
+    let body = psf_guard_core::file_body::file_body_with_guard(file, protected);
     axum::response::Response::builder()
         .header(header::CONTENT_TYPE, content_type)
         .header(
@@ -1864,6 +1834,67 @@ pub async fn get_wbpp_run_file(
         )
         .body(body)
         .map_err(|e| AppError::InternalError(format!("building response: {e}")))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImportWbppStacksRequest {
+    /// The target the masters belong to; omitted takes the run's own target,
+    /// or the project's only target.
+    #[serde(default)]
+    pub target_id: Option<i32>,
+}
+
+/// `POST /api/db/{db}/projects/{project}/stack-previews/wbpp/import` — take
+/// this project's last WBPP run in as stacks. A run that finishes in PSF
+/// Guard is taken in on its own; this covers one that finished before this
+/// feature or whose import failed. Only the run's own folder is read.
+pub async fn import_wbpp_stacks(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    AxumPath((_db_id, project_id)): AxumPath<(String, i32)>,
+    Json(request): Json<ImportWbppStacksRequest>,
+) -> Result<Json<ApiResponse<crate::server::stack_preview::wbpp_stacks::WbppImport>>, AppError> {
+    let (output_dir, last_target) = {
+        let store = ctx.jobs.wbpp_run.read().unwrap();
+        if store.progress.output_dir.is_empty() {
+            return Err(AppError::BadRequest(
+                "No WBPP run to take stacks from".into(),
+            ));
+        }
+        if store.progress.project_id != Some(project_id) {
+            return Err(AppError::BadRequest(
+                "The last WBPP run was for another project".into(),
+            ));
+        }
+        (
+            std::path::PathBuf::from(&store.progress.output_dir),
+            last_target(&store),
+        )
+    };
+    let protected = state
+        .jobs
+        .wbpp_storage
+        .protect(output_dir.parent().unwrap_or(&output_dir));
+    let ctx = Arc::clone(&ctx.stack_catalog());
+    let target_id = request.target_id.or(last_target);
+    tokio::task::spawn_blocking(move || {
+        let _protected = protected;
+        let target = {
+            let conn = ctx.catalog().db();
+            let conn = conn.lock().map_err(|error| error.to_string())?;
+            crate::server::stack_preview::wbpp_stacks::run_target(&conn, project_id, target_id)?
+        };
+        crate::server::stack_preview::wbpp_stacks::import_masters(
+            &ctx,
+            project_id,
+            target,
+            &output_dir,
+        )
+    })
+    .await
+    .map_err(|error| AppError::InternalError(error.to_string()))?
+    .map_err(AppError::BadRequest)
+    .map(|outcome| Json(ApiResponse::success(outcome)))
 }
 
 #[cfg(test)]
@@ -1928,7 +1959,7 @@ mod tests {
         std::fs::write(&binary, b"unused").unwrap();
         let script = dir
             .path()
-            .join(crate::commands::export::wbpp::BPP_MAIN_BELOW_INSTALL);
+            .join(psf_guard_core::commands::export::wbpp::BPP_MAIN_BELOW_INSTALL);
         std::fs::create_dir_all(script.parent().unwrap()).unwrap();
         std::fs::write(script, b"// fixture").unwrap();
         let path = dir.path().join("registry.json");

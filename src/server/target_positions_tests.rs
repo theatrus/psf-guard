@@ -34,7 +34,7 @@ struct Fixture {
 }
 
 fn persist_solve(cache: &Path, image_id: i32, file: &Path, center: SkyPosition) {
-    use crate::astrometry::*;
+    use psf_guard_quality::astrometry::*;
     let analysis = AstrometryAnalysis {
         camera: None,
         image_id,
@@ -91,7 +91,7 @@ impl Fixture {
         let cache = dir.path().join("cache");
         let catalog = dir.path().join("catalog.sqlite");
         let conn = Connection::open(&catalog).unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(&format!(
             "INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p1', 'Survey', 'project-guid');
              INSERT INTO target (Id, name, active, ra, dec, epochcode, rotation, roi, projectid, guid) VALUES

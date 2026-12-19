@@ -6,10 +6,8 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::{
-    db_registry::DbRegistry,
-    server::{state::AppState, storage_settings, wbpp_run},
-};
+use psf_guard::server::{state::AppState, storage_settings, wbpp_run};
+use psf_guard_core::db_registry::DbRegistry;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tower::ServiceExt;

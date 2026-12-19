@@ -9,6 +9,8 @@ description = "PSF Guard's planner: rigs, plans, activations, night plans, check
 
 [dependencies]
 psf-guard-api = { path = "../api" }
+psf-guard-quality = { path = "../quality" }
+psf-guard-studio-pictures = { path = "../studio-pictures" }
 psf-guard-core = { path = "../core" }
 psf-guard-director-core = { path = "../director-core", features = ["ts"] }
 psf-guard-director-meta = { path = "../director-meta", features = ["ts"] }
@@ -62,6 +64,7 @@ windows-sys = { version = "0.101", features = [
 [dev-dependencies]
 psf-stacking = { path = "../psf-stacking", features = ["test-support"] }
 psf-guard-core = { path = "../core", features = ["test-support"] }
+psf-guard-quality = { path = "../quality", features = ["test-support"] }
 tower = { version = "0.5", features = ["util"] }
 
 [features]

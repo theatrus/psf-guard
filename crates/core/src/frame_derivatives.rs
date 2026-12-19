@@ -6,8 +6,8 @@
 //! frame, and records the pair here, beside the scheduler tables and never in
 //! them. See `docs/design/calibrated-subs.md`.
 
-use crate::image_io::{FrameClass, FrameKind, KindEvidence, ProcessingSteps, Producer};
 use anyhow::{Context, Result};
+use psf_studio_core::image_io::{FrameClass, FrameKind, KindEvidence, ProcessingSteps, Producer};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
@@ -586,7 +586,7 @@ fn capture_fields_agree(
     // A filter on one side only is a different frame: an OSC light has no
     // filter, and neither does its copy.
     let filters_agree = match (&light.filter, &derivative.filter) {
-        (Some(left), Some(right)) => crate::utils::filter_names_match(left, right),
+        (Some(left), Some(right)) => psf_stacking::utils::filter_names_match(left, right),
         (None, None) => true,
         _ => false,
     };
@@ -605,7 +605,7 @@ fn capture_fields_agree(
 /// Whether the derivative's own name, or the source its tool recorded, names
 /// this light.
 fn names_light<D>(derivative: &DerivativeCandidate<D>, light: &FrameIdentity) -> bool {
-    let base = crate::image_io::derivative_base_stem(&derivative.identity.stem);
+    let base = psf_studio_core::image_io::derivative_base_stem(&derivative.identity.stem);
     base == light.stem || derivative.source_stem.as_deref() == Some(light.stem.as_str())
 }
 
@@ -732,7 +732,7 @@ pub struct CatalogLight {
 
 fn stem_of(file_name: &str) -> String {
     let basename = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
-    crate::image_io::strip_image_extension(basename).to_string()
+    psf_studio_core::image_io::strip_image_extension(basename).to_string()
 }
 
 /// What pairing compares, read from a frame's headers.
@@ -969,7 +969,9 @@ pub fn derivative_candidates(
                     .or_insert_with(|| siril_sources(folder));
                 let identity = identity_of(frame);
                 sources
-                    .get(crate::image_io::derivative_base_stem(&identity.stem))
+                    .get(psf_studio_core::image_io::derivative_base_stem(
+                        &identity.stem,
+                    ))
                     .cloned()
             });
             DerivativeCandidate {
@@ -1222,7 +1224,7 @@ pub fn pair_files_on_disk(
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(crate::image_io::name_suggests_derivative)
+                .is_some_and(psf_studio_core::image_io::name_suggests_derivative)
         })
         .cloned()
         .collect();
@@ -1835,7 +1837,7 @@ mod tests {
         let lookalike = write_light(folder.path(), "frame_0116_r.fits", 16, &[]);
 
         let mut conn = Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         let frames = crate::commands::import::scan_frames(std::slice::from_ref(&raw));
         crate::commands::import::import_frames(
             &mut conn,
@@ -1874,7 +1876,7 @@ mod tests {
         let raw = write_light(folder.path(), "frame_0115.fits", 16, &[]);
         let calibrated = write_light(folder.path(), "frame_0115_c.fits", -32, &[]);
         let mut conn = Connection::open_in_memory().unwrap();
-        crate::ts_schema::apply_schema(&conn).unwrap();
+        psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         let frames = crate::commands::import::scan_frames(std::slice::from_ref(&raw));
         crate::commands::import::import_frames(
             &mut conn,

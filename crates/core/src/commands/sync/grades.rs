@@ -10,9 +10,9 @@
 //! reporting) lives in `cli_main.rs`; shared helpers live in the module root.
 
 use crate::commands::reject_archive::require_target_scheduler_guid;
-use crate::db::Database;
-use crate::models::GradingStatus;
 use anyhow::{anyhow, Context, Result};
+use psf_stacking::db::Database;
+use psf_stacking::models::GradingStatus;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -249,9 +249,10 @@ pub fn sync_grades_in_transaction(
             .context("applying grade update to destination")?;
         }
         // The destination's Target Scheduler plans against these counters.
-        crate::db::reconcile_accepted_counts(tx)
+        psf_stacking::db::reconcile_accepted_counts(tx)
             .context("reconciling exposure plan accepted counts")?;
-        crate::db::record_rejection_times_where_kept(tx).context("dating rejected frames")?;
+        psf_stacking::db::record_rejection_times_where_kept(tx)
+            .context("dating rejected frames")?;
     }
 
     Ok(summary)

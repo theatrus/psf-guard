@@ -12,17 +12,17 @@ use serde_json::{json, Value};
 
 use super::picture::{self, Draft};
 use super::web_edit::{self, Base, EditRequest, SaveRequest, TreeQuery};
-use crate::auth_registry::{AccessRole, TokenScope};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::state::AppState;
-use crate::studio::{tree_rows, Document, Row, TreeFolds};
-use crate::studio_documents::{
-    FileUse, NewDocument, Saved, StudioDocuments, HISTORY_ROLE, SAVED_FROM_WEB,
-};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
+use psf_guard_core::auth_registry::{AccessRole, TokenScope};
+use psf_guard_studio_pictures::studio_documents::{
+    FileUse, NewDocument, Saved, StudioDocuments, HISTORY_ROLE, SAVED_FROM_WEB,
+};
 use psf_studio_core::color::StackColorRole;
+use psf_studio_core::studio::{tree_rows, Document, Row, TreeFolds};
 
 struct Server {
     _temp: tempfile::TempDir,
@@ -174,7 +174,7 @@ async fn a_linear_fit_offers_the_inputs_of_its_group_to_fit_to() {
     ];
     let mut document = psf_studio_core::prepare::new_document("NGC 7000", &roles).unwrap();
     let inputs: Vec<String> = ["ha", "oiii", "sii"].map(String::from).to_vec();
-    let gold = crate::studio::recipes_for(&inputs)
+    let gold = psf_studio_core::studio::recipes_for(&inputs)
         .into_iter()
         .find(|recipe| recipe.name == "Narrowband with sulfur in gold")
         .unwrap();
@@ -232,7 +232,7 @@ async fn the_tree_offers_the_partial_recipes_the_page_can_apply() {
     let roles = [StackColorRole::Ha, StackColorRole::Oiii];
     let mut document = psf_studio_core::prepare::new_document("NGC 7000", &roles).unwrap();
     let inputs: Vec<String> = ["ha", "oiii"].map(String::from).to_vec();
-    let recipe = crate::studio::recipes_for(&inputs)
+    let recipe = psf_studio_core::studio::recipes_for(&inputs)
         .into_iter()
         .find(|recipe| recipe.name == "Narrowband")
         .unwrap();
@@ -299,7 +299,7 @@ async fn the_tree_leaves_out_the_second_stretch_for_a_bright_core() {
     let inputs: Vec<String> = ["luminance", "red", "green", "blue"]
         .map(String::from)
         .to_vec();
-    let recipe = crate::studio::recipes_for(&inputs)
+    let recipe = psf_studio_core::studio::recipes_for(&inputs)
         .into_iter()
         .find(|recipe| recipe.name == "LRGB")
         .unwrap();
@@ -329,7 +329,7 @@ async fn a_line_sum_offers_each_line_s_weight_once_they_are_set_by_hand() {
     let roles = [StackColorRole::Ha, StackColorRole::Oiii];
     let mut document = psf_studio_core::prepare::new_document("NGC 7000", &roles).unwrap();
     let inputs: Vec<String> = ["ha", "oiii"].map(String::from).to_vec();
-    let recipe = crate::studio::recipes_for(&inputs)
+    let recipe = psf_studio_core::studio::recipes_for(&inputs)
         .into_iter()
         .find(|recipe| recipe.name == "Narrowband with a synthetic luminance")
         .unwrap();
@@ -900,10 +900,10 @@ const WRITE_E2E_DOCUMENT: &str = "PSF_GUARD_WRITE_E2E_STUDIO_DOCUMENT";
 fn the_e2e_picture_is_a_document_this_build_reads() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(E2E_DOCUMENT_PATH);
     if std::env::var_os(WRITE_E2E_DOCUMENT).is_some() {
-        let (document, _) = crate::studio::apply_edits(
+        let (document, _) = psf_studio_core::studio::apply_edits(
             &document(),
-            vec![crate::studio::EditCommand::AddPictureStep {
-                operation: crate::studio::step_operations::TONE.to_string(),
+            vec![psf_studio_core::studio::EditCommand::AddPictureStep {
+                operation: psf_studio_core::studio::step_operations::TONE.to_string(),
                 step: None,
                 layer: None,
             }],
@@ -1021,7 +1021,7 @@ fn a_scratch_server_is_given_real_stacks_and_a_picture() {
                 "sky_orientation": StackSkyOrientation::source_frame(width, height, "test"),
                 "reference_image_id": null,
                 "total_exposure_seconds": 120.0,
-                "calibration": crate::calibration::AppliedCalibration::default(),
+                "calibration": psf_stacking::calibration::AppliedCalibration::default(),
                 "input_images": [],
                 "frames": [],
             },

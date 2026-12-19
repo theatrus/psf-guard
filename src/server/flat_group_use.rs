@@ -4,7 +4,7 @@
 //! one group's lights, read it.
 //!
 //! Each light is matched the way a stack matches it
-//! ([`crate::calibration::project_scope::master_frames`]), from the headers
+//! ([`psf_stacking::calibration::project_scope::master_frames`]), from the headers
 //! the calibration health pass keeps: no request reads a header, and a
 //! light the pass has not reached is counted as pending. Flats join groups
 //! through the measured sessions' own frames
@@ -17,18 +17,10 @@
 //! what is kept, marked `refreshing` (with `computed` false when nothing is
 //! kept yet), and the page asks again. The refresh reads its own read-only
 //! connection and matches lights on a pool sized at background priority
-//! ([`crate::concurrency`]), waiting while interactive work runs. One
+//! ([`psf_stacking::concurrency`]), waiting while interactive work runs. One
 //! runner per catalog ([`CatalogJobs`]) runs the refreshes and keeps the
 //! answer.
 
-use crate::calibration::browse::{self, RecordedLibraryMaster};
-use crate::calibration::flat_groups::FlatBasis;
-use crate::calibration::project_scope::{master_frames, MasterFrames};
-use crate::calibration::{CalibrationKind, LibrarySnapshot};
-use crate::commands::import::headers::FrameMeta;
-use crate::concurrency::Stop;
-use crate::concurrency::{ComputePool, Priority};
-use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::flat_groups::FrameGroups;
@@ -37,6 +29,14 @@ use axum::extract::{Query, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::commands::import::headers::FrameMeta;
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_stacking::calibration::browse::{self, RecordedLibraryMaster};
+use psf_stacking::calibration::flat_groups::FlatBasis;
+use psf_stacking::calibration::project_scope::{master_frames, MasterFrames};
+use psf_stacking::calibration::{CalibrationKind, LibrarySnapshot};
+use psf_stacking::concurrency::Stop;
+use psf_stacking::concurrency::{ComputePool, Priority};
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -267,9 +267,9 @@ pub(crate) fn tally(
     (groups, matched)
 }
 
-fn read_only(path: &crate::catalog::CatalogKey) -> anyhow::Result<Connection> {
+fn read_only(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Connection> {
     Ok(
-        crate::scheduler_connection::open_scheduler_connection_with_flags(
+        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )?,
@@ -291,12 +291,14 @@ fn project_ids(conn: &Connection) -> Vec<i32> {
 /// (each frame's identity, file, validity mark and whether it is kept out;
 /// the recorded masters; flat grouping's measurements; the settings),
 /// every project's lights and names
-/// ([`crate::calibration::project_scope::catalog_revision`]), and when each
+/// ([`psf_stacking::calibration::project_scope::catalog_revision`]), and when each
 /// project's headers were kept. Grading the library in the background
 /// moves it only where a grade keeps a frame out or lets one back in.
 fn revision(conn: &Connection, ctx: &DatabaseContext) -> anyhow::Result<String> {
     let mut hasher = Sha256::new();
-    hasher.update(crate::calibration::project_scope::catalog_revision(conn)?);
+    hasher.update(psf_stacking::calibration::project_scope::catalog_revision(
+        conn,
+    )?);
     for project in project_ids(conn) {
         let stamp = crate::server::calibration_health::headers_stamp(&ctx.cache_dir_path, project);
         hasher.update(format!("\x1e{project}\x1f{stamp}"));
@@ -323,12 +325,13 @@ fn work_out(state: &AppState, ctx: &DatabaseContext) -> anyhow::Result<FlatGroup
     let names = crate::server::calibration_browser::project_names(&conn);
     let tree = ctx.get_directory_tree()?;
     // Lights' nights as Images names them, at the server's setting.
-    let nights = crate::calibration::LightNights::load(&conn, None);
+    let nights = psf_stacking::calibration::LightNights::load(&conn, None);
     let mut pending = 0;
     let mut unread = 0;
     let mut kept: Vec<(i32, i32, FrameMeta)> = Vec::new();
     for project in project_ids(&conn) {
-        let (lights, missing) = crate::calibration::project_lights(&conn, project, &tree, &nights)?;
+        let (lights, missing) =
+            psf_stacking::calibration::project_lights(&conn, project, &tree, &nights)?;
         unread += missing;
         let headers = crate::server::calibration_health::kept_headers(&ctx.cache_dir_path, project);
         for light in lights {
@@ -342,8 +345,12 @@ fn work_out(state: &AppState, ctx: &DatabaseContext) -> anyhow::Result<FlatGroup
         }
     }
     drop(conn);
-    let budget =
-        crate::concurrency::plan_workers(None, &state.worker_policy(), Priority::Background, None);
+    let budget = psf_stacking::concurrency::plan_workers(
+        None,
+        &state.worker_policy(),
+        Priority::Background,
+        None,
+    );
     let lease = state.lease_workers(Priority::Background, budget.workers);
     let pool = ComputePool::take("flat-group-use", lease.workers)?;
     let matched: Vec<MatchedLight> = pool.install(|| {
@@ -442,7 +449,7 @@ impl CatalogWork for FlatGroupUse {
         let mut queue = job.queue();
         settle(
             &mut queue,
-            &crate::catalog::CatalogKey::from_registry(path),
+            &psf_guard_core::catalog::CatalogKey::from_registry(path),
             refresh.revision,
             outcome,
         );
@@ -460,21 +467,21 @@ impl CatalogWork for FlatGroupUse {
 }
 
 /// The job of the catalog at `path`.
-fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
+fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.flat_group_use.job(path)
 }
 
-fn kept(state: &AppState, path: &crate::catalog::CatalogKey) -> Option<Kept> {
+fn kept(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Option<Kept> {
     job(state, path).queue().kept.clone()
 }
 
-fn failure(state: &AppState, path: &crate::catalog::CatalogKey) -> Option<Failure> {
+fn failure(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Option<Failure> {
     job(state, path).queue().failed.clone()
 }
 
 /// Whether a refresh of what the flat groups feed in the catalog at `path`
 /// runs now.
-pub(crate) fn refreshing(state: &AppState, path: &crate::catalog::CatalogKey) -> bool {
+pub(crate) fn refreshing(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> bool {
     state
         .jobs
         .catalogs
@@ -486,7 +493,7 @@ pub(crate) fn refreshing(state: &AppState, path: &crate::catalog::CatalogKey) ->
 /// Keep what one refresh came to: its answer, or its failure at `revision`.
 fn settle(
     queue: &mut Queue,
-    path: &crate::catalog::CatalogKey,
+    path: &psf_guard_core::catalog::CatalogKey,
     revision: String,
     outcome: anyhow::Result<FlatGroupUseView>,
 ) {
@@ -646,7 +653,7 @@ mod tests {
         let light = |name: &str, at: &str| {
             let path = temp.path().join(format!("{name}.fits"));
             write_frame(&path, "LIGHT", (32, 32), at, |_, _| 1_000.0);
-            crate::commands::import::headers::read_frame_meta(&path)
+            psf_guard_core::commands::import::headers::read_frame_meta(&path)
         };
         // Before the change, after it, and during it with nothing to place it.
         let before = light("before", "2026-09-09T03:00:00");
@@ -748,7 +755,7 @@ mod tests {
             |a, b| if a.night == b.night { 0.0 } else { 0.02 },
         );
         let snapshot = LibrarySnapshot::load(&conn).unwrap();
-        let mut flats: Vec<crate::calibration::CalibrationFrame> = snapshot
+        let mut flats: Vec<psf_stacking::calibration::CalibrationFrame> = snapshot
             .frames()
             .iter()
             .filter(|frame| frame.kind == CalibrationKind::Flat)
@@ -758,7 +765,7 @@ mod tests {
         assert_eq!(flats.len(), 6);
         let (early, late) = flats.split_at(3);
         let held: Vec<String> = early.iter().map(|frame| frame.frame_uuid.clone()).collect();
-        let selected = crate::calibration::CalibrationSelection {
+        let selected = psf_stacking::calibration::CalibrationSelection {
             flat: flats.clone(),
             flat_held_back: held.clone(),
             ..Default::default()
@@ -775,9 +782,9 @@ mod tests {
         let mut external = late[0].clone();
         external.frame_uuid = "external".into();
         external.is_master = true;
-        let mut rules = crate::calibration::Rules::default();
-        rules.external_masters = crate::calibration::ExternalMasterPolicy::Prefer;
-        let selected = crate::calibration::CalibrationSelection {
+        let mut rules = psf_stacking::calibration::Rules::default();
+        rules.external_masters = psf_stacking::calibration::ExternalMasterPolicy::Prefer;
+        let selected = psf_stacking::calibration::CalibrationSelection {
             flat: [flats.clone(), vec![external]].concat(),
             rules: Arc::new(rules),
             ..Default::default()
@@ -850,7 +857,7 @@ mod tests {
         let ctx = DatabaseContext::new_for_test(Connection::open_in_memory().unwrap());
         let before = revision(&conn, &ctx).unwrap();
         // Measured again, now alike: one group instead of two.
-        crate::calibration::flat_groups::testing::measure_as(&conn, |_, _| 0.0);
+        psf_stacking::calibration::flat_groups::testing::measure_as(&conn, |_, _| 0.0);
         assert_ne!(revision(&conn, &ctx).unwrap(), before);
     }
 
@@ -926,23 +933,23 @@ mod tests {
         let mut ctx = DatabaseContext::new_for_test(Connection::open_in_memory().unwrap());
         ctx.cache_dir_path = temp.path().join("cache");
         // The health pass keeps the light's header.
-        let header = |path: &str| crate::calibration::KeptHeader {
+        let header = |path: &str| psf_stacking::calibration::KeptHeader {
             path: path.into(),
             size: 1,
             modified_ns: 2,
             meta: FrameMeta::default(),
         };
-        let pass = |headers: BTreeMap<i32, crate::calibration::KeptHeader>| {
+        let pass = |headers: BTreeMap<i32, psf_stacking::calibration::KeptHeader>| {
             crate::server::calibration_health::write_headers(&ctx.cache_dir_path, 1, headers)
                 .unwrap();
         };
         pass(BTreeMap::from([(1, header("l.fits"))]));
-        let keys = crate::calibration::health_keys(&conn).unwrap();
+        let keys = psf_stacking::calibration::health_keys(&conn).unwrap();
         let before = revision(&conn, &ctx).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
         quality("suspect", 2);
         assert_ne!(
-            crate::calibration::health_keys(&conn).unwrap(),
+            psf_stacking::calibration::health_keys(&conn).unwrap(),
             keys,
             "the health pass judges the project again"
         );
@@ -1086,7 +1093,7 @@ mod tests {
     }
 
     fn refresh_running(state: &AppState, path: &str) -> bool {
-        job(state, &crate::catalog::CatalogKey::of(path))
+        job(state, &psf_guard_core::catalog::CatalogKey::of(path))
             .queue()
             .refreshing
     }
@@ -1180,7 +1187,7 @@ mod tests {
                 .refreshing
         );
         wait_until("the failure is kept", || {
-            failure(&state, &crate::catalog::CatalogKey::of(&path)).is_some()
+            failure(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).is_some()
         });
         wait_until("the refresh ends", || !refresh_running(&state, &path));
         // Polled again at once: the error, and no new attempt.
@@ -1193,7 +1200,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
         // Once the wait has passed it tries again, and waits longer after.
-        job(&state, &crate::catalog::CatalogKey::of(&path))
+        job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .failed
             .as_mut()
@@ -1205,11 +1212,11 @@ mod tests {
                 .refreshing
         );
         wait_until("the second failure", || {
-            failure(&state, &crate::catalog::CatalogKey::of(&path))
+            failure(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
                 .is_some_and(|failed| failed.attempts == 2)
         });
         assert_eq!(calls.load(Ordering::SeqCst), 2);
-        let failed = failure(&state, &crate::catalog::CatalogKey::of(&path)).unwrap();
+        let failed = failure(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).unwrap();
         assert_eq!(failed.wait(), RETRY_FIRST * 2);
         assert_eq!(
             Failure {

@@ -1,7 +1,7 @@
 use super::*;
-use crate::commands::sync::ChangedAcquiredImage;
-use crate::db_registry::DbEntry;
-use crate::server::preview_queue::GenerationState;
+use psf_guard_core::commands::sync::ChangedAcquiredImage;
+use psf_guard_core::db_registry::DbEntry;
+use psf_guard_core::preview_generation::GenerationState;
 use rusqlite::Connection;
 use std::io::Write;
 use std::path::Path as FsPath;
@@ -36,12 +36,12 @@ fn setup() -> (
     tempfile::TempDir,
     Arc<AppState>,
     Arc<DatabaseContext>,
-    crate::models::AcquiredImage,
+    psf_stacking::models::AcquiredImage,
     PathBuf,
 ) {
     let temp = tempfile::tempdir().unwrap();
     let database_path = temp.path().join("scheduler.sqlite");
-    crate::ts_schema::create_fresh_db(&database_path).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&database_path).unwrap();
     let image_root = temp.path().join("images");
     std::fs::create_dir_all(&image_root).unwrap();
     let source = image_root.join("arrived.fits");
@@ -158,7 +158,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
             .delayed_file_probes_for_batch(&[IMAGE_ID], MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH)
             [&IMAGE_ID];
         let mut canonical_roots = None;
-        let mapped_sources = crate::server::remote_upload::MappedLightSources::default();
+        let mapped_sources = psf_guard_core::remote_mappings::MappedLightSources::default();
         let lookup = GenerationStatusLookup {
             images: &images,
             target_names: &targets,

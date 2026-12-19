@@ -1,6 +1,6 @@
 //! `psf-guard calibration repair-duplicates`: find calibration rows that
 //! record one exposure more than once, and merge them. See
-//! [`crate::calibration::plan_duplicate_repair`].
+//! [`psf_stacking::calibration::plan_duplicate_repair`].
 
 use anyhow::{bail, Context, Result};
 use rusqlite::{Connection, OpenFlags};
@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::calibration::{self, CheckStage, Checking, DuplicateReport, FileAccess};
+use psf_stacking::calibration::{self, CheckStage, Checking, DuplicateReport, FileAccess};
 
 pub fn repair_duplicates(db: &Path, dry_run: bool, map_prefix: Option<&str>) -> Result<()> {
     let files = match map_prefix {
@@ -42,10 +42,10 @@ pub fn repair_duplicates(db: &Path, dry_run: bool, map_prefix: Option<&str>) -> 
     conn.busy_timeout(std::time::Duration::from_secs(30))?;
     let snapshot = calibration::duplicate_snapshot(&conn)?;
     let began = std::time::Instant::now();
-    let workers = crate::concurrency::plan_workers(
+    let workers = psf_stacking::concurrency::plan_workers(
         None,
-        &crate::concurrency::WorkerPolicy::default(),
-        crate::concurrency::Priority::Interactive,
+        &psf_stacking::concurrency::WorkerPolicy::default(),
+        psf_stacking::concurrency::Priority::Interactive,
         None,
     )
     .workers;

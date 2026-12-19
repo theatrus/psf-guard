@@ -200,15 +200,19 @@ catalog unless the task grants that access.
 | `src/cli_main.rs`, `crates/core/src/commands/` | CLI commands and batch workflows |
 | `crates/psf-stacking/src/db.rs`, `crates/core/src/db_registry.rs` | Target Scheduler access and multi-database registry |
 | `src/server/` | Axum API, jobs, caches, import, sync, previews, and remote intake |
-| `crates/core/src/sequence_analysis.rs`, `crates/core/src/sequence_analysis/` | Sequence scoring and issue classification |
-| `crates/core/src/spatial_analysis.rs`, `crates/core/src/photometry.rs` | Cloud, obstruction, glow, and transparency evidence |
-| `crates/core/src/astrometry.rs`, `crates/core/src/acquisition_context.rs` | Solving, target context, and pointing evidence |
-| `crates/core/src/satellites.rs` | Cached satellite prediction and trail alignment |
-| `crates/psf-stacking/` | Calibration and stacking, shared by PSF Guard and PSF Studio: the calibration catalog, matching and master provenance (`calibration`), channel integration (`stacking`), frame headers, and the Target Scheduler access they read; PSF Guard re-exports its modules at their old paths |
+| `crates/quality/src/sequence_analysis.rs`, `crates/quality/src/sequence_analysis/` | Sequence scoring and issue classification |
+| `crates/quality/src/spatial_analysis.rs`, `crates/quality/src/photometry.rs` | Cloud, obstruction, glow, and transparency evidence |
+| `crates/quality/src/astrometry.rs`, `crates/quality/src/acquisition_context.rs` | Solving, target context, and pointing evidence |
+| `crates/quality/src/satellites.rs` | Cached satellite prediction and trail alignment |
+| `crates/psf-stacking/` | Calibration and stacking, shared by PSF Guard and PSF Studio: the calibration catalog, matching and master provenance (`calibration`), channel integration (`stacking`), frame headers, and the Target Scheduler access they read. Import them from the crate (`psf_stacking::calibration`) |
 | `crates/api/` | What the server and the planner share: `AppError`, the `ApiResponse` envelope, `RequestAccess`, and the functions that write the browser's generated API types. Import them from the crate (`psf_guard_api::error::AppError`) |
-| `crates/core/` | Everything below the server, which the server, the command line and the planner build on: catalogs and the registry, imports and CLI commands, grading and sequence analysis, image analysis, astrometry, satellites, backups and remote work; PSF Guard re-exports each module at the crate root (`crate::astrometry`), and the server imports them from there rather than through a server module. It must not import from the server |
+| `crates/core/` | Everything below the server, which the server, the command line and the planner build on: catalogs and the registry, imports and CLI commands, and the registry's settings types. Quality evidence is in `crates/quality` and remote workers in `crates/workers`. Import them from the crate (`psf_guard_core::catalog`), not through a server module. It must not import from the server |
 | `crates/director/` | The planner (`psf-guard-director`): rigs, plans, activations, night plans, check-ins and collaboration. It reaches the server only through its `Host` and `Catalog` traits, which the server implements in `src/server/director_host.rs`; its tests that need a running server are in `src/server/director_tests/` |
-| `crates/psf-studio-core/` | What PSF Guard and PSF Studio share: the Studio document model, image steps, frame reading (`image_io`), tile stores, and the downloads that install catalogs, the noise model and ONNX Runtime; PSF Guard re-exports its modules at their old paths |
+| `crates/quality/` | The evidence PSF Guard grades by: star detection and PSF fits, photometry, spatial screening, astrometry, satellites and sequence scoring. It knows nothing of catalogs, servers or jobs |
+| `crates/workers/` | Remote workers: the worker protocol, the board that places tasks, the tools workers run (RC-Astro and Seiza's models), their installs, and the commands that manage them |
+| `crates/backup/` | Backups of PSF Guard's settings, its catalogs and their PSF Studio pictures, and the `backup` command. The backup settings the registry stores are in core (`backup_settings`) |
+| `crates/studio-pictures/` | PSF Studio pictures on a PSF Guard server: picture records, revisions and files, the folder that holds them, saved processing setups and the browser's step defaults. The server's Studio routes mount them |
+| `crates/psf-studio-core/` | What PSF Guard and PSF Studio share: the Studio document model, image steps, frame reading (`image_io`), tile stores, and the downloads that install catalogs, the noise model and ONNX Runtime. Import them from the crate (`psf_studio_core::image_io`) |
 | `crates/psf-studio-scene/` | A Studio document and its tile store as a Seiza picture: the scene PSF Studio draws and exports. Both workspaces build it; it must depend on no window toolkit (`scripts/check-studio-scene-deps.sh`) |
 | `static/src/` | React application |
 | `static/e2e/` | Playwright coverage and real FITS fixture manifest |
@@ -270,7 +274,7 @@ Design records: [multi-database](docs/design/multi-database.md),
 - Cross-frame background and flux comparisons must use physical ADU, not the
   per-frame normalized storage values. A PixInsight XISF frame declaring
   `bounds="0:1"` has no ADU of its own;
-  `crates/psf-studio-core/src/image_io.rs` (`crate::image_io` in PSF Guard)
+  `crates/psf-studio-core/src/image_io.rs` (`psf_studio_core::image_io`)
   puts it on a 16-bit scale on the way in, so read every frame through there
   rather than reaching for `seiza_xisf` or `seiza_stacking::FitsFrame::open`
   directly.

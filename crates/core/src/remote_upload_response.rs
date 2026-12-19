@@ -22,7 +22,7 @@ pub struct RemoteImageResolution {
 pub struct RemoteCalibrationResolution {
     pub frame_uuid: String,
     pub rig_uuid: String,
-    pub kind: crate::calibration::CalibrationKind,
+    pub kind: psf_stacking::calibration::CalibrationKind,
 }
 
 #[derive(Debug, Serialize)]

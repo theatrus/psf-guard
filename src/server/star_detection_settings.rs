@@ -1,6 +1,6 @@
 //! Settings › Review › Star detection: how the quality scan detects stars
 //! on each rig's frames. One process-global block in the database registry
-//! ([`crate::db_registry::DbRegistry::star_detection`]), shared by every
+//! ([`psf_guard_core::db_registry::DbRegistry::star_detection`]), shared by every
 //! database and both serving modes: a default row, each rig's own, and each
 //! N.I.N.A. profile's manual row and recorded settings.
 //!
@@ -15,7 +15,7 @@
 //! DELETE land in `requires_write`. A change applies as soon as it is saved:
 //! frames whose settings now resolve differently read as outdated, and the
 //! next quality scan or backfill measures them again (see
-//! [`crate::server::spatial_scan::detection_is_current`]).
+//! [`psf_guard_quality::spatial_scan::detection_is_current`]).
 
 use axum::{
     extract::{Path, State},
@@ -25,22 +25,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::db_registry::DbRegistry;
 use crate::server::{
     calibration_settings::{catalog_rigs, rig_detail, rig_key, MAX_RIG_NAME},
     registry_edits::{require_registry_path, update_registry},
     state::AppState,
 };
-use crate::star_detection::nina_profile;
-use crate::star_detection::plugin_snapshot::{
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
+use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_quality::star_detection::nina_profile;
+use psf_guard_quality::star_detection::plugin_snapshot::{
     plugin_body, PluginProfileRequest, PluginProfileResponse,
 };
-use crate::star_detection::{
+use psf_guard_quality::star_detection::{
     profile_key, HocusFocusKnobs, HocusFocusVersion, ProfileRecord, ProfileStarDetection,
     RecordSource, RigStarDetection, RigStarDetectionEntry, StarDetectionSettings,
 };
-use psf_guard_api::error::AppError;
-use psf_guard_api::response::ApiResponse;
 
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(rename = "StarDetectionSettings")]
@@ -98,7 +98,7 @@ impl RecordView {
         let brightest = record.settings.autofocus_brightest_stars;
         if brightest > 0
             && record.settings.star_detector
-                != crate::star_detection::StarDetectorSelection::HocusFocus
+                != psf_guard_quality::star_detection::StarDetectorSelection::HocusFocus
         {
             notes.push(format!(
                 "Not reproduced: HFR from the {brightest} brightest stars with N.I.N.A.'s \
@@ -162,10 +162,10 @@ pub struct UpdateRigStarDetectionRequest {
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StrictRigStarDetection {
-    pub detector: crate::star_detection::DetectorChoice,
-    pub sensitivity: crate::star_detection::Sensitivity,
-    pub noise_reduction: crate::star_detection::NoiseReduction,
-    pub hocus_focus_version: crate::star_detection::HocusFocusVersion,
+    pub detector: psf_guard_quality::star_detection::DetectorChoice,
+    pub sensitivity: psf_guard_quality::star_detection::Sensitivity,
+    pub noise_reduction: psf_guard_quality::star_detection::NoiseReduction,
+    pub hocus_focus_version: psf_guard_quality::star_detection::HocusFocusVersion,
 }
 
 impl From<StrictRigStarDetection> for RigStarDetection {
@@ -204,14 +204,14 @@ fn load_settings(state: &AppState) -> Result<StarDetectionSettings, AppError> {
             .map_err(|error| AppError::InternalError(error.to_string()))?
             .star_detection
             .unwrap_or_default()),
-        Err(_) => Ok((*crate::star_detection::current()).clone()),
+        Err(_) => Ok((*psf_guard_quality::star_detection::current()).clone()),
     }
 }
 
 /// Every rig the open catalogs record, merged by UUID, with every rig that
 /// has a row of its own; rigs with rows first, then by name.
 fn merge_rig_views(
-    listed: Vec<(String, String, Vec<crate::calibration::RigListing>)>,
+    listed: Vec<(String, String, Vec<psf_stacking::calibration::RigListing>)>,
     settings: &StarDetectionSettings,
 ) -> Vec<StarDetectionRigView> {
     let mut views: BTreeMap<String, StarDetectionRigView> = BTreeMap::new();
@@ -265,10 +265,13 @@ async fn catalog_profiles(state: &Arc<AppState>) -> Vec<(String, String, usize)>
     tokio::task::spawn_blocking(move || {
         let mut listed = Vec::new();
         for (name, path) in catalogs {
-            let Ok(conn) = crate::scheduler_connection::open_scheduler_connection_with_flags(
-                &path,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-            ) else {
+            let Ok(conn) =
+                psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
+                    &path,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                        | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+                )
+            else {
                 continue;
             };
             let rows = conn
@@ -371,7 +374,7 @@ async fn save_and_apply(
         Ok(settings)
     })
     .await?;
-    crate::star_detection::configure(Some(&settings));
+    psf_guard_quality::star_detection::configure(Some(&settings));
     Ok(settings)
 }
 
@@ -744,7 +747,7 @@ pub(crate) async fn store_plugin_snapshot(
     let pair = |settings: &mut StarDetectionSettings| -> Result<bool, AppError> {
         Ok(profile_entry(settings, &key)?.note_pairing(source, &catalog, received))
     };
-    let mut probe = (*crate::star_detection::current()).clone();
+    let mut probe = (*psf_guard_quality::star_detection::current()).clone();
     let new_record = add_record(&mut probe, &key, None, record.clone())?;
     if !new_record && !pair(&mut probe)? {
         return Ok(PluginProfileResponse {
@@ -772,7 +775,7 @@ pub async fn plugin_profile(
     headers: axum::http::HeaderMap,
     body: Result<Json<PluginProfileRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<ApiResponse<PluginProfileResponse>>, AppError> {
-    use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
+    use psf_guard_core::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let ctx = crate::server::remote_sync::authenticated_catalog(
         &state,
         &headers,
@@ -816,8 +819,8 @@ pub async fn plugin_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::star_detection::nina_profile::ProfileSettings;
-    use crate::star_detection::{DetectorChoice, HocusFocusVersion, Sensitivity};
+    use psf_guard_quality::star_detection::nina_profile::ProfileSettings;
+    use psf_guard_quality::star_detection::{DetectorChoice, HocusFocusVersion, Sensitivity};
     use serde_json::json;
 
     #[test]
@@ -1092,13 +1095,15 @@ mod tests {
                 },
             )
         };
-        let nina = RecordView::of(&record(crate::star_detection::StarDetectorSelection::Nina));
+        let nina = RecordView::of(&record(
+            psf_guard_quality::star_detection::StarDetectorSelection::Nina,
+        ));
         assert!(nina
             .notes
             .iter()
             .any(|note| note.contains("30 brightest stars")));
         let hocus_focus = RecordView::of(&record(
-            crate::star_detection::StarDetectorSelection::HocusFocus,
+            psf_guard_quality::star_detection::StarDetectorSelection::HocusFocus,
         ));
         assert!(hocus_focus.notes.is_empty());
     }
@@ -1143,7 +1148,7 @@ mod tests {
 
     #[test]
     fn rigs_with_rows_come_first_and_every_catalog_is_listed() {
-        let rig = |uuid: &str, name: &str| crate::calibration::RigListing {
+        let rig = |uuid: &str, name: &str| psf_stacking::calibration::RigListing {
             rig_uuid: uuid.into(),
             name: name.into(),
             camera: Some("ASI2600MM Pro".into()),

@@ -40,7 +40,7 @@ pub fn plugin_supports(headers: &HeaderMap, capability: &str) -> bool {
 /// The N.I.N.A. profile a plugin paired with `catalog_id` last reported,
 /// from its star-detection settings.
 pub fn reported_profile(catalog_id: &str) -> Option<String> {
-    crate::star_detection::current()
+    psf_guard_quality::star_detection::current()
         .plugin_profile(catalog_id)
         .map(str::to_owned)
 }

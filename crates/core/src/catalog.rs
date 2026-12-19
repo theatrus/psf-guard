@@ -30,6 +30,11 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    /// This catalog's per-image cache files.
+    pub fn cache(&self) -> crate::cache::CacheManager {
+        crate::cache::CacheManager::new(&self.cache_dir_path)
+    }
+
     /// The catalog's key, from its database path.
     pub fn key(&self) -> CatalogKey {
         if self.database_path == ":memory:" {
@@ -62,12 +67,12 @@ impl Catalog {
     /// it idempotent: a read, or a single transactional write.
     pub fn with_db<T>(
         &self,
-        f: impl Fn(&crate::db::Database) -> anyhow::Result<T>,
+        f: impl Fn(&psf_stacking::db::Database) -> anyhow::Result<T>,
     ) -> anyhow::Result<T> {
         self.connection.ensure_fresh(&self.id, &self.database_path);
         let run = || -> anyhow::Result<T> {
             let conn = lock_recover(&self.connection.conn);
-            let db = crate::db::Database::new(&conn);
+            let db = psf_stacking::db::Database::new(&conn);
             f(&db)
         };
         match run() {

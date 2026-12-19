@@ -146,10 +146,10 @@ async fn a_rig_without_a_location_is_told_what_to_set() {
 
 #[tokio::test]
 async fn requests_for_the_same_nights_measure_them_once_and_a_dropped_one_measures_nothing() {
-    use crate::concurrency::Stop;
     use psf_guard_director::visible_sky::{
         compute, nights_asked, read_inputs, Nights, SkyQuestion, Span, Wanted,
     };
+    use psf_stacking::concurrency::Stop;
     let (_dir, state, app, _instance, _catalog, rig) = fixture().await;
     rig_profile(&state, rig, true).await;
     let service = state.director.clone().unwrap();
@@ -173,7 +173,7 @@ async fn requests_for_the_same_nights_measure_them_once_and_a_dropped_one_measur
             span: Span::Now,
             wanted: Wanted::Picture { measured: false }
         },
-        crate::concurrency::Priority::Viewed,
+        psf_stacking::concurrency::Priority::Viewed,
         &gone
     )
     .is_err());
@@ -209,18 +209,18 @@ async fn requests_for_the_same_nights_measure_them_once_and_a_dropped_one_measur
             span: Span::Now,
             wanted: Wanted::Picture { measured: false }
         },
-        crate::concurrency::Priority::Interactive,
+        psf_stacking::concurrency::Priority::Interactive,
         &Stop::new()
     )
     .is_ok());
     assert_eq!(service.visible_sky.computed().0, 2);
     // The workers it leased are back.
     assert_eq!(
-        state.leased_workers(crate::concurrency::Priority::Interactive),
+        state.leased_workers(psf_stacking::concurrency::Priority::Interactive),
         0
     );
     assert_eq!(
-        state.leased_workers(crate::concurrency::Priority::Viewed),
+        state.leased_workers(psf_stacking::concurrency::Priority::Viewed),
         0
     );
     // A request with no priority is a page's own: the three requests the

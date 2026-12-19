@@ -9,16 +9,16 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::{
+use psf_guard::server::{
+    auth::{self, ServerAuth},
+    exposure_groups, flat_history, handlers, organization,
+    stack_preview::calibration_masters,
+    state::AppState,
+    user_admin,
+};
+use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
-    server::{
-        auth::{self, ServerAuth},
-        exposure_groups, flat_history, handlers, organization,
-        stack_preview::calibration_masters,
-        state::AppState,
-        user_admin,
-    },
 };
 use rusqlite::Connection;
 use serde_json::Value;
@@ -61,7 +61,7 @@ fn app_with_auth(config: ServerAuthConfig) -> Router {
 fn app_with_management(config: ServerAuthConfig, allow_management: bool) -> Router {
     // A catalog with one project, for the routes that edit its rows.
     let catalog = Connection::open_in_memory().unwrap();
-    psf_guard::ts_schema::apply_schema(&catalog).unwrap();
+    psf_stacking::ts_schema::apply_schema(&catalog).unwrap();
     catalog
         .execute(
             "INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p', 'M42', 'pg')",
@@ -759,7 +759,7 @@ async fn editor_manages_all_hashed_users_live() {
 /// one project, with a registry file for the routes that write one.
 fn whole_api(directory: &tempfile::TempDir, allow_management: bool) -> Router {
     let catalog = Connection::open_in_memory().unwrap();
-    psf_guard::ts_schema::apply_schema(&catalog).unwrap();
+    psf_stacking::ts_schema::apply_schema(&catalog).unwrap();
     catalog
         .execute(
             "INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p', 'M42', 'pg')",

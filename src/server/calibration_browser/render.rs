@@ -13,13 +13,13 @@
 //! changes between them, such as drying dew, stays. A star in a sky flat
 //! changes between them too, but it adds light where dew takes it away:
 //! compact bright sources are drawn at the neutral level, with the mask flat
-//! grouping measures by ([`crate::calibration::flat_groups::metric::star_mask`]).
+//! grouping measures by ([`psf_stacking::calibration::flat_groups::metric::star_mask`]).
 //!
-//! Frames are read through [`crate::image_io`] and reduced by block means,
+//! Frames are read through [`psf_studio_core::image_io`] and reduced by block means,
 //! which keeps a hot pixel visible at any size and costs one pass.
 
-use crate::calibration::CalibrationKind;
 use anyhow::{Context, Result};
+use psf_stacking::calibration::CalibrationKind;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -172,7 +172,7 @@ struct Plane {
 
 /// Draw `source` as `spec` asks and write a PNG to `output`.
 pub fn render(source: &Path, output: &Path, spec: &RenderSpec) -> Result<()> {
-    let frame = crate::image_io::open_linear_frame(source)
+    let frame = psf_studio_core::image_io::open_linear_frame(source)
         .with_context(|| format!("reading {}", source.display()))?;
     let image = &frame.image;
     anyhow::ensure!(
@@ -364,12 +364,12 @@ fn bin(image: &seiza_stacking::LinearImage, factor: usize, gains: &[f32]) -> Pla
 /// Draw compact bright sources at 1, the neutral level of a ratio: a star
 /// that moved between sky flats is not the drying dew this view looks for.
 fn neutral_stars(ratio: &mut Plane) {
-    let plane = crate::calibration::flat_groups::metric::Plane {
+    let plane = psf_stacking::calibration::flat_groups::metric::Plane {
         width: ratio.width,
         height: ratio.height,
         data: std::mem::take(&mut ratio.data),
     };
-    let stars = crate::calibration::flat_groups::metric::star_mask(&plane);
+    let stars = psf_stacking::calibration::flat_groups::metric::star_mask(&plane);
     ratio.data = plane
         .data
         .into_iter()
@@ -469,7 +469,7 @@ fn stretched(
 }
 
 fn write_png(image: &image::GrayImage, path: &Path) -> Result<()> {
-    let temporary = crate::server::preview_queue::temp_path(path);
+    let temporary = psf_guard_core::preview_generation::temp_path(path);
     let written = image
         .save_with_format(&temporary, image::ImageFormat::Png)
         .map_err(anyhow::Error::from)
@@ -509,7 +509,7 @@ fn session_median(
     let members = spaced(&session.members, SESSION_MAX_FRAMES);
     let mut planes = Vec::with_capacity(members.len());
     for member in members {
-        let frame = match crate::image_io::open_linear_frame(member) {
+        let frame = match psf_studio_core::image_io::open_linear_frame(member) {
             Ok(frame) => frame,
             Err(error) => {
                 tracing::debug!("session median: skipping {}: {error}", member.display());
@@ -523,7 +523,7 @@ fn session_median(
         planes.push(normalized(bin(&frame.image, factor, &[1.0])));
     }
     anyhow::ensure!(
-        planes.len() >= crate::calibration::browse::MIN_COMPARE_FLATS,
+        planes.len() >= psf_stacking::calibration::browse::MIN_COMPARE_FLATS,
         "only {} flats of the session could be read",
         planes.len()
     );
@@ -566,7 +566,7 @@ fn median_of(planes: &[Plane]) -> Plane {
 }
 
 fn write_median(path: &Path, plane: &Plane) -> Result<()> {
-    let temporary = crate::server::preview_queue::temp_path(path);
+    let temporary = psf_guard_core::preview_generation::temp_path(path);
     let written = (|| -> Result<()> {
         let mut file = std::io::BufWriter::new(std::fs::File::create(&temporary)?);
         file.write_all(MEDIAN_MAGIC)?;

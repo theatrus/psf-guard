@@ -103,7 +103,7 @@ fn server() -> Server {
     std::fs::create_dir_all(&frames).unwrap();
     let database = root.join("rig.sqlite");
     let mut connection = Connection::open(&database).unwrap();
-    psf_guard::ts_schema::apply_schema(&connection).unwrap();
+    psf_stacking::ts_schema::apply_schema(&connection).unwrap();
     let mut written = Vec::new();
     let mut write = |name: &str, frame: Frame<'_>, pixel: &dyn Fn(usize, usize) -> f64| {
         let path = frames.join(name);
@@ -175,17 +175,17 @@ fn server() -> Server {
     }
     let metas: Vec<_> = written
         .iter()
-        .map(|path| psf_guard::commands::import::headers::read_frame_meta(path))
+        .map(|path| psf_guard_core::commands::import::headers::read_frame_meta(path))
         .collect();
     let tx = connection.transaction().unwrap();
-    psf_guard::calibration::import_calibration_frames(&tx, &metas, Some("p")).unwrap();
+    psf_stacking::calibration::import_calibration_frames(&tx, &metas, Some("p")).unwrap();
     tx.execute(
         "INSERT INTO project (Id, profileId, name, guid) VALUES (1, 'p', 'Heart', 'pg')",
         [],
     )
     .unwrap();
     tx.commit().unwrap();
-    psf_guard::calibration::measure_and_grade(&connection).unwrap();
+    psf_stacking::calibration::measure_and_grade(&connection).unwrap();
     drop(connection);
 
     let state = Arc::new(AppState::new_for_test(

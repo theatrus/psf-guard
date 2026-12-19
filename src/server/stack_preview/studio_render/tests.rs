@@ -18,15 +18,17 @@ use super::super::{
 use super::picture::{self, ExportFormat, Output, PreviewSize, Wanted};
 use super::routes::{self, DraftRender, ExportRequest, RenderQuery};
 use super::{sweep, Asked, Request, Stage, StatusQuery, StudioRenderLine};
-use crate::concurrency::Priority;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::preview_queue::GenerationState;
 use crate::server::state::AppState;
-use crate::studio::{tool_step, Document, Place, StageKind};
-use crate::studio_documents::{NewDocument, Saved, StackFingerprint, StudioDocuments};
 use psf_guard_api::error::AppError;
+use psf_guard_core::preview_generation::GenerationState;
+use psf_guard_studio_pictures::studio_documents::{
+    NewDocument, Saved, StackFingerprint, StudioDocuments,
+};
+use psf_stacking::concurrency::Priority;
 use psf_studio_core::color::StackColorRole;
+use psf_studio_core::studio::{tool_step, Document, Place, StageKind};
 
 const WIDTH: usize = 192;
 const HEIGHT: usize = 128;
@@ -126,7 +128,7 @@ fn stack(stack_root: &Path, filter: &str, fill: char, dim: f32) -> LatestStackPr
             final_pass: None,
             calibration_progress: None,
             error: None,
-            calibration: crate::calibration::AppliedCalibration::default(),
+            calibration: psf_stacking::calibration::AppliedCalibration::default(),
             input_images: vec![StackInputImage {
                 image_id: 1,
                 grading_status: 1,
@@ -149,7 +151,7 @@ struct Server {
     ctx: Arc<DatabaseContext>,
     cards: Vec<LatestStackPreviewGroup>,
     /// The stand-in for Seiza's noise model, which counts its runs.
-    engine: Option<Arc<crate::remote_work::noise_model::testing::FixedEngine>>,
+    engine: Option<Arc<psf_guard_workers::remote_work::noise_model::testing::FixedEngine>>,
 }
 
 impl Server {
@@ -164,22 +166,21 @@ impl Server {
         // Never the tools installed on the computer the tests run on.
         let engine = match tools {
             Tools::None => None,
-            Tools::NoiseModel => Some(crate::remote_work::noise_model::testing::FixedEngine::new(
-                "noise-v1",
-            )),
+            Tools::NoiseModel => Some(
+                psf_guard_workers::remote_work::noise_model::testing::FixedEngine::new("noise-v1"),
+            ),
         };
         let for_workers = engine.clone();
-        state
-            .jobs
-            .workers
-            .set_tool_source(Arc::new(move || crate::remote_work::LocalTools {
-                seiza_models: for_workers
-                    .clone()
-                    .map(|engine| engine as Arc<dyn crate::remote_work::noise_model::Engine>),
+        state.jobs.workers.set_tool_source(Arc::new(move || {
+            psf_guard_workers::remote_work::LocalTools {
+                seiza_models: for_workers.clone().map(|engine| {
+                    engine as Arc<dyn psf_guard_workers::remote_work::noise_model::Engine>
+                }),
                 this_server: true,
                 slots: 1,
                 ..Default::default()
-            }));
+            }
+        }));
         let catalog = rusqlite::Connection::open_in_memory().unwrap();
         catalog
             .execute_batch(
@@ -1011,11 +1012,12 @@ fn the_server_renders_every_place_render_document_does() {
     let server = Server::new(Tools::None);
     let mut document = document();
     // A step on the picture, so there is a place after it.
-    let curves = crate::studio::StepRecord::new(crate::studio::StepKind::Operation {
-        operation: "Curves".to_string(),
-        accepts: crate::image_steps::Accepts::Display,
-        settings: serde_json::json!({ "amount": 0.2 }),
-    });
+    let curves =
+        psf_studio_core::studio::StepRecord::new(psf_studio_core::studio::StepKind::Operation {
+            operation: "Curves".to_string(),
+            accepts: psf_studio_core::image_steps::Accepts::Display,
+            settings: serde_json::json!({ "amount": 0.2 }),
+        });
     let finish = curves.id;
     document.add_picture_step(curves);
     // As the server reads it: a step on the picture is held by a layer,
@@ -1246,10 +1248,10 @@ fn a_background_change_runs_no_tool_whose_image_it_does_not_change() {
         .stage(StageKind::Linear)
         .steps
         .iter()
-        .find(|step| step.kind.name() == crate::studio::flow_operations::BACKGROUND)
+        .find(|step| step.kind.name() == psf_studio_core::studio::flow_operations::BACKGROUND)
         .unwrap()
         .clone();
-    let crate::studio::StepKind::Operation { mut settings, .. } = background.kind else {
+    let psf_studio_core::studio::StepKind::Operation { mut settings, .. } = background.kind else {
         unreachable!()
     };
     settings["config"]["border_fraction"] = serde_json::json!(0.07);
@@ -1377,11 +1379,12 @@ fn a_rendered_files_name_follows_what_it_is_made_from() {
 
     // A step of the Export stage changes an export, not a preview.
     let mut exported = document.clone();
-    let step = crate::studio::StepRecord::new(crate::studio::StepKind::Operation {
-        operation: "Export settings".to_string(),
-        accepts: crate::image_steps::Accepts::Display,
-        settings: serde_json::json!({ "format": "tif" }),
-    });
+    let step =
+        psf_studio_core::studio::StepRecord::new(psf_studio_core::studio::StepKind::Operation {
+            operation: "Export settings".to_string(),
+            accepts: psf_studio_core::image_steps::Accepts::Display,
+            settings: serde_json::json!({ "format": "tif" }),
+        });
     if exported
         .insert_step(StageKind::Export, usize::MAX, step)
         .is_ok()
@@ -1394,7 +1397,7 @@ fn a_rendered_files_name_follows_what_it_is_made_from() {
     }
 
     // Where a layer's file was on the computer that added it does not.
-    use crate::studio::{FileStamp, LayerFile};
+    use psf_studio_core::studio::{FileStamp, LayerFile};
     let with_file = |follows: Option<&str>, modified_nanos: u64| {
         let mut document = document.clone();
         document.add_file_layer(
@@ -1430,7 +1433,8 @@ fn a_rendered_files_name_follows_what_it_is_made_from() {
         .clone();
     moved.follows = None;
     moved.stamp.modified_nanos = 0;
-    there.layer_mut(layer).unwrap().source = crate::studio::LayerSource::File { file: moved };
+    there.layer_mut(layer).unwrap().source =
+        psf_studio_core::studio::LayerSource::File { file: moved };
     assert_eq!(
         key_of(&here, PREVIEW, &Place::Final),
         key_of(&there, PREVIEW, &Place::Final)
@@ -1475,7 +1479,7 @@ fn a_stores_name_follows_the_stacks_and_the_linear_steps() {
         .stage(StageKind::Linear)
         .steps
         .iter()
-        .find(|step| step.kind.name() == crate::studio::flow_operations::BACKGROUND)
+        .find(|step| step.kind.name() == psf_studio_core::studio::flow_operations::BACKGROUND)
         .unwrap()
         .id;
     linear.set_step_enabled(background, false);
@@ -1508,7 +1512,9 @@ fn calibrated(mut document: Document, settings: serde_json::Value) -> Document {
         .stage(StageKind::Linear)
         .steps
         .iter()
-        .find(|step| step.kind.name() == crate::studio::flow_operations::COLOR_CALIBRATION)
+        .find(|step| {
+            step.kind.name() == psf_studio_core::studio::flow_operations::COLOR_CALIBRATION
+        })
         .expect("a new picture has a Color calibration step")
         .id;
     assert!(document.set_step_settings(step, settings));
@@ -1905,7 +1911,7 @@ fn a_halted_render_writes_nothing() {
     server.rendered(&id, Output::Export(ExportFormat::Fits));
     let store = server.stores(&id).remove(0);
     let halt = super::prepare::Halt {
-        stop: crate::concurrency::Stop::new(),
+        stop: psf_stacking::concurrency::Stop::new(),
         superseded: Default::default(),
         state: server.state.clone(),
     };

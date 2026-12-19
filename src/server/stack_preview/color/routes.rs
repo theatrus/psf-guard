@@ -15,7 +15,6 @@ use super::storage::{
     persist_latest_color,
 };
 use super::{emission, StackColorCatalog, StackColorJob, StackColorRequest};
-use crate::file_body::file_body;
 use crate::server::extract::DbContext;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
@@ -26,6 +25,7 @@ use axum::response::Response;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::file_body::file_body;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -231,7 +231,7 @@ pub async fn download_stack_color_fits(
 pub async fn get_stack_color_solution(
     ctx: DbContext,
     Path((_db_id, job_id)): Path<(String, String)>,
-) -> Result<Json<ApiResponse<Option<crate::server::sky_coverage::StackSolution>>>, AppError> {
+) -> Result<Json<ApiResponse<Option<crate::server::stack_preview::sky::StackSolution>>>, AppError> {
     super::super::validate_job_id(&job_id)?;
     let context = Arc::clone(&ctx.stack_catalog());
     let solution = tokio::task::spawn_blocking(move || {
@@ -243,7 +243,7 @@ pub async fn get_stack_color_solution(
         .and_then(|bytes| serde_json::from_slice::<StackColorJob>(&bytes).ok())
         .filter(|job| job.state == StackJobState::Completed)
         .ok_or(AppError::NotFound)?;
-        Ok::<_, AppError>(crate::server::sky_coverage::colour_stack_solution(
+        Ok::<_, AppError>(crate::server::stack_preview::sky::colour_stack_solution(
             &context, &job,
         ))
     })
@@ -257,10 +257,10 @@ pub async fn get_stack_color_solution(
 pub async fn read_stack_color_window(
     ctx: DbContext,
     Path((_db_id, job_id)): Path<(String, String)>,
-    Query(window): Query<crate::server::pixel_window::WindowQuery>,
-) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
+    Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
+) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     super::super::validate_job_id(&job_id)?;
-    crate::server::pixel_window::read(
+    psf_guard_core::pixel_window::read(
         color_fits_path(ctx.catalog().stack_root.as_path(), &job_id),
         window,
     )

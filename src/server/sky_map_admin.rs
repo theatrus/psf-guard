@@ -1,6 +1,6 @@
 //! Offline sky maps in Settings: which sets N.I.N.A. publishes, which are
 //! installed and where, the folder they are kept in, and the install a
-//! person starts. The install itself is `crate::sky_map_install`.
+//! person starts. The install itself is `psf_guard_core::sky_map_install`.
 //!
 //! PSF Guard never downloads a map by itself. A map is gigabytes, so an
 //! install runs as one job server-wide with a row in the job line and
@@ -21,13 +21,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::server::registry_edits::{require_database_management_allowed, update_registry};
 use crate::server::state::AppState;
-use crate::sky_map_install::{self as install, Set, Source};
-use crate::sky_maps;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::sky_map_install::{self as install, Set, Source};
+use psf_guard_core::sky_maps;
 
-use crate::db_registry::SkyMapsSettings;
+use psf_guard_core::db_registry::SkyMapsSettings;
 
 /// Use `settings` from now on.
 pub fn configure(settings: Option<&SkyMapsSettings>) {
@@ -66,7 +66,7 @@ pub struct InstallProgress {
 pub struct SkyMapInstalls {
     progress: Arc<RwLock<InstallProgress>>,
     /// The stop of the install under way, or of the last one.
-    stop: Arc<RwLock<crate::concurrency::Stop>>,
+    stop: Arc<RwLock<psf_stacking::concurrency::Stop>>,
 }
 
 /// An offline sky map set to install: its key, where it comes from, and the
@@ -146,7 +146,7 @@ impl SkyMapInstalls {
                 ..Default::default()
             };
         }
-        let stop = crate::concurrency::Stop::new();
+        let stop = psf_stacking::concurrency::Stop::new();
         *self.stop.write().unwrap_or_else(PoisonError::into_inner) = stop.clone();
         let installs = self.clone();
         tokio::spawn(async move {
@@ -164,7 +164,7 @@ impl SkyMapInstalls {
             // files, and an install past its last check finishes, so the
             // message below says what happened.
             let person = stop.clone();
-            let install_stop = crate::concurrency::Stop::new();
+            let install_stop = psf_stacking::concurrency::Stop::new();
             let (on_server, on_person) = (install_stop.clone(), install_stop.clone());
             let server_stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let marked = Arc::clone(&server_stopped);
@@ -726,7 +726,7 @@ mod tests {
 
     #[test]
     fn only_an_editor_on_a_managed_server_is_given_paths() {
-        use crate::auth_registry::AccessRole;
+        use psf_guard_core::auth_registry::AccessRole;
         let state = AppState::from_databases(
             Vec::new(),
             tempfile::tempdir()
@@ -742,7 +742,7 @@ mod tests {
                 role,
                 username: None,
                 api_token: false,
-                scope: crate::auth_registry::TokenScope::All,
+                scope: psf_guard_core::auth_registry::TokenScope::All,
                 studio_writes: role == AccessRole::ReadWrite,
             }))
         };

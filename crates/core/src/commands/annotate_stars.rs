@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
-use crate::image_analysis::FitsImage;
+use psf_guard_quality::image_analysis::FitsImage;
 use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stars::nina_star_detection::{
     detect_stars_with_original, StarDetectionParams, StarSensitivity,
@@ -215,7 +215,7 @@ pub fn annotate_stars(
     let output_path = output.unwrap_or_else(|| {
         format!(
             "{}_annotated.png",
-            crate::image_io::strip_image_extension(fits_path)
+            psf_studio_core::image_io::strip_image_extension(fits_path)
         )
     });
 

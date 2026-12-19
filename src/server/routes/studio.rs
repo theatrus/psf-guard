@@ -10,7 +10,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             get(studio_documents::list_route)
                 .post(studio_documents::create_route)
                 .layer(DefaultBodyLimit::max(
-                    crate::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
+                    psf_guard_studio_pictures::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
                 )),
         )
         .route(
@@ -27,7 +27,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
                 .patch(studio_documents::rename_route)
                 .delete(studio_documents::delete_route)
                 .layer(DefaultBodyLimit::max(
-                    crate::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
+                    psf_guard_studio_pictures::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
                 )),
         )
         .route(
@@ -49,7 +49,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             get(stack_preview::studio_render::routes::render_route)
                 .post(stack_preview::studio_render::routes::render_draft_route)
                 .layer(DefaultBodyLimit::max(
-                    crate::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
+                    psf_guard_studio_pictures::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
                 )),
         )
         // A read, although it is a POST: see `auth::STUDIO_RENDER_STATUS_BATCH`.

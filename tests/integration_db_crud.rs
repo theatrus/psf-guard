@@ -96,7 +96,7 @@ async fn server_info_exposes_the_configured_site_banner() {
     );
     state
         .access
-        .set_site_banner(Some(psf_guard::config::SiteBannerConfig {
+        .set_site_banner(Some(psf_guard_core::config::SiteBannerConfig {
             title: "Demo site".into(),
             message: "Sample data; changes may be reset.".into(),
             link_text: Some("Learn more".into()),

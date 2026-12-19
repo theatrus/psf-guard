@@ -34,7 +34,6 @@ use crate::server::frame_sites::FrameSitesStatus;
 use crate::server::previews::{PreviewKind, PreviewRun};
 use crate::server::quality_backfill::QualityBackfillProgress;
 use crate::server::reject_removal::RemovalJobStatus;
-use crate::server::spatial_scan::SpatialScanProgress;
 use crate::server::stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
 use crate::server::stack_preview::{
     ScheduledRefreshView, StackActivity, StackActivityEntry, StackActivityKind, StackJobState,
@@ -44,6 +43,7 @@ use crate::server::state::{AppState, RefreshProgress, RefreshStage};
 use crate::server::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_quality::spatial_scan::SpatialScanProgress;
 
 /// Where a job stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -438,7 +438,7 @@ pub struct Snapshot {
     pub backup: Option<BackupJob>,
     pub wbpp_cleanup: crate::server::wbpp_storage::Status,
     pub catalog_install: Option<CatalogInstallProgress>,
-    pub noise_model_download: Option<crate::server::noise_model::DownloadProgress>,
+    pub noise_model_download: Option<psf_guard_workers::seiza_install::DownloadProgress>,
     pub sky_map_install: Option<crate::server::sky_map_admin::InstallProgress>,
     /// RC-Astro license checks under way: which computer, never the result.
     pub license_checks: Vec<crate::server::workers::license::RunningCheck>,
@@ -641,7 +641,7 @@ fn quality_rows(db: &DatabaseState, project_of: ProjectOf) -> Vec<JobRow> {
             project_of,
         )
     };
-    let frames = if scan.stage == crate::server::spatial_scan::STAGE_PREPARING {
+    let frames = if scan.stage == psf_guard_quality::spatial_scan::STAGE_PREPARING {
         "Finding frames to analyze".to_string()
     } else {
         format!("{verb} {}/{} frames", scan.processed, scan.total)
@@ -1555,7 +1555,7 @@ fn ts_sync_row(job: &TsSyncJob) -> Option<JobRow> {
 /// a person's work and is listed as waiting meanwhile. Settings is a
 /// dialog, not a view, so the row has no link.
 fn backup_row(job: &BackupJob) -> JobRow {
-    let scheduled = job.trigger == crate::backup::Trigger::Schedule;
+    let scheduled = job.trigger == psf_guard_backup::Trigger::Schedule;
     JobRow {
         detail: job.description(),
         status: if job.waiting_for.is_some() {
@@ -1580,7 +1580,7 @@ fn backup_row(job: &BackupJob) -> JobRow {
             } else {
                 "Backing up"
             },
-            if job.scope == crate::backup::BackupScope::Full {
+            if job.scope == psf_guard_core::backup_settings::BackupScope::Full {
                 "Settings and catalogs"
             } else {
                 "Settings"
@@ -1675,8 +1675,8 @@ fn studio_picture_row(
     picture: &crate::server::stack_preview::studio_render::StudioRow,
     names: &HashMap<&str, &str>,
 ) -> JobRow {
-    use crate::concurrency::Priority;
     use crate::server::stack_preview::studio_render::{Stage, Work};
+    use psf_stacking::concurrency::Priority;
     let database = names
         .get(picture.database_id.as_str())
         .copied()
@@ -1812,8 +1812,10 @@ fn license_check_row(check: &crate::server::workers::license::RunningCheck) -> J
 /// A download of ONNX Runtime, the noise model or the sharpen model a
 /// person started in Settings › Processing › Processing tools. Settings is
 /// a dialog, not a view, so the row has no link.
-fn noise_model_download_row(progress: &crate::server::noise_model::DownloadProgress) -> JobRow {
-    use crate::server::noise_model::DownloadPart;
+fn noise_model_download_row(
+    progress: &psf_guard_workers::seiza_install::DownloadProgress,
+) -> JobRow {
+    use psf_guard_workers::seiza_install::DownloadPart;
     let (title, subject) = match progress.part {
         Some(DownloadPart::Runtime) => ("Downloading ONNX Runtime", "Noise model"),
         Some(DownloadPart::SharpenModel) => ("Downloading the sharpen model", "Sharpen model"),
@@ -1844,7 +1846,7 @@ fn sky_map_install_row(progress: &crate::server::sky_map_admin::InstallProgress)
     let set = progress
         .set
         .as_deref()
-        .and_then(crate::sky_map_install::set)
+        .and_then(psf_guard_core::sky_map_install::set)
         .map(|set| set.name)
         .unwrap_or("Offline sky map");
     JobRow {
@@ -2170,7 +2172,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             id: ctx.id.clone(),
             name: ctx.name.clone(),
             refresh: ctx.get_cache_refresh_progress(),
-            scan: crate::server::spatial_scan::progress_snapshot(&ctx.spatial_metrics).0,
+            scan: psf_guard_quality::spatial_scan::progress_snapshot(&ctx.spatial_metrics).0,
             backfill: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
             flats: crate::server::flat_measure::status(state, &ctx.key()),
             sites: crate::server::frame_sites::status(state, &ctx.key()),

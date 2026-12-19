@@ -15,11 +15,11 @@
 //! database's import lock, or while the user has an interactive job running;
 //! it waits for the next tick.
 
-use crate::commands::import::scan_rules::{LeftOutReason, LightFilter};
-use crate::commands::import::ImportOptions;
-use crate::db_registry::AutoImportSettings;
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
+use psf_guard_core::commands::import::scan_rules::{LeftOutReason, LightFilter};
+use psf_guard_core::commands::import::ImportOptions;
+use psf_guard_core::db_registry::AutoImportSettings;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -229,10 +229,10 @@ pub(crate) fn remember_left_out(
 
 /// Run the scheduler until the server stops.
 pub fn spawn(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
-    crate::server::schedule::every(
+    psf_guard_core::schedule::every(
         &state,
         "automatic import",
-        crate::schedule::Every::period(TICK),
+        psf_guard_core::schedule::Every::period(TICK),
         |state| async move { tick(&state, Instant::now()).await },
     )
 }
@@ -375,7 +375,10 @@ mod tests {
         let saved: AutoImportSettings =
             serde_json::from_str(r#"{"enabled":true,"on_open":true,"interval_minutes":30}"#)
                 .unwrap();
-        assert_eq!(saved.new_targets, crate::commands::import::NewTargets::Ask);
+        assert_eq!(
+            saved.new_targets,
+            psf_guard_core::commands::import::NewTargets::Ask
+        );
         // Off with every other choice at its default still reads as unset.
         let off: AutoImportSettings = serde_json::from_str(r#"{"enabled":false}"#).unwrap();
         assert_eq!(off, AutoImportSettings::default());

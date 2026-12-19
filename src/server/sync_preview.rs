@@ -5,11 +5,13 @@
 //! destination after taking SQLite's write lock, so it writes the same source
 //! data the user reviewed or refuses a stale destination.
 
-use crate::concurrency::Stop;
-use crate::scheduler_sync::{SchedulerSyncRequest, SchedulerSyncResponse};
+use psf_guard_core::scheduler_sync::{SchedulerSyncRequest, SchedulerSyncResponse};
+use psf_stacking::concurrency::Stop;
 
-use crate::scheduler_connection::{open_scheduler_connection_with_flags, SCHEDULER_BUSY_TIMEOUT};
 use anyhow::{Context, Result};
+use psf_guard_core::scheduler_connection::{
+    open_scheduler_connection_with_flags, SCHEDULER_BUSY_TIMEOUT,
+};
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -527,10 +529,10 @@ fn snapshot_path(directory: &Path, filename: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scheduler_sync::{
+    use psf_guard_core::scheduler_sync::{
         database_fingerprint, planning_destination_fingerprint, FingerprintQuery,
     };
-    use crate::scheduler_sync::{
+    use psf_guard_core::scheduler_sync::{
         SchedulerSyncGradeCounts, SchedulerSyncKind, SchedulerSyncTableCounts,
     };
     use std::borrow::Cow;

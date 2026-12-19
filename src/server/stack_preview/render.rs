@@ -183,39 +183,40 @@ pub(super) fn render_stale_previews<S: StackHost>(
             job.groups[index].phase = PHASE_RENDERING.into();
         });
         let fits = fits_path(ctx.catalog().stack_root.as_path(), job_id, index);
-        let budget = crate::concurrency::plan_workers(
+        let budget = psf_stacking::concurrency::plan_workers(
             None,
             &worker_policy,
             priority,
-            crate::concurrency::probe_frame_pixels(&fits),
+            psf_stacking::concurrency::probe_frame_pixels(&fits),
         );
         let lease = state.lease_workers(priority, budget.workers);
-        let rendered = crate::concurrency::ComputePool::take("stack-preview-render", lease.workers)
-            .map_err(|error| error.to_string())
-            .and_then(|pool| {
-                pool.install(|| {
-                    let frame = crate::image_io::open_linear_frame(&fits)
-                        .map_err(|error| error.to_string())?;
-                    let clipped = (frame.image.channels == 3)
-                        .then(|| {
-                            read_clipped(&clipped_path(
-                                ctx.catalog().stack_root.as_path(),
-                                job_id,
-                                index,
-                            ))
-                        })
-                        .flatten();
-                    render_group_previews(
-                        state.as_ref(),
-                        ctx,
-                        ctx.catalog().stack_root.as_path(),
-                        job_id,
-                        index,
-                        &frame.image,
-                        clipped.as_ref(),
-                    )
-                })
-            });
+        let rendered =
+            psf_stacking::concurrency::ComputePool::take("stack-preview-render", lease.workers)
+                .map_err(|error| error.to_string())
+                .and_then(|pool| {
+                    pool.install(|| {
+                        let frame = psf_studio_core::image_io::open_linear_frame(&fits)
+                            .map_err(|error| error.to_string())?;
+                        let clipped = (frame.image.channels == 3)
+                            .then(|| {
+                                read_clipped(&clipped_path(
+                                    ctx.catalog().stack_root.as_path(),
+                                    job_id,
+                                    index,
+                                ))
+                            })
+                            .flatten();
+                        render_group_previews(
+                            state.as_ref(),
+                            ctx,
+                            ctx.catalog().stack_root.as_path(),
+                            job_id,
+                            index,
+                            &frame.image,
+                            clipped.as_ref(),
+                        )
+                    })
+                });
         let revision = new_artifact_revision();
         state.stack_previews().update(job_id, |job| {
             let group = &mut job.groups[index];

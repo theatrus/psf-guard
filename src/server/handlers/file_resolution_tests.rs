@@ -1,11 +1,11 @@
 use super::{
     canonical_image_roots, fill_missing_star_metadata, find_fits_file, find_fits_file_cached,
-    mapped_file_sha256, metadata_suffix_candidates, preview_cache_key, quality_scan_source,
-    resolve_copy, resolve_mapped_remote_image_with, with_copy, AppError, DatabaseContext,
-    PreviewLook,
+    mapped_file_sha256, metadata_suffix_candidates, preview_cache_key, resolve_copy,
+    resolve_mapped_remote_image_with, with_copy, AppError, DatabaseContext, PreviewLook,
 };
-use crate::commands::sync::ChangedAcquiredImage;
-use crate::models::AcquiredImage;
+use crate::server::quality_scan_work::quality_scan_source;
+use psf_guard_core::commands::sync::ChangedAcquiredImage;
+use psf_stacking::models::AcquiredImage;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,7 +21,7 @@ fn context(temp: &tempfile::TempDir) -> (DatabaseContext, PathBuf) {
 
 fn context_with_roots(temp: &tempfile::TempDir, names: &[&str]) -> (DatabaseContext, Vec<PathBuf>) {
     let database = temp.path().join("scheduler.sqlite");
-    crate::ts_schema::create_fresh_db(&database).unwrap();
+    psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
     let image_roots: Vec<PathBuf> = names.iter().map(|name| temp.path().join(name)).collect();
     for image_root in &image_roots {
         std::fs::create_dir_all(image_root).unwrap();
@@ -93,8 +93,8 @@ fn write_fits(path: &Path, filter: &str, date_obs: &str) {
 fn light_with_copies(
     temp: &tempfile::TempDir,
 ) -> (DatabaseContext, AcquiredImage, PathBuf, PathBuf, PathBuf) {
-    use crate::frame_derivatives::{ensure_schema, record_pairing, DerivativeRecord};
-    use crate::image_io::{FrameKind, KindEvidence, ProcessingSteps, Producer};
+    use psf_guard_core::frame_derivatives::{ensure_schema, record_pairing, DerivativeRecord};
+    use psf_studio_core::image_io::{FrameKind, KindEvidence, ProcessingSteps, Producer};
     let (ctx, root) = context(temp);
     let raw = root.join("LIGHT/frame_0115.fits");
     let calibrated = root.join("calibrated/Light_B/frame_0115_c.fits");
@@ -200,10 +200,10 @@ fn quality_scans_measure_the_calibrated_copy_only_when_asked() {
     // The calibrated copy, never the registered one.
     assert_eq!(path, calibrated);
     let revision = revision.unwrap();
-    assert!(revision.starts_with(crate::server::spatial_scan::CALIBRATED_SOURCE_PREFIX));
+    assert!(revision.starts_with(psf_guard_quality::spatial_scan::CALIBRATED_SOURCE_PREFIX));
     // Its stars never fill the light's metadata.
     assert_eq!(
-        crate::server::spatial_scan::star_metrics_metadata_patch(
+        psf_guard_quality::spatial_scan::star_metrics_metadata_patch(
             "{\"FileName\":\"frame_0115.fits\"}",
             120,
             2.5,
@@ -237,7 +237,7 @@ fn a_light_whose_own_file_is_calibrated_is_measured_as_calibrated() {
     assert_eq!(path, calibrated);
     assert!(revision
         .unwrap()
-        .starts_with(crate::server::spatial_scan::CALIBRATED_SOURCE_PREFIX));
+        .starts_with(psf_guard_quality::spatial_scan::CALIBRATED_SOURCE_PREFIX));
 }
 
 #[test]
@@ -285,10 +285,10 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
                 [old_path.to_string_lossy().as_ref()],
             )
             .unwrap();
-        let images = crate::db::Database::new(&connection)
+        let images = psf_stacking::db::Database::new(&connection)
             .get_images_by_ids(&[42])
             .unwrap();
-        crate::server::remote_upload::mapped_light_sources(
+        psf_guard_core::remote_mappings::mapped_light_sources(
             &connection,
             &ctx.image_dir_paths,
             images.iter(),
@@ -301,12 +301,12 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
 
     ctx.spatial_metrics.write().unwrap().metrics.insert(
         42,
-        crate::server::spatial_scan::StoredSpatialMetrics {
+        psf_guard_quality::spatial_scan::StoredSpatialMetrics {
             image_id: 42,
             filename: "repeated.fits".into(),
             source_revision: Some(old_revision.clone()),
-            detector: crate::frame_stars::QUALITY_DETECTOR.into(),
-            detector_version: crate::server::spatial_scan::QUALITY_DETECTOR_VERSION,
+            detector: psf_guard_quality::frame_stars::QUALITY_DETECTOR.into(),
+            detector_version: psf_guard_quality::spatial_scan::QUALITY_DETECTOR_VERSION,
             detection: Some(Default::default()),
             frame: Default::default(),
             star_count: 123,

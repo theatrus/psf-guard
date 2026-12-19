@@ -1,6 +1,6 @@
-use crate::db::Database;
-use crate::models::GradingStatus;
 use anyhow::Result;
+use psf_stacking::db::Database;
+use psf_stacking::models::GradingStatus;
 use rusqlite::Connection;
 
 pub fn update_grade(

@@ -4,7 +4,7 @@
 //! stack previews hold `Arc<dyn StackCatalog>` rather than the server's
 //! whole context.
 //!
-//! [`Catalog`]: crate::catalog::Catalog
+//! [`Catalog`]: psf_guard_core::catalog::Catalog
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,9 +14,9 @@ use rusqlite::Connection;
 /// One catalog, as stack previews see it.
 pub trait StackCatalog: Send + Sync + 'static {
     /// The catalog's slug, name, file, folders and connection.
-    fn catalog(&self) -> &crate::catalog::Catalog;
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog;
     /// The plate-solve results of the catalog's frames.
-    fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache>;
+    fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache>;
     /// Held while the catalog's frames are plate solved.
     fn astrometry_solve_mutex(&self) -> &Arc<tokio::sync::Mutex<()>>;
     /// Whether the catalog's quality analysis is running.
@@ -24,12 +24,12 @@ pub trait StackCatalog: Send + Sync + 'static {
     /// The file of frame `image`, found in the catalog's image folders.
     fn find_frame_file(
         &self,
-        image: &crate::models::AcquiredImage,
+        image: &psf_stacking::models::AcquiredImage,
         target_name: &str,
         filename: &str,
     ) -> Result<PathBuf, psf_guard_api::error::AppError>;
     /// The folders and files below the image folders, as last scanned.
-    fn directory_tree(&self) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>>;
+    fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>>;
     /// A project's exposure groups, from the catalog's cache while the
     /// catalog is unchanged.
     fn exposure_groups(
@@ -38,7 +38,7 @@ pub trait StackCatalog: Send + Sync + 'static {
         project_id: i32,
         mosaic: bool,
     ) -> Result<
-        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+        Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
     >;
     /// A project's exposure groups, with each panel of a mosaic apart.
@@ -47,15 +47,18 @@ pub trait StackCatalog: Send + Sync + 'static {
         conn: &Connection,
         project_id: i32,
     ) -> Result<
-        Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+        Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
     >;
     /// The spatial metrics measured on the catalog's frames.
-    fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore;
+    fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore;
     /// The outside stacking run under way in the catalog, with its process id.
     fn running_wbpp_request(
         &self,
-    ) -> Option<(crate::server::wbpp_run::StartWbppRunRequest, Option<u32>)>;
+    ) -> Option<(
+        psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
+        Option<u32>,
+    )>;
 }
 
 /// Implements [`StackCatalog`] for a type that holds a catalog, by
@@ -63,11 +66,11 @@ pub trait StackCatalog: Send + Sync + 'static {
 macro_rules! forward_stack_catalog {
     ($(@generic $generic:ident,)? $ty:ty, $this:ident => $catalog:expr) => {
         impl$(<$generic: StackCatalog + ?Sized>)? StackCatalog for $ty {
-            fn catalog(&self) -> &crate::catalog::Catalog {
+            fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
                 let $this = self;
                 $catalog.catalog()
             }
-            fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
+            fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache> {
                 let $this = self;
                 $catalog.astrometry_evidence()
             }
@@ -81,7 +84,7 @@ macro_rules! forward_stack_catalog {
             }
             fn find_frame_file(
                 &self,
-                image: &crate::models::AcquiredImage,
+                image: &psf_stacking::models::AcquiredImage,
                 target_name: &str,
                 filename: &str,
             ) -> Result<PathBuf, psf_guard_api::error::AppError> {
@@ -90,7 +93,7 @@ macro_rules! forward_stack_catalog {
             }
             fn directory_tree(
                 &self,
-            ) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>> {
+            ) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
                 let $this = self;
                 $catalog.directory_tree()
             }
@@ -100,7 +103,7 @@ macro_rules! forward_stack_catalog {
                 project_id: i32,
                 mosaic: bool,
             ) -> Result<
-                Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+                Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
                 psf_guard_api::error::AppError,
             > {
                 let $this = self;
@@ -111,19 +114,19 @@ macro_rules! forward_stack_catalog {
                 conn: &Connection,
                 project_id: i32,
             ) -> Result<
-                Arc<crate::server::exposure_groups::ProjectExposureGroups>,
+                Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
                 psf_guard_api::error::AppError,
             > {
                 let $this = self;
                 $catalog.project_exposure_groups(conn, project_id)
             }
-            fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore {
+            fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
                 let $this = self;
                 $catalog.spatial_metrics()
             }
             fn running_wbpp_request(
                 &self,
-            ) -> Option<(crate::server::wbpp_run::StartWbppRunRequest, Option<u32>)> {
+            ) -> Option<(psf_guard_core::commands::export::wbpp::StartWbppRunRequest, Option<u32>)> {
                 let $this = self;
                 $catalog.running_wbpp_request()
             }
@@ -133,3 +136,31 @@ macro_rules! forward_stack_catalog {
 
 forward_stack_catalog!(@generic T, Arc<T>, this => (**this));
 forward_stack_catalog!(crate::server::extract::DbContext, this => (*this.0));
+
+/// The file of frame `image_id` for plate solving, and its target's
+/// coordinates when the catalog knows them.
+pub async fn resolve_astrometry_input(
+    ctx: &Arc<dyn StackCatalog>,
+    image_id: i32,
+) -> Result<(PathBuf, Option<(f64, f64)>), psf_guard_api::error::AppError> {
+    let (image, file_only, target_name) =
+        psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), image_id)?;
+    let expected_target = {
+        let conn = ctx.catalog().db();
+        let conn = conn.lock().map_err(psf_guard_api::error::AppError::db)?;
+        psf_guard_quality::acquisition_context::load(&conn, &image)
+            .map_err(psf_guard_api::error::AppError::db)?
+            .expected_for_grading()
+    };
+    let catalog = Arc::clone(ctx);
+    let fits_path = tokio::task::spawn_blocking(move || {
+        catalog.find_frame_file(&image, &target_name, &file_only)
+    })
+    .await
+    .map_err(|error| {
+        psf_guard_api::error::AppError::InternalError(format!(
+            "FITS source resolution task failed: {error}"
+        ))
+    })??;
+    Ok((fits_path, expected_target))
+}

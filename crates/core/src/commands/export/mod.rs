@@ -21,10 +21,10 @@
 //! destination files with matching size are skipped, so re-running an export
 //! after a new night only adds the new subs.
 
-use crate::db::Database;
-use crate::directory_tree::DirectoryTree;
-use crate::models::GradingStatus;
 use anyhow::{Context, Result};
+use psf_stacking::db::Database;
+use psf_stacking::directory_tree::DirectoryTree;
+use psf_stacking::models::GradingStatus;
 use rusqlite::Connection;
 pub mod wbpp;
 
@@ -70,7 +70,7 @@ pub struct ExportPlan {
     /// image id, file name and why.
     pub uncalibrated: Vec<(i32, String, String)>,
     /// Lights exported with no flats: image id, file name and why ("No
-    /// matching flat", [`crate::calibration::FLAT_FILES_NOT_FOUND`]). Only
+    /// matching flat", [`psf_stacking::calibration::FLAT_FILES_NOT_FOUND`]). Only
     /// lights of a sensor the library holds flats for, or whose matched
     /// flats are gone.
     pub without_flats: Vec<(i32, String, String)>,
@@ -87,7 +87,7 @@ pub struct ExportPlan {
     pub flat_changes: Vec<String>,
     /// Lights whose flats were chosen around a measured change: image id,
     /// file name and how.
-    pub flat_choices: Vec<(i32, String, crate::calibration::FlatChoice)>,
+    pub flat_choices: Vec<(i32, String, psf_stacking::calibration::FlatChoice)>,
     /// The export leaves calibration frames out
     /// ([`ExportOptions::exclude_calibration`]).
     pub calibration_excluded: bool,
@@ -97,7 +97,7 @@ impl ExportPlan {
     /// Lights a PSF Guard stack would calibrate otherwise than WBPP can
     /// here, or that may not match their flats: flats carried across a
     /// measured change in a stack, and lights flagged for their flats.
-    pub fn flat_warnings(&self) -> Vec<&(i32, String, crate::calibration::FlatChoice)> {
+    pub fn flat_warnings(&self) -> Vec<&(i32, String, psf_stacking::calibration::FlatChoice)> {
         self.flat_choices
             .iter()
             .filter(|(_, _, choice)| choice.flagged || choice.basis == "corrected")
@@ -252,12 +252,12 @@ pub fn darkset_component(label: &str) -> String {
 /// night, with a short digest of its frames when two sets share a night.
 /// Only groups holding more than one set get names: one set needs no keyword.
 fn dark_set_labels(
-    sets: &[crate::calibration::DarkSet],
-) -> HashMap<crate::calibration::DarkSet, String> {
+    sets: &[psf_stacking::calibration::DarkSet],
+) -> HashMap<psf_stacking::calibration::DarkSet, String> {
     use sha2::{Digest, Sha256};
     let mut by_group: std::collections::BTreeMap<
         &str,
-        std::collections::BTreeSet<&crate::calibration::DarkSet>,
+        std::collections::BTreeSet<&psf_stacking::calibration::DarkSet>,
     > = Default::default();
     for set in sets {
         by_group.entry(set.group.as_str()).or_default().insert(set);
@@ -305,7 +305,7 @@ fn flat_set_labels<'a>(keys: impl Iterator<Item = &'a FlatSetKey>) -> HashMap<Fl
             .or_default()
             .insert(key);
     }
-    let digest = |set: &crate::calibration::FlatSet| -> String {
+    let digest = |set: &psf_stacking::calibration::FlatSet| -> String {
         Sha256::digest(set.frame_uuids.join(",").as_bytes())
             .iter()
             .take(3)
@@ -345,7 +345,7 @@ fn flat_set_labels<'a>(keys: impl Iterator<Item = &'a FlatSetKey>) -> HashMap<Fl
 
 /// A light's flat set within its target and filter, which an export
 /// already keeps apart by folder.
-type FlatSetKey = (String, String, crate::calibration::FlatSet);
+type FlatSetKey = (String, String, psf_stacking::calibration::FlatSet);
 
 /// `path` with its `SESSION_<night>` component renamed to `label`.
 fn with_session(path: &Path, night: &str, label: &str) -> PathBuf {
@@ -415,7 +415,7 @@ pub struct ExportOptions {
     /// Leave out lights that cannot be calibrated properly, as stacks do
     /// when **Leave out lights that can't be calibrated** is on. Every
     /// export, in either layout, passes
-    /// [`crate::calibration::exclude_uncalibrated_enabled`].
+    /// [`psf_stacking::calibration::exclude_uncalibrated_enabled`].
     pub exclude_uncalibrated: bool,
     /// Export the lights alone, for someone who calibrates with their own
     /// masters. Lights are still matched, so the same lights are left out
@@ -517,16 +517,16 @@ pub fn plan_export_in(
     let mut calibration_items = Vec::new();
     // For the WBPP layout: which planned light, and which planned dark,
     // belongs to which dark set, settled once every light is matched.
-    let mut light_dark_sets: Vec<(usize, crate::calibration::DarkSet)> = Vec::new();
-    let mut dark_item_sets: Vec<(usize, crate::calibration::DarkSet)> = Vec::new();
+    let mut light_dark_sets: Vec<(usize, psf_stacking::calibration::DarkSet)> = Vec::new();
+    let mut dark_item_sets: Vec<(usize, psf_stacking::calibration::DarkSet)> = Vec::new();
     // Likewise which planned light, and which planned flat, takes which
     // flat set, so lights that need different flats get different sessions.
     let mut light_flat_sets: Vec<(usize, FlatSetKey)> = Vec::new();
     let mut flat_item_sets: Vec<(usize, FlatSetKey)> = Vec::new();
     let mut flat_changes = std::collections::BTreeSet::new();
-    let nights = crate::calibration::Nights::load(conn);
+    let nights = psf_stacking::calibration::Nights::load(conn);
     // The library read once, and each calibration file checked once.
-    let mut matcher = crate::calibration::LightMatcher::load(conn, false)?;
+    let mut matcher = psf_stacking::calibration::LightMatcher::load(conn, false)?;
     let mut notes = SettingsNotes::default();
     // Calibration files matched but not found, once each however many
     // lights they serve.
@@ -539,11 +539,11 @@ pub fn plan_export_in(
             continue;
         }
         if let Some(wanted) = &options.filter_name
-            && !crate::utils::filter_names_match(&image.filter_name, wanted)
+            && !psf_stacking::utils::filter_names_match(&image.filter_name, wanted)
         {
             continue;
         }
-        let Some(basename) = crate::utils::extract_filename(&image.metadata) else {
+        let Some(basename) = psf_stacking::utils::extract_filename(&image.metadata) else {
             plan.unresolvable += 1;
             continue;
         };
@@ -556,7 +556,7 @@ pub fn plan_export_in(
         let mut flat_session = None;
         let mut dark_set = None;
         if light_meta.readable {
-            let calibration = crate::calibration::export_destinations_with(
+            let calibration = psf_stacking::calibration::export_destinations_with(
                 &mut matcher,
                 &light_meta,
                 &target_name,
@@ -583,7 +583,7 @@ pub fn plan_export_in(
             notes.note(&calibration.rules, options.exclude_uncalibrated);
             if let Some(set) = &calibration.dark_set {
                 for (offset, (kind, _, _)) in calibration.items.iter().enumerate() {
-                    if *kind == crate::calibration::CalibrationKind::Dark {
+                    if *kind == psf_stacking::calibration::CalibrationKind::Dark {
                         dark_item_sets.push((calibration_items.len() + offset, set.clone()));
                     }
                 }
@@ -592,11 +592,11 @@ pub fn plan_export_in(
             // of a night in that night's session.
             if let Some(set) = &calibration.flat_set
                 && calibration.rules.flat_grouping
-                    == crate::calibration::rules::FlatGrouping::Measured
+                    == psf_stacking::calibration::rules::FlatGrouping::Measured
             {
                 let key = (target_name.clone(), image.filter_name.clone(), set.clone());
                 for (offset, (kind, _, _)) in calibration.items.iter().enumerate() {
-                    if *kind == crate::calibration::CalibrationKind::Flat {
+                    if *kind == psf_stacking::calibration::CalibrationKind::Flat {
                         flat_item_sets.push((calibration_items.len() + offset, key.clone()));
                     }
                 }
@@ -738,10 +738,10 @@ pub fn plan_export_in(
             .map(|metadata| metadata.len())
             .unwrap_or(0);
         let frame_kind = match kind {
-            crate::calibration::CalibrationKind::Bias => FrameKind::Bias,
-            crate::calibration::CalibrationKind::Dark => FrameKind::Dark,
-            crate::calibration::CalibrationKind::DarkFlat => FrameKind::DarkFlat,
-            crate::calibration::CalibrationKind::Flat => FrameKind::Flat,
+            psf_stacking::calibration::CalibrationKind::Bias => FrameKind::Bias,
+            psf_stacking::calibration::CalibrationKind::Dark => FrameKind::Dark,
+            psf_stacking::calibration::CalibrationKind::DarkFlat => FrameKind::DarkFlat,
+            psf_stacking::calibration::CalibrationKind::Flat => FrameKind::Flat,
         };
         plan.items.push(ExportItem {
             image_id: 0,
@@ -766,25 +766,29 @@ pub fn plan_export_in(
 /// once per distinct set of rules.
 #[derive(Default)]
 struct SettingsNotes {
-    seen: HashSet<*const crate::calibration::Rules>,
+    seen: HashSet<*const psf_stacking::calibration::Rules>,
     /// Global settings first, then each rig's, each in the panel's order.
     lines: std::collections::BTreeSet<(u8, String, usize, String)>,
     without_darks: std::collections::BTreeSet<String>,
     /// Kept alive so the pointers in `seen` stay unique.
-    held: Vec<std::sync::Arc<crate::calibration::Rules>>,
+    held: Vec<std::sync::Arc<psf_stacking::calibration::Rules>>,
 }
 
 impl SettingsNotes {
     /// Note what these rules set that changes which frames an export takes:
     /// matching and grading, and the checks that make a light one to leave
     /// out when the export leaves such lights out.
-    fn note(&mut self, rules: &std::sync::Arc<crate::calibration::Rules>, gaps_matter: bool) {
+    fn note(
+        &mut self,
+        rules: &std::sync::Arc<psf_stacking::calibration::Rules>,
+        gaps_matter: bool,
+    ) {
         if !self.seen.insert(std::sync::Arc::as_ptr(rules)) {
             return;
         }
         self.held.push(std::sync::Arc::clone(rules));
-        use crate::calibration::rules::{fields, Effect};
-        use crate::calibration::{Check, RuleSource, SettingKey};
+        use psf_stacking::calibration::rules::{fields, Effect};
+        use psf_stacking::calibration::{Check, RuleSource, SettingKey};
         let rig = rules
             .rig
             .as_ref()
@@ -1081,7 +1085,7 @@ pub fn write_wbpp_scripts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ts_schema;
+    use psf_stacking::ts_schema;
     use std::io::Write;
 
     #[test]
@@ -1090,7 +1094,7 @@ mod tests {
             (
                 "M 31".to_string(),
                 "R".to_string(),
-                crate::calibration::FlatSet {
+                psf_stacking::calibration::FlatSet {
                     night: "2026-09-18".into(),
                     frame_uuids: uuids.iter().map(|uuid| uuid.to_string()).collect(),
                     correction: correction.map(str::to_string),
@@ -1241,7 +1245,8 @@ mod tests {
         }
         {
             let tx = conn.transaction().unwrap();
-            crate::calibration::import_calibration_frames(&tx, &calibration, Some("p")).unwrap();
+            psf_stacking::calibration::import_calibration_frames(&tx, &calibration, Some("p"))
+                .unwrap();
             tx.commit().unwrap();
         }
 
@@ -1318,7 +1323,8 @@ mod tests {
         }
         {
             let tx = conn.transaction().unwrap();
-            crate::calibration::import_calibration_frames(&tx, &calibration, Some("p")).unwrap();
+            psf_stacking::calibration::import_calibration_frames(&tx, &calibration, Some("p"))
+                .unwrap();
             tx.commit().unwrap();
         }
         let dirs = vec![dir.path().to_string_lossy().into_owned()];
@@ -1336,7 +1342,7 @@ mod tests {
 
     #[test]
     fn dark_sets_are_named_by_night_with_a_digest_only_when_nights_collide() {
-        let set = |group: &str, night: &str, uuids: &[&str]| crate::calibration::DarkSet {
+        let set = |group: &str, night: &str, uuids: &[&str]| psf_stacking::calibration::DarkSet {
             group: group.into(),
             night: night.into(),
             frame_uuids: uuids.iter().map(|uuid| uuid.to_string()).collect(),
@@ -1452,7 +1458,8 @@ mod tests {
         }
         {
             let tx = conn.transaction().unwrap();
-            crate::calibration::import_calibration_frames(&tx, &calibration, Some("p")).unwrap();
+            psf_stacking::calibration::import_calibration_frames(&tx, &calibration, Some("p"))
+                .unwrap();
             tx.commit().unwrap();
         }
 
@@ -1663,7 +1670,8 @@ mod tests {
         }
         {
             let tx = conn.transaction().unwrap();
-            crate::calibration::import_calibration_frames(&tx, &calibration, Some("p")).unwrap();
+            psf_stacking::calibration::import_calibration_frames(&tx, &calibration, Some("p"))
+                .unwrap();
             tx.commit().unwrap();
         }
 
@@ -1704,7 +1712,8 @@ mod tests {
         }
         {
             let tx = conn.transaction().unwrap();
-            crate::calibration::import_calibration_frames(&tx, &calibration, Some("p")).unwrap();
+            psf_stacking::calibration::import_calibration_frames(&tx, &calibration, Some("p"))
+                .unwrap();
             tx.commit().unwrap();
         }
 
@@ -1831,13 +1840,14 @@ mod tests {
                     metas.push(crate::commands::import::headers::read_frame_meta(&path));
                 }
                 let tx = self.conn.transaction().unwrap();
-                crate::calibration::import_calibration_frames(&tx, &metas, Some("p")).unwrap();
+                psf_stacking::calibration::import_calibration_frames(&tx, &metas, Some("p"))
+                    .unwrap();
                 tx.commit().unwrap();
             }
 
             /// The rig the lights were shot with, as the settings name it.
             fn rig(&self) -> String {
-                crate::calibration::rules::light_rig_uuid(
+                psf_stacking::calibration::rules::light_rig_uuid(
                     &crate::commands::import::headers::read_frame_meta(
                         &self.dir.path().join("acc_Ha_0001.fits"),
                     ),
@@ -2032,7 +2042,7 @@ mod tests {
         }
 
         /// The night of a fake flat session, for `measure_as`.
-        fn night(row: &crate::calibration::flat_groups::store::ResponseRow) -> &str {
+        fn night(row: &psf_stacking::calibration::flat_groups::store::ResponseRow) -> &str {
             row.night.as_str()
         }
 
@@ -2065,7 +2075,7 @@ mod tests {
                 3,
                 &["ROTATANG=                 90.0"],
             );
-            crate::calibration::flat_groups::testing::measure_as(&library.conn, |a, b| {
+            psf_stacking::calibration::flat_groups::testing::measure_as(&library.conn, |a, b| {
                 if night(a) != night(b) {
                     0.02
                 } else {
@@ -2147,7 +2157,7 @@ mod tests {
             );
             // The angles differ by their own shadows: three response
             // families, none of them measured alike with another.
-            crate::calibration::flat_groups::testing::measure_as(&library.conn, |a, b| {
+            psf_stacking::calibration::flat_groups::testing::measure_as(&library.conn, |a, b| {
                 if (night(a) < "2026-09-12" && night(b) > "2026-09-12") || a.rotation != b.rotation
                 {
                     0.02
@@ -2291,7 +2301,9 @@ mod tests {
                 )],
             );
 
-            crate::calibration::flat_groups::testing::measure_as(&library.conn, |_, _| 0.002);
+            psf_stacking::calibration::flat_groups::testing::measure_as(&library.conn, |_, _| {
+                0.002
+            });
             let placed = destinations(&library.plan(false));
             for expected in [
                 "lights/M42_Trapezium/Ha/SESSION_2026-09-10/acc_Ha_0001.fits",
@@ -2301,7 +2313,7 @@ mod tests {
                 assert!(placed.contains(&expected.to_string()), "{placed:?}");
             }
 
-            crate::calibration::flat_groups::testing::measure_as(&library.conn, |_, _| 0.02);
+            psf_stacking::calibration::flat_groups::testing::measure_as(&library.conn, |_, _| 0.02);
             let plan = library.plan(false);
             let placed = destinations(&plan);
             for expected in [
@@ -2712,7 +2724,7 @@ mod tests {
                 vec![(
                     1,
                     "acc_Ha_0001.fits".to_string(),
-                    crate::calibration::FLAT_FILES_NOT_FOUND.to_string()
+                    psf_stacking::calibration::FLAT_FILES_NOT_FOUND.to_string()
                 )]
             );
             let dest = tempfile::tempdir().unwrap();
@@ -2746,7 +2758,7 @@ mod tests {
                 vec![(
                     1,
                     "acc_Ha_0001.fits".to_string(),
-                    crate::calibration::FLAT_FILES_NOT_FOUND.to_string()
+                    psf_stacking::calibration::FLAT_FILES_NOT_FOUND.to_string()
                 )]
             );
             assert!(plan.without_flats.is_empty(), "{plan:?}");
@@ -2789,10 +2801,11 @@ mod tests {
                 )
                 .unwrap();
             let rig = library.rig();
-            let tree = crate::directory_tree::DirectoryTree::build(library.dir.path()).unwrap();
+            let tree =
+                psf_stacking::directory_tree::DirectoryTree::build(library.dir.path()).unwrap();
             let export =
                 |exclude_uncalibrated: bool,
-                 tree: Option<&crate::directory_tree::DirectoryTree>| {
+                 tree: Option<&psf_stacking::directory_tree::DirectoryTree>| {
                     crate::astrobin::export(
                         &library.conn,
                         tree,

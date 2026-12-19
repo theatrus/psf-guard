@@ -59,25 +59,27 @@ fn the_watch_starts_no_runner_for_a_paused_job() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 1);
     let state = test_state();
-    assert!(job(&state, &crate::catalog::CatalogKey::of(&path)).pause());
-    nudge(&state, &crate::catalog::CatalogKey::of(&path));
-    assert!(!job(&state, &crate::catalog::CatalogKey::of(&path))
-        .queue()
-        .has_runner());
+    assert!(job(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).pause());
+    nudge(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
+    assert!(
+        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+            .queue()
+            .has_runner()
+    );
     assert_eq!(
-        status(&state, &crate::catalog::CatalogKey::of(&path)).state,
+        status(&state, &psf_guard_core::catalog::CatalogKey::of(&path)).state,
         "paused"
     );
     assert!(state
         .jobs
         .catalogs
         .frame_sites
-        .resume(&state, &crate::catalog::CatalogKey::of(&path)));
+        .resume(&state, &psf_guard_core::catalog::CatalogKey::of(&path)));
     wait_until("the pass ran after Resume", || {
-        !job(&state, &crate::catalog::CatalogKey::of(&path))
+        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
-            && status(&state, &crate::catalog::CatalogKey::of(&path))
+            && status(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
                 .last
                 .is_some()
     });
@@ -89,15 +91,15 @@ fn the_watch_starts_no_runner_for_a_paused_job() {
 fn the_status_says_when_another_pass_waits() {
     let state = test_state();
     let path = "/next-pass/frame-sites.sqlite";
-    let job = job(&state, &crate::catalog::CatalogKey::of(path));
+    let job = job(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     job.queue().running = true;
-    assert!(!status(&state, &crate::catalog::CatalogKey::of(path)).next_pass);
+    assert!(!status(&state, &psf_guard_core::catalog::CatalogKey::of(path)).next_pass);
     job.queue().add(Instant::now());
-    let running = status(&state, &crate::catalog::CatalogKey::of(path));
+    let running = status(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     assert_eq!(running.state, "running");
     assert!(running.next_pass);
     job.queue().running = false;
-    let queued = status(&state, &crate::catalog::CatalogKey::of(path));
+    let queued = status(&state, &psf_guard_core::catalog::CatalogKey::of(path));
     assert_eq!(queued.state, "queued");
     assert!(!queued.next_pass, "only behind a pass under way");
     job.queue().pending = false;
@@ -126,13 +128,15 @@ fn library(dir: &std::path::Path, count: usize) -> (String, Vec<std::path::PathB
             &[card.as_str()],
             |_, _| 20_000.0,
         );
-        frames.push(crate::commands::import::headers::read_frame_meta(&path));
+        frames.push(psf_guard_core::commands::import::headers::read_frame_meta(
+            &path,
+        ));
         files.push(path);
     }
     let catalog = dir.join("catalog.sqlite");
     let mut conn = Connection::open(&catalog).unwrap();
     let tx = conn.transaction().unwrap();
-    crate::calibration::import_calibration_frames(&tx, &frames, Some("profile")).unwrap();
+    psf_stacking::calibration::import_calibration_frames(&tx, &frames, Some("profile")).unwrap();
     tx.commit().unwrap();
     conn.execute_batch(
         "DELETE FROM psf_guard_rig_site;
@@ -165,7 +169,7 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
     job.queue().running = true;
     run_logged(
         &state,
-        &crate::catalog::CatalogKey::of(&path),
+        &psf_guard_core::catalog::CatalogKey::of(&path),
         &job,
         &Stop::new(),
     );
@@ -194,7 +198,7 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
     job.queue().running = true;
     run_logged(
         &state,
-        &crate::catalog::CatalogKey::of(&path),
+        &psf_guard_core::catalog::CatalogKey::of(&path),
         &job,
         &Stop::new(),
     );
@@ -205,11 +209,12 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
     assert_eq!(done.last_error, None);
     assert_eq!(job.queue().attempts, 0);
     // Its rig went to flat measuring, which waits for grading.
-    assert!(
-        !crate::server::flat_measure::status(&state, &crate::catalog::CatalogKey::of(&path))
-            .rigs
-            .is_empty()
-    );
+    assert!(!crate::server::flat_measure::status(
+        &state,
+        &psf_guard_core::catalog::CatalogKey::of(&path)
+    )
+    .rigs
+    .is_empty());
 }
 
 fn wait_until(what: &str, done: impl Fn() -> bool) {
@@ -230,27 +235,27 @@ fn the_runner_exits_when_idle_and_starts_again_on_request() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 2);
     let state = test_state();
-    queue(&state, &crate::catalog::CatalogKey::of(&path));
-    assert!(job(&state, &crate::catalog::CatalogKey::of(&path))
+    queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
+    assert!(job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
         .queue()
         .has_runner());
     wait_until("the runner never let go", || {
-        !job(&state, &crate::catalog::CatalogKey::of(&path))
+        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
     });
-    let done = status(&state, &crate::catalog::CatalogKey::of(&path));
+    let done = status(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert_eq!(done.state, "idle");
     assert_eq!(done.last.unwrap().clocked, 2);
-    queue(&state, &crate::catalog::CatalogKey::of(&path));
+    queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert!(
-        job(&state, &crate::catalog::CatalogKey::of(&path))
+        job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner(),
         "a new request starts a runner"
     );
     wait_until("the second runner never let go", || {
-        !job(&state, &crate::catalog::CatalogKey::of(&path))
+        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
     });
@@ -262,17 +267,19 @@ fn the_runner_ends_with_the_server() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 1);
     let state = test_state();
-    queue(&state, &crate::catalog::CatalogKey::of(&path));
+    queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     state.shutdown.begin();
     wait_until("the runner outlived the server", || {
-        !job(&state, &crate::catalog::CatalogKey::of(&path))
+        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
             .queue()
             .has_runner()
     });
-    queue(&state, &crate::catalog::CatalogKey::of(&path));
-    assert!(!job(&state, &crate::catalog::CatalogKey::of(&path))
-        .queue()
-        .has_runner());
+    queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
+    assert!(
+        !job(&state, &psf_guard_core::catalog::CatalogKey::of(&path))
+            .queue()
+            .has_runner()
+    );
 }
 
 /// When the runner thread fails, the status shows an error and no pass is
@@ -308,7 +315,7 @@ fn a_pause_during_a_pass_runs_it_again_at_resume() {
     paused.request();
     run_logged(
         &state,
-        &crate::catalog::CatalogKey::of(&path),
+        &psf_guard_core::catalog::CatalogKey::of(&path),
         &job,
         &paused,
     );
@@ -333,11 +340,11 @@ fn frames_marked_away_come_due_after_a_week() {
         [-now],
     )
     .unwrap();
-    assert!(!crate::calibration::night::away_frames_due(&conn));
+    assert!(!psf_stacking::calibration::night::away_frames_due(&conn));
     conn.execute(
         "UPDATE psf_guard_calibration_frame SET site_read_at = ?1",
-        [-(now - crate::calibration::night::SITE_RETRY_SECONDS - 60)],
+        [-(now - psf_stacking::calibration::night::SITE_RETRY_SECONDS - 60)],
     )
     .unwrap();
-    assert!(crate::calibration::night::away_frames_due(&conn));
+    assert!(psf_stacking::calibration::night::away_frames_due(&conn));
 }

@@ -27,11 +27,11 @@ fn run_sync_remote(args: SyncRemoteArgs) -> Result<()> {
         no_image_data,
         registry,
     } = args;
-    use crate::commands::sync::resolve_db_path;
-    use crate::db_registry::DbRegistry;
     use crate::server::sync_client::{
         print_remote_summary, sync_remote, RemoteDirection, RemoteSyncOptions,
     };
+    use psf_guard_core::commands::sync::resolve_db_path;
+    use psf_guard_core::db_registry::DbRegistry;
 
     let direction = match direction.as_str() {
         "pull" => RemoteDirection::Pull,
@@ -78,7 +78,7 @@ fn run_sync_remote(args: SyncRemoteArgs) -> Result<()> {
         reviewed_only: !all_grades,
         dry_run,
         with_image_data: !no_image_data,
-        stop: crate::concurrency::Stop::new(),
+        stop: psf_stacking::concurrency::Stop::new(),
         // A terminal run applies what it reads; it has no
         // preview to hold it to.
         deletions: Default::default(),
@@ -109,7 +109,7 @@ fn run_sync_grades(args: SyncGradesArgs) -> Result<()> {
         registry,
         verbose,
     } = args;
-    use crate::commands::sync::{parse_status, sync_grades, SyncGradesOptions};
+    use psf_guard_core::commands::sync::{parse_status, sync_grades, SyncGradesOptions};
 
     let status_filter = match status.as_deref() {
         Some(s) => Some(parse_status(s)?),
@@ -129,7 +129,7 @@ fn run_sync_grades(args: SyncGradesArgs) -> Result<()> {
     let summary = sync_grades(&pair.source, &pair.destination, &options)?;
 
     if verbose && !summary.changes.is_empty() {
-        use crate::models::GradingStatus;
+        use psf_stacking::models::GradingStatus;
         println!("Grade transitions (dest → src):");
         for c in &summary.changes {
             println!(
@@ -190,7 +190,7 @@ fn run_sync_pull(args: SyncPullArgs) -> Result<()> {
         registry,
         verbose,
     } = args;
-    use crate::commands::sync::{sync_pull, PullOptions, TableCounts};
+    use psf_guard_core::commands::sync::{sync_pull, PullOptions, TableCounts};
     let pair = open_sync_pair(&from, &to, registry.as_deref())?;
 
     let options = PullOptions {
@@ -250,7 +250,8 @@ fn run_sync_pull(args: SyncPullArgs) -> Result<()> {
     tc("rig bindings", &summary.calibration_rig_bindings);
     tc("calibration FITS", &summary.calibration_frames);
     tc("calibration grades", &summary.calibration_grades);
-    if let Some(line) = crate::commands::sync::calibration_choice_line(&summary.calibration_choices)
+    if let Some(line) =
+        psf_guard_core::commands::sync::calibration_choice_line(&summary.calibration_choices)
     {
         println!("    {line}");
     }
@@ -298,7 +299,7 @@ fn run_sync_planning(args: SyncPlanningArgs) -> Result<()> {
         registry,
         verbose,
     } = args;
-    use crate::commands::sync::{sync_planning, PlanningOptions, TableCounts};
+    use psf_guard_core::commands::sync::{sync_planning, PlanningOptions, TableCounts};
 
     let pair = open_sync_pair(&from, &to, registry.as_deref())?;
     let summary = sync_planning(
@@ -309,7 +310,7 @@ fn run_sync_planning(args: SyncPlanningArgs) -> Result<()> {
             project_filter: project,
             // `--to` names a Target Scheduler file: a project the
             // source deleted only loses its rows there.
-            destination: crate::commands::sync::SyncDestination::Scheduler,
+            destination: psf_guard_core::commands::sync::SyncDestination::Scheduler,
             deletions: Default::default(),
         },
     )?;
@@ -361,8 +362,8 @@ pub(super) struct SyncPair {
 /// Resolve registry slugs or file paths, reject self-sync, and open one
 /// read-only source plus one existing read-write destination.
 pub(super) fn open_sync_pair(from: &str, to: &str, registry: Option<&str>) -> Result<SyncPair> {
-    use crate::commands::sync::resolve_db_path;
-    use crate::db_registry::DbRegistry;
+    use psf_guard_core::commands::sync::resolve_db_path;
+    use psf_guard_core::db_registry::DbRegistry;
 
     let need_registry = !Path::new(from).is_file() || !Path::new(to).is_file();
     let registry_obj = if need_registry {
@@ -395,7 +396,7 @@ pub(super) fn open_sync_pair(from: &str, to: &str, registry: Option<&str>) -> Re
         .with_context(|| format!("opening destination database {}", to_path.display()))?;
     // Upgrade (and back up) the destination before the sync transaction, where
     // a mid-transaction upgrade could not take a backup first.
-    crate::calibration::migrate_existing(&destination)
+    psf_stacking::calibration::migrate_existing(&destination)
         .with_context(|| format!("upgrading PSF Guard tables in {}", to_path.display()))?;
 
     Ok(SyncPair {

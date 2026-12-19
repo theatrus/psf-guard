@@ -45,7 +45,7 @@ pub struct ColorCometStack {
     pub source: StackColorSource,
     /// The comet's name, as the stack's card gives it.
     pub name: String,
-    pub stacked: crate::comet::StackedComet,
+    pub stacked: psf_stacking::comet::StackedComet,
 }
 
 /// The star removals a comet picture runs: one on each channel's star
@@ -110,7 +110,7 @@ pub(super) fn comet_stacks(
                 .filter(|comet| comet.source.filter_name == source.filter_name)
                 .filter(|comet| {
                     match comet.source.exposure_group.as_ref().and_then(|group| {
-                        crate::server::exposure_groups::comet_base_key(&group.key)
+                        psf_guard_core::exposure_groups::comet_base_key(&group.key)
                     }) {
                         // A project that splits exposure groups keys the comet
                         // stack by its star stack's group.
@@ -173,7 +173,7 @@ pub(super) fn comet_stacks(
 /// moment the comets move to (the reference role's), and the star removals.
 pub(super) fn plan(
     database_id: &str,
-    workers: &crate::server::workers::Workers,
+    workers: &psf_guard_workers::workers::Workers,
     target: &TargetSources,
     sources: &[StackColorSource],
     reference_role: StackColorRole,
@@ -281,7 +281,7 @@ pub(super) fn join_channel<S: StackHost>(
             star.height
         ));
     }
-    let runner = crate::server::workers::rc_astro::RcAstroRunner {
+    let runner = psf_guard_workers::workers::rc_astro::RcAstroRunner {
         workers: state.workers(),
         person: !job.automatic,
     };
@@ -406,7 +406,7 @@ mod tests {
             role,
             filter_name: filter.into(),
             label: filter.into(),
-            exposure_group: Some(crate::server::exposure_groups::ExposureGroup {
+            exposure_group: Some(psf_guard_core::exposure_groups::ExposureGroup {
                 key: key.into(),
                 label: "30 s".into(),
                 min_seconds: Some(30.0),
@@ -428,8 +428,8 @@ mod tests {
         ColorCometStack {
             source: source(StackColorRole::Red, filter, key, reference),
             name: "C/2025 A6 (Lemmon)".into(),
-            stacked: crate::comet::StackedComet::of((10.0, 10.0), [(1.0, 0.0)]).moving(
-                crate::comet::CometMotion {
+            stacked: psf_stacking::comet::StackedComet::of((10.0, 10.0), [(1.0, 0.0)]).moving(
+                psf_stacking::comet::CometMotion {
                     pixels_per_hour: (-176.0, 20.0),
                     julian_date: 2_460_960.75,
                 },

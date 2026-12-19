@@ -289,7 +289,7 @@ fn catalog_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
     let images = dir.path().join("images");
     std::fs::create_dir_all(&images).unwrap();
     let conn = rusqlite::Connection::open(&path).unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     conn.execute_batch(
         "INSERT INTO project (Id,profileId,name,description,state,priority,guid) VALUES (1,'p','Bubble','',1,1,'pg');
          INSERT INTO target (Id,name,active,ra,dec,epochcode,projectid,guid) VALUES (1,'Bubble Nebula',1,23.3,61.2,0,1,'tg');
@@ -407,7 +407,9 @@ async fn an_agent_edits_the_scheduler_and_previews_reject_removal() {
 
 /// A viewer and an editor, each with an API token: (viewer's, editor's).
 fn sign_in_with_tokens(state: &AppState) -> (String, String) {
-    use crate::auth_registry::{AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord};
+    use psf_guard_core::auth_registry::{
+        AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord,
+    };
     let mut accounts = AuthRegistry::default();
     for (name, role) in [
         ("viewer", AccessRole::ReadOnly),
@@ -436,13 +438,13 @@ const DARK: &str = "2026-10-09_20-01-02_dark_0001.fits";
 /// `library` and `drop`, both on disk), a light with a GUID, and a person's
 /// split of a flat family recorded at the flat `flat-1`.
 fn calibration_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
-    use crate::calibration::flat_groups::overrides::{GroupChoice, GroupOverrideRow};
+    use psf_stacking::calibration::flat_groups::overrides::{GroupChoice, GroupOverrideRow};
     let path = dir.path().join("rig.sqlite");
     let images = dir.path().join("images");
     let conn = rusqlite::Connection::open(&path).unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
-    crate::calibration::ensure_schema(&conn).unwrap();
-    crate::calibration::flat_groups::store::add_tables(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::calibration::ensure_schema(&conn).unwrap();
+    psf_stacking::calibration::flat_groups::store::add_tables(&conn).unwrap();
     conn.execute_batch(
         "INSERT INTO project (Id,profileId,name,description,state,priority,guid) VALUES (1,'p','Bubble','',1,1,'pg');
          INSERT INTO target (Id,name,active,ra,dec,epochcode,projectid,guid) VALUES (1,'Bubble Nebula',1,23.3,61.2,0,1,'tg');
@@ -463,7 +465,7 @@ fn calibration_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState>
         )
         .unwrap();
     }
-    crate::calibration::flat_groups::override_store::set_group_override(
+    psf_stacking::calibration::flat_groups::override_store::set_group_override(
         &conn,
         &GroupOverrideRow {
             anchor_frame: "flat-1".into(),
@@ -834,10 +836,10 @@ fn backup_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
     let catalog = dir.path().join("rig").join("schedulerdb.sqlite");
     std::fs::create_dir_all(catalog.parent().unwrap()).unwrap();
     let conn = rusqlite::Connection::open(&catalog).unwrap();
-    crate::ts_schema::apply_schema(&conn).unwrap();
+    psf_stacking::ts_schema::apply_schema(&conn).unwrap();
     drop(conn);
     let registry = dir.path().join("config").join("config.json");
-    let mut entries = crate::db_registry::DbRegistry::default();
+    let mut entries = psf_guard_core::db_registry::DbRegistry::default();
     entries
         .add(
             "Imaging Rig".into(),
@@ -1212,8 +1214,8 @@ fn comet_state(dir: &tempfile::TempDir) -> Arc<AppState> {
     }])
     .write_to(&comets)
     .unwrap();
-    state.astrometry = Arc::new(crate::astrometry::AstrometryContext::new(
-        crate::astrometry::AstrometryConfig {
+    state.astrometry = Arc::new(psf_guard_quality::astrometry::AstrometryContext::new(
+        psf_guard_quality::astrometry::AstrometryConfig {
             minor_bodies: Some(comets.to_string_lossy().into()),
             ..Default::default()
         },

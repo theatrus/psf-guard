@@ -6,8 +6,8 @@
 //! Seiza, which is the first thing every later step needs.
 
 use crate::server::stack_preview::color::StackColorSource;
-use crate::server::workers::Workers;
 use anyhow::{anyhow, bail, Context, Result};
+use psf_guard_workers::workers::Workers;
 use serde::de::DeserializeOwned;
 use std::path::Path;
 
@@ -31,7 +31,7 @@ pub fn is_job_id(job_id: &str) -> bool {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct FrameSolve {
     #[serde(flatten)]
-    pub solution: crate::astrometry::AstrometrySolutionResponse,
+    pub solution: psf_guard_quality::astrometry::AstrometrySolutionResponse,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub camera: Option<String>,
 }
