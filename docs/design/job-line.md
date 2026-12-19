@@ -21,7 +21,7 @@ an entry is. See [Remote work](#remote-work).
 
 ## What is built
 
-`src/server/job_line/` holds the job line, its dispatchers and the
+`crates/core/src/job_line/` holds the job line, its dispatchers and the
 per-catalog job runner. Stack builds, preview re-renders, color
 compositions and processing runs go through the stack line; WBPP runs go
 through a second line; every per-catalog job runs on `CatalogJobs`;

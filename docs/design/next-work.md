@@ -414,10 +414,21 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
    (`DispatchRules<H>`), and each kind of work names its server
    (`LineWork::Host`, `CatalogWork::Host`). Leases and key holds stay one
    type for every line. The route handlers still take `AppState`.
-2. Open: `job_line`, `storage`, `database_context` and the other server
-   modules `stack_preview` uses move below the server or behind the
-   trait, as they did for `director`; then the route handlers become
-   generic and `stack_preview` moves to its own crate.
+2. Done on 2026-12-18: the job line moved to `crates/core`
+   (`crate::job_line`). A preview run (`job_line::latest`) holds the
+   host's interactive job guard without naming its type, and the job
+   line's own tests run on a small test host.
+3. Open: the other server modules `stack_preview` uses move below the
+   server or behind the trait, as they did for `director`; then the route
+   handlers become generic and `stack_preview` moves to its own crate.
+   Counted on 2026-12-18, by the paths that name them: `storage` (44),
+   `database_context` (44), `workers` (31), `state` (25),
+   `exposure_groups` (18), `handlers` (16), `extract` (13),
+   `pixel_window` (12), `cache_budget` (9), `sky_coverage` (8),
+   `preview_queue` (7), and 14 others with five or fewer.
+   `DatabaseContext` is the largest: it holds a catalog's caches and
+   refresh state and reaches a dozen server modules, so stack previews
+   likely need a catalog trait, as `director` has.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

@@ -177,7 +177,7 @@ paused, waits. Scan errors keep their own note above the list.
 ## A minimal job
 
 A job with one runner per catalog implements `CatalogWork`
-(`src/server/job_line/catalog.rs`) and stores its jobs in a
+(`crates/core/src/job_line/catalog.rs`) and stores its jobs in a
 `CatalogJobs`. Modelled on `src/server/flat_measure.rs`:
 
 ```rust
@@ -407,7 +407,7 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
   need computing, so the start route only checks that the target exists
   and returns at once.
 - Calibration grading also waits on `CatalogJobs` for remote uploads to
-  pause ([`Settling`](../../src/server/job_line/catalog.rs)) before its
+  pause ([`Settling`](../../crates/core/src/job_line/catalog.rs)) before its
   pass, and counts as busy meanwhile, so flat measuring waits for it.
 - The scan of newly arrived frames (`quality_arrival.rs`) is one job per
   database: arrivals settle for two minutes, then the job queues the
