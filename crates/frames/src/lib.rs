@@ -5,6 +5,7 @@
 
 pub mod comet_targets;
 pub mod commands;
+pub mod error;
 pub mod frame_derivatives;
 pub mod imported_copies;
 pub mod known_files;

@@ -9,6 +9,7 @@ description = "A catalog's frames: frame identity, removals and the reject archi
 
 [dependencies]
 psf-guard-api = { path = "../api" }
+thiserror = "2"
 psf-guard-core = { path = "../core" }
 psf-guard-quality = { path = "../quality" }
 psf-guard-director-meta = { path = "../director-meta", features = ["ts"] }

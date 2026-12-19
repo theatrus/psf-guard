@@ -674,19 +674,21 @@ fn run(
         Ok(())
     };
     let registry = ready.and_then(|_| DbRegistry::load_or_init(&registry_path));
-    let result = registry.and_then(|registry| {
-        let plan = psf_guard_backup::plan(
-            &locations(state, registry_path.clone()),
-            &registry,
-            request.scope,
-            request.include_secrets,
-        );
-        // Accounted against the background share: deflating is one core.
-        let _lease = state.lease_workers(psf_stacking::concurrency::Priority::Background, 1);
-        let written =
-            psf_guard_backup::write(&plan, &destination, request.trigger, started, &hooks)?;
-        Ok((registry, written))
-    });
+    let result = registry
+        .map_err(psf_guard_backup::Error::from)
+        .and_then(|registry| {
+            let plan = psf_guard_backup::plan(
+                &locations(state, registry_path.clone()),
+                &registry,
+                request.scope,
+                request.include_secrets,
+            );
+            // Accounted against the background share: deflating is one core.
+            let _lease = state.lease_workers(psf_stacking::concurrency::Priority::Background, 1);
+            let written =
+                psf_guard_backup::write(&plan, &destination, request.trigger, started, &hooks)?;
+            Ok((registry, written))
+        });
 
     let finished_at = Utc::now().timestamp();
     let mut last = LastRun {
@@ -774,11 +776,7 @@ fn run(
                 tidy_downloads(&destination, Some(&written.path), finished_at);
             }
         }
-        Err(error)
-            if error
-                .downcast_ref::<psf_guard_backup::Cancelled>()
-                .is_some() =>
-        {
+        Err(psf_guard_backup::Error::Cancelled) => {
             tracing::info!("Backup stopped");
             last.outcome = Outcome::Stopped;
             if scheduled {

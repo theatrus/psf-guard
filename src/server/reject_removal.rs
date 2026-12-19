@@ -30,9 +30,9 @@ use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::scheduler_connection::open_scheduler_connection;
 use psf_guard_frames::commands::reject_removal::{
     self, ApplyReport, PlanOptions, PurgeReport, RemovalPlan, RemovedBatch, RemovedEntry,
-    RemovedFrame, RestoreReport, RestoreSelection, Scope, Stage, StaleRemovalPlan, Stopped,
-    TrashReport, Work,
+    RemovedFrame, RestoreReport, RestoreSelection, Scope, Stage, TrashReport, Work,
 };
+use psf_guard_frames::error::Error as FramesError;
 use psf_stacking::concurrency::{Priority, Stop};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -368,12 +368,11 @@ fn failed(error: impl std::fmt::Display) -> Ended {
     Ended::Failed(error.to_string())
 }
 
-/// A core error: a stop, or a failure in words.
-fn ended(error: anyhow::Error) -> Ended {
-    if error.downcast_ref::<Stopped>().is_some() {
-        Ended::Stopped
-    } else {
-        Ended::Failed(format!("{error:#}"))
+/// A frames error: a stop, or a failure in words.
+fn ended(error: impl Into<FramesError>) -> Ended {
+    match error.into() {
+        FramesError::Stopped => Ended::Stopped,
+        error => Ended::Failed(format!("{error:#}")),
     }
 }
 
@@ -514,7 +513,7 @@ fn remove_run(
     };
     let report = match applied {
         Ok(report) => report,
-        Err(error) if error.downcast_ref::<StaleRemovalPlan>().is_some() => {
+        Err(FramesError::StaleRemovalPlan) => {
             let conn = open_scheduler_connection(&ctx.database_path).map_err(failed)?;
             let fresh =
                 reject_removal::plan_with(&conn, &ctx.image_dirs, &options, work).map_err(ended)?;

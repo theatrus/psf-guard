@@ -2,7 +2,7 @@
 //! for scheduler rows, read in one table scan, so pixel results measured
 //! from an earlier upload are not reused.
 
-use psf_guard_api::error::AppError;
+use crate::error::Error;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -160,38 +160,36 @@ pub fn mapped_light_sources<'a>(
     connection: &rusqlite::Connection,
     registered_roots: &[PathBuf],
     images: impl IntoIterator<Item = &'a psf_stacking::models::AcquiredImage>,
-) -> Result<MappedLightSources, AppError> {
+) -> Result<MappedLightSources, Error> {
     let images = images
         .into_iter()
         .map(|image| (image.id, image))
         .collect::<std::collections::HashMap<_, _>>();
     let mut sources = MappedLightSources::default();
-    if images.is_empty() || !table_exists(connection, "psf_guard_remote_image_file")? {
+    if images.is_empty()
+        || !psf_stacking::ts_schema::table_exists(connection, "psf_guard_remote_image_file")
+    {
         return Ok(sources);
     }
 
-    let mut statement = connection
-        .prepare(
-            "SELECT acquiredimage_id, acquiredimage_guid, acquiredimage_identity,
+    let mut statement = connection.prepare(
+        "SELECT acquiredimage_id, acquiredimage_guid, acquiredimage_identity,
                     source_path, source_sha256
              FROM psf_guard_remote_image_file",
-        )
-        .map_err(AppError::db)?;
-    let mappings = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, i32>(0)?,
-                RemoteImageFileMapping {
-                    acquiredimage_guid: row.get(1)?,
-                    acquiredimage_identity: row.get(2)?,
-                    source_path: row.get(3)?,
-                    source_sha256: row.get(4)?,
-                },
-            ))
-        })
-        .map_err(AppError::db)?;
+    )?;
+    let mappings = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, i32>(0)?,
+            RemoteImageFileMapping {
+                acquiredimage_guid: row.get(1)?,
+                acquiredimage_identity: row.get(2)?,
+                source_path: row.get(3)?,
+                source_sha256: row.get(4)?,
+            },
+        ))
+    })?;
     for mapping in mappings {
-        let (image_id, mapping) = mapping.map_err(AppError::db)?;
+        let (image_id, mapping) = mapping?;
         let Some(image) = images.get(&image_id) else {
             continue;
         };
@@ -222,20 +220,6 @@ pub fn stored_path_is_registered(registered_roots: &[PathBuf], stored_path: &Pat
         };
         stored_path.starts_with(&canonical_root)
     })
-}
-
-pub fn table_exists(connection: &rusqlite::Connection, table: &str) -> Result<bool, AppError> {
-    use rusqlite::OptionalExtension as _;
-
-    connection
-        .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [table],
-            |_| Ok(()),
-        )
-        .optional()
-        .map(|row| row.is_some())
-        .map_err(AppError::db)
 }
 
 pub fn encode_digest(digest: impl AsRef<[u8]>) -> String {

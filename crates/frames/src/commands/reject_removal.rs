@@ -11,6 +11,7 @@
 
 use crate::commands::filter_rejected::get_possible_paths;
 use crate::commands::reject_archive;
+use crate::error::Error;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use psf_stacking::directory_tree::DirectoryTree;
@@ -91,17 +92,6 @@ impl Work<'_> {
     }
 }
 
-/// A preview stopped before it finished; it changed nothing.
-#[derive(Debug)]
-pub struct Stopped;
-
-impl std::fmt::Display for Stopped {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Stopped")
-    }
-}
-
-impl std::error::Error for Stopped {}
 const DAY: i64 = 86_400;
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS psf_guard_removed_image (
@@ -356,11 +346,11 @@ struct RejectRow {
 
 /// Index each image directory once; a directory that cannot be read is
 /// left out.
-fn trees_for(image_dirs: &[String], work: &Work<'_>) -> Result<Vec<Option<DirectoryTree>>> {
+fn trees_for(image_dirs: &[String], work: &Work<'_>) -> Result<Vec<Option<DirectoryTree>>, Error> {
     let mut trees = Vec::with_capacity(image_dirs.len());
     for (index, dir) in image_dirs.iter().enumerate() {
         if work.stopped() {
-            bail!(Stopped);
+            return Err(Error::Stopped);
         }
         (work.progress)(Stage::Indexing, index, image_dirs.len());
         trees.push(DirectoryTree::build_multiple(&[Path::new(dir)]).ok());
@@ -375,24 +365,25 @@ pub fn plan(
     conn: &Connection,
     image_dirs: &[String],
     options: &PlanOptions<'_>,
-) -> Result<RemovalPlan> {
+) -> Result<RemovalPlan, Error> {
     plan_with(conn, image_dirs, options, &Work::quiet())
 }
 
 /// [`plan`], saying where it stands and stopping when asked, with
-/// [`Stopped`].
+/// [`Error::Stopped`].
 pub fn plan_with(
     conn: &Connection,
     image_dirs: &[String],
     options: &PlanOptions<'_>,
     work: &Work<'_>,
-) -> Result<RemovalPlan> {
+) -> Result<RemovalPlan, Error> {
     if !has_column(conn, "acquiredimage", "guid")
         || !has_column(conn, "acquiredimage", "gradingStatus")
     {
-        bail!(
+        return Err(anyhow::anyhow!(
             "This database's Target Scheduler schema has no image GUIDs; removal needs them to restore frames."
-        );
+        )
+        .into());
     }
     // Stamp new rejects with the preview's clock, so the stamps and the
     // cutoff below share one reading.
@@ -514,7 +505,7 @@ pub fn plan_with(
     let checking = taking.len();
     for (index, (row, guid)) in taking.into_iter().enumerate() {
         if work.stopped() {
-            bail!(Stopped);
+            return Err(Error::Stopped);
         }
         (work.progress)(Stage::Checking, index, checking);
         let file_name = reject_archive::parse_filename_from_metadata(&row.metadata);
@@ -793,7 +784,7 @@ pub fn apply(
     options: &PlanOptions<'_>,
     expected_digest: &str,
     retention_days: u32,
-) -> Result<ApplyReport> {
+) -> Result<ApplyReport, Error> {
     apply_with(
         conn,
         image_dirs,
@@ -805,7 +796,7 @@ pub fn apply(
 }
 
 /// [`apply`], saying where it stands. A stop while it checks changes
-/// nothing ([`Stopped`]); one while it moves files ends after the frame in
+/// nothing ([`Error::Stopped`]); one while it moves files ends after the frame in
 /// hand, with the frames removed so far and `stopped` set.
 pub fn apply_with(
     conn: &Connection,
@@ -814,10 +805,10 @@ pub fn apply_with(
     expected_digest: &str,
     retention_days: u32,
     work: &Work<'_>,
-) -> Result<ApplyReport> {
+) -> Result<ApplyReport, Error> {
     let current = plan_with(conn, image_dirs, options, work)?;
     if current.digest != expected_digest {
-        bail!(StaleRemovalPlan);
+        return Err(Error::StaleRemovalPlan);
     }
     ensure_schema(conn)?;
     let batch_id = new_batch_id(options.now);
@@ -859,18 +850,6 @@ pub fn apply_with(
     }
     Ok(report)
 }
-
-/// Apply found the frames or their files changed since the preview.
-#[derive(Debug)]
-pub struct StaleRemovalPlan;
-
-impl std::fmt::Display for StaleRemovalPlan {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("The rejects changed since the preview; preview again.")
-    }
-}
-
-impl std::error::Error for StaleRemovalPlan {}
 
 /// Everything a frame's rows were, so restore can put them back. Empty
 /// once purged.
@@ -1820,7 +1799,7 @@ pub mod tests {
             },
         )
         .unwrap_err();
-        assert!(stopped.downcast_ref::<Stopped>().is_some(), "{stopped:#}");
+        assert!(matches!(stopped, Error::Stopped), "{stopped:#}");
 
         let plan = plan(&c.conn, &c.images(), &options(&none, 7)).unwrap();
         assert_eq!(plan.frames.len(), 2);
@@ -2294,10 +2273,7 @@ pub mod tests {
             )
             .unwrap();
         let error = apply(&c.conn, &c.images(), &options(&none, 7), &plan.digest, 14).unwrap_err();
-        assert!(
-            error.downcast_ref::<StaleRemovalPlan>().is_some(),
-            "{error:#}"
-        );
+        assert!(matches!(error, Error::StaleRemovalPlan), "{error:#}");
         assert_eq!(c.count("SELECT COUNT(*) FROM acquiredimage"), 3);
     }
 }
