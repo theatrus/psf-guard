@@ -46,7 +46,8 @@ pub mod renamed_lights;
 mod routes;
 #[cfg(test)]
 mod schedule;
-pub mod scheduler;
+#[cfg(test)]
+mod scheduler_http_tests;
 pub mod scoring_defaults;
 pub mod sky_map_admin;
 mod stack_host;

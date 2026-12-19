@@ -18,8 +18,14 @@ use tower::ServiceExt;
 
 fn build_app(state: Arc<AppState>) -> Router {
     let db_routes: Router<Arc<AppState>> = Router::new()
-        .route("/projects", get(handlers::list_projects))
-        .route("/projects/overview", get(handlers::get_projects_overview));
+        .route(
+            "/projects",
+            get(psf_guard_catalog::routes::projects::list_projects),
+        )
+        .route(
+            "/projects/overview",
+            get(psf_guard_catalog::routes::overview::get_projects_overview),
+        );
 
     Router::new()
         .route("/api/info", get(handlers::get_server_info))

@@ -271,3 +271,6 @@ pub async fn write_cache_atomic(path: &FsPath, contents: &[u8]) -> std::io::Resu
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod preview_cache_key_tests;

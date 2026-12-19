@@ -33,8 +33,14 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         .route("/jobs/paused", get(catalog_jobs::get_paused))
         .route("/jobs/{job}/pause", post(catalog_jobs::post_pause))
         .route("/jobs/{job}/resume", post(catalog_jobs::post_resume))
-        .route("/guids", get(handlers::missing_guids_route))
-        .route("/guids/fill", post(handlers::fill_guids_route))
+        .route(
+            "/guids",
+            get(psf_guard_catalog::routes::projects::missing_guids_route),
+        )
+        .route(
+            "/guids/fill",
+            post(psf_guard_catalog::routes::projects::fill_guids_route),
+        )
         .route("/renamed-lights", get(renamed_lights::report))
         .route("/renamed-lights/merge", post(renamed_lights::merge))
         .route("/imported-copies", get(imported_copies::report))

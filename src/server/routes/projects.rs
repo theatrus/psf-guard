@@ -5,7 +5,10 @@ use crate::server::*;
 /// Routes under `/api/db/{db_id}`.
 pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/projects", get(handlers::list_projects))
+        .route(
+            "/projects",
+            get(psf_guard_catalog::routes::projects::list_projects),
+        )
         .route(
             "/targets/{target_id}/comet",
             get(comets::get_target_comet)
@@ -19,11 +22,11 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/projects/{project_id}",
-            put(handlers::update_project_route),
+            put(psf_guard_catalog::routes::projects::update_project_route),
         )
         .route(
             "/projects/{project_id}/merge",
-            post(handlers::merge_project_route),
+            post(psf_guard_catalog::routes::projects::merge_project_route::<AppState>),
         )
         .route(
             "/projects/{project_id}/removal",
@@ -40,9 +43,12 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/projects/{project_id}/scheduler",
-            get(scheduler::get_project_scheduler),
+            get(psf_guard_catalog::routes::scheduler::get_project_scheduler),
         )
-        .route("/targets/{target_id}", put(handlers::update_target_route))
+        .route(
+            "/targets/{target_id}",
+            put(psf_guard_catalog::routes::projects::update_target_route::<AppState>),
+        )
         .route(
             "/targets/{target_id}/position-from-frames",
             get(psf_guard_catalog::target_position::get_preview)
@@ -66,31 +72,44 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/targets/{target_id}/exposure-plans",
-            post(scheduler::create_exposure_plan),
+            post(psf_guard_catalog::routes::scheduler::create_exposure_plan),
         )
         .route(
             "/exposure-plans/{plan_id}",
-            put(scheduler::update_exposure_plan),
+            put(psf_guard_catalog::routes::scheduler::update_exposure_plan),
         )
         .route(
             "/exposure-templates",
-            get(scheduler::list_exposure_templates),
+            get(psf_guard_catalog::routes::scheduler::list_exposure_templates),
         )
         .route(
             "/exposure-templates/{template_id}",
-            put(scheduler::update_exposure_template).delete(scheduler::delete_exposure_template),
+            put(psf_guard_catalog::routes::scheduler::update_exposure_template)
+                .delete(psf_guard_catalog::routes::scheduler::delete_exposure_template),
         )
-        .route("/projects/overview", get(handlers::get_projects_overview))
-        .route("/targets", get(handlers::list_all_targets))
-        .route("/targets/overview", get(handlers::get_targets_overview))
-        .route("/stats/overall", get(handlers::get_overall_stats))
+        .route(
+            "/projects/overview",
+            get(psf_guard_catalog::routes::overview::get_projects_overview),
+        )
+        .route(
+            "/targets",
+            get(psf_guard_catalog::routes::projects::list_all_targets),
+        )
+        .route(
+            "/targets/overview",
+            get(psf_guard_catalog::routes::overview::get_targets_overview),
+        )
+        .route(
+            "/stats/overall",
+            get(psf_guard_catalog::routes::overview::get_overall_stats),
+        )
         .route(
             "/sky/coverage",
             get(psf_guard_catalog::sky_coverage::get_sky_coverage),
         )
         .route(
             "/projects/{project_id}/targets",
-            get(handlers::list_targets),
+            get(psf_guard_catalog::routes::projects::list_targets),
         )
         .route(
             "/projects/{project_id}/mosaic",

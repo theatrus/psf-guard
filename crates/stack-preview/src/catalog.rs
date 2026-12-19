@@ -30,6 +30,11 @@ pub trait StackCatalog: Send + Sync + 'static {
     ) -> Result<PathBuf, psf_guard_api::error::AppError>;
     /// The folders and files below the image folders, as last scanned.
     fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>>;
+    /// The catalog's cache of exposure groups and nights, kept while the
+    /// catalog is unchanged.
+    fn exposure_groups_cache(
+        &self,
+    ) -> &Arc<std::sync::Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>>;
     /// A project's exposure groups, from the catalog's cache while the
     /// catalog is unchanged.
     fn exposure_groups(
@@ -40,7 +45,14 @@ pub trait StackCatalog: Send + Sync + 'static {
     ) -> Result<
         Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
-    >;
+    > {
+        psf_guard_core::exposure_groups::cached_groups(
+            self.exposure_groups_cache(),
+            conn,
+            project_id,
+            mosaic,
+        )
+    }
     /// A project's exposure groups, with each panel of a mosaic apart.
     fn project_exposure_groups(
         &self,
@@ -49,7 +61,13 @@ pub trait StackCatalog: Send + Sync + 'static {
     ) -> Result<
         Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
-    >;
+    > {
+        psf_guard_core::exposure_groups::cached_project_groups(
+            self.exposure_groups_cache(),
+            conn,
+            project_id,
+        )
+    }
     /// The spatial metrics measured on the catalog's frames.
     fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore;
     /// The catalog's outside stacking run: its request and progress.
@@ -98,28 +116,11 @@ macro_rules! forward_stack_catalog {
                 let $this = self;
                 $catalog.directory_tree()
             }
-            fn exposure_groups(
+            fn exposure_groups_cache(
                 &self,
-                conn: &Connection,
-                project_id: i32,
-                mosaic: bool,
-            ) -> Result<
-                Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
-                psf_guard_api::error::AppError,
-            > {
+            ) -> &Arc<std::sync::Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>> {
                 let $this = self;
-                $catalog.exposure_groups(conn, project_id, mosaic)
-            }
-            fn project_exposure_groups(
-                &self,
-                conn: &Connection,
-                project_id: i32,
-            ) -> Result<
-                Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
-                psf_guard_api::error::AppError,
-            > {
-                let $this = self;
-                $catalog.project_exposure_groups(conn, project_id)
+                $catalog.exposure_groups_cache()
             }
             fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
                 let $this = self;

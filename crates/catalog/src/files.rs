@@ -570,6 +570,9 @@ impl FileCheckCache {
 /// files were found, and remote-upload verifications. Clones share it.
 #[derive(Clone)]
 pub struct CatalogFiles {
+    /// The frame size of each camera setup, read from one of its frames'
+    /// headers, kept for the life of the server.
+    pub frame_shapes: Arc<Mutex<crate::frame_shapes::FrameShapes>>,
     /// Whether each image's file was found, by project and target.
     pub file_check_cache: Arc<RwLock<FileCheckCache>>,
     /// The image folders' files, from the last scan.
@@ -642,6 +645,7 @@ impl CatalogFiles {
     /// Empty caches, for a catalog just opened.
     pub fn new() -> Self {
         Self {
+            frame_shapes: Arc::default(),
             file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
             directory_tree_cache: Arc::new(RwLock::new(None)),
             directory_tree_additions: Arc::new(RwLock::new(HashSet::new())),

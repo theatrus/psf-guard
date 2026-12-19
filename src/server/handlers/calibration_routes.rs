@@ -30,13 +30,6 @@ pub async fn clear_calibration_masters(
     Ok(Json(ApiResponse::success(outcome)))
 }
 
-pub(super) fn nights_view(raw: Option<&str>) -> Option<psf_stacking::calibration::LightNightSplit> {
-    raw.and_then(|text| {
-        text.parse::<psf_stacking::calibration::LightNightSplit>()
-            .ok()
-    })
-}
-
 /// `GET /api/db/{db_id}/projects/{project_id}/calibration-report` — how the
 /// calibration library covers one project's lights: what matches, how old
 /// it is, and whether each night has its own flats.
@@ -59,7 +52,7 @@ pub async fn get_project_calibration_report(
             project_id,
             &directory_tree,
             query.include_rejected,
-            nights_view(query.nights.as_deref()),
+            psf_guard_catalog::routes::nights_view(query.nights.as_deref()),
         )
     })
     .await
@@ -105,7 +98,12 @@ pub async fn get_project_calibration_gaps(
     Query(query): Query<NightsQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::ProjectCalibrationGaps>>, AppError> {
     Ok(Json(ApiResponse::success(
-        project_calibration_gaps(&ctx, project_id, nights_view(query.nights.as_deref())).await?,
+        project_calibration_gaps(
+            &ctx,
+            project_id,
+            psf_guard_catalog::routes::nights_view(query.nights.as_deref()),
+        )
+        .await?,
     )))
 }
 
@@ -142,9 +140,9 @@ pub async fn reject_uncalibrated_lights(
             )
         })
         .collect::<Vec<_>>();
-    Ok(Json(ApiResponse::success(apply_grades(
-        &state, &ctx, &updates,
-    )?)))
+    Ok(Json(ApiResponse::success(
+        psf_guard_catalog::routes::images::apply_grades(&state, &*ctx.0, &updates)?,
+    )))
 }
 
 /// `GET /api/db/{db_id}/images/{image_id}/calibration` — why the light got
@@ -165,7 +163,7 @@ pub async fn get_image_calibration(
         let nights = psf_guard_core::exposure_groups::cached_light_nights(
             &ctx.exposure_groups_cache,
             &conn,
-            nights_view(query.nights.as_deref()),
+            psf_guard_catalog::routes::nights_view(query.nights.as_deref()),
         )?;
         image
             .acquired_date

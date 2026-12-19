@@ -5,7 +5,10 @@ use crate::server::*;
 /// Routes under `/api/db/{db_id}`.
 pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/images", get(handlers::get_images))
+        .route(
+            "/images",
+            get(psf_guard_catalog::routes::images::get_images),
+        )
         .route(
             "/images/upload",
             post(psf_guard_sync::remote_upload::upload_image).layer(DefaultBodyLimit::max(
@@ -16,7 +19,10 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/images/newest",
             get(psf_guard_catalog::routes::newest_lights::get_newest_lights),
         )
-        .route("/images/{image_id}", get(handlers::get_image))
+        .route(
+            "/images/{image_id}",
+            get(psf_guard_catalog::routes::images::get_image),
+        )
         .route(
             "/images/{image_id}/astrometry",
             get(handlers::get_image_astrometry).post(handlers::solve_image_astrometry),
@@ -59,9 +65,12 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/images/{image_id}/grade",
-            put(handlers::update_image_grade),
+            put(psf_guard_catalog::routes::images::update_image_grade::<AppState>),
         )
-        .route("/images/grade", post(handlers::batch_update_image_grades))
+        .route(
+            "/images/grade",
+            post(psf_guard_catalog::routes::images::batch_update_image_grades::<AppState>),
+        )
         .route(
             "/analysis/sequence",
             get(psf_guard_catalog::routes::sequence::analyze_sequence),
