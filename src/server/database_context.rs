@@ -130,7 +130,31 @@ pub struct DatabaseContext {
     /// size does not change with the catalog, so a reopen keeps them.
     pub(crate) frame_shapes: Arc<Mutex<crate::server::frame_shapes::FrameShapes>>,
     pub(crate) organization_mutex: Arc<Mutex<()>>,
+    /// What the catalog knows about its files: the folder index, file
+    /// checks, and remote-upload verifications.
+    pub files: CatalogFiles,
+    /// Serializes memory-heavy on-demand plate solves within one database.
+    /// A waiting duplicate re-checks the persistent cache before decoding
+    /// pixels, so rapid clicks share the first completed solution.
+    pub astrometry_solve_mutex: Arc<TokioMutex<()>>,
+    /// In-memory view of the persisted astrometry evidence, so sequence
+    /// requests do not re-read and re-parse one JSON per frame per request.
+    pub astrometry_evidence: Arc<crate::astrometry::AstrometryEvidenceCache>,
+    /// Per-DB spatial (occlusion) metrics store + scan progress; persisted
+    /// under `cache_dir` as spatial_metrics.json.
+    pub spatial_metrics: crate::server::spatial_scan::SharedSpatialStore,
+    /// The catalog's import, export, outside stacking run and quality
+    /// analysis, each with the record its page polls.
+    pub jobs: CatalogJobRecords,
+}
+
+/// What one catalog knows about its files: the folder index, which images'
+/// files were found, and remote-upload verifications. Clones share it.
+#[derive(Clone)]
+pub struct CatalogFiles {
+    /// Whether each image's file was found, by project and target.
     pub file_check_cache: Arc<RwLock<FileCheckCache>>,
+    /// The image folders' files, from the last scan.
     pub directory_tree_cache: Arc<RwLock<Option<Arc<DirectoryTree>>>>,
     /// Files proven by requests since the current tree scan began. A rebuild
     /// merges these just before publishing so it cannot overwrite a late hit.
@@ -161,20 +185,26 @@ pub struct DatabaseContext {
     /// Marked while a stale-revalidation or progress tree rebuild is
     /// scheduled or running.
     tree_rebuild_inflight: crate::concurrency::InFlight,
+    /// Held while the file cache or folder index is refreshed.
     pub refresh_mutex: Arc<TokioMutex<()>>,
-    /// Serializes memory-heavy on-demand plate solves within one database.
-    /// A waiting duplicate re-checks the persistent cache before decoding
-    /// pixels, so rapid clicks share the first completed solution.
-    pub astrometry_solve_mutex: Arc<TokioMutex<()>>,
-    /// In-memory view of the persisted astrometry evidence, so sequence
-    /// requests do not re-read and re-parse one JSON per frame per request.
-    pub astrometry_evidence: Arc<crate::astrometry::AstrometryEvidenceCache>,
-    /// Per-DB spatial (occlusion) metrics store + scan progress; persisted
-    /// under `cache_dir` as spatial_metrics.json.
-    pub spatial_metrics: crate::server::spatial_scan::SharedSpatialStore,
-    /// The catalog's import, export, outside stacking run and quality
-    /// analysis, each with the record its page polls.
-    pub jobs: CatalogJobRecords,
+}
+
+impl CatalogFiles {
+    fn new() -> Self {
+        Self {
+            file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
+            directory_tree_cache: Arc::new(RwLock::new(None)),
+            directory_tree_additions: Arc::new(RwLock::new(HashSet::new())),
+            file_check_additions: Arc::new(RwLock::new(HashMap::new())),
+            delayed_remote_images: Arc::new(Mutex::new(HashMap::new())),
+            remote_image_verifications: Arc::new(Mutex::new(HashMap::new())),
+            remote_file_verifications: Arc::new(Mutex::new(HashSet::new())),
+            remote_image_verification_locks: Arc::new(Mutex::new(HashMap::new())),
+            tree_build_lock: Arc::new(Mutex::new(())),
+            tree_rebuild_inflight: crate::concurrency::InFlight::default(),
+            refresh_mutex: Arc::new(TokioMutex::new(())),
+        }
+    }
 }
 
 /// One catalog's settings, from its registry entry and the Settings page.
@@ -664,17 +694,7 @@ impl DatabaseContext {
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
             frame_shapes: Arc::new(Mutex::new(Default::default())),
             organization_mutex: Arc::new(Mutex::new(())),
-            file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
-            directory_tree_cache: Arc::new(RwLock::new(None)),
-            directory_tree_additions: Arc::new(RwLock::new(HashSet::new())),
-            file_check_additions: Arc::new(RwLock::new(HashMap::new())),
-            delayed_remote_images: Arc::new(Mutex::new(HashMap::new())),
-            remote_image_verifications: Arc::new(Mutex::new(HashMap::new())),
-            remote_file_verifications: Arc::new(Mutex::new(HashSet::new())),
-            remote_image_verification_locks: Arc::new(Mutex::new(HashMap::new())),
-            tree_build_lock: Arc::new(Mutex::new(())),
-            tree_rebuild_inflight: crate::concurrency::InFlight::default(),
-            refresh_mutex: Arc::new(TokioMutex::new(())),
+            files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
             astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
@@ -688,8 +708,8 @@ impl DatabaseContext {
     /// checks.
     fn clearing_caches_on_reopen(self) -> Self {
         let exposure_groups = Arc::clone(&self.exposure_groups_cache);
-        let images = Arc::clone(&self.remote_image_verifications);
-        let files = Arc::clone(&self.remote_file_verifications);
+        let images = Arc::clone(&self.files.remote_image_verifications);
+        let files = Arc::clone(&self.files.remote_file_verifications);
         self.catalog.connection.on_reopen(move || {
             lock_recover(&exposure_groups).clear();
             lock_recover(&images).clear();
@@ -712,7 +732,7 @@ impl DatabaseContext {
     /// all) blocks, and then all concurrent callers share a single scan.
     pub fn get_directory_tree(&self) -> Result<Arc<DirectoryTree>> {
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache {
                 let stale = tree.is_older_than(Duration::from_secs(300));
                 let tree = Arc::clone(tree);
@@ -724,9 +744,9 @@ impl DatabaseContext {
         }
 
         // Cold cache: one caller scans; the rest wait here and reuse the result.
-        let _guard = lock_recover(&self.tree_build_lock);
+        let _guard = lock_recover(&self.files.tree_build_lock);
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache {
                 return Ok(Arc::clone(tree));
             }
@@ -758,13 +778,13 @@ impl DatabaseContext {
         let Some(inflight) = self.try_mark_directory_tree_rebuild() else {
             return;
         };
-        let _build_guard = lock_recover(self.tree_build_lock.as_ref());
+        let _build_guard = lock_recover(self.files.tree_build_lock.as_ref());
         // Drop the in-flight marker before releasing the build lock. A
         // waiter that acquires the lock next can then own the marker for its
         // actual scan instead of observing the prior scanner's flag.
         let _inflight = inflight;
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache
                 && !tree.is_older_than(Duration::from_secs(300))
             {
@@ -786,7 +806,7 @@ impl DatabaseContext {
     }
 
     fn try_mark_directory_tree_rebuild(&self) -> Option<crate::concurrency::InFlightClaim> {
-        self.tree_rebuild_inflight.claim()
+        self.files.tree_rebuild_inflight.claim()
     }
 
     fn rebuild_directory_tree_internal(&self) -> Result<Arc<DirectoryTree>> {
@@ -799,8 +819,8 @@ impl DatabaseContext {
             self.image_dir_paths.iter().map(|p| p.as_path()).collect();
         let tree = DirectoryTree::build_multiple(&roots)?;
         let tree = publish_directory_tree_cache(
-            self.directory_tree_cache.as_ref(),
-            self.directory_tree_additions.as_ref(),
+            self.files.directory_tree_cache.as_ref(),
+            self.files.directory_tree_additions.as_ref(),
             tree,
         );
         let stats = tree.stats();
@@ -829,7 +849,7 @@ impl DatabaseContext {
 
     pub fn refresh_directory_tree_if_needed(&self) -> Result<Arc<DirectoryTree>> {
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache {
                 if !tree.is_older_than(Duration::from_secs(300)) {
                     tracing::debug!(
@@ -847,9 +867,9 @@ impl DatabaseContext {
                 tracing::debug!("Directory tree cache is empty for db={}, building", self.id);
             }
         }
-        let _guard = lock_recover(self.tree_build_lock.as_ref());
+        let _guard = lock_recover(self.files.tree_build_lock.as_ref());
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache
                 && !tree.is_older_than(Duration::from_secs(300))
             {
@@ -860,7 +880,7 @@ impl DatabaseContext {
     }
 
     pub fn clear_directory_tree_cache(&self) {
-        let mut cache = self.directory_tree_cache.write().unwrap();
+        let mut cache = self.files.directory_tree_cache.write().unwrap();
         *cache = None;
         tracing::info!("Directory tree cache cleared for db={}", self.id);
     }
@@ -871,7 +891,7 @@ impl DatabaseContext {
         identity: &RemoteImageFileIdentity,
         expected_sha256: &str,
     ) -> bool {
-        lock_recover(&self.remote_image_verifications)
+        lock_recover(&self.files.remote_image_verifications)
             .get(&image_id)
             .is_some_and(|verification| {
                 verification.identity == *identity
@@ -884,7 +904,7 @@ impl DatabaseContext {
         identity: &RemoteImageFileIdentity,
         expected_sha256: &str,
     ) -> bool {
-        lock_recover(&self.remote_file_verifications).contains(&RemoteImageVerificationKey {
+        lock_recover(&self.files.remote_file_verifications).contains(&RemoteImageVerificationKey {
             identity: identity.clone(),
             expected_sha256: expected_sha256.to_ascii_lowercase(),
         })
@@ -899,7 +919,7 @@ impl DatabaseContext {
             identity: identity.clone(),
             expected_sha256: expected_sha256.to_ascii_lowercase(),
         };
-        let mut locks = lock_recover(&self.remote_image_verification_locks);
+        let mut locks = lock_recover(&self.files.remote_image_verification_locks);
         if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
             return lock;
         }
@@ -917,7 +937,7 @@ impl DatabaseContext {
         expected_sha256: &str,
     ) {
         let expected_sha256 = expected_sha256.to_ascii_lowercase();
-        let mut image_verifications = lock_recover(&self.remote_image_verifications);
+        let mut image_verifications = lock_recover(&self.files.remote_image_verifications);
         let evicted = if !image_verifications.contains_key(&image_id)
             && image_verifications.len() >= MAX_REMOTE_IMAGE_VERIFICATIONS
             && let Some(image_to_evict) = image_verifications.keys().next().copied()
@@ -935,7 +955,7 @@ impl DatabaseContext {
         );
         drop(image_verifications);
 
-        let mut file_verifications = lock_recover(&self.remote_file_verifications);
+        let mut file_verifications = lock_recover(&self.files.remote_file_verifications);
         for stale in [evicted, previous].into_iter().flatten() {
             file_verifications.remove(&RemoteImageVerificationKey {
                 identity: stale.identity,
@@ -954,11 +974,11 @@ impl DatabaseContext {
     }
 
     pub(crate) fn clear_remote_image_verification(&self, image_id: i32) {
-        lock_recover(&self.remote_image_verifications).remove(&image_id);
+        lock_recover(&self.files.remote_image_verifications).remove(&image_id);
     }
 
     pub fn get_directory_tree_stats(&self) -> Option<crate::directory_tree::DirectoryTreeStats> {
-        let cache = self.directory_tree_cache.read().unwrap();
+        let cache = self.files.directory_tree_cache.read().unwrap();
         cache.as_ref().map(|tree| tree.stats())
     }
 
@@ -970,16 +990,17 @@ impl DatabaseContext {
         image: &crate::models::AcquiredImage,
         path: &std::path::Path,
     ) {
-        let tree_needs_update = self.tree_rebuild_inflight.is_marked() || {
-            let cache = self.directory_tree_cache.read().unwrap();
+        let tree_needs_update = self.files.tree_rebuild_inflight.is_marked() || {
+            let cache = self.files.directory_tree_cache.read().unwrap();
             cache
                 .as_ref()
                 .is_none_or(|directory_tree| !directory_tree.contains_path(path))
         };
         let inserted = if tree_needs_update {
-            let mut additions = self.directory_tree_additions.write().unwrap();
-            let mut cache = self.directory_tree_cache.write().unwrap();
-            let preserve_for_rebuild = self.tree_rebuild_inflight.is_marked() || cache.is_none();
+            let mut additions = self.files.directory_tree_additions.write().unwrap();
+            let mut cache = self.files.directory_tree_cache.write().unwrap();
+            let preserve_for_rebuild =
+                self.files.tree_rebuild_inflight.is_marked() || cache.is_none();
             if preserve_for_rebuild {
                 additions.insert(path.to_path_buf());
             }
@@ -991,7 +1012,7 @@ impl DatabaseContext {
         };
 
         let file_cache_needs_update = {
-            let cache = self.file_check_cache.read().unwrap();
+            let cache = self.files.file_check_cache.read().unwrap();
             cache.refresh_in_progress
                 || !cache.has_initial_data
                 || cache.projects_with_files.get(&image.project_id) != Some(&true)
@@ -1004,8 +1025,8 @@ impl DatabaseContext {
                 })
         };
         if file_cache_needs_update {
-            let mut additions = self.file_check_additions.write().unwrap();
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut additions = self.files.file_check_additions.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             if cache.refresh_in_progress || !cache.has_initial_data {
                 additions
                     .entry((image.project_id, image.target_id))
@@ -1077,8 +1098,8 @@ impl DatabaseContext {
         }
 
         {
-            let mut additions = self.file_check_additions.write().unwrap();
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut additions = self.files.file_check_additions.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             for (&(project_id, target_id), &acquired_date) in &navigation {
                 if cache.refresh_in_progress || !cache.has_initial_data {
                     additions
@@ -1106,7 +1127,7 @@ impl DatabaseContext {
         }
 
         let now = Instant::now();
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
         for Reverse((_, image_id)) in newest {
             pending.insert(
                 image_id,
@@ -1137,7 +1158,7 @@ impl DatabaseContext {
     /// schedule. Callers do no filesystem work for `Wait`.
     pub(crate) fn delayed_file_probe(&self, image_id: i32) -> DelayedFileProbe {
         let now = Instant::now();
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
         let Some(arrival) = pending.get_mut(&image_id) else {
             return DelayedFileProbe::NotPending;
         };
@@ -1157,7 +1178,8 @@ impl DatabaseContext {
     /// still need the strict resolver while previews control polling cadence.
     /// The identity requirement remains after polling expires.
     pub(crate) fn requires_delayed_file_identity(&self, image_id: i32) -> bool {
-        self.delayed_remote_images
+        self.files
+            .delayed_remote_images
             .lock()
             .unwrap()
             .contains_key(&image_id)
@@ -1166,6 +1188,7 @@ impl DatabaseContext {
     #[cfg(test)]
     pub(crate) fn expire_delayed_remote_image_for_test(&self, image_id: i32) {
         if let Some(arrival) = self
+            .files
             .delayed_remote_images
             .lock()
             .unwrap()
@@ -1185,7 +1208,7 @@ impl DatabaseContext {
     ) -> HashMap<i32, DelayedFileProbe> {
         let now = Instant::now();
         let requested: HashSet<i32> = image_ids.iter().copied().collect();
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
 
         let mut result = HashMap::with_capacity(requested.len());
         let mut due = Vec::new();
@@ -1222,7 +1245,7 @@ impl DatabaseContext {
     /// row to a stale same-basename file if the validated source disappears.
     pub(crate) fn complete_delayed_file_probe(&self, image_id: i32, source_path: &Path) -> bool {
         let fingerprint = arrival_source_fingerprint(source_path);
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
         let Some(arrival) = pending.get_mut(&image_id) else {
             return false;
         };
@@ -1240,7 +1263,7 @@ impl DatabaseContext {
     /// preview before more pixels arrive.
     pub(crate) fn delayed_source_is_stable(&self, image_id: i32, path: &Path) -> bool {
         let fingerprint = arrival_source_fingerprint(path);
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
         let Some(arrival) = pending.get_mut(&image_id) else {
             return true;
         };
@@ -1257,7 +1280,7 @@ impl DatabaseContext {
 
     pub fn ensure_cache_available(&self) -> RefreshStatus {
         let status = {
-            let cache = self.file_check_cache.read().unwrap();
+            let cache = self.files.file_check_cache.read().unwrap();
             cache.get_refresh_status()
         };
 
@@ -1271,11 +1294,16 @@ impl DatabaseContext {
         &self,
     ) -> Result<(usize, usize, usize, u128), anyhow::Error> {
         let start_time = std::time::Instant::now();
-        let organization_revision = self.file_check_cache.read().unwrap().organization_revision;
+        let organization_revision = self
+            .files
+            .file_check_cache
+            .read()
+            .unwrap()
+            .organization_revision;
         tracing::info!("Starting unified cache refresh for db={}", self.id);
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache
                 .refresh_progress
                 .set_stage(RefreshStage::InitializingDirectoryTree);
@@ -1291,7 +1319,7 @@ impl DatabaseContext {
         }
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache
                 .refresh_progress
                 .set_stage(RefreshStage::LoadingProjects);
@@ -1312,7 +1340,7 @@ impl DatabaseContext {
         };
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache.refresh_progress.set_projects_info(projects.len());
         }
 
@@ -1335,7 +1363,7 @@ impl DatabaseContext {
 
         for project in &projects {
             {
-                let mut cache = self.file_check_cache.write().unwrap();
+                let mut cache = self.files.file_check_cache.write().unwrap();
                 cache.refresh_progress.process_project(&project.name);
             }
 
@@ -1389,7 +1417,7 @@ impl DatabaseContext {
             project_cache_updates.insert(project.id, project_has_files);
 
             {
-                let mut cache = self.file_check_cache.write().unwrap();
+                let mut cache = self.files.file_check_cache.write().unwrap();
                 cache.refresh_progress.set_targets_info(per_target.len());
             }
 
@@ -1402,7 +1430,7 @@ impl DatabaseContext {
                 target_cache_updates.insert(target_id, target_has_files);
 
                 {
-                    let mut cache = self.file_check_cache.write().unwrap();
+                    let mut cache = self.files.file_check_cache.write().unwrap();
                     cache
                         .refresh_progress
                         .complete_target(target_has_files, found, missing);
@@ -1410,7 +1438,7 @@ impl DatabaseContext {
             }
 
             {
-                let mut cache = self.file_check_cache.write().unwrap();
+                let mut cache = self.files.file_check_cache.write().unwrap();
                 cache.refresh_progress.complete_project(
                     project_has_files,
                     project_files_found,
@@ -1420,15 +1448,15 @@ impl DatabaseContext {
         }
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache
                 .refresh_progress
                 .set_stage(RefreshStage::UpdatingCache);
         }
 
         publish_file_check_cache(
-            self.file_check_cache.as_ref(),
-            self.file_check_additions.as_ref(),
+            self.files.file_check_cache.as_ref(),
+            self.files.file_check_additions.as_ref(),
             project_cache_updates,
             project_latest_image_updates,
             target_cache_updates,
@@ -1460,7 +1488,7 @@ impl DatabaseContext {
 
     fn spawn_background_refresh(&self) -> RefreshStatus {
         let should_start_refresh = {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             if cache.refresh_in_progress {
                 return if cache.has_initial_data {
                     RefreshStatus::InProgressServeStale
@@ -1490,7 +1518,7 @@ impl DatabaseContext {
             }
         }
 
-        let cache = self.file_check_cache.read().unwrap();
+        let cache = self.files.file_check_cache.read().unwrap();
         if cache.has_initial_data {
             RefreshStatus::InProgressServeStale
         } else {
@@ -1506,7 +1534,7 @@ impl DatabaseContext {
         let refresh_result = self.refresh_cache_unified_internal().await;
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache.mark_refresh_completed();
         }
 
@@ -1524,7 +1552,7 @@ impl DatabaseContext {
     }
 
     pub fn get_cache_refresh_progress(&self) -> Option<RefreshProgress> {
-        let cache = self.file_check_cache.read().unwrap();
+        let cache = self.files.file_check_cache.read().unwrap();
         if cache.refresh_in_progress {
             Some(cache.refresh_progress.clone())
         } else {
@@ -1534,7 +1562,7 @@ impl DatabaseContext {
 
     pub fn force_directory_tree_refresh(&self) -> RefreshStatus {
         {
-            let mut dir_cache = self.directory_tree_cache.write().unwrap();
+            let mut dir_cache = self.files.directory_tree_cache.write().unwrap();
             *dir_cache = None;
             tracing::info!(
                 "Directory tree cache cleared for db={}, forcing refresh",
@@ -1543,7 +1571,7 @@ impl DatabaseContext {
         }
 
         {
-            let mut file_cache = self.file_check_cache.write().unwrap();
+            let mut file_cache = self.files.file_check_cache.write().unwrap();
             file_cache.clear();
             tracing::info!(
                 "File cache cleared for db={}, forcing complete refresh",
@@ -1559,7 +1587,7 @@ impl DatabaseContext {
     /// person now waits on, is listed as their work, not as automatic.
     pub fn request_cache_refresh(&self) -> RefreshStatus {
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             if cache.refresh_in_progress {
                 cache.refresh_progress.requested = true;
             } else {
@@ -1569,7 +1597,11 @@ impl DatabaseContext {
         let status = self.ensure_cache_available();
         if matches!(status, RefreshStatus::NotNeeded) {
             // Nothing started: a later expiry is not this person's.
-            self.file_check_cache.write().unwrap().refresh_requested = false;
+            self.files
+                .file_check_cache
+                .write()
+                .unwrap()
+                .refresh_requested = false;
         }
         status
     }
@@ -1577,10 +1609,10 @@ impl DatabaseContext {
     /// Rebuild membership-dependent navigation from the catalog and the tree
     /// already in memory. Organizing rows never needs another storage scan.
     pub(crate) fn refresh_organization_navigation(&self, conn: &Connection) -> Result<()> {
-        let mut additions = self.file_check_additions.write().unwrap();
-        let tree = self.directory_tree_cache.read().unwrap().clone();
+        let mut additions = self.files.file_check_additions.write().unwrap();
+        let tree = self.files.directory_tree_cache.read().unwrap().clone();
         if tree.is_none() {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache.organization_revision = cache.organization_revision.wrapping_add(1);
             cache.has_initial_data = false;
             return Ok(());
@@ -1619,7 +1651,7 @@ impl DatabaseContext {
         drop(rows);
         drop(stmt);
         tx.commit()?;
-        let mut cache = self.file_check_cache.write().unwrap();
+        let mut cache = self.files.file_check_cache.write().unwrap();
         cache.projects_with_files = projects;
         cache.project_latest_image_dates = dates;
         cache.targets_with_files = targets;
@@ -1632,7 +1664,7 @@ impl DatabaseContext {
 
     async fn refresh_directory_tree_with_progress(&self) -> Result<Arc<DirectoryTree>> {
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache
                 && !tree.is_older_than(Duration::from_secs(300))
             {
@@ -1649,7 +1681,7 @@ impl DatabaseContext {
 
         let (progress_tx, mut progress_rx) =
             tokio::sync::mpsc::unbounded_channel::<(usize, usize, String)>();
-        let file_check_cache = Arc::clone(&self.file_check_cache);
+        let file_check_cache = Arc::clone(&self.files.file_check_cache);
 
         let progress_task = tokio::spawn(async move {
             while let Some((dirs_processed, files_processed, current_directory)) =
@@ -1663,10 +1695,10 @@ impl DatabaseContext {
         });
 
         let image_dir_paths = self.image_dir_paths.clone();
-        let directory_tree_cache = Arc::clone(&self.directory_tree_cache);
-        let directory_tree_additions = Arc::clone(&self.directory_tree_additions);
-        let tree_build_lock = Arc::clone(&self.tree_build_lock);
-        let tree_rebuild_inflight = self.tree_rebuild_inflight.clone();
+        let directory_tree_cache = Arc::clone(&self.files.directory_tree_cache);
+        let directory_tree_additions = Arc::clone(&self.files.directory_tree_additions);
+        let tree_build_lock = Arc::clone(&self.files.tree_build_lock);
+        let tree_rebuild_inflight = self.files.tree_rebuild_inflight.clone();
         let tree_result =
             tokio::task::spawn_blocking(move || -> Result<(Arc<DirectoryTree>, bool)> {
                 let _build_guard = lock_recover(tree_build_lock.as_ref());
@@ -1709,7 +1741,7 @@ impl DatabaseContext {
         let (tree_result, built_tree) = tree_result;
 
         if built_tree {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache.refresh_progress.complete_directory();
             drop(cache);
             if let Some(state) = self.server.server() {
@@ -1799,17 +1831,7 @@ impl DatabaseContext {
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
             frame_shapes: Arc::new(Mutex::new(Default::default())),
             organization_mutex: Arc::new(Mutex::new(())),
-            file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
-            directory_tree_cache: Arc::new(RwLock::new(None)),
-            directory_tree_additions: Arc::new(RwLock::new(HashSet::new())),
-            file_check_additions: Arc::new(RwLock::new(HashMap::new())),
-            delayed_remote_images: Arc::new(Mutex::new(HashMap::new())),
-            remote_image_verifications: Arc::new(Mutex::new(HashMap::new())),
-            remote_file_verifications: Arc::new(Mutex::new(HashSet::new())),
-            remote_image_verification_locks: Arc::new(Mutex::new(HashMap::new())),
-            tree_build_lock: Arc::new(Mutex::new(())),
-            tree_rebuild_inflight: crate::concurrency::InFlight::default(),
-            refresh_mutex: Arc::new(TokioMutex::new(())),
+            files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
             astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
@@ -1828,17 +1850,7 @@ impl Clone for DatabaseContext {
             exposure_groups_cache: self.exposure_groups_cache.clone(),
             frame_shapes: self.frame_shapes.clone(),
             organization_mutex: self.organization_mutex.clone(),
-            file_check_cache: self.file_check_cache.clone(),
-            directory_tree_cache: self.directory_tree_cache.clone(),
-            directory_tree_additions: self.directory_tree_additions.clone(),
-            file_check_additions: self.file_check_additions.clone(),
-            delayed_remote_images: self.delayed_remote_images.clone(),
-            remote_image_verifications: self.remote_image_verifications.clone(),
-            remote_file_verifications: self.remote_file_verifications.clone(),
-            remote_image_verification_locks: self.remote_image_verification_locks.clone(),
-            tree_build_lock: self.tree_build_lock.clone(),
-            tree_rebuild_inflight: self.tree_rebuild_inflight.clone(),
-            refresh_mutex: self.refresh_mutex.clone(),
+            files: self.files.clone(),
             astrometry_solve_mutex: self.astrometry_solve_mutex.clone(),
             astrometry_evidence: self.astrometry_evidence.clone(),
             spatial_metrics: self.spatial_metrics.clone(),
@@ -2096,7 +2108,7 @@ mod tests {
         let (checked, found, missing, _) = ctx.refresh_cache_unified_internal().await.unwrap();
 
         assert_eq!((checked, found, missing), (4, 2, 2));
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         assert_eq!(cache.projects_with_files.get(&1), Some(&true));
         assert_eq!(cache.project_latest_image_dates.get(&1), Some(&3000));
         assert_eq!(cache.targets_with_files.len(), 3);
@@ -2180,7 +2192,7 @@ mod tests {
         ctx.register_remote_image_arrivals(&changed);
 
         {
-            let cache = ctx.file_check_cache.read().unwrap();
+            let cache = ctx.files.file_check_cache.read().unwrap();
             assert!(!cache.has_initial_data);
             assert_eq!(cache.projects_with_files.get(&42), Some(&false));
             assert_eq!(cache.targets_with_files.get(&84), Some(&false));
@@ -2189,14 +2201,14 @@ mod tests {
         }
 
         publish_file_check_cache(
-            ctx.file_check_cache.as_ref(),
-            ctx.file_check_additions.as_ref(),
+            ctx.files.file_check_cache.as_ref(),
+            ctx.files.file_check_additions.as_ref(),
             HashMap::new(),
             HashMap::new(),
             HashMap::new(),
             0,
         );
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         assert_eq!(cache.projects_with_files.get(&42), Some(&false));
         assert_eq!(cache.targets_with_files.get(&84), Some(&false));
         assert_eq!(cache.project_latest_image_dates.get(&42), Some(&12_345));
@@ -2218,7 +2230,7 @@ mod tests {
         assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Probe);
         assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Wait);
         {
-            let mut pending = ctx.delayed_remote_images.lock().unwrap();
+            let mut pending = ctx.files.delayed_remote_images.lock().unwrap();
             pending.get_mut(&500).unwrap().next_probe_at = Instant::now();
         }
         assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Probe);
@@ -2230,7 +2242,8 @@ mod tests {
         std::fs::write(&source, b"the source grew after a pause").unwrap();
         assert!(!ctx.delayed_source_is_stable(500, &source));
 
-        ctx.delayed_remote_images
+        ctx.files
+            .delayed_remote_images
             .lock()
             .unwrap()
             .get_mut(&500)
@@ -2340,7 +2353,14 @@ mod tests {
         forced.force_directory_tree_refresh();
         assert!(forced.get_cache_refresh_progress().unwrap().requested);
         // The ask is spent on that refresh, not kept for the next expiry.
-        assert!(!forced.file_check_cache.read().unwrap().refresh_requested);
+        assert!(
+            !forced
+                .files
+                .file_check_cache
+                .read()
+                .unwrap()
+                .refresh_requested
+        );
 
         // A person who asks while an automatic refresh runs waits on it:
         // it is theirs from then on.
@@ -2611,10 +2631,10 @@ mod tests {
 
         let newest_image_id = MAX_REMOTE_IMAGE_VERIFICATIONS as i32;
         let stale_key = {
-            let verifications = lock_recover(&context.remote_image_verifications);
+            let verifications = lock_recover(&context.files.remote_image_verifications);
             assert_eq!(verifications.len(), MAX_REMOTE_IMAGE_VERIFICATIONS);
             let newest = verifications.get(&newest_image_id).unwrap();
-            let file_verifications = lock_recover(&context.remote_file_verifications);
+            let file_verifications = lock_recover(&context.files.remote_file_verifications);
             assert_eq!(file_verifications.len(), MAX_REMOTE_FILE_VERIFICATIONS);
             assert!(verifications.values().all(|verification| {
                 file_verifications.contains(&RemoteImageVerificationKey {
@@ -2637,7 +2657,7 @@ mod tests {
             replacement_sha,
         );
 
-        let file_verifications = lock_recover(&context.remote_file_verifications);
+        let file_verifications = lock_recover(&context.files.remote_file_verifications);
         assert!(!file_verifications.contains(&stale_key));
         assert!(file_verifications.contains(&RemoteImageVerificationKey {
             identity: replacement_identity,

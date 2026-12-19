@@ -70,7 +70,7 @@ fn missing_folders(ctx: &DatabaseContext) -> Vec<String> {
 /// Look for files in the database's folders. A merge asks for a tree no
 /// older than a refresh's interval; a check takes the one there is.
 fn finder(ctx: &DatabaseContext, fresh: bool) -> anyhow::Result<FileFinder> {
-    let cached = ctx.directory_tree_cache.read().unwrap().clone();
+    let cached = ctx.files.directory_tree_cache.read().unwrap().clone();
     let tree = match cached {
         Some(tree) if !fresh => tree,
         _ => ctx.refresh_directory_tree_if_needed()?,

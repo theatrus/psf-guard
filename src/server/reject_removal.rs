@@ -569,7 +569,7 @@ pub(crate) fn after_change(
             );
         }
     }
-    context.file_check_cache.write().unwrap().clear();
+    context.files.file_check_cache.write().unwrap().clear();
     let _ = context.force_directory_tree_refresh();
     if let Err(error) = context.refresh_organization_navigation(conn) {
         tracing::warn!(db = %context.id, "Reject removal succeeded but navigation refresh failed: {error}");

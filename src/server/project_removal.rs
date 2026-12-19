@@ -371,7 +371,7 @@ pub(crate) fn after_removal(
     if let Ok(id) = i32::try_from(project_id) {
         crate::server::stack_preview::forget_project_stacks(context, id);
     }
-    context.file_check_cache.write().unwrap().clear();
+    context.files.file_check_cache.write().unwrap().clear();
     let _ = context.force_directory_tree_refresh();
     if let Err(error) = context.refresh_organization_navigation(conn) {
         tracing::warn!(db = %context.id, "Deleted a project but navigation refresh failed: {error}");

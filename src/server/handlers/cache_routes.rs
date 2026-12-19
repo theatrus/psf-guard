@@ -19,7 +19,7 @@ pub async fn refresh_file_cache(
             // Wait for the current refresh to complete by polling
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                let cache = ctx.file_check_cache.read().unwrap();
+                let cache = ctx.files.file_check_cache.read().unwrap();
                 if !cache.refresh_in_progress {
                     break;
                 }
@@ -32,7 +32,7 @@ pub async fn refresh_file_cache(
             // Wait for completion
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                let cache = ctx.file_check_cache.read().unwrap();
+                let cache = ctx.files.file_check_cache.read().unwrap();
                 if !cache.refresh_in_progress {
                     break;
                 }
@@ -44,7 +44,7 @@ pub async fn refresh_file_cache(
 
             // Force a refresh by clearing cache and then starting refresh
             {
-                let mut cache = ctx.file_check_cache.write().unwrap();
+                let mut cache = ctx.files.file_check_cache.write().unwrap();
                 cache.clear();
             }
 
@@ -58,7 +58,7 @@ pub async fn refresh_file_cache(
                 // Wait for completion
                 loop {
                     tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                    let cache = ctx.file_check_cache.read().unwrap();
+                    let cache = ctx.files.file_check_cache.read().unwrap();
                     if !cache.refresh_in_progress {
                         break;
                     }
@@ -68,7 +68,7 @@ pub async fn refresh_file_cache(
     }
 
     // Get final statistics after refresh completion
-    let cache = ctx.file_check_cache.read().unwrap();
+    let cache = ctx.files.file_check_cache.read().unwrap();
     let projects_with_files = cache
         .projects_with_files
         .values()

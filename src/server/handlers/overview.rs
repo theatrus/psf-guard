@@ -30,7 +30,7 @@ pub async fn get_projects_overview(
 
     // Get file existence map
     let file_existence_map: std::collections::HashMap<i32, bool> = {
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         cache.projects_with_files.clone()
     };
     let mut recent_images_by_project: HashMap<i32, Vec<crate::models::RecentImageSummary>> =
@@ -158,7 +158,7 @@ pub async fn get_targets_overview(
 
     // Get file existence map
     let file_existence_map: std::collections::HashMap<i32, bool> = {
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         cache.targets_with_files.clone()
     };
 

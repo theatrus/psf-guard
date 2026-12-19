@@ -558,7 +558,7 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     ctx.get_directory_tree().unwrap();
     let tree_age_before = ctx.get_directory_tree_stats().unwrap().age;
     let file_cache_updated_at = {
-        let mut cache = ctx.file_check_cache.write().unwrap();
+        let mut cache = ctx.files.file_check_cache.write().unwrap();
         cache.has_initial_data = true;
         cache.projects_with_files.insert(7, false);
         cache.targets_with_files.insert(3, false);
@@ -577,13 +577,13 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     assert_eq!(resolved, delayed);
 
     {
-        let tree = ctx.directory_tree_cache.read().unwrap();
+        let tree = ctx.files.directory_tree_cache.read().unwrap();
         let tree = tree.as_ref().unwrap();
         assert_eq!(tree.find_file_first("delayed.fits"), Some(&delayed));
         assert!(tree.stats().age >= tree_age_before);
     }
 
-    let cache = ctx.file_check_cache.read().unwrap();
+    let cache = ctx.files.file_check_cache.read().unwrap();
     assert_eq!(cache.projects_with_files.get(&7), Some(&true));
     assert_eq!(cache.targets_with_files.get(&3), Some(&true));
     assert_eq!(

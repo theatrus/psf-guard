@@ -376,7 +376,7 @@ pub(crate) fn run_import_blocking(
     options.match_by_position = ctx.settings.scan_rules.match_by_position;
     options.find_files = walked_names.map(|walked| {
         crate::renamed_lights::FileFinder::in_folders(
-            ctx.directory_tree_cache.read().unwrap().clone(),
+            ctx.files.directory_tree_cache.read().unwrap().clone(),
             ctx.image_dir_paths.clone(),
             Some(walked),
         )

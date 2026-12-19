@@ -227,7 +227,7 @@ pub(crate) fn find_fits_file_inner(
     // say so; a delayed remote lookup requires matching headers even for one.
     resolution_candidates.extend(ctx.image_dir_paths.iter().map(|root| root.join(filename)));
     if !allow_tree_build {
-        let cache = ctx.directory_tree_cache.read().unwrap();
+        let cache = ctx.files.directory_tree_cache.read().unwrap();
         if let Some(tree) = cache.as_ref()
             && let Some(candidates) = tree.find_file(filename)
         {
@@ -603,7 +603,7 @@ fn most_complete_of_listed_copies(
     canonical_roots: &[PathBuf],
 ) -> PathBuf {
     let listed: Vec<PathBuf> = {
-        let cache = ctx.directory_tree_cache.read().unwrap();
+        let cache = ctx.files.directory_tree_cache.read().unwrap();
         cache
             .as_ref()
             .and_then(|tree| tree.find_file(filename))
