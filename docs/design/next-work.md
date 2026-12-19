@@ -781,6 +781,15 @@ steps:
    server's `sync_deletions`), `cache_budget`, the preview queue and pre-generation, quality scans,
    and imports. `CatalogHost` takes core's small traits as supertraits and
    adds only what no other crate needs.
+   The quality work is one group: `quality_scans` (the per-catalog
+   scanner), `quality_scan_work` (scanning a target), `quality_arrival`
+   (scanning new frames) and `alerts`, about 2,250 lines. It reads the
+   astrometry settings, satellite elements, worker leases and the
+   import's frame rules, and tells alerts and the automatic stacks what
+   changed. It moves behind a `QualityHost` with those few methods, after
+   imports, since `quality_scan_work` and `quality_arrival` call
+   `import_run`. Its progress record, `quality_backfill`, moved first
+   (2026-12-19).
 5. **Routes:** `handlers` and `organization`.
 
 ### Split `crates/core` into domain crates
