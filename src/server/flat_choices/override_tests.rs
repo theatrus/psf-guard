@@ -518,7 +518,7 @@ fn a_choice_whose_change_or_flats_are_gone_is_kept_and_shown_not_applied() {
         book.overrides[0].status,
         OverrideStatus::Orphaned { .. }
     ));
-    let view = crate::server::flat_groups::build_view(&conn).unwrap();
+    let view = psf_guard_calibration::flat_groups::build_view(&conn).unwrap();
     assert_eq!(view.rigs[0].orphaned.len(), 1);
 }
 

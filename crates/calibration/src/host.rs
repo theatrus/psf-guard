@@ -23,6 +23,13 @@ pub trait CalibrationHost:
     /// Read the sites of new frames in the catalog at `key` whose headers
     /// could not be read when they arrived.
     fn queue_frame_sites(self: &Arc<Self>, key: &CatalogKey);
+
+    /// Whether `preview` is drawn, being drawn or failed. The server queues
+    /// it to be drawn when it is not.
+    fn calibration_preview_status(
+        self: &Arc<Self>,
+        preview: crate::preview::CalibrationPreview,
+    ) -> psf_guard_core::preview_generation::GenerationStatus;
 }
 
 /// The calibration jobs of one server, one of each kind per catalog.
@@ -31,6 +38,7 @@ pub struct CalibrationJobs<H: CalibrationHost> {
     pub quality: CatalogJobs<crate::quality::CalibrationQuality<H>>,
     pub scope: CatalogJobs<crate::scope::ScopeWork<H>>,
     pub flat_measure: CatalogJobs<crate::flat_measure::FlatMeasure<H>>,
+    pub flat_group_use: CatalogJobs<crate::flat_group_use::FlatGroupUse<H>>,
 }
 
 impl<H: CalibrationHost> Default for CalibrationJobs<H> {
@@ -40,6 +48,7 @@ impl<H: CalibrationHost> Default for CalibrationJobs<H> {
             quality: CatalogJobs::default(),
             scope: CatalogJobs::default(),
             flat_measure: CatalogJobs::default(),
+            flat_group_use: CatalogJobs::default(),
         }
     }
 }

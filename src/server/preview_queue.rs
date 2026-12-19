@@ -54,9 +54,9 @@ pub enum GenKind {
     /// A raw calibration frame in the stretch its kind calls for, or a flat
     /// against its session. Always encoded as PNG.
     CalibrationFrame(Box<crate::server::calibration_browser::render::RenderSpec>),
-    /// One flat session divided by another, from their cached responses.
-    /// Always encoded as PNG.
-    FlatRatio(Box<crate::server::flat_groups::RatioSpec>),
+    /// A calibration picture: a flat session divided by another. Always
+    /// encoded as PNG.
+    Calibration(psf_guard_calibration::preview::CalibrationPicture),
 }
 
 /// A resolved generation request: where the source is, where the artifact goes.
@@ -68,6 +68,17 @@ pub struct GenJob {
     /// Carried on the job rather than read from state at write time, so the
     /// bytes written always match the extension the path was chosen for.
     pub encoding: psf_guard_core::preview_format::PreviewEncoding,
+}
+
+impl From<psf_guard_calibration::preview::CalibrationPreview> for GenJob {
+    fn from(preview: psf_guard_calibration::preview::CalibrationPreview) -> Self {
+        GenJob {
+            fits_path: preview.fits_path,
+            cache_path: preview.cache_path,
+            kind: GenKind::Calibration(preview.picture),
+            encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
+        }
+    }
 }
 
 impl From<psf_guard_core::preview_generation::MasterPreview> for GenJob {
@@ -403,7 +414,7 @@ fn generate_with_fingerprint(
         GenKind::CalibrationFrame(spec) => {
             crate::server::calibration_browser::render::render(&job.fits_path, &tmp, spec)
         }
-        GenKind::FlatRatio(spec) => crate::server::flat_groups::render_ratio(spec, &tmp),
+        GenKind::Calibration(picture) => picture.draw(&job.fits_path, &tmp),
     };
 
     // Clean up the temp file on both a generation failure and a rename

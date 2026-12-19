@@ -2199,7 +2199,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             grading: psf_guard_calibration::quality::progress(&**state, &ctx.key()),
             health: psf_guard_calibration::health::progress(&**state, &ctx.key()),
             header_reads: psf_guard_calibration::scope::header_reads(&**state, &ctx.key()),
-            flat_use: crate::server::flat_group_use::refreshing(state, &ctx.key()),
+            flat_use: psf_guard_calibration::flat_group_use::refreshing(&**state, &ctx.key()),
             upkeep: crate::server::catalog_upkeep::status(state, &ctx.key()),
             import: Some(crate::server::import_job::progress_snapshot(
                 &ctx.jobs.import_job,

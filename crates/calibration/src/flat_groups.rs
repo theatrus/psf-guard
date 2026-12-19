@@ -3,10 +3,8 @@
 //! rig's change events and its angle term; and the ratio picture of two
 //! sessions, drawn by the shared preview queue.
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
-use crate::server::preview_queue::{GenJob, GenKind};
-use crate::server::state::AppState;
+use crate::host::CalibrationHost;
+use crate::preview::{CalibrationPicture, CalibrationPreview};
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -17,6 +15,7 @@ use psf_guard_core::image_artifacts::generating_response;
 use psf_guard_core::image_artifacts::serve_cached_png;
 use psf_guard_core::preview_generation::GenerationState;
 use psf_guard_core::storage::CALIBRATION_PREVIEWS;
+use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::flat_groups::{self, job, metric, model, overrides, store};
 use psf_stacking::calibration::SettingKey;
 use rusqlite::OpenFlags;
@@ -518,11 +517,7 @@ fn browser_sessions<'a>(
 /// browser session that holds flats of two families (a night shot at two
 /// gains, say) would name two groups, so there the key also carries a
 /// digest of the family's key. `shared` holds such sessions.
-pub(crate) fn group_key(
-    oldest: &SessionView,
-    family_key: &str,
-    shared: &HashSet<String>,
-) -> String {
+pub fn group_key(oldest: &SessionView, family_key: &str, shared: &HashSet<String>) -> String {
     match oldest.sessions.iter().min() {
         Some(session) if shared.contains(session) => {
             let digest: String = Sha256::digest(family_key.as_bytes())[..4]
@@ -590,15 +585,15 @@ fn read_only(path: &str) -> Result<rusqlite::Connection, AppError> {
     .map_err(AppError::db)
 }
 
-pub(crate) fn build_view(conn: &rusqlite::Connection) -> anyhow::Result<FlatGroupsView> {
+pub fn build_view(conn: &rusqlite::Connection) -> anyhow::Result<FlatGroupsView> {
     Ok(build_view_with_frames(conn)?.0)
 }
 
 /// Each group's frames, by UUID: the flats its measured sessions combine.
-pub(crate) type FrameGroups = HashMap<String, String>;
+pub type FrameGroups = HashMap<String, String>;
 
 /// [`build_view`], with the key of the group each measured flat is in.
-pub(crate) fn build_view_with_frames(
+pub fn build_view_with_frames(
     conn: &rusqlite::Connection,
 ) -> anyhow::Result<(FlatGroupsView, FrameGroups)> {
     let mut frame_groups = FrameGroups::new();
@@ -940,7 +935,7 @@ pub struct FlatGroupsQuery {
 /// Each group's own key, and each of its sessions and response keys, to
 /// the group's key: how a key a link carries finds its group after a
 /// regroup, as the Calibration page finds it.
-pub(crate) fn aliases_of(view: &FlatGroupsView) -> HashMap<String, String> {
+pub fn aliases_of(view: &FlatGroupsView) -> HashMap<String, String> {
     let mut aliases = HashMap::new();
     for rig in &view.rigs {
         for family in &rig.families {
@@ -972,7 +967,7 @@ pub(crate) fn aliases_of(view: &FlatGroupsView) -> HashMap<String, String> {
 /// The browser's sessions of the group `key` names, by its key or one of
 /// its sessions or response keys, as [`aliases_of`] finds it; none when no
 /// group answers to it.
-pub(crate) fn group_sessions(
+pub fn group_sessions(
     conn: &rusqlite::Connection,
     key: &str,
 ) -> anyhow::Result<Option<BTreeSet<String>>> {
@@ -1011,7 +1006,7 @@ pub struct SessionPlace {
 
 /// [`SessionPlace`] of the browser's session `session`: its flats planned
 /// as the background pass plans sessions, as though none were kept out.
-pub(crate) fn place_of(conn: &rusqlite::Connection, session: &str) -> anyhow::Result<SessionPlace> {
+pub fn place_of(conn: &rusqlite::Connection, session: &str) -> anyhow::Result<SessionPlace> {
     let browsed = psf_stacking::calibration::browse::library_frames(conn)?;
     let wanted: HashSet<&str> = browsed
         .frames
@@ -1073,10 +1068,10 @@ pub struct PlaceQuery {
 /// night and angle a flat session would take among the groups, so a link
 /// to a group by a session no group holds now still finds one.
 pub async fn get_session_place(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Query(query): Query<PlaceQuery>,
 ) -> Result<Json<ApiResponse<SessionPlace>>, AppError> {
-    let path = ctx.database_path.clone();
+    let path = ctx.catalog().database_path.clone();
     let place = tokio::task::spawn_blocking(move || {
         let conn = read_only(&path)?;
         place_of(&conn, &query.session).map_err(AppError::db)
@@ -1089,24 +1084,18 @@ pub async fn get_session_place(
 /// `GET /api/db/{db}/calibrations/flat-groups` — every rig's flat groups,
 /// splits, change events and angle term, from what the background pass
 /// measured. Reads no pixels.
-pub async fn get_flat_groups(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_flat_groups<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<FlatGroupsQuery>,
 ) -> Result<Json<ApiResponse<FlatGroupsView>>, AppError> {
     let scope = match query.project {
-        Some(project) => Some(
-            psf_guard_calibration::scope::scope_for(
-                &state,
-                &(std::sync::Arc::clone(&ctx.0)
-                    as std::sync::Arc<dyn psf_guard_stack_preview::catalog::StackCatalog>),
-                project,
-            )
-            .await?,
-        ),
+        Some(project) => {
+            Some(crate::scope::scope_for(&state, &ctx.stack_catalog(), project).await?)
+        }
         None => None,
     };
-    let path = ctx.database_path.clone();
+    let path = ctx.catalog().database_path.clone();
     let view = tokio::task::spawn_blocking(move || {
         let conn = read_only(&path)?;
         let view = build_view(&conn).map_err(AppError::db)?;
@@ -1217,8 +1206,8 @@ pub fn render_ratio(spec: &RatioSpec, output: &std::path::Path) -> anyhow::Resul
         .map_err(|error| anyhow::anyhow!("writing {}: {error}", output.display()))
 }
 
-fn ratio_job(ctx: &DatabaseContext, query: &RatioQuery) -> Result<GenJob, AppError> {
-    let conn = read_only(&ctx.database_path)?;
+fn ratio_job(ctx: &dyn StackCatalog, query: &RatioQuery) -> Result<CalibrationPreview, AppError> {
+    let conn = read_only(&ctx.catalog().database_path)?;
     let rows = store::load_responses(&conn).map_err(AppError::db)?;
     let find = |key: &str| {
         rows.iter()
@@ -1228,6 +1217,7 @@ fn ratio_job(ctx: &DatabaseContext, query: &RatioQuery) -> Result<GenJob, AppErr
     };
     let (earlier, later) = (find(&query.earlier)?, find(&query.later)?);
     let dir = ctx
+        .catalog()
         .cache()
         .ensure_category_dir(flat_groups::CACHE_CATEGORY)
         .map_err(AppError::db)?;
@@ -1238,6 +1228,7 @@ fn ratio_job(ctx: &DatabaseContext, query: &RatioQuery) -> Result<GenJob, AppErr
         ));
     }
     let folder = ctx
+        .catalog()
         .cache()
         .ensure_category_dir(CALIBRATION_PREVIEWS)
         .map_err(AppError::db)?;
@@ -1256,25 +1247,24 @@ fn ratio_job(ctx: &DatabaseContext, query: &RatioQuery) -> Result<GenJob, AppErr
     .iter()
     .map(|b| format!("{b:02x}"))
     .collect();
-    Ok(GenJob {
+    Ok(CalibrationPreview {
         cache_path: folder.join(format!("{key}.png")),
         fits_path: source,
-        kind: GenKind::FlatRatio(Box::new(RatioSpec {
+        picture: CalibrationPicture::FlatRatio(Box::new(RatioSpec {
             dir,
             earlier,
             later,
             stretch,
         })),
-        encoding: psf_guard_core::preview_format::PreviewEncoding::png(),
     })
 }
 
 /// `GET /api/db/{db}/calibrations/flat-groups/ratio?earlier=&later=` — the
 /// later session divided by the earlier, the picture when it is ready, 202
 /// while it is queued. Never drawn in the request.
-pub async fn get_ratio_picture(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_ratio_picture<H: CalibrationHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<RatioQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
@@ -1282,10 +1272,7 @@ pub async fn get_ratio_picture(
     let (status, cache_path) = tokio::task::spawn_blocking(move || {
         let job = ratio_job(&ctx, &query)?;
         let cache_path = job.cache_path.clone();
-        Ok::<_, AppError>((
-            crate::server::preview_queue::generation_status(&state, job),
-            cache_path,
-        ))
+        Ok::<_, AppError>((state.calibration_preview_status(job), cache_path))
     })
     .await
     .map_err(|error| AppError::InternalError(format!("queueing the picture: {error}")))??;
@@ -1302,11 +1289,11 @@ pub async fn get_ratio_picture(
 
 /// The queued job for a ratio picture, for the shared status poll.
 pub fn status_job(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     earlier: String,
     later: String,
     stretch: Option<RatioStretch>,
-) -> Result<GenJob, AppError> {
+) -> Result<CalibrationPreview, AppError> {
     ratio_job(
         ctx,
         &RatioQuery {
@@ -1318,7 +1305,7 @@ pub fn status_job(
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub mod tests {
     use super::*;
     use psf_stacking::test_support::write_frame;
     use psf_stacking::test_support::{RulesInForce, POLICY_LOCK};
@@ -1377,7 +1364,7 @@ pub(crate) mod tests {
     }
 
     /// Mornings of three flats each, measured apart by `differ`.
-    pub(crate) fn catalog_of(
+    pub fn catalog_of(
         dir: &std::path::Path,
         mornings: &[&str],
         differ: impl Fn(&store::ResponseRow, &store::ResponseRow) -> f64,

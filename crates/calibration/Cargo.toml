@@ -17,9 +17,11 @@ psf-guard-core = { path = "../core" }
 psf-guard-quality = { path = "../quality" }
 psf-guard-stack-preview = { path = "../stack-preview" }
 psf-stacking = { path = "../psf-stacking", features = ["ts"] }
+seiza-calibration.workspace = true
 anyhow = "1.0"
 axum = { version = "0.8", features = ["multipart", "macros"] }
 chrono = { version = "0.4", features = ["serde"] }
+image = "0.25"
 rayon = "1"
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1.0", features = ["derive", "rc"] }

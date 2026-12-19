@@ -17,6 +17,8 @@ use psf_stacking::concurrency::{Priority, WorkerLease, WorkerPolicy};
 use rusqlite::Connection;
 
 use crate::host::{CalibrationHost, CalibrationJobs};
+use crate::preview::CalibrationPreview;
+use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
 
 /// A test server with catalogs by id.
 pub struct TestHost {
@@ -28,6 +30,8 @@ pub struct TestHost {
     pub watched: Mutex<Vec<CatalogKey>>,
     /// The catalogs whose frame sites were queued for reading, in order.
     pub frame_sites_queued: Mutex<Vec<CatalogKey>>,
+    /// The calibration pictures asked for, in order. None is drawn.
+    pub previews: Mutex<Vec<CalibrationPreview>>,
 }
 
 impl TestHost {
@@ -41,6 +45,7 @@ impl TestHost {
             shutdown: Arc::default(),
             watched: Mutex::default(),
             frame_sites_queued: Mutex::default(),
+            previews: Mutex::default(),
         }
     }
 
@@ -65,6 +70,7 @@ impl TestHost {
             shutdown: Arc::default(),
             watched: Mutex::default(),
             frame_sites_queued: Mutex::default(),
+            previews: Mutex::default(),
         })
     }
 }
@@ -156,5 +162,16 @@ impl CalibrationHost for TestHost {
 
     fn queue_frame_sites(self: &Arc<Self>, key: &CatalogKey) {
         self.frame_sites_queued.lock().unwrap().push(key.clone());
+    }
+
+    fn calibration_preview_status(
+        self: &Arc<Self>,
+        preview: CalibrationPreview,
+    ) -> GenerationStatus {
+        self.previews.lock().unwrap().push(preview);
+        GenerationStatus {
+            state: GenerationState::Generating,
+            error: None,
+        }
     }
 }

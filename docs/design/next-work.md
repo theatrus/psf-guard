@@ -696,8 +696,14 @@ the stack-preview crate's `RouteCatalog`, and its tests run on a
 Flat measuring (`flat_measure`) followed. It queues frame-site reads,
 which belong to the catalog group, through `CalibrationHost::queue_frame_sites`.
 Its test flat library is in `test_library` for the server's route tests,
-which stay in the server as `flat_measure_tests.rs`. `flat_group_use`,
-`flat_choices`, `flat_groups`, `calibration_duplicates`,
+which stay in the server as `flat_measure_tests.rs`.
+
+The flat group views (`flat_groups`) and what each group feeds
+(`flat_group_use`) moved together, since the second's tests build on the
+first's. A ratio picture is a `preview::CalibrationPreview`: the crate
+asks for its status through `CalibrationHost::calibration_preview_status`,
+which queues it, and the server's preview queue draws it through one
+`GenKind::Calibration` variant. `flat_choices`, `calibration_duplicates`,
 `calibration_browser` and `calibration_settings` come next.
 
 ### Split `crates/core` into domain crates

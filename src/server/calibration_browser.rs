@@ -134,7 +134,7 @@ impl ListQuery {
                         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
                             | rusqlite::OpenFlags::SQLITE_OPEN_URI,
                     )?;
-                crate::server::flat_groups::group_sessions(&conn, &group)
+                psf_guard_calibration::flat_groups::group_sessions(&conn, &group)
             })
             .await
             .map_err(joined)?
@@ -646,7 +646,7 @@ pub enum StatusItem {
     Ratio {
         earlier: String,
         later: String,
-        stretch: Option<crate::server::flat_groups::RatioStretch>,
+        stretch: Option<psf_guard_calibration::flat_groups::RatioStretch>,
     },
 }
 
@@ -662,7 +662,7 @@ enum Resolved {
     Ratio(
         String,
         String,
-        Option<crate::server::flat_groups::RatioStretch>,
+        Option<psf_guard_calibration::flat_groups::RatioStretch>,
     ),
 }
 
@@ -752,7 +752,14 @@ pub async fn post_generation_status(
                         .ok_or(AppError::NotFound)
                         .and_then(|master| master_job(&ctx, &master, &display)),
                     Resolved::Ratio(earlier, later, stretch) => {
-                        crate::server::flat_groups::status_job(&ctx, earlier, later, stretch)
+                        psf_guard_calibration::flat_groups::status_job(
+                            &(Arc::clone(&ctx)
+                                as Arc<dyn psf_guard_stack_preview::catalog::StackCatalog>),
+                            earlier,
+                            later,
+                            stretch,
+                        )
+                        .map(Into::into)
                     }
                 };
                 match job {

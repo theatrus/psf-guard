@@ -96,7 +96,7 @@ fn read_headers(cache_dir: &FsPath, project: i32) -> BTreeMap<i32, KeptHeader> {
     std::fs::read(headers_path(cache_dir, project))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<KeptHeaders>(&bytes).ok())
-        .filter(|kept| kept.version == env!("CARGO_PKG_VERSION"))
+        .filter(|kept| kept.version == psf_guard_core::VERSION)
         .map(|kept| kept.lights)
         .unwrap_or_default()
 }
@@ -137,7 +137,7 @@ pub fn write_headers(
 ) -> anyhow::Result<()> {
     let path = headers_path(cache_dir, project);
     let bytes = serde_json::to_vec(&KeptHeaders {
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: psf_guard_core::VERSION.to_string(),
         lights,
     })?;
     // Judging a project again, as after the library is graded again, reads

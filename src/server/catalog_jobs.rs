@@ -24,7 +24,6 @@ pub struct CatalogJobRegistry {
     pub(crate) target_positions: CatalogJobs<crate::server::target_positions::TargetPositions>,
     pub(crate) quality_scans: CatalogJobs<crate::server::quality_scans::QualityScans>,
     pub(crate) calibration: psf_guard_calibration::host::CalibrationJobs<AppState>,
-    pub(crate) flat_group_use: CatalogJobs<crate::server::flat_group_use::FlatGroupUse>,
     pub(crate) arrivals: CatalogJobs<crate::server::quality_arrival::Arrivals>,
     pub(crate) alerts: CatalogJobs<crate::server::alerts::Alerts>,
     pub(crate) catalog_upkeep: CatalogJobs<crate::server::catalog_upkeep::CatalogUpkeep>,

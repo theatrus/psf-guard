@@ -429,7 +429,7 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
   scope grows as headers arrive. A project's read stops once no view has
   asked for its scope for a minute. Its row, **Reading light headers**,
   is a person's: a view asked for it.
-- What the flat groups feed (`flat_group_use.rs`) is one runner per
+- What the flat groups feed (`psf_guard_calibration::flat_group_use`) is one runner per
   catalog, with a growing wait after a failed refresh. Its row, **Working
   out what the flat groups feed**, is automatic.
 - Flat measuring, frame sites, the duplicate check, reject removal,

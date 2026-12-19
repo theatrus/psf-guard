@@ -69,7 +69,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/calibrations/flat-groups",
-            get(flat_groups::get_flat_groups),
+            get(psf_guard_calibration::flat_groups::get_flat_groups::<AppState>),
         )
         .route(
             "/calibrations/flat-measure",
@@ -82,15 +82,15 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         .route("/calibrations/frame-sites", get(frame_sites::get_status))
         .route(
             "/calibrations/flat-groups/ratio",
-            get(flat_groups::get_ratio_picture),
+            get(psf_guard_calibration::flat_groups::get_ratio_picture::<AppState>),
         )
         .route(
             "/calibrations/flat-groups/use",
-            get(flat_group_use::get_flat_group_use),
+            get(psf_guard_calibration::flat_group_use::get_flat_group_use::<AppState>),
         )
         .route(
             "/calibrations/flat-groups/place",
-            get(flat_groups::get_session_place),
+            get(psf_guard_calibration::flat_groups::get_session_place),
         )
         .route(
             "/calibrations/flat-groups/overrides",

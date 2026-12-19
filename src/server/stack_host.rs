@@ -560,4 +560,11 @@ impl psf_guard_calibration::host::CalibrationHost for AppState {
     fn queue_frame_sites(self: &Arc<Self>, key: &psf_guard_core::catalog::CatalogKey) {
         crate::server::frame_sites::queue(self, key);
     }
+
+    fn calibration_preview_status(
+        self: &Arc<Self>,
+        preview: psf_guard_calibration::preview::CalibrationPreview,
+    ) -> psf_guard_core::preview_generation::GenerationStatus {
+        crate::server::preview_queue::generation_status(self, preview.into())
+    }
 }
