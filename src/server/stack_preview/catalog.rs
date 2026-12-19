@@ -52,7 +52,7 @@ pub trait StackCatalog: Send + Sync + 'static {
     >;
     /// The spatial metrics measured on the catalog's frames.
     fn spatial_metrics(&self) -> &crate::server::spatial_scan::SharedSpatialStore;
-    /// The WBPP run under way in the catalog, with its process id.
+    /// The outside stacking run under way in the catalog, with its process id.
     fn running_wbpp_request(
         &self,
     ) -> Option<(crate::server::wbpp_run::StartWbppRunRequest, Option<u32>)>;
