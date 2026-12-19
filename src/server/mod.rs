@@ -61,6 +61,7 @@ pub mod processing_setups;
 pub mod project_removal;
 pub mod quality_arrival;
 pub mod quality_backfill;
+pub mod quality_scan_work;
 pub mod quality_scans;
 pub mod reject_removal;
 pub mod remote_sync;

@@ -1897,17 +1897,17 @@ pub(super) fn quality_results(
             let mapped_source = mapped_sources.get(&image.id);
             let mapped_source_revision = mapped_sources.quality_revision(image.id);
             let framing = framing_by_image.get(&image.id).copied().unwrap_or_default();
-            crate::server::handlers::merge_spatial_metrics(
+            crate::server::quality_scan_work::merge_spatial_metrics(
                 &mut value,
                 ctx.spatial_metrics(),
                 &image.metadata,
                 mapped_source_revision,
             );
-            crate::server::handlers::merge_astrometry_metrics(
+            crate::server::quality_scan_work::merge_astrometry_metrics(
                 &mut value,
                 ctx.catalog().cache_dir_path.as_path(),
                 ctx.astrometry_evidence(),
-                crate::server::handlers::SolvedLight {
+                crate::server::quality_scan_work::SolvedLight {
                     metadata_json: &image.metadata,
                     expected_target: framing.expected,
                     // A frame shot off the planned rotation is flagged
@@ -1917,7 +1917,7 @@ pub(super) fn quality_results(
                     mapped_source_invalid: mapped_sources.is_invalid(image.id),
                 },
             );
-            entries.push(crate::server::handlers::stored_entry_for(
+            entries.push(crate::server::quality_scan_work::stored_entry_for(
                 ctx.spatial_metrics(),
                 image.id,
                 &image.metadata,
@@ -1925,7 +1925,11 @@ pub(super) fn quality_results(
             ));
             metrics.push(value);
         }
-        crate::server::handlers::merge_photometric_signals(&mut metrics, &entries, session_gap);
+        crate::server::quality_scan_work::merge_photometric_signals(
+            &mut metrics,
+            &entries,
+            session_gap,
+        );
         let (sequences, rollup) = analyzer.analyze_with_target_filter_rollup(
             &metrics,
             target_id,

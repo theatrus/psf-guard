@@ -672,7 +672,7 @@ pub(super) fn run_import_blocking(
 /// metadata JSON as read, mapped source revision)`. The patch fills only missing keys — a measured
 /// N.I.N.A. value is never overwritten — and a row that changed since it was
 /// read is left alone.
-pub(super) fn fill_missing_star_metadata(
+pub(crate) fn fill_missing_star_metadata(
     ctx: &DatabaseContext,
     pending: &[(i32, String, String, Option<String>)],
 ) -> usize {

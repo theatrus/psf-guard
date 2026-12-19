@@ -1,6 +1,7 @@
 use crate::nina_metadata::filename_from_metadata;
 use crate::server::frame_files::*;
 use crate::server::image_artifacts::*;
+use crate::server::quality_scan_work::*;
 pub use annotated::{
     get_annotated_image, get_psf_visualization, post_generation_status, GenStatusItem,
     GenerationStatusBatch, GenerationStatusRequest, PsfMultiOptions,
@@ -23,7 +24,7 @@ pub use export_routes::{
 pub use image_files::{get_image_preview, get_image_stars, get_image_window};
 use image_routes::apply_grades;
 pub use image_routes::{batch_update_image_grades, get_image, get_images, update_image_grade};
-use import_routes::{fill_missing_star_metadata, sanitize_file_stem, unique_db_file};
+pub(crate) use import_routes::fill_missing_star_metadata;
 pub use import_routes::{
     get_autoimport_status, get_import_folders, get_import_progress, run_autoimport_now,
     start_import_route, stop_import_route, ImportFolder,
@@ -31,15 +32,10 @@ pub use import_routes::{
 pub(crate) use import_routes::{
     run_import, spawn_import_job, spawn_import_job_with_trigger, spawn_quality_backfill,
 };
+use import_routes::{sanitize_file_stem, unique_db_file};
 pub use newest_lights::get_newest_lights;
 pub use overview::{get_overall_stats, get_projects_overview, get_targets_overview};
-#[cfg(test)]
-use quality_scan_routes::quality_scan_source;
 pub use quality_scan_routes::{get_spatial_scan_progress, start_spatial_scan};
-pub(crate) use quality_scan_routes::{
-    matching_pixel_analysis, merge_astrometry_metrics, merge_photometric_signals,
-    merge_spatial_metrics, row_facts, scan_target, stored_entry_for, SolvedLight,
-};
 pub use sequence::{analyze_sequence, get_image_quality};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

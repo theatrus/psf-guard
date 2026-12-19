@@ -1471,7 +1471,12 @@ mod tests {
         let mut metrics =
             crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
 
-        crate::server::handlers::merge_spatial_metrics(&mut metrics, &store, metadata, None);
+        crate::server::quality_scan_work::merge_spatial_metrics(
+            &mut metrics,
+            &store,
+            metadata,
+            None,
+        );
 
         assert_eq!(metrics.star_count, Some(416.0));
         // Still recorded as a scan, with no count: the set's source holds.
@@ -1513,7 +1518,12 @@ mod tests {
         let mut metrics =
             crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
 
-        crate::server::handlers::merge_spatial_metrics(&mut metrics, &store, metadata, None);
+        crate::server::quality_scan_work::merge_spatial_metrics(
+            &mut metrics,
+            &store,
+            metadata,
+            None,
+        );
 
         // The count scores; HocusFocus's HFR, on its own scale, does not.
         assert_eq!(
@@ -1668,7 +1678,12 @@ mod tests {
         let mut metrics =
             crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
 
-        crate::server::handlers::merge_spatial_metrics(&mut metrics, &store, metadata, None);
+        crate::server::quality_scan_work::merge_spatial_metrics(
+            &mut metrics,
+            &store,
+            metadata,
+            None,
+        );
 
         assert_eq!(
             metrics.scan_stars,
@@ -1684,7 +1699,12 @@ mod tests {
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.98,"FWHM":"NaN"}"#;
         let mut metrics =
             crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
-        crate::server::handlers::merge_spatial_metrics(&mut metrics, &store, metadata, None);
+        crate::server::quality_scan_work::merge_spatial_metrics(
+            &mut metrics,
+            &store,
+            metadata,
+            None,
+        );
         assert_eq!(metrics.scan_stars, None);
     }
 
@@ -1700,7 +1720,12 @@ mod tests {
         let mut metrics =
             crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
 
-        crate::server::handlers::merge_spatial_metrics(&mut metrics, &store, metadata, None);
+        crate::server::quality_scan_work::merge_spatial_metrics(
+            &mut metrics,
+            &store,
+            metadata,
+            None,
+        );
 
         assert_eq!(metrics.star_count, Some(260.0));
         assert_eq!(
@@ -1723,7 +1748,12 @@ mod tests {
         let mut metrics =
             crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
 
-        crate::server::handlers::merge_spatial_metrics(&mut metrics, &store, metadata, None);
+        crate::server::quality_scan_work::merge_spatial_metrics(
+            &mut metrics,
+            &store,
+            metadata,
+            None,
+        );
 
         assert_eq!(metrics.star_count, None);
         assert_eq!(metrics.scan_stars.unwrap().star_count, Some(450.0));
@@ -1775,7 +1805,12 @@ mod tests {
         let mut metrics =
             crate::sequence_analysis::extract_metrics_from_metadata(7, metadata, None);
         assert_eq!(metrics.snr, None);
-        crate::server::handlers::merge_spatial_metrics(&mut metrics, &store, metadata, None);
+        crate::server::quality_scan_work::merge_spatial_metrics(
+            &mut metrics,
+            &store,
+            metadata,
+            None,
+        );
         assert_eq!(metrics.snr, Some(1.0e7));
 
         // A value the capture software recorded wins.
@@ -1784,7 +1819,12 @@ mod tests {
             r#"{"FileName":"light.fits","SNR":42.0}"#,
             None,
         );
-        crate::server::handlers::merge_spatial_metrics(&mut recorded, &store, metadata, None);
+        crate::server::quality_scan_work::merge_spatial_metrics(
+            &mut recorded,
+            &store,
+            metadata,
+            None,
+        );
         assert_eq!(recorded.snr, Some(42.0));
     }
 

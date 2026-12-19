@@ -14,7 +14,7 @@
 //! target being scanned goes back to the front. A person's scans still run.
 //!
 //! The runner gathers the frames that need computing (see
-//! [`crate::server::handlers::scan_target`]), so a request only checks that
+//! [`crate::server::quality_scan_work::scan_target`]), so a request only checks that
 //! its target exists, and returns at once.
 
 use std::collections::VecDeque;
@@ -340,7 +340,7 @@ fn hold_shutdown(
 
 fn run_person_scan(state: &Arc<AppState>, scan: PersonScan, stop: &Stop) {
     let _shutdown_hold = hold_shutdown(state, &scan.ctx, scan.request.target_id);
-    let outcome = crate::server::handlers::scan_target(
+    let outcome = crate::server::quality_scan_work::scan_target(
         state,
         &scan.ctx,
         &scan.request,
@@ -379,7 +379,7 @@ fn run_analysis_target(state: &Arc<AppState>, job: &Job, target: AnalysisTarget,
         force_satellites: false,
         fill_metadata: Some(fill_metadata),
     };
-    let outcome = crate::server::handlers::scan_target(
+    let outcome = crate::server::quality_scan_work::scan_target(
         state,
         ctx,
         &request,
