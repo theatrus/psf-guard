@@ -14,6 +14,7 @@ use crate::commands::reject_archive;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use psf_stacking::directory_tree::DirectoryTree;
+use psf_stacking::ts_schema::has_column;
 use rusqlite::{
     params, types::Value as SqlValue, Connection, OptionalExtension, Transaction,
     TransactionBehavior,
@@ -196,17 +197,6 @@ fn table_exists(conn: &Connection, table: &str) -> bool {
         |row| row.get::<_, bool>(0),
     )
     .unwrap_or(false)
-}
-
-fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
-    conn.prepare(&format!("PRAGMA table_info(\"{table}\")"))
-        .and_then(|mut statement| {
-            let names = statement
-                .query_map([], |row| row.get::<_, String>(1))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(names.iter().any(|name| name.eq_ignore_ascii_case(column)))
-        })
-        .unwrap_or(false)
 }
 
 /// GUIDs of every removed frame, including frames removed with their
@@ -2367,8 +2357,7 @@ mod tests {
         // The same file arriving again is known, not a new frame.
         let again = images.join("M31/2026-10-01/LIGHT/M31_L_001.fits");
         std::fs::write(&again, vec![7u8; 1000]).unwrap();
-        let known =
-            crate::commands::import::known_files(&c.conn, std::slice::from_ref(&again)).unwrap();
+        let known = crate::known_files::known_files(&c.conn, std::slice::from_ref(&again)).unwrap();
         assert!(known.contains(&again));
         let tree = DirectoryTree::build_multiple(&[images.as_path()]).unwrap();
         assert!(tree.find_file("M31_L_002.fits").is_none());

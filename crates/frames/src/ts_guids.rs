@@ -40,12 +40,7 @@ pub struct GuidGap {
 }
 
 fn has_guid_column(conn: &Connection, table: &str) -> bool {
-    conn.prepare(&format!("PRAGMA table_info({table})"))
-        .and_then(|mut stmt| {
-            let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
-            Ok(rows.flatten().any(|name| name.eq_ignore_ascii_case("guid")))
-        })
-        .unwrap_or(false)
+    psf_stacking::ts_schema::has_column(conn, table, "guid")
 }
 
 /// How many rows in each GUID table lack one. A table without the column

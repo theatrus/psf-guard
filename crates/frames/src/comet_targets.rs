@@ -48,7 +48,7 @@ pub struct TargetComet {
 /// The key a target's mark is stored under: its GUID, or its row id in a
 /// catalog whose targets have none.
 pub fn target_key(conn: &Connection, target_id: i32) -> Result<String, AppError> {
-    let has_guid = crate::renamed_lights::has_column(conn, "target", "guid");
+    let has_guid = psf_stacking::ts_schema::has_column(conn, "target", "guid");
     let sql = if has_guid {
         "SELECT guid FROM target WHERE Id=?1"
     } else {

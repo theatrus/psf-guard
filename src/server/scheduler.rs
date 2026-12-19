@@ -4,6 +4,7 @@ use axum::{
     extract::{Path, State},
     Json,
 };
+use psf_stacking::ts_schema::has_column;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -200,15 +201,6 @@ pub(crate) fn project_scheduling_flags(
         Ok((row.get(0)?, (row.get(1)?, row.get::<_, i32>(2)? != 0)))
     })?;
     rows.collect()
-}
-
-fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
-    conn.prepare(&format!("PRAGMA table_info({table})"))
-        .and_then(|mut stmt| {
-            let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
-            Ok(rows.flatten().any(|name| name.eq_ignore_ascii_case(column)))
-        })
-        .unwrap_or(false)
 }
 
 fn project_details(

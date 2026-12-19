@@ -316,7 +316,7 @@ fn enrich_astrometry_for_regrade(
     records: &mut [FrameRecord],
     options: &ScreenOptions,
 ) -> Result<()> {
-    use crate::commands::sync::resolve_db_path;
+    use psf_guard_core::db_registry::resolve_db_path;
     use psf_guard_core::db_registry::DbRegistry;
     use psf_stacking::db::Database;
     use rusqlite::Connection;
@@ -460,7 +460,7 @@ fn enrich_astrometry_for_regrade(
 /// and Accepted frames are regraded, since a wrongly Accepted occluded frame
 /// is exactly the case this screening exists for.
 fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions) -> Result<()> {
-    use crate::commands::sync::resolve_db_path;
+    use psf_guard_core::db_registry::resolve_db_path;
     use psf_guard_core::db_registry::DbRegistry;
     use psf_stacking::db::Database;
     use psf_stacking::models::GradingStatus;

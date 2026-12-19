@@ -32,7 +32,7 @@ pub(super) fn run_astrobin_csv(args: AstrobinCsvArgs) -> Result<()> {
         None => DbRegistry::default_path().context("resolving default registry path")?,
     };
     let reg = DbRegistry::load_or_init(&registry_path).ok();
-    let db_path = psf_guard_frames::commands::sync::resolve_db_path(reg.as_ref(), &db)?;
+    let db_path = psf_guard_core::db_registry::resolve_db_path(reg.as_ref(), &db)?;
     let mut ids = reg
         .as_ref()
         .and_then(|r| r.astrobin.clone())
@@ -133,7 +133,7 @@ pub(super) fn run_remove_imported(
         None => DbRegistry::default_path().context("resolving default registry path")?,
     };
     let reg = DbRegistry::load_or_init(&registry_path).ok();
-    let db_path = psf_guard_frames::commands::sync::resolve_db_path(reg.as_ref(), &db)?;
+    let db_path = psf_guard_core::db_registry::resolve_db_path(reg.as_ref(), &db)?;
     let mut conn = Connection::open_with_flags(
         &db_path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI,
@@ -185,7 +185,7 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
         None => DbRegistry::default_path().context("resolving default registry path")?,
     };
     let reg = DbRegistry::load_or_init(&registry_path).ok();
-    let db_path = psf_guard_frames::commands::sync::resolve_db_path(reg.as_ref(), &db)?;
+    let db_path = psf_guard_core::db_registry::resolve_db_path(reg.as_ref(), &db)?;
     // Image dirs: explicit flag > registry entry.
     let dirs = match image_dirs {
         Some(dirs) if !dirs.is_empty() => dirs,
@@ -460,11 +460,12 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
         stack_dir,
         cache_dir,
     } = args;
+    use psf_guard_core::db_registry::resolve_db_path;
     use psf_guard_core::db_registry::DbRegistry;
     use psf_guard_frames::commands::import::{
         collect_image_files, import_frames, print_outcome, scan_frames, ImportOptions,
     };
-    use psf_guard_frames::commands::sync::{require_pull_capable, resolve_db_path};
+    use psf_guard_frames::commands::sync::require_pull_capable;
     use rusqlite::OpenFlags;
     use std::path::PathBuf;
 

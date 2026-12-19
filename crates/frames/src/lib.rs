@@ -10,6 +10,7 @@ pub mod comet_targets;
 pub mod commands;
 pub mod frame_derivatives;
 pub mod imported_copies;
+pub mod known_files;
 pub mod pixinsight;
 pub mod remote_audit;
 pub mod remote_mappings;

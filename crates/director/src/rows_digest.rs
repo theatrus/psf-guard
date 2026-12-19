@@ -16,7 +16,6 @@
 //! project's state and priority, a target's active switch and the
 //! scheduling limits, which other PSF Guard settings write.
 
-use super::import_drafts;
 use psf_guard_director_meta::Uuid;
 use rusqlite::{types::Value, Connection};
 use sha2::{Digest, Sha256};
@@ -32,7 +31,7 @@ pub fn project_digests(
 ) -> rusqlite::Result<HashMap<Uuid, String>> {
     // Columns that arrived with later Target Scheduler schemas.
     let column = |table: &str, name: &str, alias: &str| {
-        if import_drafts::has_column(connection, table, name) {
+        if psf_stacking::ts_schema::has_column(connection, table, name) {
             format!("{alias}.{name}")
         } else {
             "NULL".to_owned()

@@ -16,6 +16,7 @@ use psf_guard_director_meta::{
     framing::FramingDraft,
     plan::{Contribution, Goal, Objective, PlanDraft, TemplateChoice},
 };
+use psf_stacking::ts_schema::has_column;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 
@@ -36,12 +37,6 @@ struct SourceTarget {
     name: String,
     center: IcrsPosition,
     rotation_degrees: f64,
-}
-
-pub fn has_column(connection: &Connection, table: &str, column: &str) -> bool {
-    connection
-        .prepare(&format!("SELECT {column} FROM {table} LIMIT 0"))
-        .is_ok()
 }
 
 fn source_priority(connection: &Connection, project_row: i64) -> Result<u32, StoreError> {

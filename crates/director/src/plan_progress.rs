@@ -255,20 +255,21 @@ fn frames_of(path: &str, project: Uuid, read: &RigRead) -> rusqlite::Result<Coun
     let Some((row_id, name, state)) = row else {
         return Ok(Counted::default());
     };
-    let plan_guid = if import_drafts::has_column(&connection, "exposureplan", "guid") {
+    let plan_guid = if psf_stacking::ts_schema::has_column(&connection, "exposureplan", "guid") {
         "e.guid"
     } else {
         "NULL"
     };
-    let template_guid = if import_drafts::has_column(&connection, "exposuretemplate", "guid") {
-        "x.guid"
-    } else {
-        "NULL"
-    };
+    let template_guid =
+        if psf_stacking::ts_schema::has_column(&connection, "exposuretemplate", "guid") {
+            "x.guid"
+        } else {
+            "NULL"
+        };
     // Rejected frames name their exposure plan from Target Scheduler 5 on.
     let mut rejected: BTreeMap<i64, i64> = BTreeMap::new();
-    if import_drafts::has_column(&connection, "acquiredimage", "exposureId")
-        && import_drafts::has_column(&connection, "acquiredimage", "gradingStatus")
+    if psf_stacking::ts_schema::has_column(&connection, "acquiredimage", "exposureId")
+        && psf_stacking::ts_schema::has_column(&connection, "acquiredimage", "gradingStatus")
     {
         let mut statement = connection.prepare(
             "SELECT exposureId, COUNT(*) FROM acquiredimage
@@ -283,7 +284,7 @@ fn frames_of(path: &str, project: Uuid, read: &RigRead) -> rusqlite::Result<Coun
         }
     }
     // Rejects removed from the catalog still count as rejected.
-    if import_drafts::has_column(&connection, "psf_guard_removed_image", "exposure_id") {
+    if psf_stacking::ts_schema::has_column(&connection, "psf_guard_removed_image", "exposure_id") {
         let mut statement = connection.prepare(
             "SELECT exposure_id, COUNT(*) FROM psf_guard_removed_image
              WHERE project_id = ?1 AND exposure_id IS NOT NULL GROUP BY exposure_id",

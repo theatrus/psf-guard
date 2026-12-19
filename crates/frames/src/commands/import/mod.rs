@@ -21,9 +21,11 @@
 pub mod grouping;
 pub mod wbpp_masters;
 
+use crate::known_files::existing_basenames;
 use anyhow::{bail, Context, Result};
 use chrono::TimeZone;
 use grouping::{build_plan, ImportPlan, TemplateKey, DEFAULT_TIME_GAP_DAYS};
+use psf_guard_core::import_settings::IMPORTED_PROJECT_MARKER;
 use psf_guard_core::import_settings::{ImportScope, NewTargets};
 use psf_guard_core::scan_rules::{
     LeftOutReason, LightFilter, PathFilter, ScanRuleReport, WalkRootSkip,
@@ -129,40 +131,6 @@ impl Default for ImportOptions {
     }
 }
 
-/// Files the catalog already holds, so a caller can drop them before the
-/// header scan. A light is known by its basename; a calibration frame by its
-/// canonical path with an unchanged fingerprint. Both are the same tests
-/// `import_frames` applies afterwards, so dropping a file here changes the
-/// count of headers read, not what the run imports.
-pub fn known_files(conn: &Connection, files: &[PathBuf]) -> Result<HashSet<PathBuf>> {
-    let candidate_basenames: HashSet<String> = files
-        .iter()
-        .filter_map(|path| path.file_name())
-        .map(|name| name.to_string_lossy().to_lowercase())
-        .collect();
-    let mut existing = existing_basenames(conn, &candidate_basenames, true)?;
-    existing.extend(crate::frame_derivatives::recorded_file_names(conn)?);
-    let calibration = psf_stacking::calibration::known_calibration_fingerprints(conn)?;
-    let mut known = HashSet::new();
-    for path in files {
-        let basename = path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        if existing.contains(&basename) {
-            known.insert(path.clone());
-            continue;
-        }
-        if !calibration.is_empty() {
-            let (source_path, fingerprint) = psf_stacking::calibration::source_fingerprint(path);
-            if calibration.get(&source_path) == Some(&fingerprint) {
-                known.insert(path.clone());
-            }
-        }
-    }
-    Ok(known)
-}
-
 /// Frames from one rig the catalog does not know, left out of a run.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
 #[ts(rename = "ImportOtherRigSummary")]
@@ -195,11 +163,6 @@ pub struct UnmatchedSummary {
     /// The folders holding them, so a person can review and import them.
     pub folders: Vec<String>,
 }
-
-/// The start of the description `insert_project` gives every project an
-/// import creates. `remove_imported` finds them by it, and a run that does
-/// not create targets changes scheduling only in projects that carry it.
-pub const IMPORTED_PROJECT_MARKER: &str = "Imported by PSF Guard";
 
 /// Lights for an existing target in a project PSF Guard did not create,
 /// left out because the target has no exposure plan for their template and
@@ -1345,66 +1308,6 @@ fn attach_frames_to_target(
         }
     }
     Ok(attached)
-}
-
-/// Basenames (lowercased) of every FileName already present in the DB.
-fn existing_basenames(
-    conn: &Connection,
-    candidate_basenames: &HashSet<String>,
-    with_removed: bool,
-) -> Result<HashSet<String>> {
-    let mut set = HashSet::new();
-    if candidate_basenames.len() <= 16 {
-        let mut stmt =
-            conn.prepare("SELECT metadata FROM acquiredimage WHERE metadata LIKE ?1 ESCAPE '!'")?;
-        for candidate in candidate_basenames {
-            let pattern = format!("%{}%", escape_like(candidate));
-            let rows = stmt.query_map([pattern], |row| row.get::<_, String>(0))?;
-            for metadata in rows.flatten() {
-                add_metadata_basename(&mut set, &metadata);
-            }
-        }
-    } else {
-        let mut stmt = conn.prepare("SELECT metadata FROM acquiredimage")?;
-        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-        for metadata in rows.flatten() {
-            add_metadata_basename(&mut set, &metadata);
-        }
-    }
-    // A removed reject's file is known too, so importing or uploading it
-    // again does not bring the frame back as a new one.
-    if !with_removed {
-        return Ok(set);
-    }
-    set.extend(
-        crate::commands::reject_removal::removed_file_names(conn)?
-            .into_iter()
-            .filter(|name| candidate_basenames.contains(name)),
-    );
-    Ok(set)
-}
-
-fn add_metadata_basename(set: &mut HashSet<String>, metadata: &str) {
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(metadata)
-        && let Some(file_name) = value.get("FileName").and_then(|value| value.as_str())
-    {
-        // TS stores Windows paths; take the basename across either separator.
-        let basename = file_name
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or(file_name)
-            .to_lowercase();
-        if !basename.is_empty() {
-            set.insert(basename);
-        }
-    }
-}
-
-fn escape_like(value: &str) -> String {
-    value
-        .replace('!', "!!")
-        .replace('%', "!%")
-        .replace('_', "!_")
 }
 
 /// Pick (or create) the profile the imported rows belong to.
@@ -2595,7 +2498,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(again.derivatives.already_recorded, 1);
-        let known = known_files(&conn, &[copy_of(&raw, "_c", FrameKind::Calibrated).path]).unwrap();
+        let known = crate::known_files::known_files(
+            &conn,
+            &[copy_of(&raw, "_c", FrameKind::Calibrated).path],
+        )
+        .unwrap();
         assert_eq!(known.len(), 1);
     }
 
@@ -2636,12 +2543,19 @@ mod tests {
             .unwrap();
         assert_eq!(rows, 0);
         let paths: Vec<PathBuf> = files().into_iter().map(|frame| frame.path).collect();
-        assert_eq!(known_files(&conn, &paths).unwrap().len(), 3);
+        assert_eq!(
+            crate::known_files::known_files(&conn, &paths)
+                .unwrap()
+                .len(),
+            3
+        );
 
         // Allowed back, the next import adds the light again with its copies.
         let deletion = crate::commands::project_removal::deletions(&conn).unwrap()[0].id;
         assert!(crate::commands::project_removal::allow_back(&conn, deletion, 2).unwrap());
-        assert!(known_files(&conn, &paths).unwrap().is_empty());
+        assert!(crate::known_files::known_files(&conn, &paths)
+            .unwrap()
+            .is_empty());
         let back = import_frames(&mut conn, files(), &ImportOptions::default()).unwrap();
         assert_eq!((back.imported, back.derivatives.paired), (1, 2), "{back:?}");
     }

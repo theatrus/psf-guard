@@ -12,6 +12,7 @@
 
 use crate::commands::reject_archive;
 use anyhow::{Context, Result};
+use psf_stacking::ts_schema::has_column;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -91,17 +92,6 @@ fn table_exists(conn: &Connection, table: &str) -> bool {
         |row| row.get::<_, bool>(0),
     )
     .unwrap_or(false)
-}
-
-fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
-    conn.prepare(&format!("PRAGMA table_info(\"{table}\")"))
-        .and_then(|mut statement| {
-            let names = statement
-                .query_map([], |row| row.get::<_, String>(1))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(names.iter().any(|name| name.eq_ignore_ascii_case(column)))
-        })
-        .unwrap_or(false)
 }
 
 /// GUIDs of deleted projects not allowed back, lower case, so a catalog

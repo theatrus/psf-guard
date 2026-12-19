@@ -30,8 +30,8 @@ fn run_sync_remote(args: SyncRemoteArgs) -> Result<()> {
     use crate::server::sync_client::{
         print_remote_summary, sync_remote, RemoteDirection, RemoteSyncOptions,
     };
+    use psf_guard_core::db_registry::resolve_db_path;
     use psf_guard_core::db_registry::DbRegistry;
-    use psf_guard_frames::commands::sync::resolve_db_path;
 
     let direction = match direction.as_str() {
         "pull" => RemoteDirection::Pull,
@@ -362,8 +362,8 @@ pub(super) struct SyncPair {
 /// Resolve registry slugs or file paths, reject self-sync, and open one
 /// read-only source plus one existing read-write destination.
 pub(super) fn open_sync_pair(from: &str, to: &str, registry: Option<&str>) -> Result<SyncPair> {
+    use psf_guard_core::db_registry::resolve_db_path;
     use psf_guard_core::db_registry::DbRegistry;
-    use psf_guard_frames::commands::sync::resolve_db_path;
 
     let need_registry = !Path::new(from).is_file() || !Path::new(to).is_file();
     let registry_obj = if need_registry {

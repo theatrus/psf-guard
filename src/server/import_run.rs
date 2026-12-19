@@ -317,7 +317,7 @@ pub(crate) fn run_import_blocking(
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(|e| anyhow::anyhow!("opening {} for import: {}", ctx.database_path, e))?;
-        let known = imp::known_files(&conn, &files)?;
+        let known = psf_guard_frames::known_files::known_files(&conn, &files)?;
         prefiltered = known.len();
         files.retain(|path| !known.contains(path));
         left_out = crate::server::autoimport::take_left_out(

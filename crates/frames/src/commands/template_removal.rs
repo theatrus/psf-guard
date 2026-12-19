@@ -4,9 +4,9 @@
 //! other catalogs and rigs, which delete their copy when no plan there uses
 //! it. See docs/design/data-transfer.md#deleted-templates.
 
-use crate::commands::sync::table_has_column;
 use crate::renamed_lights::table_exists;
 use anyhow::{Context, Result};
+use psf_stacking::ts_schema::has_column;
 use rusqlite::types::Value;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -268,11 +268,11 @@ struct SourceDeletion {
 /// carry only some columns, and a source without the table deleted none.
 /// A deletion without a date is dated `now`.
 fn source_deletions(src: &Connection, now: i64) -> Result<BTreeMap<String, SourceDeletion>> {
-    if !table_exists(src, TABLE) || !table_has_column(src, TABLE, "template_guid") {
+    if !table_exists(src, TABLE) || !has_column(src, TABLE, "template_guid") {
         return Ok(BTreeMap::new());
     }
     let column = |name: &'static str| {
-        if table_has_column(src, TABLE, name) {
+        if has_column(src, TABLE, name) {
             name
         } else {
             "NULL"

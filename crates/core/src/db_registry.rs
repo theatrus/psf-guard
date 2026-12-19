@@ -1456,9 +1456,38 @@ pub struct SkyMapsSettings {
     pub folder: Option<String>,
 }
 
+/// Resolve a `--from`/`--to` argument to a database file path. Prefers a
+/// registry slug match (when a registry is available); otherwise treats the
+/// argument as a path to an existing `.sqlite` file. A raw path needs no
+/// registry entry.
+pub fn resolve_db_path(
+    registry: Option<&DbRegistry>,
+    arg: &str,
+) -> anyhow::Result<std::path::PathBuf> {
+    if let Some(reg) = registry
+        && let Some(entry) = reg.find(arg)
+    {
+        return Ok(std::path::PathBuf::from(&entry.db_path));
+    }
+    let path = std::path::PathBuf::from(arg);
+    if path.is_file() {
+        return Ok(path);
+    }
+    Err(anyhow::anyhow!(
+        "Could not resolve '{}': not a known registry slug and not an existing file path",
+        arg
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_db_path_prefers_path_when_no_registry() {
+        // A non-existent arg with no registry errors out.
+        assert!(resolve_db_path(None, "definitely-not-a-real-file.sqlite").is_err());
+    }
     use std::collections::BTreeMap;
     use tempfile::tempdir;
 

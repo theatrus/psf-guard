@@ -21,6 +21,7 @@
 //! different file names, with one file found and the other not. Anything
 //! less certain is left alone, and [`plan`] reports why.
 
+use psf_stacking::ts_schema::has_column;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -431,14 +432,6 @@ pub fn table_exists(conn: &Connection, table: &str) -> bool {
     conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")
         .and_then(|mut statement| statement.exists([table]))
         .unwrap_or(false)
-}
-
-pub fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
-    conn.prepare(&format!(
-        "SELECT 1 FROM pragma_table_info('{table}') WHERE lower(name) = lower(?1)"
-    ))
-    .and_then(|mut statement| statement.exists([column]))
-    .unwrap_or(false)
 }
 
 fn strings(conn: &Connection, table: &str, sql: &str) -> Result<HashSet<String>> {

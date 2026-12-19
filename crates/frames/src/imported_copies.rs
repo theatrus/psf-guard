@@ -27,12 +27,11 @@ use rusqlite::{params, Connection, TransactionBehavior};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::commands::import::IMPORTED_PROJECT_MARKER;
 use crate::commands::project_removal;
 use crate::frame_derivatives::identities_match_ignoring_target;
-use crate::renamed_lights::{
-    base_name, has_column, lights, now, table_exists, Light, LightRemoval, Records,
-};
+use crate::renamed_lights::{base_name, lights, now, table_exists, Light, LightRemoval, Records};
+use psf_guard_core::import_settings::IMPORTED_PROJECT_MARKER;
+use psf_stacking::ts_schema::has_column;
 
 /// One exposure catalogued more than once: the light Target Scheduler
 /// recorded, and the copies an import made of its file.

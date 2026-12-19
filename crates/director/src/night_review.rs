@@ -263,12 +263,13 @@ fn read_frames(
     connection.busy_timeout(std::time::Duration::from_secs(2))?;
     let profile = super::activation::resolve_profile(&connection, reported)?;
     let by_profile = profile.is_some()
-        && super::import_drafts::has_column(&connection, "acquiredimage", "profileId");
-    let grade = if super::import_drafts::has_column(&connection, "acquiredimage", "gradingStatus") {
-        "ai.gradingStatus"
-    } else {
-        "0"
-    };
+        && psf_stacking::ts_schema::has_column(&connection, "acquiredimage", "profileId");
+    let grade =
+        if psf_stacking::ts_schema::has_column(&connection, "acquiredimage", "gradingStatus") {
+            "ai.gradingStatus"
+        } else {
+            "0"
+        };
     let sql = format!(
         "SELECT ai.projectId, IFNULL(p.name, ''), ai.targetId, IFNULL(t.name, ''), IFNULL(ai.filtername, ''),
                 {grade}, IFNULL(ai.metadata, '')

@@ -31,3 +31,8 @@ pub enum NewTargets {
     /// review and import with the Import button.
     Ask,
 }
+
+/// The start of the description `insert_project` gives every project an
+/// import creates. `remove_imported` finds them by it, and a run that does
+/// not create targets changes scheduling only in projects that carry it.
+pub const IMPORTED_PROJECT_MARKER: &str = "Imported by PSF Guard";

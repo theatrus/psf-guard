@@ -31,10 +31,9 @@ pub use pull::{
 pub use pull::{sync_arrivals, sync_pull_in_transaction, ChangedAcquiredImage};
 
 use anyhow::{anyhow, Result};
-use psf_guard_core::db_registry::DbRegistry;
 use psf_stacking::models::GradingStatus;
-use rusqlite::{Connection, OptionalExtension};
-use std::path::PathBuf;
+use psf_stacking::ts_schema::has_column;
+use rusqlite::Connection;
 
 /// Parse a grading-status filter string (`pending|accepted|rejected`).
 pub fn parse_status(s: &str) -> Result<GradingStatus> {
@@ -47,26 +46,6 @@ pub fn parse_status(s: &str) -> Result<GradingStatus> {
             other
         )),
     }
-}
-
-/// Resolve a `--from`/`--to` argument to a database file path. Prefers a
-/// registry slug match (when a registry is available); otherwise treats the
-/// argument as a path to an existing `.sqlite` file. Image directories are
-/// irrelevant for sync, so raw paths need no registry entry.
-pub fn resolve_db_path(registry: Option<&DbRegistry>, arg: &str) -> Result<PathBuf> {
-    if let Some(reg) = registry
-        && let Some(entry) = reg.find(arg)
-    {
-        return Ok(PathBuf::from(&entry.db_path));
-    }
-    let path = PathBuf::from(arg);
-    if path.is_file() {
-        return Ok(path);
-    }
-    Err(anyhow!(
-        "Could not resolve '{}': not a known registry slug and not an existing file path",
-        arg
-    ))
 }
 
 /// Core entity tables that must carry a `guid` column (TS plugin schema v22+)
@@ -84,23 +63,6 @@ pub const PULL_GUID_TABLES: &[&str] = &[
 pub const PLANNING_GUID_TABLES: &[&str] =
     &["project", "target", "exposuretemplate", "exposureplan"];
 
-/// Return true if `table` has a column named `column` (case-insensitive).
-pub fn table_has_column(conn: &Connection, table: &str, column: &str) -> bool {
-    // PRAGMA table_info can't be parameterized; table names here are constants.
-    conn.query_row(
-        &format!(
-            "SELECT 1 FROM pragma_table_info('{}') WHERE lower(name) = lower(?1)",
-            table
-        ),
-        [column],
-        |_| Ok(()),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .is_some()
-}
-
 /// Refuse to operate against a database that lacks `guid` columns on the core
 /// entity tables (added in TS plugin schema v22). `sync pull` matches rows by
 /// guid, so without it we cannot reliably remap entities across databases.
@@ -117,7 +79,7 @@ fn require_guid_tables(conn: &Connection, tables: &[&'static str], operation: &s
     let missing: Vec<&str> = tables
         .iter()
         .copied()
-        .filter(|t| !table_has_column(conn, t, "guid"))
+        .filter(|t| !has_column(conn, t, "guid"))
         .collect();
     if !missing.is_empty() {
         return Err(anyhow!(
@@ -137,18 +99,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolve_db_path_prefers_path_when_no_registry() {
-        // A non-existent arg with no registry errors out.
-        assert!(resolve_db_path(None, "definitely-not-a-real-file.sqlite").is_err());
-    }
-
-    #[test]
     fn table_has_column_detects_guid() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE project (Id INTEGER, name TEXT, guid TEXT);")
             .unwrap();
-        assert!(table_has_column(&conn, "project", "guid"));
-        assert!(table_has_column(&conn, "project", "GUID")); // case-insensitive
-        assert!(!table_has_column(&conn, "project", "nope"));
+        assert!(has_column(&conn, "project", "guid"));
+        assert!(has_column(&conn, "project", "GUID")); // case-insensitive
+        assert!(!has_column(&conn, "project", "nope"));
     }
 }

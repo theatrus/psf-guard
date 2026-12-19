@@ -1234,7 +1234,7 @@ pub fn pair_files_on_disk(
     if !catalog_has_guids(conn) {
         return Ok(PairingReport::default());
     }
-    let known = crate::commands::import::known_files(conn, &files)?;
+    let known = crate::known_files::known_files(conn, &files)?;
     let fresh: Vec<&std::path::PathBuf> = files
         .iter()
         .filter(|path| !known.contains(*path))

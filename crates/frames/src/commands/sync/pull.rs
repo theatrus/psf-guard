@@ -1084,7 +1084,8 @@ fn upsert_acquired_images(
     let guid_w = wpos("guid").unwrap();
     let grade_w = wpos("gradingStatus").ok_or_else(|| anyhow!("gradingStatus missing"))?;
     let reason_w = wpos("rejectreason");
-    let tracks_ts_grades = super::table_has_column(tx, "psf_guard_ts_sync_grade", "guid");
+    let tracks_ts_grades =
+        psf_stacking::ts_schema::has_column(tx, "psf_guard_ts_sync_grade", "guid");
     let proj_w = wpos("projectId").ok_or_else(|| anyhow!("projectId missing"))?;
     let tgt_w = wpos("targetId").ok_or_else(|| anyhow!("targetId missing"))?;
     let expo_w = wpos("exposureId");
@@ -1658,7 +1659,7 @@ fn leave_out_removed_templates(
     let by_settings = !removed.keys.is_empty()
         && columns
             .iter()
-            .all(|column| super::table_has_column(src, "exposuretemplate", column));
+            .all(|column| psf_stacking::ts_schema::has_column(src, "exposuretemplate", column));
     let mut here = HashSet::new();
     if by_settings {
         let mut statement = tx.prepare("SELECT guid FROM exposuretemplate")?;
@@ -2130,7 +2131,7 @@ fn apply_source_deletions(
 
     let mut deleted = SourceDeletions::default();
     let deletions = project_removal::source_deletions(src)?;
-    if deletions.is_empty() || !super::table_has_column(tx, "project", "guid") {
+    if deletions.is_empty() || !psf_stacking::ts_schema::has_column(tx, "project", "guid") {
         return Ok(deleted);
     }
     let rules = context.rules;
@@ -2305,8 +2306,8 @@ fn unmoved_target(
     tx: &Transaction,
     project_id: i64,
 ) -> Result<Option<(String, i64)>> {
-    if !super::table_has_column(src, "target", "guid")
-        || !super::table_has_column(tx, "target", "guid")
+    if !psf_stacking::ts_schema::has_column(src, "target", "guid")
+        || !psf_stacking::ts_schema::has_column(tx, "target", "guid")
     {
         return Ok(None);
     }
@@ -2341,7 +2342,7 @@ fn left_out_signature(
     live_targets: &HashSet<i64>,
 ) -> Result<String> {
     use sha2::{Digest, Sha256};
-    let guid = if super::table_has_column(src, "acquiredimage", "guid") {
+    let guid = if psf_stacking::ts_schema::has_column(src, "acquiredimage", "guid") {
         "guid"
     } else {
         "NULL"
@@ -2389,8 +2390,8 @@ fn moved_targets(
 ) -> Result<HashMap<i64, (i64, i64)>> {
     let mut moved = HashMap::new();
     if left_out.is_empty()
-        || !super::table_has_column(src, "target", "guid")
-        || !super::table_has_column(tx, "target", "guid")
+        || !psf_stacking::ts_schema::has_column(src, "target", "guid")
+        || !psf_stacking::ts_schema::has_column(tx, "target", "guid")
     {
         return Ok(moved);
     }
@@ -2435,15 +2436,16 @@ fn left_out_frames(
     source_project: i64,
     live_targets: &HashSet<i64>,
 ) -> Result<Vec<crate::commands::project_removal::LeftOutFrame>> {
-    if !super::table_has_column(src, "acquiredimage", "metadata") {
+    if !psf_stacking::ts_schema::has_column(src, "acquiredimage", "metadata") {
         return Ok(Vec::new());
     }
-    let guid = if super::table_has_column(src, "acquiredimage", "guid") {
+    let guid = if psf_stacking::ts_schema::has_column(src, "acquiredimage", "guid") {
         "guid"
     } else {
         "NULL"
     };
-    let acquired_date = if super::table_has_column(src, "acquiredimage", "acquireddate") {
+    let acquired_date = if psf_stacking::ts_schema::has_column(src, "acquiredimage", "acquireddate")
+    {
         "acquireddate"
     } else {
         "NULL"
