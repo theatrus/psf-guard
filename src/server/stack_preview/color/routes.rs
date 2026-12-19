@@ -231,7 +231,7 @@ pub async fn download_stack_color_fits(
 pub async fn get_stack_color_solution(
     ctx: DbContext,
     Path((_db_id, job_id)): Path<(String, String)>,
-) -> Result<Json<ApiResponse<Option<crate::server::sky_coverage::StackSolution>>>, AppError> {
+) -> Result<Json<ApiResponse<Option<crate::server::stack_preview::sky::StackSolution>>>, AppError> {
     super::super::validate_job_id(&job_id)?;
     let context = Arc::clone(&ctx.stack_catalog());
     let solution = tokio::task::spawn_blocking(move || {
@@ -243,7 +243,7 @@ pub async fn get_stack_color_solution(
         .and_then(|bytes| serde_json::from_slice::<StackColorJob>(&bytes).ok())
         .filter(|job| job.state == StackJobState::Completed)
         .ok_or(AppError::NotFound)?;
-        Ok::<_, AppError>(crate::server::sky_coverage::colour_stack_solution(
+        Ok::<_, AppError>(crate::server::stack_preview::sky::colour_stack_solution(
             &context, &job,
         ))
     })

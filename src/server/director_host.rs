@@ -70,7 +70,7 @@ impl Catalog for DatabaseContext {
             .collect()
     }
     fn sky_stacks(&self) -> std::collections::HashMap<i32, Vec<crate::sky_preview::SkyPreview>> {
-        crate::server::sky_coverage::stacks_for(self)
+        crate::server::stack_preview::sky::stacks_for(self)
     }
     fn after_project_removal(
         &self,

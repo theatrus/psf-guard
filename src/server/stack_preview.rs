@@ -29,6 +29,7 @@ pub mod rc_astro;
 pub(crate) mod reapply;
 pub(crate) mod remote_channel;
 mod render;
+pub mod sky;
 pub mod stack_image;
 pub mod stretch;
 pub mod studio_render;
@@ -2329,7 +2330,7 @@ pub async fn get_stack_preview_solution<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
-) -> Result<Json<ApiResponse<Option<crate::server::sky_coverage::StackSolution>>>, AppError> {
+) -> Result<Json<ApiResponse<Option<crate::server::stack_preview::sky::StackSolution>>>, AppError> {
     let context = Arc::clone(&ctx.stack_catalog());
     let solution = tokio::task::spawn_blocking(move || {
         let job = stack_job(&state, &context, &job_id)?;
@@ -2338,7 +2339,7 @@ pub async fn get_stack_preview_solution<S: StackHost>(
             .into_iter()
             .find(|group| group.index == group_index && group.state == StackGroupState::Ready)
             .ok_or(AppError::NotFound)?;
-        Ok::<_, AppError>(crate::server::sky_coverage::mono_stack_solution(
+        Ok::<_, AppError>(crate::server::stack_preview::sky::mono_stack_solution(
             &context, &group,
         ))
     })

@@ -9,9 +9,9 @@
 
 use super::*;
 use crate::astrometry::{AstrometryAnalysis, PixelSolveHint};
-use crate::server::sky_coverage::StackSolution;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
+use crate::server::stack_preview::sky::StackSolution;
 use axum::http::HeaderMap;
 
 // The astrometry engine's response needs an ID. Zero is local to this
@@ -44,7 +44,7 @@ fn mono<S: StackHost>(
     Ok(StackImage {
         path: fits_path(context.catalog().stack_root.as_path(), job_id, group_index),
         key: format!("mono-{job_id}-{group_index}"),
-        carried: crate::server::sky_coverage::mono_stack_solution(context, &group),
+        carried: crate::server::stack_preview::sky::mono_stack_solution(context, &group),
         reference_image_id: group.reference_image_id,
     })
 }
@@ -62,8 +62,10 @@ fn colour(context: &dyn StackCatalog, job_id: &str) -> Result<StackImage, AppErr
     Ok(StackImage {
         path: color::color_fits_path(context.catalog().stack_root.as_path(), job_id),
         key: format!("colour-{job_id}"),
-        carried: crate::server::sky_coverage::colour_stack_solution(context, &job),
-        reference_image_id: crate::server::sky_coverage::colour_reference_image(context, &job),
+        carried: crate::server::stack_preview::sky::colour_stack_solution(context, &job),
+        reference_image_id: crate::server::stack_preview::sky::colour_reference_image(
+            context, &job,
+        ),
     })
 }
 
