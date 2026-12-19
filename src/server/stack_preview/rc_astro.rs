@@ -330,10 +330,8 @@ pub(super) fn prune_rc_astro_cache(
     stack_root: &FsPath,
     active_sources: &std::collections::HashMap<String, String>,
 ) {
-    let root = crate::server::storage::stack_folder(
-        stack_root,
-        crate::server::storage::stack_kind::RC_ASTRO,
-    );
+    let root =
+        psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::RC_ASTRO);
     let Ok(entries) = std::fs::read_dir(&root) else {
         return;
     };

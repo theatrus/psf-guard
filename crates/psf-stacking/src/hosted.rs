@@ -194,6 +194,22 @@ pub fn stack_folder(stack_root: &Path, kind: &str) -> PathBuf {
     stacks(stack_root).join(kind)
 }
 
+/// Saved stretch and processing choices per stack, below the stack root.
+pub const STACK_PROCESSING: &str = "stack-processing";
+/// Scratch files a stack's final pass keeps while it runs, below the stack
+/// root: one folder per pass, which Seiza removes when the pass ends.
+pub const STACK_SCRATCH: &str = "stack-scratch";
+
+/// `<stack_root>/stack-scratch`.
+pub fn stack_scratch(stack_root: &Path) -> PathBuf {
+    stack_root.join(STACK_SCRATCH)
+}
+
+/// `<stack_root>/stack-processing`.
+pub fn stack_processing(stack_root: &Path) -> PathBuf {
+    stack_root.join(STACK_PROCESSING)
+}
+
 /// Wrap a rotation difference into (-90, 90]: a half turn is the same
 /// framing, since a meridian flip turns the field by exactly that.
 pub fn wrap_half_turn(degrees: f64) -> f64 {

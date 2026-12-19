@@ -1361,7 +1361,7 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// with the index it could not read: without it, everything that index
     /// names would look unreferenced.
     fn cache_keep_set(&self, stack_root: &FsPath) -> Result<janitor::KeepSet, PathBuf> {
-        use crate::server::storage::{stack_folder, stack_kind, stacks};
+        use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
         let mut mono_job_ids: std::collections::HashSet<String> =
             self.jobs.lock().unwrap().keys().cloned().collect();
         let mut color_job_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -2894,7 +2894,7 @@ pub(super) fn current_project_latest_stacks(
 }
 
 fn stack_dir(stack_root: &FsPath, job_id: &str) -> PathBuf {
-    crate::server::storage::stacks(stack_root).join(job_id)
+    psf_stacking::hosted::stacks(stack_root).join(job_id)
 }
 
 fn manifest_path(stack_root: &FsPath, job_id: &str) -> PathBuf {
@@ -3128,7 +3128,7 @@ pub(crate) struct Integration {
 /// written at or after `since` (Unix seconds). Mosaics are left out. An index
 /// written before `since` is not read.
 pub(crate) fn finished_target_stacks(ctx: &dyn StackCatalog, since: i64) -> Vec<TargetStacks> {
-    let directory = crate::server::storage::stacks(ctx.stack_root());
+    let directory = psf_stacking::hosted::stacks(ctx.stack_root());
     let Ok(entries) = std::fs::read_dir(&directory) else {
         return Vec::new();
     };
@@ -3209,7 +3209,7 @@ pub(crate) fn target_stack_picture(
 }
 
 fn latest_path(stack_root: &FsPath, project_id: i32) -> PathBuf {
-    crate::server::storage::stacks(stack_root).join(format!("latest-project-{project_id}.json"))
+    psf_stacking::hosted::stacks(stack_root).join(format!("latest-project-{project_id}.json"))
 }
 
 fn preview_path(stack_root: &FsPath, job_id: &str, group_index: usize) -> PathBuf {

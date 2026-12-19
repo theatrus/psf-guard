@@ -1371,9 +1371,9 @@ fn hex_digest(digest: impl AsRef<[u8]>) -> String {
 }
 
 fn artifact_dir(stack_root: &FsPath, search_id: &str) -> PathBuf {
-    crate::server::storage::stack_folder(
+    psf_stacking::hosted::stack_folder(
         stack_root,
-        crate::server::storage::stack_kind::ARTIFACT_SEARCHES,
+        psf_stacking::hosted::stack_kind::ARTIFACT_SEARCHES,
     )
     .join(search_id)
 }
@@ -1385,9 +1385,9 @@ pub(super) fn kept_searches(
     mono_job_ids: &std::collections::HashSet<String>,
     color_job_ids: &std::collections::HashSet<String>,
 ) -> std::collections::HashSet<String> {
-    let folder = crate::server::storage::stack_folder(
+    let folder = psf_stacking::hosted::stack_folder(
         stack_root,
-        crate::server::storage::stack_kind::ARTIFACT_SEARCHES,
+        psf_stacking::hosted::stack_kind::ARTIFACT_SEARCHES,
     );
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Default::default();

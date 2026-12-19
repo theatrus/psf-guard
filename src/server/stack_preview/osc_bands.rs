@@ -77,11 +77,11 @@ impl OscModes {
 }
 
 pub(super) fn index_path(stack_root: &Path, project_id: i32) -> PathBuf {
-    crate::server::storage::stacks(stack_root).join(format!("osc-project-{project_id}.json"))
+    psf_stacking::hosted::stacks(stack_root).join(format!("osc-project-{project_id}.json"))
 }
 
 fn modes_path(stack_root: &Path, project_id: i32) -> PathBuf {
-    crate::server::storage::stacks(stack_root).join(format!("osc-modes-project-{project_id}.json"))
+    psf_stacking::hosted::stacks(stack_root).join(format!("osc-modes-project-{project_id}.json"))
 }
 
 /// A project's choices of mode; empty when it has made none.

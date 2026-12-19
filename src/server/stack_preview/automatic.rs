@@ -698,27 +698,26 @@ fn followed_projects(ctx: &dyn StackCatalog) -> Vec<i32> {
 
 /// Projects whose cards this database shows now.
 fn stacked_projects(ctx: &dyn StackCatalog) -> Vec<i32> {
-    let mut projects: Vec<i32> = read_latest_indices::<LatestStackPreviews>(
-        &crate::server::storage::stacks(ctx.stack_root()),
-    )
-    .into_iter()
-    .filter(|latest| latest.database_id == ctx.id())
-    .filter_map(|latest| {
-        let project_id = latest.project_id;
-        match current_project_latest_stacks(ctx, project_id, latest) {
-            Ok(latest) if !latest.groups.is_empty() => Some(project_id),
-            Ok(_) => None,
-            Err(error) => {
-                tracing::warn!(
-                    db = %ctx.id(),
-                    project_id,
-                    "could not read remembered stack previews: {error:?}"
-                );
-                None
-            }
-        }
-    })
-    .collect();
+    let mut projects: Vec<i32> =
+        read_latest_indices::<LatestStackPreviews>(&psf_stacking::hosted::stacks(ctx.stack_root()))
+            .into_iter()
+            .filter(|latest| latest.database_id == ctx.id())
+            .filter_map(|latest| {
+                let project_id = latest.project_id;
+                match current_project_latest_stacks(ctx, project_id, latest) {
+                    Ok(latest) if !latest.groups.is_empty() => Some(project_id),
+                    Ok(_) => None,
+                    Err(error) => {
+                        tracing::warn!(
+                            db = %ctx.id(),
+                            project_id,
+                            "could not read remembered stack previews: {error:?}"
+                        );
+                        None
+                    }
+                }
+            })
+            .collect();
     projects.sort_unstable();
     projects.dedup();
     projects

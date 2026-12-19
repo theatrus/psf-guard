@@ -170,7 +170,7 @@ impl Fixture {
         let mut ctx =
             DatabaseContext::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
         ctx.use_storage_for_test(&directory.path().join("cache").join("test"));
-        std::fs::create_dir_all(crate::server::storage::calibration_masters(
+        std::fs::create_dir_all(psf_stacking::hosted::calibration_masters(
             &ctx.calibration_root,
         ))
         .unwrap();

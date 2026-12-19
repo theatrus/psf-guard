@@ -466,7 +466,7 @@ fn render<S: StackHost>(
     let store = &looked.plan.store;
     // The render reads the store from here on: the storage budget culls
     // it last.
-    crate::server::cache_budget::note_served(store);
+    psf_stacking::hosted::note_served(store);
     let files = picture::StoredFiles {
         store: picture::documents(state.as_ref(), &ask.ctx).map_err(|error| error.message())?,
         cache: picture::document_cache(cache, &ask.document_id),
@@ -522,7 +522,7 @@ fn render<S: StackHost>(
         return Err(halt.reason().to_string());
     }
     // A long render ends later than the storage budget's few minutes.
-    crate::server::cache_budget::note_served(store);
+    psf_stacking::hosted::note_served(store);
     let mut tools_unavailable = looked.plan.unavailable.clone();
     tools_unavailable.extend(looked.readiness.unavailable());
     let sidecar = Sidecar {

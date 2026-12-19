@@ -114,15 +114,13 @@ use psf_stacking::stacking::{StackWeighting, SOURCE_ORIENTATION_NAME};
 #[test]
 fn an_unreadable_processing_selection_keeps_every_stretch() {
     let cache = tempfile::tempdir().unwrap();
-    let stretch = crate::server::storage::stack_folder(
-        cache.path(),
-        crate::server::storage::stack_kind::STRETCH,
-    )
-    .join("e".repeat(64));
+    let stretch =
+        psf_stacking::hosted::stack_folder(cache.path(), psf_stacking::hosted::stack_kind::STRETCH)
+            .join("e".repeat(64));
     std::fs::create_dir_all(&stretch).unwrap();
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 86_400);
     std::fs::set_times(&stretch, std::fs::FileTimes::new().set_modified(old)).unwrap();
-    let selections = crate::server::storage::stack_processing(cache.path());
+    let selections = psf_stacking::hosted::stack_processing(cache.path());
     std::fs::create_dir_all(&selections).unwrap();
     // A selection torn by a crash: it might have named this stretch.
     std::fs::write(selections.join("torn.json"), "").unwrap();

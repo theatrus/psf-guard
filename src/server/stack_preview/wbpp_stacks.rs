@@ -53,7 +53,7 @@ pub struct WbppStackSource {
 use crate::wbpp_output::{choose_masters, parse_master_name, MasterName};
 
 pub(super) fn wbpp_index_path(stack_root: &Path, project_id: i32) -> PathBuf {
-    crate::server::storage::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
+    psf_stacking::hosted::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
 }
 
 /// Where one database's stacks are kept: what taking WBPP masters in needs,

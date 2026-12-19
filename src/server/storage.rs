@@ -14,14 +14,9 @@
 
 use std::path::{Path, PathBuf};
 
-/// Saved stretch and processing choices per stack, below the stack root.
-pub const STACK_PROCESSING: &str = "stack-processing";
 /// WBPP work folders when neither the settings nor the database name one,
 /// below the stack root.
 pub const WBPP_RUNS: &str = "wbpp";
-/// Scratch files a stack's final pass keeps while it runs, below the stack
-/// root: one folder per pass, which Seiza removes when the pass ends.
-pub const STACK_SCRATCH: &str = "stack-scratch";
 /// Built calibration masters, below the calibration root.
 pub use psf_stacking::hosted::{calibration_masters, CALIBRATION_MASTERS};
 
@@ -34,17 +29,10 @@ pub const PREVIEW_CATEGORIES: [&str; 4] = ["previews", "annotated", "stars", CAL
 /// Preview folders whose files carry the configured image encoding.
 pub const ENCODED_PREVIEW_CATEGORIES: [&str; 2] = ["previews", "annotated"];
 
-pub use psf_stacking::hosted::{stack_folder, stack_kind, stacks, STACKS};
-
-/// `<stack_root>/stack-scratch`.
-pub fn stack_scratch(stack_root: &Path) -> PathBuf {
-    stack_root.join(STACK_SCRATCH)
-}
-
-/// `<stack_root>/stack-processing`.
-pub fn stack_processing(stack_root: &Path) -> PathBuf {
-    stack_root.join(STACK_PROCESSING)
-}
+pub use psf_stacking::hosted::{
+    stack_folder, stack_kind, stack_processing, stack_scratch, stacks, STACKS, STACK_PROCESSING,
+    STACK_SCRATCH,
+};
 
 use crate::config::{FolderSource, StorageConfig, StorageKind, StorageRoots};
 

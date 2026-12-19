@@ -373,7 +373,7 @@ pub(crate) fn candidates(
         found.push(Cullable {
             bytes: paths
                 .iter()
-                .map(|path| crate::server::cache_budget::tree_bytes(path))
+                .map(|path| psf_stacking::hosted::tree_bytes(path))
                 .sum(),
             paths,
             last_used: used,

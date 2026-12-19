@@ -112,7 +112,7 @@ pub(super) fn write_json_atomic(path: &FsPath, value: &impl Serialize) -> Result
 }
 
 fn color_dir(stack_root: &FsPath, job_id: &str) -> PathBuf {
-    crate::server::storage::stack_folder(stack_root, crate::server::storage::stack_kind::COLOR)
+    psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR)
         .join(job_id)
 }
 
@@ -142,11 +142,8 @@ pub(in crate::server::stack_preview) fn color_fits_path(
 }
 
 pub(super) fn color_input_dir(stack_root: &FsPath, input_id: &str) -> PathBuf {
-    crate::server::storage::stack_folder(
-        stack_root,
-        crate::server::storage::stack_kind::COLOR_INPUTS,
-    )
-    .join(input_id)
+    psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR_INPUTS)
+        .join(input_id)
 }
 
 pub(super) fn color_input_manifest_path(stack_root: &FsPath, input_id: &str) -> PathBuf {
@@ -177,10 +174,7 @@ pub(in crate::server::stack_preview) fn latest_color_rc_astro_ids(
     stack_root: &FsPath,
 ) -> Vec<String> {
     super::super::read_latest_indices::<LatestStackColorPreviews>(
-        &crate::server::storage::stack_folder(
-            stack_root,
-            crate::server::storage::stack_kind::COLOR,
-        ),
+        &psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR),
     )
     .into_iter()
     .flat_map(|latest| latest.jobs)
@@ -215,7 +209,7 @@ pub(crate) fn target_color_picture(
 }
 
 pub(super) fn latest_color_path(stack_root: &FsPath, project_id: i32) -> PathBuf {
-    crate::server::storage::stack_folder(stack_root, crate::server::storage::stack_kind::COLOR)
+    psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR)
         .join(format!("latest-project-{project_id}.json"))
 }
 

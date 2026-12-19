@@ -1055,7 +1055,7 @@ fn run_tool<S: StackHost>(
     let cancel = halt.signal();
     // A tool may run longer than the storage budget's few minutes: the
     // store it reads is in use.
-    crate::server::cache_budget::note_served(&looked.plan.store);
+    psf_stacking::hosted::note_served(&looked.plan.store);
     let (_lease, pool) = leased_pool(
         state.as_ref(),
         priority,

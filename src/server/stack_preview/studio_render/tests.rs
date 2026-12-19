@@ -2177,7 +2177,7 @@ fn a_real_picture_is_prepared_and_rendered() {
     let store = server.stores(&id).remove(0);
     let store_bytes: u64 = sweep::store_group(&store)
         .iter()
-        .map(|path| crate::server::cache_budget::tree_bytes(path))
+        .map(|path| psf_stacking::hosted::tree_bytes(path))
         .sum();
     let started = Instant::now();
     let preview = server.rendered(&id, PREVIEW);

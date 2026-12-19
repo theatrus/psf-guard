@@ -732,11 +732,8 @@ fn a_composition_whose_rc_astro_chain_a_card_finished_runs_quickly_and_deconvolv
     // The janitor pruned the deconvolution. The chain's result already
     // includes it, so composing stays quick and deconvolves nothing.
     std::fs::remove_dir_all(
-        crate::server::storage::stack_folder(
-            root,
-            crate::server::storage::stack_kind::DECONVOLUTION,
-        )
-        .join(&deconvolution_id),
+        psf_stacking::hosted::stack_folder(root, psf_stacking::hosted::stack_kind::DECONVOLUTION)
+            .join(&deconvolution_id),
     )
     .unwrap();
     assert!(prepared().runs_quickly());

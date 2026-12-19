@@ -650,7 +650,7 @@ fn selection_path(stack_root: &FsPath, source_key: &str, source_revision: &str) 
     for byte in hasher.finalize() {
         write!(&mut id, "{byte:02x}").expect("writing to a String cannot fail");
     }
-    crate::server::storage::stack_processing(stack_root).join(format!("{id}.json"))
+    psf_stacking::hosted::stack_processing(stack_root).join(format!("{id}.json"))
 }
 
 fn read_selection(path: &FsPath) -> Option<ProcessingSelection> {
@@ -803,7 +803,7 @@ pub(super) fn kept_processing(
     ),
     PathBuf,
 > {
-    let folder = crate::server::storage::stack_processing(stack_root);
+    let folder = psf_stacking::hosted::stack_processing(stack_root);
     let mut stretches = std::collections::HashSet::new();
     {
         let _guard = SELECTION_LOCK.lock().map_err(|_| folder.clone())?;
@@ -848,8 +848,7 @@ pub(super) fn selected_rc_astro_ids(
     let Ok(_guard) = SELECTION_LOCK.lock() else {
         return Default::default();
     };
-    let Ok(entries) = std::fs::read_dir(crate::server::storage::stack_processing(stack_root))
-    else {
+    let Ok(entries) = std::fs::read_dir(psf_stacking::hosted::stack_processing(stack_root)) else {
         return Default::default();
     };
     entries
@@ -1817,8 +1816,7 @@ pub(super) fn waiting_carries(stack_root: &FsPath) -> Vec<WaitingCarry> {
     let Ok(_guard) = SELECTION_LOCK.lock() else {
         return Vec::new();
     };
-    let Ok(entries) = std::fs::read_dir(crate::server::storage::stack_processing(stack_root))
-    else {
+    let Ok(entries) = std::fs::read_dir(psf_stacking::hosted::stack_processing(stack_root)) else {
         return Vec::new();
     };
     entries
@@ -2808,7 +2806,7 @@ pub async fn download_stack_stretch_stars_fits(
 }
 
 fn stretch_dir(stack_root: &FsPath, stretch_id: &str) -> PathBuf {
-    crate::server::storage::stack_folder(stack_root, crate::server::storage::stack_kind::STRETCH)
+    psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::STRETCH)
         .join(stretch_id)
 }
 

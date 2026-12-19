@@ -523,7 +523,7 @@ pub(crate) fn master_file(
         ));
     }
     let base = std::fs::canonicalize(ctx.calibration_root()).map_err(|_| AppError::NotFound)?;
-    let root = std::fs::canonicalize(crate::server::storage::calibration_masters(
+    let root = std::fs::canonicalize(psf_stacking::hosted::calibration_masters(
         ctx.calibration_root(),
     ))
     .map_err(|_| AppError::NotFound)?;
@@ -563,8 +563,7 @@ fn supplement_entry(
     let Ok(conn) = conn.try_lock() else {
         return;
     };
-    let path =
-        crate::server::storage::calibration_masters(ctx.calibration_root()).join(&entry.label);
+    let path = psf_stacking::hosted::calibration_masters(ctx.calibration_root()).join(&entry.label);
     let row: Result<Option<(i64, String, String)>, _> = conn.query_row(
         "SELECT source_count, statistics_json, master_uuid FROM psf_guard_calibration_master WHERE cache_path = ?1",
         [path.to_string_lossy().as_ref()], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -726,7 +725,7 @@ pub(crate) fn master_preview_job(
     let base = std::fs::canonicalize(ctx.cache_dir_path()).map_err(|_| AppError::NotFound)?;
     let mut directory = base.clone();
     // Validate each existing ancestor before creating a child, including links.
-    for component in ["previews", crate::server::storage::CALIBRATION_MASTERS] {
+    for component in ["previews", psf_stacking::hosted::CALIBRATION_MASTERS] {
         directory.push(component);
         match std::fs::create_dir(&directory) {
             Ok(()) => {}

@@ -617,7 +617,7 @@ pub(super) fn run_group<S: StackHost>(
         maps: stack_maps_path(stack_root, job_id, group.index),
         checkpoint_context: place.context_path(),
         checkpoint_manifest: place.manifest_path(),
-        scratch: crate::server::storage::stack_scratch(stack_root),
+        scratch: psf_stacking::hosted::stack_scratch(stack_root),
         mosaic_scratch: stack_dir(stack_root, job_id),
     };
     // What the card lists before the stack begins, such as the frames the
