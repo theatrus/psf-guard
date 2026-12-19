@@ -796,6 +796,12 @@ steps:
    cached preview against the queue stays in the server's
    `preview_queue`. `alerts` stays in the server until its chat and
    webhook senders have a home.
+   Imports (`import_run`, `import_job`, `autoimport`) come next. Each
+   catalog becomes an `ImportCatalog`: a `QualityCatalog` with its import
+   record and lock, its scan rules, and the **Pair calibrated copies**
+   and auto-import Settings. `CatalogHost` gains the import previews, the
+   auto-import scheduler, and one call that tells the server calibration
+   frames changed, so the catalog crate never holds the calibration jobs.
 5. **Routes:** `handlers` and `organization`.
 
 ### Split `crates/core` into domain crates
