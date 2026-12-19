@@ -113,7 +113,7 @@ pub struct CalibrationNightFilter {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct UncalibratedLight {
-    pub image_id: i32,
+    pub image_id: crate::ids::ImageId,
     pub filter: String,
     pub night: String,
     pub reason: String,
@@ -172,7 +172,7 @@ pub fn project_calibration_gaps(
         let meta = crate::frame_headers::read_frame_meta(&path);
         if let Some(reason) = judge.gap(&meta)? {
             lights.push(UncalibratedLight {
-                image_id: image.id.get(),
+                image_id: image.id,
                 filter: image.filter_name.clone(),
                 night: image
                     .acquired_date

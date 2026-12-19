@@ -110,8 +110,8 @@ pub fn mapping_matches_image(
         Some(guid) => mapping.acquiredimage_guid.as_deref() == Some(guid),
         None => {
             let legacy_identity = legacy_image_identity(
-                i64::from(image.project_id.get()),
-                i64::from(image.target_id.get()),
+                i64::from(image.project_id),
+                i64::from(image.target_id),
                 image.acquired_date,
                 Some(&image.filter_name),
                 &image.metadata,

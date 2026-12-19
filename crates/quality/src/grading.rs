@@ -599,8 +599,8 @@ pub fn light_statistics(
     target_name: &str,
 ) -> Result<LightStatistics> {
     let mut stats = parse_image_metadata(
-        image.id.get(),
-        image.target_id.get(),
+        image.id,
+        image.target_id,
         target_name,
         &image.metadata,
         &image.filter_name,

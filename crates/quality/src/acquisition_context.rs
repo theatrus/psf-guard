@@ -28,9 +28,9 @@ pub struct ExpectedFraming {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AcquisitionContext {
-    pub image_id: i32,
-    pub target_id: i32,
-    pub project_id: i32,
+    pub image_id: psf_stacking::ids::ImageId,
+    pub target_id: psf_stacking::ids::TargetId,
+    pub project_id: psf_stacking::ids::ProjectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exposure_id: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -99,7 +99,7 @@ impl FramingResolver {
     fn target_framing(
         &mut self,
         conn: &Connection,
-        target_id: i32,
+        target_id: psf_stacking::ids::TargetId,
     ) -> rusqlite::Result<Option<ExpectedFraming>> {
         if let Some(cached) = self.by_target.get(&target_id) {
             return Ok(cached.clone());
@@ -158,7 +158,7 @@ impl FramingResolver {
         conn: &Connection,
         image: &AcquiredImage,
     ) -> rusqlite::Result<Option<ExpectedFraming>> {
-        if let Some(framing) = self.target_framing(conn, image.target_id.get())? {
+        if let Some(framing) = self.target_framing(conn, image.target_id)? {
             return Ok(Some(framing));
         }
         // Capture-level fallback needs only the image's own metadata JSON,
@@ -219,9 +219,9 @@ pub fn load(conn: &Connection, image: &AcquiredImage) -> rusqlite::Result<Acquis
     };
 
     Ok(AcquisitionContext {
-        image_id: image.id.get(),
-        target_id: image.target_id.get(),
-        project_id: image.project_id.get(),
+        image_id: image.id,
+        target_id: image.target_id,
+        project_id: image.project_id,
         exposure_id,
         session_id: image_metadata
             .as_ref()

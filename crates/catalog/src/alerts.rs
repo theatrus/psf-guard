@@ -433,7 +433,7 @@ fn check_frames(
         let images: Vec<_> = db
             .get_images_by_project_id(project_id)?
             .into_iter()
-            .filter(|(image, _, _)| targets.contains(&image.target_id.get()))
+            .filter(|(image, _, _)| targets.contains(&image.target_id))
             .collect();
         if images.is_empty() {
             continue;
@@ -455,7 +455,7 @@ fn check_frames(
                 continue;
             };
             names.insert(
-                image.target_id.get(),
+                image.target_id,
                 (project_name.clone(), target_name.clone()),
             );
             // A rejected frame counts as bad: Target Scheduler's grader
@@ -463,17 +463,17 @@ fn check_frames(
             let reason = if image.grading_status == 2 {
                 Some(rejected_reason(image.reject_reason.as_deref()))
             } else {
-                scores.get(&image.id.get()).and_then(|result| {
+                scores.get(&image.id).and_then(|result| {
                     bad_reason(result.regrade_reason.as_deref(), result.category.as_ref())
                 })
             };
             frames
-                .entry((image.target_id.get(), image.filter_name.clone()))
+                .entry((image.target_id, image.filter_name.clone()))
                 .or_default()
                 .push(Frame {
                     captured,
                     reason,
-                    image_id: image.id.get(),
+                    image_id: image.id,
                 });
         }
         for ((target_id, filter), mut frames) in frames {

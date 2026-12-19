@@ -33,7 +33,7 @@ fn a_frame_hocusfocus_measured_where_fast_found_none_scores_poor_and_says_so() {
     });
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
     let sequence = &analyzer.analyze(&images, 1, "target", "Ha")[0];
-    let poor = sequence.images.iter().find(|r| r.image_id == 4).unwrap();
+    let poor = sequence.images.iter().find(|r| r.image_id == psf_stacking::ids::ImageId(4)).unwrap();
     assert!(poor.quality_score < 0.5, "scored {}", poor.quality_score);
     // Poor, not starless: no zero-star verdict.
     assert!(!poor.flags.contains(&IssueCategory::NoStarsDetected));
@@ -42,7 +42,7 @@ fn a_frame_hocusfocus_measured_where_fast_found_none_scores_poor_and_says_so() {
     )));
     // Its HFR stays out of the set's reference.
     assert_eq!(sequence.reference_values.best_hfr, Some(3.2));
-    for result in sequence.images.iter().filter(|r| r.image_id != 4) {
+    for result in sequence.images.iter().filter(|r| r.image_id != psf_stacking::ids::ImageId(4)) {
         assert!(
             result.quality_score > 0.9,
             "frame {} scored {}",
@@ -67,7 +67,7 @@ fn the_stand_in_note_needs_the_scan_count_to_have_been_used() {
         ..Default::default()
     });
     let sequence = &analyzer.analyze(&images, 1, "target", "Ha")[0];
-    let frame = sequence.images.iter().find(|r| r.image_id == 4).unwrap();
+    let frame = sequence.images.iter().find(|r| r.image_id == psf_stacking::ids::ImageId(4)).unwrap();
     assert_eq!(
         frame.stars.and_then(|stars| stars.star_count_source),
         Some(StarSource::Capture)
@@ -218,7 +218,7 @@ fn a_recorded_hfr_of_zero_is_no_measurement() {
 fn values_the_scan_wrote_back_count_as_the_scans() {
     let metadata = r#"{"DetectedStars":612,"HFR":3.1,
             "PsfGuardQualitySource":"file:abc","PsfGuardQualityFields":["DetectedStars","HFR"]}"#;
-    let image = extract_metrics_from_metadata(1, metadata, None);
+    let image = extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
     assert_eq!(image.star_count, None);
     assert_eq!(
         image.scan_stars,
@@ -227,7 +227,7 @@ fn values_the_scan_wrote_back_count_as_the_scans() {
             hfr: Some(3.1)
         })
     );
-    let native = extract_metrics_from_metadata(1, r#"{"DetectedStars":260,"HFR":1.9}"#, None);
+    let native = extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), r#"{"DetectedStars":260,"HFR":1.9}"#, None);
     assert_eq!(native.star_count, Some(260.0));
     assert_eq!(native.scan_stars, None);
 }

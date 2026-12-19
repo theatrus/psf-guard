@@ -14,7 +14,7 @@ pub async fn start_quality_backfill_route(
             .get_all_targets_with_project_info()
             .map_err(AppError::db)?
             .into_iter()
-            .map(|target| target.target.id.get())
+            .map(|target| target.target.id)
             .collect::<Vec<_>>()
     };
     let started = psf_guard_catalog::quality_scans::queue_analysis(

@@ -59,12 +59,12 @@ pub async fn get_projects_overview(
         let project = &project_with_profile.project;
         // Get detailed stats for this project
         let stats = db
-            .get_project_overview_stats(project.id.get())
+            .get_project_overview_stats(project.id)
             .map_err(AppError::db)?;
 
         // Get desired values for this project
         let desired_stats =
-            db.get_project_desired_stats(project.id.get())
+            db.get_project_desired_stats(project.id)
                 .unwrap_or(ProjectDesiredStats {
                     total_desired: 0,
                     total_acquired: 0,
@@ -74,12 +74,12 @@ pub async fn get_projects_overview(
                 });
 
         let target_count = db
-            .get_target_count_for_project(project.id.get())
+            .get_target_count_for_project(project.id)
             .map_err(AppError::db)?;
 
         // Get basic file statistics (simplified for performance)
         let files_found = if file_existence_map
-            .get(&project.id.get())
+            .get(&project.id)
             .copied()
             .unwrap_or(false)
         {
@@ -101,7 +101,7 @@ pub async fn get_projects_overview(
             display_project_name(&project.name, &project.profile_id, &ambiguous_names);
 
         response.push(ProjectOverviewResponse {
-            id: project.id.get(),
+            id: project.id,
             guid: project.guid.clone(),
             profile_id: project.profile_id.clone(),
             profile_name: project_with_profile.profile_name.clone(),
@@ -109,11 +109,11 @@ pub async fn get_projects_overview(
             display_name,
             description: project.description.clone(),
             has_files: file_existence_map
-                .get(&project.id.get())
+                .get(&project.id)
                 .copied()
                 .unwrap_or(false),
             state: navigation_metadata
-                .get(&project.id.get())
+                .get(&project.id)
                 .map(|metadata| metadata.state)
                 .unwrap_or(1),
             target_count,
@@ -131,13 +131,13 @@ pub async fn get_projects_overview(
             },
             filters_used: stats.filters_used,
             recent_images: recent_images_by_project
-                .remove(&project.id.get())
+                .remove(&project.id)
                 .unwrap_or_default(),
             flats_handling: scheduling_flags
-                .get(&project.id.get())
+                .get(&project.id)
                 .map_or(0, |flags| flags.0),
             smart_exposure_order: scheduling_flags
-                .get(&project.id.get())
+                .get(&project.id)
                 .is_some_and(|flags| flags.1),
         });
     }
@@ -176,10 +176,10 @@ pub async fn get_targets_overview(
 
     for target_data in targets_data {
         let (earliest, latest) = spans
-            .remove(&target_data.target.id.get())
+            .remove(&target_data.target.id)
             .unwrap_or((None, None));
         let filters = filters_by_target
-            .remove(&target_data.target.id.get())
+            .remove(&target_data.target.id)
             .unwrap_or_default();
 
         let span_days = match (earliest, latest) {
@@ -192,7 +192,7 @@ pub async fn get_targets_overview(
 
         // Get basic file statistics (simplified for performance)
         let files_found = if file_existence_map
-            .get(&target_data.target.id.get())
+            .get(&target_data.target.id)
             .copied()
             .unwrap_or(false)
         {
@@ -203,12 +203,12 @@ pub async fn get_targets_overview(
         let files_missing = target_data.total_images - files_found;
 
         response.push(TargetOverviewResponse {
-            id: target_data.target.id.get(),
+            id: target_data.target.id,
             name: target_data.target.name.clone(),
             ra: target_data.target.ra,
             dec: target_data.target.dec,
             active: target_data.target.active,
-            project_id: target_data.target.project_id.get(),
+            project_id: target_data.target.project_id,
             project_name: target_data.project_name,
             image_count: target_data.total_images,
             accepted_count: target_data.accepted_images,
@@ -218,7 +218,7 @@ pub async fn get_targets_overview(
             files_found,
             files_missing,
             has_files: file_existence_map
-                .get(&target_data.target.id.get())
+                .get(&target_data.target.id)
                 .copied()
                 .unwrap_or(false),
             date_range: DateRange {

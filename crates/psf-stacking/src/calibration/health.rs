@@ -146,7 +146,7 @@ pub struct HealthFinding {
     pub nights: Vec<NightFilterLights>,
     /// The lights themselves, so the image views can mark and filter them.
     #[serde(default)]
-    pub image_ids: Vec<i32>,
+    pub image_ids: Vec<crate::ids::ImageId>,
 }
 
 /// How well the library calibrates one project.
@@ -173,7 +173,7 @@ pub struct ProjectHealth {
 /// counted under.
 #[derive(Debug, Clone)]
 pub struct ProjectLight {
-    pub image_id: i32,
+    pub image_id: crate::ids::ImageId,
     pub path: PathBuf,
     pub night: String,
     pub filter: String,
@@ -182,7 +182,7 @@ pub struct ProjectLight {
 /// What judging one light found.
 #[derive(Debug, Clone)]
 pub struct LightResult {
-    pub image_id: i32,
+    pub image_id: crate::ids::ImageId,
     pub night: String,
     pub filter: String,
     /// `None` when the file could not be read.
@@ -842,7 +842,7 @@ pub fn project_lights(
             continue;
         };
         lights.push(ProjectLight {
-            image_id: image.id.get(),
+            image_id: image.id,
             path,
             night: image
                 .acquired_date
@@ -856,7 +856,10 @@ pub fn project_lights(
 
 /// Gather judged lights into a project's health.
 pub fn summarize(project_id: i32, results: Vec<LightResult>, missing: usize) -> ProjectHealth {
-    type Group = (BTreeSet<i32>, BTreeMap<(String, String), usize>);
+    type Group = (
+        BTreeSet<crate::ids::ImageId>,
+        BTreeMap<(String, String), usize>,
+    );
     let mut groups: BTreeMap<(std::cmp::Reverse<HealthLevel>, HealthCode, String), Group> =
         BTreeMap::new();
     let (mut checked, mut unreadable, mut poor_lights, mut check_lights) = (0, 0, 0, 0);
@@ -1943,7 +1946,7 @@ mod tests {
         fixture.frames("BIAS", 10, "2026-09-09T12:00:00", 500.0);
         let library = HealthLibrary::load(&fixture.conn).unwrap();
         let light = ProjectLight {
-            image_id: 1,
+            image_id: crate::ids::ImageId(1),
             path: fixture.path("light-1.fits"),
             night: "2026-09-09".into(),
             filter: "Ha".into(),

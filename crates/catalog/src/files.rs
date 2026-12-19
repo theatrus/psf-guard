@@ -807,12 +807,12 @@ impl CatalogFiles {
             let cache = self.file_check_cache.read().unwrap();
             cache.refresh_in_progress
                 || !cache.has_initial_data
-                || cache.projects_with_files.get(&image.project_id.get()) != Some(&true)
-                || cache.targets_with_files.get(&image.target_id.get()) != Some(&true)
+                || cache.projects_with_files.get(&image.project_id) != Some(&true)
+                || cache.targets_with_files.get(&image.target_id) != Some(&true)
                 || image.acquired_date.is_some_and(|acquired_date| {
                     cache
                         .project_latest_image_dates
-                        .get(&image.project_id.get())
+                        .get(&image.project_id)
                         .is_none_or(|latest| *latest < acquired_date)
                 })
         };
@@ -821,7 +821,7 @@ impl CatalogFiles {
             let mut cache = self.file_check_cache.write().unwrap();
             if cache.refresh_in_progress || !cache.has_initial_data {
                 additions
-                    .entry((image.project_id.get(), image.target_id.get()))
+                    .entry((image.project_id, image.target_id))
                     .and_modify(|addition| {
                         addition.has_files = true;
                         if image.acquired_date > addition.latest_image_date {
@@ -834,8 +834,8 @@ impl CatalogFiles {
                     });
             }
             cache.record_resolved_image(
-                image.project_id.get(),
-                image.target_id.get(),
+                image.project_id,
+                image.target_id,
                 image.acquired_date,
             );
         }

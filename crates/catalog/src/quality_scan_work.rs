@@ -281,7 +281,7 @@ pub fn scan_target<H: CatalogHost>(
             .filter_map(|(img, target_name, _)| {
                 let file_only = filename_from_metadata(&img.metadata)?;
                 let measured_from =
-                    scan::valid_entry(ctx.spatial_metrics(), img.id.get(), &file_only)?
+                    scan::valid_entry(ctx.spatial_metrics(), img.id, &file_only)?
                         .source_revision?;
                 // Only own-file and calibrated-copy measurements can go stale
                 // this way; a mapped upload has its own revision check.
@@ -303,7 +303,7 @@ pub fn scan_target<H: CatalogHost>(
                     .and_then(|(_, revision)| revision)
                     .is_some_and(|now| now != *measured_from)
             })
-            .map(|(img, ..)| img.id.get())
+            .map(|(img, ..)| img.id)
             .collect()
     };
     for (img, target_name, expected) in candidates {
@@ -316,17 +316,17 @@ pub fn scan_target<H: CatalogHost>(
         if fill_metadata && psf_guard_quality::spatial_scan::metadata_wants_star_fill(&img.metadata)
         {
             star_fill.push((
-                img.id.get(),
+                img.id,
                 file_only.clone(),
                 img.metadata.clone(),
                 mapped_sources.quality_revision(img.id).map(str::to_owned),
             ));
         }
         let spatial_cached = !force_spatial
-            && !changed_sources.contains(&img.id.get())
+            && !changed_sources.contains(&img.id)
             && scan::valid_quality_entry_for_source(
                 ctx.spatial_metrics(),
-                img.id.get(),
+                img.id,
                 &file_only,
                 mapped_sources.quality_revision(img.id),
                 fwhm,
@@ -339,7 +339,7 @@ pub fn scan_target<H: CatalogHost>(
             .then(|| {
                 state.astrometry().validated_persisted_pixel_analysis(
                     &ctx.catalog().cache_dir_path,
-                    img.id.get(),
+                    img.id,
                     expected,
                 )
             })
@@ -350,7 +350,7 @@ pub fn scan_target<H: CatalogHost>(
                         &analysis.source_fingerprint.canonical_path,
                         &file_only,
                         mapped_sources
-                            .get(&img.id.get())
+                            .get(&img.id)
                             .map(|source| source.path.as_path()),
                     )
             });
@@ -364,7 +364,7 @@ pub fn scan_target<H: CatalogHost>(
                 .read()
                 .unwrap()
                 .metrics
-                .get(&img.id.get())
+                .get(&img.id)
                 .is_some_and(
                     psf_guard_quality::spatial_scan::StoredSpatialMetrics::wants_zero_point,
                 );
@@ -373,7 +373,7 @@ pub fn scan_target<H: CatalogHost>(
                 && cached_astrometry.as_ref().is_some_and(|analysis| {
                     psf_guard_quality::satellites::persisted_analysis(
                         &ctx.catalog().cache_dir_path,
-                        img.id.get(),
+                        img.id,
                         analysis,
                     )
                     .is_some()

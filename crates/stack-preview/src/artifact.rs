@@ -580,7 +580,7 @@ fn prepare_search(
                 )
             })?;
             let source = SearchSource {
-                image_id: image.id.get(),
+                image_id: image.id,
                 filter_name: if group.filter_name.is_empty() {
                     label.clone()
                 } else {

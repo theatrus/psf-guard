@@ -2303,7 +2303,7 @@ fn capture_times(
     for chunk in ids.chunks(500) {
         for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {
             captures.insert(
-                image.id.get(),
+                image.id,
                 stacks::Capture {
                     at: image.acquired_date,
                     camera_temp_c: stacks::camera_temp(&image.metadata),

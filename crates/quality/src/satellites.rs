@@ -573,7 +573,7 @@ fn single_exposure(
     Ok((exposure, context))
 }
 
-fn cache_path(cache_dir: &Path, image_id: i32) -> PathBuf {
+fn cache_path(cache_dir: &Path, image_id: psf_stacking::ids::ImageId) -> PathBuf {
     cache_dir
         .join("satellites")
         .join(format!("{image_id}.json"))
@@ -606,7 +606,7 @@ pub fn persist_analysis(cache_dir: &Path, analysis: &SatelliteAnalysis) -> Resul
 
 pub fn persisted_analysis(
     cache_dir: &Path,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     astrometry: &AstrometryAnalysis,
 ) -> Option<SatelliteAnalysis> {
     let bytes = std::fs::read(cache_path(cache_dir, image_id)).ok()?;

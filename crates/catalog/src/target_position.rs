@@ -357,16 +357,16 @@ pub fn measure(
     let mut off_target = Vec::new();
     for image in &rows.images {
         if is_off_target_reject(image.grading_status, image.reject_reason.as_deref()) {
-            off_target.push(image.id.get());
+            off_target.push(image.id);
         }
         let Some(analysis) = matching_pixel_analysis(
             cache_dir,
-            image.id.get(),
+            image.id,
             &image.metadata,
             evidence,
             None,
             rows.mapped
-                .get(&image.id.get())
+                .get(&image.id)
                 .map(|source| source.path.as_path()),
             rows.mapped.is_invalid(image.id),
         ) else {
@@ -386,7 +386,7 @@ pub fn measure(
             && short_side_arcsec > 0.0
         {
             solves.push(FrameSolve {
-                image_id: image.id.get(),
+                image_id: image.id,
                 center: SkyPosition {
                     ra_deg: solution.center_ra_deg,
                     dec_deg: solution.center_dec_deg,

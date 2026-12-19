@@ -304,7 +304,7 @@ pub fn merge_astrometry_metrics(
 /// the uploaded file mapped to it.
 pub fn matching_pixel_analysis(
     cache_dir: &std::path::Path,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     metadata_json: &str,
     evidence: &crate::astrometry::AstrometryEvidenceCache,
     expected_target: Option<(f64, f64)>,

@@ -484,7 +484,7 @@ fn pixel_aligned_high_satellite_risk_recommends_reviewed_rejection() {
     let affected = result
         .iter()
         .flat_map(|sequence| &sequence.images)
-        .find(|image| image.image_id == 2)
+        .find(|image| image.image_id == psf_stacking::ids::ImageId(2))
         .unwrap();
     assert!(affected
         .flags
@@ -535,7 +535,7 @@ fn prediction_without_pixel_match_does_not_warn_or_change_score() {
     let affected = result[0]
         .images
         .iter()
-        .find(|image| image.image_id == 2)
+        .find(|image| image.image_id == psf_stacking::ids::ImageId(2))
         .unwrap();
     assert!(!affected
         .flags
@@ -570,7 +570,7 @@ fn high_satellite_prediction_without_pixel_alignment_does_not_regrade() {
     let affected = result[0]
         .images
         .iter()
-        .find(|image| image.image_id == 2)
+        .find(|image| image.image_id == psf_stacking::ids::ImageId(2))
         .unwrap();
     assert!(!affected
         .flags

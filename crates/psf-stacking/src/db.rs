@@ -1859,9 +1859,9 @@ mod tests {
         assert_eq!(
             target_rows
                 .iter()
-                .map(|(image, _, _)| image.id.get())
+                .map(|(image, _, _)| image.id)
                 .collect::<Vec<_>>(),
-            vec![2, 1]
+            [2, 1].map(crate::ids::ImageId)
         );
 
         let accepted = db
@@ -1883,14 +1883,14 @@ mod tests {
                 (5, 1, 10, 200, 'B', 0, '{}', NULL, 'profile');",
         )
         .unwrap();
-        let paged: Vec<i32> = (0..5)
+        let paged: Vec<crate::ids::ImageId> = (0..5)
             .flat_map(|offset| {
                 db.query_images_scoped(None, None, Some(10), Some(1), offset)
                     .unwrap()
             })
-            .map(|(image, _, _)| image.id.get())
+            .map(|(image, _, _)| image.id)
             .collect();
-        assert_eq!(paged, vec![5, 4, 2, 1]);
+        assert_eq!(paged, [5, 4, 2, 1].map(crate::ids::ImageId));
     }
 
     #[test]
@@ -1931,15 +1931,15 @@ mod tests {
         .unwrap();
 
         let after = db.get_images_by_ids(&[1, 2, 3]).unwrap();
-        let by_id: std::collections::HashMap<i32, _> = after
+        let by_id: std::collections::HashMap<crate::ids::ImageId, _> = after
             .into_iter()
-            .map(|image| (image.id.get(), image))
+            .map(|image| (image.id, image))
             .collect();
-        assert_eq!(by_id[&1].grading_status, 2);
-        assert_eq!(by_id[&1].reject_reason.as_deref(), Some("Poor stars"));
-        assert_eq!(by_id[&2].grading_status, 2);
-        assert_eq!(by_id[&3].grading_status, 1);
-        assert_eq!(by_id[&3].reject_reason, None);
+        assert_eq!(by_id[&crate::ids::ImageId(1)].grading_status, 2);
+        assert_eq!(by_id[&crate::ids::ImageId(1)].reject_reason.as_deref(), Some("Poor stars"));
+        assert_eq!(by_id[&crate::ids::ImageId(2)].grading_status, 2);
+        assert_eq!(by_id[&crate::ids::ImageId(3)].grading_status, 1);
+        assert_eq!(by_id[&crate::ids::ImageId(3)].reject_reason, None);
 
         // Target Scheduler plans against exposureplan.accepted, so grading
         // must reconcile it: exactly one image (id 3) is now accepted.

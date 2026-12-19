@@ -217,7 +217,7 @@ pub async fn post_generation_status<H: PreviewHost>(
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
         let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
-        let target_ids: Vec<i32> = images.iter().map(|i| i.target_id.get()).collect();
+        let target_ids: Vec<i32> = images.iter().map(|i| i.target_id).collect();
         let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
         let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
@@ -225,8 +225,8 @@ pub async fn post_generation_status<H: PreviewHost>(
             images.iter(),
         )?;
         (
-            images.into_iter().map(|i| (i.id.get(), i)).collect(),
-            targets.into_iter().map(|t| (t.id.get(), t.name)).collect(),
+            images.into_iter().map(|i| (i.id, i)).collect(),
+            targets.into_iter().map(|t| (t.id, t.name)).collect(),
             mapped_sources,
         )
     };
@@ -305,7 +305,7 @@ fn status_for_item<H: PreviewHost>(
     let Some(image) = lookup.images.get(&item.image_id) else {
         return err("image not found");
     };
-    let Some(target_name) = lookup.target_names.get(&image.target_id.get()) else {
+    let Some(target_name) = lookup.target_names.get(&image.target_id) else {
         return err("target not found");
     };
     let Some(file_only) = filename_from_metadata(&image.metadata) else {
@@ -316,7 +316,7 @@ fn status_for_item<H: PreviewHost>(
     }
     let mapping_revision = lookup
         .mapped_sources
-        .get(&image.id.get())
+        .get(&image.id)
         .and_then(|source| source.revision.strip_prefix("mapping:").map(str::to_owned));
 
     let copy = match item.copy.as_deref() {
@@ -516,7 +516,7 @@ pub async fn get_psf_visualization(
 
         // Get target name
         let targets = db
-            .get_targets_by_ids(&[image.target_id.get()])
+            .get_targets_by_ids(&[image.target_id])
             .map_err(AppError::db)?;
 
         let target = targets.into_iter().next().ok_or(AppError::NotFound)?;

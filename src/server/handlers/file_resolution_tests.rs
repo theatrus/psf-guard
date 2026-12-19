@@ -662,9 +662,9 @@ fn expired_remote_arrival_stops_polling_but_keeps_strict_identity() {
     psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let image = image(r"C:\remote\remote.fits", "Ha");
     ctx.files.register_remote_image_arrivals(&[RemoteArrival {
-        id: image.id.get(),
-        project_id: image.project_id.get(),
-        target_id: image.target_id.get(),
+        id: image.id,
+        project_id: image.project_id,
+        target_id: image.target_id,
         acquired_date: image.acquired_date,
     }]);
 

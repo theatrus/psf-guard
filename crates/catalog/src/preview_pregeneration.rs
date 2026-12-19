@@ -407,16 +407,16 @@ fn pending_images<H: PregenerationHost>(
         if previews_to_write(state, ctx, &image, &file_only)?.is_empty() {
             continue;
         }
-        if missing.contains_key(&image.id.get())
+        if missing.contains_key(&image.id)
             && !tree
                 .as_ref()
                 .is_some_and(|tree| tree.find_file(&file_only).is_some())
         {
-            still_missing.insert(image.id.get(), file_only);
+            still_missing.insert(image.id, file_only);
             continue;
         }
         pending.push(Pending {
-            image_id: image.id.get(),
+            image_id: image.id,
             file_only,
             target_name,
         });
@@ -581,7 +581,7 @@ fn image_rows(
         db.get_images_by_ids(&ids)
             .context("reading images for preview pre-generation")
     })?;
-    Ok(rows.into_iter().map(|row| (row.id.get(), row)).collect())
+    Ok(rows.into_iter().map(|row| (row.id, row)).collect())
 }
 
 /// Write the image's previews that are still missing, with cache paths

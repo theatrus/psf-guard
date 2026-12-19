@@ -25,6 +25,11 @@ macro_rules! row_id {
             pub fn get(self) -> i32 {
                 self.0
             }
+
+            /// The id's bytes, for fingerprints that hash it.
+            pub fn to_le_bytes(self) -> [u8; 4] {
+                self.0.to_le_bytes()
+            }
         }
 
         impl From<i32> for $name {
@@ -36,6 +41,19 @@ macro_rules! row_id {
         impl std::fmt::Display for $name {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 self.0.fmt(f)
+            }
+        }
+
+        /// Written as a plain `number` in the browser's types, as on the wire.
+        #[cfg(feature = "ts")]
+        impl ts_rs::TS for $name {
+            type WithoutGenerics = Self;
+            type OptionInnerType = Self;
+            fn name(_: &ts_rs::Config) -> String {
+                String::from("number")
+            }
+            fn inline(cfg: &ts_rs::Config) -> String {
+                <Self as ts_rs::TS>::name(cfg)
             }
         }
 

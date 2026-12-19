@@ -2046,7 +2046,7 @@ fn selection_policy_keeps_regrades_and_database_grades_authoritative() {
         profile_id: None,
         guid: None,
     };
-    let mut quality = fallback_quality(image.id.get());
+    let mut quality = fallback_quality(image.id);
 
     assert!(exclusion_reason(&image, &quality, false).is_none());
     assert!(exclusion_reason(&image, &quality, true)

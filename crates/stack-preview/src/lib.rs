@@ -2601,7 +2601,7 @@ fn excluded_decision(
 ) -> StackFrameDecision {
     StackFrameDecision {
         quality_score: Some(scored.quality_score),
-        ..excluded_decision_for(image.id.get(), reason)
+        ..excluded_decision_for(image.id, reason)
     }
 }
 

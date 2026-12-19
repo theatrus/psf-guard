@@ -385,7 +385,7 @@ fn test_empty_input() {
 fn test_summary_counts() {
     let results = vec![
         ImageQualityResult {
-            image_id: 1,
+            image_id: psf_stacking::ids::ImageId(1),
             quality_score: 0.95,
             temporal_anomaly_score: 0.0,
             category: None,
@@ -408,7 +408,7 @@ fn test_summary_counts() {
             details: None,
         },
         ImageQualityResult {
-            image_id: 2,
+            image_id: psf_stacking::ids::ImageId(2),
             quality_score: 0.75,
             temporal_anomaly_score: 0.0,
             category: None,
@@ -431,7 +431,7 @@ fn test_summary_counts() {
             details: None,
         },
         ImageQualityResult {
-            image_id: 3,
+            image_id: psf_stacking::ids::ImageId(3),
             quality_score: 0.25,
             temporal_anomaly_score: 0.4,
             category: Some(IssueCategory::LikelyClouds),
@@ -496,7 +496,7 @@ fn target_filter_rollup_preserves_satellite_score_cap() {
         .sequence
         .images
         .into_iter()
-        .find(|image| image.image_id == 5)
+        .find(|image| image.image_id == psf_stacking::ids::ImageId(5))
         .unwrap();
     assert!(affected.quality_score <= 0.35);
     assert!(affected.regrade_reason.is_some());

@@ -246,7 +246,7 @@ impl ScanWorkItem {
         source_revision: Option<String>,
     ) -> Self {
         Self {
-            image_id: image.id.get(),
+            image_id: image.id,
             filename,
             fits_path,
             source_generation,
@@ -898,7 +898,7 @@ pub fn star_metrics_metadata_patch(
 /// Look up a cached entry that is still valid for the given filename.
 pub fn valid_entry(
     store: &RwLock<SpatialMetricsStore>,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     filename: &str,
 ) -> Option<StoredSpatialMetrics> {
     let s = store.read().unwrap();
@@ -913,7 +913,7 @@ pub fn valid_entry(
 /// that case a previously mapped entry must not be reused.
 pub fn valid_entry_for_source(
     store: &RwLock<SpatialMetricsStore>,
-    image_id: i32,
+    image_id: psf_stacking::ids::ImageId,
     filename: &str,
     mapped_source_revision: Option<&str>,
 ) -> Option<StoredSpatialMetrics> {
@@ -1471,7 +1471,7 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.68}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1513,7 +1513,7 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.68}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1668,7 +1668,7 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.98,"FWHM":3.4}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1685,7 +1685,7 @@ mod tests {
         // detector: the stored stars are not compared.
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.98,"FWHM":"NaN"}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
         assert_eq!(metrics.scan_stars, None);
     }
@@ -1700,7 +1700,7 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":260,"HFR":1.9}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1723,7 +1723,7 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":0}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1775,14 +1775,14 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"C:\\data\\light.fits"}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(7, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(7), metadata, None);
         assert_eq!(metrics.snr, None);
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
         assert_eq!(metrics.snr, Some(1.0e7));
 
         // A value the capture software recorded wins.
         let mut recorded = crate::sequence_analysis::extract_metrics_from_metadata(
-            7,
+            psf_stacking::ids::ImageId(7),
             r#"{"FileName":"light.fits","SNR":42.0}"#,
             None,
         );
@@ -1846,9 +1846,9 @@ mod tests {
     #[test]
     fn valid_entry_requires_matching_filename() {
         let store = store_with(vec![entry(1, "a.fits")]);
-        assert!(valid_entry(&store, 1, "a.fits").is_some());
-        assert!(valid_entry(&store, 1, "renamed.fits").is_none());
-        assert!(valid_entry(&store, 2, "a.fits").is_none());
+        assert!(valid_entry(&store, psf_stacking::ids::ImageId(1), "a.fits").is_some());
+        assert!(valid_entry(&store, psf_stacking::ids::ImageId(1), "renamed.fits").is_none());
+        assert!(valid_entry(&store, psf_stacking::ids::ImageId(2), "a.fits").is_none());
     }
 
     #[test]
@@ -2005,8 +2005,8 @@ mod tests {
 
         let fresh = RwLock::new(SpatialMetricsStore::default());
         ensure_loaded(&fresh, dir.path());
-        assert!(valid_entry(&fresh, 1, "a.fits").is_some());
-        assert!(valid_entry(&fresh, 2, "b.fits").is_some());
+        assert!(valid_entry(&fresh, psf_stacking::ids::ImageId(1), "a.fits").is_some());
+        assert!(valid_entry(&fresh, psf_stacking::ids::ImageId(2), "b.fits").is_some());
         // Loading is idempotent and tolerant of a missing file.
         ensure_loaded(&fresh, dir.path());
         let missing = RwLock::new(SpatialMetricsStore::default());

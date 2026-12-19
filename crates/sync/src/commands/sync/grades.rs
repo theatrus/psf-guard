@@ -146,7 +146,7 @@ pub fn sync_grades_in_transaction(
                 } else {
                     dest_map.insert(
                         g.to_string(),
-                        (img.id.get(), img.grading_status, img.reject_reason.clone()),
+                        (img.id, img.grading_status, img.reject_reason.clone()),
                     );
                 }
             }

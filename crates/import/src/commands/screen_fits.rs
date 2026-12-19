@@ -353,7 +353,7 @@ fn enrich_astrometry_for_regrade(
             .expected_framing(&conn, &image)?
             .and_then(|framing| framing.rotation_deg);
         by_basename.entry(basename.to_string()).or_default().push((
-            image.id.get(),
+            image.id,
             image.acquired_date,
             expected,
             planned_rotation,

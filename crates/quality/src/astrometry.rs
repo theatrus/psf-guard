@@ -2046,7 +2046,7 @@ fn unix_now() -> i64 {
         .map_or(0, |duration| duration.as_secs() as i64)
 }
 
-fn astrometry_cache_path(cache_dir: &Path, image_id: i32) -> PathBuf {
+fn astrometry_cache_path(cache_dir: &Path, image_id: psf_stacking::ids::ImageId) -> PathBuf {
     cache_dir
         .join("astrometry")
         .join(format!("{image_id}.json"))
@@ -2159,7 +2159,7 @@ impl AstrometryEvidenceCache {
     pub fn evidence_for_source(
         &self,
         cache_dir: &Path,
-        image_id: i32,
+        image_id: psf_stacking::ids::ImageId,
         expected_target: Option<(f64, f64)>,
     ) -> Option<AstrometryAnalysis> {
         let path = astrometry_cache_path(cache_dir, image_id);
@@ -3340,20 +3340,20 @@ mod tests {
         persist_pixel_analysis(&cache_dir, &failure).unwrap();
 
         let cache = AstrometryEvidenceCache::new();
-        let loaded = cache.evidence_for_source(&cache_dir, 7, None).unwrap();
+        let loaded = cache.evidence_for_source(&cache_dir, psf_stacking::ids::ImageId(7), None).unwrap();
         assert!(loaded.solve_attempt.is_some());
-        let persisted_path = astrometry_cache_path(&cache_dir, 7);
+        let persisted_path = astrometry_cache_path(&cache_dir, psf_stacking::ids::ImageId(7));
         let original_cache_mtime = std::fs::metadata(&persisted_path)
             .unwrap()
             .modified()
             .unwrap();
         // Second lookup is served from memory (same mtime).
-        assert!(cache.evidence_for_source(&cache_dir, 7, None).is_some());
+        assert!(cache.evidence_for_source(&cache_dir, psf_stacking::ids::ImageId(7), None).is_some());
 
         // Replacing the source file invalidates immediately — no TTL window in
         // which a different exposure could inherit the old evidence.
         std::fs::write(&source_path, b"different pixels entirely").unwrap();
-        assert!(cache.evidence_for_source(&cache_dir, 7, None).is_none());
+        assert!(cache.evidence_for_source(&cache_dir, psf_stacking::ids::ImageId(7), None).is_none());
 
         // A fresh persisted attempt reloads even when the filesystem reports
         // the same cache-file mtime for the atomic replacement.
@@ -3366,11 +3366,11 @@ mod tests {
             .unwrap()
             .set_times(std::fs::FileTimes::new().set_modified(original_cache_mtime))
             .unwrap();
-        assert!(cache.evidence_for_source(&cache_dir, 7, None).is_some());
+        assert!(cache.evidence_for_source(&cache_dir, psf_stacking::ids::ImageId(7), None).is_some());
 
         // Deleting the persisted attempt drops the entry.
-        std::fs::remove_file(astrometry_cache_path(&cache_dir, 7)).unwrap();
-        assert!(cache.evidence_for_source(&cache_dir, 7, None).is_none());
+        std::fs::remove_file(astrometry_cache_path(&cache_dir, psf_stacking::ids::ImageId(7))).unwrap();
+        assert!(cache.evidence_for_source(&cache_dir, psf_stacking::ids::ImageId(7), None).is_none());
     }
 
     #[test]

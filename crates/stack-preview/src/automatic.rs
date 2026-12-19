@@ -1148,12 +1148,12 @@ fn plan_refresh_mode(
         target_id: if mosaic {
             -project_id
         } else {
-            image.target_id.get()
+            image.target_id
         },
         filter_name: image.filter_name.clone(),
         exposure_group_key: exposure_groups
             .by_image
-            .get(&image.id.get())
+            .get(&image.id)
             .map(|group| group.key.clone()),
     };
     let mut current: BTreeMap<StackChannelKey, Vec<&AcquiredImage>> = BTreeMap::new();
@@ -1173,7 +1173,7 @@ fn plan_refresh_mode(
                 mosaic_name.as_deref().unwrap_or(target_name),
                 &image.filter_name,
             );
-            if let Some(group) = exposure_groups.by_image.get(&image.id.get()) {
+            if let Some(group) = exposure_groups.by_image.get(&image.id) {
                 name.push_str(" · ");
                 name.push_str(&group.label);
             }
@@ -1235,7 +1235,7 @@ fn plan_refresh_mode(
                 channels.push(key.clone());
                 let now = frames
                     .iter()
-                    .map(|image| (image.id.get(), image.grading_status))
+                    .map(|image| (image.id, image.grading_status))
                     .collect::<HashSet<_>>();
                 // A card scored otherwise than the server's defaults is
                 // stacked again too, and listed as such.
@@ -1279,8 +1279,8 @@ fn plan_refresh_mode(
     // the pier-side mapping as they do in a person's build.
     let image_ids = images
         .iter()
-        .filter(|(image, _, _)| mosaic || targets.contains(&image.target_id.get()))
-        .map(|(image, _, _)| image.id.get())
+        .filter(|(image, _, _)| mosaic || targets.contains(&image.target_id))
+        .map(|(image, _, _)| image.id)
         .collect::<Vec<_>>();
     request.mosaic = mosaic;
     request.image_ids = image_ids;
@@ -1317,12 +1317,12 @@ pub(super) fn refresh_request(
                 if newest.group.target_id < 0 {
                     newest.group.target_id
                 } else {
-                    image.target_id.get()
+                    image.target_id
                 },
                 image.filter_name.clone(),
             ))
         })
-        .map(|image| image.id.get())
+        .map(|image| image.id)
         .collect();
     image_ids.sort_unstable();
     image_ids.dedup();

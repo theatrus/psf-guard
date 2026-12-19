@@ -158,15 +158,15 @@ pub async fn get_images(
                 };
 
                 ImageResponse {
-                    id: img.id.get(),
+                    id: img.id,
                     exposure_group: exposure_groups
                         .get(&img.project_id)
-                        .and_then(|groups| groups.by_image.get(&img.id.get()))
+                        .and_then(|groups| groups.by_image.get(&img.id))
                         .cloned(),
-                    project_id: img.project_id.get(),
+                    project_id: img.project_id,
                     project_name: proj_name,
                     project_display_name,
-                    target_id: img.target_id.get(),
+                    target_id: img.target_id,
                     target_name,
                     night: img
                         .acquired_date
@@ -251,8 +251,8 @@ pub async fn get_image(
         let scoped_images = db
             .query_images_scoped(
                 None,
-                Some(image.project_id.get()),
-                Some(image.target_id.get()),
+                Some(image.project_id),
+                Some(image.target_id),
                 None,
                 0,
             )
@@ -269,10 +269,10 @@ pub async fn get_image(
         let exposure_group = psf_guard_core::exposure_groups::cached_project_groups(
             ctx.stack_catalog().exposure_groups_cache(),
             &conn,
-            image.project_id.get(),
+            image.project_id,
         )?
         .by_image
-        .get(&image.id.get())
+        .get(&image.id)
         .cloned();
         (
             image,
@@ -422,11 +422,11 @@ pub async fn get_image(
 
     let response = ImageResponse {
         exposure_group,
-        id: image.id.get(),
-        project_id: image.project_id.get(),
+        id: image.id,
+        project_id: image.project_id,
         project_name: proj_name,
         project_display_name,
-        target_id: image.target_id.get(),
+        target_id: image.target_id,
         target_name,
         // The grid's list carries the night; the detail walks its groups.
         night: None,
@@ -526,7 +526,7 @@ fn note_grade_changes<H: GradingHost>(
     let projects: std::collections::HashSet<i32> = match db.get_images_by_ids(image_ids) {
         Ok(images) => images
             .into_iter()
-            .map(|image| image.project_id.get())
+            .map(|image| image.project_id)
             .collect(),
         Err(error) => {
             tracing::warn!("could not find the projects of regraded images: {error}");
@@ -613,7 +613,7 @@ pub fn apply_grades<H: GradingHost>(
     for chunk in ids.chunks(500) {
         for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {
             previous.push(BatchGradeEntry {
-                image_id: image.id.get(),
+                image_id: image.id,
                 status: grading_status_label(image.grading_status).to_string(),
                 reason: image.reject_reason.clone(),
             });

@@ -34,7 +34,7 @@ pub fn resolve_image_meta(
         .ok_or(AppError::NotFound)?;
 
     let target = db
-        .get_targets_by_ids(&[image.target_id.get()])
+        .get_targets_by_ids(&[image.target_id])
         .map_err(AppError::db)?
         .into_iter()
         .next()

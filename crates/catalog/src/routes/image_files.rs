@@ -178,7 +178,7 @@ pub async fn get_image_stars(
 
         // Get target name
         let targets = db
-            .get_targets_by_ids(&[image.target_id.get()])
+            .get_targets_by_ids(&[image.target_id])
             .map_err(AppError::db)?;
 
         let target = targets.into_iter().next().ok_or(AppError::NotFound)?;

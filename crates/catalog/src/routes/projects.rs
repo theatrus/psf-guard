@@ -285,7 +285,7 @@ pub async fn list_projects(
             listed_project(
                 query.with_frames,
                 &file_existence_map,
-                project.project.id.get(),
+                project.project.id,
             )
         })
         .collect::<Vec<_>>();
@@ -297,18 +297,18 @@ pub async fn list_projects(
                 display_project_name(&project.name, &project.profile_id, &ambiguous_names);
 
             ProjectResponse {
-                id: project.id.get(),
+                id: project.id,
                 profile_id: project.profile_id.clone(),
                 profile_name: project_with_profile.profile_name.clone(),
                 name: project.name.clone(),
                 display_name,
                 description: project.description.clone(),
                 has_files: file_existence_map
-                    .get(&project.id.get())
+                    .get(&project.id)
                     .copied()
                     .unwrap_or(false),
                 state,
-                latest_image_date: latest_image_dates.get(&project.id.get()).copied(),
+                latest_image_date: latest_image_dates.get(&project.id).copied(),
                 guid: project.guid.clone(),
             }
         })
@@ -371,7 +371,7 @@ pub async fn list_targets(
     let response: Vec<TargetResponse> = targets
         .into_iter()
         .map(|(target, img_count, accepted, rejected)| TargetResponse {
-            id: target.id.get(),
+            id: target.id,
             name: target.name,
             ra: target.ra,
             dec: target.dec,
@@ -380,7 +380,7 @@ pub async fn list_targets(
             accepted_count: accepted,
             rejected_count: rejected,
             has_files: file_existence_map
-                .get(&target.id.get())
+                .get(&target.id)
                 .copied()
                 .unwrap_or(false),
         })
@@ -424,14 +424,14 @@ pub async fn list_all_targets(
 
     let response = targets
         .into_iter()
-        .filter(|target| !cache_ready || file_existence_map.contains_key(&target.id.get()))
+        .filter(|target| !cache_ready || file_existence_map.contains_key(&target.id))
         .map(|target| TargetNavigationResponse {
-            id: target.id.get(),
-            project_id: target.project_id.get(),
+            id: target.id,
+            project_id: target.project_id,
             name: target.name,
             active: target.active,
             has_files: file_existence_map
-                .get(&target.id.get())
+                .get(&target.id)
                 .copied()
                 .unwrap_or(false),
         })
