@@ -80,7 +80,7 @@ The sixth round, proposed on 2026-12-18: an issue filed that day. See
 
 | # | Item | Status |
 |---|---|---|
-| 33 | [Act on many calibration frames at once](#act-on-many-calibration-frames-at-once) ([#1335](https://github.com/theatrus/psf-guard/issues/1335)) | Building (2026-12-18): all three steps, no file deletion |
+| 33 | [Act on many calibration frames at once](#act-on-many-calibration-frames-at-once) ([#1335](https://github.com/theatrus/psf-guard/issues/1335)) | Done (2026-12-18, [#1347](https://github.com/theatrus/psf-guard/pull/1347)): all three steps, no file deletion |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -938,7 +938,8 @@ handled one frame at a time, and the frames' files stay in the folders.
 
 A flat graded Poor already stays out of masters and exports. What is
 missing is acting on many frames at once, and moving their files. Chosen
-on 2026-12-18, all three steps:
+on 2026-12-18 and done the same day in
+[#1347](https://github.com/theatrus/psf-guard/pull/1347), all three steps:
 
 1. On the calibration page, filter frames by reason, such as **too dim**,
    beside the grade filter.
