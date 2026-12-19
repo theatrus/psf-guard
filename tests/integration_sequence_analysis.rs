@@ -106,16 +106,18 @@ fn build_metadata(
 
 fn create_test_app(conn: Connection) -> Router {
     use axum::routing::get;
-    use psf_guard::server::handlers;
     use psf_guard::server::state::AppState;
 
     let state = Arc::new(AppState::new_for_test(conn));
 
     let db_routes: Router<Arc<AppState>> = Router::new()
-        .route("/analysis/sequence", get(handlers::analyze_sequence))
+        .route(
+            "/analysis/sequence",
+            get(psf_guard_catalog::routes::sequence::analyze_sequence),
+        )
         .route(
             "/analysis/image/{image_id}",
-            get(handlers::get_image_quality),
+            get(psf_guard_catalog::routes::sequence::get_image_quality),
         );
 
     Router::new()

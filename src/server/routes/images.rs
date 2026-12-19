@@ -12,7 +12,10 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
                 psf_guard_import::remote_upload_response::MAX_MULTIPART_BYTES,
             )),
         )
-        .route("/images/newest", get(handlers::get_newest_lights))
+        .route(
+            "/images/newest",
+            get(psf_guard_catalog::routes::newest_lights::get_newest_lights),
+        )
         .route("/images/{image_id}", get(handlers::get_image))
         .route(
             "/images/{image_id}/astrometry",
@@ -53,10 +56,13 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             put(handlers::update_image_grade),
         )
         .route("/images/grade", post(handlers::batch_update_image_grades))
-        .route("/analysis/sequence", get(handlers::analyze_sequence))
+        .route(
+            "/analysis/sequence",
+            get(psf_guard_catalog::routes::sequence::analyze_sequence),
+        )
         .route(
             "/analysis/image/{image_id}",
-            get(handlers::get_image_quality),
+            get(psf_guard_catalog::routes::sequence::get_image_quality),
         )
         .route(
             "/analysis/spatial-scan",

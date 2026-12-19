@@ -5,8 +5,12 @@
 //! N.I.N.A. writes at capture and PSF Guard's quality scan may complete.
 //! Nothing here is measured from pixels.
 
-use super::*;
+use crate::organized::RouteCatalog;
+use axum::Json;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 use rusqlite::{Connection, OptionalExtension};
+use serde::Serialize;
 use serde_json::Value;
 
 /// The longest night the trend covers, before the newest frame.
@@ -81,9 +85,9 @@ pub struct NewestLights {
 
 /// `GET /api/db/{db}/images/newest`: the newest light and its night.
 pub async fn get_newest_lights(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<NewestLights>>, AppError> {
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
     let lights = newest_lights(&conn).map_err(AppError::db)?;
     Ok(Json(ApiResponse::success(lights)))

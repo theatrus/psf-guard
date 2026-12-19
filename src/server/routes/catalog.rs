@@ -5,11 +5,17 @@ use crate::server::*;
 /// Routes under `/api/db/{db_id}`.
 pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/refresh-cache", put(handlers::refresh_file_cache))
-        .route("/cache-progress", get(handlers::get_cache_refresh_progress))
+        .route(
+            "/refresh-cache",
+            put(psf_guard_catalog::routes::cache::refresh_file_cache),
+        )
+        .route(
+            "/cache-progress",
+            get(psf_guard_catalog::routes::cache::get_cache_refresh_progress),
+        )
         .route(
             "/refresh-directory-cache",
-            put(handlers::refresh_directory_tree_cache),
+            put(psf_guard_catalog::routes::cache::refresh_directory_tree_cache),
         )
         .route(
             "/organization/preview",

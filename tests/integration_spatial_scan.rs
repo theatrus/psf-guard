@@ -93,7 +93,10 @@ fn create_test_app(conn: Connection, cache_dir: &std::path::Path) -> (Router, Ar
 
     let db_routes: Router<Arc<AppState>> = Router::new()
         .route("/images", get(handlers::get_images))
-        .route("/analysis/sequence", get(handlers::analyze_sequence))
+        .route(
+            "/analysis/sequence",
+            get(psf_guard_catalog::routes::sequence::analyze_sequence),
+        )
         .route(
             "/analysis/spatial-scan",
             post(handlers::start_spatial_scan).get(handlers::get_spatial_scan_progress),

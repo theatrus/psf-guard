@@ -24,7 +24,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::host::CatalogHost;
-use crate::organized::{OrganizedCatalog, RouteOrganizedCatalog};
+use crate::organized::{OrganizedCatalog, RouteCatalog};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
@@ -658,7 +658,7 @@ fn accepted(status: RemovalJobStatus) -> Started {
 /// job stands, with the latest preview and outcome. Never does the work.
 pub async fn get_status<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
 ) -> Json<ApiResponse<RemovalJobStatus>> {
     Json(ApiResponse::success(status(&*state, &ctx.catalog().key())))
 }
@@ -668,7 +668,7 @@ pub async fn get_status<H: CatalogHost>(
 /// changes nothing but the rejects' recorded dates.
 pub async fn preview<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     Json(request): Json<PreviewRequest>,
 ) -> Started {
     let protected = protected(&*state).await?;
@@ -680,7 +680,7 @@ pub async fn preview<H: CatalogHost>(
 /// removes nothing, sets `changed` and leaves the new preview.
 pub async fn apply<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     Json(request): Json<ApplyRequest>,
 ) -> Started {
     let protected = protected(&*state).await?;
@@ -690,14 +690,14 @@ pub async fn apply<H: CatalogHost>(
 /// `POST /api/db/{db}/rejects/removal/stop` — stop the run between frames.
 pub async fn stop_removal<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
 ) -> Json<ApiResponse<RemovalJobStatus>> {
     Json(ApiResponse::success(stop(&*state, &ctx.catalog().key())))
 }
 
 /// Every removal batch, and the frames of one when pending.
 pub async fn removed(
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     Query(query): Query<RemovedQuery>,
 ) -> Result<Json<ApiResponse<RemovedView>>, AppError> {
     let path = ctx.catalog().database_path.clone();
@@ -719,7 +719,7 @@ pub async fn removed(
 /// while their files are still in the trash: `202` and the status.
 pub async fn restore<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     Json(selection): Json<RestoreSelection>,
 ) -> Started {
     if selection.batch_id.is_none() && selection.guids.is_empty() {
@@ -739,7 +739,7 @@ pub async fn restore<H: CatalogHost>(
 /// past their retention: `202` and the status.
 pub async fn empty_trash<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
 ) -> Started {
     accepted(start(&state, &ctx.0, Action::EmptyTrash, BTreeSet::new())?)
 }
@@ -754,7 +754,7 @@ pub struct PurgeRequest {
 /// Forget the saved rows of removals whose files are gone; markers stay.
 /// Only database rows change, so it answers directly.
 pub async fn purge(
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     request: Option<Json<PurgeRequest>>,
 ) -> Result<Json<ApiResponse<PurgeReport>>, AppError> {
     let request = request.map(|Json(request)| request).unwrap_or_default();

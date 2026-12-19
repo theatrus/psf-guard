@@ -24,7 +24,6 @@ pub use import_routes::{
     start_import_route, stop_import_route, ImportFolder,
 };
 use import_routes::{sanitize_file_stem, unique_db_file};
-pub use newest_lights::get_newest_lights;
 pub use overview::{get_overall_stats, get_projects_overview, get_targets_overview};
 use psf_guard_catalog::frame_files::*;
 use psf_guard_catalog::image_artifacts::*;
@@ -35,7 +34,6 @@ use psf_guard_quality::quality_merge::*;
 use psf_guard_stack_preview::catalog::resolve_astrometry_input;
 use psf_guard_sync::scheduler_sync_run::*;
 pub use quality_scan_routes::{get_spatial_scan_progress, start_spatial_scan};
-pub use sequence::{analyze_sequence, get_image_quality};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -85,14 +83,12 @@ fn format_coordinates(ra: Option<f64>, dec: Option<f64>) -> Option<String> {
 
 mod annotated;
 mod astrometry_routes;
-mod cache_routes;
 mod calibration_routes;
 mod database_routes;
 mod project_routes;
 mod quality_backfill_routes;
 
 pub use astrometry_routes::*;
-pub use cache_routes::*;
 pub use calibration_routes::*;
 pub use database_routes::*;
 pub use project_routes::*;
@@ -106,10 +102,8 @@ mod export_routes;
 mod image_files;
 mod image_routes;
 mod import_routes;
-pub(in crate::server) mod newest_lights;
 mod overview;
 mod quality_scan_routes;
-mod sequence;
 mod sync_routes;
 
 pub async fn get_server_info(
