@@ -1233,7 +1233,7 @@ pub(super) fn prepare_whole(
             })
             .collect::<rusqlite::Result<HashMap<_, _>>>()
             .map_err(AppError::db)?;
-        let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+        let mapped_sources = crate::remote_mappings::mapped_light_sources(
             &conn,
             ctx.catalog().image_dir_paths.as_slice(),
             relevant.iter().map(|(image, _, _)| image),
@@ -1848,7 +1848,7 @@ pub(crate) fn score_with_defaults(
         })
         .collect::<rusqlite::Result<HashMap<_, _>>>()
         .map_err(AppError::db)?;
-    let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+    let mapped_sources = crate::remote_mappings::mapped_light_sources(
         conn,
         ctx.catalog().image_dir_paths.as_slice(),
         images.iter().map(|(image, _, _)| image),
@@ -1866,7 +1866,7 @@ pub(super) fn quality_results(
     ctx: &dyn StackCatalog,
     images: &[(AcquiredImage, String, String)],
     framing_by_image: &HashMap<i32, GradingFraming>,
-    mapped_sources: &crate::server::remote_upload::MappedLightSources,
+    mapped_sources: &crate::remote_mappings::MappedLightSources,
     scoring: &StackScoringSettings,
 ) -> Vec<ImageQualityResult> {
     crate::spatial_scan::ensure_loaded(

@@ -40,6 +40,7 @@ pub mod preview_generation;
 pub mod processing_setups;
 pub mod quality_merge;
 pub mod remote_audit;
+pub mod remote_mappings;
 pub mod remote_upload_response;
 pub mod remote_upload_template;
 pub mod remote_work;
