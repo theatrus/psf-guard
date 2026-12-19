@@ -4969,14 +4969,21 @@ name = "psf-guard-studio-pictures"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
+ "http-body-util",
+ "psf-guard-api",
+ "psf-guard-core",
  "psf-stacking",
  "psf-studio-core",
+ "rand 0.10.5",
  "seiza-compose",
  "seiza-fits",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
+ "tokio",
+ "tracing",
  "ts-rs",
  "uuid",
 ]

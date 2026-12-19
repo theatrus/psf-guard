@@ -14,15 +14,12 @@ use axum::{
     http::header,
     Json,
 };
+use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::server::{
-    extract::DbContext,
-    registry_edits::{require_registry_path, update_registry},
-    state::AppState,
-};
+use crate::server::{extract::DbContext, registry_edits::update_registry, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{AstroBinSettings, DbRegistry};

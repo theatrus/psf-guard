@@ -130,6 +130,23 @@ pub fn verify_password_hash(password_hash: &str, password: &str) -> bool {
 /// Every personal API token starts with this, so a leaked value is easy to
 /// recognize and a request can tell a token from a session cookie.
 pub const TOKEN_PREFIX: &str = "psfg_";
+
+/// The secret from `Authorization: Bearer psfg_…`. A bearer value without
+/// that prefix, such as a remote sync key, reads as no token, so the
+/// server's sign-in middleware still checks the session cookie.
+pub fn bearer_token(headers: &axum::http::HeaderMap) -> Option<&str> {
+    let value = headers
+        .get(axum::http::header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .trim();
+    let (scheme, rest) = value.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    let secret = rest.trim();
+    secret.starts_with(TOKEN_PREFIX).then_some(secret)
+}
 pub const MAX_TOKEN_LABEL_LENGTH: usize = 80;
 pub const MAX_TOKEN_DAYS: u32 = 3650;
 

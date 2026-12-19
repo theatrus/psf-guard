@@ -19,6 +19,7 @@ use axum::{
     http::header,
     Json,
 };
+use psf_guard_core::host::require_registry_path;
 use psf_guard_core::wbpp_options::StartWbppRunRequest;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -29,7 +30,7 @@ use std::time::Duration;
 
 use crate::server::{
     extract::DbContext,
-    registry_edits::{require_database_management_allowed, require_registry_path, update_registry},
+    registry_edits::{require_database_management_allowed, update_registry},
     state::AppState,
 };
 use psf_guard_api::error::AppError;

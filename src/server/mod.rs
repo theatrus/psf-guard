@@ -86,10 +86,10 @@ pub mod state;
 pub mod static_file_service;
 pub mod storage;
 pub mod storage_settings;
-pub mod studio_connect;
-pub mod studio_documents;
-pub mod studio_flow;
-pub mod studio_home;
+#[cfg(test)]
+mod studio_documents_tests;
+#[cfg(test)]
+mod studio_home_tests;
 pub mod sync_client;
 pub mod sync_preview;
 pub mod sync_sequence;

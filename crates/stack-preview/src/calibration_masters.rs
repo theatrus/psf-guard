@@ -25,11 +25,11 @@ use std::{
     sync::Arc,
 };
 
-use super::host::MasterPreview;
 use crate::catalog::RouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::preview_generation::GenerationStatusBatch;
+use psf_guard_core::preview_generation::MasterPreview;
 use psf_stacking::calibration::{AppliedCalibration, CalibrationKind};
 
 const PREVIEW_VERSION: u32 = 1;
@@ -857,7 +857,7 @@ pub fn master_preview_job(
     })
 }
 
-pub(crate) fn generation_status<S: StackHost>(
+pub(crate) fn generation_status<S: psf_guard_core::host::PreviewQueue>(
     state: &Arc<S>,
     job: MasterPreview,
 ) -> GenerationStatus {

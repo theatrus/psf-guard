@@ -19,6 +19,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
@@ -26,7 +27,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::server::{auth::ServerAuth, registry_edits::require_registry_path, state::AppState};
+use crate::server::{auth::ServerAuth, state::AppState};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;

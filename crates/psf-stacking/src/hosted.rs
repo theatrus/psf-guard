@@ -41,6 +41,19 @@ pub fn normalized(path: &Path) -> PathBuf {
     clean
 }
 
+/// Whether two paths name the same folder, made absolute against the
+/// working directory and with `.` and `..` resolved, without touching the
+/// disk: either may not exist yet.
+pub fn same_folder(left: &Path, right: &Path) -> bool {
+    normalized(left) == normalized(right)
+}
+
+/// Whether one folder is inside the other, or they are the same.
+pub fn overlaps(left: &Path, right: &Path) -> bool {
+    let (left, right) = (normalized(left), normalized(right));
+    left.starts_with(&right) || right.starts_with(&left)
+}
+
 /// How often serving a cached file moves its access time: well inside the
 /// time the cache budget counts as recent, so a preview on someone's screen
 /// always reads as recent.

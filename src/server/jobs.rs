@@ -455,7 +455,11 @@ pub struct Snapshot {
     pub planning_pushes: Vec<String>,
     /// Moves of a database's PSF Studio files to another folder, with the
     /// database's id and name.
-    pub studio_moves: Vec<(String, String, crate::server::studio_home::RunningMove)>,
+    pub studio_moves: Vec<(
+        String,
+        String,
+        psf_guard_studio_pictures::home_moves::RunningMove,
+    )>,
     /// The person's work that background jobs wait for, if any runs.
     pub interactive: Option<String>,
 }
@@ -1883,9 +1887,9 @@ fn sky_map_install_row(progress: &crate::server::sky_map_admin::InstallProgress)
 fn studio_move_row(
     db_id: &str,
     db_name: &str,
-    running: &crate::server::studio_home::RunningMove,
+    running: &psf_guard_studio_pictures::home_moves::RunningMove,
 ) -> JobRow {
-    use crate::server::studio_home::MoveStage;
+    use psf_guard_studio_pictures::home_moves::MoveStage;
     let copying = running.stage == MoveStage::Copying;
     let megabytes = |bytes: u64| bytes.div_ceil(1024 * 1024);
     JobRow {
@@ -2205,8 +2209,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             paused: state.jobs.catalogs.paused_jobs(ctx),
         })
         .collect();
-    let backups_allowed =
-        manages && crate::server::registry_edits::require_registry_path(state).is_ok();
+    let backups_allowed = manages && psf_guard_core::host::require_registry_path(state).is_ok();
     Snapshot {
         databases,
         stacks: psf_guard_stack_preview::activity::stack_activity(

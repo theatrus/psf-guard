@@ -125,29 +125,6 @@ pub struct Installs {
     pub sky_maps: crate::server::sky_map_admin::SkyMapInstalls,
 }
 
-/// What the server keeps for PSF Studio.
-pub struct StudioState {
-    /// PSF Studio connects waiting for approval, and link tickets (see
-    /// `server::studio_connect`).
-    pub connects: crate::server::studio_connect::StudioConnects,
-    /// Saves of Studio documents, one at a time (see
-    /// `server::studio_documents`).
-    pub documents_write: Mutex<()>,
-    /// Moves of a database's Studio files to another folder, while they
-    /// run (see `server::studio_home`).
-    pub home_moves: crate::server::studio_home::StudioHomeMoves,
-}
-
-impl Default for StudioState {
-    fn default() -> Self {
-        Self {
-            connects: crate::server::studio_connect::StudioConnects::new(),
-            documents_write: Mutex::new(()),
-            home_moves: Default::default(),
-        }
-    }
-}
-
 /// Transfers between databases, previewed before they apply.
 pub struct Transfers {
     /// Durable, preview-first database transfer state.

@@ -14,9 +14,7 @@
 //!
 //! See `docs/BACKUPS.md` and `src/backup/`.
 
-use crate::server::registry_edits::{
-    require_database_management_allowed, require_registry_path, update_registry,
-};
+use crate::server::registry_edits::{require_database_management_allowed, update_registry};
 use crate::server::state::AppState;
 use anyhow::Context;
 use axum::{
@@ -32,6 +30,7 @@ use psf_guard_api::response::ApiResponse;
 use psf_guard_backup::{secrets::SecretsSummary, Listing, Locations, Trigger};
 use psf_guard_core::backup_settings::{self, BackupScope, BackupSettings};
 use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_core::host::require_registry_path;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use psf_stacking::concurrency::Stop;
 use serde::{Deserialize, Serialize};

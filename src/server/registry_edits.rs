@@ -3,6 +3,7 @@
 
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
+use psf_guard_core::host::require_registry_path;
 
 /// Load the registry, let `change` edit it, and save it. The registry write
 /// lock is held throughout, so two settings saves never lose one another's
@@ -20,14 +21,6 @@ pub(crate) async fn update_registry<T>(
         .save(&path)
         .map_err(|error| AppError::InternalError(error.to_string()))?;
     Ok(value)
-}
-
-pub(crate) fn require_registry_path(state: &AppState) -> Result<std::path::PathBuf, AppError> {
-    state.registry.path.read().unwrap().clone().ok_or_else(|| {
-        AppError::BadRequest(
-            "database registry persistence is not configured for this server".into(),
-        )
-    })
 }
 
 /// Gate for endpoints that let a caller name a server filesystem path:

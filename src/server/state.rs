@@ -65,7 +65,7 @@ pub struct AppState {
     /// Downloads and installs a person started in Settings.
     pub installs: groups::Installs,
     /// What the server keeps for PSF Studio.
-    pub studio: groups::StudioState,
+    pub studio: psf_guard_studio_pictures::StudioState,
     /// Transfers between databases.
     pub transfers: groups::Transfers,
     /// Remote sync clients and the N.I.N.A. Sync plugin.
@@ -440,7 +440,7 @@ impl AppState {
             registry: groups::RegistryFiles::default(),
             access: groups::Access::default(),
             installs: groups::Installs::default(),
-            studio: groups::StudioState::default(),
+            studio: psf_guard_studio_pictures::StudioState::default(),
             transfers: groups::Transfers::new(&cache_dir),
             remote: groups::RemoteClients::new(&cache_dir),
             astrometry: Arc::new(psf_guard_quality::astrometry::AstrometryContext::new(
@@ -670,7 +670,7 @@ impl AppState {
             registry: groups::RegistryFiles::default(),
             access: groups::Access::default(),
             installs: groups::Installs::default(),
-            studio: groups::StudioState::default(),
+            studio: psf_guard_studio_pictures::StudioState::default(),
             transfers: groups::Transfers::new("/tmp/psf-guard-test"),
             remote: groups::RemoteClients::new_for_test("/tmp/psf-guard-test"),
             astrometry: Arc::new(psf_guard_quality::astrometry::AstrometryContext::default()),

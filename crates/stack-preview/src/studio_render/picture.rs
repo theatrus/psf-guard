@@ -235,7 +235,7 @@ impl Picture {
 }
 
 /// A database's Studio documents, in the folder in use now.
-pub(crate) fn documents<S: StackHost>(
+pub(crate) fn documents<S: psf_guard_studio_pictures::host::StudioHost>(
     state: &S,
     ctx: &dyn StackCatalog,
 ) -> Result<StudioDocuments, AppError> {
@@ -257,7 +257,7 @@ pub(crate) enum Wanted {
 /// Reads the picture `id` and the document `wanted` names from the
 /// database's Studio folder. Not found when the document or the revision
 /// is not there.
-pub(crate) fn load<S: StackHost>(
+pub(crate) fn load<S: psf_guard_studio_pictures::host::StudioHost>(
     state: &S,
     ctx: &dyn StackCatalog,
     id: &str,

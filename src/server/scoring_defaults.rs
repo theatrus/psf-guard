@@ -9,7 +9,7 @@
 //! the defaults. A page that finds the copy never stored saves the person's
 //! own values once (see `useScoringDefaultsMigration` in the frontend).
 
-use crate::server::registry_edits::{require_registry_path, update_registry};
+use crate::server::registry_edits::update_registry;
 use crate::server::state::AppState;
 use axum::{
     extract::{Query, State},
@@ -18,6 +18,7 @@ use axum::{
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_core::host::require_registry_path;
 use psf_guard_core::scoring_defaults::{checked, configure, current, usable};
 use psf_guard_stack_preview::automatic::RefreshReason;
 use psf_stacking::stacking::StackScoringSettings;

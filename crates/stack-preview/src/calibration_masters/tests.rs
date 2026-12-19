@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_host::TestCatalog;
 use crate::test_host::TestHost;
+use psf_guard_core::host::PreviewQueue;
 use psf_stacking::calibration::CalibrationSessionDetail;
 
 fn label(kind: CalibrationKind, marker: char) -> String {

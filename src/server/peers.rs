@@ -18,12 +18,13 @@ use axum::{
     extract::{Path, State},
     Json,
 };
+use psf_guard_core::host::require_registry_path;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
+    server::state::AppState,
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
-    server::{registry_edits::require_registry_path, state::AppState},
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;

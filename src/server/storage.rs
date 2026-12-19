@@ -55,11 +55,15 @@ pub fn planned_moves(
     next: &StorageRoots,
     sources: &[FolderSource; 3],
 ) -> Vec<psf_guard_core::db_registry::StorageMove> {
-    let text = |path: &Path| relocate::normalized(path).to_string_lossy().into_owned();
+    let text = |path: &Path| {
+        psf_stacking::hosted::normalized(path)
+            .to_string_lossy()
+            .into_owned()
+    };
     StorageKind::ALL
         .into_iter()
         .filter(|kind| sources[*kind as usize] != FolderSource::ServerConfig)
-        .filter(|kind| !relocate::same_folder(in_use.get(*kind), next.get(*kind)))
+        .filter(|kind| !psf_stacking::hosted::same_folder(in_use.get(*kind), next.get(*kind)))
         .map(|kind| psf_guard_core::db_registry::StorageMove {
             kind,
             from: text(in_use.get(kind)),
@@ -142,7 +146,7 @@ pub fn prepare(
         // A folder the config file now fixes, or a choice changed since,
         // makes the recorded move moot.
         if sources[pending.kind as usize] == FolderSource::ServerConfig
-            || !relocate::same_folder(Path::new(&pending.to), wanted.get(pending.kind))
+            || !psf_stacking::hosted::same_folder(Path::new(&pending.to), wanted.get(pending.kind))
         {
             continue;
         }
@@ -291,7 +295,7 @@ mod tests {
             vec![StorageKind::Cache, StorageKind::Stacks]
         );
         let text = |path: &str| {
-            relocate::normalized(Path::new(path))
+            psf_stacking::hosted::normalized(Path::new(path))
                 .to_string_lossy()
                 .into_owned()
         };

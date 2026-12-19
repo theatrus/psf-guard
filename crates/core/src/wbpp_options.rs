@@ -324,3 +324,19 @@ impl WbppOptions {
         lines
     }
 }
+
+/// The server's queue of outside stacking runs, as the job journal reads
+/// and restores it.
+pub trait WbppRuns: Send + Sync + 'static {
+    /// Records that the server stopped while a run was running.
+    fn record_wbpp_cut_off(
+        self: &std::sync::Arc<Self>,
+        db_id: &str,
+        request: &StartWbppRunRequest,
+        pid: Option<u32>,
+    );
+    /// Puts back the runs that waited when the server stopped.
+    fn restore_wbpp_queue(self: &std::sync::Arc<Self>, runs: Vec<(String, StartWbppRunRequest)>);
+    /// The runs waiting in line, for the job journal.
+    fn wbpp_journal_entries(&self) -> Vec<QueuedRun>;
+}

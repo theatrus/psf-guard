@@ -70,8 +70,8 @@ pub struct GenJob {
     pub encoding: psf_guard_core::preview_format::PreviewEncoding,
 }
 
-impl From<psf_guard_stack_preview::host::MasterPreview> for GenJob {
-    fn from(preview: psf_guard_stack_preview::host::MasterPreview) -> Self {
+impl From<psf_guard_core::preview_generation::MasterPreview> for GenJob {
+    fn from(preview: psf_guard_core::preview_generation::MasterPreview) -> Self {
         GenJob {
             fits_path: preview.fits_path,
             cache_path: preview.cache_path,

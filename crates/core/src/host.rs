@@ -75,6 +75,17 @@ pub trait ServerSettings: Send + Sync + 'static {
     fn registry_path(&self) -> Option<std::path::PathBuf>;
 }
 
+/// The server's registry file: a 400 when the server keeps no registry.
+pub fn require_registry_path<S: ServerSettings + ?Sized>(
+    state: &S,
+) -> Result<std::path::PathBuf, psf_guard_api::error::AppError> {
+    state.registry_path().ok_or_else(|| {
+        psf_guard_api::error::AppError::BadRequest(
+            "database registry persistence is not configured for this server".into(),
+        )
+    })
+}
+
 /// A shared server is a server, so a helper that takes `&S` takes the
 /// `&Arc<S>` a route holds.
 impl<H: InteractiveWork> InteractiveWork for Arc<H> {
@@ -133,4 +144,20 @@ impl<H: ServerSettings> ServerSettings for Arc<H> {
     fn registry_path(&self) -> Option<std::path::PathBuf> {
         (**self).registry_path()
     }
+}
+
+/// The server's image previews: how it encodes them, and its queue of
+/// previews to draw.
+pub trait PreviewQueue: Send + Sync + 'static {
+    /// How the server encodes image previews.
+    fn preview_encoding(&self) -> crate::preview_format::PreviewEncoding;
+    /// Whether the preview at `cache_path` of the frame at `source_path` is
+    /// ready, being drawn or failed; `None` when it is not queued.
+    fn preview_status(
+        &self,
+        cache_path: &std::path::Path,
+        source_path: &std::path::Path,
+    ) -> Option<crate::preview_generation::GenerationStatus>;
+    /// Queues a calibration master's preview to be drawn.
+    fn queue_master_preview(self: &Arc<Self>, preview: crate::preview_generation::MasterPreview);
 }

@@ -702,7 +702,7 @@ async fn a_document_of_psf_guard_steps_reads_as_color_processing() {
     let processing: psf_guard_stack_preview::color::StackColorProcessing =
         serde_json::from_str(psf_guard_studio_pictures::processing_setups::DEFAULT_COLOR_SETTINGS)
             .unwrap();
-    let document = psf_guard::server::studio_flow::document_from_processing(
+    let document = psf_guard_stack_preview::studio_flow::document_from_processing(
         "Nebula",
         &processing,
         &[
@@ -1223,7 +1223,7 @@ async fn a_save_is_refused_while_the_files_move_and_reads_go_on() {
         "test",
         &default_folder,
         &chosen,
-        psf_guard::server::studio_home::MoveStage::Copying
+        psf_guard_studio_pictures::home_moves::MoveStage::Copying
     ));
     let base = "/api/db/test/studio-documents";
     let (status, refused, _) = send(

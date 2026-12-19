@@ -15,9 +15,12 @@ use psf_guard_api::error::AppError;
 use psf_guard_core::catalog::{Catalog, CatalogConnection, StudioHome};
 use psf_guard_core::compute::{Compute, InteractiveJobGuard};
 use psf_guard_core::exposure_groups::{ProjectExposureGroups, ProjectExposureGroupsCache};
-use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
+use psf_guard_core::host::{
+    ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime, ServerSettings,
+};
+use psf_guard_core::preview_generation::MasterPreview;
 use psf_guard_core::shutdown::Shutdown;
-use psf_guard_core::wbpp_options::{QueuedRun, StartWbppRunRequest};
+use psf_guard_core::wbpp_options::{QueuedRun, StartWbppRunRequest, WbppRuns};
 use psf_guard_quality::astrometry::{AstrometryContext, AstrometryEvidenceCache};
 use psf_stacking::concurrency::{Priority, WorkerLease, WorkerPolicy};
 use psf_stacking::directory_tree::DirectoryTree;
@@ -26,8 +29,9 @@ use rusqlite::Connection;
 
 use crate::automatic::AutomaticStackRefresh;
 use crate::catalog::StackCatalog;
-use crate::host::{MasterPreview, StackHost};
+use crate::host::{StackCatalogs, StackHost, StackUpkeep};
 use crate::StackPreviewManager;
+use psf_guard_studio_pictures::host::StudioHost;
 
 /// The jobs a test server keeps.
 #[derive(Default)]
@@ -175,15 +179,21 @@ impl StackHost for TestHost {
     fn stack_previews(&self) -> &StackPreviewManager<TestHost> {
         &self.jobs.stack_previews
     }
+
     fn auto_stacks(&self) -> &AutomaticStackRefresh {
         &self.jobs.auto_stacks
     }
+
     fn workers(&self) -> &psf_guard_workers::workers::Workers {
         &self.jobs.workers
     }
+}
+
+impl PreviewQueue for TestHost {
     fn preview_encoding(&self) -> psf_guard_core::preview_format::PreviewEncoding {
         Default::default()
     }
+
     fn preview_status(
         &self,
         cache_path: &Path,
@@ -199,11 +209,28 @@ impl StackHost for TestHost {
             })
             .map(|(_, status)| status.clone())
     }
-    fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.studio_documents
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+
+    fn queue_master_preview(self: &Arc<Self>, preview: MasterPreview) {
+        use psf_guard_core::preview_generation::GenerationStatus;
+        let drawn = preview.cache_path.with_extension("drawing.png");
+        let status = crate::calibration_masters::draw_master_preview(
+            &preview.fits_path,
+            &drawn,
+            preview.midtone,
+            preview.shadow,
+            preview.max_dimensions,
+        )
+        .and_then(|()| Ok(std::fs::rename(&drawn, &preview.cache_path)?))
+        .map_or_else(
+            // As the server's queue does, the status keeps no path.
+            |_| GenerationStatus::error("preview generation failed".to_string()),
+            |()| GenerationStatus::ready(),
+        );
+        self.master_previews.lock().unwrap().push((preview, status));
     }
+}
+
+impl WbppRuns for TestHost {
     fn record_wbpp_cut_off(
         self: &Arc<Self>,
         _db_id: &str,
@@ -211,10 +238,25 @@ impl StackHost for TestHost {
         _pid: Option<u32>,
     ) {
     }
+
     fn restore_wbpp_queue(self: &Arc<Self>, _runs: Vec<(String, StartWbppRunRequest)>) {}
+
+    fn wbpp_journal_entries(&self) -> Vec<QueuedRun> {
+        Vec::new()
+    }
+}
+
+impl StudioHost for TestHost {
+    fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.studio_documents
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn refuse_studio_write_during_move(&self, _database: &str) -> Result<(), AppError> {
         Ok(())
     }
+
     fn studio_folder(&self, database: &str, home: &StudioHome) -> Result<PathBuf, AppError> {
         if let Some(folder) = home.chosen()
             && !folder.is_dir()
@@ -234,12 +276,42 @@ impl StackHost for TestHost {
         )
         .map_err(|error| AppError::BadRequest(error.to_string()))
     }
+
+    fn studio_home(&self, database: &str) -> Option<StudioHome> {
+        self.get_database(database)
+            .map(|ctx| ctx.studio_home.clone())
+    }
+
+    fn forget_studio_renders(&self, database: &str, document_id: &str) {
+        if let Some(ctx) = self.get_database(database) {
+            crate::studio_render::sweep::forget(&ctx.cache_dir_path, document_id);
+        }
+    }
+}
+
+impl StackCatalogs for TestHost {
+    fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>> {
+        TestHost::all_databases(self)
+            .into_iter()
+            .map(|catalog| catalog as Arc<dyn StackCatalog>)
+            .collect()
+    }
+
+    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
+        self.get_database(id)
+            .map(|catalog| catalog as Arc<dyn StackCatalog>)
+    }
+}
+
+impl StackUpkeep for TestHost {
     fn quality_paused(&self, _ctx: &dyn StackCatalog) -> bool {
         self.quality_paused.load(Ordering::Relaxed)
     }
-    fn wbpp_journal_entries(&self) -> Vec<QueuedRun> {
-        Vec::new()
+
+    fn sweep_masters(&self, _ctx: &dyn StackCatalog, _now: std::time::SystemTime) -> usize {
+        0
     }
+
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
         psf_guard_workers::seiza_install::SeizaInstall {
             installed: Default::default(),
@@ -249,37 +321,6 @@ impl StackHost for TestHost {
             both_engines: false,
             download: Default::default(),
         }
-    }
-    fn sweep_masters(&self, _ctx: &dyn StackCatalog, _now: std::time::SystemTime) -> usize {
-        0
-    }
-    fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>> {
-        TestHost::all_databases(self)
-            .into_iter()
-            .map(|catalog| catalog as Arc<dyn StackCatalog>)
-            .collect()
-    }
-    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
-        self.get_database(id)
-            .map(|catalog| catalog as Arc<dyn StackCatalog>)
-    }
-    fn queue_master_preview(self: &Arc<Self>, preview: MasterPreview) {
-        use psf_guard_core::preview_generation::GenerationStatus;
-        let drawn = preview.cache_path.with_extension("drawing.png");
-        let status = crate::calibration_masters::draw_master_preview(
-            &preview.fits_path,
-            &drawn,
-            preview.midtone,
-            preview.shadow,
-            preview.max_dimensions,
-        )
-        .and_then(|()| Ok(std::fs::rename(&drawn, &preview.cache_path)?))
-        .map_or_else(
-            // As the server's queue does, the status keeps no path.
-            |_| GenerationStatus::error("preview generation failed".to_string()),
-            |()| GenerationStatus::ready(),
-        );
-        self.master_previews.lock().unwrap().push((preview, status));
     }
 }
 

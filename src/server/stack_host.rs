@@ -1,5 +1,5 @@
 //! The server as its job lines and stack previews see it: the shared host
-//! traits and [`StackHost`] for [`AppState`], and
+//! traits, [`StackHost`] and its small traits for [`AppState`], and
 //! [`StackCatalog`] for each [`DatabaseContext`].
 
 use std::path::{Path, PathBuf};
@@ -9,11 +9,15 @@ use std::time::Duration;
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
 use psf_guard_core::compute::InteractiveJobGuard;
-use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
+use psf_guard_core::host::{
+    ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime, ServerSettings,
+};
+use psf_guard_core::wbpp_options::WbppRuns;
 use psf_guard_stack_preview::automatic::AutomaticStackRefresh;
 use psf_guard_stack_preview::catalog::StackCatalog;
-use psf_guard_stack_preview::host::StackHost;
+use psf_guard_stack_preview::host::{StackCatalogs, StackHost, StackUpkeep};
 use psf_guard_stack_preview::StackPreviewManager;
+use psf_guard_studio_pictures::host::{StudioFolders, StudioHost, StudioSignIn, StudioToken};
 use rusqlite::Connection;
 
 impl InteractiveWork for AppState {
@@ -81,15 +85,21 @@ impl StackHost for AppState {
     fn stack_previews(&self) -> &StackPreviewManager<AppState> {
         &self.jobs.stack_previews
     }
+
     fn auto_stacks(&self) -> &AutomaticStackRefresh {
         &self.jobs.auto_stacks
     }
+
     fn workers(&self) -> &crate::server::workers::Workers {
         &self.jobs.workers
     }
+}
+
+impl PreviewQueue for AppState {
     fn preview_encoding(&self) -> psf_guard_core::preview_format::PreviewEncoding {
         self.image_previews.encoding()
     }
+
     fn preview_status(
         &self,
         cache_path: &Path,
@@ -99,12 +109,16 @@ impl StackHost for AppState {
             .queue
             .status_for_source(cache_path, source_path)
     }
-    fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.studio
-            .documents_write
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+
+    fn queue_master_preview(
+        self: &Arc<Self>,
+        preview: psf_guard_core::preview_generation::MasterPreview,
+    ) {
+        AppState::enqueue_preview(self, preview.into())
     }
+}
+
+impl WbppRuns for AppState {
     fn record_wbpp_cut_off(
         self: &Arc<Self>,
         db_id: &str,
@@ -113,25 +127,143 @@ impl StackHost for AppState {
     ) {
         crate::server::wbpp_run::record_cut_off(self, db_id, request, pid)
     }
+
     fn restore_wbpp_queue(
         self: &Arc<Self>,
         runs: Vec<(String, psf_guard_core::wbpp_options::StartWbppRunRequest)>,
     ) {
         crate::server::wbpp_run::restore_queue(self, runs)
     }
+
+    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::wbpp_options::QueuedRun> {
+        self.jobs.wbpp_queue.journal_entries()
+    }
+}
+
+impl StudioHost for AppState {
+    fn lock_studio_documents(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.studio
+            .documents_write
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn refuse_studio_write_during_move(
         &self,
         database: &str,
     ) -> Result<(), psf_guard_api::error::AppError> {
-        crate::server::studio_home::refuse_write_during_move(self, database)
+        psf_guard_studio_pictures::folder_routes::refuse_write_during_move(self, database)
     }
+
     fn studio_folder(
         &self,
         database: &str,
-        home: &crate::server::studio_home::StudioHome,
+        home: &psf_guard_core::catalog::StudioHome,
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError> {
-        crate::server::studio_home::usable_folder(self, database, home)
+        psf_guard_studio_pictures::folder_routes::usable_folder(self, database, home)
     }
+    fn studio_home(&self, database: &str) -> Option<psf_guard_core::catalog::StudioHome> {
+        self.get_database(database)
+            .map(|ctx| ctx.studio_home.clone())
+    }
+    fn forget_studio_renders(&self, database: &str, document_id: &str) {
+        if let Some(ctx) = self.get_database(database) {
+            psf_guard_stack_preview::studio_render::sweep::forget(&ctx.cache_dir_path, document_id);
+        }
+    }
+}
+
+impl StudioFolders for AppState {
+    fn studio_state(&self) -> &psf_guard_studio_pictures::StudioState {
+        &self.studio
+    }
+    fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots {
+        &self.storage_roots
+    }
+    fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
+        crate::server::registry_edits::require_database_management_allowed(self)
+    }
+    fn lock_registry_file(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.registry.write.blocking_lock()
+    }
+}
+
+impl StudioSignIn for AppState {
+    fn studio_connects(&self) -> &psf_guard_studio_pictures::connects::StudioConnects {
+        &self.studio.connects
+    }
+    fn has_sign_in(&self) -> bool {
+        self.access.server_auth().is_some()
+    }
+    fn claim_sign_in_attempt(&self) -> bool {
+        self.access
+            .server_auth()
+            .is_none_or(|auth| auth.claim_login_slot())
+    }
+    fn mint_studio_token(
+        &self,
+        username: &str,
+        label: &str,
+        days: u32,
+    ) -> Result<StudioToken, psf_guard_api::error::AppError> {
+        use psf_guard_api::error::AppError;
+        use psf_guard_core::auth_registry::{AccessRole, AuthRegistry, TokenScope};
+        let auth = self.access.server_auth().ok_or_else(|| {
+            AppError::BadRequest(
+                "This server has no sign-in, so PSF Studio connects without a token".to_string(),
+            )
+        })?;
+        let registry = AuthRegistry::path_for_database_registry(
+            &psf_guard_core::host::require_registry_path(self)?,
+        );
+        let minted = auth
+            .create_token(
+                &registry,
+                username,
+                label,
+                true,
+                Some(days),
+                TokenScope::Studio,
+            )
+            .map_err(|error| AppError::BadRequest(error.to_string()))?;
+        let role = auth
+            .token_access(&minted.token)
+            .map_or(AccessRole::ReadOnly, |grant| grant.user_role);
+        Ok(StudioToken {
+            token: minted.token,
+            username: minted.summary.username,
+            role,
+            expires_at: minted.summary.expires_at,
+        })
+    }
+    fn revoke_studio_token(&self, secret: &str) -> Result<(), psf_guard_api::error::AppError> {
+        use psf_guard_api::error::AppError;
+        let auth = self.access.server_auth().ok_or_else(|| {
+            AppError::BadRequest("Send the PSF Studio token to revoke".to_string())
+        })?;
+        let id = auth.token_id_of(secret).ok_or(AppError::NotFound)?;
+        let registry = psf_guard_core::auth_registry::AuthRegistry::path_for_database_registry(
+            &psf_guard_core::host::require_registry_path(self)?,
+        );
+        auth.revoke_token(&registry, &id, None)
+            .map_err(|error| AppError::BadRequest(error.to_string()))
+    }
+}
+
+impl StackCatalogs for AppState {
+    fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>> {
+        AppState::all_databases(self)
+            .into_iter()
+            .map(|ctx| ctx as Arc<dyn StackCatalog>)
+            .collect()
+    }
+
+    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
+        AppState::get_database(self, id).map(|ctx| ctx as Arc<dyn StackCatalog>)
+    }
+}
+
+impl StackUpkeep for AppState {
     fn quality_paused(&self, catalog: &dyn StackCatalog) -> bool {
         self.get_database(catalog.catalog().id.as_str())
             .is_some_and(|ctx| {
@@ -140,32 +272,16 @@ impl StackHost for AppState {
                     .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
             })
     }
-    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::wbpp_options::QueuedRun> {
-        self.jobs.wbpp_queue.journal_entries()
-    }
-    fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
-        crate::server::noise_model::install_state(self)
-    }
+
     fn sweep_masters(&self, catalog: &dyn StackCatalog, now: std::time::SystemTime) -> usize {
         self.get_database(catalog.catalog().id.as_str())
             .map_or(0, |ctx| {
                 crate::server::master_cleanup::sweep(self, &ctx, now)
             })
     }
-    fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>> {
-        AppState::all_databases(self)
-            .into_iter()
-            .map(|ctx| ctx as Arc<dyn StackCatalog>)
-            .collect()
-    }
-    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
-        AppState::get_database(self, id).map(|ctx| ctx as Arc<dyn StackCatalog>)
-    }
-    fn queue_master_preview(
-        self: &Arc<Self>,
-        preview: psf_guard_stack_preview::host::MasterPreview,
-    ) {
-        AppState::enqueue_preview(self, preview.into())
+
+    fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
+        crate::server::noise_model::install_state(self)
     }
 }
 

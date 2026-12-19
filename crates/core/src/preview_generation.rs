@@ -53,6 +53,17 @@ impl GenerationStatus {
 }
 
 /// Unique sibling temp path for atomic-rename generation.
+/// A calibration master's preview to draw: the master's file, where its
+/// PNG goes and the display stretch.
+#[derive(Debug, Clone)]
+pub struct MasterPreview {
+    pub fits_path: PathBuf,
+    pub cache_path: PathBuf,
+    pub midtone: f64,
+    pub shadow: f64,
+    pub max_dimensions: Option<(u32, u32)>,
+}
+
 pub fn temp_path(cache_path: &Path) -> PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let mut s = cache_path.as_os_str().to_os_string();

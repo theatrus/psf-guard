@@ -638,7 +638,7 @@ pub fn channel_and_file(file: &str) -> Result<String> {
         .map_err(|error| anyhow!("{error:#}; give it as --channel CHANNEL={file}"))?;
     Ok(format!(
         "{}={file}",
-        crate::server::studio_flow::role_name(role)?
+        psf_studio_core::color::role_name(role)?
     ))
 }
 
