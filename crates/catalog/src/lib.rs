@@ -21,6 +21,7 @@ pub mod import_job;
 pub mod import_run;
 pub mod organized;
 pub mod planning;
+pub mod preview_queue;
 pub mod project_removal;
 pub mod quality_arrival;
 pub mod quality_backfill;

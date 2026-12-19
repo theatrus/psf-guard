@@ -40,15 +40,18 @@ pub async fn get_annotated_image(
         if cache_path.exists() {
             return serve_cached_png(&cache_path, &headers).await;
         }
-        state.enqueue_preview(crate::server::preview_queue::GenJob {
-            fits_path: copy.path,
-            cache_path,
-            kind: crate::server::preview_queue::GenKind::Annotated {
-                max_stars,
-                size: size.to_string(),
+        state.image_previews.queue.enqueue(
+            &state,
+            psf_guard_catalog::preview_queue::GenJob {
+                fits_path: copy.path,
+                cache_path,
+                kind: psf_guard_catalog::preview_queue::GenKind::Annotated {
+                    max_stars,
+                    size: size.to_string(),
+                },
+                encoding: state.image_previews.encoding(),
             },
-            encoding: state.image_previews.encoding(),
-        });
+        );
         return Ok(generating_response());
     }
 
@@ -80,26 +83,28 @@ pub async fn get_annotated_image(
         return Ok(generating_response());
     }
     if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe
-        && crate::server::preview_queue::tracked_cache_matches_source(
-            &state,
-            &cache_path,
-            &fits_path,
-        )?
+        && state
+            .image_previews
+            .queue
+            .tracked_cache_matches_source(&cache_path, &fits_path)?
     {
         if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
             return serve_cached_png(&cache_path, &headers).await;
         }
         return Ok(generating_response());
     }
-    state.enqueue_preview(crate::server::preview_queue::GenJob {
-        fits_path,
-        cache_path,
-        kind: crate::server::preview_queue::GenKind::Annotated {
-            max_stars,
-            size: size.to_string(),
+    state.image_previews.queue.enqueue(
+        &state,
+        psf_guard_catalog::preview_queue::GenJob {
+            fits_path,
+            cache_path,
+            kind: psf_guard_catalog::preview_queue::GenKind::Annotated {
+                max_stars,
+                size: size.to_string(),
+            },
+            encoding: state.image_previews.encoding(),
         },
-        encoding: state.image_previews.encoding(),
-    });
+    );
     Ok(generating_response())
 }
 
@@ -258,7 +263,7 @@ pub(super) fn status_for_item(
     delayed_probe: psf_guard_catalog::files::DelayedFileProbe,
     canonical_roots: &mut Option<Vec<PathBuf>>,
 ) -> psf_guard_core::preview_generation::GenerationStatus {
-    use crate::server::preview_queue::{GenJob, GenKind};
+    use psf_guard_catalog::preview_queue::{GenJob, GenKind};
     use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
 
     let err = |msg: &str| GenerationStatus {
@@ -399,11 +404,11 @@ pub(super) fn status_for_item(
                 return generating();
             }
             if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
-                match crate::server::preview_queue::tracked_cache_matches_source(
-                    state,
-                    &cache_path,
-                    &fits_path,
-                ) {
+                match state
+                    .image_previews
+                    .queue
+                    .tracked_cache_matches_source(&cache_path, &fits_path)
+                {
                     Ok(true) => {
                         if ctx.files.complete_delayed_file_probe(image.id, &fits_path) {
                             return state
@@ -430,12 +435,15 @@ pub(super) fn status_for_item(
                 }
                 return status;
             }
-            state.enqueue_preview(GenJob {
-                fits_path,
-                cache_path,
-                kind,
-                encoding,
-            });
+            state.image_previews.queue.enqueue(
+                state,
+                GenJob {
+                    fits_path,
+                    cache_path,
+                    kind,
+                    encoding,
+                },
+            );
             generating()
         }
         Err(AppError::Conflict(message)) => err(&message),

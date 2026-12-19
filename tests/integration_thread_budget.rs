@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-use psf_guard::server::preview_queue::{GenJob, GenKind};
+use psf_guard_catalog::preview_queue::{GenJob, GenKind};
 use psf_guard_core::preview_format::PreviewEncoding;
 use psf_guard_quality::spatial_scan::{ScanWorkItem, SpatialMetricsStore};
 use psf_stacking::concurrency::ComputePool;
@@ -83,7 +83,7 @@ async fn budgeted_jobs_keep_seiza_inside_their_pools() {
     let background = preview(&mosaic, dir.path().join("background.png"), true);
     tokio::task::spawn_blocking(move || {
         let pool = ComputePool::take("pregeneration", 2).unwrap();
-        pool.install(|| psf_guard::server::preview_queue::generate(&background))
+        pool.install(|| psf_guard_catalog::preview_queue::generate(&background))
             .unwrap();
     })
     .await

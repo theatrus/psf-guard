@@ -206,7 +206,7 @@ pub struct ImagePreviews {
     /// annotated PNG generation (see `preview_queue`). Process-global, so
     /// total concurrent generation is bounded however many databases are
     /// loaded.
-    pub queue: crate::server::preview_queue::PreviewQueue,
+    pub queue: psf_guard_catalog::preview_queue::PreviewQueue,
 }
 
 impl ImagePreviews {
@@ -215,7 +215,7 @@ impl ImagePreviews {
             encoding: RwLock::new(psf_guard_core::preview_format::PreviewEncoding::default()),
             color_default: RwLock::new(true),
             pregeneration,
-            queue: crate::server::preview_queue::PreviewQueue::default(),
+            queue: psf_guard_catalog::preview_queue::PreviewQueue::default(),
         }
     }
 

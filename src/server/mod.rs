@@ -35,7 +35,6 @@ pub mod page_build;
 #[cfg(test)]
 mod pixel_window;
 pub mod preview_pregeneration;
-pub mod preview_queue;
 pub mod previews;
 pub mod processing_settings;
 pub mod processing_setups;

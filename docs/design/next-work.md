@@ -779,7 +779,10 @@ steps:
    (`project_removal`, done 2026-12-19; Planning is the crate's
    `PlanningLinks` trait, and the sync's deletion rules stay in the
    server's `sync_deletions`), the quality scans and imports (done
-   2026-12-19, see below), and the preview queue and pre-generation.
+   2026-12-19, see below), the preview queue (done 2026-12-19: its
+   enqueue, status and cache check are `PreviewQueue` methods that take
+   the server for the interactive guard and worker lease), and
+   pre-generation.
    `cache_budget` moved to the stack-preview crate instead (2026-12-19):
    it covers every volume, not one catalog, and it removes stack-preview
    files (Studio renders, checkpoints and calibration masters) through

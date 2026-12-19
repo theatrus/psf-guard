@@ -4674,6 +4674,7 @@ dependencies = [
  "anyhow",
  "axum",
  "chrono",
+ "image",
  "psf-guard-api",
  "psf-guard-calibration",
  "psf-guard-core",

@@ -143,7 +143,7 @@ impl PreviewQueue for AppState {
         self: &Arc<Self>,
         preview: psf_guard_core::preview_generation::MasterPreview,
     ) {
-        AppState::enqueue_preview(self, preview.into())
+        self.image_previews.queue.enqueue(self, preview.into())
     }
 }
 
@@ -771,6 +771,8 @@ impl psf_guard_calibration::host::CalibrationHost for AppState {
         self: &Arc<Self>,
         preview: psf_guard_calibration::preview::CalibrationPreview,
     ) -> psf_guard_core::preview_generation::GenerationStatus {
-        crate::server::preview_queue::generation_status(self, preview.into())
+        self.image_previews
+            .queue
+            .generation_status(self, preview.into())
     }
 }

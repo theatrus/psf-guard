@@ -28,8 +28,8 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::server::database_context::DatabaseContext;
-use crate::server::preview_queue::{GenJob, GenKind};
 use crate::server::state::AppState;
+use psf_guard_catalog::preview_queue::{GenJob, GenKind};
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::preview_generation::max_dimensions_for_size;
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
@@ -630,7 +630,7 @@ fn render(
             kind,
             encoding,
         };
-        match crate::server::preview_queue::generate(&job) {
+        match psf_guard_catalog::preview_queue::generate(&job) {
             Ok(()) => rendered.written += 1,
             Err(error) => {
                 rendered.failed += 1;
