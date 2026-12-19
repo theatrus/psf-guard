@@ -17,7 +17,7 @@ use crate::calibration::flat_groups::{
 use crate::scheduler_connection::open_scheduler_connection_with_flags;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::require_database_management_allowed;
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use axum::extract::State;
 use axum::Json;
@@ -215,8 +215,8 @@ pub async fn put_group_override(
     // The groups and changes are worked out again on the next read; the
     // rig's lights are asked again only where a change moved, and health
     // is judged again. No flat is measured again, nothing is regraded.
-    crate::server::flat_measure::queue(&state, &ctx.database_path, Scope::lights(Rigs::of([rig])));
-    crate::server::calibration_health::request(&state, &ctx.database_path);
+    crate::server::flat_measure::queue(&state, &ctx.key(), Scope::lights(Rigs::of([rig])));
+    crate::server::calibration_health::request(&state, &ctx.key());
     Ok(Json(ApiResponse::success(GroupOverrideResponse {
         anchor_frame: row.anchor_frame,
         choice: row.choice,
@@ -552,9 +552,9 @@ pub async fn put_light_choices(
     let one_light = match (request.image_ids.as_slice(), request.choice.as_str()) {
         ([id], "before" | "after") if !request.whole_session => i32::try_from(*id)
             .ok()
-            .and_then(|id| crate::server::handlers::resolve_image_meta(&ctx, id).ok())
+            .and_then(|id| crate::server::image_artifacts::resolve_image_meta(&ctx, id).ok())
             .and_then(|(image, filename, target)| {
-                crate::server::handlers::find_fits_file(&ctx, &image, &target, &filename).ok()
+                crate::server::frame_files::find_fits_file(&ctx, &image, &target, &filename).ok()
             }),
         _ => None,
     };
@@ -580,7 +580,7 @@ pub async fn put_light_choices(
         ));
     }
     // Which flats the lights take changed; nothing is measured again.
-    crate::server::calibration_health::request(&state, &ctx.database_path);
+    crate::server::calibration_health::request(&state, &ctx.key());
     Ok(Json(ApiResponse::success(response)))
 }
 

@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use super::state::AppState;
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 
 const MARKER: &str = ".psf-guard-wbpp.json";
 const JOB: &str = "wbpp-storage";
@@ -411,13 +411,13 @@ fn roots_while_locked(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
         roots.insert(resolved(&super::wbpp_run::run_root(
             None,
             settings.runs_dir.as_deref(),
-            ctx.export_dir.as_deref(),
+            ctx.settings.export_dir.as_deref(),
             &ctx.stack_root,
             &ctx.id,
         )));
         // Include the former location after a setting or storage-root change.
         roots.insert(resolved(&ctx.stack_root.join(super::storage::WBPP_RUNS)));
-        if let Some(export) = &ctx.export_dir {
+        if let Some(export) = &ctx.settings.export_dir {
             roots.insert(resolved(&export.join("wbpp")));
         }
     }
@@ -672,7 +672,7 @@ fn cleanup_with_usage(
 
 fn refresh_run_entries(state: &AppState, removed: &HashSet<PathBuf>) {
     for ctx in state.all_databases() {
-        let snapshot = ctx.wbpp_run.read().unwrap().progress.clone();
+        let snapshot = ctx.jobs.wbpp_run.read().unwrap().progress.clone();
         if snapshot.running || snapshot.work_dir.is_empty() {
             continue;
         }
@@ -684,7 +684,7 @@ fn refresh_run_entries(state: &AppState, removed: &HashSet<PathBuf>) {
             .map(|file| file.path.clone())
             .collect();
         let gone = !work.is_dir();
-        let mut current = ctx.wbpp_run.write().unwrap();
+        let mut current = ctx.jobs.wbpp_run.write().unwrap();
         if current.progress.work_dir != snapshot.work_dir || current.progress.running {
             continue;
         }

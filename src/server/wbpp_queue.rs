@@ -14,12 +14,12 @@ use std::sync::{
 
 use serde::{Deserialize, Serialize};
 
-use super::job_line::{
-    DispatchRules, Entry, JobLine, KeyHold, Lane, Lease, Task, TaskFuture, Turn, Worker,
-};
 use super::state::AppState;
 use super::wbpp_run::StartWbppRunRequest;
 use crate::concurrency::{Priority, Stop};
+use crate::job_line::{
+    DispatchRules, Entry, JobLine, KeyHold, Lane, Lease, Task, TaskFuture, Turn, Worker,
+};
 
 /// One run waiting to start. The line stores it as the run's tracked
 /// journal record.

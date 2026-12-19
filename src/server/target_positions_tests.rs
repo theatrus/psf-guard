@@ -152,6 +152,27 @@ impl Fixture {
         }
     }
 
+    /// The same catalog, opened through a path with a `.` component: a path
+    /// the registry may store, whose job key is the normalized path.
+    fn through_unnormalized_path(mut self) -> Self {
+        let mut context = (*self.context).clone();
+        let file = PathBuf::from(&context.database_path);
+        context.database_path = file
+            .parent()
+            .unwrap()
+            .join(".")
+            .join(file.file_name().unwrap())
+            .to_string_lossy()
+            .into_owned();
+        assert_ne!(
+            context.key().as_str(),
+            context.database_path,
+            "the path differs from its key"
+        );
+        self.context = Arc::new(context);
+        self
+    }
+
     fn ctx(&self) -> DbContext {
         DbContext(Arc::clone(&self.context))
     }
@@ -259,6 +280,16 @@ async fn a_check_lists_the_targets_stored_away_from_their_frames() {
     assert!(status.checked_at.is_some());
     // A check changes nothing.
     assert!(separation_arcsec(fixture.stored(7), STORED) < 0.01);
+}
+
+/// A check started through a path that is not normalized runs under the
+/// catalog's key, so its status shows the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_through_an_unnormalized_path_reports_its_run() {
+    let fixture = Fixture::new().through_unnormalized_path();
+    let status = fixture.check().await;
+    assert_eq!(status.state, "done", "{status:?}");
+    assert_eq!((status.done, status.total), (3, 3));
 }
 
 #[tokio::test(flavor = "multi_thread")]

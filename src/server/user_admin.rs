@@ -14,7 +14,7 @@ use crate::{
     auth_registry::{AccessRole, AuthRegistry},
     server::{
         auth::{AuthTokenSummary, AuthUserSummary, MintedToken, ServerAuth},
-        handlers::require_registry_path,
+        registry_edits::require_registry_path,
         state::AppState,
     },
 };

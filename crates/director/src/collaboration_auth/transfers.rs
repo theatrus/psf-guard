@@ -272,7 +272,7 @@ pub async fn start<S: Host>(
         return Err(conflict());
     }
     let catalogs = background::catalogs(state, service.clone(), b.rig_id).await?;
-    if catalogs.len() != 1 || catalogs[0].1.id() != request.selection.catalog {
+    if catalogs.len() != 1 || catalogs[0].1.catalog().id.as_str() != request.selection.catalog {
         return Err(conflict());
     }
     let connection = b.id;

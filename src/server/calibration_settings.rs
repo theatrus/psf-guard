@@ -32,7 +32,7 @@ use crate::calibration::{DarkChoice, ExternalMasterPolicy};
 use crate::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};
 use crate::server::{
     extract::DbContext,
-    handlers::{require_registry_path, update_registry},
+    registry_edits::{require_registry_path, update_registry},
     state::AppState,
 };
 use psf_guard_api::error::AppError;
@@ -929,7 +929,9 @@ pub async fn get_image_rig(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<ImageRig>>, AppError> {
-    let (path, _) = crate::server::handlers::resolve_astrometry_input(&ctx.0, image_id).await?;
+    let (path, _) =
+        crate::server::frame_files::resolve_astrometry_input(&ctx.stack_catalog(), image_id)
+            .await?;
     let rig = tokio::task::spawn_blocking(move || image_rig(&path))
         .await
         .map_err(|error| AppError::InternalError(format!("Reading the image failed: {error}")))??;

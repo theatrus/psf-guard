@@ -221,7 +221,7 @@ async fn run<S: Host>(
         .filter(|limit| !defaults.sources.contains_key(limit.field))
         .map(|limit| limit.label)
         .collect();
-    let path = context.database_path().to_string();
+    let path = context.catalog().database_path.clone();
     let applying = expected.clone();
     // The rig database is read, and written, with nothing of the store held.
     let outcome = tokio::task::spawn_blocking(
@@ -300,16 +300,19 @@ async fn run<S: Host>(
     }
     Ok(Json(ApiResponse::success(Report {
         rig: identity,
-        catalog_slug: context.id().to_string(),
-        catalog_name: context.name().to_string(),
+        catalog_slug: context.catalog().id.clone(),
+        catalog_name: context.catalog().name.clone(),
         projects: planned.projects,
         matching: planned.matching,
         unset,
         digest: planned.digest,
         applied,
         last_applied_ms: service.scheduling_applied.get(rig),
-        planning_pulled_ms: super::rig_reach::SyncPulls::read(state.remote_audit(), context.id())
-            .planning_pulled_ms,
+        planning_pulled_ms: super::rig_reach::SyncPulls::read(
+            state.remote_audit(),
+            context.catalog().id.as_str(),
+        )
+        .planning_pulled_ms,
         push,
         warnings,
     })))

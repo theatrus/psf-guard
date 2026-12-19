@@ -1541,7 +1541,7 @@ async fn database_echo_token_and_checksum_are_required_before_publish() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     let catalog = fixture.state.get_database("catalog-a").unwrap();
-    let _import_guard = catalog.image_import_mutex.lock().await;
+    let _import_guard = catalog.jobs.image_import_mutex.lock().await;
     let (status, _) = upload(
         fixture.state,
         "catalog-a",

@@ -2,7 +2,7 @@ use super::*;
 use crate::remote_work::protocol::{
     FileAccess, PathMap, Progress, WrittenOutput, PROTOCOL_VERSION,
 };
-use crate::server::workers::Waiting;
+use crate::workers::Waiting;
 
 fn schema(tool: &str, version: &str, licensed: bool) -> seiza_stacking::ExternalToolSchema {
     serde_json::from_value(serde_json::json!({
@@ -1425,7 +1425,7 @@ fn a_person_s_step_takes_this_server_s_worker_from_automatic_work() {
     let board = board(dir.path(), Timings::default());
     let model = crate::remote_work::noise_model::testing::identity("noise-v1");
     let local = board.register(
-        crate::server::workers::THIS_SERVER,
+        crate::workers::THIS_SERVER,
         registration(
             "This server",
             step_offers(vec![schema("nxt", "2.6.6", true), model.schema()]),

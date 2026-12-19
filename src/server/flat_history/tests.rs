@@ -542,7 +542,7 @@ fn http_fixture() -> (tempfile::TempDir, Arc<AppState>, Router) {
             ..Default::default()
         };
         config.set_token(token).unwrap();
-        ctx.remote_image_upload = Some(config);
+        ctx.settings.remote_image_upload = Some(config);
         databases.insert(id.into(), Arc::new(ctx));
     }
     drop(databases);

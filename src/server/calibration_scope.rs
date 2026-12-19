@@ -25,9 +25,9 @@ use crate::calibration::{KeptHeader, ProjectLight};
 use crate::commands::import::headers::FrameMeta;
 use crate::concurrency::Stop;
 use crate::concurrency::{ComputePool, Priority};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use axum::extract::{Query, State};
 use axum::Json;
@@ -138,7 +138,7 @@ impl CatalogWork for ScopeWork {
     fn run(state: &Arc<AppState>, path: &str, job: &Job, item: Item, _: &Stop) {
         match item {
             Item::Refresh(project, ctx) => {
-                let outcome = read_only(&ctx.database_path)
+                let outcome = read_only(&ctx.key())
                     .and_then(|conn| revision(&conn, job, &ctx, project))
                     .and_then(|revision| work_out(state, job, &ctx, project, revision));
                 if let Err(error) = outcome {
@@ -146,7 +146,13 @@ impl CatalogWork for ScopeWork {
                 }
                 job.queue().refreshing.remove(&project);
             }
-            Item::Read { project, lights } => read_headers(state, path, job, project, &lights),
+            Item::Read { project, lights } => read_headers(
+                state,
+                &crate::catalog::CatalogKey::from_registry(path),
+                job,
+                project,
+                &lights,
+            ),
         }
     }
 
@@ -167,13 +173,16 @@ impl CatalogWork for ScopeWork {
 }
 
 /// The job of the catalog at `path`.
-fn job(state: &AppState, path: &str) -> Arc<Job> {
+fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.calibration_scope.job(path)
 }
 
 /// How far the header reads of the catalog at `path` have got: lights read
 /// and lights to read, across its projects. `None` when none runs.
-pub(crate) fn header_reads(state: &AppState, path: &str) -> Option<(usize, usize)> {
+pub(crate) fn header_reads(
+    state: &AppState,
+    path: &crate::catalog::CatalogKey,
+) -> Option<(usize, usize)> {
     let job = state.jobs.catalogs.calibration_scope.existing(path)?;
     let queue = job.queue();
     let (left, total) = queue
@@ -192,7 +201,7 @@ fn working_lock(job: &Job, project: i32) -> Arc<Mutex<()>> {
     Arc::clone(queue.working.entry(project).or_default())
 }
 
-fn read_only(path: &str) -> anyhow::Result<Connection> {
+fn read_only(path: &crate::catalog::CatalogKey) -> anyhow::Result<Connection> {
     Ok(
         crate::scheduler_connection::open_scheduler_connection_with_flags(
             path,
@@ -290,7 +299,12 @@ fn touch_reading(job: &Job, project: i32) -> bool {
 
 /// Read the headers of `lights` in the background, unless a read for this
 /// project runs already, which is marked as wanted now instead.
-fn start_reading(state: &Arc<AppState>, path: &str, project: i32, lights: Vec<ProjectLight>) {
+fn start_reading(
+    state: &Arc<AppState>,
+    path: &crate::catalog::CatalogKey,
+    project: i32,
+    lights: Vec<ProjectLight>,
+) {
     let scopes = &state.jobs.catalogs.calibration_scope;
     scopes.request(state, path, |queue| match queue.reading.get_mut(&project) {
         Some(reading) => reading.asked = Instant::now(),
@@ -310,7 +324,13 @@ fn start_reading(state: &Arc<AppState>, path: &str, project: i32, lights: Vec<Pr
 
 /// Read some of a project's lights' headers, sized as interactive work: a
 /// view waits for them. It stops between lights once the server stops.
-fn read_headers(state: &AppState, path: &str, job: &Job, project: i32, lights: &[ProjectLight]) {
+fn read_headers(
+    state: &AppState,
+    path: &crate::catalog::CatalogKey,
+    job: &Job,
+    project: i32,
+    lights: &[ProjectLight],
+) {
     let budget =
         crate::concurrency::plan_workers(None, &state.worker_policy(), Priority::Interactive, None);
     let lease = state.lease_workers(Priority::Interactive, budget.workers);
@@ -356,7 +376,7 @@ fn work_out(
     {
         return Ok(scope);
     }
-    let conn = read_only(&ctx.database_path)?;
+    let conn = read_only(&ctx.key())?;
     let tree = ctx.get_directory_tree()?;
     // Lights' nights as Images names them, at the server's setting.
     let nights = crate::calibration::LightNights::load(&conn, None);
@@ -366,7 +386,7 @@ fn work_out(
     let (metas, unread, wanted) = light_headers(&lights, &headers, &read);
     let pending = wanted.len();
     if !wanted.is_empty() {
-        start_reading(state, &ctx.database_path, project, wanted);
+        start_reading(state, &ctx.key(), project, wanted);
     }
     let mut scope = project_scope::project_scope(&conn, project, &metas, missing + unread)?;
     scope.pending = pending;
@@ -379,7 +399,7 @@ fn work_out(
 /// Refresh a scope in the background, unless a refresh is queued or runs.
 fn start_refresh(state: &Arc<AppState>, ctx: &Arc<DatabaseContext>, project: i32) {
     let scopes = &state.jobs.catalogs.calibration_scope;
-    scopes.request(state, &ctx.database_path, |queue| {
+    scopes.request(state, &ctx.key(), |queue| {
         if queue.refreshing.insert(project) {
             queue.refreshes.push_back((project, Arc::clone(ctx)));
         }
@@ -394,8 +414,8 @@ pub(crate) fn scope_of(
     ctx: &Arc<DatabaseContext>,
     project: i32,
 ) -> anyhow::Result<Arc<ProjectScope>> {
-    let job = job(state, &ctx.database_path);
-    let conn = read_only(&ctx.database_path)?;
+    let job = job(state, &ctx.key());
+    let conn = read_only(&ctx.key())?;
     let revision = revision(&conn, &job, ctx, project)?;
     drop(conn);
     match kept(&job, project) {

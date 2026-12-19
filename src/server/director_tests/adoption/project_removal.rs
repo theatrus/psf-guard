@@ -249,7 +249,7 @@ async fn a_sync_that_deletes_an_activated_project_takes_it_out_of_its_plan() {
     let rig_path: String =
         a.db.query_row("PRAGMA database_list", [], |row| row.get(2))
             .unwrap();
-    let (result, _) = crate::server::handlers::execute_scheduler_sync_paths(
+    let (result, _) = crate::server::scheduler_sync_run::execute_scheduler_sync_paths(
         &a.f.state,
         source_path,
         rig_path.into(),
@@ -265,7 +265,7 @@ async fn a_sync_that_deletes_an_activated_project_takes_it_out_of_its_plan() {
             status: None,
             reviewed_only: true,
         },
-        crate::server::handlers::SyncGuardMode::None,
+        crate::server::scheduler_sync_run::SyncGuardMode::None,
     )
     .await
     .unwrap();
@@ -302,7 +302,7 @@ async fn a_planning_push_into_a_ts_file_deletes_without_a_tombstone() {
         [],
     )
     .unwrap();
-    let (result, _) = crate::server::handlers::execute_scheduler_sync_paths(
+    let (result, _) = crate::server::scheduler_sync_run::execute_scheduler_sync_paths(
         &a.f.state,
         source_path,
         ts_path,
@@ -318,7 +318,7 @@ async fn a_planning_push_into_a_ts_file_deletes_without_a_tombstone() {
             status: None,
             reviewed_only: true,
         },
-        crate::server::handlers::SyncGuardMode::None,
+        crate::server::scheduler_sync_run::SyncGuardMode::None,
     )
     .await
     .unwrap();
@@ -388,7 +388,7 @@ async fn a_planning_push_into_a_ts_file_keeps_a_collaborations_project() {
         [&guid],
     )
     .unwrap();
-    let (result, _) = crate::server::handlers::execute_scheduler_sync_paths(
+    let (result, _) = crate::server::scheduler_sync_run::execute_scheduler_sync_paths(
         &a.f.state,
         source_path,
         ts_path,
@@ -404,7 +404,7 @@ async fn a_planning_push_into_a_ts_file_keeps_a_collaborations_project() {
             status: None,
             reviewed_only: true,
         },
-        crate::server::handlers::SyncGuardMode::None,
+        crate::server::scheduler_sync_run::SyncGuardMode::None,
     )
     .await
     .unwrap();

@@ -39,16 +39,9 @@ pub struct Worker<'a, H> {
 
 /// What a line's work reads from the server it runs on: the server's stop,
 /// its runtime, and the interactive work background work yields to.
-pub trait LineHost: Send + Sync + 'static {
-    /// Held while work a person started runs.
-    type Guard: Send + 'static;
-    /// Marks work a person started, with the name the job line shows.
-    fn begin_named_interactive_job(&self, name: impl Into<String>) -> Self::Guard;
-    /// The server's stop.
-    fn shutdown(&self) -> &Arc<crate::shutdown::Shutdown>;
-    /// The server's runtime, for work started outside it.
-    fn runtime(&self) -> Option<tokio::runtime::Handle>;
-}
+pub trait LineHost: crate::host::InteractiveWork + crate::host::ServerRuntime {}
+
+impl<H: crate::host::InteractiveWork + crate::host::ServerRuntime> LineHost for H {}
 
 impl<'a, H> Worker<'a, H> {
     /// This server's own worker.

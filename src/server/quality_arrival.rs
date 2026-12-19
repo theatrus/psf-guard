@@ -16,8 +16,8 @@
 //! per database waits for arrivals to settle ([`CatalogJobs`]).
 
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::state::AppState;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -102,7 +102,7 @@ pub fn note_arrival(state: &Arc<AppState>, database_id: &str) {
 /// database that analyzes new frames is looked at once arrivals settle.
 pub fn note_start(state: &Arc<AppState>) {
     for ctx in state.all_databases() {
-        if ctx.analyze_new_frames.is_on() {
+        if ctx.settings.analyze_new_frames.is_on() {
             note_arrival(state, &ctx.id);
         }
     }
@@ -115,13 +115,13 @@ fn queue_scan(state: &Arc<AppState>, database_id: &str, job: &Job) {
     let Some(ctx) = state.get_database(database_id) else {
         return;
     };
-    if !ctx.analyze_new_frames.is_on() {
+    if !ctx.settings.analyze_new_frames.is_on() {
         return;
     }
     let retry = || job.queue().retry_at = Some(Instant::now() + RETRY);
     // A backfill or scan under way would refuse this one: wait for it
     // rather than read the whole catalog meanwhile.
-    if ctx.quality_backfill.read().unwrap().progress.running
+    if ctx.jobs.quality_backfill.read().unwrap().progress.running
         || ctx.spatial_metrics.read().unwrap().progress.running
     {
         retry();
@@ -136,7 +136,7 @@ fn queue_scan(state: &Arc<AppState>, database_id: &str, job: &Job) {
         return;
     }
     // A backfill already running keeps the arrival waiting.
-    if crate::server::handlers::spawn_quality_backfill(state, ctx, targets, false, false) {
+    if crate::server::import_run::spawn_quality_backfill(state, ctx, targets, false, false) {
         let now = Instant::now();
         let mut queue = job.queue();
         for (image_id, _) in &unmeasured {
@@ -184,7 +184,7 @@ fn unmeasured_frames(ctx: &DatabaseContext) -> Option<Vec<(i32, i32)>> {
     Some(
         rows.into_iter()
             .filter_map(|(image_id, target_id, metadata)| {
-                let (filename, fwhm) = crate::server::handlers::row_facts(&metadata)?;
+                let (filename, fwhm) = crate::server::quality_scan_work::row_facts(&metadata)?;
                 crate::server::spatial_scan::valid_quality_entry(
                     &ctx.spatial_metrics,
                     image_id,

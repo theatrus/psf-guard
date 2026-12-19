@@ -951,7 +951,7 @@ async fn compute<S: Host>(
                 let Some(location) = placed.location else {
                     warnings.push(format!(
                         "{} has no location. Choose a site in Rig setup.",
-                        catalog.name()
+                        catalog.catalog().name.as_str()
                     ));
                     continue;
                 };
@@ -1045,11 +1045,11 @@ async fn compute<S: Host>(
                     schedule: options,
                     director,
                     activated,
-                    database_path: catalog.database_path().to_string(),
+                    database_path: catalog.catalog().database_path.clone(),
                     // An hour after the night's noon: inside it at any longitude.
                     start_ms: first.span(location.longitude_degrees).start_ms + 3_600_000,
-                    catalog_slug: catalog.id().to_string(),
-                    catalog_name: catalog.name().to_string(),
+                    catalog_slug: catalog.catalog().id.clone(),
+                    catalog_name: catalog.catalog().name.clone(),
                     profile,
                     placed,
                     runtime,

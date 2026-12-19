@@ -65,7 +65,7 @@ pub async fn mappings<S: Host>(
         let _permit = permit;
         let connection =
             psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                FilePath::new(&catalog.database_path()),
+                FilePath::new(&catalog.catalog().database_path.as_str()),
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
             )
             .map_err(StoreError::from)
@@ -181,7 +181,7 @@ async fn execute<S: Host>(
             };
             let mut connection =
                 psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                    FilePath::new(&catalog.database_path()),
+                    FilePath::new(&catalog.catalog().database_path.as_str()),
                     flags | OpenFlags::SQLITE_OPEN_NO_MUTEX,
                 )
                 .map_err(StoreError::from)
@@ -205,7 +205,7 @@ async fn execute<S: Host>(
                 store,
                 saved_identity,
                 service.instance_id,
-                catalog.database_path(),
+                catalog.catalog().database_path.as_str(),
                 plan.catalog_id,
             )?;
             if identity.id != plan.catalog_id {
@@ -243,9 +243,9 @@ async fn execute<S: Host>(
                 &evidence,
                 &mappings,
                 service.instance_id,
-                &catalog.id(),
-                &catalog.name(),
-                &catalog.database_path(),
+                &catalog.catalog().id.as_str(),
+                &catalog.catalog().name.as_str(),
+                &catalog.catalog().database_path.as_str(),
             ))
             .map_err(|_| Error::Internal)?;
             let digest = catalog_discovery::digest(&bytes);

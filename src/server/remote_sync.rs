@@ -45,8 +45,8 @@ use crate::server::{
         error_has_sqlite_failure, error_is_sqlite_contention, error_is_sqlite_operational_failure,
         DatabaseContext,
     },
-    handlers::{execute_scheduler_sync_paths, SyncGuardMode},
     rig_plugins::WaitingRows,
+    scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode},
     state::AppState,
 };
 use crate::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
@@ -544,10 +544,11 @@ pub async fn capabilities(
         crate::sync_sequence::SEQUENCE_STATUS_CAPABILITY,
     ];
     if catalog
+        .settings
         .remote_image_upload
         .as_ref()
         .is_some_and(|config| config.enabled)
-        && catalog.remote_image_upload_dir.is_some()
+        && catalog.settings.remote_image_upload_dir.is_some()
     {
         capabilities.push("image_upload");
     }
@@ -1156,14 +1157,18 @@ pub(crate) fn note_sync_contact(
         .sync_contacts
         .note(catalog_id, holder, headers, |catalog_id, holder| {
             state.get_database(catalog_id).is_some_and(|catalog| {
-                catalog.remote_image_upload.as_ref().is_some_and(|config| {
-                    config
-                        .clients
-                        .iter()
-                        .any(|client| client.client_uuid == holder)
-                        || (holder == crate::db_registry::LEGACY_KEY_HOLDER
-                            && config.legacy_key_configured())
-                })
+                catalog
+                    .settings
+                    .remote_image_upload
+                    .as_ref()
+                    .is_some_and(|config| {
+                        config
+                            .clients
+                            .iter()
+                            .any(|client| client.client_uuid == holder)
+                            || (holder == crate::db_registry::LEGACY_KEY_HOLDER
+                                && config.legacy_key_configured())
+                    })
             })
         });
 }
@@ -1197,6 +1202,7 @@ pub(super) fn authenticated_catalog(
         .ok_or_else(|| refuse(UNKNOWN_CATALOG, "Bearer token required"))?;
     let mut matches = state.all_databases().into_iter().filter_map(|catalog| {
         let holder = catalog
+            .settings
             .remote_image_upload
             .as_ref()
             .filter(|config| config.token_is_configured())
@@ -1218,6 +1224,7 @@ pub(super) fn authenticated_catalog(
     // operator opts the database in. A paired Sync plugin has one grant;
     // a paired PSF Guard and the remote API key share another.
     if !catalog
+        .settings
         .remote_image_upload
         .as_ref()
         .is_some_and(|config| config.sync_allowed_for(&holder))

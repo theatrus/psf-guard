@@ -414,10 +414,84 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
    (`DispatchRules<H>`), and each kind of work names its server
    (`LineWork::Host`, `CatalogWork::Host`). Leases and key holds stay one
    type for every line. The route handlers still take `AppState`.
-2. Open: `job_line`, `storage`, `database_context` and the other server
-   modules `stack_preview` uses move below the server or behind the
-   trait, as they did for `director`; then the route handlers become
-   generic and `stack_preview` moves to its own crate.
+2. Done on 2026-12-18: the job line moved to `crates/core`
+   (`crate::job_line`). A preview run (`job_line::latest`) holds the
+   host's interactive job guard without naming its type, and the job
+   line's own tests run on a small test host.
+3. Done on 2026-12-18: a `StackCatalog` trait
+   (`server/stack_preview/catalog.rs`) holds what stack previews read
+   from one catalog. Decided that day, in place of splitting
+   `DatabaseContext`. Stack previews hold `Arc<dyn StackCatalog>`, and
+   `DatabaseContext` implements the trait in `server/stack_host.rs`:
+   - the slug, name, database path and connection;
+   - the stack, cache and calibration folders, the image folders and
+     their scanned tree, and the Studio home;
+   - plate-solve results and their lock, and the spatial metrics;
+   - finding a frame's file, a project's exposure groups, whether the
+     quality analysis runs, and the outside stacking run under way.
+   `sky_coverage`'s stack solutions, `resolve_image_meta` and
+   `resolve_astrometry_input` take the trait. Host methods that need the
+   server's own context for a catalog look it up by slug. Only the route
+   handlers' extractor (`DbContext`) still holds a `DatabaseContext`.
+4. Done on 2026-12-18: stack previews read the stack folder layout
+   from `psf_stacking::hosted`, read previews and the Studio write lock
+   through three narrow `StackHost` methods, and use the host's own guard
+   type. The worker board, this server's worker and the license checks
+   moved to `crates/core` (`crate::workers`); the server keeps their
+   routes and registers its channel stacker when it starts.
+5. Open, decided on 2026-12-18: no large traits. `Host`, `StackHost` and
+   `StackCatalog` each repeat dozens of methods; the steps below replace
+   them.
+   1. Done on 2026-12-18: **one catalog key.** Catalog jobs keyed a
+      catalog three ways: by slug (preview generation, refresh, imports,
+      exports), by database path as the registry spelled it (flats,
+      sites and eight calibration jobs) and by the address of its
+      spatial-metrics store (quality scans), which changed when a context
+      was rebuilt. They now take a `CatalogKey`, the normalized path of
+      the database file (`crates/core/src/catalog.rs`), so a pause holds
+      for every context on the file. Alerts and arrivals are still keyed
+      by slug: their memory and the automatic stack refreshes they read
+      are kept by slug.
+   2. Done on 2026-12-18: **`DatabaseContext` split** from 45 fields to
+      11:
+      - `catalog`: `Catalog` (`crates/core/src/catalog.rs`), with the slug,
+        name, file, folders, Studio home and connection. It reopens the
+        connection when the file is replaced, and the server registers
+        what a reopen clears. The context dereferences to it.
+      - `settings`: `CatalogSettings`, from the registry and Settings.
+      - `files`: `CatalogFiles`, the folder index, file checks and
+        remote-upload verifications.
+      - `jobs`: `CatalogJobRecords`, the import, export, outside stacking
+        run and quality analysis records.
+      - Measurements stay as fields: exposure groups, frame shapes, plate
+        solves and spatial metrics.
+
+      `StackCatalog` and the planner's `Catalog` trait hand out the
+      `Catalog`. They keep only the methods that reach the server's
+      caches, which go when those caches move below the server.
+   3. Done on 2026-12-18: **small shared host traits** in
+      `crates/core/src/host.rs`. `InteractiveWork` (the guard and the
+      waits), `ComputeBudget` (worker policy and leases), `ServerRuntime`
+      (stop and runtime) and `ServerSettings` (plate solving, database
+      management, the registry file). `LineHost` is `InteractiveWork` plus
+      `ServerRuntime`; the planner's `Host` and `StackHost` keep only what
+      their feature alone needs. Still to do: one list of catalogs, once
+      `StackCatalog` and the planner's `Catalog` shrink to `&Catalog`.
+   4. Done on 2026-12-18: **`handlers` holds only routes.** About 3,500
+      lines that are not HTTP code moved to modules below `server`:
+      `frame_files` (finding a frame's file), `image_artifacts` (cache
+      keys, copies and cached images), `quality_scan_work` (the scan and
+      its metric merges), `registry_edits`, `import_run`,
+      `scheduler_sync_run`, and `run_server_export` in `export_job`.
+      Other modules now reach `handlers` only to mount its routes and for
+      a few response types.
+   5. Then the route handlers become generic and `stack_preview` moves to
+      its own crate.
+   Counted on 2026-12-18 after step 4, by the paths that name them:
+   `workers` (31, now a re-export of `crate::workers`), `exposure_groups`
+   (17), `handlers` (14), `extract` (14), `pixel_window` (12),
+   `sky_coverage` (8), `preview_queue` (8), and others with six or fewer.
+   `state` and `database_context` are named only by tests.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left

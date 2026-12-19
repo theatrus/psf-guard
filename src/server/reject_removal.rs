@@ -29,13 +29,9 @@ use crate::commands::reject_removal::{
     TrashReport, Work,
 };
 use crate::concurrency::{Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::scheduler_connection::open_scheduler_connection;
-use crate::server::{
-    database_context::DatabaseContext,
-    extract::DbContext,
-    job_line::catalog::{CatalogJob, CatalogWork, Step},
-    state::AppState,
-};
+use crate::server::{database_context::DatabaseContext, extract::DbContext, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 
@@ -241,7 +237,7 @@ impl CatalogWork for RejectRemoval {
     }
 }
 
-fn job(state: &AppState, path: &str) -> Arc<Job> {
+fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.reject_removal.job(path)
 }
 
@@ -254,7 +250,7 @@ fn progress(job: &Job, stage: Stage, done: usize, total: usize) {
 }
 
 /// Where the reject removal job stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &str) -> RemovalJobStatus {
+pub fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> RemovalJobStatus {
     let mut status = job(state, path).status();
     if status.state.is_empty() {
         status.state = "idle".into();
@@ -289,7 +285,7 @@ pub fn label(stage: Option<&str>, done: usize, total: usize) -> String {
 }
 
 /// Stop the run between frames: the frames done stay done.
-pub fn stop(state: &AppState, path: &str) -> RemovalJobStatus {
+pub fn stop(state: &AppState, path: &crate::catalog::CatalogKey) -> RemovalJobStatus {
     let job = job(state, path);
     job.stop(|queue| {
         // A run that is pending, and not started by the runner thread, is
@@ -325,12 +321,12 @@ fn start(
     action: Action,
     protected: BTreeSet<String>,
 ) -> Result<RemovalJobStatus, AppError> {
-    let job = job(state, &ctx.database_path);
+    let job = job(state, &ctx.key());
     state
         .jobs
         .catalogs
         .reject_removal
-        .request(state, &ctx.database_path, |queue| {
+        .request(state, &ctx.key(), |queue| {
             if queue.run_active {
                 return Err(AppError::Conflict(
                     "Reject removal is already running on this catalog. Wait for it, or stop it."
@@ -359,7 +355,7 @@ fn start(
             });
             Ok(())
         })?;
-    Ok(status(state, &ctx.database_path))
+    Ok(status(state, &ctx.key()))
 }
 
 /// How a run ended short of its result.
@@ -573,7 +569,7 @@ pub(crate) fn after_change(
             );
         }
     }
-    context.file_check_cache.write().unwrap().clear();
+    context.files.file_check_cache.write().unwrap().clear();
     let _ = context.force_directory_tree_refresh();
     if let Err(error) = context.refresh_organization_navigation(conn) {
         tracing::warn!(db = %context.id, "Reject removal succeeded but navigation refresh failed: {error}");
@@ -657,7 +653,7 @@ pub async fn get_status(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<RemovalJobStatus>> {
-    Json(ApiResponse::success(status(&state, &ctx.database_path)))
+    Json(ApiResponse::success(status(&state, &ctx.key())))
 }
 
 /// `POST /api/db/{db}/rejects/removal/preview` — work out what a removal of
@@ -689,7 +685,7 @@ pub async fn stop_removal(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<RemovalJobStatus>> {
-    Json(ApiResponse::success(stop(&state, &ctx.database_path)))
+    Json(ApiResponse::success(stop(&state, &ctx.key())))
 }
 
 /// Every removal batch, and the frames of one when pending.

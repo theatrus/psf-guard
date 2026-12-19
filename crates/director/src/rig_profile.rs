@@ -381,15 +381,16 @@ pub async fn file_identity(
     blocking(move || {
         let connection =
             psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                FilePath::new(&catalog.database_path()),
+                FilePath::new(&catalog.catalog().database_path.as_str()),
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
             )
             .map_err(StoreError::from)?;
         connection
             .busy_timeout(Duration::from_secs(2))
             .map_err(StoreError::from)?;
-        let identity = psf_guard_core::catalog_identity::read(&connection)?
-            .unwrap_or_else(|| super::derived_identity(instance, catalog.database_path()));
+        let identity = psf_guard_core::catalog_identity::read(&connection)?.unwrap_or_else(|| {
+            super::derived_identity(instance, catalog.catalog().database_path.as_str())
+        });
         Ok((identity, connection))
     })
     .await?

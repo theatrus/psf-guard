@@ -14,7 +14,7 @@
 use crate::astrometry::AstrometryEvidenceCache;
 use crate::db::Database;
 use crate::server::extract::DbContext;
-use crate::server::handlers::matching_pixel_analysis;
+use crate::server::quality_scan_work::matching_pixel_analysis;
 use axum::extract::Path as AxumPath;
 use axum::Json;
 use psf_guard_api::error::AppError;

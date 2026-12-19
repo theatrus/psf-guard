@@ -22,7 +22,7 @@ use super::{
     LatestStackPreviewGroup, LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState,
     StackPreviewJob, SEIZA_STACKING_OUTPUT_VERSION, STACK_PREVIEW_CACHE_VERSION,
 };
-use crate::server::database_context::DatabaseContext;
+use crate::server::stack_preview::catalog::StackCatalog;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -53,7 +53,7 @@ pub struct WbppStackSource {
 use crate::wbpp_output::{choose_masters, parse_master_name, MasterName};
 
 pub(super) fn wbpp_index_path(stack_root: &Path, project_id: i32) -> PathBuf {
-    crate::server::storage::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
+    psf_stacking::hosted::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
 }
 
 /// Where one database's stacks are kept: what taking WBPP masters in needs,
@@ -66,11 +66,11 @@ pub struct StackStore<'a> {
     pub database_id: &'a str,
 }
 
-impl<'a> From<&'a DatabaseContext> for StackStore<'a> {
-    fn from(ctx: &'a DatabaseContext) -> Self {
+impl<'a> From<&'a dyn StackCatalog> for StackStore<'a> {
+    fn from(ctx: &'a dyn StackCatalog) -> Self {
         Self {
-            stack_root: &ctx.stack_root,
-            database_id: &ctx.id,
+            stack_root: ctx.catalog().stack_root.as_path(),
+            database_id: ctx.catalog().id.as_str(),
         }
     }
 }
@@ -117,7 +117,7 @@ pub fn find_stack_root(
 }
 
 /// A project's WBPP stacks, empty when it has none.
-pub fn load_index(ctx: &DatabaseContext, project_id: i32) -> LatestStackPreviews {
+pub fn load_index(ctx: &dyn StackCatalog, project_id: i32) -> LatestStackPreviews {
     load_store_index(StackStore::from(ctx), project_id)
 }
 
@@ -267,7 +267,7 @@ fn store_log(stack_root: &Path, job_id: &str, log: &[u8]) -> Result<(), String> 
 /// Take a finished run's master lights into the project's WBPP stacks. See
 /// [`import_master_files`].
 pub fn import_masters(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     target: (i32, String),
     output_dir: &Path,
@@ -563,6 +563,7 @@ pub fn import_master_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::database_context::DatabaseContext;
 
     #[test]
     fn masters_belong_to_a_target_only_when_the_run_covered_one() {
@@ -769,7 +770,7 @@ mod tests {
             ..unmatched
         };
         let mut plans = vec![plan.clone(), unmatched];
-        import_planned(StackStore::from(&ctx), &mut plans);
+        import_planned(StackStore::from(&ctx as &dyn StackCatalog), &mut plans);
         assert!(plans[0].added, "{:?}", plans[0]);
         assert_eq!(plans[0].error, None);
         assert!(!plans[1].added, "a master with no target is not added");
@@ -790,7 +791,7 @@ mod tests {
 
         // An automatic import that finds it again leaves it as it is.
         let mut again = vec![plan];
-        import_planned(StackStore::from(&ctx), &mut again);
+        import_planned(StackStore::from(&ctx as &dyn StackCatalog), &mut again);
         assert!(again[0].unchanged && !again[0].added, "{:?}", again[0]);
     }
 }

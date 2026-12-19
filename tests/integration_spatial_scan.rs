@@ -342,7 +342,7 @@ async fn database_quality_backfill_says_it_waits_for_a_persons_work() {
     drop(person);
     let ctx = state.get_database("test").unwrap();
     for _ in 0..250 {
-        if !ctx.quality_backfill.read().unwrap().progress.running {
+        if !ctx.jobs.quality_backfill.read().unwrap().progress.running {
             break;
         }
         tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
@@ -376,7 +376,7 @@ async fn database_quality_backfill_runs_as_a_separate_job() {
 
     let ctx = state.get_database("test").unwrap();
     for _ in 0..100 {
-        if !ctx.quality_backfill.read().unwrap().progress.running {
+        if !ctx.jobs.quality_backfill.read().unwrap().progress.running {
             break;
         }
         tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;

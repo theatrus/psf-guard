@@ -4,6 +4,7 @@ use crate::db_registry::DbEntry;
 use crate::server::preview_queue::GenerationState;
 use rusqlite::Connection;
 use std::io::Write;
+use std::path::Path as FsPath;
 
 const IMAGE_ID: i32 = 700;
 const PROJECT_ID: i32 = 7;

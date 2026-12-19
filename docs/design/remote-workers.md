@@ -17,7 +17,7 @@ work on this server ──submit──► task board ◄──claim / report / c
                                     └──────── the same calls ────────────┘
 ```
 
-- **The task board** (`src/server/workers/board.rs`) holds the tasks waiting
+- **The task board** (`crates/core/src/workers/board.rs`) holds the tasks waiting
   for a worker, the workers connected, and the lease each running task is
   under. It lives on `AppState.jobs.workers`.
 - **A task** is a kind, a JSON spec, named input files, named output files
@@ -32,7 +32,7 @@ work on this server ──submit──► task board ◄──claim / report / c
   its files.
 - **A worker** claims the first queued task it can run, reports progress,
   sends back its outputs, and completes or fails the task.
-- **This server's own worker** (`src/server/workers/local.rs`) registers on
+- **This server's own worker** (`crates/core/src/workers/local.rs`) registers on
   the board and claims tasks through the same calls, without HTTP. Every
   RC-Astro step this server runs takes the path a remote one does, as
   [the job line decided](job-line.md#decisions-on-earlier-open-questions).
@@ -307,7 +307,7 @@ routinely, so it runs only when a person clicks.
   says so or it turns the command down itself. `seiza_stacking::RcAstroCli`
   cannot run a command of the caller's choosing, so the process is built
   here; the follow-up is a `license` method there.
-- **A tracked job** (`server/workers/license.rs`): `POST
+- **A tracked job** (`crates/core/src/workers/license.rs`): `POST
   /api/tools/rc-astro/license-check` starts a check, of this server or of
   the worker whose session it is given, and returns at once. `GET
   …/license-check/{key}` gives its state and, once it ended, its report;

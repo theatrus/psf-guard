@@ -21,7 +21,7 @@ an entry is. See [Remote work](#remote-work).
 
 ## What is built
 
-`src/server/job_line/` holds the job line, its dispatchers and the
+`crates/core/src/job_line/` holds the job line, its dispatchers and the
 per-catalog job runner. Stack builds, preview re-renders, color
 compositions and processing runs go through the stack line; WBPP runs go
 through a second line; every per-catalog job runs on `CatalogJobs`;
@@ -421,7 +421,7 @@ implements `CatalogWork`:
 
 ```rust
 trait CatalogWork {
-    type Host: LineHost;            // the server the work runs in
+    type Host: LineHost;            // InteractiveWork + ServerRuntime
     type Queue: Default + Send;     // merged requests, retries, paused work
     type Status: Default + Clone;   // progress for the status route
     type Item: Send;                // one unit of work

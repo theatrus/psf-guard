@@ -814,7 +814,7 @@ pub async fn authorize_api(
                 TokenScope::Studio => grant.user_role == AccessRole::ReadWrite,
             };
             if let Some((id, expires_at)) = grant.renewed.clone()
-                && let Ok(path) = super::handlers::require_registry_path(&state)
+                && let Ok(path) = crate::server::registry_edits::require_registry_path(&state)
             {
                 // The request goes on; the registry is written beside it.
                 let path = crate::auth_registry::AuthRegistry::path_for_database_registry(&path);

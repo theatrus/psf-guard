@@ -23,10 +23,9 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::concurrency::{ComputePool, Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::models::AcquiredImage;
 use crate::server::database_context::DatabaseContext;
-use crate::server::handlers;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::preview_queue::{max_dimensions_for_size, GenJob, GenKind};
 use crate::server::state::AppState;
 
@@ -121,7 +120,7 @@ pub fn spawn(state: &Arc<AppState>) {
         crate::schedule::Every::after(Duration::ZERO, PASS_EVERY),
         |state| async move {
             for ctx in state.all_databases() {
-                request(&state, &ctx.id);
+                request(&state, &ctx.key());
             }
         },
     );
@@ -130,7 +129,7 @@ pub fn spawn(state: &Arc<AppState>) {
 /// Request a pass for the catalog with database id `catalog`. Nothing
 /// happens while a pass runs. While the job is paused, the pass runs at
 /// Resume.
-pub fn request(state: &Arc<AppState>, catalog: &str) {
+pub fn request(state: &Arc<AppState>, catalog: &crate::catalog::CatalogKey) {
     if state.shutdown.is_stopping() {
         return;
     }
@@ -142,7 +141,7 @@ pub fn request(state: &Arc<AppState>, catalog: &str) {
 }
 
 /// Where the catalog's pre-generation stands.
-pub fn status(state: &AppState, catalog: &str) -> PregenerationStatus {
+pub fn status(state: &AppState, catalog: &crate::catalog::CatalogKey) -> PregenerationStatus {
     state
         .jobs
         .catalogs
@@ -164,7 +163,7 @@ pub fn label(done: usize, total: usize) -> String {
 }
 
 fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
-    let Some(ctx) = state.get_database(catalog) else {
+    let Some(ctx) = state.database_with_key(catalog) else {
         return;
     };
     job.update(|status| {
@@ -350,19 +349,20 @@ fn previews_to_write(
     let encoding = state.image_previews.encoding();
     // Warm whichever rendition this server serves by default.
     let color = state.image_previews.color_default();
-    let revision = match handlers::rendered_artifact_mapping_revision(ctx, image) {
-        Ok(revision) => revision,
-        Err(error) => {
-            tracing::debug!(
-                "Image {} (db={}) is left out of pre-generation: {error:?}",
-                image.id,
-                ctx.id
-            );
-            return Ok(Vec::new());
-        }
-    };
+    let revision =
+        match crate::server::image_artifacts::rendered_artifact_mapping_revision(ctx, image) {
+            Ok(revision) => revision,
+            Err(error) => {
+                tracing::debug!(
+                    "Image {} (db={}) is left out of pre-generation: {error:?}",
+                    image.id,
+                    ctx.id
+                );
+                return Ok(Vec::new());
+            }
+        };
     let path = |category: &str, key: &str| {
-        handlers::artifact_cache_path(ctx, category, key, encoding)
+        crate::server::image_artifacts::artifact_cache_path(ctx, category, key, encoding)
             .map_err(|error| anyhow::anyhow!("{error:?}"))
     };
     let sizes = [
@@ -372,10 +372,10 @@ fn previews_to_write(
     ];
     let mut previews = Vec::new();
     for (size, _) in sizes.iter().filter(|(_, enabled)| *enabled) {
-        let key = handlers::preview_cache_key(
+        let key = crate::server::image_artifacts::preview_cache_key(
             image,
             file_only,
-            handlers::PreviewLook {
+            crate::server::image_artifacts::PreviewLook {
                 size,
                 stretch: true,
                 midtone: MIDTONE,
@@ -398,7 +398,7 @@ fn previews_to_write(
         }
     }
     if config.annotated_enabled {
-        let key = handlers::annotated_cache_key(
+        let key = crate::server::image_artifacts::annotated_cache_key(
             image,
             file_only,
             ANNOTATED_SIZE,
@@ -489,7 +489,12 @@ fn render(
             };
         }
     };
-    let fits_path = match handlers::find_fits_file(ctx, row, &image.target_name, &image.file_only) {
+    let fits_path = match crate::server::frame_files::find_fits_file(
+        ctx,
+        row,
+        &image.target_name,
+        &image.file_only,
+    ) {
         Ok(path) => path,
         Err(error) => {
             tracing::warn!(

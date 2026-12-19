@@ -12,6 +12,7 @@
 use super::automatic::RefreshReason;
 use super::color::StackColorRequest;
 use super::{StackPreviewJob, StackPreviewRequest};
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use crate::server::wbpp_run::StartWbppRunRequest;
 use serde::{Deserialize, Serialize};
@@ -384,9 +385,9 @@ pub fn journal_path(registry_path: &Path) -> PathBuf {
 pub fn snapshot<S: StackHost>(state: &S) -> Journal {
     let mut wbpp = Vec::new();
     for ctx in state.all_databases() {
-        if let Some((request, pid)) = ctx.wbpp_run.read().unwrap().running_request() {
+        if let Some((request, pid)) = ctx.running_wbpp_request() {
             wbpp.push(JournaledWbppRun {
-                db_id: ctx.id.clone(),
+                db_id: ctx.catalog().id.clone(),
                 request,
                 cut_off: true,
                 pid,
@@ -675,7 +676,7 @@ async fn restore_stack_job<S: StackHost>(
             ..
         } => {
             let ctx = state
-                .get_database(&database_id)
+                .catalog(&database_id)
                 .ok_or_else(|| NotRestored::Skip(format!("database {database_id} is gone")))?;
             if let Some(job_id) = &job_id
                 && state.stack_previews().get(job_id).is_some()
@@ -708,7 +709,7 @@ async fn restore_stack_job<S: StackHost>(
             ..
         } => {
             let ctx = state
-                .get_database(&database_id)
+                .catalog(&database_id)
                 .ok_or_else(|| NotRestored::Skip(format!("database {database_id} is gone")))?;
             if let Some(job_id) = &job_id
                 && state.stack_previews().get_color(job_id).is_some()

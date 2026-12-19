@@ -10,6 +10,7 @@
 use super::*;
 use crate::astrometry::{AstrometryAnalysis, PixelSolveHint};
 use crate::server::sky_coverage::StackSolution;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use axum::http::HeaderMap;
 
@@ -30,7 +31,7 @@ struct StackImage {
 
 fn mono<S: StackHost>(
     state: &Arc<S>,
-    context: &DatabaseContext,
+    context: &dyn StackCatalog,
     job_id: &str,
     group_index: usize,
 ) -> Result<StackImage, AppError> {
@@ -41,22 +42,25 @@ fn mono<S: StackHost>(
         .find(|group| group.index == group_index && group.state == StackGroupState::Ready)
         .ok_or(AppError::NotFound)?;
     Ok(StackImage {
-        path: fits_path(&context.stack_root, job_id, group_index),
+        path: fits_path(context.catalog().stack_root.as_path(), job_id, group_index),
         key: format!("mono-{job_id}-{group_index}"),
         carried: crate::server::sky_coverage::mono_stack_solution(context, &group),
         reference_image_id: group.reference_image_id,
     })
 }
 
-fn colour(context: &DatabaseContext, job_id: &str) -> Result<StackImage, AppError> {
+fn colour(context: &dyn StackCatalog, job_id: &str) -> Result<StackImage, AppError> {
     validate_job_id(job_id)?;
-    let job = std::fs::read(color::color_manifest_path(&context.stack_root, job_id))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<color::StackColorJob>(&bytes).ok())
-        .filter(|job| job.state == StackJobState::Completed)
-        .ok_or(AppError::NotFound)?;
+    let job = std::fs::read(color::color_manifest_path(
+        context.catalog().stack_root.as_path(),
+        job_id,
+    ))
+    .ok()
+    .and_then(|bytes| serde_json::from_slice::<color::StackColorJob>(&bytes).ok())
+    .filter(|job| job.state == StackJobState::Completed)
+    .ok_or(AppError::NotFound)?;
     Ok(StackImage {
-        path: color::color_fits_path(&context.stack_root, job_id),
+        path: color::color_fits_path(context.catalog().stack_root.as_path(), job_id),
         key: format!("colour-{job_id}"),
         carried: crate::server::sky_coverage::colour_stack_solution(context, &job),
         reference_image_id: crate::server::sky_coverage::colour_reference_image(context, &job),
@@ -69,7 +73,7 @@ async fn resolve<S: StackHost>(
     stack: StackRef,
 ) -> Result<StackImage, AppError> {
     let state = Arc::clone(state);
-    let context = Arc::clone(&ctx.0);
+    let context = Arc::clone(&ctx.stack_catalog());
     tokio::task::spawn_blocking(move || match stack {
         StackRef::Mono {
             job_id,
@@ -174,7 +178,7 @@ async fn astrometry<S: StackHost>(
     solve: bool,
 ) -> Result<Json<ApiResponse<AstrometryAnalysis>>, AppError> {
     let _solve_guard = if solve {
-        Some(ctx.astrometry_solve_mutex.lock().await)
+        Some(ctx.astrometry_solve_mutex().lock().await)
     } else {
         None
     };
@@ -182,7 +186,7 @@ async fn astrometry<S: StackHost>(
     // The reference frame gives the expected target and, when no frame is
     // solved, the hint. A frame whose file is gone gives neither.
     let (reference, expected_target) = match stack.reference_image_id {
-        Some(id) => crate::server::handlers::resolve_astrometry_input(&ctx.0, id)
+        Some(id) => crate::server::frame_files::resolve_astrometry_input(&ctx.stack_catalog(), id)
             .await
             .map(|(path, expected)| (Some(path), expected))
             .unwrap_or((None, None)),
@@ -234,10 +238,10 @@ async fn star_marks<S: StackHost>(
     }
     let max_stars = query.max_stars.unwrap_or(1000).clamp(1, 10_000);
     let stack = resolve(state, ctx, stack).await?;
-    let token =
-        crate::server::handlers::source_file_cache_token(&stack.path).ok_or(AppError::NotFound)?;
-    let encoding = state.image_previews().encoding();
-    let cache_path = crate::server::handlers::artifact_cache_path(
+    let token = crate::server::image_artifacts::source_file_cache_token(&stack.path)
+        .ok_or(AppError::NotFound)?;
+    let encoding = state.preview_encoding();
+    let cache_path = crate::server::image_artifacts::artifact_cache_path(
         ctx,
         "stack_annotated",
         &format!("{}_{size}_{max_stars}_{token}", stack.key),
@@ -259,7 +263,7 @@ async fn star_marks<S: StackHost>(
         .map_err(|error| AppError::InternalError(format!("Star marks task failed: {error}")))?
         .map_err(|error| AppError::InternalError(format!("Failed to mark stars: {error}")))?;
     }
-    crate::server::handlers::serve_cached_png(&cache_path, headers).await
+    crate::server::image_artifacts::serve_cached_png(&cache_path, headers).await
 }
 
 /// The PSF view a frame's `psf` route draws, on a stack.
@@ -287,8 +291,8 @@ async fn psf<S: StackHost>(
     let selection = query.selection.unwrap_or_else(|| "top-n".to_string());
     let grid_cols = query.grid_cols;
     let stack = resolve(state, ctx, stack).await?;
-    let token =
-        crate::server::handlers::source_file_cache_token(&stack.path).ok_or(AppError::NotFound)?;
+    let token = crate::server::image_artifacts::source_file_cache_token(&stack.path)
+        .ok_or(AppError::NotFound)?;
     let key = format!(
         "{}_{num_stars}_{psf_type_name}_{sort_by}_{selection}_{}_{token}",
         stack.key,
@@ -324,7 +328,7 @@ async fn psf<S: StackHost>(
             AppError::InternalError(format!("Failed to generate PSF visualization: {error}"))
         })?;
     }
-    crate::server::handlers::serve_cached_png(&cache_path, headers).await
+    crate::server::image_artifacts::serve_cached_png(&cache_path, headers).await
 }
 
 /// Render to a temporary file beside `destination` and publish it, unless the
@@ -345,7 +349,8 @@ fn render_atomically(
     ));
     let result = render(&temporary).and_then(|()| {
         anyhow::ensure!(
-            crate::server::handlers::source_file_cache_token(source).as_deref() == Some(token),
+            crate::server::image_artifacts::source_file_cache_token(source).as_deref()
+                == Some(token),
             "the stack changed while it was drawn"
         );
         std::fs::rename(&temporary, destination).map_err(Into::into)

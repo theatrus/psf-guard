@@ -233,10 +233,11 @@ pub async fn last<S: Host>(
                 if let Some(delivery) = &push.ts_sync {
                     if let Some(context) = remote_push::catalog_of(&activation, push.rig_id)
                         .and_then(|id| found.get(id))
-                        && push.peer_id == format!("ts:{}", context.id())
+                        && push.peer_id == format!("ts:{}", context.catalog().id.as_str())
                         && file_delivery::is_current(context, delivery)
                     {
-                        push.peer_name = format!("Target Scheduler ({})", context.name());
+                        push.peer_name =
+                            format!("Target Scheduler ({})", context.catalog().name.as_str());
                         pushes.push(push);
                     }
                     continue;
@@ -689,8 +690,8 @@ async fn execute_guarded<S: Host>(
             let Some(layout) = framing.layout_for(*rig_id, field) else {
                 reports.push(RigReport {
                     rig,
-                    catalog_slug: Some(catalog.context.id().to_string()),
-                    catalog_name: catalog.context.name().to_string(),
+                    catalog_slug: Some(catalog.context.catalog().id.clone()),
+                    catalog_name: catalog.context.catalog().name.clone(),
                     profile_id: None,
                     changes: vec![], shoots: vec![],
                     warnings: vec![
@@ -716,8 +717,8 @@ async fn execute_guarded<S: Host>(
                     Err(error) => {
                         reports.push(RigReport {
                             rig,
-                            catalog_slug: Some(catalog.context.id().to_string()),
-                            catalog_name: catalog.context.name().to_string(),
+                            catalog_slug: Some(catalog.context.catalog().id.clone()),
+                            catalog_name: catalog.context.catalog().name.clone(),
                             profile_id: None,
                             changes: vec![], shoots: vec![],
                             warnings: vec![format!(
@@ -747,7 +748,7 @@ async fn execute_guarded<S: Host>(
             if assignment.is_none() {
                 shooting.push(ShootingRig {
                     id: *rig_id,
-                    name: catalog.context.name().to_string(),
+                    name: catalog.context.catalog().name.clone(),
                     field,
                 });
             }
@@ -763,8 +764,8 @@ async fn execute_guarded<S: Host>(
                 {
                     reports.push(RigReport {
                         rig,
-                        catalog_slug: Some(catalog.context.id().to_string()),
-                        catalog_name: catalog.context.name().to_string(),
+                        catalog_slug: Some(catalog.context.catalog().id.clone()),
+                        catalog_name: catalog.context.catalog().name.clone(),
                         profile_id: None,
                         changes: vec![], shoots: vec![],
                         warnings: vec![format!(
@@ -795,7 +796,7 @@ async fn execute_guarded<S: Host>(
             };
             // A preview performs the same writes and rolls them back, so the
             // connection is read-write either way; nothing lands without Apply.
-            let mut connection = match open_rig_for(catalog.context.database_path(), on_copy, !checking) {
+            let mut connection = match open_rig_for(catalog.context.catalog().database_path.as_str(), on_copy, !checking) {
                 Ok(connection) => connection,
                 Err(reason) => {
                     if guard.is_some() {
@@ -805,8 +806,8 @@ async fn execute_guarded<S: Host>(
                     warnings.push(reason);
                     reports.push(RigReport {
                         rig,
-                        catalog_slug: Some(catalog.context.id().to_string()),
-                        catalog_name: catalog.context.name().to_string(),
+                        catalog_slug: Some(catalog.context.catalog().id.clone()),
+                        catalog_name: catalog.context.catalog().name.clone(),
                         profile_id: None,
                         changes: vec![], shoots: vec![],
                         warnings,
@@ -832,8 +833,8 @@ async fn execute_guarded<S: Host>(
                         warnings.push(reason);
                         reports.push(RigReport {
                             rig,
-                            catalog_slug: Some(catalog.context.id().to_string()),
-                            catalog_name: catalog.context.name().to_string(),
+                            catalog_slug: Some(catalog.context.catalog().id.clone()),
+                            catalog_name: catalog.context.catalog().name.clone(),
                             profile_id: None,
                             changes: vec![], shoots: vec![],
                             warnings,
@@ -893,7 +894,7 @@ async fn execute_guarded<S: Host>(
                         scheduling: &scheduling,
                         collaboration: assignment,
                         sync_plugin_paired: sync_plugin_paired(&catalog.context),
-                        reported_profile: sync_plugin::reported_profile(catalog.context.id()),
+                        reported_profile: sync_plugin::reported_profile(catalog.context.catalog().id.as_str()),
                     },
                 );
                 match outcome {
@@ -934,8 +935,8 @@ async fn execute_guarded<S: Host>(
             let Some(outcome) = outcome else {
                 reports.push(RigReport {
                     rig,
-                    catalog_slug: Some(catalog.context.id().to_string()),
-                    catalog_name: catalog.context.name().to_string(),
+                    catalog_slug: Some(catalog.context.catalog().id.clone()),
+                    catalog_name: catalog.context.catalog().name.clone(),
                     profile_id: None,
                     changes: vec![], shoots: vec![],
                     warnings,
@@ -950,8 +951,8 @@ async fn execute_guarded<S: Host>(
             }
             reports.push(RigReport {
                 rig,
-                catalog_slug: Some(catalog.context.id().to_string()),
-                catalog_name: catalog.context.name().to_string(),
+                catalog_slug: Some(catalog.context.catalog().id.clone()),
+                catalog_name: catalog.context.catalog().name.clone(),
                 profile_id: Some(outcome.record.profile_id.clone()),
                 changes: outcome.changes,
                 shoots: outcome.shoots,
@@ -996,11 +997,11 @@ async fn execute_guarded<S: Host>(
             };
             // A database that cannot be opened or locked now keeps what the
             // last activation knew, so a later one can finish the job.
-            let mut connection = match open_rig_for(catalog.context.database_path(), on_copy, !checking) {
+            let mut connection = match open_rig_for(catalog.context.catalog().database_path.as_str(), on_copy, !checking) {
                 Ok(connection) => connection,
                 Err(reason) => {
                     warnings.push(reason);
-                    reports.push(RigReport { rig, catalog_slug: Some(catalog.context.id().to_string()), catalog_name: catalog.context.name().to_string(), profile_id: None, changes: vec![], shoots: vec![], warnings, applied: false, push: None });
+                    reports.push(RigReport { rig, catalog_slug: Some(catalog.context.catalog().id.clone()), catalog_name: catalog.context.catalog().name.clone(), profile_id: None, changes: vec![], shoots: vec![], warnings, applied: false, push: None });
                     if already { inactive.push(was); } else { carried.extend(previous_rig(*rig_id)); }
                     continue;
                 }
@@ -1009,7 +1010,7 @@ async fn execute_guarded<S: Host>(
                 Ok(tx) => tx,
                 Err(reason) => {
                     warnings.push(reason);
-                    reports.push(RigReport { rig, catalog_slug: Some(catalog.context.id().to_string()), catalog_name: catalog.context.name().to_string(), profile_id: None, changes: vec![], shoots: vec![], warnings, applied: false, push: None });
+                    reports.push(RigReport { rig, catalog_slug: Some(catalog.context.catalog().id.clone()), catalog_name: catalog.context.catalog().name.clone(), profile_id: None, changes: vec![], shoots: vec![], warnings, applied: false, push: None });
                     if already { inactive.push(was); } else { carried.extend(previous_rig(*rig_id)); }
                     continue;
                 }
@@ -1048,8 +1049,8 @@ async fn execute_guarded<S: Host>(
             }
             reports.push(RigReport {
                 rig,
-                catalog_slug: Some(catalog.context.id().to_string()),
-                catalog_name: catalog.context.name().to_string(),
+                catalog_slug: Some(catalog.context.catalog().id.clone()),
+                catalog_name: catalog.context.catalog().name.clone(),
                 profile_id: None,
                 changes,
                 shoots: vec![],
@@ -1102,7 +1103,7 @@ async fn execute_guarded<S: Host>(
             service.instance_id,
             catalogs
                 .iter()
-                .map(|c| (c.id(), c.database_path()))
+                .map(|c| (c.catalog().id.as_str(), c.catalog().database_path.as_str()))
                 .collect::<Vec<_>>(),
         ))
         .map_err(|_| Error::Internal)?;
@@ -1553,8 +1554,8 @@ pub async fn send_planning<S: Host>(state: &S, context: &dyn Catalog, peer: &Pee
     let mut push = Push::planned(peer);
     match state
         .push_planning(
-            PathBuf::from(&context.database_path()),
-            context.id().to_string(),
+            PathBuf::from(&context.catalog().database_path.as_str()),
+            context.catalog().id.clone(),
             peer,
         )
         .await
@@ -1564,7 +1565,7 @@ pub async fn send_planning<S: Host>(state: &S, context: &dyn Catalog, peer: &Pee
             push.summary = outcome.summary;
         }
         Err(error) => {
-            tracing::warn!(peer = %peer.id, catalog = %context.id(), error = %format!("{error:#}"), "Director planning push failed");
+            tracing::warn!(peer = %peer.id, catalog = %context.catalog().id.as_str(), error = %format!("{error:#}"), "Director planning push failed");
             push.error = Some(format!("{error:#}"));
         }
     }
@@ -1644,7 +1645,7 @@ pub async fn push<S: Host>(
                     targets.push((
                         rig,
                         context.clone(),
-                        format!("ts:{}", context.id()),
+                        format!("ts:{}", context.catalog().id.as_str()),
                         Some(delivery),
                     ));
                     continue;
@@ -1684,7 +1685,7 @@ pub async fn push<S: Host>(
             .await;
             rigs.push(PushedRig {
                 rig,
-                catalog_name: context.name().to_string(),
+                catalog_name: context.catalog().name.clone(),
                 push,
             });
             continue;
@@ -1715,7 +1716,7 @@ pub async fn push<S: Host>(
         }
         rigs.push(PushedRig {
             rig,
-            catalog_name: context.name().to_string(),
+            catalog_name: context.catalog().name.clone(),
             push,
         });
     }

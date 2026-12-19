@@ -27,7 +27,7 @@ use std::{
 };
 
 use crate::{
-    server::{auth::ServerAuth, handlers::require_registry_path, state::AppState},
+    server::{auth::ServerAuth, registry_edits::require_registry_path, state::AppState},
     user_preferences::{
         sanitize_preference_changes, sanitize_preferences, update_file, DocumentTooLarge,
         UserPreferencesRegistry, CURRENT_SCHEMA_VERSION, MAX_REQUEST_BYTES,

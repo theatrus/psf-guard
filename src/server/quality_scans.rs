@@ -1,5 +1,5 @@
 //! Quality scans and the database-wide quality analysis, run on one thread
-//! per catalog (see [`crate::server::job_line::catalog`]).
+//! per catalog (see [`crate::job_line::catalog`]).
 //!
 //! A person's scan of one target and the analysis share the database's
 //! scanner, so both wait in one queue per catalog. Scans a person requested
@@ -14,7 +14,7 @@
 //! target being scanned goes back to the front. A person's scans still run.
 //!
 //! The runner gathers the frames that need computing (see
-//! [`crate::server::handlers::scan_target`]), so a request only checks that
+//! [`crate::server::quality_scan_work::scan_target`]), so a request only checks that
 //! its target exists, and returns at once.
 
 use std::collections::VecDeque;
@@ -22,9 +22,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::concurrency::{Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::api::SpatialScanRequest;
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use crate::server::{quality_backfill, spatial_scan};
 
@@ -127,7 +127,7 @@ impl CatalogWork for QualityScans {
             Item::Scan(scan) => run_person_scan(state, scan, stop),
             Item::Target(target) => run_analysis_target(state, job, target, stop),
             Item::AnalysisDone(ctx) => {
-                quality_backfill::finish(&ctx.quality_backfill);
+                quality_backfill::finish(&ctx.jobs.quality_backfill);
                 // Scores changed under the remembered stacks; refresh them.
                 state.jobs.auto_stacks.touch_database(
                     &ctx.id,
@@ -174,7 +174,7 @@ impl CatalogWork for QualityScans {
             spatial_scan::end_preparing(&scan.ctx.spatial_metrics);
         }
         if let Some(analysis) = queue.analysis.take() {
-            quality_backfill::finish(&analysis.ctx.quality_backfill);
+            quality_backfill::finish(&analysis.ctx.jobs.quality_backfill);
         }
         queue.analysis_running = false;
     }
@@ -196,11 +196,11 @@ fn next_person_scan(queue: &mut Queue) -> Option<Step<Item>> {
     Some(Step::Run(Item::Scan(scan)))
 }
 
-/// The key of the job that scans for `ctx`: its scan progress store. A
-/// database's contexts share one store, and the store shows one scan at a
-/// time.
-pub(crate) fn scanner(ctx: &DatabaseContext) -> String {
-    format!("{:p}", Arc::as_ptr(&ctx.spatial_metrics))
+/// The key of the job that scans for `ctx`: its catalog's key. A
+/// database's contexts share one scan progress store, and the store shows
+/// one scan at a time.
+pub(crate) fn scanner(ctx: &DatabaseContext) -> crate::catalog::CatalogKey {
+    ctx.key()
 }
 
 /// Queue a person's scan of a target, and stop an analysis target scan that
@@ -301,7 +301,7 @@ pub(crate) fn queue_analysis(
         .quality_scans
         .request(state, &scanner(ctx), |queue| {
             if queue.analysis.is_some()
-                || !quality_backfill::try_begin(&ctx.quality_backfill, force, targets)
+                || !quality_backfill::try_begin(&ctx.jobs.quality_backfill, force, targets)
             {
                 return false;
             }
@@ -340,7 +340,7 @@ fn hold_shutdown(
 
 fn run_person_scan(state: &Arc<AppState>, scan: PersonScan, stop: &Stop) {
     let _shutdown_hold = hold_shutdown(state, &scan.ctx, scan.request.target_id);
-    let outcome = crate::server::handlers::scan_target(
+    let outcome = crate::server::quality_scan_work::scan_target(
         state,
         &scan.ctx,
         &scan.request,
@@ -369,7 +369,7 @@ fn run_analysis_target(state: &Arc<AppState>, job: &Job, target: AnalysisTarget,
     } = target;
     let (ctx, runtime) = (&ctx, &runtime);
     let _shutdown_hold = hold_shutdown(state, ctx, target_id);
-    quality_backfill::begin_target(&ctx.quality_backfill, target_id);
+    quality_backfill::begin_target(&ctx.jobs.quality_backfill, target_id);
     let request = SpatialScanRequest {
         target_id,
         filter_name: None,
@@ -379,7 +379,7 @@ fn run_analysis_target(state: &Arc<AppState>, job: &Job, target: AnalysisTarget,
         force_satellites: false,
         fill_metadata: Some(fill_metadata),
     };
-    let outcome = crate::server::handlers::scan_target(
+    let outcome = crate::server::quality_scan_work::scan_target(
         state,
         ctx,
         &request,
@@ -403,7 +403,7 @@ fn run_analysis_target(state: &Arc<AppState>, job: &Job, target: AnalysisTarget,
         }
         return;
     }
-    quality_backfill::finish_target(&ctx.quality_backfill);
+    quality_backfill::finish_target(&ctx.jobs.quality_backfill);
 }
 
 #[cfg(test)]

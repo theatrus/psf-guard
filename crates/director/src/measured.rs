@@ -85,7 +85,7 @@ fn field(width_pixels: f64, height_pixels: f64, arcsec_per_pixel: f64) -> Option
 /// and the frame's file has not changed since.
 fn solved_sample(context: &dyn Catalog, frame: &Frame) -> Option<FrameSample> {
     let analysis = context.astrometry_evidence().evidence_for_source(
-        context.cache_dir_path(),
+        context.catalog().cache_dir_path.as_path(),
         frame.id,
         None,
     )?;

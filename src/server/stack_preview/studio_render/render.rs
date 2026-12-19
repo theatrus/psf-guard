@@ -5,6 +5,7 @@
 //! that render, so a step that reads a pixel's neighborhood gives a preview
 //! what it gives an export.
 
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use super::picture::{self, ExportFormat, Output, Sidecar, Source};
 use super::prepare::{leased_pool, percent_of, show, Halt, Turns, REPLACED, STOPPED};
 use super::{rank, sooner, Ask, Ended, Rows, Stage, StudioRenderLine, StudioRow, Superseded};
 use crate::concurrency::Stop;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 
 /// The render that runs now.
 pub(super) struct RunningRender {
@@ -66,13 +67,13 @@ const NOT_KEPT: &str = "The export was rendered but not kept in the project. The
 /// The id of the job that renders one request. A request that repeats it
 /// is the same job.
 fn job_id_of(ask: &Ask) -> String {
-    picture::job_id("render", &ask.ctx.id, &ask.key)
+    picture::job_id("render", ask.ctx.catalog().id.as_str(), &ask.key)
 }
 
 fn row_of(ask: &Ask) -> StudioRow {
     StudioRow {
         job_id: job_id_of(ask),
-        database_id: ask.ctx.id.clone(),
+        database_id: ask.ctx.catalog().id.clone(),
         project_id: ask.project_id,
         document_id: ask.document_id.clone(),
         name: ask.name.clone(),
@@ -248,7 +249,7 @@ fn take_turns<S: StackHost>(
 /// that a newer one in the line replaces ends as replaced: its picture
 /// was prepared after the newer one was asked for.
 pub(super) fn request<S: StackHost>(line: &StudioRenderLine<S>, state: &Arc<S>, ask: Ask) {
-    let database_id = ask.ctx.id.clone();
+    let database_id = ask.ctx.catalog().id.clone();
     let job = line.renders.job(&database_id);
     let mut replaced = Vec::new();
     line.renders.request(state, &database_id, |queue| {
@@ -305,7 +306,7 @@ pub(super) fn request<S: StackHost>(line: &StudioRenderLine<S>, state: &Arc<S>, 
 /// Takes out of the line of pictures to render the requests `ask`
 /// replaces, when `ask` itself joins the preparing job.
 pub(super) fn give_way<S: StackHost>(line: &StudioRenderLine<S>, ask: &Ask) {
-    let Some(job) = line.renders.existing(&ask.ctx.id) else {
+    let Some(job) = line.renders.existing(ask.ctx.catalog().id.as_str()) else {
         return;
     };
     let mut replaced = Vec::new();
@@ -439,7 +440,7 @@ fn render<S: StackHost>(
     let Some(key) = looked.artifact_key(state.as_ref(), &ask.ctx, ask.output, &ask.place) else {
         return Ok(Outcome::NotPrepared);
     };
-    let cache = &ask.ctx.cache_dir_path;
+    let cache = ask.ctx.catalog().cache_dir_path.as_path();
     let path = picture::artifact_path(cache, &ask.document_id, &key, ask.output);
     let kept = |saved: Result<(), String>| match saved {
         Ok(()) => Outcome::Rendered,
@@ -465,7 +466,7 @@ fn render<S: StackHost>(
     let store = &looked.plan.store;
     // The render reads the store from here on: the storage budget culls
     // it last.
-    crate::server::cache_budget::note_served(store);
+    psf_stacking::hosted::note_served(store);
     let files = picture::StoredFiles {
         store: picture::documents(state.as_ref(), &ask.ctx).map_err(|error| error.message())?,
         cache: picture::document_cache(cache, &ask.document_id),
@@ -476,7 +477,7 @@ fn render<S: StackHost>(
             .stack_previews()
             .studio_renders
             .renders
-            .job(&ask.ctx.id);
+            .job(ask.ctx.catalog().id.as_str());
         let job_id = turn.job_id.clone();
         Progress::new(move |share| {
             let percent = percent_of(share);
@@ -521,7 +522,7 @@ fn render<S: StackHost>(
         return Err(halt.reason().to_string());
     }
     // A long render ends later than the storage budget's few minutes.
-    crate::server::cache_budget::note_served(store);
+    psf_stacking::hosted::note_served(store);
     let mut tools_unavailable = looked.plan.unavailable.clone();
     tools_unavailable.extend(looked.readiness.unavailable());
     let sidecar = Sidecar {
@@ -662,13 +663,9 @@ fn save_to_project<S: StackHost>(
     });
     let kept = (|| -> anyhow::Result<()> {
         // The lock every Studio document request takes.
-        let _one_at_a_time = state
-            .studio()
-            .documents_write
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _one_at_a_time = state.lock_studio_documents();
         state
-            .refuse_studio_write_during_move(&ask.ctx.id)
+            .refuse_studio_write_during_move(ask.ctx.catalog().id.as_str())
             .map_err(|error| anyhow::anyhow!(error.message()))?;
         let store = picture::documents(state, &ask.ctx)
             .map_err(|error| anyhow::anyhow!(error.message()))?;

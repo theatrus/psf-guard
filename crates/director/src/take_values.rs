@@ -105,7 +105,7 @@ pub async fn take<S: Host>(
                 .ts_sync()
                 .as_ref()
                 .map(|s| s.source_path.clone())
-                .unwrap_or_else(|| context.database_path().to_string());
+                .unwrap_or_else(|| context.catalog().database_path.clone());
             Ok((plan, framing, path, source, panel))
         })
         .await?;

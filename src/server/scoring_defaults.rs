@@ -10,7 +10,7 @@
 //! own values once (see `useScoringDefaultsMigration` in the frontend).
 
 use crate::db_registry::DbRegistry;
-use crate::server::handlers::{require_registry_path, update_registry};
+use crate::server::registry_edits::{require_registry_path, update_registry};
 use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::AppState;
 use crate::user_preferences::{

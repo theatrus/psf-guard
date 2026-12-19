@@ -24,7 +24,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use crate::{
     db_registry::{DbRegistry, PeerEntry},
     server::sync_client::{sync_remote, RemoteDirection, RemoteSyncOptions},
-    server::{handlers::require_registry_path, state::AppState},
+    server::{registry_edits::require_registry_path, state::AppState},
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
@@ -330,7 +330,7 @@ pub async fn sync_with_peer(
     // stops it. A sync that writes is a person's work.
     let preview = request.dry_run.then(|| {
         state.jobs.previews.peer_sync.start(
-            &state,
+            state.as_ref(),
             context.id.clone(),
             format!("Previewing a sync with {}", peer.name),
         )
@@ -352,10 +352,12 @@ pub async fn sync_with_peer(
     // for the rigs it touched.
     let flats_before = if !request.dry_run && direction == RemoteDirection::Pull {
         let path = context.database_path.clone();
-        tokio::task::spawn_blocking(move || crate::server::flat_measure::rig_state_at(&path))
-            .await
-            .ok()
-            .flatten()
+        tokio::task::spawn_blocking(move || {
+            crate::server::flat_measure::rig_state_at(&crate::catalog::CatalogKey::of(&path))
+        })
+        .await
+        .ok()
+        .flatten()
     } else {
         None
     };
@@ -434,12 +436,12 @@ pub async fn sync_with_peer(
             crate::server::stack_preview::automatic::RefreshReason::Sync,
         );
         crate::server::quality_arrival::note_arrival(&state, &context.id);
-        crate::server::calibration_quality::request(&state, &context.database_path);
+        crate::server::calibration_quality::request(&state, &context.key());
         let (flat_state, path) = (Arc::clone(&state), context.database_path.clone());
         let _ = tokio::task::spawn_blocking(move || {
             crate::server::flat_measure::queue_change(
                 &flat_state,
-                &path,
+                &crate::catalog::CatalogKey::of(&path),
                 flats_before.as_ref(),
                 true,
             )

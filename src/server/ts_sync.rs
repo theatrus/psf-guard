@@ -4,10 +4,10 @@
 //! backup API.
 
 use super::{
-    handlers::{require_database_management_allowed, require_registry_path},
+    registry_edits::{require_database_management_allowed, require_registry_path},
     state::AppState,
 };
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::{
     db_registry::{DbEntry, DbRegistry},
     ts_sync::Settings,
@@ -399,10 +399,10 @@ fn import(state: &Arc<AppState>, job: &str, request: ImportRequest) -> Result<()
         j.source_connected = entry.ts_sync.is_some();
     });
     let _ = context.ensure_cache_available();
-    super::calibration_quality::request(state, &context.database_path);
+    super::calibration_quality::request(state, &context.key());
     super::flat_measure::queue(
         state,
-        &context.database_path,
+        &context.key(),
         crate::calibration::flat_groups::job::Scope::everything(),
     );
     Ok(())
@@ -816,7 +816,7 @@ fn synchronize(state: &Arc<AppState>, job: &str, catalog: &str, settings: &Setti
                 .touch_database(job, super::stack_preview::automatic::RefreshReason::Sync);
             super::flat_measure::queue(
                 state,
-                catalog,
+                &context.key(),
                 crate::calibration::flat_groups::job::Scope::everything(),
             );
         }

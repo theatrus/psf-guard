@@ -112,7 +112,7 @@ async fn send_and_record<S: Host>(
     // one that landed would undo it.
     let _guard = state.transfer_apply_lock().lock().await;
     let instance = service.instance_id;
-    let path = context.database_path().to_string();
+    let path = context.catalog().database_path.clone();
     let peer_id = peer.id.clone();
     // Read under the lock: an apply or a click may have sent it since, or a
     // newer activation replaced the record. Each record was written after
@@ -131,7 +131,7 @@ async fn send_and_record<S: Host>(
     let mut waiting = match waiting {
         Ok(waiting) => waiting,
         Err(error) => {
-            tracing::warn!(peer = %peer.id, catalog = %context.id(), ?error, "Could not read which activations wait for a remote site");
+            tracing::warn!(peer = %peer.id, catalog = %context.catalog().id.as_str(), ?error, "Could not read which activations wait for a remote site");
             if only_if_waiting {
                 return None;
             }
@@ -166,7 +166,7 @@ async fn send_and_record<S: Host>(
             })
             .await;
         if let Err(error) = recorded {
-            tracing::warn!(peer = %peer.id, catalog = %context.id(), ?error, "A remote site's push could not be recorded");
+            tracing::warn!(peer = %peer.id, catalog = %context.catalog().id.as_str(), ?error, "A remote site's push could not be recorded");
         }
     }
     Some((push, waiting))
@@ -319,11 +319,11 @@ async fn resend<S: Host>(
             .map(|w| format!("{} r{}", w.project, w.revision))
             .collect();
         if push.applied {
-            tracing::info!(peer = %peer.id, catalog = %context.id(), ?plans, summary = ?push.summary, "Sent waiting activations to their remote site");
+            tracing::info!(peer = %peer.id, catalog = %context.catalog().id.as_str(), ?plans, summary = ?push.summary, "Sent waiting activations to their remote site");
         } else {
-            tracing::warn!(peer = %peer.id, catalog = %context.id(), ?plans, error = ?push.error, "Waiting activations could not be sent to their remote site");
+            tracing::warn!(peer = %peer.id, catalog = %context.catalog().id.as_str(), ?plans, error = ?push.error, "Waiting activations could not be sent to their remote site");
         }
-        sent.push((context.id().to_string(), push.applied));
+        sent.push((context.catalog().id.clone(), push.applied));
     }
     sent
 }

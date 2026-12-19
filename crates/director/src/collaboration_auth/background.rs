@@ -265,8 +265,8 @@ pub async fn status<S: Host>(
         .into_iter()
         .map(|(id, c)| BackgroundCatalog {
             id: id.id,
-            slug: c.id().to_string(),
-            name: c.name().to_string(),
+            slug: c.catalog().id.clone(),
+            name: c.catalog().name.clone(),
         })
         .collect::<Vec<_>>();
     let id = b.id;
@@ -703,10 +703,10 @@ async fn seed_recipes(
     if draft.revision != 1 || !draft.contributions.is_empty() {
         return Ok(());
     }
-    let catalog_id = catalog.id().to_string();
+    let catalog_id = catalog.catalog().id.clone();
     let templates = blocking(move || {
         let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            catalog.database_path(),
+            catalog.catalog().database_path.as_str(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
         .map_err(StoreError::from)

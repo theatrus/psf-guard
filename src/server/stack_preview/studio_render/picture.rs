@@ -2,6 +2,7 @@
 //! its record and document, the channel stacks it is made from, the store
 //! it is prepared into, and the name of each file rendered from it.
 
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::super::color::{self, StackColorSource};
-use crate::server::database_context::DatabaseContext;
 use crate::studio::{Document, Place, StageKind, StepKind};
 use crate::studio_documents::{StackFingerprint, StudioDocuments};
 use psf_guard_api::error::AppError;
@@ -237,11 +237,12 @@ impl Picture {
 /// A database's Studio documents, in the folder in use now.
 pub(crate) fn documents<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
 ) -> Result<StudioDocuments, AppError> {
-    Ok(StudioDocuments::at(
-        state.studio_folder(&ctx.id, &ctx.studio_home)?,
-    ))
+    Ok(StudioDocuments::at(state.studio_folder(
+        ctx.catalog().id.as_str(),
+        &ctx.catalog().studio_home,
+    )?))
 }
 
 /// Which document of a picture a request names, before it is read.
@@ -258,17 +259,13 @@ pub(crate) enum Wanted {
 /// is not there.
 pub(crate) fn load<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     id: &str,
     wanted: &Wanted,
 ) -> Result<Picture, AppError> {
     // The lock every Studio document request takes, so a folder move
     // switches between two reads, never inside one.
-    let _one_at_a_time = state
-        .studio()
-        .documents_write
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _one_at_a_time = state.lock_studio_documents();
     let store = documents(state, ctx)?;
     let record = store
         .record(id)
@@ -319,7 +316,10 @@ pub(crate) struct Stacks {
 /// stack of the same filter. The stack's revision is the current one, so a
 /// rebuilt stack gives the store a new key. A picture that records no
 /// stack, or one this server no longer has, is refused with a conflict.
-pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result<Stacks, AppError> {
+pub(crate) fn resolve_stacks(
+    ctx: &dyn StackCatalog,
+    picture: &Picture,
+) -> Result<Stacks, AppError> {
     if picture.stacks.is_empty() {
         return Err(AppError::Conflict(
             "This picture records no channel stacks of this server, so the server cannot \
@@ -328,7 +328,7 @@ pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result
         ));
     }
     let latest = color::load_latest_stacks(ctx, picture.project_id)?;
-    let targets = color::collect_sources(&ctx.stack_root, &latest);
+    let targets = color::collect_sources(ctx.catalog().stack_root.as_path(), &latest);
     // Each stack with whether it was made on a comet.
     let candidates: Vec<(&StackColorSource, bool)> = targets
         .iter()
@@ -397,12 +397,16 @@ pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result
         .map(|source| {
             PrepareStack::of_job(
                 source.role,
-                super::super::fits_path(&ctx.stack_root, &source.job_id, source.group_index),
+                super::super::fits_path(
+                    ctx.catalog().stack_root.as_path(),
+                    &source.job_id,
+                    source.group_index,
+                ),
                 &source.job_id,
                 source.group_index as u64,
                 &source.artifact_revision,
                 Some(super::super::clipped_path(
-                    &ctx.stack_root,
+                    ctx.catalog().stack_root.as_path(),
                     &source.job_id,
                     source.group_index,
                 )),
@@ -559,7 +563,7 @@ pub(crate) fn share_late_results(store: &Path) {
 /// document needs.
 pub(crate) fn plan<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     picture: &Picture,
     stacks: Stacks,
 ) -> Result<Plan, AppError> {
@@ -582,8 +586,8 @@ pub(crate) fn plan<S: StackHost>(
         hasher.update(b"\0lines");
     }
     let digest = hex(hasher.finalize());
-    let store =
-        document_cache(&ctx.cache_dir_path, &picture.id).join(format!("{}.pgtiles", &digest[..32]));
+    let store = document_cache(ctx.catalog().cache_dir_path.as_path(), &picture.id)
+        .join(format!("{}.pgtiles", &digest[..32]));
     Ok(Plan {
         stacks,
         runs,

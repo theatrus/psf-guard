@@ -8,9 +8,9 @@ use axum::extract::{Path, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::job_line::catalog::{CatalogJobs, CatalogWork};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::job_line::catalog::{CatalogJobs, CatalogWork};
 use crate::server::state::AppState;
 use psf_guard_api::response::ApiResponse;
 
@@ -67,7 +67,7 @@ impl CatalogJobRegistry {
         fn pause<W: CatalogWork>(jobs: &CatalogJobs<W>, catalog: &str) -> bool {
             jobs.job(catalog).pause()
         }
-        let catalog = catalog_of(job, ctx);
+        let catalog = ctx.key();
         match job {
             PausableJob::Quality => pause(&self.quality_scans, &catalog),
             PausableJob::Pregeneration => pause(&self.pregeneration, &catalog),
@@ -84,7 +84,7 @@ impl CatalogJobRegistry {
         job: PausableJob,
         ctx: &DatabaseContext,
     ) -> bool {
-        let catalog = catalog_of(job, ctx);
+        let catalog = ctx.key();
         match job {
             PausableJob::Quality => self.quality_scans.resume(state, &catalog),
             PausableJob::Pregeneration => self.pregeneration.resume(state, &catalog),
@@ -98,7 +98,7 @@ impl CatalogJobRegistry {
         fn paused<W: CatalogWork>(jobs: &CatalogJobs<W>, catalog: &str) -> bool {
             jobs.existing(catalog).is_some_and(|job| job.is_paused())
         }
-        let catalog = catalog_of(job, ctx);
+        let catalog = ctx.key();
         match job {
             PausableJob::Quality => paused(&self.quality_scans, &catalog),
             PausableJob::Pregeneration => paused(&self.pregeneration, &catalog),
@@ -113,15 +113,6 @@ impl CatalogJobRegistry {
             .into_iter()
             .filter(|job| self.paused(*job, ctx))
             .collect()
-    }
-}
-
-/// The key of `ctx`'s catalog in the job's registry.
-fn catalog_of(job: PausableJob, ctx: &DatabaseContext) -> String {
-    match job {
-        PausableJob::Quality => crate::server::quality_scans::scanner(ctx),
-        PausableJob::Pregeneration => ctx.id.clone(),
-        PausableJob::Flats | PausableJob::Sites => ctx.database_path.clone(),
     }
 }
 
@@ -171,10 +162,34 @@ mod tests {
         ));
         let ctx = state.all_databases().remove(0);
         assert!(ctx.server.server().is_none());
-        state.link_contexts(&ctx.database_path);
+        state.link_contexts(&ctx.key());
         assert!(Arc::ptr_eq(&ctx.server.server().unwrap(), &state));
         drop(state);
         assert!(ctx.server.server().is_none(), "the link is weak");
+    }
+
+    /// A pause belongs to the catalog's file: a context built again for
+    /// it, with caches of its own and the path spelled another way, finds
+    /// every job paused.
+    #[test]
+    fn a_pause_holds_for_every_context_on_the_file() {
+        use super::PausableJob;
+        use crate::server::database_context::DatabaseContext;
+        let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+        let folder = tempfile::tempdir().unwrap();
+        let context_on = |path: std::path::PathBuf| {
+            let mut ctx =
+                DatabaseContext::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+            ctx.database_path = path.to_string_lossy().into_owned();
+            ctx
+        };
+        let first = context_on(folder.path().join("catalog.sqlite"));
+        let again = context_on(folder.path().join(".").join("catalog.sqlite"));
+        assert!(!Arc::ptr_eq(&first.spatial_metrics, &again.spatial_metrics));
+        for job in PausableJob::ALL {
+            assert!(state.jobs.catalogs.pause(job, &first), "{job:?}");
+            assert!(state.jobs.catalogs.paused(job, &again), "{job:?}");
+        }
     }
 
     /// Each server state has its own jobs: a second server in the same

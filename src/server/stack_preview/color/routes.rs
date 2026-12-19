@@ -17,6 +17,7 @@ use super::storage::{
 use super::{emission, StackColorCatalog, StackColorJob, StackColorRequest};
 use crate::file_body::file_body;
 use crate::server::extract::DbContext;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
@@ -107,7 +108,7 @@ pub async fn get_stack_color_catalog<S: StackHost>(
     Path((_db_id, project_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<StackColorCatalog>>, AppError> {
     let latest = load_latest_stacks(&ctx, project_id)?;
-    let sources = collect_sources(&ctx.stack_root, &latest);
+    let sources = collect_sources(ctx.catalog().stack_root.as_path(), &latest);
     let targets = availability(&sources);
     let mut jobs = load_latest_colors(&ctx, project_id)?.jobs;
     for job in &mut jobs {
@@ -121,7 +122,7 @@ pub async fn get_stack_color_catalog<S: StackHost>(
     });
     Ok(Json(ApiResponse::success(StackColorCatalog {
         schema_version: 1,
-        database_id: ctx.id.clone(),
+        database_id: ctx.catalog().id.clone(),
         project_id,
         targets,
         jobs,
@@ -140,8 +141,12 @@ pub async fn start_stack_color<S: StackHost>(
     Json(request): Json<StackColorRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<StackColorJob>>), AppError> {
     validate_request(&request)?;
-    let job =
-        super::super::build_set::queue_color_preparation(&state, &ctx.0, project_id, request)?;
+    let job = super::super::build_set::queue_color_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        project_id,
+        request,
+    )?;
     Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(job))))
 }
 
@@ -152,16 +157,19 @@ pub async fn get_stack_color_job<S: StackHost>(
 ) -> Result<Json<ApiResponse<StackColorJob>>, AppError> {
     super::super::validate_job_id(&job_id)?;
     if let Some(job) = state.stack_previews().get_color(&job_id) {
-        if job.database_id != ctx.id || job.project_id != project_id {
+        if job.database_id != ctx.catalog().id.as_str() || job.project_id != project_id {
             return Err(AppError::NotFound);
         }
         return Ok(Json(ApiResponse::success(job)));
     }
-    let bytes = std::fs::read(color_manifest_path(&ctx.stack_root, &job_id))
-        .map_err(|_| AppError::NotFound)?;
+    let bytes = std::fs::read(color_manifest_path(
+        ctx.catalog().stack_root.as_path(),
+        &job_id,
+    ))
+    .map_err(|_| AppError::NotFound)?;
     let job: StackColorJob = serde_json::from_slice(&bytes)
         .map_err(|error| AppError::InternalError(format!("Invalid color manifest: {error}")))?;
-    if job.database_id != ctx.id || job.project_id != project_id {
+    if job.database_id != ctx.catalog().id.as_str() || job.project_id != project_id {
         return Err(AppError::NotFound);
     }
     let _ = state.stack_previews().insert_color(job.clone());
@@ -175,8 +183,12 @@ pub async fn get_stack_color_image(
 ) -> Result<Response, AppError> {
     super::super::validate_job_id(&job_id)?;
     let path = match query.size {
-        StackPreviewImageSize::Screen => color_preview_path(&ctx.stack_root, &job_id),
-        StackPreviewImageSize::Original => color_original_preview_path(&ctx.stack_root, &job_id),
+        StackPreviewImageSize::Screen => {
+            color_preview_path(ctx.catalog().stack_root.as_path(), &job_id)
+        }
+        StackPreviewImageSize::Original => {
+            color_original_preview_path(ctx.catalog().stack_root.as_path(), &job_id)
+        }
     };
     stream_artifact(path, "image/png", None).await
 }
@@ -194,16 +206,19 @@ pub async fn download_stack_color_fits(
     Path((_db_id, job_id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
     super::super::validate_job_id(&job_id)?;
-    let manifest = std::fs::read(color_manifest_path(&ctx.stack_root, &job_id))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<StackColorJob>(&bytes).ok());
+    let manifest = std::fs::read(color_manifest_path(
+        ctx.catalog().stack_root.as_path(),
+        &job_id,
+    ))
+    .ok()
+    .and_then(|bytes| serde_json::from_slice::<StackColorJob>(&bytes).ok());
     let label = manifest
         .as_ref()
         .map(|job| job.label.to_ascii_lowercase().replace('-', "_"))
         .unwrap_or_else(|| "color".into());
     let filename = format!("psf-guard-{label}-{}.fits", &job_id[..12]);
     stream_artifact(
-        color_fits_path(&ctx.stack_root, &job_id),
+        color_fits_path(ctx.catalog().stack_root.as_path(), &job_id),
         "application/fits",
         Some(filename),
     )
@@ -218,13 +233,16 @@ pub async fn get_stack_color_solution(
     Path((_db_id, job_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<Option<crate::server::sky_coverage::StackSolution>>>, AppError> {
     super::super::validate_job_id(&job_id)?;
-    let context = Arc::clone(&ctx.0);
+    let context = Arc::clone(&ctx.stack_catalog());
     let solution = tokio::task::spawn_blocking(move || {
-        let job = std::fs::read(color_manifest_path(&context.stack_root, &job_id))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<StackColorJob>(&bytes).ok())
-            .filter(|job| job.state == StackJobState::Completed)
-            .ok_or(AppError::NotFound)?;
+        let job = std::fs::read(color_manifest_path(
+            context.catalog().stack_root.as_path(),
+            &job_id,
+        ))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<StackColorJob>(&bytes).ok())
+        .filter(|job| job.state == StackJobState::Completed)
+        .ok_or(AppError::NotFound)?;
         Ok::<_, AppError>(crate::server::sky_coverage::colour_stack_solution(
             &context, &job,
         ))
@@ -242,7 +260,11 @@ pub async fn read_stack_color_window(
     Query(window): Query<crate::server::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
     super::super::validate_job_id(&job_id)?;
-    crate::server::pixel_window::read(color_fits_path(&ctx.stack_root, &job_id), window).await
+    crate::server::pixel_window::read(
+        color_fits_path(ctx.catalog().stack_root.as_path(), &job_id),
+        window,
+    )
+    .await
 }
 
 pub(in crate::server::stack_preview) async fn stream_artifact(

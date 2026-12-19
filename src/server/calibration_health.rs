@@ -22,8 +22,8 @@ use crate::calibration::{
     HealthCode, HealthLevel, HealthLibrary, JudgedLight, KeptHeader, ProjectHealth, ProjectLight,
 };
 use crate::concurrency::{ComputePool, Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::extract::DbContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::Json;
@@ -232,7 +232,7 @@ impl CatalogWork for CalibrationHealth {
         // The count is the new pass's from its start: a pass with nothing
         // to judge shows no progress from an earlier one.
         job.update(|status| status.progress = (0, 0));
-        let failed = run_pass(state, path, job)
+        let failed = run_pass(state, &crate::catalog::CatalogKey::from_registry(path), job)
             .inspect_err(|error| {
                 tracing::info!(
                     "Paused working out calibration health in {path}: {error:#}. \
@@ -285,7 +285,7 @@ pub struct WorkDone {
 
 /// What the passes over the catalog at `path` have done since the server
 /// started: the work a pass skipped shows here.
-pub fn work_done(state: &AppState, path: &str) -> WorkDone {
+pub fn work_done(state: &AppState, path: &crate::catalog::CatalogKey) -> WorkDone {
     job(state, path).status().work
 }
 
@@ -302,7 +302,7 @@ pub struct HealthProgress {
 }
 
 /// How far the pass over the catalog at `path` has got.
-pub fn progress(state: &AppState, path: &str) -> HealthProgress {
+pub fn progress(state: &AppState, path: &crate::catalog::CatalogKey) -> HealthProgress {
     let (judged, total) = job(state, path).status().progress;
     HealthProgress {
         running: running(state, path),
@@ -312,18 +312,18 @@ pub fn progress(state: &AppState, path: &str) -> HealthProgress {
 }
 
 /// The job of the catalog file at `path`, whichever database context asks.
-fn job(state: &AppState, path: &str) -> Arc<Job> {
+fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.calibration_health.job(path)
 }
 
-fn running(state: &AppState, path: &str) -> bool {
+fn running(state: &AppState, path: &crate::catalog::CatalogKey) -> bool {
     job(state, path).queue().has_runner()
 }
 
 /// Work out the health of every project in the catalog at `path` whose key
 /// changed, on a thread of its own. A request while a pass runs makes it
 /// run once more when it ends.
-pub fn request(state: &Arc<AppState>, path: &str) {
+pub fn request(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
     // A directory refresh of the catalog then asks this server again.
     state.link_contexts(path);
     state
@@ -336,14 +336,14 @@ pub fn request(state: &Arc<AppState>, path: &str) {
 /// Every database's projects, after the calibration settings changed.
 pub fn request_all(state: &Arc<AppState>) {
     for ctx in state.all_databases() {
-        request(state, &ctx.database_path);
+        request(state, &ctx.key());
     }
 }
 
 /// A directory refresh of the catalog at `path` finished: a light's file
 /// may have turned up, gone or moved. Only a catalog a server has asked
 /// about is looked at again; the server start asks about each anyway.
-pub fn tree_published(state: &Arc<AppState>, path: &str) {
+pub fn tree_published(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
     if state
         .jobs
         .catalogs
@@ -355,7 +355,7 @@ pub fn tree_published(state: &Arc<AppState>, path: &str) {
     }
 }
 
-fn read_only(path: &str) -> anyhow::Result<Connection> {
+fn read_only(path: &crate::catalog::CatalogKey) -> anyhow::Result<Connection> {
     Ok(
         crate::scheduler_connection::open_scheduler_connection_with_flags(
             path,
@@ -366,11 +366,11 @@ fn read_only(path: &str) -> anyhow::Result<Connection> {
 
 /// One pass: judge each project whose key or lights' files changed,
 /// writing the results after each so the Library sees them as they come.
-fn run_pass(state: &AppState, path: &str, job: &Job) -> anyhow::Result<()> {
+fn run_pass(state: &AppState, path: &crate::catalog::CatalogKey, job: &Job) -> anyhow::Result<()> {
     let Some(ctx) = state
         .all_databases()
         .into_iter()
-        .find(|ctx| ctx.database_path == path)
+        .find(|ctx| ctx.key() == *path)
     else {
         return Ok(());
     };
@@ -504,7 +504,10 @@ fn judge_project(
 
 /// The kept results whose keys still match the catalog, the only ones
 /// shown, and whether some project has none that does.
-fn fresh(path: &str, cache_dir: &FsPath) -> anyhow::Result<(BTreeMap<i32, CachedHealth>, bool)> {
+fn fresh(
+    path: &crate::catalog::CatalogKey,
+    cache_dir: &FsPath,
+) -> anyhow::Result<(BTreeMap<i32, CachedHealth>, bool)> {
     let conn = read_only(path)?;
     let keys = crate::calibration::health_keys(&conn)?;
     let projects = read_cache(cache_dir).projects;
@@ -526,7 +529,7 @@ fn catch_up(state: &Arc<AppState>, ctx: &DbContext, behind: bool) {
     if !behind {
         return;
     }
-    let path = &ctx.database_path;
+    let path = &ctx.key();
     let grading = crate::server::calibration_quality::running(state, path);
     {
         let job = job(state, path);
@@ -544,7 +547,7 @@ async fn fresh_for(
     state: &Arc<AppState>,
     ctx: &DbContext,
 ) -> Result<BTreeMap<i32, CachedHealth>, AppError> {
-    let path = ctx.database_path.clone();
+    let path = ctx.key();
     let cache_dir = ctx.cache_dir_path.clone();
     let (fresh, behind) = tokio::task::spawn_blocking(move || fresh(&path, &cache_dir))
         .await
@@ -597,7 +600,7 @@ pub async fn get_health(
         .collect();
     Ok(Json(ApiResponse::success(CalibrationHealthResponse {
         projects,
-        running: running(&state, &ctx.database_path),
+        running: running(&state, &ctx.key()),
     })))
 }
 
@@ -621,7 +624,7 @@ pub async fn get_project_health(
     Ok(Json(ApiResponse::success(ProjectHealthResponse {
         computed_at: kept.as_ref().map(|kept| kept.computed_at),
         health: kept.map(|kept| kept.health),
-        running: running(&state, &ctx.database_path),
+        running: running(&state, &ctx.key()),
     })))
 }
 
@@ -687,7 +690,7 @@ pub async fn get_light_marks(
     ctx: DbContext,
     Query(query): Query<LightMarksQuery>,
 ) -> Result<Json<ApiResponse<LightMarksResponse>>, AppError> {
-    let path = ctx.database_path.clone();
+    let path = ctx.key();
     let cache_dir = ctx.cache_dir_path.clone();
     let (lights, stale_projects, behind) = tokio::task::spawn_blocking(move || {
         let conn = read_only(&path)?;
@@ -718,7 +721,7 @@ pub async fn get_light_marks(
     Ok(Json(ApiResponse::success(LightMarksResponse {
         lights,
         stale_projects,
-        running: running(&state, &ctx.database_path),
+        running: running(&state, &ctx.key()),
     })))
 }
 

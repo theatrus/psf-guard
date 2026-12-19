@@ -173,7 +173,7 @@ pub fn read_assignments(
         };
         let open = (|| -> rusqlite::Result<usize> {
             let conn = open_scheduler_connection_with_flags(
-                context.database_path(),
+                context.catalog().database_path.as_str(),
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
             )
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
@@ -182,7 +182,7 @@ pub fn read_assignments(
         match open {
             Ok(open) => found.push((context, open)),
             Err(error) => warnings.push(unreachable(
-                context.name(),
+                context.catalog().name.as_str(),
                 &format!("could not be read ({error})"),
             )),
         }
@@ -221,8 +221,8 @@ fn end_assignments(context: &dyn Catalog, imports: &[Uuid], now_ms: u64) -> Resu
         .organization_mutex()
         .lock()
         .map_err(|error| error.to_string())?;
-    let conn =
-        open_scheduler_connection(context.database_path()).map_err(|error| error.to_string())?;
+    let conn = open_scheduler_connection(context.catalog().database_path.as_str())
+        .map_err(|error| error.to_string())?;
     if !has_table(&conn).map_err(|error| error.to_string())? {
         return Ok(0);
     }
@@ -363,7 +363,7 @@ async fn leave_now<S: Host>(
             match end_assignments(&context, &imports, now) {
                 Ok(count) => ended += count,
                 Err(error) => unwritten.push(unreachable(
-                    context.name(),
+                    context.catalog().name.as_str(),
                     &format!("could not be written ({error})"),
                 )),
             }

@@ -16,9 +16,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use crate::server::target_position::{
     self, MoveOutcome, MoveRequest, RepairStatus, SkyPosition, TargetPositionPreview,
@@ -171,7 +171,7 @@ impl CatalogWork for TargetPositions {
     }
 }
 
-fn job(state: &AppState, path: &str) -> Arc<Job> {
+fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.target_positions.job(path)
 }
 
@@ -199,7 +199,7 @@ pub fn label(action: Option<&str>, done: usize, total: usize) -> String {
 }
 
 /// Where the check or move stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &str) -> TargetPositionsStatus {
+pub fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> TargetPositionsStatus {
     let mut status = job(state, path).status();
     if status.state.is_empty() {
         status.state = "idle".into();
@@ -212,7 +212,7 @@ pub fn status(state: &AppState, path: &str) -> TargetPositionsStatus {
 
 /// Stop: a check ends at its next target; a move ends before its next
 /// target, and the targets already moved stay moved.
-pub fn stop(state: &AppState, path: &str) -> TargetPositionsStatus {
+pub fn stop(state: &AppState, path: &crate::catalog::CatalogKey) -> TargetPositionsStatus {
     let job = job(state, path);
     job.stop(|queue| {
         if queue.pending.take().is_some() {
@@ -234,12 +234,12 @@ fn start(
     ctx: &Arc<DatabaseContext>,
     action: Action,
 ) -> Result<TargetPositionsStatus, AppError> {
-    let job = job(state, &ctx.database_path);
+    let job = job(state, &ctx.key());
     state
         .jobs
         .catalogs
         .target_positions
-        .request(state, &ctx.database_path, |queue| {
+        .request(state, &ctx.key(), |queue| {
             if queue.run_active {
                 let running = job.status();
                 if matches!(action, Action::Check) && running.action.as_deref() == Some("check") {
@@ -264,7 +264,7 @@ fn start(
             queue.pending = Some((action, Arc::clone(ctx)));
             Ok(())
         })?;
-    Ok(status(state, &ctx.database_path))
+    Ok(status(state, &ctx.key()))
 }
 
 /// How a run ended short of its result.
@@ -327,7 +327,7 @@ fn run(state: &Arc<AppState>, ctx: &DatabaseContext, job: &Job, stop: &Stop, act
     );
 }
 
-fn open_read_only(path: &str) -> rusqlite::Result<Connection> {
+fn open_read_only(path: &crate::catalog::CatalogKey) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -385,7 +385,7 @@ fn sort_misplaced(report: &mut TargetPositionsReport) {
 
 /// Measure every target with lights, on a connection of the job's own.
 fn check(ctx: &DatabaseContext, job: &Job, stop: &Stop) -> Result<(), Ended> {
-    let conn = open_read_only(&ctx.database_path)?;
+    let conn = open_read_only(&ctx.key())?;
     let targets = targets_with_lights(&conn)?;
     job.update(|status| status.total = targets.len());
     let mut report = TargetPositionsReport::default();
@@ -415,7 +415,7 @@ fn move_targets(
     stop: &Stop,
     targets: &[TargetMove],
 ) -> Result<(), Ended> {
-    let reader = open_read_only(&ctx.database_path)?;
+    let reader = open_read_only(&ctx.key())?;
     job.update(|status| status.total = targets.len());
     let run = job.status().run;
     let mut moved = MovedTargets {
@@ -494,7 +494,7 @@ pub async fn get_target_positions(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<TargetPositionsStatus>> {
-    Json(ApiResponse::success(status(&state, &ctx.database_path)))
+    Json(ApiResponse::success(status(&state, &ctx.key())))
 }
 
 /// `POST /api/db/{db}/target-positions/check`: measure every target with
@@ -528,7 +528,7 @@ pub async fn stop_target_positions(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<TargetPositionsStatus>> {
-    Json(ApiResponse::success(stop(&state, &ctx.database_path)))
+    Json(ApiResponse::success(stop(&state, &ctx.key())))
 }
 
 #[cfg(test)]

@@ -338,16 +338,16 @@ impl RcAstroRunner<'_> {
 /// One tool step to run: the tool's schema, the request, and the image
 /// with its headers.
 #[derive(Clone, Copy)]
-pub(crate) struct ToolStep<'a> {
-    pub(crate) schema: &'a ExternalToolSchema,
-    pub(crate) request: &'a ExternalToolRequest,
-    pub(crate) image: &'a LinearImage,
-    pub(crate) headers: &'a [(String, seiza_fits::HeaderValue)],
+pub struct ToolStep<'a> {
+    pub schema: &'a ExternalToolSchema,
+    pub request: &'a ExternalToolRequest,
+    pub image: &'a LinearImage,
+    pub headers: &'a [(String, seiza_fits::HeaderValue)],
 }
 
 /// Run one tool over the step's image as a task on `board`, as
 /// [`RcAstroRunner::run`] does, without starting this server's own worker.
-pub(crate) fn run_on_board(
+pub fn run_on_board(
     board: &std::sync::Arc<super::Board>,
     person: bool,
     step: ToolStep<'_>,

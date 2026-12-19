@@ -263,12 +263,21 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
 
     // A pass with nothing changed judges nothing again.
     wait_for_quiet(&server).await;
-    let work = calibration_health::work_done(&server.state, &server.database);
+    let work = calibration_health::work_done(
+        &server.state,
+        &psf_guard::catalog::CatalogKey::of(&server.database),
+    );
     assert_eq!((work.projects, work.headers_read), (1, 2));
-    calibration_health::request(&server.state, &server.database);
+    calibration_health::request(
+        &server.state,
+        &psf_guard::catalog::CatalogKey::of(&server.database),
+    );
     wait_for_quiet(&server).await;
     assert_eq!(
-        calibration_health::work_done(&server.state, &server.database),
+        calibration_health::work_done(
+            &server.state,
+            &psf_guard::catalog::CatalogKey::of(&server.database)
+        ),
         work
     );
 
@@ -288,7 +297,10 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
     assert_eq!(body["data"]["running"], false, "views ask at most so often");
     // A reject in the app asks for a pass itself.
     let busy = server.state.begin_interactive_job();
-    calibration_health::request(&server.state, &server.database);
+    calibration_health::request(
+        &server.state,
+        &psf_guard::catalog::CatalogKey::of(&server.database),
+    );
     // The marks keep the last result, and say it is stale, so the grid
     // does not lose them while the next pass runs.
     let (_, body) = call(&server.app, LIGHTS).await;
@@ -303,7 +315,10 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
     assert_eq!(body["data"]["stale_projects"], json!([]));
     // The light still judged kept its header: nothing was read again.
     wait_for_quiet(&server).await;
-    let after = calibration_health::work_done(&server.state, &server.database);
+    let after = calibration_health::work_done(
+        &server.state,
+        &psf_guard::catalog::CatalogKey::of(&server.database),
+    );
     assert_eq!(after.projects, work.projects + 1);
     assert_eq!(after.headers_read, work.headers_read);
 }
@@ -312,7 +327,10 @@ async fn health_is_shown_only_once_worked_out_and_while_it_still_holds() {
 async fn a_light_found_again_is_judged_again() {
     let server = server();
     let context = server.state.databases.read().unwrap()["rig"].clone();
-    calibration_health::request(&server.state, &server.database);
+    calibration_health::request(
+        &server.state,
+        &psf_guard::catalog::CatalogKey::of(&server.database),
+    );
     let health = wait_for_detail(&server.app, |health| health["checked"] == 2).await;
     assert_eq!(health["missing_files"], 0);
 

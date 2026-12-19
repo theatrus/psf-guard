@@ -231,8 +231,8 @@ fn read_link(
         });
         return (database, target);
     };
-    database.catalog_slug = Some(context.id().to_string());
-    database.catalog_name = Some(context.name().to_string());
+    database.catalog_slug = Some(context.catalog().id.clone());
+    database.catalog_name = Some(context.catalog().name.clone());
     database.synced_from = context
         .ts_sync()
         .as_ref()
@@ -240,7 +240,7 @@ fn read_link(
         .filter(|path| !path.is_empty());
     let found = (|| -> anyhow::Result<Option<project_removal::RemovalPlan>> {
         let conn = open_scheduler_connection_with_flags(
-            context.database_path(),
+            context.catalog().database_path.as_str(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )?;
         let row: Option<i64> = conn
@@ -257,7 +257,7 @@ fn read_link(
         Ok(Some(plan)) if !plan.unique_guid => {
             database.problem = Some(format!(
                 "{} has more than one project with this plan's GUID. Fix them in Target Scheduler, then delete the plan.",
-                context.name()
+                context.catalog().name.as_str()
             ));
         }
         Ok(Some(plan)) => {
@@ -274,7 +274,10 @@ fn read_link(
         }
         Ok(None) => {}
         Err(error) => {
-            database.problem = Some(format!("{} could not be read: {error:#}", context.name()));
+            database.problem = Some(format!(
+                "{} could not be read: {error:#}",
+                context.catalog().name.as_str()
+            ));
         }
     }
     target.context = Some(context);
@@ -423,7 +426,7 @@ async fn delete_now<S: Host>(
                 .organization_mutex()
                 .lock()
                 .map_err(|error| error.to_string())?;
-            let conn = open_scheduler_connection(removing.database_path())
+            let conn = open_scheduler_connection(removing.catalog().database_path.as_str())
                 .map_err(|error| error.to_string())?;
             let outcome =
                 project_removal::remove(&conn, row, &digest, &BTreeSet::new(), now_seconds())
@@ -436,8 +439,8 @@ async fn delete_now<S: Host>(
         .await?;
         match outcome {
             Ok(project_removal::Outcome::Removed { .. } | project_removal::Outcome::Missing) => {
-                state.refresh_stacks_after_sync(context.id());
-                deleted.push(context.name().to_string());
+                state.refresh_stacks_after_sync(context.catalog().id.as_str());
+                deleted.push(context.catalog().name.clone());
                 gone.push((target.catalog, target.guid));
             }
             Ok(_) => {
@@ -451,7 +454,7 @@ async fn delete_now<S: Host>(
                 let mut error = format!(
                     "Could not delete {} from {}: {error}",
                     project.name,
-                    context.name()
+                    context.catalog().name.as_str()
                 );
                 if !forget(&service, gone).await {
                     error.push(' ');

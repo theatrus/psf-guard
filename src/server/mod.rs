@@ -34,12 +34,14 @@ pub mod flat_group_use;
 pub mod flat_groups;
 pub mod flat_history;
 pub mod flat_measure;
+pub mod frame_files;
 pub mod frame_shapes;
 pub mod frame_sites;
 pub mod handlers;
+pub mod image_artifacts;
 pub mod import_job;
+pub mod import_run;
 pub mod imported_copies;
-pub mod job_line;
 pub mod job_text;
 pub mod jobs;
 pub(crate) mod listener;
@@ -60,7 +62,9 @@ pub mod processing_setups;
 pub mod project_removal;
 pub mod quality_arrival;
 pub mod quality_backfill;
+pub mod quality_scan_work;
 pub mod quality_scans;
+pub mod registry_edits;
 pub mod reject_removal;
 pub mod remote_sync;
 pub mod remote_upload;
@@ -70,6 +74,7 @@ pub mod rig_plugins;
 mod routes;
 pub mod schedule;
 pub mod scheduler;
+pub mod scheduler_sync_run;
 pub mod scoring_defaults;
 pub mod sky_coverage;
 pub mod sky_map_admin;
@@ -209,6 +214,7 @@ fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
 /// `Interactive`, automatic work at `Viewed`. An automatic run also waits,
 /// between tiles, while a person's work runs.
 fn lease_noise_model_threads(state: &Arc<AppState>) {
+    workers::set_local_stack_channel(stack_preview::remote_channel::execute);
     let waiting = Arc::downgrade(state);
     workers::set_local_yield(Arc::new(move |stop| {
         if let Some(state) = waiting.upgrade() {
@@ -568,17 +574,20 @@ async fn run_server_internal(
             })
             .unwrap_or_default();
         for path in paths {
-            crate::server::catalog_upkeep::start(&state, &path);
+            crate::server::catalog_upkeep::start(&state, &crate::catalog::CatalogKey::of(&path));
             // Frames imported before the catalog kept their sites: a rig
             // whose sites it reads is graded again and its flats planned
             // again as each chunk commits.
-            crate::server::frame_sites::queue(&state, &path);
-            crate::server::calibration_quality::request(&state, &path);
+            crate::server::frame_sites::queue(&state, &crate::catalog::CatalogKey::of(&path));
+            crate::server::calibration_quality::request(
+                &state,
+                &crate::catalog::CatalogKey::of(&path),
+            );
             // Only what is unfinished or stale: a catalog that is up to date
             // reads no pixels.
             crate::server::flat_measure::queue(
                 &state,
-                &path,
+                &crate::catalog::CatalogKey::of(&path),
                 crate::calibration::flat_groups::job::Scope::everything(),
             );
         }

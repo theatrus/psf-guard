@@ -267,7 +267,6 @@ fn a_debug_print_leaves_the_credential_out() {
 
 #[test]
 fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
-    use crate::server::handlers;
     use crate::server::preview_pregeneration::{MIDTONE, SHADOW};
 
     let temp = tempfile::tempdir().unwrap();
@@ -298,10 +297,10 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
     };
     assert_eq!(cached_preview(&ctx, &image), None, "nothing is rendered");
 
-    let key = handlers::preview_cache_key(
+    let key = crate::server::image_artifacts::preview_cache_key(
         &image,
         "M31_Ha_0009.fits",
-        handlers::PreviewLook {
+        crate::server::image_artifacts::PreviewLook {
             size: "screen",
             stretch: true,
             midtone: MIDTONE,

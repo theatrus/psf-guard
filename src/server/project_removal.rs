@@ -13,7 +13,7 @@ use crate::scheduler_connection::{
 };
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::require_database_management_allowed;
+use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use axum::extract::{Path, State};
 use axum::Json;
@@ -224,6 +224,7 @@ async fn preview_of(
         plan,
         linked_plan,
         synced_from: ctx
+            .settings
             .ts_sync
             .as_ref()
             .map(|sync| sync.source_path.clone())
@@ -370,7 +371,7 @@ pub(crate) fn after_removal(
     if let Ok(id) = i32::try_from(project_id) {
         crate::server::stack_preview::forget_project_stacks(context, id);
     }
-    context.file_check_cache.write().unwrap().clear();
+    context.files.file_check_cache.write().unwrap().clear();
     let _ = context.force_directory_tree_refresh();
     if let Err(error) = context.refresh_organization_navigation(conn) {
         tracing::warn!(db = %context.id, "Deleted a project but navigation refresh failed: {error}");

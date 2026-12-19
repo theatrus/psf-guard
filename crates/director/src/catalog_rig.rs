@@ -84,7 +84,7 @@ async fn execute<S: Host>(
             };
             let mut connection =
                 psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                    FilePath::new(&catalog.database_path()),
+                    FilePath::new(&catalog.catalog().database_path.as_str()),
                     flags | OpenFlags::SQLITE_OPEN_NO_MUTEX,
                 )
                 .map_err(StoreError::from)
@@ -106,7 +106,7 @@ async fn execute<S: Host>(
                 store,
                 saved,
                 service.instance_id,
-                catalog.database_path(),
+                catalog.catalog().database_path.as_str(),
                 plan.catalog_id,
             )?;
             if identity.id != plan.catalog_id {
@@ -114,7 +114,7 @@ async fn execute<S: Host>(
             }
             let evidence = catalog_discovery::read_evidence(&tx)?;
             let binding = store
-                .preview_catalog_rig(identity, catalog.name(), require_new)
+                .preview_catalog_rig(identity, catalog.catalog().name.as_str(), require_new)
                 .map_err(binding_error)?;
             let bytes = serde_json::to_vec(&(
                 "catalog-rig-v1",
@@ -122,9 +122,9 @@ async fn execute<S: Host>(
                 &binding,
                 &evidence,
                 service.instance_id,
-                &catalog.id(),
-                &catalog.name(),
-                &catalog.database_path(),
+                &catalog.catalog().id.as_str(),
+                &catalog.catalog().name.as_str(),
+                &catalog.catalog().database_path.as_str(),
             ))
             .map_err(|_| Error::Internal)?;
             let digest = catalog_discovery::digest(&bytes);
@@ -133,24 +133,31 @@ async fn execute<S: Host>(
             }
             if applying {
                 store
-                    .bind_catalog_rig_after(identity, catalog.name(), require_new, || {
-                        catalog_identity::adopt(&mut tx, identity).map_err(
-                            |error| match error {
-                                catalog_identity::Error::Sqlite(error) => StoreError::Sqlite(error),
-                                catalog_identity::Error::Conflict => StoreError::Conflict,
-                                catalog_identity::Error::InvalidIdentity => {
-                                    StoreError::InvalidInput
-                                }
-                                catalog_identity::Error::InvalidRecord => {
-                                    StoreError::CorruptDatabase
-                                }
-                                catalog_identity::Error::UnsupportedVersion => {
-                                    StoreError::UnsupportedSchema
-                                }
-                            },
-                        )?;
-                        tx.commit().map_err(StoreError::from)
-                    })
+                    .bind_catalog_rig_after(
+                        identity,
+                        catalog.catalog().name.as_str(),
+                        require_new,
+                        || {
+                            catalog_identity::adopt(&mut tx, identity).map_err(
+                                |error| match error {
+                                    catalog_identity::Error::Sqlite(error) => {
+                                        StoreError::Sqlite(error)
+                                    }
+                                    catalog_identity::Error::Conflict => StoreError::Conflict,
+                                    catalog_identity::Error::InvalidIdentity => {
+                                        StoreError::InvalidInput
+                                    }
+                                    catalog_identity::Error::InvalidRecord => {
+                                        StoreError::CorruptDatabase
+                                    }
+                                    catalog_identity::Error::UnsupportedVersion => {
+                                        StoreError::UnsupportedSchema
+                                    }
+                                },
+                            )?;
+                            tx.commit().map_err(StoreError::from)
+                        },
+                    )
                     .map_err(binding_error)?;
             } else {
                 tx.commit().map_err(StoreError::from).map_err(Error::from)?;

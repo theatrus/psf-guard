@@ -2171,30 +2171,31 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
             name: ctx.name.clone(),
             refresh: ctx.get_cache_refresh_progress(),
             scan: crate::server::spatial_scan::progress_snapshot(&ctx.spatial_metrics).0,
-            backfill: crate::server::quality_backfill::snapshot(&ctx.quality_backfill),
-            flats: crate::server::flat_measure::status(state, &ctx.database_path),
-            sites: crate::server::frame_sites::status(state, &ctx.database_path),
-            duplicates: crate::server::calibration_duplicates::status(state, &ctx.database_path),
-            rejects: crate::server::reject_removal::status(state, &ctx.database_path),
-            target_positions: crate::server::target_positions::status(state, &ctx.database_path),
-            grading: crate::server::calibration_quality::progress(state, &ctx.database_path),
-            health: crate::server::calibration_health::progress(state, &ctx.database_path),
-            header_reads: crate::server::calibration_scope::header_reads(state, &ctx.database_path),
-            flat_use: crate::server::flat_group_use::refreshing(state, &ctx.database_path),
-            upkeep: crate::server::catalog_upkeep::status(state, &ctx.database_path),
+            backfill: crate::server::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
+            flats: crate::server::flat_measure::status(state, &ctx.key()),
+            sites: crate::server::frame_sites::status(state, &ctx.key()),
+            duplicates: crate::server::calibration_duplicates::status(state, &ctx.key()),
+            rejects: crate::server::reject_removal::status(state, &ctx.key()),
+            target_positions: crate::server::target_positions::status(state, &ctx.key()),
+            grading: crate::server::calibration_quality::progress(state, &ctx.key()),
+            health: crate::server::calibration_health::progress(state, &ctx.key()),
+            header_reads: crate::server::calibration_scope::header_reads(state, &ctx.key()),
+            flat_use: crate::server::flat_group_use::refreshing(state, &ctx.key()),
+            upkeep: crate::server::catalog_upkeep::status(state, &ctx.key()),
             import: Some(crate::server::import_job::progress_snapshot(
-                &ctx.import_job,
+                &ctx.jobs.import_job,
             ))
             .filter(|progress| progress.running && !progress.preview),
             export: Some(crate::server::export_job::progress_snapshot(
-                &ctx.export_job,
+                &ctx.jobs.export_job,
             ))
             .filter(|progress| progress.running),
-            pregeneration: crate::server::preview_pregeneration::status(state, &ctx.id),
+            pregeneration: crate::server::preview_pregeneration::status(state, &ctx.key()),
             paused: state.jobs.catalogs.paused_jobs(ctx),
         })
         .collect();
-    let backups_allowed = manages && crate::server::handlers::require_registry_path(state).is_ok();
+    let backups_allowed =
+        manages && crate::server::registry_edits::require_registry_path(state).is_ok();
     Snapshot {
         databases,
         stacks: crate::server::stack_preview::stack_activity(

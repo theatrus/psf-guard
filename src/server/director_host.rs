@@ -3,53 +3,40 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use psf_guard_api::error::AppError;
 
+use crate::job_line::latest::LatestRun;
 use crate::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use crate::server::database_context::DatabaseContext;
-use crate::server::handlers::{execute_scheduler_sync_paths, SyncGuardMode};
-use crate::server::job_line::latest::LatestRun;
+use crate::server::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 use crate::server::stack_preview::automatic::RefreshReason;
-use crate::server::state::{AppState, InteractiveJobGuard};
+use crate::server::state::AppState;
 use crate::star_detection::plugin_snapshot::{PluginProfileRequest, PluginProfileResponse};
 use crate::star_detection::RecordSource;
 use psf_guard_director::host::{
-    Catalog, FlatExchange, Host, NightPlanRun, PlanningPush, StackOutput, UploadAnswer,
+    Catalog, FlatExchange, Host, PlanningPush, StackOutput, UploadAnswer,
 };
 use psf_guard_director::Service;
 
 impl Catalog for DatabaseContext {
-    fn id(&self) -> &str {
-        &self.id
-    }
-    fn name(&self) -> &str {
-        &self.name
-    }
-    fn database_path(&self) -> &str {
-        &self.database_path
-    }
-    fn cache_dir_path(&self) -> &Path {
-        &self.cache_dir_path
+    fn catalog(&self) -> &crate::catalog::Catalog {
+        &self.catalog
     }
     fn ts_sync(&self) -> Option<&crate::ts_sync::Settings> {
-        self.ts_sync.as_ref()
+        self.settings.ts_sync.as_ref()
     }
     fn remote_image_upload(&self) -> Option<&crate::db_registry::RemoteImageUploadConfig> {
-        self.remote_image_upload.as_ref()
+        self.settings.remote_image_upload.as_ref()
     }
     fn remote_image_upload_dir(&self) -> Option<&Path> {
-        self.remote_image_upload_dir.as_deref()
+        self.settings.remote_image_upload_dir.as_deref()
     }
     fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
         &self.astrometry_evidence
     }
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>> {
         &self.organization_mutex
-    }
-    fn db(&self) -> Arc<std::sync::Mutex<rusqlite::Connection>> {
-        DatabaseContext::db(self)
     }
     fn get_directory_tree(&self) -> anyhow::Result<Arc<crate::directory_tree::DirectoryTree>> {
         DatabaseContext::get_directory_tree(self)
@@ -60,7 +47,7 @@ impl Catalog for DatabaseContext {
         target_name: &str,
         filename: &str,
     ) -> Result<PathBuf, AppError> {
-        crate::server::handlers::find_fits_file(self, image, target_name, filename)
+        crate::server::frame_files::find_fits_file(self, image, target_name, filename)
     }
     fn contribution_outputs(&self, project: i32, target: i32) -> Vec<StackOutput> {
         crate::server::stack_preview::contribution_outputs(self, project, target)
@@ -96,7 +83,6 @@ impl Catalog for DatabaseContext {
 }
 
 impl Host for AppState {
-    type InteractiveGuard = InteractiveJobGuard;
     type NightPlanRun = LatestRun<String>;
 
     fn director(&self) -> Option<&Arc<Service>> {
@@ -113,17 +99,8 @@ impl Host for AppState {
             .map(|catalog| catalog.clone() as Arc<dyn Catalog>)
             .collect()
     }
-    fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext> {
-        &self.astrometry
-    }
-    fn shutdown(&self) -> &Arc<crate::shutdown::Shutdown> {
-        &self.shutdown
-    }
     fn storage_roots(&self) -> &crate::config::StorageRoots {
         &self.storage_roots
-    }
-    fn database_management_allowed(&self) -> bool {
-        self.access.database_management_allowed()
     }
     fn anonymous_trusted(&self) -> bool {
         self.access.anonymous_trusted()
@@ -133,13 +110,6 @@ impl Host for AppState {
     }
     fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String> {
         crate::server::auth::setup_owner(self, headers)
-    }
-    fn registry_path(&self) -> Option<PathBuf> {
-        self.registry
-            .path
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
     }
     fn registered_peers(&self) -> Vec<crate::db_registry::PeerEntry> {
         crate::server::peers::registered_peers(self)
@@ -165,27 +135,6 @@ impl Host for AppState {
     }
     fn forecast_client(&self) -> crate::forecast::ForecastClient {
         AppState::forecast_client(self)
-    }
-    fn worker_policy(&self) -> crate::concurrency::WorkerPolicy {
-        AppState::worker_policy(self)
-    }
-    fn lease_workers(
-        &self,
-        priority: crate::concurrency::Priority,
-        wanted: usize,
-    ) -> crate::concurrency::WorkerLease {
-        AppState::lease_workers(self, priority, wanted)
-    }
-    fn begin_named_interactive_job(&self, name: impl Into<String>) -> InteractiveJobGuard {
-        AppState::begin_named_interactive_job(self, name)
-    }
-    fn wait_for_interactive_work_unless(
-        &self,
-        nap: Duration,
-        stop: impl Fn() -> bool,
-        note: impl FnMut(Option<&str>),
-    ) -> bool {
-        AppState::wait_for_interactive_work_unless(self, nap, stop, note)
     }
     async fn flat_history_exchange(
         &self,
@@ -364,15 +313,6 @@ impl Host for AppState {
                 sync_error(e)
             )
         })
-    }
-}
-
-impl NightPlanRun for LatestRun<String> {
-    fn stop(&self) -> &crate::concurrency::Stop {
-        LatestRun::stop(self)
-    }
-    fn is_latest(&self) -> bool {
-        LatestRun::is_latest(self)
     }
 }
 

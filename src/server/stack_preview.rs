@@ -10,6 +10,7 @@ pub mod artifact;
 pub mod automatic;
 mod build_set;
 pub mod calibration_masters;
+pub mod catalog;
 pub mod color;
 pub mod color_calibration;
 mod color_memory;
@@ -35,6 +36,7 @@ pub mod studio_sources;
 pub mod wbpp_stacks;
 
 use crate::concurrency::Stop;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 pub use activity::{
     cancel_stack_activity_job, get_stack_activity, move_stack_job, run_scheduled_refresh_now,
@@ -67,9 +69,9 @@ use render::preview_needs_render;
 use render::queue_preview_render;
 
 use crate::file_body::file_body;
-pub(super) use crate::server::job_line::Entry;
-use crate::server::job_line::{DispatchRules, Lease, Tier, Turn};
-pub(super) use crate::server::job_line::{Lane, LineWork, Needs, Submission, Task, Worker};
+pub(super) use crate::job_line::Entry;
+use crate::job_line::{DispatchRules, Lease, Tier, Turn};
+pub(super) use crate::job_line::{Lane, LineWork, Needs, Submission, Task, Worker};
 use axum::{
     body::Body,
     extract::{Path, Query, State},
@@ -94,7 +96,6 @@ use crate::models::AcquiredImage;
 use crate::sequence_analysis::{
     extract_light_metrics, ImageQualityResult, SequenceAnalyzer, SequenceAnalyzerConfig,
 };
-use crate::server::database_context::DatabaseContext;
 use crate::server::exposure_groups::{ExposureGroup, ProjectExposureGroups};
 use crate::server::extract::DbContext;
 use psf_guard_api::error::AppError;
@@ -983,7 +984,7 @@ pub struct StackPreviewManager<S: StackHost> {
     /// worker they share. A color composition a person asked for that
     /// prepares nothing at length runs in its quick lane, beside the worker
     /// rather than behind it.
-    line: crate::server::job_line::JobLine<S>,
+    line: crate::job_line::JobLine<S>,
     /// What a server stop interrupted, for the journal's last write.
     stop_record: journal::StopRecord,
     /// One look at a time for a re-apply to start.
@@ -1023,7 +1024,7 @@ impl<S: StackHost> StackPreviewManager<S> {
             color_jobs: Mutex::new(HashMap::new()),
             artifact_jobs: Mutex::new(HashMap::new()),
             latest_write: Mutex::new(()),
-            line: crate::server::job_line::JobLine::new(),
+            line: crate::job_line::JobLine::new(),
             stop_record: journal::StopRecord::default(),
             reapply_looks: reapply::Looks::default(),
             journal_restored: journal::Restored::default(),
@@ -1360,7 +1361,7 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// with the index it could not read: without it, everything that index
     /// names would look unreferenced.
     fn cache_keep_set(&self, stack_root: &FsPath) -> Result<janitor::KeepSet, PathBuf> {
-        use crate::server::storage::{stack_folder, stack_kind, stacks};
+        use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
         let mut mono_job_ids: std::collections::HashSet<String> =
             self.jobs.lock().unwrap().keys().cloned().collect();
         let mut color_job_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -1591,14 +1592,13 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// that moved, with the entry it showed before.
     fn persist_latest(
         &self,
-        ctx: &DatabaseContext,
+        ctx: &dyn StackCatalog,
         job: &StackPreviewJob,
     ) -> Result<Vec<(LatestStackPreviewGroup, LatestStackPreviewGroup)>, String> {
         let current = {
-            let db = ctx.db();
+            let db = ctx.catalog().db();
             let conn = db.lock().map_err(|error| error.to_string())?;
-            crate::server::exposure_groups::cached_groups(
-                ctx,
+            ctx.exposure_groups(
                 &conn,
                 job.project_id,
                 job.groups
@@ -1608,7 +1608,11 @@ impl<S: StackHost> StackPreviewManager<S> {
             .map_err(|error| format!("Failed to load project exposure groups: {error:?}"))?
         };
         let _guard = self.latest_write.lock().unwrap();
-        persist_latest_groups_with_exposures(&ctx.stack_root, job, Some(&current))
+        persist_latest_groups_with_exposures(
+            ctx.catalog().stack_root.as_path(),
+            job,
+            Some(&current),
+        )
     }
 }
 
@@ -1622,7 +1626,7 @@ impl<S: StackHost> StackPreviewManager<S> {
         assert!(self
             .line
             .submit(
-                crate::server::job_line::testing::entry(job_id, Lane::Main, stop),
+                crate::job_line::testing::entry(job_id, Lane::Main, stop),
                 None
             )
             .is_ok());
@@ -1632,7 +1636,7 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// that runs, or one settled because it was stopped while it waited.
     /// The lane is free again as soon as this returns.
     pub(super) async fn dispatch_next(&self) -> (bool, String) {
-        use crate::server::job_line::Dispatch;
+        use crate::job_line::Dispatch;
         match self.line.next(Lane::Main).await {
             Dispatch::Run { id, .. } => (true, id),
             Dispatch::Stopped { id, .. } => (false, id),
@@ -1808,7 +1812,7 @@ fn group_in_flight(group: &StackGroupStatus) -> bool {
 /// build, so the processing is theirs to run next.
 pub(super) fn persist_latest_and_reapply<S: StackHost>(
     state: &Arc<S>,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     job: &StackPreviewJob,
     personal: bool,
 ) -> Result<(), String> {
@@ -1817,7 +1821,7 @@ pub(super) fn persist_latest_and_reapply<S: StackHost>(
     let publishing = state
         .stack_previews()
         .osc_splits
-        .begin_publishing(&ctx.id, job.project_id);
+        .begin_publishing(ctx.catalog().id.as_str(), job.project_id);
     let moved = state.stack_previews().persist_latest(ctx, job)?;
     // A one-shot-color stack's channels follow its cards: this splits a
     // stack the build just made, as the build's last step, and does nothing
@@ -1858,7 +1862,7 @@ pub async fn cancel_stack_preview_job<S: StackHost>(
         .stack_previews()
         .get(&job_id)
         .ok_or(AppError::NotFound)?;
-    if job.database_id != ctx.id || job.project_id != project_id {
+    if job.database_id != ctx.catalog().id.as_str() || job.project_id != project_id {
         return Err(AppError::NotFound);
     }
     if !state.stack_previews().request_cancel(&job_id) {
@@ -1905,7 +1909,7 @@ pub async fn download_wbpp_stack_log(
         .ok_or_else(|| AppError::NotFoundMessage("This WBPP stack has no log.".into()))?
         .replace(['"', '\\', '/'], "");
     validate_job_id(&job_id)?;
-    let path = wbpp_stacks::stored_log_path(&ctx.stack_root, &job_id);
+    let path = wbpp_stacks::stored_log_path(ctx.catalog().stack_root.as_path(), &job_id);
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| AppError::NotFoundMessage("The stored WBPP log is missing.".into()))?;
@@ -1946,7 +1950,7 @@ pub async fn import_wbpp_stacks<S: StackHost>(
     Json(request): Json<ImportWbppStacksRequest>,
 ) -> Result<Json<ApiResponse<wbpp_stacks::WbppImport>>, AppError> {
     let (output_dir, last_target) = {
-        let store = ctx.wbpp_run.read().unwrap();
+        let store = ctx.jobs.wbpp_run.read().unwrap();
         if store.progress.output_dir.is_empty() {
             return Err(AppError::BadRequest(
                 "No WBPP run to take stacks from".into(),
@@ -1963,12 +1967,12 @@ pub async fn import_wbpp_stacks<S: StackHost>(
         )
     };
     let protected = state.protect_wbpp_output(output_dir.parent().unwrap_or(&output_dir));
-    let ctx = Arc::clone(&ctx.0);
+    let ctx = Arc::clone(&ctx.stack_catalog());
     let target_id = request.target_id.or(last_target);
     tokio::task::spawn_blocking(move || {
         let _protected = protected;
         let target = {
-            let conn = ctx.db();
+            let conn = ctx.catalog().db();
             let conn = conn.lock().map_err(|error| error.to_string())?;
             wbpp_stacks::run_target(&conn, project_id, target_id)?
         };
@@ -2000,16 +2004,17 @@ pub async fn get_osc_channels<S: StackHost>(
 
 /// The project's cards that are current, or none when it has no index.
 fn project_cards(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
 ) -> Result<Vec<LatestStackPreviewGroup>, AppError> {
-    let Ok(bytes) = std::fs::read(latest_path(&ctx.stack_root, project_id)) else {
+    let Ok(bytes) = std::fs::read(latest_path(ctx.catalog().stack_root.as_path(), project_id))
+    else {
         return Ok(Vec::new());
     };
     let latest = serde_json::from_slice::<LatestStackPreviews>(&bytes).map_err(|error| {
         AppError::InternalError(format!("Invalid latest stack preview index: {error}"))
     })?;
-    if latest.database_id != ctx.id || latest.project_id != project_id {
+    if latest.database_id != ctx.catalog().id.as_str() || latest.project_id != project_id {
         return Ok(Vec::new());
     }
     Ok(current_project_latest_stacks(ctx, project_id, latest)?.groups)
@@ -2050,7 +2055,7 @@ pub async fn set_osc_mode<S: StackHost>(
         mode: request.mode,
         responses: request.responses,
     };
-    let ctx = Arc::clone(&ctx.0);
+    let ctx = Arc::clone(&ctx.stack_catalog());
     // Two small index files are read and one is written.
     let view = tokio::task::spawn_blocking(move || {
         osc_bands::save_mode(&ctx, project_id, &filter_name, split)
@@ -2070,14 +2075,14 @@ pub async fn get_latest_stack_previews<S: StackHost>(
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<LatestStackPreviews>>, AppError> {
-    let path = latest_path(&ctx.stack_root, project_id);
+    let path = latest_path(ctx.catalog().stack_root.as_path(), project_id);
     let latest = match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice::<LatestStackPreviews>(&bytes).map_err(|error| {
             AppError::InternalError(format!("Invalid latest stack preview index: {error}"))
         })?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => LatestStackPreviews {
             schema_version: 1,
-            database_id: ctx.id.clone(),
+            database_id: ctx.catalog().id.clone(),
             project_id,
             updated_unix_seconds: 0,
             groups: Vec::new(),
@@ -2088,7 +2093,7 @@ pub async fn get_latest_stack_previews<S: StackHost>(
             )))
         }
     };
-    if latest.database_id != ctx.id || latest.project_id != project_id {
+    if latest.database_id != ctx.catalog().id.as_str() || latest.project_id != project_id {
         return Err(AppError::NotFound);
     }
     let latest = current_project_latest_stacks(&ctx, project_id, latest)?;
@@ -2103,7 +2108,11 @@ pub async fn get_latest_stack_previews<S: StackHost>(
                 &ctx,
                 group.reference_image_id,
                 group.sky_orientation.clone(),
-                &fits_path(&ctx.stack_root, &entry.job_id, group.index),
+                &fits_path(
+                    ctx.catalog().stack_root.as_path(),
+                    &entry.job_id,
+                    group.index,
+                ),
             )
         });
     }
@@ -2117,16 +2126,16 @@ pub async fn get_stack_preview_job<S: StackHost>(
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
     if let Some(job) = state.stack_previews().get(&job_id) {
-        if job.database_id != ctx.id || job.project_id != project_id {
+        if job.database_id != ctx.catalog().id.as_str() || job.project_id != project_id {
             return Err(AppError::NotFound);
         }
         return Ok(Json(ApiResponse::success(job.for_client())));
     }
-    let path = manifest_path(&ctx.stack_root, &job_id);
+    let path = manifest_path(ctx.catalog().stack_root.as_path(), &job_id);
     let bytes = std::fs::read(path).map_err(|_| AppError::NotFound)?;
     let job: StackPreviewJob = serde_json::from_slice(&bytes)
         .map_err(|error| AppError::InternalError(format!("Invalid stack manifest: {error}")))?;
-    if job.database_id != ctx.id || job.project_id != project_id {
+    if job.database_id != ctx.catalog().id.as_str() || job.project_id != project_id {
         return Err(AppError::NotFound);
     }
     let _ = state.stack_previews().insert(job.clone());
@@ -2140,12 +2149,14 @@ pub async fn get_stack_preview_image(
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
     let path = if query.live {
-        live::path(&ctx.stack_root, &job_id, group_index)
+        live::path(ctx.catalog().stack_root.as_path(), &job_id, group_index)
     } else {
         match query.size {
-            StackPreviewImageSize::Screen => preview_path(&ctx.stack_root, &job_id, group_index),
+            StackPreviewImageSize::Screen => {
+                preview_path(ctx.catalog().stack_root.as_path(), &job_id, group_index)
+            }
             StackPreviewImageSize::Original => {
-                original_preview_path(&ctx.stack_root, &job_id, group_index)
+                original_preview_path(ctx.catalog().stack_root.as_path(), &job_id, group_index)
             }
         }
     };
@@ -2182,14 +2193,15 @@ pub async fn get_stack_preview_snr(
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
-    let path = snr_path(&ctx.stack_root, &job_id, group_index);
+    let path = snr_path(ctx.catalog().stack_root.as_path(), &job_id, group_index);
     let body = tokio::fs::read(&path)
         .await
         .map_err(|_| AppError::NotFound)?;
     let mut curve: snr::ProgressiveSnr = serde_json::from_slice(&body)
         .map_err(|error| AppError::InternalError(format!("Invalid stack SNR curve: {error}")))?;
     if !curve.mosaic
-        && let Ok(bytes) = tokio::fs::read(manifest_path(&ctx.stack_root, &job_id)).await
+        && let Ok(bytes) =
+            tokio::fs::read(manifest_path(ctx.catalog().stack_root.as_path(), &job_id)).await
         && let Ok(job) = serde_json::from_slice::<StackPreviewJob>(&bytes)
         && job
             .groups
@@ -2217,7 +2229,7 @@ pub async fn download_stack_preview_fits(
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
-    let path = fits_path(&ctx.stack_root, &job_id, group_index);
+    let path = fits_path(ctx.catalog().stack_root.as_path(), &job_id, group_index);
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| AppError::NotFound)?;
@@ -2250,7 +2262,7 @@ pub async fn download_stack_preview_clipped(
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
-    let path = clipped_path(&ctx.stack_root, &job_id, group_index);
+    let path = clipped_path(ctx.catalog().stack_root.as_path(), &job_id, group_index);
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| AppError::NotFound)?;
@@ -2284,10 +2296,10 @@ pub async fn get_stack_preview_maps(
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
 ) -> Result<Json<ApiResponse<StackMapsResponse>>, AppError> {
     validate_job_id(&job_id)?;
-    if !fits_path(&ctx.stack_root, &job_id, group_index).is_file() {
+    if !fits_path(ctx.catalog().stack_root.as_path(), &job_id, group_index).is_file() {
         return Err(AppError::NotFound);
     }
-    let path = stack_maps_path(&ctx.stack_root, &job_id, group_index);
+    let path = stack_maps_path(ctx.catalog().stack_root.as_path(), &job_id, group_index);
     let maps = tokio::task::spawn_blocking(move || read_stack_maps(&path))
         .await
         .map_err(|error| AppError::InternalError(error.to_string()))?
@@ -2303,8 +2315,11 @@ pub async fn read_stack_preview_window(
     Query(window): Query<crate::server::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<crate::server::pixel_window::PixelWindowResponse>>, AppError> {
     validate_job_id(&job_id)?;
-    crate::server::pixel_window::read(fits_path(&ctx.stack_root, &job_id, group_index), window)
-        .await
+    crate::server::pixel_window::read(
+        fits_path(ctx.catalog().stack_root.as_path(), &job_id, group_index),
+        window,
+    )
+    .await
 }
 
 /// GET …/stack-previews/{job}/{group}/solution: the plate solution of the
@@ -2315,7 +2330,7 @@ pub async fn get_stack_preview_solution<S: StackHost>(
     ctx: DbContext,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
 ) -> Result<Json<ApiResponse<Option<crate::server::sky_coverage::StackSolution>>>, AppError> {
-    let context = Arc::clone(&ctx.0);
+    let context = Arc::clone(&ctx.stack_catalog());
     let solution = tokio::task::spawn_blocking(move || {
         let job = stack_job(&state, &context, &job_id)?;
         let group = job
@@ -2343,8 +2358,8 @@ pub async fn apply_stack_preview_stretch<S: StackHost>(
     validate_processing_revision(query.v.as_deref(), &source.revision)?;
     let result = stretch::apply_to_fits(
         Arc::clone(&state),
-        ctx.id.clone(),
-        ctx.stack_root.clone(),
+        ctx.catalog().id.clone(),
+        ctx.catalog().stack_root.clone(),
         source,
         request,
         !query.poll,
@@ -2370,7 +2385,7 @@ pub async fn get_stack_preview_processing<S: StackHost>(
     validate_processing_revision(query.v.as_deref(), &source.revision)?;
     let mut preview = stretch::selected_or_carried(
         state.stack_previews(),
-        &ctx.stack_root,
+        ctx.catalog().stack_root.as_path(),
         &source.key,
         &source.revision,
     )?;
@@ -2397,7 +2412,11 @@ pub async fn clear_stack_preview_processing<S: StackHost>(
     validate_processing_revision(query.v.as_deref(), &source.revision)?;
     // Reverting also stops processing the server was about to re-apply.
     reapply::replaced_by_person(&state, &source, None);
-    stretch::clear_selected_processing(&ctx.stack_root, &source.key, &source.revision)?;
+    stretch::clear_selected_processing(
+        ctx.catalog().stack_root.as_path(),
+        &source.key,
+        &source.revision,
+    )?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -2412,14 +2431,14 @@ fn validate_processing_revision(expected: Option<&str>, actual: &str) -> Result<
 
 /// Finished, catalog-owned artifacts; never resolve a caller-supplied path.
 pub(crate) fn contribution_outputs(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     project: i32,
     target: i32,
 ) -> Vec<(LatestStackPreviewGroup, PathBuf)> {
-    let mut groups = std::fs::read(latest_path(&ctx.stack_root, project))
+    let mut groups = std::fs::read(latest_path(ctx.catalog().stack_root.as_path(), project))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
-        .filter(|i| i.database_id == ctx.id && i.project_id == project)
+        .filter(|i| i.database_id == ctx.catalog().id.as_str() && i.project_id == project)
         .and_then(|i| current_project_latest_stacks(ctx, project, i).ok())
         .map(|i| i.groups)
         .unwrap_or_default();
@@ -2431,7 +2450,7 @@ pub(crate) fn contribution_outputs(
             if validate_job_id(&g.job_id).is_err() {
                 return None;
             }
-            let path = fits_path(&ctx.stack_root, &g.job_id, g.group.index);
+            let path = fits_path(ctx.catalog().stack_root.as_path(), &g.job_id, g.group.index);
             g.group.strip_for_client();
             path.is_file().then_some((g, path))
         })
@@ -2442,20 +2461,20 @@ pub(crate) fn contribution_outputs(
 /// manifest.
 fn stack_job<S: StackHost>(
     state: &Arc<S>,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     job_id: &str,
 ) -> Result<StackPreviewJob, AppError> {
     validate_job_id(job_id)?;
     let job = if let Some(job) = state.stack_previews().get(job_id) {
         job
     } else {
-        let bytes = std::fs::read(manifest_path(&ctx.stack_root, job_id))
+        let bytes = std::fs::read(manifest_path(ctx.catalog().stack_root.as_path(), job_id))
             .map_err(|_| AppError::NotFound)?;
         serde_json::from_slice::<StackPreviewJob>(&bytes).map_err(|error| {
             AppError::InternalError(format!("Invalid stack preview manifest: {error}"))
         })?
     };
-    if job.database_id != ctx.id {
+    if job.database_id != ctx.catalog().id.as_str() {
         return Err(AppError::NotFound);
     }
     Ok(job)
@@ -2463,7 +2482,7 @@ fn stack_job<S: StackHost>(
 
 fn stack_processing_source<S: StackHost>(
     state: &Arc<S>,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     job_id: &str,
     group_index: usize,
 ) -> Result<stretch::StretchSource, AppError> {
@@ -2476,9 +2495,9 @@ fn stack_processing_source<S: StackHost>(
     Ok(stretch::StretchSource {
         key: stretch::mono_source_key(job_id, group.index),
         revision: job.artifact_revision,
-        path: fits_path(&ctx.stack_root, job_id, group.index),
+        path: fits_path(ctx.catalog().stack_root.as_path(), job_id, group.index),
         scope: processing_queue::ProcessingScope {
-            database_id: ctx.id.clone(),
+            database_id: ctx.catalog().id.clone(),
             project_id: job.project_id,
             target_id: group.target_id,
             target_name: group.target_name.clone(),
@@ -2496,7 +2515,7 @@ fn stack_processing_source<S: StackHost>(
                 ctx,
                 group.reference_image_id,
                 group.sky_orientation.clone(),
-                &fits_path(&ctx.stack_root, job_id, group.index),
+                &fits_path(ctx.catalog().stack_root.as_path(), job_id, group.index),
             )
         }),
     })
@@ -2524,7 +2543,7 @@ fn preview_calibration_outdated(
 /// mosaic uses its own canvas solve rather than an acquired reference frame.
 fn osc_calibration_source<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     reference_image_id: Option<i32>,
     orientation: Option<StackSkyOrientation>,
     stack_path: &FsPath,
@@ -2535,8 +2554,11 @@ fn osc_calibration_source<S: StackHost>(
     } else {
         reference_image_id
             .and_then(|image_id| {
-                ctx.astrometry_evidence
-                    .evidence_for_source(&ctx.cache_dir_path, image_id, None)
+                ctx.astrometry_evidence().evidence_for_source(
+                    ctx.catalog().cache_dir_path.as_path(),
+                    image_id,
+                    None,
+                )
             })
             .and_then(|analysis| analysis.solution)
     };
@@ -2871,16 +2893,15 @@ fn group_matches_project_exposures(
 }
 
 pub(super) fn current_project_latest_stacks(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     latest: LatestStackPreviews,
 ) -> Result<LatestStackPreviews, AppError> {
     let mut latest = current_latest_stacks(latest);
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
-    let current = crate::server::exposure_groups::cached_project_groups(ctx, &conn, project_id)?;
-    let mosaic_groups =
-        crate::server::exposure_groups::cached_groups(ctx, &conn, project_id, true)?;
+    let current = ctx.project_exposure_groups(&conn, project_id)?;
+    let mosaic_groups = ctx.exposure_groups(&conn, project_id, true)?;
     latest.groups.retain(|entry| {
         group_matches_project_exposures(
             &entry.group,
@@ -2895,7 +2916,7 @@ pub(super) fn current_project_latest_stacks(
 }
 
 fn stack_dir(stack_root: &FsPath, job_id: &str) -> PathBuf {
-    crate::server::storage::stacks(stack_root).join(job_id)
+    psf_stacking::hosted::stacks(stack_root).join(job_id)
 }
 
 fn manifest_path(stack_root: &FsPath, job_id: &str) -> PathBuf {
@@ -2921,9 +2942,10 @@ pub fn spawn_janitor<S: StackHost>(state: &Arc<S>) {
                     return;
                 }
                 // A sweep under way finishes the files it is moving.
-                let work = state
-                    .shutdown()
-                    .hold(format!("stack folder sweep (db={})", ctx.id));
+                let work = state.shutdown().hold(format!(
+                    "stack folder sweep (db={})",
+                    ctx.catalog().id.as_str()
+                ));
                 let state = Arc::clone(&state);
                 let _ = tokio::task::spawn_blocking(move || {
                     let _work = work;
@@ -2937,15 +2959,15 @@ pub fn spawn_janitor<S: StackHost>(state: &Arc<S>) {
 
 /// Move a merged project's stacks onto the project it merged into, so the
 /// sweep does not take them as a gone project's.
-pub fn move_project_stacks(ctx: &DatabaseContext, from: i32, to: i32) {
-    janitor::move_project_indices(&ctx.stack_root, from, to);
+pub fn move_project_stacks(ctx: &dyn StackCatalog, from: i32, to: i32) {
+    janitor::move_project_indices(ctx.catalog().stack_root.as_path(), from, to);
 }
 
 /// Drop a deleted project's stack indices at once: Target Scheduler gives
 /// its Id to the next project, which must not inherit them before the sweep.
-pub fn forget_project_stacks(ctx: &DatabaseContext, project_id: i32) {
-    with_index_lock(&ctx.stack_root, || {
-        janitor::drop_project_indices(&ctx.stack_root, project_id)
+pub fn forget_project_stacks(ctx: &dyn StackCatalog, project_id: i32) {
+    with_index_lock(ctx.catalog().stack_root.as_path(), || {
+        janitor::drop_project_indices(ctx.catalog().stack_root.as_path(), project_id)
     });
 }
 
@@ -2969,14 +2991,14 @@ pub(crate) fn with_index_lock<T>(stack_root: &FsPath, change: impl FnOnce() -> T
 
 /// Move a target's stacks to the project it moved to, so its stack previews
 /// stay with it. Returns how many index entries moved.
-pub fn move_target_stacks(ctx: &DatabaseContext, target_id: i32, from: i32, to: i32) -> usize {
-    janitor::move_target_indices(&ctx.stack_root, target_id, from, to)
+pub fn move_target_stacks(ctx: &dyn StackCatalog, target_id: i32, from: i32, to: i32) -> usize {
+    janitor::move_target_indices(ctx.catalog().stack_root.as_path(), target_id, from, to)
 }
 
 /// Remove a merged-away target's stacks from its project's indices.
 /// Returns how many index entries were removed.
-pub fn drop_merged_target_stacks(ctx: &DatabaseContext, project: i32, target_id: i32) -> usize {
-    janitor::drop_target_entries(&ctx.stack_root, project, target_id)
+pub fn drop_merged_target_stacks(ctx: &dyn StackCatalog, project: i32, target_id: i32) -> usize {
+    janitor::drop_target_entries(ctx.catalog().stack_root.as_path(), project, target_id)
 }
 
 /// Each target's project and name, by target ID.
@@ -3002,13 +3024,13 @@ fn targets_by_id(conn: &rusqlite::Connection) -> rusqlite::Result<TargetsById> {
     Ok(targets)
 }
 
-fn sweep_database<S: StackHost>(state: &S, ctx: &DatabaseContext) {
+fn sweep_database<S: StackHost>(state: &S, ctx: &dyn StackCatalog) {
     // The shared request connection is only borrowed when it is free.
     let (live_projects, projects_of_targets): (
         Option<std::collections::HashSet<i32>>,
         Option<TargetsById>,
     ) = {
-        let connection = ctx.db();
+        let connection = ctx.catalog().db();
         let Ok(connection) = connection.try_lock() else {
             return;
         };
@@ -3022,7 +3044,7 @@ fn sweep_database<S: StackHost>(state: &S, ctx: &DatabaseContext) {
             .ok();
         let targets = targets_by_id(&connection)
             .inspect_err(|error| {
-                tracing::warn!(db = %ctx.id, "Could not read targets for the stack sweep: {error}")
+                tracing::warn!(db = %ctx.catalog().id.as_str(), "Could not read targets for the stack sweep: {error}")
             })
             .ok();
         (live, targets)
@@ -3031,27 +3053,31 @@ fn sweep_database<S: StackHost>(state: &S, ctx: &DatabaseContext) {
     // project's index.
     let rehomed = projects_of_targets
         .as_ref()
-        .map(|targets| janitor::rehome_moved_target_entries(&ctx.stack_root, targets))
+        .map(|targets| {
+            janitor::rehome_moved_target_entries(ctx.catalog().stack_root.as_path(), targets)
+        })
         .unwrap_or(0);
     if rehomed > 0 {
         tracing::info!(
-            db = %ctx.id,
+            db = %ctx.catalog().id.as_str(),
             stack_entries = rehomed,
             "Moved stack previews to the projects their targets moved to"
         );
     }
     let orphaned = live_projects
         .as_ref()
-        .map(|live| janitor::drop_orphaned_indices(&ctx.stack_root, live))
+        .map(|live| janitor::drop_orphaned_indices(ctx.catalog().stack_root.as_path(), live))
         .unwrap_or(0);
     if orphaned > 0 {
         tracing::info!(
-            db = %ctx.id,
+            db = %ctx.catalog().id.as_str(),
             orphaned_indices = orphaned,
             "Dropped the stack indices of projects the catalog no longer has"
         );
     }
-    state.stack_previews().prune_cache(&ctx.stack_root);
+    state
+        .stack_previews()
+        .prune_cache(ctx.catalog().stack_root.as_path());
     state.sweep_masters(ctx, std::time::SystemTime::now());
 }
 
@@ -3128,8 +3154,8 @@ pub(crate) struct Integration {
 /// The finished stacks of every target whose project's stack index was
 /// written at or after `since` (Unix seconds). Mosaics are left out. An index
 /// written before `since` is not read.
-pub(crate) fn finished_target_stacks(ctx: &DatabaseContext, since: i64) -> Vec<TargetStacks> {
-    let directory = crate::server::storage::stacks(&ctx.stack_root);
+pub(crate) fn finished_target_stacks(ctx: &dyn StackCatalog, since: i64) -> Vec<TargetStacks> {
+    let directory = psf_stacking::hosted::stacks(ctx.catalog().stack_root.as_path());
     let Ok(entries) = std::fs::read_dir(&directory) else {
         return Vec::new();
     };
@@ -3157,7 +3183,7 @@ pub(crate) fn finished_target_stacks(ctx: &DatabaseContext, since: i64) -> Vec<T
         else {
             continue;
         };
-        if latest.database_id != ctx.id {
+        if latest.database_id != ctx.catalog().id.as_str() {
             continue;
         }
         let project_id = latest.project_id;
@@ -3185,14 +3211,14 @@ pub(crate) fn finished_target_stacks(ctx: &DatabaseContext, since: i64) -> Vec<T
 /// A picture of a target's stacks for a message: its newest color preview,
 /// or else the card preview of its filter with the most integration time.
 pub(crate) fn target_stack_picture(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     target_id: i32,
 ) -> Option<PathBuf> {
     if let Some(color) = color::target_color_picture(ctx, project_id, target_id) {
         return Some(color);
     }
-    let bytes = std::fs::read(latest_path(&ctx.stack_root, project_id)).ok()?;
+    let bytes = std::fs::read(latest_path(ctx.catalog().stack_root.as_path(), project_id)).ok()?;
     let latest: LatestStackPreviews = serde_json::from_slice(&bytes).ok()?;
     current_latest_stacks(latest)
         .groups
@@ -3205,12 +3231,18 @@ pub(crate) fn target_stack_picture(
                 .total_exposure_seconds
                 .total_cmp(&b.group.total_exposure_seconds)
         })
-        .map(|entry| preview_path(&ctx.stack_root, &entry.job_id, entry.group.index))
+        .map(|entry| {
+            preview_path(
+                ctx.catalog().stack_root.as_path(),
+                &entry.job_id,
+                entry.group.index,
+            )
+        })
         .filter(|path| path.is_file())
 }
 
 fn latest_path(stack_root: &FsPath, project_id: i32) -> PathBuf {
-    crate::server::storage::stacks(stack_root).join(format!("latest-project-{project_id}.json"))
+    psf_stacking::hosted::stacks(stack_root).join(format!("latest-project-{project_id}.json"))
 }
 
 fn preview_path(stack_root: &FsPath, job_id: &str, group_index: usize) -> PathBuf {

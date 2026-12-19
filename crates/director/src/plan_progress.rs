@@ -119,7 +119,7 @@ pub async fn progress<S: Host>(
                     {
                         continue;
                     }
-                    path = Some(context.database_path().to_string());
+                    path = Some(context.catalog().database_path.clone());
                     let mut after = None;
                     while project_guid.is_none() {
                         let page = store.catalog_project_mappings(identity.id, after, 256)?;

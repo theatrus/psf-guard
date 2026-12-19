@@ -51,10 +51,10 @@ pub async fn forget_calibration_frame(
         crate::server::flat_measure::rigs_of_frames(&conn, std::slice::from_ref(&frame_uuid));
     let outcome = crate::calibration::forget_frame(&mut conn, &frame_uuid).map_err(AppError::db)?;
     // A forgotten frame may have been a peer the others were judged by.
-    crate::server::calibration_quality::request(&state, &ctx.database_path);
+    crate::server::calibration_quality::request(&state, &ctx.key());
     crate::server::flat_measure::queue(
         &state,
-        &ctx.database_path,
+        &ctx.key(),
         crate::calibration::flat_groups::job::Scope::flats(rigs),
     );
     if outcome.frames_removed == 0 {
@@ -86,10 +86,10 @@ pub async fn forget_calibration_frames(
     let outcome =
         crate::calibration::forget_frames(&mut conn, &request.frame_uuids).map_err(AppError::db)?;
     // A forgotten frame may have been a peer the others were judged by.
-    crate::server::calibration_quality::request(&state, &ctx.database_path);
+    crate::server::calibration_quality::request(&state, &ctx.key());
     crate::server::flat_measure::queue(
         &state,
-        &ctx.database_path,
+        &ctx.key(),
         crate::calibration::flat_groups::job::Scope::flats(rigs),
     );
     if outcome.frames_removed == 0 {
@@ -138,7 +138,7 @@ pub async fn set_calibration_validity(
         return Err(AppError::NotFound);
     }
     // What each project's lights get has changed.
-    crate::server::calibration_health::request(&state, &ctx.database_path);
+    crate::server::calibration_health::request(&state, &ctx.key());
     Ok(Json(ApiResponse::success(SetCalibrationValidityResponse {
         updated,
     })))
@@ -200,11 +200,11 @@ pub(crate) fn apply_quality_choice(
         return Err(AppError::NotFound);
     }
     // What each project's lights get has changed.
-    crate::server::calibration_health::request(state, &ctx.database_path);
+    crate::server::calibration_health::request(state, &ctx.key());
     // A flat kept out or let back in changes its session's response.
     crate::server::flat_measure::queue(
         state,
-        &ctx.database_path,
+        &ctx.key(),
         crate::calibration::flat_groups::job::Scope::flats(
             crate::server::flat_measure::rigs_of_frames(&conn, frame_uuids),
         ),
@@ -429,8 +429,8 @@ pub async fn get_calibrated_copies(
     .map_err(|error| AppError::InternalError(format!("counting pairings: {error}")))?
     .map_err(|error| AppError::InternalError(format!("counting pairings: {error:#}")))?;
     Ok(Json(ApiResponse::success(CalibratedCopiesResponse {
-        pair: ctx.pair_calibrated_copies.is_on(),
-        scan_calibrated: ctx.scan_calibrated_copies.is_on(),
+        pair: ctx.settings.pair_calibrated_copies.is_on(),
+        scan_calibrated: ctx.settings.scan_calibrated_copies.is_on(),
         counts,
     })))
 }

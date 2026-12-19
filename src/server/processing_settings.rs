@@ -1,7 +1,7 @@
 //! Shared processing defaults and explicit database overrides. Legacy
 //! registrations retain their choices; newly added databases inherit.
 use super::{
-    handlers::{require_database_management_allowed, require_registry_path},
+    registry_edits::{require_database_management_allowed, require_registry_path},
     state::AppState,
 };
 use crate::db_registry::{DbRegistry, ProcessingDefaults, ProcessingOverrides};
@@ -128,10 +128,16 @@ pub(crate) async fn save(
     // cannot leave live settings older than the saved registry.
     for entry in &registry.databases {
         if let Some(ctx) = state.get_database(&entry.id) {
-            let start = entry.analyze_new_frames && !ctx.analyze_new_frames.is_on();
-            ctx.analyze_new_frames.set(entry.analyze_new_frames);
-            ctx.pair_calibrated_copies.set(entry.pair_calibrated_copies);
-            ctx.scan_calibrated_copies.set(entry.scan_calibrated_copies);
+            let start = entry.analyze_new_frames && !ctx.settings.analyze_new_frames.is_on();
+            ctx.settings
+                .analyze_new_frames
+                .set(entry.analyze_new_frames);
+            ctx.settings
+                .pair_calibrated_copies
+                .set(entry.pair_calibrated_copies);
+            ctx.settings
+                .scan_calibrated_copies
+                .set(entry.scan_calibrated_copies);
             if start {
                 super::quality_arrival::note_arrival(state, &entry.id);
             }
@@ -195,11 +201,13 @@ mod tests {
         assert!(state
             .get_database("legacy")
             .unwrap()
+            .settings
             .pair_calibrated_copies
             .is_on());
         assert!(!state
             .get_database("inherited")
             .unwrap()
+            .settings
             .pair_calibrated_copies
             .is_on());
         save(
@@ -211,6 +219,7 @@ mod tests {
         assert!(state
             .get_database("inherited")
             .unwrap()
+            .settings
             .pair_calibrated_copies
             .is_on());
         // Reset one legacy choice without changing its other explicit values.
@@ -243,11 +252,13 @@ mod tests {
         assert!(!restarted
             .get_database("legacy")
             .unwrap()
+            .settings
             .pair_calibrated_copies
             .is_on());
         assert!(restarted
             .get_database("inherited")
             .unwrap()
+            .settings
             .pair_calibrated_copies
             .is_on());
     }
@@ -320,11 +331,13 @@ mod tests {
         assert!(state
             .get_database("inherited")
             .unwrap()
+            .settings
             .pair_calibrated_copies
             .is_on());
         assert!(!state
             .get_database("inherited")
             .unwrap()
+            .settings
             .scan_calibrated_copies
             .is_on());
     }

@@ -443,7 +443,7 @@ async fn shutdown_interrupts_a_stalled_upload_without_waiting_for_its_timeout() 
         }),
     );
     let (_dir, state, service, job, b, package, artifact, server) = upload_fixture(remote).await;
-    let stop = state.shutdown().clone();
+    let stop = state.shutdown.clone();
     let task = tokio::spawn(async move {
         entered.notified().await;
         stop.begin();

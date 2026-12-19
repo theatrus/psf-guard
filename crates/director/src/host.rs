@@ -14,18 +14,11 @@ use psf_stacking::concurrency::Stop;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 /// A database as the planner reads it.
 pub trait Catalog: Send + Sync + 'static {
-    /// The slug the catalog is served under.
-    fn id(&self) -> &str;
-    /// The name the person gave it.
-    fn name(&self) -> &str;
-    /// The Target Scheduler database file.
-    fn database_path(&self) -> &str;
-    /// Where the catalog's per-image results and caches are kept.
-    fn cache_dir_path(&self) -> &Path;
+    /// The catalog's slug, name, file, folders and connection.
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog;
     /// How the catalog syncs with Target Scheduler, when it does.
     fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync::Settings>;
     /// Where remote clients upload frames, when they may.
@@ -35,8 +28,6 @@ pub trait Catalog: Send + Sync + 'static {
     fn astrometry_evidence(&self) -> &Arc<psf_guard_core::astrometry::AstrometryEvidenceCache>;
     /// Held while files in the image folders are moved or renamed.
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>>;
-    /// The catalog's shared connection, opened again when the file changed.
-    fn db(&self) -> Arc<std::sync::Mutex<rusqlite::Connection>>;
     /// The files in the image folders, from the last scan.
     fn get_directory_tree(
         &self,
@@ -88,17 +79,8 @@ pub struct StackOutput {
 /// A shared catalog is a catalog, so `&Arc<dyn Catalog>` passes where
 /// `&dyn Catalog` is wanted.
 impl<C: Catalog + ?Sized> Catalog for Arc<C> {
-    fn id(&self) -> &str {
-        (**self).id()
-    }
-    fn name(&self) -> &str {
-        (**self).name()
-    }
-    fn database_path(&self) -> &str {
-        (**self).database_path()
-    }
-    fn cache_dir_path(&self) -> &Path {
-        (**self).cache_dir_path()
+    fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
+        (**self).catalog()
     }
     fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync::Settings> {
         (**self).ts_sync()
@@ -114,9 +96,6 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     }
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>> {
         (**self).organization_mutex()
-    }
-    fn db(&self) -> Arc<std::sync::Mutex<rusqlite::Connection>> {
-        (**self).db()
     }
     fn get_directory_tree(
         &self,
@@ -167,6 +146,15 @@ pub trait NightPlanRun: Send + Sync + 'static {
     fn is_latest(&self) -> bool;
 }
 
+impl NightPlanRun for psf_guard_core::job_line::latest::LatestRun<String> {
+    fn stop(&self) -> &Stop {
+        psf_guard_core::job_line::latest::LatestRun::stop(self)
+    }
+    fn is_latest(&self) -> bool {
+        psf_guard_core::job_line::latest::LatestRun::is_latest(self)
+    }
+}
+
 /// What a planning push to a peer did.
 pub struct PlanningPush {
     /// The peer applied the rows.
@@ -183,9 +171,12 @@ pub type UploadAnswer = axum::Json<
 >;
 
 /// The server the planner runs in.
-pub trait Host: Send + Sync + 'static {
-    /// Held while a person's job runs, so background work yields to it.
-    type InteractiveGuard: Send + 'static;
+pub trait Host:
+    psf_guard_core::host::InteractiveWork
+    + psf_guard_core::host::ComputeBudget
+    + psf_guard_core::host::ServerRuntime
+    + psf_guard_core::host::ServerSettings
+{
     /// A night plan computation in the job line.
     type NightPlanRun: NightPlanRun;
 
@@ -197,11 +188,7 @@ pub trait Host: Send + Sync + 'static {
     /// Every database the server serves. The list is read even after a
     /// thread panicked while changing it.
     fn all_databases(&self) -> Vec<Arc<dyn Catalog>>;
-    fn astrometry(&self) -> &Arc<psf_guard_core::astrometry::AstrometryContext>;
-    fn shutdown(&self) -> &Arc<psf_guard_core::shutdown::Shutdown>;
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots;
-    /// Whether this server may add, change and remove databases.
-    fn database_management_allowed(&self) -> bool;
     /// Whether a caller without a session is trusted, as the desktop app is.
     fn anonymous_trusted(&self) -> bool;
     /// Whether the server has sign-in turned on.
@@ -209,8 +196,6 @@ pub trait Host: Send + Sync + 'static {
     /// The owner a setup request acts for, from its session or the trusted
     /// desktop app; `None` when the request has neither.
     fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String>;
-    /// The registry file the server was started with, if any.
-    fn registry_path(&self) -> Option<PathBuf>;
     /// The servers this one is registered with.
     fn registered_peers(&self) -> Vec<psf_guard_core::db_registry::PeerEntry>;
     /// Held while a transfer writes a database, so two never overlap.
@@ -236,19 +221,6 @@ pub trait Host: Send + Sync + 'static {
     /// as `label`. A person's computation holds the interactive guard.
     fn start_night_plan(&self, key: String, label: String, person: bool) -> Self::NightPlanRun;
     fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient;
-    fn worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy;
-    fn lease_workers(
-        &self,
-        priority: psf_stacking::concurrency::Priority,
-        wanted: usize,
-    ) -> psf_stacking::concurrency::WorkerLease;
-    fn begin_named_interactive_job(&self, name: impl Into<String>) -> Self::InteractiveGuard;
-    fn wait_for_interactive_work_unless(
-        &self,
-        nap: Duration,
-        stop: impl Fn() -> bool,
-        note: impl FnMut(Option<&str>),
-    ) -> bool;
     /// Exchange a rig's flat captures and decisions with the flat history
     /// of database `slug`: how many records it received and acknowledged,
     /// and the decisions it made and retired.
@@ -317,7 +289,6 @@ pub trait Host: Send + Sync + 'static {
 /// A shared host is a host, so a helper that takes `&S` takes the
 /// `&Arc<S>` a route holds.
 impl<H: Host> Host for Arc<H> {
-    type InteractiveGuard = H::InteractiveGuard;
     type NightPlanRun = H::NightPlanRun;
 
     fn director(&self) -> Option<&Arc<Service>> {
@@ -329,17 +300,8 @@ impl<H: Host> Host for Arc<H> {
     fn all_databases(&self) -> Vec<Arc<dyn Catalog>> {
         (**self).all_databases()
     }
-    fn astrometry(&self) -> &Arc<psf_guard_core::astrometry::AstrometryContext> {
-        (**self).astrometry()
-    }
-    fn shutdown(&self) -> &Arc<psf_guard_core::shutdown::Shutdown> {
-        (**self).shutdown()
-    }
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots {
         (**self).storage_roots()
-    }
-    fn database_management_allowed(&self) -> bool {
-        (**self).database_management_allowed()
     }
     fn anonymous_trusted(&self) -> bool {
         (**self).anonymous_trusted()
@@ -349,9 +311,6 @@ impl<H: Host> Host for Arc<H> {
     }
     fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String> {
         (**self).setup_owner(headers)
-    }
-    fn registry_path(&self) -> Option<PathBuf> {
-        (**self).registry_path()
     }
     fn registered_peers(&self) -> Vec<psf_guard_core::db_registry::PeerEntry> {
         (**self).registered_peers()
@@ -386,27 +345,6 @@ impl<H: Host> Host for Arc<H> {
     }
     fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient {
         (**self).forecast_client()
-    }
-    fn worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy {
-        (**self).worker_policy()
-    }
-    fn lease_workers(
-        &self,
-        priority: psf_stacking::concurrency::Priority,
-        wanted: usize,
-    ) -> psf_stacking::concurrency::WorkerLease {
-        (**self).lease_workers(priority, wanted)
-    }
-    fn begin_named_interactive_job(&self, name: impl Into<String>) -> Self::InteractiveGuard {
-        (**self).begin_named_interactive_job(name)
-    }
-    fn wait_for_interactive_work_unless(
-        &self,
-        nap: Duration,
-        stop: impl Fn() -> bool,
-        note: impl FnMut(Option<&str>),
-    ) -> bool {
-        (**self).wait_for_interactive_work_unless(nap, stop, note)
     }
     fn flat_history_exchange(
         &self,

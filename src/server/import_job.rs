@@ -19,12 +19,12 @@
 //! connection never waits behind a long import), then `complete` or
 //! `error`.
 //!
-//! [`CatalogJobs`]: crate::server::job_line::catalog::CatalogJobs
+//! [`CatalogJobs`]: crate::job_line::catalog::CatalogJobs
 
 use crate::commands::import::{ImportOptions, ImportOutcome};
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use serde::Serialize;
 use std::sync::{Arc, RwLock};
@@ -222,7 +222,7 @@ impl CatalogWork for Imports {
     fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<ImportRun> {
         match queue.pending.take() {
             Some(run) => {
-                queue.current = Some((Arc::clone(&run.ctx.import_job), run.claim));
+                queue.current = Some((Arc::clone(&run.ctx.jobs.import_job), run.claim));
                 Step::Run(run)
             }
             None => {
@@ -233,7 +233,7 @@ impl CatalogWork for Imports {
     }
 
     fn run(state: &Arc<AppState>, _: &str, _: &CatalogJob<Self>, run: ImportRun, stop: &Stop) {
-        crate::server::handlers::run_import(state, run, stop);
+        crate::server::import_run::run_import(state, run, stop);
     }
 
     fn has_work(queue: &Queue) -> bool {
@@ -245,7 +245,7 @@ impl CatalogWork for Imports {
             queue
                 .pending
                 .take()
-                .map(|run| (Arc::clone(&run.ctx.import_job), run.claim))
+                .map(|run| (Arc::clone(&run.ctx.jobs.import_job), run.claim))
         });
         if let Some((store, claim)) = failed {
             finish(
@@ -260,7 +260,7 @@ impl CatalogWork for Imports {
 /// Stop the database's import: a preview, or a run that writes, which
 /// rolls back. False when none runs.
 pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
-    let progress = progress_snapshot(&ctx.import_job);
+    let progress = progress_snapshot(&ctx.jobs.import_job);
     if !progress.running {
         return false;
     }
@@ -270,13 +270,13 @@ pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
             .previews
             .stop(crate::server::previews::PreviewKind::Import, &ctx.id);
     }
-    match state.jobs.catalogs.imports.existing(&ctx.id) {
+    match state.jobs.catalogs.imports.existing(&ctx.key()) {
         Some(job) => {
             job.stop(|queue| {
                 // A run its runner has not taken yet never starts.
                 if let Some(run) = queue.pending.take() {
                     finish(
-                        &run.ctx.import_job,
+                        &run.ctx.jobs.import_job,
                         run.claim,
                         Some("The import stopped before it started.".into()),
                     );

@@ -3,6 +3,7 @@
 //! build made.
 
 use super::*;
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 
 /// Whether every channel reached a state the job cannot improve on. A channel
@@ -43,7 +44,7 @@ pub(super) fn reference_anchors<S: StackHost>(
     groups: &[PreparedGroup],
     peers: &[PreparedFrame],
 ) -> HashMap<usize, Option<(bool, &'static str)>> {
-    let Some(ctx) = state.get_database(database_id) else {
+    let Some(ctx) = state.catalog(database_id) else {
         return HashMap::new();
     };
     let orient = |reference: &PreparedFrame| {
@@ -85,7 +86,7 @@ pub(super) fn reference_anchors<S: StackHost>(
 /// the WCS in its header. Only the reference choice reads it; registration
 /// still measures every frame from its pixels.
 pub(super) fn solved_orientation(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     frame: &PreparedFrame,
 ) -> Option<reference::Orientation> {
     let (wcs, _) = cached_or_embedded_wcs(ctx, frame, &[]).or_else(|| {
@@ -116,7 +117,7 @@ pub(super) fn choose_references<S: StackHost>(
         ..
     } = *job;
     let rotation_margin_degrees = job.method.reference_rotation_margin_degrees;
-    let ctx = state.get_database(database_id);
+    let ctx = state.catalog(database_id);
     for group in groups
         .iter_mut()
         .filter(|group| group.frames.len() >= 2 && !group.mosaic)
@@ -338,7 +339,7 @@ pub(super) fn publish_build<S: StackHost>(state: &Arc<S>, output: BuildOutput) {
     if let Some(job) = state.stack_previews().get(&job_id)
         && (job.state == StackJobState::Completed
             || (job.state == StackJobState::Cancelled && !job.automatic))
-        && let Some(ctx) = state.get_database(&database_id)
+        && let Some(ctx) = state.catalog(&database_id)
         // A stopped build's finished channels are not the person's to
         // process now: Stop all must not start RC-Astro.
         && let Err(error) = persist_latest_and_reapply(
@@ -357,7 +358,7 @@ pub(super) fn publish_build<S: StackHost>(state: &Arc<S>, output: BuildOutput) {
     // work, and the next build or a cache hit composes what is due.
     if let Some(job) = state.stack_previews().get(&job_id)
         && matches!(job.state, StackJobState::Completed | StackJobState::Failed)
-        && let Some(ctx) = state.get_database(&database_id)
+        && let Some(ctx) = state.catalog(&database_id)
     {
         automatic::compose_colors_after(state, &ctx, &job);
         // The project's Studio pictures the server has rendered are
@@ -447,17 +448,18 @@ pub(super) fn run_group<S: StackHost>(
     );
     log_excluded_frames(state, job_id, group.index);
     let ctx = state
-        .get_database(database_id)
+        .catalog(database_id)
         .ok_or_else(|| format!("Database {database_id} is no longer configured"))?;
     // Through the shared opener, so this connection gets the same busy
     // timeout as every other and the same in-place upgrade of PSF Guard's
     // tables. Opening it raw is how a stack came to read a catalog whose
     // calibration tables predated a column the query names.
-    let calibration_conn =
-        crate::scheduler_connection::open_scheduler_connection(&ctx.database_path)
-            .map_err(|error| format!("Opening calibration catalog: {error}"))?;
+    let calibration_conn = crate::scheduler_connection::open_scheduler_connection(
+        ctx.catalog().database_path.as_str(),
+    )
+    .map_err(|error| format!("Opening calibration catalog: {error}"))?;
     let directory_tree = ctx
-        .get_directory_tree()
+        .directory_tree()
         .map_err(|error| format!("Indexing calibration folders: {error}"))?;
     // Building a night of masters is minutes of work, so the stop flag reaches
     // between them too. The plan partitions a multi-night group into
@@ -616,7 +618,7 @@ pub(super) fn run_group<S: StackHost>(
         maps: stack_maps_path(stack_root, job_id, group.index),
         checkpoint_context: place.context_path(),
         checkpoint_manifest: place.manifest_path(),
-        scratch: crate::server::storage::stack_scratch(stack_root),
+        scratch: psf_stacking::hosted::stack_scratch(stack_root),
         mosaic_scratch: stack_dir(stack_root, job_id),
     };
     // What the card lists before the stack begins, such as the frames the
@@ -991,7 +993,7 @@ impl<S: StackHost> integrate::ChannelEvents for CardEvents<'_, S> {
 /// neutral.
 pub(super) fn render_group_previews<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     stack_root: &FsPath,
     job_id: &str,
     group_index: usize,
@@ -1051,14 +1053,14 @@ pub(super) fn render_group_previews<S: StackHost>(
 /// a caller that only wants to know which way up the frame is does not pay for
 /// a plate solve.
 pub(super) fn cached_or_embedded_wcs(
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     reference: &PreparedFrame,
     headers: &[(String, seiza_fits::HeaderValue)],
 ) -> Option<(seiza::Wcs, String)> {
     if let Some(solution) = ctx
-        .astrometry_evidence
+        .astrometry_evidence()
         .evidence_for_source(
-            &ctx.cache_dir_path,
+            ctx.catalog().cache_dir_path.as_path(),
             reference.image_id,
             reference.expected_target,
         )
@@ -1088,7 +1090,7 @@ pub(super) fn cached_or_embedded_wcs(
 /// headers, across the reference's plate solution.
 fn place_comet<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     group: &mut PreparedGroup,
 ) -> Result<(), String> {
     let Some(name) = group.comet.as_ref().map(|comet| comet.name.clone()) else {
@@ -1135,7 +1137,7 @@ fn place_comet<S: StackHost>(
 
 pub(super) fn resolve_stack_wcs<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     reference: &PreparedFrame,
     headers: &[(String, seiza_fits::HeaderValue)],
 ) -> Result<(seiza::Wcs, String), String> {

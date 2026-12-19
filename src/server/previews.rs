@@ -9,7 +9,7 @@ use axum::extract::{Path, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::server::job_line::latest::{LatestRequests, RunningPreview};
+use crate::job_line::latest::{LatestRequests, RunningPreview};
 use crate::server::state::AppState;
 use psf_guard_api::response::ApiResponse;
 

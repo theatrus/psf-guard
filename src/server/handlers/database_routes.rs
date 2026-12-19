@@ -16,56 +16,6 @@ pub async fn list_databases(
     Ok(Json(ApiResponse::success(summaries)))
 }
 
-/// Load the registry, let `change` edit it, and save it. The registry write
-/// lock is held throughout, so two settings saves never lose one another's
-/// edit. An error from `change` saves nothing.
-pub(crate) async fn update_registry<T>(
-    state: &AppState,
-    change: impl FnOnce(&mut crate::db_registry::DbRegistry) -> Result<T, AppError>,
-) -> Result<T, AppError> {
-    let path = require_registry_path(state)?;
-    let _registry_guard = state.registry.write.lock().await;
-    let mut registry = crate::db_registry::DbRegistry::load_or_init(&path)
-        .map_err(|error| AppError::InternalError(error.to_string()))?;
-    let value = change(&mut registry)?;
-    registry
-        .save(&path)
-        .map_err(|error| AppError::InternalError(error.to_string()))?;
-    Ok(value)
-}
-
-pub(crate) fn require_registry_path(state: &AppState) -> Result<std::path::PathBuf, AppError> {
-    state.registry.path.read().unwrap().clone().ok_or_else(|| {
-        AppError::BadRequest(
-            "database registry persistence is not configured for this server".into(),
-        )
-    })
-}
-
-/// Gate for endpoints that let a caller name a server filesystem path:
-/// registry CRUD, database creation, local export, and folder import. Those
-/// requests choose which files the server reads and writes, so anyone
-/// reachable over the network could otherwise register an arbitrary path and
-/// read it back through the normal API.
-///
-/// Bulk target merges and exposure moves also require this opt-in. Ordinary
-/// grading, scheduler field edits, exposure plans, and sync do not: those
-/// touch only data the operator already pointed the server at.
-pub(in crate::server) fn require_database_management_allowed(
-    state: &AppState,
-) -> Result<(), AppError> {
-    if state.access.database_management_allowed() {
-        Ok(())
-    } else {
-        Err(AppError::Forbidden(
-            "database management is disabled on this server. Restart the server \
-            with --allow-database-management to register or change databases, \
-            or to name server folders for imports, exports, storage or PixInsight."
-                .into(),
-        ))
-    }
-}
-
 /// A project's name for display. The old behavior prefixed EVERY project
 /// with its profile id whenever two profiles existed — and scheduler
 /// databases carry no friendly profile names, so users saw their projects
@@ -89,22 +39,25 @@ pub(super) fn summary_of(
     ctx: &crate::server::database_context::DatabaseContext,
 ) -> DatabaseSummary {
     DatabaseSummary {
-        ts_sync: ctx.ts_sync.clone(),
+        ts_sync: ctx.settings.ts_sync.clone(),
         id: ctx.id.clone(),
         name: ctx.name.clone(),
         database_path: ctx.database_path.clone(),
         image_directories: ctx.image_dirs.clone(),
         remote_image_upload: remote_image_upload_summary(ctx, &state.remote.sync_contacts),
         export_directory: ctx
+            .settings
             .export_dir
             .as_ref()
             .map(|path| path.to_string_lossy().into_owned()),
         process_directory: ctx
+            .settings
             .process_dir
             .as_ref()
             .map(|path| path.to_string_lossy().into_owned()),
-        autoimport: ctx.autoimport.clone(),
-        scan_rules: (ctx.scan_rules != Default::default()).then(|| ctx.scan_rules.clone()),
+        autoimport: ctx.settings.autoimport.clone(),
+        scan_rules: (ctx.settings.scan_rules != Default::default())
+            .then(|| ctx.settings.scan_rules.clone()),
     }
 }
 
@@ -112,7 +65,7 @@ pub(super) fn remote_image_upload_summary(
     ctx: &crate::server::database_context::DatabaseContext,
     contacts: &crate::sync_plugin::SyncContacts,
 ) -> RemoteImageUploadSummary {
-    let config = ctx.remote_image_upload.as_ref();
+    let config = ctx.settings.remote_image_upload.as_ref();
     let mut contacts = contacts.for_catalog(&ctx.id);
     let directory_layout = config.and_then(|config| config.directory_layout.as_ref());
     RemoteImageUploadSummary {
@@ -375,10 +328,10 @@ pub async fn add_database_route(
     let _ = ctx.ensure_cache_available();
     // Grade its calibration frames and judge its projects, as at start, and
     // measure the flats it has not measured.
-    crate::server::calibration_quality::request(&state, &ctx.database_path);
+    crate::server::calibration_quality::request(&state, &ctx.key());
     crate::server::flat_measure::queue(
         &state,
-        &ctx.database_path,
+        &ctx.key(),
         crate::calibration::flat_groups::job::Scope::everything(),
     );
 
@@ -463,7 +416,7 @@ pub async fn update_database_route(
     let _ = new_ctx.ensure_cache_available();
     // Lights may be found elsewhere, or found at last.
     if previous_entry.image_dirs != entry.image_dirs {
-        crate::server::calibration_health::request(&state, &new_ctx.database_path);
+        crate::server::calibration_health::request(&state, &new_ctx.key());
     }
 
     Ok(Json(ApiResponse::success(summary_of(&state, &new_ctx))))
@@ -1082,6 +1035,6 @@ pub async fn create_database_route(
 
     Ok(Json(ApiResponse::success(CreateDatabaseResponse {
         database: summary_of(&state, &ctx),
-        import: crate::server::import_job::progress_snapshot(&ctx.import_job),
+        import: crate::server::import_job::progress_snapshot(&ctx.jobs.import_job),
     })))
 }

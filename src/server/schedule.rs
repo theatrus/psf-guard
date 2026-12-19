@@ -11,7 +11,7 @@
 //! The work a run starts belongs on the job machinery: a run decides what
 //! is due and asks a catalog job or a line for it.
 
-use crate::server::job_line::LineHost;
+use crate::job_line::LineHost;
 #[cfg(test)]
 use crate::server::state::AppState;
 use std::future::Future;

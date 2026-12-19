@@ -69,8 +69,8 @@ more than a click gets.
 | A quiet moment | `AppState::interactive_quiet_for()`: how long no person's work has run, as automatic stack refreshes wait `RESUME_QUIET` (30 s) before they resume |
 | Holding a stop until a write commits | `state.shutdown.hold(what)` |
 | The job line | `GET /api/jobs` (`src/server/jobs.rs`) builds every row; `useHeaderActivity.ts` polls it and `activityItems.ts` maps each row to the header's item |
-| Work on a worker | `Workers::board` (`src/server/workers/`): a job submits a task and waits on its ticket on its own thread. This server's own worker claims tasks on one long-lived thread, `worker-this-server`, the one exception to one thread per job: it runs an external tool, such as rc-astro, or the noise model on leased threads, while the job's thread waits. See [Remote workers](remote-workers.md) |
-| A check a person asks one computer for | `server/workers/license.rs`: the POST returns at once, one runner thread per check, a row in the job line with no result, Stop, and a second start for the same computer joins the running check. A worker answers on its side connection, not through the board |
+| Work on a worker | `Workers::board` (`crates/core/src/workers/`): a job submits a task and waits on its ticket on its own thread. This server's own worker claims tasks on one long-lived thread, `worker-this-server`, the one exception to one thread per job: it runs an external tool, such as rc-astro, or the noise model on leased threads, while the job's thread waits. See [Remote workers](remote-workers.md) |
+| A check a person asks one computer for | `crates/core/src/workers/license.rs`: the POST returns at once, one runner thread per check, a row in the job line with no result, Stop, and a second start for the same computer joins the running check. A worker answers on its side connection, not through the board |
 
 ## The job line
 
@@ -177,7 +177,7 @@ paused, waits. Scan errors keep their own note above the list.
 ## A minimal job
 
 A job with one runner per catalog implements `CatalogWork`
-(`src/server/job_line/catalog.rs`) and stores its jobs in a
+(`crates/core/src/job_line/catalog.rs`) and stores its jobs in a
 `CatalogJobs`. Modelled on `src/server/flat_measure.rs`:
 
 ```rust
@@ -212,10 +212,10 @@ impl CatalogWork for MyJob {
 static JOBS: CatalogJobs<MyJob> = CatalogJobs::new();
 
 /// Called by a trigger (an import, a sync, a setting). Never does the work.
-pub fn queue(state: &Arc<AppState>, path: &str, scope: Scope) {
+pub fn queue(state: &Arc<AppState>, catalog: &CatalogKey, scope: Scope) {
     // Starts the catalog's runner thread unless one exists; a running one
     // reads the merged scope at its next step.
-    JOBS.request(state, path, |queue| queue.merge(scope));
+    JOBS.request(state, catalog, |queue| queue.merge(scope));
 }
 
 fn step(state: &AppState, job: &CatalogJob<MyJob>, frame: &Frame, priority: Priority) {
@@ -232,6 +232,14 @@ fn step(state: &AppState, job: &CatalogJob<MyJob>, frame: &Frame, priority: Prio
     }
 }
 ```
+
+A job for one catalog is keyed by the catalog's `CatalogKey`
+(`crates/core/src/catalog.rs`, `DatabaseContext::key`): the normalized
+path of its database file. Every context on the file then shares the job
+and its pause, and `run` receives the key as the `&str` the registry
+stores; `CatalogKey::from_registry` turns it back into a key. Alerts and
+arrivals are still keyed by the catalog's slug, and a few jobs that are
+one per server use a fixed key.
 
 `CatalogJobs` resets the runner state when the thread panics or cannot
 start, gives each item a fresh `Stop` that `CatalogJob::stop` and
@@ -407,7 +415,7 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
   need computing, so the start route only checks that the target exists
   and returns at once.
 - Calibration grading also waits on `CatalogJobs` for remote uploads to
-  pause ([`Settling`](../../src/server/job_line/catalog.rs)) before its
+  pause ([`Settling`](../../crates/core/src/job_line/catalog.rs)) before its
   pass, and counts as busy meanwhile, so flat measuring waits for it.
 - The scan of newly arrived frames (`quality_arrival.rs`) is one job per
   database: arrivals settle for two minutes, then the job queues the

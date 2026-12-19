@@ -17,21 +17,25 @@ use super::{
     TargetSources, COLOR_CHANNEL_TOOLS_VERSION, SEIZA_BACKGROUND_VERSION,
     STACK_COLOR_CACHE_VERSION,
 };
+use crate::server::stack_preview::catalog::StackCatalog;
 use psf_guard_api::error::AppError;
 use psf_studio_core::color::{classify_filter, StackColorRole};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path as FsPath;
 
 pub(in crate::server::stack_preview) fn load_latest_stacks(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
 ) -> Result<LatestStackPreviews, AppError> {
-    match std::fs::read(super::super::latest_path(&ctx.stack_root, project_id)) {
+    match std::fs::read(super::super::latest_path(
+        ctx.catalog().stack_root.as_path(),
+        project_id,
+    )) {
         Ok(bytes) => {
             let latest: LatestStackPreviews = serde_json::from_slice(&bytes).map_err(|error| {
                 AppError::InternalError(format!("Invalid latest stack preview index: {error}"))
             })?;
-            if latest.database_id != ctx.id || latest.project_id != project_id {
+            if latest.database_id != ctx.catalog().id.as_str() || latest.project_id != project_id {
                 return Err(AppError::NotFound);
             }
             let mut latest = super::super::current_project_latest_stacks(ctx, project_id, latest)?;
@@ -47,7 +51,7 @@ pub(in crate::server::stack_preview) fn load_latest_stacks(
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(LatestStackPreviews {
             schema_version: 1,
-            database_id: ctx.id.clone(),
+            database_id: ctx.catalog().id.clone(),
             project_id,
             updated_unix_seconds: 0,
             groups: super::super::wbpp_stacks::load_index(ctx, project_id).groups,
@@ -59,16 +63,19 @@ pub(in crate::server::stack_preview) fn load_latest_stacks(
 }
 
 pub(super) fn load_latest_colors(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
 ) -> Result<LatestStackColorPreviews, AppError> {
-    match std::fs::read(latest_color_path(&ctx.stack_root, project_id)) {
+    match std::fs::read(latest_color_path(
+        ctx.catalog().stack_root.as_path(),
+        project_id,
+    )) {
         Ok(bytes) => {
             let latest: LatestStackColorPreviews =
                 serde_json::from_slice(&bytes).map_err(|error| {
                     AppError::InternalError(format!("Invalid latest color preview index: {error}"))
                 })?;
-            if latest.database_id != ctx.id || latest.project_id != project_id {
+            if latest.database_id != ctx.catalog().id.as_str() || latest.project_id != project_id {
                 return Err(AppError::NotFound);
             }
             Ok(current_latest_colors(latest))
@@ -76,7 +83,7 @@ pub(super) fn load_latest_colors(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok(LatestStackColorPreviews {
                 schema_version: 1,
-                database_id: ctx.id.clone(),
+                database_id: ctx.catalog().id.clone(),
                 project_id,
                 updated_unix_seconds: 0,
                 jobs: Vec::new(),
@@ -89,7 +96,7 @@ pub(super) fn load_latest_colors(
 }
 
 pub(in crate::server::stack_preview) fn retained_calibration_source(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     job_id: &str,
     revision: &str,
@@ -98,7 +105,7 @@ pub(in crate::server::stack_preview) fn retained_calibration_source(
         .jobs
         .into_iter()
         .find(|job| {
-            job.database_id == ctx.id
+            job.database_id == ctx.catalog().id.as_str()
                 && job.project_id == project_id
                 && job.job_id == job_id
                 && job.artifact_revision == revision
@@ -321,7 +328,7 @@ fn outdated_channel_tools(job: &StackColorJob) -> Option<&'static str> {
 /// project's latest stacks.
 #[cfg(test)]
 pub(in crate::server::stack_preview) fn outdated_reason(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     astrometry: &crate::astrometry::AstrometryContext,
     job: &StackColorJob,
 ) -> Result<Option<String>, AppError> {
@@ -347,13 +354,14 @@ pub(in crate::server::stack_preview) fn write_placeholder_artifacts(
 }
 
 pub(super) fn color_job_outdated_reason(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     astrometry: &crate::astrometry::AstrometryContext,
     job: &StackColorJob,
     latest: &LatestStackPreviews,
 ) -> Result<Option<String>, AppError> {
     if (job.automatic_palette || job.stars == Some(narrowband::ColorStars::Automatic))
-        && let Some(target) = collect_sources(&ctx.stack_root, latest).get(&job.target_id)
+        && let Some(target) =
+            collect_sources(ctx.catalog().stack_root.as_path(), latest).get(&job.target_id)
         && job.narrowband_resolution.as_ref().is_some_and(|resolved| {
             resolved.available_sources != narrowband::available_sources(target)
         })
@@ -379,8 +387,12 @@ pub(super) fn color_job_outdated_reason(
     }
     if !job.sources.iter().all(|source| {
         source_is_current(source, job.target_id, latest)
-            && super::super::fits_path(&ctx.stack_root, &source.job_id, source.group_index)
-                .is_file()
+            && super::super::fits_path(
+                ctx.catalog().stack_root.as_path(),
+                &source.job_id,
+                source.group_index,
+            )
+            .is_file()
     }) {
         return Ok(Some("one or more source channel stacks changed".into()));
     }
@@ -388,7 +400,7 @@ pub(super) fn color_job_outdated_reason(
         .processing
         .as_ref()
         .is_some_and(|processing| processing.input_processing == ColorInputProcessing::Channels)
-        && channel_card_processing(&ctx.stack_root, &job.sources)?
+        && channel_card_processing(ctx.catalog().stack_root.as_path(), &job.sources)?
             != job.followed_channel_processing
     {
         return Ok(Some(
@@ -423,7 +435,7 @@ pub(super) fn color_job_outdated_reason(
             ));
         }
     }
-    if !color_job_artifacts_exist(&ctx.stack_root, job) {
+    if !color_job_artifacts_exist(ctx.catalog().stack_root.as_path(), job) {
         return Ok(Some("a cached color artifact is missing".into()));
     }
     Ok(None)

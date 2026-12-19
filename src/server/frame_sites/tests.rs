@@ -59,13 +59,27 @@ fn the_watch_starts_no_runner_for_a_paused_job() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 1);
     let state = test_state();
-    assert!(job(&state, &path).pause());
-    nudge(&state, &path);
-    assert!(!job(&state, &path).queue().has_runner());
-    assert_eq!(status(&state, &path).state, "paused");
-    assert!(state.jobs.catalogs.frame_sites.resume(&state, &path));
+    assert!(job(&state, &crate::catalog::CatalogKey::of(&path)).pause());
+    nudge(&state, &crate::catalog::CatalogKey::of(&path));
+    assert!(!job(&state, &crate::catalog::CatalogKey::of(&path))
+        .queue()
+        .has_runner());
+    assert_eq!(
+        status(&state, &crate::catalog::CatalogKey::of(&path)).state,
+        "paused"
+    );
+    assert!(state
+        .jobs
+        .catalogs
+        .frame_sites
+        .resume(&state, &crate::catalog::CatalogKey::of(&path)));
     wait_until("the pass ran after Resume", || {
-        !job(&state, &path).queue().has_runner() && status(&state, &path).last.is_some()
+        !job(&state, &crate::catalog::CatalogKey::of(&path))
+            .queue()
+            .has_runner()
+            && status(&state, &crate::catalog::CatalogKey::of(&path))
+                .last
+                .is_some()
     });
 }
 
@@ -75,15 +89,15 @@ fn the_watch_starts_no_runner_for_a_paused_job() {
 fn the_status_says_when_another_pass_waits() {
     let state = test_state();
     let path = "/next-pass/frame-sites.sqlite";
-    let job = job(&state, path);
+    let job = job(&state, &crate::catalog::CatalogKey::of(path));
     job.queue().running = true;
-    assert!(!status(&state, path).next_pass);
+    assert!(!status(&state, &crate::catalog::CatalogKey::of(path)).next_pass);
     job.queue().add(Instant::now());
-    let running = status(&state, path);
+    let running = status(&state, &crate::catalog::CatalogKey::of(path));
     assert_eq!(running.state, "running");
     assert!(running.next_pass);
     job.queue().running = false;
-    let queued = status(&state, path);
+    let queued = status(&state, &crate::catalog::CatalogKey::of(path));
     assert_eq!(queued.state, "queued");
     assert!(!queued.next_pass, "only behind a pass under way");
     job.queue().pending = false;
@@ -149,7 +163,12 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
         std::fs::rename(file, away.join(file.file_name().unwrap())).unwrap();
     }
     job.queue().running = true;
-    run_logged(&state, &path, &job, &Stop::new());
+    run_logged(
+        &state,
+        &crate::catalog::CatalogKey::of(&path),
+        &job,
+        &Stop::new(),
+    );
     let last = job.status().clone();
     assert!(last.last.as_ref().unwrap().volume_away);
     assert!(last.last_error.is_some());
@@ -173,7 +192,12 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
         std::fs::rename(away.join(file.file_name().unwrap()), file).unwrap();
     }
     job.queue().running = true;
-    run_logged(&state, &path, &job, &Stop::new());
+    run_logged(
+        &state,
+        &crate::catalog::CatalogKey::of(&path),
+        &job,
+        &Stop::new(),
+    );
     let done = job.status().clone();
     let outcome = done.last.unwrap();
     assert_eq!((outcome.clocked, outcome.volume_away), (3, false));
@@ -181,9 +205,11 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
     assert_eq!(done.last_error, None);
     assert_eq!(job.queue().attempts, 0);
     // Its rig went to flat measuring, which waits for grading.
-    assert!(!crate::server::flat_measure::status(&state, &path)
-        .rigs
-        .is_empty());
+    assert!(
+        !crate::server::flat_measure::status(&state, &crate::catalog::CatalogKey::of(&path))
+            .rigs
+            .is_empty()
+    );
 }
 
 fn wait_until(what: &str, done: impl Fn() -> bool) {
@@ -204,21 +230,29 @@ fn the_runner_exits_when_idle_and_starts_again_on_request() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 2);
     let state = test_state();
-    queue(&state, &path);
-    assert!(job(&state, &path).queue().has_runner());
+    queue(&state, &crate::catalog::CatalogKey::of(&path));
+    assert!(job(&state, &crate::catalog::CatalogKey::of(&path))
+        .queue()
+        .has_runner());
     wait_until("the runner never let go", || {
-        !job(&state, &path).queue().has_runner()
+        !job(&state, &crate::catalog::CatalogKey::of(&path))
+            .queue()
+            .has_runner()
     });
-    let done = status(&state, &path);
+    let done = status(&state, &crate::catalog::CatalogKey::of(&path));
     assert_eq!(done.state, "idle");
     assert_eq!(done.last.unwrap().clocked, 2);
-    queue(&state, &path);
+    queue(&state, &crate::catalog::CatalogKey::of(&path));
     assert!(
-        job(&state, &path).queue().has_runner(),
+        job(&state, &crate::catalog::CatalogKey::of(&path))
+            .queue()
+            .has_runner(),
         "a new request starts a runner"
     );
     wait_until("the second runner never let go", || {
-        !job(&state, &path).queue().has_runner()
+        !job(&state, &crate::catalog::CatalogKey::of(&path))
+            .queue()
+            .has_runner()
     });
 }
 
@@ -228,13 +262,17 @@ fn the_runner_ends_with_the_server() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 1);
     let state = test_state();
-    queue(&state, &path);
+    queue(&state, &crate::catalog::CatalogKey::of(&path));
     state.shutdown.begin();
     wait_until("the runner outlived the server", || {
-        !job(&state, &path).queue().has_runner()
+        !job(&state, &crate::catalog::CatalogKey::of(&path))
+            .queue()
+            .has_runner()
     });
-    queue(&state, &path);
-    assert!(!job(&state, &path).queue().has_runner());
+    queue(&state, &crate::catalog::CatalogKey::of(&path));
+    assert!(!job(&state, &crate::catalog::CatalogKey::of(&path))
+        .queue()
+        .has_runner());
 }
 
 /// When the runner thread fails, the status shows an error and no pass is
@@ -268,7 +306,12 @@ fn a_pause_during_a_pass_runs_it_again_at_resume() {
     job.queue().running = true;
     let paused = Stop::new();
     paused.request();
-    run_logged(&state, &path, &job, &paused);
+    run_logged(
+        &state,
+        &crate::catalog::CatalogKey::of(&path),
+        &job,
+        &paused,
+    );
     assert_eq!(job.status().last.as_ref().unwrap().done, 0);
     let queue = job.queue();
     assert!(!queue.running && queue.pending, "the pass waits for Resume");

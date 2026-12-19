@@ -1306,7 +1306,7 @@ fn keep_in_step(a: &Activated) -> std::path::PathBuf {
         a.f._dir.path().join("cache"),
     )
     .unwrap();
-    context.ts_sync = Some(crate::ts_sync::Settings {
+    context.settings.ts_sync = Some(crate::ts_sync::Settings {
         source_path: source.to_string_lossy().into(),
         writeback: false,
         on_open: false,
@@ -1589,7 +1589,9 @@ async fn a_rig_near_dusk_gets_its_plan_for_tonight_once() {
     let memory = state
         .get_database("rig")
         .unwrap()
-        .cache_dir_path()
+        .catalog()
+        .cache_dir_path
+        .as_path()
         .join("alerts-tonights-plan.json");
     let kept: Value = serde_json::from_slice(&std::fs::read(&memory).unwrap()).unwrap();
     assert!(kept["sent"][a.rig.to_string()].is_string(), "{kept}");

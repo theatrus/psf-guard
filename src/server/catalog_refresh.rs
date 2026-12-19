@@ -9,14 +9,14 @@
 //! A request while the same refresh is queued adds nothing; one asked for
 //! while it runs runs once more after it.
 //!
-//! [`CatalogJobs`]: crate::server::job_line::catalog::CatalogJobs
+//! [`CatalogJobs`]: crate::job_line::catalog::CatalogJobs
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use crate::concurrency::Stop;
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 
 /// A database's cache refreshes as a job with one runner per database.
@@ -73,7 +73,8 @@ impl CatalogWork for CatalogRefresh {
                 Ok(runtime) => runtime.block_on(ctx.run_cache_refresh()),
                 Err(_) => {
                     tracing::warn!("No async runtime to refresh the caches of db={} on", ctx.id);
-                    ctx.file_check_cache
+                    ctx.files
+                        .file_check_cache
                         .write()
                         .unwrap()
                         .mark_refresh_completed();
@@ -94,7 +95,8 @@ impl CatalogWork for CatalogRefresh {
             .into_iter()
             .flatten()
         {
-            ctx.file_check_cache
+            ctx.files
+                .file_check_cache
                 .write()
                 .unwrap()
                 .mark_refresh_completed();
@@ -111,12 +113,16 @@ pub(crate) fn request(state: &Arc<AppState>, ctx: &DatabaseContext, refresh: Ref
         .jobs
         .catalogs
         .catalog_refresh
-        .request(state, &ctx.id, |queue| match refresh {
+        .request(state, &ctx.key(), |queue| match refresh {
             Refresh::Files => {
                 if let Some(replaced) = queue.files.replace(ctx.clone())
-                    && !Arc::ptr_eq(&replaced.file_check_cache, &ctx.file_check_cache)
+                    && !Arc::ptr_eq(
+                        &replaced.files.file_check_cache,
+                        &ctx.files.file_check_cache,
+                    )
                 {
                     replaced
+                        .files
                         .file_check_cache
                         .write()
                         .unwrap()
@@ -140,7 +146,11 @@ mod tests {
         let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
         let old = DatabaseContext::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
         let new = DatabaseContext::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
-        new.file_check_cache.write().unwrap().mark_refresh_started();
+        new.files
+            .file_check_cache
+            .write()
+            .unwrap()
+            .mark_refresh_started();
         let mut queue = Queue {
             files: Some(new.clone()),
             tree: Some(old.clone()),
@@ -149,7 +159,10 @@ mod tests {
         let next = |queue: &mut Queue| CatalogRefresh::next(&state, "db", queue, Instant::now());
         match next(&mut queue) {
             Step::Run(Item::Files(ctx)) => {
-                assert!(Arc::ptr_eq(&ctx.file_check_cache, &new.file_check_cache))
+                assert!(Arc::ptr_eq(
+                    &ctx.files.file_check_cache,
+                    &new.files.file_check_cache
+                ))
             }
             _ => panic!("the files refresh runs first"),
         }
@@ -165,14 +178,14 @@ mod tests {
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         let ctx = state.all_databases().remove(0);
-        state.link_contexts(&ctx.database_path);
+        state.link_contexts(&ctx.key());
         let _ = ctx.ensure_cache_available();
         assert!(
             state
                 .jobs
                 .catalogs
                 .catalog_refresh
-                .existing(&ctx.id)
+                .existing(&ctx.key())
                 .is_some(),
             "the refresh ran on the database's runner"
         );

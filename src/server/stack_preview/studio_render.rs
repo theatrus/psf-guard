@@ -84,6 +84,7 @@ pub mod web_edit;
 #[cfg(test)]
 mod web_edit_tests;
 
+use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -92,8 +93,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::Serialize;
 
 use crate::concurrency::{Priority, Stop};
-use crate::server::database_context::DatabaseContext;
-use crate::server::job_line::catalog::CatalogJobs;
+use crate::job_line::catalog::CatalogJobs;
 use crate::studio::Place;
 use picture::{Artifact, Draft, Output, Picture, Source, Wanted};
 use psf_guard_api::error::AppError;
@@ -142,7 +142,7 @@ pub(crate) struct Ask {
     /// request two people share is in a slot of its own, so neither
     /// person's next request takes its turn.
     pub slot: String,
-    pub ctx: Arc<DatabaseContext>,
+    pub ctx: Arc<dyn StackCatalog>,
     pub document_id: String,
     /// The picture's name, for its rows.
     pub name: String,
@@ -457,7 +457,7 @@ impl Looked {
     fn artifact_key<S: StackHost>(
         &self,
         state: &S,
-        ctx: &DatabaseContext,
+        ctx: &dyn StackCatalog,
         output: Output,
         place: &Place,
     ) -> Option<String> {
@@ -494,7 +494,7 @@ impl Looked {
 /// store, and how far the store and the late tools are prepared.
 fn look<S: StackHost>(
     state: &S,
-    ctx: &DatabaseContext,
+    ctx: &dyn StackCatalog,
     document_id: &str,
     wanted: &Wanted,
 ) -> Result<Looked, AppError> {
@@ -624,7 +624,7 @@ impl<S: StackHost> StudioRenderLine<S> {
     pub(crate) fn ask(
         &self,
         state: &Arc<S>,
-        ctx: &Arc<DatabaseContext>,
+        ctx: &Arc<dyn StackCatalog>,
         request: Request,
     ) -> Result<Asked, AppError> {
         let looked = look(state.as_ref(), ctx, &request.document_id, &request.wanted)?;
@@ -637,7 +637,7 @@ impl<S: StackHost> StudioRenderLine<S> {
         }
         if let Some(key) = looked.artifact_key(state.as_ref(), ctx, request.output, &request.place)
             && let Some(artifact) = picture::find_artifact(
-                &ctx.cache_dir_path,
+                ctx.catalog().cache_dir_path.as_path(),
                 &looked.picture.id,
                 &key,
                 request.output,
@@ -664,7 +664,7 @@ impl<S: StackHost> StudioRenderLine<S> {
 
     /// A request for the picture `looked` read, numbered after every
     /// request made before it.
-    fn new_ask(&self, ctx: &Arc<DatabaseContext>, looked: &Looked, request: Request) -> Ask {
+    fn new_ask(&self, ctx: &Arc<dyn StackCatalog>, looked: &Looked, request: Request) -> Ask {
         let picture = &looked.picture;
         Ask {
             key: picture::ask_key(&picture.id, &picture.source, request.output, &request.place),
@@ -700,7 +700,7 @@ impl<S: StackHost> StudioRenderLine<S> {
     pub(crate) fn status(
         &self,
         state: &Arc<S>,
-        ctx: &Arc<DatabaseContext>,
+        ctx: &Arc<dyn StackCatalog>,
         query: StatusQuery<'_>,
         manages: bool,
     ) -> Result<RenderStatus, AppError> {
@@ -733,8 +733,12 @@ impl<S: StackHost> StudioRenderLine<S> {
             height: None,
         };
         if let Some(key) = looked.artifact_key(state.as_ref(), ctx, output, place)
-            && let Some(artifact) =
-                picture::find_artifact(&ctx.cache_dir_path, &looked.picture.id, &key, output)
+            && let Some(artifact) = picture::find_artifact(
+                ctx.catalog().cache_dir_path.as_path(),
+                &looked.picture.id,
+                &key,
+                output,
+            )
             && (!save_to_project || looked.picture.keeps(&artifact))
         {
             status.state = GenerationState::Ready;
@@ -746,7 +750,7 @@ impl<S: StackHost> StudioRenderLine<S> {
             return Ok(status);
         }
         let key = picture::ask_key(&looked.picture.id, &looked.picture.source, output, place);
-        if let Some(row) = self.row_of_ask(&ctx.id, &key) {
+        if let Some(row) = self.row_of_ask(ctx.catalog().id.as_str(), &key) {
             status.stage = Some(row.stage.word());
             status.detail = Some(row.detail).filter(|detail| !detail.is_empty());
             status.percent = row.percent;
@@ -812,23 +816,20 @@ impl<S: StackHost> StudioRenderLine<S> {
 /// until a page shows it.
 pub(crate) fn after_stacks_changed<S: StackHost>(
     state: &Arc<S>,
-    ctx: &Arc<DatabaseContext>,
+    ctx: &Arc<dyn StackCatalog>,
     project_id: i32,
 ) {
     let listed = {
-        let _one_at_a_time = state
-            .studio()
-            .documents_write
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _one_at_a_time = state.lock_studio_documents();
         picture::documents(state.as_ref(), ctx)
             .ok()
             .and_then(|store| store.list(Some(project_id), None).ok())
     };
     for document in listed.unwrap_or_default() {
-        let rendered = picture::document_cache(&ctx.cache_dir_path, &document.id)
-            .join(picture::RENDERS)
-            .is_dir();
+        let rendered =
+            picture::document_cache(ctx.catalog().cache_dir_path.as_path(), &document.id)
+                .join(picture::RENDERS)
+                .is_dir();
         if !rendered {
             continue;
         }

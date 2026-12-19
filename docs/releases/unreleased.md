@@ -6,6 +6,10 @@
 
 ## Changes
 
+- An automatic job you pause from the activity menu, such as quality
+  analysis or preview generation, stays paused after you edit the
+  database in Settings. Before, editing the database or changing its slug
+  let the job run again.
 - The calibration page filters frames by the reason they were graded
   for, such as **Too dim**, and **Keep out all** keeps out every frame a
   grade or reason filter shows, on every page, after you confirm the

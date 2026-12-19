@@ -17,7 +17,7 @@
 //!   [`RETRY_LIMIT`] times; a new change to the rig starts again.
 //! - **Pause** holds every rig's work until Resume or the next start. A
 //!   pass paused midway puts its rigs back in line, and changes that come
-//!   meanwhile wait with them (see [`crate::server::job_line::catalog`]).
+//!   meanwhile wait with them (see [`crate::job_line::catalog`]).
 //! - **Prioritised.** A pass runs at [`Priority::Background`]. While a page
 //!   shows a rig's flats ([`watch`]) that rig goes first and runs at
 //!   [`Priority::Viewed`]: workers borrowed from the background share,
@@ -36,8 +36,8 @@ use crate::calibration::flat_groups::{
 };
 use crate::calibration::rules::RuleBook;
 use crate::concurrency::{ComputePool, Priority, Stop};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::extract::DbContext;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::job_text::{joined, plural};
 use crate::server::state::AppState;
 use axum::extract::State;
@@ -278,7 +278,10 @@ impl CatalogWork for FlatMeasure {
     /// A pass waits while grading runs, because grades decide which flats
     /// are in use.
     fn next(state: &AppState, path: &str, queue: &mut Queue, now: Instant) -> Step<Scope> {
-        let grading = crate::server::calibration_quality::busy(state, path);
+        let grading = crate::server::calibration_quality::busy(
+            state,
+            &crate::catalog::CatalogKey::from_registry(path),
+        );
         let step = next_step(queue, now, grading);
         if let Step::Run(scope) = &step {
             queue.running = Some(scope.clone());
@@ -287,7 +290,13 @@ impl CatalogWork for FlatMeasure {
     }
 
     fn run(state: &Arc<AppState>, path: &str, job: &Job, scope: Scope, stop: &Stop) {
-        run_logged(state, path, job, scope, stop);
+        run_logged(
+            state,
+            &crate::catalog::CatalogKey::from_registry(path),
+            job,
+            scope,
+            stop,
+        );
     }
 
     fn runner_failed(queue: &mut Queue, status: &mut FlatMeasureStatus) {
@@ -301,7 +310,7 @@ impl CatalogWork for FlatMeasure {
 }
 
 /// One job per catalog file.
-fn job(state: &AppState, path: &str) -> Arc<Job> {
+fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.flat_measure.job(path)
 }
 
@@ -325,7 +334,7 @@ fn unix_at(at: Instant) -> i64 {
 }
 
 /// Where flat measuring stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &str) -> FlatMeasureStatus {
+pub fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> FlatMeasureStatus {
     let job = job(state, path);
     let mut status = job.status();
     let queue = job.queue();
@@ -411,7 +420,7 @@ pub fn rigs_left(rigs_after: usize, next_pass: &[String]) -> Option<String> {
 }
 
 /// Whether a pass runs over the catalog at `path`.
-pub fn running(state: &AppState, path: &str) -> bool {
+pub fn running(state: &AppState, path: &crate::catalog::CatalogKey) -> bool {
     job(state, path).queue().running.is_some()
 }
 
@@ -419,11 +428,16 @@ pub fn running(state: &AppState, path: &str) -> bool {
 /// whose flats or lights changed. Requests merge; the pass starts once they
 /// pause for [`FLAT_MEASURE_SETTLE`] and grading is done. While the job is
 /// paused, the requests wait for Resume.
-pub fn queue(state: &Arc<AppState>, path: &str, scope: Scope) {
+pub fn queue(state: &Arc<AppState>, path: &crate::catalog::CatalogKey, scope: Scope) {
     enqueue(state, path, scope, Trigger::Change);
 }
 
-fn enqueue(state: &Arc<AppState>, path: &str, scope: Scope, trigger: Trigger) {
+fn enqueue(
+    state: &Arc<AppState>,
+    path: &crate::catalog::CatalogKey,
+    scope: Scope,
+    trigger: Trigger,
+) {
     if scope.is_empty() || state.shutdown.is_stopping() {
         return;
     }
@@ -441,7 +455,7 @@ fn enqueue(state: &Arc<AppState>, path: &str, scope: Scope, trigger: Trigger) {
 /// [`queue`] for every catalog the server holds.
 pub fn queue_all(state: &Arc<AppState>, scope: Scope) {
     for ctx in state.all_databases() {
-        queue(state, &ctx.database_path, scope.clone());
+        queue(state, &ctx.key(), scope.clone());
     }
 }
 
@@ -460,7 +474,13 @@ fn next_step(queue: &mut Queue, now: Instant, grading: bool) -> Step<Scope> {
     }
 }
 
-fn run_logged(state: &Arc<AppState>, path: &str, job: &Job, scope: Scope, stop: &Stop) {
+fn run_logged(
+    state: &Arc<AppState>,
+    path: &crate::catalog::CatalogKey,
+    job: &Job,
+    scope: Scope,
+    stop: &Stop,
+) {
     job.update(|status| {
         *status = FlatMeasureStatus {
             started_at: Some(chrono::Utc::now().timestamp()),
@@ -572,7 +592,7 @@ fn settle_outcome(
 /// One pass over the rigs `scope` names, on the server's catalog context.
 fn run(
     state: &AppState,
-    path: &str,
+    path: &crate::catalog::CatalogKey,
     job: &Job,
     scope: &Scope,
     stop: &Stop,
@@ -580,7 +600,7 @@ fn run(
     let Some(ctx) = state
         .all_databases()
         .into_iter()
-        .find(|ctx| ctx.database_path == path)
+        .find(|ctx| ctx.key() == *path)
     else {
         return Ok(Default::default());
     };
@@ -603,7 +623,7 @@ fn run(
 /// page shows first.
 fn run_with(
     state: &AppState,
-    path: &str,
+    path: &crate::catalog::CatalogKey,
     job: &Job,
     scope: &Scope,
     stop: &Stop,
@@ -693,7 +713,7 @@ type RigList = (Instant, BTreeSet<String>);
 
 /// Whether the catalog at `path` records this rig. Read on a connection of
 /// its own, at most every [`RIG_LIST_TTL`], with the queue unlocked.
-fn catalog_has_rig(job: &Job, path: &str, rig: &str) -> bool {
+fn catalog_has_rig(job: &Job, path: &crate::catalog::CatalogKey, rig: &str) -> bool {
     let now = Instant::now();
     if let Some((read, rigs)) = &job.queue().known_rigs
         && now.saturating_duration_since(*read) < RIG_LIST_TTL
@@ -724,7 +744,7 @@ fn catalog_has_rig(job: &Job, path: &str, rig: &str) -> bool {
 /// paused, a retry waits or a pass runs. A rig the catalog does not
 /// record is ignored. Reads the catalog's rigs: call it off the request
 /// path.
-pub fn watch(state: &Arc<AppState>, path: &str, rig: &str) {
+pub fn watch(state: &Arc<AppState>, path: &crate::catalog::CatalogKey, rig: &str) {
     let job = job(state, path);
     if !catalog_has_rig(&job, path, rig) {
         return;
@@ -758,7 +778,7 @@ fn watch_at(queue: &mut Queue, rig: &str, at: Instant) {
 }
 
 /// Whether a page shows this rig's flats now.
-pub fn watched(state: &AppState, path: &str, rig: &str) -> bool {
+pub fn watched(state: &AppState, path: &crate::catalog::CatalogKey, rig: &str) -> bool {
     watched_in(&job(state, path), rig)
 }
 
@@ -928,7 +948,7 @@ pub fn rig_state(conn: &Connection) -> Option<RigState> {
 }
 
 /// The [`RigState`] of the catalog at `path`, read on its own connection.
-pub fn rig_state_at(path: &str) -> Option<RigState> {
+pub fn rig_state_at(path: &crate::catalog::CatalogKey) -> Option<RigState> {
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -956,7 +976,12 @@ pub fn changed_rigs(before: Option<&RigState>, after: Option<&RigState>) -> Rigs
 /// Queue the flats of the rigs a change to the catalog at `path` touched,
 /// from its state before the change (read with [`rig_state_at`]), and its
 /// lights when `lights` say new ones came. Call it off the request path.
-pub fn queue_change(state: &Arc<AppState>, path: &str, before: Option<&RigState>, lights: bool) {
+pub fn queue_change(
+    state: &Arc<AppState>,
+    path: &crate::catalog::CatalogKey,
+    before: Option<&RigState>,
+    lights: bool,
+) {
     let mut scope = Scope::flats(changed_rigs(before, rig_state_at(path).as_ref()));
     if !scope.flats.is_empty() {
         // New frames record their sites as they come; any whose header
@@ -1012,7 +1037,7 @@ pub fn settings_changed(state: &Arc<AppState>, before: &RuleBook, after: &RuleBo
 /// may split elsewhere: grade the catalog again, since grading screens
 /// flats by session, and queue the rigs' measuring, which waits for grading
 /// and plans their sessions again. Reads nothing here.
-pub fn sites_found(state: &Arc<AppState>, path: &str, rigs: Vec<String>) {
+pub fn sites_found(state: &Arc<AppState>, path: &crate::catalog::CatalogKey, rigs: Vec<String>) {
     let rigs = Rigs::of(rigs);
     if rigs.is_empty() {
         return;
@@ -1030,7 +1055,7 @@ pub async fn get_status(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<FlatMeasureStatus>> {
-    Json(ApiResponse::success(status(&state, &ctx.database_path)))
+    Json(ApiResponse::success(status(&state, &ctx.key())))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1052,7 +1077,7 @@ pub async fn post_watch(
     if rig.is_empty() || rig.len() > 64 {
         return Err(AppError::BadRequest("name one rig".into()));
     }
-    let (path, rig) = (ctx.database_path.clone(), rig.to_string());
+    let (path, rig) = (ctx.key(), rig.to_string());
     // It may read the catalog's rigs: off the request path.
     let watching = Arc::clone(&state);
     let path = tokio::task::spawn_blocking(move || {

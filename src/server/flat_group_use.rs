@@ -28,10 +28,10 @@ use crate::calibration::{CalibrationKind, LibrarySnapshot};
 use crate::commands::import::headers::FrameMeta;
 use crate::concurrency::Stop;
 use crate::concurrency::{ComputePool, Priority};
+use crate::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
 use crate::server::flat_groups::FrameGroups;
-use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
 use axum::extract::{Query, State};
 use axum::Json;
@@ -267,7 +267,7 @@ pub(crate) fn tally(
     (groups, matched)
 }
 
-fn read_only(path: &str) -> anyhow::Result<Connection> {
+fn read_only(path: &crate::catalog::CatalogKey) -> anyhow::Result<Connection> {
     Ok(
         crate::scheduler_connection::open_scheduler_connection_with_flags(
             path,
@@ -309,7 +309,7 @@ fn revision(conn: &Connection, ctx: &DatabaseContext) -> anyhow::Result<String> 
 
 /// Work the answer out. Blocking; for the background refresh only.
 fn work_out(state: &AppState, ctx: &DatabaseContext) -> anyhow::Result<FlatGroupUseView> {
-    let conn = read_only(&ctx.database_path)?;
+    let conn = read_only(&ctx.key())?;
     let (view, frame_groups) = crate::server::flat_groups::build_view_with_frames(&conn)?;
     if !view.available {
         return Ok(FlatGroupUseView {
@@ -440,7 +440,12 @@ impl CatalogWork for FlatGroupUse {
     fn run(state: &Arc<AppState>, path: &str, job: &Job, refresh: Refresh, _: &Stop) {
         let outcome = (refresh.work)(state, &refresh.ctx);
         let mut queue = job.queue();
-        settle(&mut queue, path, refresh.revision, outcome);
+        settle(
+            &mut queue,
+            &crate::catalog::CatalogKey::from_registry(path),
+            refresh.revision,
+            outcome,
+        );
         queue.refreshing = false;
     }
 
@@ -455,21 +460,21 @@ impl CatalogWork for FlatGroupUse {
 }
 
 /// The job of the catalog at `path`.
-fn job(state: &AppState, path: &str) -> Arc<Job> {
+fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.flat_group_use.job(path)
 }
 
-fn kept(state: &AppState, path: &str) -> Option<Kept> {
+fn kept(state: &AppState, path: &crate::catalog::CatalogKey) -> Option<Kept> {
     job(state, path).queue().kept.clone()
 }
 
-fn failure(state: &AppState, path: &str) -> Option<Failure> {
+fn failure(state: &AppState, path: &crate::catalog::CatalogKey) -> Option<Failure> {
     job(state, path).queue().failed.clone()
 }
 
 /// Whether a refresh of what the flat groups feed in the catalog at `path`
 /// runs now.
-pub(crate) fn refreshing(state: &AppState, path: &str) -> bool {
+pub(crate) fn refreshing(state: &AppState, path: &crate::catalog::CatalogKey) -> bool {
     state
         .jobs
         .catalogs
@@ -481,7 +486,7 @@ pub(crate) fn refreshing(state: &AppState, path: &str) -> bool {
 /// Keep what one refresh came to: its answer, or its failure at `revision`.
 fn settle(
     queue: &mut Queue,
-    path: &str,
+    path: &crate::catalog::CatalogKey,
     revision: String,
     outcome: anyhow::Result<FlatGroupUseView>,
 ) {
@@ -523,7 +528,7 @@ fn start_refresh(
         return false;
     }
     let uses = &state.jobs.catalogs.flat_group_use;
-    uses.request(state, &ctx.database_path, |queue| {
+    uses.request(state, &ctx.key(), |queue| {
         if !queue.refreshing {
             queue.refreshing = true;
             queue.pending = Some(Refresh {
@@ -546,14 +551,14 @@ fn use_of_with(
     ctx: &Arc<DatabaseContext>,
     work: Work,
 ) -> anyhow::Result<FlatGroupUseView> {
-    let revision = revision(&read_only(&ctx.database_path)?, ctx)?;
-    let kept = kept(state, &ctx.database_path);
+    let revision = revision(&read_only(&ctx.key())?, ctx)?;
+    let kept = kept(state, &ctx.key());
     if let Some((kept_revision, view)) = &kept
         && *kept_revision == revision
     {
         return Ok((**view).clone());
     }
-    let failed = failure(state, &ctx.database_path).filter(|failed| failed.revision == revision);
+    let failed = failure(state, &ctx.key()).filter(|failed| failed.revision == revision);
     let waiting = failed
         .as_ref()
         .is_some_and(|failed| failed.at.elapsed() < failed.wait());
@@ -1081,7 +1086,9 @@ mod tests {
     }
 
     fn refresh_running(state: &AppState, path: &str) -> bool {
-        job(state, path).queue().refreshing
+        job(state, &crate::catalog::CatalogKey::of(path))
+            .queue()
+            .refreshing
     }
 
     /// A stand-in for working the answer out: counts its calls, and waits
@@ -1127,9 +1134,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1, "one refresh at a time");
 
         release.open();
-        wait_until("the answer is kept", || {
-            kept(&state, &ctx.database_path).is_some()
-        });
+        wait_until("the answer is kept", || kept(&state, &ctx.key()).is_some());
         wait_until("the refresh ends", || {
             !refresh_running(&state, &ctx.database_path)
         });
@@ -1174,7 +1179,9 @@ mod tests {
                 .unwrap()
                 .refreshing
         );
-        wait_until("the failure is kept", || failure(&state, &path).is_some());
+        wait_until("the failure is kept", || {
+            failure(&state, &crate::catalog::CatalogKey::of(&path)).is_some()
+        });
         wait_until("the refresh ends", || !refresh_running(&state, &path));
         // Polled again at once: the error, and no new attempt.
         let answer = use_of_with(&state, &ctx, Arc::clone(&work)).unwrap();
@@ -1186,18 +1193,23 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
         // Once the wait has passed it tries again, and waits longer after.
-        job(&state, &path).queue().failed.as_mut().unwrap().at =
-            Instant::now() - Duration::from_secs(3600);
+        job(&state, &crate::catalog::CatalogKey::of(&path))
+            .queue()
+            .failed
+            .as_mut()
+            .unwrap()
+            .at = Instant::now() - Duration::from_secs(3600);
         assert!(
             use_of_with(&state, &ctx, Arc::clone(&work))
                 .unwrap()
                 .refreshing
         );
         wait_until("the second failure", || {
-            failure(&state, &path).is_some_and(|failed| failed.attempts == 2)
+            failure(&state, &crate::catalog::CatalogKey::of(&path))
+                .is_some_and(|failed| failed.attempts == 2)
         });
         assert_eq!(calls.load(Ordering::SeqCst), 2);
-        let failed = failure(&state, &path).unwrap();
+        let failed = failure(&state, &crate::catalog::CatalogKey::of(&path)).unwrap();
         assert_eq!(failed.wait(), RETRY_FIRST * 2);
         assert_eq!(
             Failure {

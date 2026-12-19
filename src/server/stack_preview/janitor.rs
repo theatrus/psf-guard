@@ -224,7 +224,7 @@ fn prune_checkpoints(resume_root: &Path, stacking_version: &str, now: SystemTime
 /// undeletable directory never stops the sweep.
 pub(super) fn prune(stack_root: &Path, keep: &KeepSet, stacking_version: &str) {
     let now = SystemTime::now();
-    use crate::server::storage::{stack_folder, stack_kind, stacks};
+    use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     let removed_mono = prune_directories(&stacks(stack_root), &keep.mono_job_ids, now);
     let removed_color = prune_directories(
         &stack_folder(stack_root, stack_kind::COLOR),
@@ -258,7 +258,7 @@ pub(super) fn prune(stack_root: &Path, keep: &KeepSet, stacking_version: &str) {
         &keep.artifact_search_ids,
         now,
     );
-    let removed_scratch = prune_scratch(&crate::server::storage::stack_scratch(stack_root), now);
+    let removed_scratch = prune_scratch(&psf_stacking::hosted::stack_scratch(stack_root), now);
     if removed_mono
         + removed_color
         + removed_inputs
@@ -286,7 +286,7 @@ pub(super) fn prune(stack_root: &Path, keep: &KeepSet, stacking_version: &str) {
 /// Remove one project's stack indices. The stacks they name are pruned once
 /// nothing else references them.
 pub(super) fn drop_project_indices(stack_root: &Path, project_id: i32) -> usize {
-    use crate::server::storage::{stack_folder, stack_kind, stacks};
+    use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     [
         (stacks(stack_root), "latest-project-"),
         (stacks(stack_root), "wbpp-project-"),
@@ -314,7 +314,7 @@ pub(super) fn drop_orphaned_indices(stack_root: &Path, live: &HashSet<i32>) -> u
 }
 
 fn drop_orphaned_indices_locked(stack_root: &Path, live: &HashSet<i32>) -> usize {
-    use crate::server::storage::{stack_folder, stack_kind, stacks};
+    use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     let mut removed = 0;
     for (folder, prefix) in [
         (stacks(stack_root), "latest-project-"),
@@ -365,7 +365,7 @@ pub fn move_project_indices(stack_root: &Path, from: i32, to: i32) {
 }
 
 fn move_project_indices_locked(stack_root: &Path, from: i32, to: i32) {
-    use crate::server::storage::{stack_folder, stack_kind, stacks};
+    use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     for (folder, prefix, list) in [
         (stacks(stack_root), "latest-project-", "groups"),
         (stacks(stack_root), "wbpp-project-", "groups"),
@@ -497,7 +497,7 @@ fn move_project_modes_locked(folder: &Path, from: i32, to: i32) {
 fn index_kinds(
     stack_root: &Path,
 ) -> [(std::path::PathBuf, &'static str, &'static str, TargetOf); 4] {
-    use crate::server::storage::{stack_folder, stack_kind, stacks};
+    use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     [
         (
             stacks(stack_root),

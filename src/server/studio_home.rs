@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path as FsPath, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,7 @@ use crate::auth_registry::unix_now;
 use crate::config::StorageRoots;
 use crate::db_registry::DbRegistry;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{require_database_management_allowed, require_registry_path};
+use crate::server::registry_edits::{require_database_management_allowed, require_registry_path};
 use crate::server::state::AppState;
 use crate::server::storage::relocate::{normalized, overlaps, same_folder};
 use crate::studio_documents::{StudioDocuments, Usage};
@@ -33,21 +33,7 @@ use crate::studio_home::{self, Copied, CopyProgress, Journal, MovePreview};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 
-/// The folder Settings chose for a database's Studio files, shared by
-/// every clone of the database's context. `None` is the default folder
-/// beside the registry.
-#[derive(Clone, Debug, Default)]
-pub struct StudioHome(Arc<RwLock<Option<PathBuf>>>);
-
-impl StudioHome {
-    pub fn chosen(&self) -> Option<PathBuf> {
-        self.0.read().unwrap().clone()
-    }
-
-    pub fn set(&self, folder: Option<PathBuf>) {
-        *self.0.write().unwrap() = folder;
-    }
-}
+pub use crate::catalog::StudioHome;
 
 /// What a running move is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ts_rs::TS)]

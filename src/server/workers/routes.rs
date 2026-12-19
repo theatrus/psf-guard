@@ -30,7 +30,7 @@ use crate::remote_work::protocol::{
 use psf_guard_api::response::ApiResponse;
 
 use crate::auth_registry::AccessRole;
-use crate::server::handlers::{require_database_management_allowed, update_registry};
+use crate::server::registry_edits::{require_database_management_allowed, update_registry};
 use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
@@ -128,7 +128,9 @@ async fn start_license_check(
     require_writer(&access)?;
     let checks = &state.jobs.workers.license_checks;
     let status = match request.worker {
-        None => checks.start_local(&state),
+        None => {
+            checks.start_local(|| state.begin_named_interactive_job("an RC-Astro license check"))
+        }
         Some(session) => {
             // Which worker's files and accounts are looked at is for the
             // people who run the server.
@@ -140,7 +142,8 @@ async fn start_license_check(
                 .license_checkable(&session)
                 .map_err(AppError::BadRequest)?;
             if worker.local {
-                checks.start_local(&state)
+                checks
+                    .start_local(|| state.begin_named_interactive_job("an RC-Astro license check"))
             } else {
                 checks.start_worker(worker)
             }
@@ -180,17 +183,6 @@ async fn stop_license_check(
 
 fn refusal(status: StatusCode, message: impl Into<String>) -> Response {
     (status, Json(ApiResponse::<()>::error(message.into()))).into_response()
-}
-
-impl IntoResponse for Refusal {
-    fn into_response(self) -> Response {
-        let status = match self {
-            Refusal::UnknownSession => StatusCode::NOT_FOUND,
-            Refusal::NotCurrent => StatusCode::CONFLICT,
-            Refusal::Invalid(_) => StatusCode::BAD_REQUEST,
-        };
-        refusal(status, self.to_string())
-    }
 }
 
 /// The worker token a request carries, as the id of a current token.

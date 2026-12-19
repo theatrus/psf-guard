@@ -132,14 +132,14 @@ impl AutoImportScheduler {
 
     pub fn status(&self, ctx: &DatabaseContext) -> AutoImportStatus {
         let record = self.records.lock().unwrap().get(&ctx.id).cloned();
-        let settings = ctx.autoimport.clone();
+        let settings = ctx.settings.autoimport.clone();
         let next_run_at = match (&settings, &record) {
             (Some(settings), Some(record)) if settings.enabled && settings.interval_minutes > 0 => {
                 Some(record.anchor_unix + i64::from(settings.interval_minutes) * 60)
             }
             _ => None,
         };
-        let progress = crate::server::import_job::progress_snapshot(&ctx.import_job);
+        let progress = crate::server::import_job::progress_snapshot(&ctx.jobs.import_job);
         AutoImportStatus {
             settings,
             last_started_at: record.and_then(|record| record.last_started_unix),
@@ -247,7 +247,7 @@ pub async fn tick(state: &Arc<AppState>, now: Instant) {
         .collect::<Vec<_>>();
     state.jobs.autoimport.retain(&ids);
     for ctx in databases {
-        let Some(settings) = ctx.autoimport.clone() else {
+        let Some(settings) = ctx.settings.autoimport.clone() else {
             continue;
         };
         let reason = {
@@ -312,7 +312,7 @@ pub fn start(
     // work may hold this lock. A tick lets it finish rather than queue
     // behind it and stall its next decisions. Run now, which a person
     // clicked, queues: the import runner waits for the lock.
-    if !matches!(reason, Reason::Manual) && ctx.image_import_mutex.try_lock().is_err() {
+    if !matches!(reason, Reason::Manual) && ctx.jobs.image_import_mutex.try_lock().is_err() {
         return Ok(false);
     }
     let options = ImportOptions {
@@ -322,7 +322,7 @@ pub fn start(
         new_targets: settings.new_targets,
         ..ImportOptions::default()
     };
-    let started = crate::server::handlers::spawn_import_job_with_trigger(
+    let started = crate::server::import_run::spawn_import_job_with_trigger(
         state,
         Arc::clone(ctx),
         dirs,

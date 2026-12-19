@@ -67,14 +67,18 @@ pub async fn upload_image(
     let catalog_id = ctx.id.clone();
     // Only a request with a valid key is the client's action; anything else
     // must not show up as what the rig last did.
-    let holder = ctx.remote_image_upload.as_ref().and_then(|config| {
-        let token = headers
-            .get(AUTHORIZATION)?
-            .to_str()
-            .ok()?
-            .strip_prefix("Bearer ")?;
-        config.token_holder(token).map(str::to_owned)
-    });
+    let holder = ctx
+        .settings
+        .remote_image_upload
+        .as_ref()
+        .and_then(|config| {
+            let token = headers
+                .get(AUTHORIZATION)?
+                .to_str()
+                .ok()?
+                .strip_prefix("Bearer ")?;
+            config.token_holder(token).map(str::to_owned)
+        });
     let Some(holder) = holder else {
         return receive_image(state, ctx, headers, multipart, Caller::SyncKey).await;
     };
@@ -185,6 +189,7 @@ async fn receive_image(
     caller: Caller,
 ) -> Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError> {
     let config = ctx
+        .settings
         .remote_image_upload
         .as_ref()
         .filter(|config| config.enabled)
@@ -193,12 +198,16 @@ async fn receive_image(
             AppError::Forbidden("remote image upload is disabled for this database".into())
         })?;
     // Enabled, but its folder could not be used when the database opened.
-    let upload_dir = ctx.remote_image_upload_dir.clone().ok_or_else(|| {
-        AppError::Forbidden(format!(
-            "the remote image upload folder {} is not available on this server",
-            config.image_dir
-        ))
-    })?;
+    let upload_dir = ctx
+        .settings
+        .remote_image_upload_dir
+        .clone()
+        .ok_or_else(|| {
+            AppError::Forbidden(format!(
+                "the remote image upload folder {} is not available on this server",
+                config.image_dir
+            ))
+        })?;
 
     if caller == Caller::SyncKey {
         require_database_identity(&headers, &ctx.id)?;
@@ -345,7 +354,7 @@ async fn receive_image(
     // One import per database at a time. The file is already here, so wait a
     // while for the one under way rather than make the client send it again;
     // only a long wait answers busy, which the client retries.
-    let _upload_guard = tokio::time::timeout(IMPORT_WAIT, ctx.image_import_mutex.lock())
+    let _upload_guard = tokio::time::timeout(IMPORT_WAIT, ctx.jobs.image_import_mutex.lock())
         .await
         .map_err(|_| {
             AppError::Busy("another image import is already running for this database".into())
@@ -358,7 +367,7 @@ async fn receive_image(
         explicit: config.directory_layout.is_some(),
     };
     let registered_roots = ctx.image_dir_paths.clone();
-    let pair_derivatives = ctx.pair_calibrated_copies.is_on();
+    let pair_derivatives = ctx.settings.pair_calibrated_copies.is_on();
     let response_sha256 = sha256.clone();
     let response_filename = filename.clone();
     let published = tokio::task::spawn_blocking(move || {
@@ -402,7 +411,7 @@ async fn receive_image(
         }
     }
     ctx.clear_directory_tree_cache();
-    ctx.file_check_cache.write().unwrap().clear();
+    ctx.files.file_check_cache.write().unwrap().clear();
     let _ = ctx.ensure_cache_available();
     state.jobs.auto_stacks.touch_database(
         &ctx.id,
@@ -412,7 +421,7 @@ async fn receive_image(
     // Once the batch stops arriving, a new calibration frame is graded
     // before a stack or an export relies on it, and every project's
     // calibration health is judged again, as after an import.
-    crate::server::calibration_quality::note_upload(&state, &ctx.database_path);
+    crate::server::calibration_quality::note_upload(&state, &ctx.key());
     // Its rig's flats once uploads pause and grading is done, or, for a
     // light, the lights shot during a change.
     {
@@ -423,7 +432,7 @@ async fn receive_image(
             None if response.resolution.is_some() => Scope::lights(Rigs::All),
             None => Scope::default(),
         };
-        crate::server::flat_measure::queue(&state, &ctx.database_path, scope);
+        crate::server::flat_measure::queue(&state, &ctx.key(), scope);
     }
     tracing::info!(
         "Remote image received for db={}: {} ({} bytes, sha256={})",

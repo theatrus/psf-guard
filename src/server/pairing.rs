@@ -23,7 +23,7 @@ use std::{
 
 use crate::db_registry::RemoteClientKind;
 use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
-use crate::server::{handlers::require_registry_path, state::AppState};
+use crate::server::{registry_edits::require_registry_path, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 

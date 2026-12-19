@@ -248,7 +248,7 @@ pub async fn list_projects(
 
     // Get file existence info from cache (may be stale, but that's okay)
     let (file_existence_map, latest_image_dates) = {
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         (
             cache.projects_with_files.clone(),
             cache.project_latest_image_dates.clone(),
@@ -301,7 +301,7 @@ pub async fn list_projects(
 
     // Get current status for response
     let api_status = {
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         psf_guard_api::response::ApiRefreshStatus::from(cache.get_refresh_status())
     };
 
@@ -337,7 +337,7 @@ pub async fn list_targets(
 
     // Get file existence info from cache (may be stale, but that's okay)
     let file_existence_map: HashMap<i32, bool> = {
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         cache.targets_with_files.clone()
     };
 
@@ -374,7 +374,7 @@ pub async fn list_targets(
 
     // Get current status for response
     let api_status = {
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         psf_guard_api::response::ApiRefreshStatus::from(cache.get_refresh_status())
     };
 
@@ -391,7 +391,7 @@ pub async fn list_all_targets(
     ctx.ensure_cache_available();
 
     let (file_existence_map, cache_ready): (HashMap<i32, bool>, bool) = {
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         (cache.targets_with_files.clone(), cache.has_initial_data)
     };
 
@@ -415,7 +415,7 @@ pub async fn list_all_targets(
         .collect();
 
     let api_status = {
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         psf_guard_api::response::ApiRefreshStatus::from(cache.get_refresh_status())
     };
 

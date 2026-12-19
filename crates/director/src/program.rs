@@ -653,7 +653,7 @@ pub fn gather(
         .ok_or(Error::Missing)?;
     let mut connection =
         psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            FilePath::new(&context.database_path()),
+            FilePath::new(&context.catalog().database_path.as_str()),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(StoreError::from)?;

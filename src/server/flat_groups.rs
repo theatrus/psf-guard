@@ -7,7 +7,7 @@ use crate::calibration::flat_groups::{self, job, metric, model, overrides, store
 use crate::calibration::SettingKey;
 use crate::server::database_context::DatabaseContext;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{generating_response, serve_cached_png};
+use crate::server::image_artifacts::{generating_response, serve_cached_png};
 use crate::server::preview_queue::{GenJob, GenKind, GenerationState};
 use crate::server::state::AppState;
 use crate::server::storage::CALIBRATION_PREVIEWS;

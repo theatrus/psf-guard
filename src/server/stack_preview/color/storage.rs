@@ -7,6 +7,7 @@ use super::{
     emission, narrowband, LatestStackColorPreviews, StackColorJob, StackColorRcAstroResult,
     STACK_COLOR_CACHE_VERSION,
 };
+use crate::server::stack_preview::catalog::StackCatalog;
 use psf_studio_core::color::StackColorRole;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -111,7 +112,7 @@ pub(super) fn write_json_atomic(path: &FsPath, value: &impl Serialize) -> Result
 }
 
 fn color_dir(stack_root: &FsPath, job_id: &str) -> PathBuf {
-    crate::server::storage::stack_folder(stack_root, crate::server::storage::stack_kind::COLOR)
+    psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR)
         .join(job_id)
 }
 
@@ -141,11 +142,8 @@ pub(in crate::server::stack_preview) fn color_fits_path(
 }
 
 pub(super) fn color_input_dir(stack_root: &FsPath, input_id: &str) -> PathBuf {
-    crate::server::storage::stack_folder(
-        stack_root,
-        crate::server::storage::stack_kind::COLOR_INPUTS,
-    )
-    .join(input_id)
+    psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR_INPUTS)
+        .join(input_id)
 }
 
 pub(super) fn color_input_manifest_path(stack_root: &FsPath, input_id: &str) -> PathBuf {
@@ -176,10 +174,7 @@ pub(in crate::server::stack_preview) fn latest_color_rc_astro_ids(
     stack_root: &FsPath,
 ) -> Vec<String> {
     super::super::read_latest_indices::<LatestStackColorPreviews>(
-        &crate::server::storage::stack_folder(
-            stack_root,
-            crate::server::storage::stack_kind::COLOR,
-        ),
+        &psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR),
     )
     .into_iter()
     .flat_map(|latest| latest.jobs)
@@ -199,7 +194,7 @@ pub(in crate::server::stack_preview) fn latest_color_rc_astro_ids(
 /// The card preview of a target's newest finished color preview, when it has
 /// one on disk.
 pub(crate) fn target_color_picture(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &dyn StackCatalog,
     project_id: i32,
     target_id: i32,
 ) -> Option<PathBuf> {
@@ -209,12 +204,12 @@ pub(crate) fn target_color_picture(
         .into_iter()
         .filter(|job| job.target_id == target_id && job.state == StackJobState::Completed)
         .max_by_key(|job| job.created_unix_seconds)
-        .map(|job| color_preview_path(&ctx.stack_root, &job.job_id))
+        .map(|job| color_preview_path(ctx.catalog().stack_root.as_path(), &job.job_id))
         .filter(|path| path.is_file())
 }
 
 pub(super) fn latest_color_path(stack_root: &FsPath, project_id: i32) -> PathBuf {
-    crate::server::storage::stack_folder(stack_root, crate::server::storage::stack_kind::COLOR)
+    psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR)
         .join(format!("latest-project-{project_id}.json"))
 }
 

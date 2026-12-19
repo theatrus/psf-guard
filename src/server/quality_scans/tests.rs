@@ -91,10 +91,10 @@ async fn the_analysis_scans_each_target_then_finishes_and_refuses_a_second_meanw
     );
     let job = state.jobs.catalogs.quality_scans.job(&scanner(&ctx));
     until("the analysis never finished", || {
-        !job.queue().has_runner() && !quality_backfill::snapshot(&ctx.quality_backfill).running
+        !job.queue().has_runner() && !quality_backfill::snapshot(&ctx.jobs.quality_backfill).running
     })
     .await;
-    let progress = quality_backfill::snapshot(&ctx.quality_backfill);
+    let progress = quality_backfill::snapshot(&ctx.jobs.quality_backfill);
     assert_eq!(progress.processed_targets, 2);
     assert!(progress.finished_at.is_some());
     assert!(
@@ -149,7 +149,11 @@ async fn an_analysis_target_stopped_for_a_persons_scan_goes_back_to_the_front() 
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(directory.path());
     let runtime = tokio::runtime::Handle::current();
-    assert!(quality_backfill::try_begin(&ctx.quality_backfill, false, 2));
+    assert!(quality_backfill::try_begin(
+        &ctx.jobs.quality_backfill,
+        false,
+        2
+    ));
     let job = Job::default();
     job.queue().analysis = Some(Analysis {
         ctx: Arc::clone(&ctx),
@@ -174,14 +178,14 @@ async fn an_analysis_target_stopped_for_a_persons_scan_goes_back_to_the_front() 
         "scanned again after the person's scan"
     );
     assert_eq!(
-        quality_backfill::snapshot(&ctx.quality_backfill).processed_targets,
+        quality_backfill::snapshot(&ctx.jobs.quality_backfill).processed_targets,
         0,
         "not counted as done"
     );
     // Not stopped: the target counts as done.
     run_analysis_target(&state, &job, target(), &Stop::new());
     assert_eq!(
-        quality_backfill::snapshot(&ctx.quality_backfill).processed_targets,
+        quality_backfill::snapshot(&ctx.jobs.quality_backfill).processed_targets,
         1
     );
 }
@@ -192,7 +196,11 @@ async fn a_failed_runner_finishes_the_progress_it_left_running() {
     let (_state, ctx) = catalog(directory.path());
     let runtime = tokio::runtime::Handle::current();
     spatial_scan::mark_preparing(&ctx.spatial_metrics, 1, None, false);
-    assert!(quality_backfill::try_begin(&ctx.quality_backfill, false, 2));
+    assert!(quality_backfill::try_begin(
+        &ctx.jobs.quality_backfill,
+        false,
+        2
+    ));
     let mut queue = Queue {
         scans: VecDeque::from([PersonScan {
             ctx: Arc::clone(&ctx),
@@ -217,7 +225,7 @@ async fn a_failed_runner_finishes_the_progress_it_left_running() {
             .0
             .running
     );
-    assert!(!quality_backfill::snapshot(&ctx.quality_backfill).running);
+    assert!(!quality_backfill::snapshot(&ctx.jobs.quality_backfill).running);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -276,7 +284,7 @@ async fn a_pause_holds_the_analysis_but_not_a_persons_scan() {
     })
     .await;
     assert_eq!(
-        quality_backfill::snapshot(&ctx.quality_backfill).processed_targets,
+        quality_backfill::snapshot(&ctx.jobs.quality_backfill).processed_targets,
         0,
         "the analysis is still held"
     );
@@ -287,11 +295,11 @@ async fn a_pause_holds_the_analysis_but_not_a_persons_scan() {
         &ctx
     ));
     until("the analysis finishes after Resume", || {
-        !quality_backfill::snapshot(&ctx.quality_backfill).running
+        !quality_backfill::snapshot(&ctx.jobs.quality_backfill).running
     })
     .await;
     assert_eq!(
-        quality_backfill::snapshot(&ctx.quality_backfill).processed_targets,
+        quality_backfill::snapshot(&ctx.jobs.quality_backfill).processed_targets,
         2
     );
 }

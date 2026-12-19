@@ -215,7 +215,7 @@ pub(super) async fn send(
 /// Nothing is rendered for an alert.
 pub(super) fn cached_preview(ctx: &DatabaseContext, image: &AcquiredImage) -> Option<PathBuf> {
     use crate::preview_format::{PreviewEncoding, PreviewFormat};
-    use crate::server::handlers;
+
     use crate::server::preview_pregeneration::{MIDTONE, SHADOW};
 
     let file_only = serde_json::from_str::<serde_json::Value>(&image.metadata)
@@ -225,13 +225,14 @@ pub(super) fn cached_preview(ctx: &DatabaseContext, image: &AcquiredImage) -> Op
         .rsplit(['\\', '/'])
         .next()?
         .to_owned();
-    let revision = handlers::rendered_artifact_mapping_revision(ctx, image).ok()?;
+    let revision =
+        crate::server::image_artifacts::rendered_artifact_mapping_revision(ctx, image).ok()?;
     let cache = ctx.cache();
     for color in [false, true] {
-        let key = handlers::preview_cache_key(
+        let key = crate::server::image_artifacts::preview_cache_key(
             image,
             &file_only,
-            handlers::PreviewLook {
+            crate::server::image_artifacts::PreviewLook {
                 size: "screen",
                 stretch: true,
                 midtone: MIDTONE,

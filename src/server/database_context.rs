@@ -32,87 +32,7 @@ use crate::scheduler_connection::open_scheduler_connection;
 /// capture that waits.
 pub(crate) const INDEX_BUILD_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Identity of the on-disk database file: the `(device, inode)` pair on unix.
-///
-/// This is deliberately file *identity*, not file *content*. When another
-/// process swaps the scheduler DB the safe, standard way — write a new file
-/// and atomically `rename` it into place (what a sync, restore, or careful
-/// `cp` + `mv` does) — the inode changes, and a long-lived connection to the
-/// old inode would otherwise keep serving stale data or, once the old inode is
-/// reclaimed, fail perpetually. Identity flips exactly on that event.
-///
-/// Crucially it does **not** flip on our own writes: committing a grade through
-/// the open connection rewrites the file's bytes and mtime but keeps the same
-/// inode. A content-based signal (mtime/size) would trip on every write and
-/// force a spurious reopen after every grade — so we key on identity only.
-///
-/// Non-unix builds have no cheap stable inode here, so `fingerprint_path`
-/// returns `None` and proactive detection is disabled; recovery there falls to
-/// the reactive reopen-on-corruption path in [`DatabaseContext::with_db`].
-#[derive(Clone, PartialEq, Eq, Debug)]
-struct DbFingerprint {
-    #[cfg(unix)]
-    dev: u64,
-    #[cfg(unix)]
-    ino: u64,
-}
-
-/// Fingerprint the file at `path` by identity, or `None` if it can't be stat'd
-/// (mid-replace) or on a platform without a stable inode. `None` never compares
-/// equal to a real fingerprint, but a transient stat failure won't trigger a
-/// reopen against a file we can't read (see `ensure_fresh_connection`).
-fn fingerprint_path(path: &str) -> Option<DbFingerprint> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let meta = std::fs::metadata(path).ok()?;
-        Some(DbFingerprint {
-            dev: meta.dev(),
-            ino: meta.ino(),
-        })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
-    }
-}
-
-/// Lock a `Mutex`, recovering the guard if a previous holder panicked. A panic
-/// mid-query poisons the mutex but does **not** invalidate the `Connection`
-/// itself (rusqlite holds no cross-call invariant that a panic would break), so
-/// recovering is correct and avoids one bad request bricking the whole database
-/// context — which `.lock().unwrap()` on a poisoned mutex would do.
-fn lock_recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Whether a rusqlite error is the specific signature of a connection whose
-/// backing file was replaced with different (or non-database) bytes underneath
-/// it. Deliberately narrow: only `SQLITE_CORRUPT` and `SQLITE_NOTADB`, the two
-/// that never clear on their own. Transient conditions —
-/// `SQLITE_BUSY`/`SQLITE_LOCKED` (contention), `SQLITE_IOERR` (a passing I/O
-/// hiccup), `SQLITE_CANTOPEN` (momentary open failure), `SQLITE_SCHEMA` (a
-/// benign re-plan) — are excluded so we don't reopen the world on a blip.
-fn is_corruption_error(err: &rusqlite::Error) -> bool {
-    use rusqlite::ffi::ErrorCode;
-    matches!(
-        err,
-        rusqlite::Error::SqliteFailure(e, _)
-            if matches!(e.code, ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
-    )
-}
-
-/// Walk an `anyhow` error chain looking for a corruption-class rusqlite error.
-/// The `Database` layer returns `anyhow::Result`, so the rusqlite error is
-/// wrapped one or more levels deep.
-fn error_is_corruption(err: &anyhow::Error) -> bool {
-    err.chain().any(|cause| {
-        cause
-            .downcast_ref::<rusqlite::Error>()
-            .is_some_and(is_corruption_error)
-    })
-}
+use crate::catalog::lock_recover;
 
 /// Whether an operation exhausted SQLite's configured lock wait.
 ///
@@ -196,69 +116,45 @@ impl ServerLink {
 
 /// All per-database state for the running server.
 pub struct DatabaseContext {
-    /// Canonical id used in URLs and on disk. URL-safe slug, e.g. `imaging-rig`
-    /// or the default `db-a3f4b2c1`.
-    pub id: String,
-    /// Display name shown in the UI. Can be arbitrary user text.
-    pub name: String,
-    pub database_path: String,
-    pub ts_sync: Option<crate::ts_sync::Settings>,
-    pub image_dirs: Vec<String>,
-    pub image_dir_paths: Vec<PathBuf>,
-    pub remote_image_upload: Option<crate::db_registry::RemoteImageUploadConfig>,
-    pub remote_image_upload_dir: Option<PathBuf>,
-    /// Operator-configured destination for UI-triggered exports. Consent to
-    /// write here was given when the directory was configured, so the export
-    /// job runs without the database-management grant.
-    pub export_dir: Option<PathBuf>,
-    /// Where this rig's finished work lives; a WBPP run's masters are saved
-    /// below it on request. Consent to write there was given when it was
-    /// configured.
-    pub process_dir: Option<PathBuf>,
-    /// The folder Settings chose for this database's PSF Studio files, or
-    /// none for the default beside the registry. A finished folder move
-    /// changes it while the server runs.
-    pub studio_home: crate::server::studio_home::StudioHome,
-    /// Automatic import of new frames, when the operator turned it on.
-    pub autoimport: Option<crate::db_registry::AutoImportSettings>,
-    /// What every import from the image folders leaves out.
-    pub scan_rules: crate::commands::import::scan_rules::ScanRules,
-    /// Scan frames that arrive by sync, upload or auto-import for quality.
-    /// Settings changes it on the live context.
-    pub analyze_new_frames: crate::concurrency::LiveSetting,
+    /// The slug, name and file, the folders, and the connection. The
+    /// context dereferences to it, so `ctx.id` and `ctx.db()` read it.
+    pub catalog: crate::catalog::Catalog,
+    /// The catalog's settings from the registry and Settings.
+    pub settings: CatalogSettings,
     /// The server whose jobs work for this catalog, once one has started
     /// work for it. A finished directory refresh tells those jobs.
     pub server: ServerLink,
-    /// Pair calibrated and registered copies with their lights, on import
-    /// and in the background pass. Settings changes it on the live context.
-    pub pair_calibrated_copies: crate::concurrency::LiveSetting,
-    /// Measure quality on calibrated copies instead of raw files.
-    pub scan_calibrated_copies: crate::concurrency::LiveSetting,
-    /// Per-DB cache directory: `<cache_root>/<slug>/`. Created on construction.
-    /// Image previews, star lists, astrometry and the other per-image results
-    /// for this database live below here, so two DBs with overlapping image
-    /// IDs do not collide. See [`crate::server::storage`] for the layout.
-    pub cache_dir_path: PathBuf,
-    /// Where this database's stacks go: `stack-previews/` lives below it.
-    pub stack_root: PathBuf,
-    /// Where this database's calibration masters go: `calibration-masters/`
-    /// lives below it.
-    pub calibration_root: PathBuf,
-    db_connection: Arc<Mutex<Connection>>,
     pub(crate) exposure_groups_cache:
         Arc<Mutex<crate::server::exposure_groups::ProjectExposureGroupsCache>>,
     /// Frame sizes by camera setup, for the grid's thumbnails. A setup's
     /// size does not change with the catalog, so a reopen keeps them.
     pub(crate) frame_shapes: Arc<Mutex<crate::server::frame_shapes::FrameShapes>>,
-    /// File identity of `database_path` as of the currently open connection.
-    /// Compared on every `db()` to detect an external replace.
-    db_fingerprint: Arc<Mutex<Option<DbFingerprint>>>,
-    /// Serializes reopens. No query path ever takes this lock, so a slow open
-    /// held under it never stalls in-flight queries; `ensure_fresh_connection`
-    /// `try_lock`s it so concurrent requests don't pile up behind a reopen.
-    reopen_lock: Arc<Mutex<()>>,
     pub(crate) organization_mutex: Arc<Mutex<()>>,
+    /// What the catalog knows about its files: the folder index, file
+    /// checks, and remote-upload verifications.
+    pub files: CatalogFiles,
+    /// Serializes memory-heavy on-demand plate solves within one database.
+    /// A waiting duplicate re-checks the persistent cache before decoding
+    /// pixels, so rapid clicks share the first completed solution.
+    pub astrometry_solve_mutex: Arc<TokioMutex<()>>,
+    /// In-memory view of the persisted astrometry evidence, so sequence
+    /// requests do not re-read and re-parse one JSON per frame per request.
+    pub astrometry_evidence: Arc<crate::astrometry::AstrometryEvidenceCache>,
+    /// Per-DB spatial (occlusion) metrics store + scan progress; persisted
+    /// under `cache_dir` as spatial_metrics.json.
+    pub spatial_metrics: crate::server::spatial_scan::SharedSpatialStore,
+    /// The catalog's import, export, outside stacking run and quality
+    /// analysis, each with the record its page polls.
+    pub jobs: CatalogJobRecords,
+}
+
+/// What one catalog knows about its files: the folder index, which images'
+/// files were found, and remote-upload verifications. Clones share it.
+#[derive(Clone)]
+pub struct CatalogFiles {
+    /// Whether each image's file was found, by project and target.
     pub file_check_cache: Arc<RwLock<FileCheckCache>>,
+    /// The image folders' files, from the last scan.
     pub directory_tree_cache: Arc<RwLock<Option<Arc<DirectoryTree>>>>,
     /// Files proven by requests since the current tree scan began. A rebuild
     /// merges these just before publishing so it cannot overwrite a late hit.
@@ -289,27 +185,71 @@ pub struct DatabaseContext {
     /// Marked while a stale-revalidation or progress tree rebuild is
     /// scheduled or running.
     tree_rebuild_inflight: crate::concurrency::InFlight,
+    /// Held while the file cache or folder index is refreshed.
     pub refresh_mutex: Arc<TokioMutex<()>>,
-    /// Serializes memory-heavy on-demand plate solves within one database.
-    /// A waiting duplicate re-checks the persistent cache before decoding
-    /// pixels, so rapid clicks share the first completed solution.
-    pub astrometry_solve_mutex: Arc<TokioMutex<()>>,
-    /// In-memory view of the persisted astrometry evidence, so sequence
-    /// requests do not re-read and re-parse one JSON per frame per request.
-    pub astrometry_evidence: Arc<crate::astrometry::AstrometryEvidenceCache>,
-    /// Per-DB spatial (occlusion) metrics store + scan progress; persisted
-    /// under `cache_dir` as spatial_metrics.json.
-    pub spatial_metrics: crate::server::spatial_scan::SharedSpatialStore,
-    /// Per-DB singleton FITS import job state (see `server::import_job`).
+}
+
+impl CatalogFiles {
+    fn new() -> Self {
+        Self {
+            file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
+            directory_tree_cache: Arc::new(RwLock::new(None)),
+            directory_tree_additions: Arc::new(RwLock::new(HashSet::new())),
+            file_check_additions: Arc::new(RwLock::new(HashMap::new())),
+            delayed_remote_images: Arc::new(Mutex::new(HashMap::new())),
+            remote_image_verifications: Arc::new(Mutex::new(HashMap::new())),
+            remote_file_verifications: Arc::new(Mutex::new(HashSet::new())),
+            remote_image_verification_locks: Arc::new(Mutex::new(HashMap::new())),
+            tree_build_lock: Arc::new(Mutex::new(())),
+            tree_rebuild_inflight: crate::concurrency::InFlight::default(),
+            refresh_mutex: Arc::new(TokioMutex::new(())),
+        }
+    }
+}
+
+/// One catalog's settings, from its registry entry and the Settings page.
+/// Clones share the live settings.
+#[derive(Clone)]
+pub struct CatalogSettings {
+    pub ts_sync: Option<crate::ts_sync::Settings>,
+    pub remote_image_upload: Option<crate::db_registry::RemoteImageUploadConfig>,
+    pub remote_image_upload_dir: Option<PathBuf>,
+    /// Operator-configured destination for UI-triggered exports. Consent to
+    /// write here was given when the directory was configured, so the export
+    /// job runs without the database-management grant.
+    pub export_dir: Option<PathBuf>,
+    /// Where this rig's finished work lives; a WBPP run's masters are saved
+    /// below it on request. Consent to write there was given when it was
+    /// configured.
+    pub process_dir: Option<PathBuf>,
+    /// Automatic import of new frames, when the operator turned it on.
+    pub autoimport: Option<crate::db_registry::AutoImportSettings>,
+    /// What every import from the image folders leaves out.
+    pub scan_rules: crate::commands::import::scan_rules::ScanRules,
+    /// Scan frames that arrive by sync, upload or auto-import for quality.
+    /// Settings changes it on the live context.
+    pub analyze_new_frames: crate::concurrency::LiveSetting,
+    /// Pair calibrated and registered copies with their lights, on import
+    /// and in the background pass. Settings changes it on the live context.
+    pub pair_calibrated_copies: crate::concurrency::LiveSetting,
+    /// Measure quality on calibrated copies instead of raw files.
+    pub scan_calibrated_copies: crate::concurrency::LiveSetting,
+}
+
+/// One catalog's jobs, each with the record its page polls. Clones share
+/// the records.
+#[derive(Clone, Default)]
+pub struct CatalogJobRecords {
+    /// The newest import or import preview (see `server::import_job`).
     pub import_job: crate::server::import_job::SharedImportJob,
-    /// Per-DB singleton export job state (see `server::export_job`).
+    /// The newest export (see `server::export_job`).
     pub export_job: crate::server::export_job::SharedExportJob,
-    /// Per-DB singleton WBPP run (see `server::wbpp_run`).
+    /// The newest outside stacking run (see `server::wbpp_run`).
     pub wbpp_run: crate::server::wbpp_run::SharedWbppRun,
-    /// Database-wide, low-priority quality analysis state.
+    /// The database-wide quality analysis.
     pub quality_backfill: crate::server::quality_backfill::SharedQualityBackfill,
-    /// Serializes publish/import for remotely posted images within one
-    /// database, keeping basename checks and database inserts coherent.
+    /// Held while a remotely posted image is published or imported, so
+    /// file name checks and inserts in one database do not interleave.
     pub image_import_mutex: Arc<TokioMutex<()>>,
 }
 
@@ -586,7 +526,7 @@ impl DatabaseContext {
         // Not validated here: a hand-edited block must not keep the whole
         // database from opening. The update route validates what it saves,
         // and the scheduler does nothing with a block that names no trigger.
-        context.autoimport = entry.autoimport.clone();
+        context.settings.autoimport = entry.autoimport.clone();
         // Not checked here: a folder on a drive that is not mounted must
         // not keep the database from opening. Each Studio document route
         // answers 503 while the folder is missing, and `GET /studio-home`
@@ -599,15 +539,20 @@ impl DatabaseContext {
                 .filter(|folder| !folder.trim().is_empty())
                 .map(PathBuf::from),
         );
-        context.ts_sync = entry.ts_sync.clone();
+        context.settings.ts_sync = entry.ts_sync.clone();
         // Not validated here either: a bad pattern fails the import that
         // uses it, with the pattern in the error, rather than the open.
-        context.scan_rules = entry.scan_rules.clone().unwrap_or_default();
-        context.analyze_new_frames.set(entry.analyze_new_frames);
+        context.settings.scan_rules = entry.scan_rules.clone().unwrap_or_default();
         context
+            .settings
+            .analyze_new_frames
+            .set(entry.analyze_new_frames);
+        context
+            .settings
             .pair_calibrated_copies
             .set(entry.pair_calibrated_copies);
         context
+            .settings
             .scan_calibrated_copies
             .set(entry.scan_calibrated_copies);
         Ok(context)
@@ -713,198 +658,64 @@ impl DatabaseContext {
         // Write-ahead logging on a local disk, the rollback journal on a
         // network share; only PSF Guard opens its catalogs.
         crate::catalog_journal::choose(&conn, Path::new(&db_path));
-        let fingerprint = fingerprint_path(&db_path);
         // Master builds find a catalog's measured flat responses by its path.
         crate::calibration::flat_groups::register_response_dir(
             Path::new(&db_path),
             cache_dir_path.join(crate::calibration::flat_groups::CACHE_CATEGORY),
         );
 
+        let connection = crate::catalog::CatalogConnection::new(conn, &db_path);
         Ok(Self {
-            id,
-            name,
-            database_path: db_path,
-            ts_sync: None,
-            image_dirs,
-            image_dir_paths,
-            remote_image_upload,
-            remote_image_upload_dir,
-            export_dir,
-            process_dir,
-            studio_home: Default::default(),
-            autoimport: None,
-            scan_rules: Default::default(),
-            analyze_new_frames: crate::concurrency::LiveSetting::new(false),
+            catalog: crate::catalog::Catalog {
+                id,
+                name,
+                database_path: db_path,
+                image_dirs,
+                image_dir_paths,
+                cache_dir_path,
+                stack_root,
+                calibration_root,
+                studio_home: Default::default(),
+                connection,
+            },
+            settings: CatalogSettings {
+                ts_sync: None,
+                remote_image_upload,
+                remote_image_upload_dir,
+                export_dir,
+                process_dir,
+                autoimport: None,
+                scan_rules: Default::default(),
+                analyze_new_frames: crate::concurrency::LiveSetting::new(false),
+                pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
+                scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
+            },
             server: ServerLink::default(),
-            pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
-            scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
-            cache_dir_path,
-            stack_root,
-            calibration_root,
-            db_connection: Arc::new(Mutex::new(conn)),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
             frame_shapes: Arc::new(Mutex::new(Default::default())),
-            db_fingerprint: Arc::new(Mutex::new(fingerprint)),
-            reopen_lock: Arc::new(Mutex::new(())),
             organization_mutex: Arc::new(Mutex::new(())),
-            file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
-            directory_tree_cache: Arc::new(RwLock::new(None)),
-            directory_tree_additions: Arc::new(RwLock::new(HashSet::new())),
-            file_check_additions: Arc::new(RwLock::new(HashMap::new())),
-            delayed_remote_images: Arc::new(Mutex::new(HashMap::new())),
-            remote_image_verifications: Arc::new(Mutex::new(HashMap::new())),
-            remote_file_verifications: Arc::new(Mutex::new(HashSet::new())),
-            remote_image_verification_locks: Arc::new(Mutex::new(HashMap::new())),
-            tree_build_lock: Arc::new(Mutex::new(())),
-            tree_rebuild_inflight: crate::concurrency::InFlight::default(),
-            refresh_mutex: Arc::new(TokioMutex::new(())),
+            files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
             astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
-            import_job: Arc::new(RwLock::new(Default::default())),
-            export_job: Arc::new(RwLock::new(Default::default())),
-            wbpp_run: Arc::new(RwLock::new(Default::default())),
-            quality_backfill: Arc::new(RwLock::new(Default::default())),
-            image_import_mutex: Arc::new(TokioMutex::new(())),
-        })
+            jobs: CatalogJobRecords::default(),
+        }
+        .clearing_caches_on_reopen())
     }
 
-    /// Hand out the shared connection, first reopening it if the database file
-    /// has been replaced on disk since we last opened it. Every query path
-    /// goes through here, so an external DB swap heals on the *next* request
-    /// rather than failing forever.
-    pub fn db(&self) -> Arc<Mutex<Connection>> {
-        self.ensure_fresh_connection();
-        self.db_connection.clone()
-    }
-
-    /// The one blessed way to run a query: it locks the connection, hands the
-    /// closure a ready `Database`, and transparently reopens + retries **once**
-    /// if the query fails with a corruption-class error. Callers write
-    /// `ctx.with_db(|db| db.query_images(...))` instead of hand-rolling the
-    /// `db().lock()` + `Database::new` dance, so the reopen policy lives in
-    /// exactly one place rather than being duplicated at every call site.
-    ///
-    /// `db()` already catches the common external swap proactively (an atomic
-    /// `rename` changes the file's identity); this is the reactive belt to that
-    /// suspenders, additionally recovering from an in-place overwrite that
-    /// preserves the inode — the connection errors, we reopen, and retry. The
-    /// closure may run twice, so keep it idempotent (a read, or a single
-    /// transactional write).
-    pub fn with_db<T>(&self, f: impl Fn(&crate::db::Database) -> Result<T>) -> Result<T> {
-        self.ensure_fresh_connection();
-
-        let run = || -> Result<T> {
-            let conn = lock_recover(&self.db_connection);
-            let db = crate::db::Database::new(&conn);
-            f(&db)
-        };
-
-        match run() {
-            Ok(value) => Ok(value),
-            Err(e) if error_is_corruption(&e) => {
-                tracing::warn!(
-                    "db={} query hit a corruption-class error ({}); reopening connection and retrying",
-                    self.id,
-                    e
-                );
-                self.force_reopen();
-                run()
-            }
-            Err(e) => Err(e),
-        }
-    }
-
-    /// Reopen the connection if the backing file's identity changed since we
-    /// opened it. One `stat` on the common unchanged path; the (possibly slow)
-    /// open runs without holding the connection lock, so in-flight queries keep
-    /// running against the old connection until the instant of the swap.
-    fn ensure_fresh_connection(&self) {
-        let current = fingerprint_path(&self.database_path);
-
-        // Fast path: identity unchanged (or unstattable / non-unix, both `None`)
-        // — nothing to do, and we never touch the connection.
-        if *lock_recover(&self.db_fingerprint) == current {
-            return;
-        }
-
-        // Identity differs. Serialize reopens with a lock no query path takes,
-        // and `try_lock` it: if another thread is already reopening, use the
-        // current connection this time (on unix the old inode stays readable)
-        // and pick up the new one on a later call, rather than stalling here.
-        let Ok(_reopen) = self.reopen_lock.try_lock() else {
-            return;
-        };
-
-        // Re-check under the reopen lock in case another thread just finished.
-        if *lock_recover(&self.db_fingerprint) == current {
-            return;
-        }
-        // Couldn't stat the file (mid-replace): keep the old connection and
-        // retry next time rather than reopening against an unreadable path.
-        let Some(new_fp) = current else {
-            return;
-        };
-
-        // Open outside the connection/fingerprint locks so a slow open doesn't
-        // block queries.
-        match open_scheduler_connection(&self.database_path) {
-            Ok(new_conn) => {
-                {
-                    let mut conn = lock_recover(&self.db_connection);
-                    *conn = new_conn;
-                    lock_recover(&self.exposure_groups_cache).clear();
-                }
-                *lock_recover(&self.db_fingerprint) = Some(new_fp);
-                lock_recover(&self.remote_image_verifications).clear();
-                lock_recover(&self.remote_file_verifications).clear();
-                tracing::info!(
-                    "Database file for db={} was replaced on disk ({}); reopened connection",
-                    self.id,
-                    self.database_path
-                );
-            }
-            Err(e) => {
-                tracing::error!(
-                    "Failed to reopen replaced database for db={} ({}): {}. Keeping existing connection; will retry.",
-                    self.id,
-                    self.database_path,
-                    e
-                );
-                // Leave the fingerprint untouched so we retry on the next call.
-            }
-        }
-    }
-
-    /// Unconditionally reopen the connection (the reactive retry path). Holds
-    /// the reopen lock across the open, but no query path takes that lock, so
-    /// queries are not blocked.
-    fn force_reopen(&self) {
-        let _reopen = lock_recover(&self.reopen_lock);
-        match open_scheduler_connection(&self.database_path) {
-            Ok(new_conn) => {
-                {
-                    let mut conn = lock_recover(&self.db_connection);
-                    *conn = new_conn;
-                    lock_recover(&self.exposure_groups_cache).clear();
-                }
-                *lock_recover(&self.db_fingerprint) = fingerprint_path(&self.database_path);
-                lock_recover(&self.remote_image_verifications).clear();
-                lock_recover(&self.remote_file_verifications).clear();
-                tracing::info!(
-                    "Reopened connection for db={} after a corruption-class error",
-                    self.id
-                );
-            }
-            Err(e) => {
-                tracing::error!(
-                    "Forced reopen of db={} ({}) failed: {}",
-                    self.id,
-                    self.database_path,
-                    e
-                );
-            }
-        }
+    /// Clear what the old file held each time the catalog's connection
+    /// opens the file again: the exposure groups and the remote arrivals'
+    /// checks.
+    fn clearing_caches_on_reopen(self) -> Self {
+        let exposure_groups = Arc::clone(&self.exposure_groups_cache);
+        let images = Arc::clone(&self.files.remote_image_verifications);
+        let files = Arc::clone(&self.files.remote_file_verifications);
+        self.catalog.connection.on_reopen(move || {
+            lock_recover(&exposure_groups).clear();
+            lock_recover(&images).clear();
+            lock_recover(&files).clear();
+        });
+        self
     }
 
     pub fn get_image_path(&self, relative_path: &str) -> PathBuf {
@@ -921,7 +732,7 @@ impl DatabaseContext {
     /// all) blocks, and then all concurrent callers share a single scan.
     pub fn get_directory_tree(&self) -> Result<Arc<DirectoryTree>> {
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache {
                 let stale = tree.is_older_than(Duration::from_secs(300));
                 let tree = Arc::clone(tree);
@@ -933,9 +744,9 @@ impl DatabaseContext {
         }
 
         // Cold cache: one caller scans; the rest wait here and reuse the result.
-        let _guard = lock_recover(&self.tree_build_lock);
+        let _guard = lock_recover(&self.files.tree_build_lock);
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache {
                 return Ok(Arc::clone(tree));
             }
@@ -967,13 +778,13 @@ impl DatabaseContext {
         let Some(inflight) = self.try_mark_directory_tree_rebuild() else {
             return;
         };
-        let _build_guard = lock_recover(self.tree_build_lock.as_ref());
+        let _build_guard = lock_recover(self.files.tree_build_lock.as_ref());
         // Drop the in-flight marker before releasing the build lock. A
         // waiter that acquires the lock next can then own the marker for its
         // actual scan instead of observing the prior scanner's flag.
         let _inflight = inflight;
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache
                 && !tree.is_older_than(Duration::from_secs(300))
             {
@@ -995,7 +806,7 @@ impl DatabaseContext {
     }
 
     fn try_mark_directory_tree_rebuild(&self) -> Option<crate::concurrency::InFlightClaim> {
-        self.tree_rebuild_inflight.claim()
+        self.files.tree_rebuild_inflight.claim()
     }
 
     fn rebuild_directory_tree_internal(&self) -> Result<Arc<DirectoryTree>> {
@@ -1008,8 +819,8 @@ impl DatabaseContext {
             self.image_dir_paths.iter().map(|p| p.as_path()).collect();
         let tree = DirectoryTree::build_multiple(&roots)?;
         let tree = publish_directory_tree_cache(
-            self.directory_tree_cache.as_ref(),
-            self.directory_tree_additions.as_ref(),
+            self.files.directory_tree_cache.as_ref(),
+            self.files.directory_tree_additions.as_ref(),
             tree,
         );
         let stats = tree.stats();
@@ -1026,19 +837,19 @@ impl DatabaseContext {
         if let Some(state) = self.server.server() {
             crate::server::catalog_upkeep::tree_published(
                 &state,
-                &self.database_path,
+                &self.key(),
                 Arc::clone(&tree),
-                self.pair_calibrated_copies.clone(),
-                Arc::clone(&self.image_import_mutex),
+                self.settings.pair_calibrated_copies.clone(),
+                Arc::clone(&self.jobs.image_import_mutex),
             );
-            crate::server::calibration_health::tree_published(&state, &self.database_path);
+            crate::server::calibration_health::tree_published(&state, &self.key());
         }
         Ok(tree)
     }
 
     pub fn refresh_directory_tree_if_needed(&self) -> Result<Arc<DirectoryTree>> {
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache {
                 if !tree.is_older_than(Duration::from_secs(300)) {
                     tracing::debug!(
@@ -1056,9 +867,9 @@ impl DatabaseContext {
                 tracing::debug!("Directory tree cache is empty for db={}, building", self.id);
             }
         }
-        let _guard = lock_recover(self.tree_build_lock.as_ref());
+        let _guard = lock_recover(self.files.tree_build_lock.as_ref());
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache
                 && !tree.is_older_than(Duration::from_secs(300))
             {
@@ -1069,7 +880,7 @@ impl DatabaseContext {
     }
 
     pub fn clear_directory_tree_cache(&self) {
-        let mut cache = self.directory_tree_cache.write().unwrap();
+        let mut cache = self.files.directory_tree_cache.write().unwrap();
         *cache = None;
         tracing::info!("Directory tree cache cleared for db={}", self.id);
     }
@@ -1080,7 +891,7 @@ impl DatabaseContext {
         identity: &RemoteImageFileIdentity,
         expected_sha256: &str,
     ) -> bool {
-        lock_recover(&self.remote_image_verifications)
+        lock_recover(&self.files.remote_image_verifications)
             .get(&image_id)
             .is_some_and(|verification| {
                 verification.identity == *identity
@@ -1093,7 +904,7 @@ impl DatabaseContext {
         identity: &RemoteImageFileIdentity,
         expected_sha256: &str,
     ) -> bool {
-        lock_recover(&self.remote_file_verifications).contains(&RemoteImageVerificationKey {
+        lock_recover(&self.files.remote_file_verifications).contains(&RemoteImageVerificationKey {
             identity: identity.clone(),
             expected_sha256: expected_sha256.to_ascii_lowercase(),
         })
@@ -1108,7 +919,7 @@ impl DatabaseContext {
             identity: identity.clone(),
             expected_sha256: expected_sha256.to_ascii_lowercase(),
         };
-        let mut locks = lock_recover(&self.remote_image_verification_locks);
+        let mut locks = lock_recover(&self.files.remote_image_verification_locks);
         if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
             return lock;
         }
@@ -1126,7 +937,7 @@ impl DatabaseContext {
         expected_sha256: &str,
     ) {
         let expected_sha256 = expected_sha256.to_ascii_lowercase();
-        let mut image_verifications = lock_recover(&self.remote_image_verifications);
+        let mut image_verifications = lock_recover(&self.files.remote_image_verifications);
         let evicted = if !image_verifications.contains_key(&image_id)
             && image_verifications.len() >= MAX_REMOTE_IMAGE_VERIFICATIONS
             && let Some(image_to_evict) = image_verifications.keys().next().copied()
@@ -1144,7 +955,7 @@ impl DatabaseContext {
         );
         drop(image_verifications);
 
-        let mut file_verifications = lock_recover(&self.remote_file_verifications);
+        let mut file_verifications = lock_recover(&self.files.remote_file_verifications);
         for stale in [evicted, previous].into_iter().flatten() {
             file_verifications.remove(&RemoteImageVerificationKey {
                 identity: stale.identity,
@@ -1163,11 +974,11 @@ impl DatabaseContext {
     }
 
     pub(crate) fn clear_remote_image_verification(&self, image_id: i32) {
-        lock_recover(&self.remote_image_verifications).remove(&image_id);
+        lock_recover(&self.files.remote_image_verifications).remove(&image_id);
     }
 
     pub fn get_directory_tree_stats(&self) -> Option<crate::directory_tree::DirectoryTreeStats> {
-        let cache = self.directory_tree_cache.read().unwrap();
+        let cache = self.files.directory_tree_cache.read().unwrap();
         cache.as_ref().map(|tree| tree.stats())
     }
 
@@ -1179,16 +990,17 @@ impl DatabaseContext {
         image: &crate::models::AcquiredImage,
         path: &std::path::Path,
     ) {
-        let tree_needs_update = self.tree_rebuild_inflight.is_marked() || {
-            let cache = self.directory_tree_cache.read().unwrap();
+        let tree_needs_update = self.files.tree_rebuild_inflight.is_marked() || {
+            let cache = self.files.directory_tree_cache.read().unwrap();
             cache
                 .as_ref()
                 .is_none_or(|directory_tree| !directory_tree.contains_path(path))
         };
         let inserted = if tree_needs_update {
-            let mut additions = self.directory_tree_additions.write().unwrap();
-            let mut cache = self.directory_tree_cache.write().unwrap();
-            let preserve_for_rebuild = self.tree_rebuild_inflight.is_marked() || cache.is_none();
+            let mut additions = self.files.directory_tree_additions.write().unwrap();
+            let mut cache = self.files.directory_tree_cache.write().unwrap();
+            let preserve_for_rebuild =
+                self.files.tree_rebuild_inflight.is_marked() || cache.is_none();
             if preserve_for_rebuild {
                 additions.insert(path.to_path_buf());
             }
@@ -1200,7 +1012,7 @@ impl DatabaseContext {
         };
 
         let file_cache_needs_update = {
-            let cache = self.file_check_cache.read().unwrap();
+            let cache = self.files.file_check_cache.read().unwrap();
             cache.refresh_in_progress
                 || !cache.has_initial_data
                 || cache.projects_with_files.get(&image.project_id) != Some(&true)
@@ -1213,8 +1025,8 @@ impl DatabaseContext {
                 })
         };
         if file_cache_needs_update {
-            let mut additions = self.file_check_additions.write().unwrap();
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut additions = self.files.file_check_additions.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             if cache.refresh_in_progress || !cache.has_initial_data {
                 additions
                     .entry((image.project_id, image.target_id))
@@ -1286,8 +1098,8 @@ impl DatabaseContext {
         }
 
         {
-            let mut additions = self.file_check_additions.write().unwrap();
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut additions = self.files.file_check_additions.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             for (&(project_id, target_id), &acquired_date) in &navigation {
                 if cache.refresh_in_progress || !cache.has_initial_data {
                     additions
@@ -1315,7 +1127,7 @@ impl DatabaseContext {
         }
 
         let now = Instant::now();
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
         for Reverse((_, image_id)) in newest {
             pending.insert(
                 image_id,
@@ -1346,7 +1158,7 @@ impl DatabaseContext {
     /// schedule. Callers do no filesystem work for `Wait`.
     pub(crate) fn delayed_file_probe(&self, image_id: i32) -> DelayedFileProbe {
         let now = Instant::now();
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
         let Some(arrival) = pending.get_mut(&image_id) else {
             return DelayedFileProbe::NotPending;
         };
@@ -1366,7 +1178,8 @@ impl DatabaseContext {
     /// still need the strict resolver while previews control polling cadence.
     /// The identity requirement remains after polling expires.
     pub(crate) fn requires_delayed_file_identity(&self, image_id: i32) -> bool {
-        self.delayed_remote_images
+        self.files
+            .delayed_remote_images
             .lock()
             .unwrap()
             .contains_key(&image_id)
@@ -1375,6 +1188,7 @@ impl DatabaseContext {
     #[cfg(test)]
     pub(crate) fn expire_delayed_remote_image_for_test(&self, image_id: i32) {
         if let Some(arrival) = self
+            .files
             .delayed_remote_images
             .lock()
             .unwrap()
@@ -1394,7 +1208,7 @@ impl DatabaseContext {
     ) -> HashMap<i32, DelayedFileProbe> {
         let now = Instant::now();
         let requested: HashSet<i32> = image_ids.iter().copied().collect();
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
 
         let mut result = HashMap::with_capacity(requested.len());
         let mut due = Vec::new();
@@ -1431,7 +1245,7 @@ impl DatabaseContext {
     /// row to a stale same-basename file if the validated source disappears.
     pub(crate) fn complete_delayed_file_probe(&self, image_id: i32, source_path: &Path) -> bool {
         let fingerprint = arrival_source_fingerprint(source_path);
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
         let Some(arrival) = pending.get_mut(&image_id) else {
             return false;
         };
@@ -1449,7 +1263,7 @@ impl DatabaseContext {
     /// preview before more pixels arrive.
     pub(crate) fn delayed_source_is_stable(&self, image_id: i32, path: &Path) -> bool {
         let fingerprint = arrival_source_fingerprint(path);
-        let mut pending = self.delayed_remote_images.lock().unwrap();
+        let mut pending = self.files.delayed_remote_images.lock().unwrap();
         let Some(arrival) = pending.get_mut(&image_id) else {
             return true;
         };
@@ -1466,7 +1280,7 @@ impl DatabaseContext {
 
     pub fn ensure_cache_available(&self) -> RefreshStatus {
         let status = {
-            let cache = self.file_check_cache.read().unwrap();
+            let cache = self.files.file_check_cache.read().unwrap();
             cache.get_refresh_status()
         };
 
@@ -1480,11 +1294,16 @@ impl DatabaseContext {
         &self,
     ) -> Result<(usize, usize, usize, u128), anyhow::Error> {
         let start_time = std::time::Instant::now();
-        let organization_revision = self.file_check_cache.read().unwrap().organization_revision;
+        let organization_revision = self
+            .files
+            .file_check_cache
+            .read()
+            .unwrap()
+            .organization_revision;
         tracing::info!("Starting unified cache refresh for db={}", self.id);
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache
                 .refresh_progress
                 .set_stage(RefreshStage::InitializingDirectoryTree);
@@ -1500,7 +1319,7 @@ impl DatabaseContext {
         }
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache
                 .refresh_progress
                 .set_stage(RefreshStage::LoadingProjects);
@@ -1521,7 +1340,7 @@ impl DatabaseContext {
         };
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache.refresh_progress.set_projects_info(projects.len());
         }
 
@@ -1544,7 +1363,7 @@ impl DatabaseContext {
 
         for project in &projects {
             {
-                let mut cache = self.file_check_cache.write().unwrap();
+                let mut cache = self.files.file_check_cache.write().unwrap();
                 cache.refresh_progress.process_project(&project.name);
             }
 
@@ -1598,7 +1417,7 @@ impl DatabaseContext {
             project_cache_updates.insert(project.id, project_has_files);
 
             {
-                let mut cache = self.file_check_cache.write().unwrap();
+                let mut cache = self.files.file_check_cache.write().unwrap();
                 cache.refresh_progress.set_targets_info(per_target.len());
             }
 
@@ -1611,7 +1430,7 @@ impl DatabaseContext {
                 target_cache_updates.insert(target_id, target_has_files);
 
                 {
-                    let mut cache = self.file_check_cache.write().unwrap();
+                    let mut cache = self.files.file_check_cache.write().unwrap();
                     cache
                         .refresh_progress
                         .complete_target(target_has_files, found, missing);
@@ -1619,7 +1438,7 @@ impl DatabaseContext {
             }
 
             {
-                let mut cache = self.file_check_cache.write().unwrap();
+                let mut cache = self.files.file_check_cache.write().unwrap();
                 cache.refresh_progress.complete_project(
                     project_has_files,
                     project_files_found,
@@ -1629,15 +1448,15 @@ impl DatabaseContext {
         }
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache
                 .refresh_progress
                 .set_stage(RefreshStage::UpdatingCache);
         }
 
         publish_file_check_cache(
-            self.file_check_cache.as_ref(),
-            self.file_check_additions.as_ref(),
+            self.files.file_check_cache.as_ref(),
+            self.files.file_check_additions.as_ref(),
             project_cache_updates,
             project_latest_image_updates,
             target_cache_updates,
@@ -1669,7 +1488,7 @@ impl DatabaseContext {
 
     fn spawn_background_refresh(&self) -> RefreshStatus {
         let should_start_refresh = {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             if cache.refresh_in_progress {
                 return if cache.has_initial_data {
                     RefreshStatus::InProgressServeStale
@@ -1699,7 +1518,7 @@ impl DatabaseContext {
             }
         }
 
-        let cache = self.file_check_cache.read().unwrap();
+        let cache = self.files.file_check_cache.read().unwrap();
         if cache.has_initial_data {
             RefreshStatus::InProgressServeStale
         } else {
@@ -1715,7 +1534,7 @@ impl DatabaseContext {
         let refresh_result = self.refresh_cache_unified_internal().await;
 
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache.mark_refresh_completed();
         }
 
@@ -1733,7 +1552,7 @@ impl DatabaseContext {
     }
 
     pub fn get_cache_refresh_progress(&self) -> Option<RefreshProgress> {
-        let cache = self.file_check_cache.read().unwrap();
+        let cache = self.files.file_check_cache.read().unwrap();
         if cache.refresh_in_progress {
             Some(cache.refresh_progress.clone())
         } else {
@@ -1743,7 +1562,7 @@ impl DatabaseContext {
 
     pub fn force_directory_tree_refresh(&self) -> RefreshStatus {
         {
-            let mut dir_cache = self.directory_tree_cache.write().unwrap();
+            let mut dir_cache = self.files.directory_tree_cache.write().unwrap();
             *dir_cache = None;
             tracing::info!(
                 "Directory tree cache cleared for db={}, forcing refresh",
@@ -1752,7 +1571,7 @@ impl DatabaseContext {
         }
 
         {
-            let mut file_cache = self.file_check_cache.write().unwrap();
+            let mut file_cache = self.files.file_check_cache.write().unwrap();
             file_cache.clear();
             tracing::info!(
                 "File cache cleared for db={}, forcing complete refresh",
@@ -1768,7 +1587,7 @@ impl DatabaseContext {
     /// person now waits on, is listed as their work, not as automatic.
     pub fn request_cache_refresh(&self) -> RefreshStatus {
         {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             if cache.refresh_in_progress {
                 cache.refresh_progress.requested = true;
             } else {
@@ -1778,7 +1597,11 @@ impl DatabaseContext {
         let status = self.ensure_cache_available();
         if matches!(status, RefreshStatus::NotNeeded) {
             // Nothing started: a later expiry is not this person's.
-            self.file_check_cache.write().unwrap().refresh_requested = false;
+            self.files
+                .file_check_cache
+                .write()
+                .unwrap()
+                .refresh_requested = false;
         }
         status
     }
@@ -1786,10 +1609,10 @@ impl DatabaseContext {
     /// Rebuild membership-dependent navigation from the catalog and the tree
     /// already in memory. Organizing rows never needs another storage scan.
     pub(crate) fn refresh_organization_navigation(&self, conn: &Connection) -> Result<()> {
-        let mut additions = self.file_check_additions.write().unwrap();
-        let tree = self.directory_tree_cache.read().unwrap().clone();
+        let mut additions = self.files.file_check_additions.write().unwrap();
+        let tree = self.files.directory_tree_cache.read().unwrap().clone();
         if tree.is_none() {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache.organization_revision = cache.organization_revision.wrapping_add(1);
             cache.has_initial_data = false;
             return Ok(());
@@ -1828,7 +1651,7 @@ impl DatabaseContext {
         drop(rows);
         drop(stmt);
         tx.commit()?;
-        let mut cache = self.file_check_cache.write().unwrap();
+        let mut cache = self.files.file_check_cache.write().unwrap();
         cache.projects_with_files = projects;
         cache.project_latest_image_dates = dates;
         cache.targets_with_files = targets;
@@ -1841,7 +1664,7 @@ impl DatabaseContext {
 
     async fn refresh_directory_tree_with_progress(&self) -> Result<Arc<DirectoryTree>> {
         {
-            let cache = self.directory_tree_cache.read().unwrap();
+            let cache = self.files.directory_tree_cache.read().unwrap();
             if let Some(ref tree) = *cache
                 && !tree.is_older_than(Duration::from_secs(300))
             {
@@ -1858,7 +1681,7 @@ impl DatabaseContext {
 
         let (progress_tx, mut progress_rx) =
             tokio::sync::mpsc::unbounded_channel::<(usize, usize, String)>();
-        let file_check_cache = Arc::clone(&self.file_check_cache);
+        let file_check_cache = Arc::clone(&self.files.file_check_cache);
 
         let progress_task = tokio::spawn(async move {
             while let Some((dirs_processed, files_processed, current_directory)) =
@@ -1872,10 +1695,10 @@ impl DatabaseContext {
         });
 
         let image_dir_paths = self.image_dir_paths.clone();
-        let directory_tree_cache = Arc::clone(&self.directory_tree_cache);
-        let directory_tree_additions = Arc::clone(&self.directory_tree_additions);
-        let tree_build_lock = Arc::clone(&self.tree_build_lock);
-        let tree_rebuild_inflight = self.tree_rebuild_inflight.clone();
+        let directory_tree_cache = Arc::clone(&self.files.directory_tree_cache);
+        let directory_tree_additions = Arc::clone(&self.files.directory_tree_additions);
+        let tree_build_lock = Arc::clone(&self.files.tree_build_lock);
+        let tree_rebuild_inflight = self.files.tree_rebuild_inflight.clone();
         let tree_result =
             tokio::task::spawn_blocking(move || -> Result<(Arc<DirectoryTree>, bool)> {
                 let _build_guard = lock_recover(tree_build_lock.as_ref());
@@ -1918,11 +1741,11 @@ impl DatabaseContext {
         let (tree_result, built_tree) = tree_result;
 
         if built_tree {
-            let mut cache = self.file_check_cache.write().unwrap();
+            let mut cache = self.files.file_check_cache.write().unwrap();
             cache.refresh_progress.complete_directory();
             drop(cache);
             if let Some(state) = self.server.server() {
-                crate::server::calibration_health::tree_published(&state, &self.database_path);
+                crate::server::calibration_health::tree_published(&state, &self.key());
             }
         } else {
             tracing::debug!(
@@ -1980,104 +1803,73 @@ impl DatabaseContext {
     #[doc(hidden)]
     pub fn new_for_test(conn: Connection) -> Self {
         Self {
-            id: "test".to_string(),
-            name: "Test".to_string(),
-            database_path: ":memory:".to_string(),
-            ts_sync: None,
-            image_dirs: vec![],
-            image_dir_paths: vec![],
-            remote_image_upload: None,
-            remote_image_upload_dir: None,
-            export_dir: None,
-            process_dir: None,
-            studio_home: Default::default(),
-            autoimport: None,
-            scan_rules: Default::default(),
-            analyze_new_frames: crate::concurrency::LiveSetting::new(false),
+            catalog: crate::catalog::Catalog {
+                id: "test".to_string(),
+                name: "Test".to_string(),
+                database_path: ":memory:".to_string(),
+                image_dirs: vec![],
+                image_dir_paths: vec![],
+                cache_dir_path: PathBuf::from("/tmp/psf-guard-test"),
+                stack_root: PathBuf::from("/tmp/psf-guard-test"),
+                calibration_root: PathBuf::from("/tmp/psf-guard-test"),
+                studio_home: Default::default(),
+                connection: crate::catalog::CatalogConnection::new(conn, ":memory:"),
+            },
+            settings: CatalogSettings {
+                ts_sync: None,
+                remote_image_upload: None,
+                remote_image_upload_dir: None,
+                export_dir: None,
+                process_dir: None,
+                autoimport: None,
+                scan_rules: Default::default(),
+                analyze_new_frames: crate::concurrency::LiveSetting::new(false),
+                pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
+                scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
+            },
             server: ServerLink::default(),
-            pair_calibrated_copies: crate::concurrency::LiveSetting::new(true),
-            scan_calibrated_copies: crate::concurrency::LiveSetting::new(false),
-            cache_dir_path: PathBuf::from("/tmp/psf-guard-test"),
-            stack_root: PathBuf::from("/tmp/psf-guard-test"),
-            calibration_root: PathBuf::from("/tmp/psf-guard-test"),
-            db_connection: Arc::new(Mutex::new(conn)),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
             frame_shapes: Arc::new(Mutex::new(Default::default())),
-            db_fingerprint: Arc::new(Mutex::new(None)),
-            reopen_lock: Arc::new(Mutex::new(())),
             organization_mutex: Arc::new(Mutex::new(())),
-            file_check_cache: Arc::new(RwLock::new(FileCheckCache::new())),
-            directory_tree_cache: Arc::new(RwLock::new(None)),
-            directory_tree_additions: Arc::new(RwLock::new(HashSet::new())),
-            file_check_additions: Arc::new(RwLock::new(HashMap::new())),
-            delayed_remote_images: Arc::new(Mutex::new(HashMap::new())),
-            remote_image_verifications: Arc::new(Mutex::new(HashMap::new())),
-            remote_file_verifications: Arc::new(Mutex::new(HashSet::new())),
-            remote_image_verification_locks: Arc::new(Mutex::new(HashMap::new())),
-            tree_build_lock: Arc::new(Mutex::new(())),
-            tree_rebuild_inflight: crate::concurrency::InFlight::default(),
-            refresh_mutex: Arc::new(TokioMutex::new(())),
+            files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
             astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
-            import_job: Arc::new(RwLock::new(Default::default())),
-            export_job: Arc::new(RwLock::new(Default::default())),
-            wbpp_run: Arc::new(RwLock::new(Default::default())),
-            quality_backfill: Arc::new(RwLock::new(Default::default())),
-            image_import_mutex: Arc::new(TokioMutex::new(())),
+            jobs: CatalogJobRecords::default(),
         }
+        .clearing_caches_on_reopen()
     }
 }
 
 impl Clone for DatabaseContext {
     fn clone(&self) -> Self {
         Self {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            database_path: self.database_path.clone(),
-            ts_sync: self.ts_sync.clone(),
-            image_dirs: self.image_dirs.clone(),
-            image_dir_paths: self.image_dir_paths.clone(),
-            remote_image_upload: self.remote_image_upload.clone(),
-            remote_image_upload_dir: self.remote_image_upload_dir.clone(),
-            export_dir: self.export_dir.clone(),
-            process_dir: self.process_dir.clone(),
-            studio_home: self.studio_home.clone(),
-            autoimport: self.autoimport.clone(),
-            scan_rules: self.scan_rules.clone(),
-            analyze_new_frames: self.analyze_new_frames.clone(),
+            catalog: self.catalog.clone(),
+            settings: self.settings.clone(),
             server: self.server.clone(),
-            pair_calibrated_copies: self.pair_calibrated_copies.clone(),
-            scan_calibrated_copies: self.scan_calibrated_copies.clone(),
-            cache_dir_path: self.cache_dir_path.clone(),
-            stack_root: self.stack_root.clone(),
-            calibration_root: self.calibration_root.clone(),
-            db_connection: self.db_connection.clone(),
             exposure_groups_cache: self.exposure_groups_cache.clone(),
             frame_shapes: self.frame_shapes.clone(),
-            db_fingerprint: self.db_fingerprint.clone(),
-            reopen_lock: self.reopen_lock.clone(),
             organization_mutex: self.organization_mutex.clone(),
-            file_check_cache: self.file_check_cache.clone(),
-            directory_tree_cache: self.directory_tree_cache.clone(),
-            directory_tree_additions: self.directory_tree_additions.clone(),
-            file_check_additions: self.file_check_additions.clone(),
-            delayed_remote_images: self.delayed_remote_images.clone(),
-            remote_image_verifications: self.remote_image_verifications.clone(),
-            remote_file_verifications: self.remote_file_verifications.clone(),
-            remote_image_verification_locks: self.remote_image_verification_locks.clone(),
-            tree_build_lock: self.tree_build_lock.clone(),
-            tree_rebuild_inflight: self.tree_rebuild_inflight.clone(),
-            refresh_mutex: self.refresh_mutex.clone(),
+            files: self.files.clone(),
             astrometry_solve_mutex: self.astrometry_solve_mutex.clone(),
             astrometry_evidence: self.astrometry_evidence.clone(),
             spatial_metrics: self.spatial_metrics.clone(),
-            import_job: self.import_job.clone(),
-            export_job: self.export_job.clone(),
-            wbpp_run: self.wbpp_run.clone(),
-            quality_backfill: self.quality_backfill.clone(),
-            image_import_mutex: self.image_import_mutex.clone(),
+            jobs: self.jobs.clone(),
         }
+    }
+}
+
+impl std::ops::Deref for DatabaseContext {
+    type Target = crate::catalog::Catalog;
+
+    fn deref(&self) -> &crate::catalog::Catalog {
+        &self.catalog
+    }
+}
+
+impl std::ops::DerefMut for DatabaseContext {
+    fn deref_mut(&mut self) -> &mut crate::catalog::Catalog {
+        &mut self.catalog
     }
 }
 
@@ -2100,7 +1892,7 @@ mod tests {
             crate::server::exposure_groups::cached_project_groups(&ctx, &conn, 1).unwrap()
         };
         let shared = ctx.clone();
-        ctx.force_reopen();
+        ctx.reopen();
         let after = {
             let db = shared.db();
             let conn = db.lock().unwrap();
@@ -2316,7 +2108,7 @@ mod tests {
         let (checked, found, missing, _) = ctx.refresh_cache_unified_internal().await.unwrap();
 
         assert_eq!((checked, found, missing), (4, 2, 2));
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         assert_eq!(cache.projects_with_files.get(&1), Some(&true));
         assert_eq!(cache.project_latest_image_dates.get(&1), Some(&3000));
         assert_eq!(cache.targets_with_files.len(), 3);
@@ -2379,7 +2171,7 @@ mod tests {
             ctx.split_image_dirs(),
             (vec![dirs[1].clone()], vec![dirs[0].clone()])
         );
-        assert!(ctx.remote_image_upload_dir.is_none());
+        assert!(ctx.settings.remote_image_upload_dir.is_none());
         let (checked, found, missing, _) = ctx.refresh_cache_unified_internal().await.unwrap();
         assert_eq!((checked, found, missing), (4, 2, 2));
     }
@@ -2400,7 +2192,7 @@ mod tests {
         ctx.register_remote_image_arrivals(&changed);
 
         {
-            let cache = ctx.file_check_cache.read().unwrap();
+            let cache = ctx.files.file_check_cache.read().unwrap();
             assert!(!cache.has_initial_data);
             assert_eq!(cache.projects_with_files.get(&42), Some(&false));
             assert_eq!(cache.targets_with_files.get(&84), Some(&false));
@@ -2409,14 +2201,14 @@ mod tests {
         }
 
         publish_file_check_cache(
-            ctx.file_check_cache.as_ref(),
-            ctx.file_check_additions.as_ref(),
+            ctx.files.file_check_cache.as_ref(),
+            ctx.files.file_check_additions.as_ref(),
             HashMap::new(),
             HashMap::new(),
             HashMap::new(),
             0,
         );
-        let cache = ctx.file_check_cache.read().unwrap();
+        let cache = ctx.files.file_check_cache.read().unwrap();
         assert_eq!(cache.projects_with_files.get(&42), Some(&false));
         assert_eq!(cache.targets_with_files.get(&84), Some(&false));
         assert_eq!(cache.project_latest_image_dates.get(&42), Some(&12_345));
@@ -2438,7 +2230,7 @@ mod tests {
         assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Probe);
         assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Wait);
         {
-            let mut pending = ctx.delayed_remote_images.lock().unwrap();
+            let mut pending = ctx.files.delayed_remote_images.lock().unwrap();
             pending.get_mut(&500).unwrap().next_probe_at = Instant::now();
         }
         assert_eq!(ctx.delayed_file_probe(500), DelayedFileProbe::Probe);
@@ -2450,7 +2242,8 @@ mod tests {
         std::fs::write(&source, b"the source grew after a pause").unwrap();
         assert!(!ctx.delayed_source_is_stable(500, &source));
 
-        ctx.delayed_remote_images
+        ctx.files
+            .delayed_remote_images
             .lock()
             .unwrap()
             .get_mut(&500)
@@ -2560,7 +2353,14 @@ mod tests {
         forced.force_directory_tree_refresh();
         assert!(forced.get_cache_refresh_progress().unwrap().requested);
         // The ask is spent on that refresh, not kept for the next expiry.
-        assert!(!forced.file_check_cache.read().unwrap().refresh_requested);
+        assert!(
+            !forced
+                .files
+                .file_check_cache
+                .read()
+                .unwrap()
+                .refresh_requested
+        );
 
         // A person who asks while an automatic refresh runs waits on it:
         // it is theirs from then on.
@@ -2707,6 +2507,7 @@ mod tests {
 
     #[test]
     fn corruption_errors_are_classified() {
+        use crate::catalog::{error_is_corruption, is_corruption_error};
         use rusqlite::ffi::{
             Error as FfiError, SQLITE_BUSY, SQLITE_CORRUPT, SQLITE_IOERR, SQLITE_LOCKED,
             SQLITE_NOTADB, SQLITE_SCHEMA,
@@ -2830,10 +2631,10 @@ mod tests {
 
         let newest_image_id = MAX_REMOTE_IMAGE_VERIFICATIONS as i32;
         let stale_key = {
-            let verifications = lock_recover(&context.remote_image_verifications);
+            let verifications = lock_recover(&context.files.remote_image_verifications);
             assert_eq!(verifications.len(), MAX_REMOTE_IMAGE_VERIFICATIONS);
             let newest = verifications.get(&newest_image_id).unwrap();
-            let file_verifications = lock_recover(&context.remote_file_verifications);
+            let file_verifications = lock_recover(&context.files.remote_file_verifications);
             assert_eq!(file_verifications.len(), MAX_REMOTE_FILE_VERIFICATIONS);
             assert!(verifications.values().all(|verification| {
                 file_verifications.contains(&RemoteImageVerificationKey {
@@ -2856,7 +2657,7 @@ mod tests {
             replacement_sha,
         );
 
-        let file_verifications = lock_recover(&context.remote_file_verifications);
+        let file_verifications = lock_recover(&context.files.remote_file_verifications);
         assert!(!file_verifications.contains(&stale_key));
         assert!(file_verifications.contains(&RemoteImageVerificationKey {
             identity: replacement_identity,
