@@ -1835,6 +1835,67 @@ pub async fn get_wbpp_run_file(
         .map_err(|e| AppError::InternalError(format!("building response: {e}")))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ImportWbppStacksRequest {
+    /// The target the masters belong to; omitted takes the run's own target,
+    /// or the project's only target.
+    #[serde(default)]
+    pub target_id: Option<i32>,
+}
+
+/// `POST /api/db/{db}/projects/{project}/stack-previews/wbpp/import` — take
+/// this project's last WBPP run in as stacks. A run that finishes in PSF
+/// Guard is taken in on its own; this covers one that finished before this
+/// feature or whose import failed. Only the run's own folder is read.
+pub async fn import_wbpp_stacks(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    AxumPath((_db_id, project_id)): AxumPath<(String, i32)>,
+    Json(request): Json<ImportWbppStacksRequest>,
+) -> Result<Json<ApiResponse<crate::server::stack_preview::wbpp_stacks::WbppImport>>, AppError> {
+    let (output_dir, last_target) = {
+        let store = ctx.jobs.wbpp_run.read().unwrap();
+        if store.progress.output_dir.is_empty() {
+            return Err(AppError::BadRequest(
+                "No WBPP run to take stacks from".into(),
+            ));
+        }
+        if store.progress.project_id != Some(project_id) {
+            return Err(AppError::BadRequest(
+                "The last WBPP run was for another project".into(),
+            ));
+        }
+        (
+            std::path::PathBuf::from(&store.progress.output_dir),
+            last_target(&store),
+        )
+    };
+    let protected = state
+        .jobs
+        .wbpp_storage
+        .protect(output_dir.parent().unwrap_or(&output_dir));
+    let ctx = Arc::clone(&ctx.stack_catalog());
+    let target_id = request.target_id.or(last_target);
+    tokio::task::spawn_blocking(move || {
+        let _protected = protected;
+        let target = {
+            let conn = ctx.catalog().db();
+            let conn = conn.lock().map_err(|error| error.to_string())?;
+            crate::server::stack_preview::wbpp_stacks::run_target(&conn, project_id, target_id)?
+        };
+        crate::server::stack_preview::wbpp_stacks::import_masters(
+            &ctx,
+            project_id,
+            target,
+            &output_dir,
+        )
+    })
+    .await
+    .map_err(|error| AppError::InternalError(error.to_string()))?
+    .map_err(AppError::BadRequest)
+    .map(|outcome| Json(ApiResponse::success(outcome)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

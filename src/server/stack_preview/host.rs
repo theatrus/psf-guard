@@ -59,9 +59,6 @@ pub trait StackHost:
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError>;
     /// Whether a person paused the quality analysis of this catalog.
     fn quality_paused(&self, ctx: &dyn StackCatalog) -> bool;
-    /// Keeps WBPP's storage cleanup away from `path` while the guard lives.
-    fn protect_wbpp_output(&self, path: &std::path::Path)
-        -> crate::server::wbpp_storage::Protected;
     /// The WBPP runs waiting in line, for the job journal.
     fn wbpp_journal_entries(&self) -> Vec<crate::server::wbpp_queue::QueuedRun>;
     /// Whether the Seiza noise model is installed, and its state.

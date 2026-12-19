@@ -144,12 +144,6 @@ impl StackHost for AppState {
                     .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
             })
     }
-    fn protect_wbpp_output(
-        &self,
-        path: &std::path::Path,
-    ) -> crate::server::wbpp_storage::Protected {
-        self.jobs.wbpp_storage.protect(path)
-    }
     fn wbpp_journal_entries(&self) -> Vec<crate::server::wbpp_queue::QueuedRun> {
         self.jobs.wbpp_queue.journal_entries()
     }
