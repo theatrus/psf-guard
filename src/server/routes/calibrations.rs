@@ -53,6 +53,10 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             put(handlers::set_calibration_quality_override),
         )
         .route(
+            "/calibrations/frames/quality/matching",
+            put(calibration_browser::set_matching_quality_override),
+        )
+        .route(
             "/calibrations/quality",
             get(calibration_quality::get_progress),
         )

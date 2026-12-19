@@ -388,6 +388,25 @@ export const calibrationsApi = {
     return data.data;
   },
 
+  /** Make one choice for every frame `filters` keep, on every page.
+   *  `expected` is how many the person saw; when a different number
+   *  match now, the server changes nothing and says so. */
+  setMatchingCalibrationQualityOverride: async (
+    dbId: string,
+    filters: CalibrationListFilters,
+    choice: 'use' | 'exclude' | 'clear',
+    expected: number
+  ): Promise<{ updated: number }> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.put<ApiResponse<{ updated: number }>>(
+      dbPath(dbId, '/calibrations/frames/quality/matching'),
+      { choice, expected },
+      { params: filters }
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to set the frames\' choice');
+    return data.data;
+  },
+
   setCalibrationValidity: async (
     dbId: string,
     frameUuids: string[],

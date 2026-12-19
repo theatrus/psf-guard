@@ -613,6 +613,53 @@ describe('CalibrationPage', () => {
     await waitFor(() => expect(params().get('calFrame')).toBe('f2'));
   });
 
+  it('filters by the reason frames were graded for, and keeps out every frame shown', async () => {
+    serve();
+    const matched: { query: URLSearchParams; body: unknown }[] = [];
+    server.use(
+      http.get('/api/db/demo/calibrations/sessions', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const sessions = query.get('reason') === 'dim' ? SESSIONS.filter((entry) => entry.kind === 'flat') : SESSIONS;
+        return ok({
+          sessions, total: sessions.length, page: 0, per_page: 50,
+          frames: sessions.reduce((sum, entry) => sum + entry.frames, 0),
+          facets: {
+            filters: [], exposures: [], first_night: null, last_night: null, rotations: [],
+            reasons: ['carried_features', 'dim'],
+          },
+          night_boundary_seconds: 43200,
+        });
+      }),
+      http.put('/api/db/demo/calibrations/frames/quality/matching', async ({ request }) => {
+        matched.push({ query: new URL(request.url).searchParams, body: await request.json() });
+        return ok({ updated: 3 });
+      }),
+    );
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPage('/calibration?db=demo');
+    await waitFor(() => expect(params().get('calSession')).toBe('s1'));
+    // Without a grade or a reason, the whole library is shown: no Keep out all.
+    expect(screen.queryByRole('button', { name: 'Keep out all' })).toBeNull();
+    const reason = screen.getByLabelText('Reason');
+    expect(within(reason).getByRole('option', { name: 'Spots in the set' })).toBeInTheDocument();
+    fireEvent.change(reason, { target: { value: 'dim' } });
+    await waitFor(() => expect(params().get('calReason')).toBe('dim'));
+    const keepOut = await screen.findByRole('button', { name: 'Keep out all' });
+    await waitFor(() => expect(keepOut).toBeEnabled());
+    fireEvent.click(keepOut);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Keep out 3 frames?'));
+    await waitFor(() => expect(matched).toHaveLength(1));
+    expect(matched[0].query.get('reason')).toBe('dim');
+    expect(matched[0].body).toEqual({ choice: 'exclude', expected: 3 });
+  });
+
+  it('offers Keep out all to editors only', async () => {
+    serve();
+    renderPage('/calibration?db=demo&calGrade=poor', { canWrite: false });
+    await waitFor(() => expect(params().get('calSession')).toBe('s1'));
+    expect(screen.queryByRole('button', { name: 'Keep out all' })).toBeNull();
+  });
+
   it('keeps a frame out by hand even when its grade already does, with database management off too', async () => {
     const seen = serve();
     const first = renderPage('/calibration?db=demo&calSession=s1&calFrame=f2');
