@@ -552,6 +552,12 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       once an hour moved to the server. The worker tests' helpers (a
       synthetic channel stacked here or on a worker, and a stand-in
       rc-astro) are behind the crate's `test-support` feature.
+      Measured on the same Mac in the development profile with a warm
+      cache: one line in a function in
+      `crates/stack-preview/src/calibration_masters.rs` costs 6–7 s of
+      `cargo build --lib -p psf-guard`, against 39–52 s for a line in
+      `src/server/stack_preview.rs` before the move. The first build
+      after the move took 38 s.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left
