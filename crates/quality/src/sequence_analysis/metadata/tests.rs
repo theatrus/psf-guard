@@ -29,9 +29,9 @@ fn light_row(
     profile: Option<&str>,
 ) -> psf_stacking::models::AcquiredImage {
     psf_stacking::models::AcquiredImage {
-        id,
-        project_id: 1,
-        target_id: 1,
+        id: psf_stacking::ids::ImageId(id),
+        project_id: psf_stacking::ids::ProjectId(1),
+        target_id: psf_stacking::ids::TargetId(1),
         acquired_date: Some(at),
         filter_name: "Ha".into(),
         grading_status: 0,
@@ -131,7 +131,7 @@ fn a_single_instrument_catalog_scores_as_it_did_before() {
         .collect();
     let before: Vec<ImageMetrics> = rows
         .iter()
-        .map(|row| extract_metrics_from_metadata(row.id, &row.metadata, row.acquired_date))
+        .map(|row| extract_metrics_from_metadata(row.id.get(), &row.metadata, row.acquired_date))
         .collect();
     let after: Vec<ImageMetrics> = rows.iter().map(extract_light_metrics).collect();
     assert!(after
@@ -155,7 +155,7 @@ fn a_missing_profile_id_keeps_the_capture_profile_it_had() {
     for profile in [None, Some(""), Some("  ")] {
         let row = light_row(1, 1_000, 900, 2.0, profile);
         let light = extract_light_metrics(&row);
-        let plain = extract_metrics_from_metadata(row.id, &row.metadata, row.acquired_date);
+        let plain = extract_metrics_from_metadata(row.id.get(), &row.metadata, row.acquired_date);
         assert_eq!(light.capture_profile, plain.capture_profile, "{profile:?}");
         assert_eq!(light.instrument, None, "{profile:?}");
     }
@@ -189,7 +189,7 @@ fn rows_without_a_profile_score_with_the_catalogs_only_profile() {
         .collect();
     let before: Vec<ImageMetrics> = rows
         .iter()
-        .map(|row| extract_metrics_from_metadata(row.id, &row.metadata, row.acquired_date))
+        .map(|row| extract_metrics_from_metadata(row.id.get(), &row.metadata, row.acquired_date))
         .collect();
     let after: Vec<ImageMetrics> = rows.iter().map(extract_light_metrics).collect();
 
@@ -223,7 +223,7 @@ fn one_rig_under_two_profiles_scores_each_profile_apart() {
     let profiled: Vec<ImageMetrics> = rows.iter().map(extract_light_metrics).collect();
     let plain: Vec<ImageMetrics> = rows
         .iter()
-        .map(|row| extract_metrics_from_metadata(row.id, &row.metadata, row.acquired_date))
+        .map(|row| extract_metrics_from_metadata(row.id.get(), &row.metadata, row.acquired_date))
         .collect();
     assert_eq!(analyzer.analyze(&plain, 1, "M42", "Ha").len(), 1);
     let sessions = analyzer.analyze(&profiled, 1, "M42", "Ha");

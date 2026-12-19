@@ -364,7 +364,7 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
         let mut per_target: std::collections::HashMap<i32, (usize, usize)> =
             std::collections::HashMap::new();
         for (image, _project_name, _target_name) in &images {
-            let entry = per_target.entry(image.target_id).or_insert((0, 0));
+            let entry = per_target.entry(image.target_id.get()).or_insert((0, 0));
             let Ok(metadata) = serde_json::from_str::<serde_json::Value>(&image.metadata) else {
                 continue;
             };

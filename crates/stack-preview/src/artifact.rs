@@ -389,7 +389,7 @@ fn refresh_result_grades(ctx: &RouteCatalog, job: &mut ArtifactSearchJob) -> Res
         .map(|image| (image.id, image.grading_status))
         .collect::<HashMap<_, _>>();
     for result in &mut job.results {
-        if let Some(grading_status) = grades.get(&result.image_id) {
+        if let Some(grading_status) = grades.get(&psf_stacking::ids::ImageId(result.image_id)) {
             result.grading_status = *grading_status;
         }
     }
@@ -557,7 +557,7 @@ fn prepare_search(
         }
         let mut sources = Vec::with_capacity(decisions.len());
         for decision in decisions {
-            let image = images.get(&decision.image_id).ok_or(AppError::NotFound)?;
+            let image = images.get(&psf_stacking::ids::ImageId(decision.image_id)).ok_or(AppError::NotFound)?;
             let filename =
                 psf_guard_quality::nina_metadata::filename_from_metadata(&image.metadata)
                     .ok_or_else(|| {
@@ -578,7 +578,7 @@ fn prepare_search(
                 )
             })?;
             let source = SearchSource {
-                image_id: image.id,
+                image_id: image.id.get(),
                 filter_name: if group.filter_name.is_empty() {
                     label.clone()
                 } else {

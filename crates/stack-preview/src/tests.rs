@@ -2035,9 +2035,9 @@ fn job_ids_must_be_sha256_hex() {
 #[test]
 fn selection_policy_keeps_regrades_and_database_grades_authoritative() {
     let mut image = AcquiredImage {
-        id: 7,
-        project_id: 1,
-        target_id: 2,
+        id: psf_stacking::ids::ImageId(7),
+        project_id: psf_stacking::ids::ProjectId(1),
+        target_id: psf_stacking::ids::TargetId(2),
         acquired_date: Some(123),
         filter_name: "Ha".into(),
         grading_status: 0,
@@ -2046,7 +2046,7 @@ fn selection_policy_keeps_regrades_and_database_grades_authoritative() {
         profile_id: None,
         guid: None,
     };
-    let mut quality = fallback_quality(image.id);
+    let mut quality = fallback_quality(image.id.get());
 
     assert!(exclusion_reason(&image, &quality, false).is_none());
     assert!(exclusion_reason(&image, &quality, true)

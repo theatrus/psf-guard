@@ -246,7 +246,7 @@ impl ScanWorkItem {
         source_revision: Option<String>,
     ) -> Self {
         Self {
-            image_id: image.id,
+            image_id: image.id.get(),
             filename,
             fits_path,
             source_generation,
@@ -1061,9 +1061,9 @@ mod tests {
             ],
         );
         let image = psf_stacking::models::AcquiredImage {
-            id: 1,
-            project_id: 1,
-            target_id: 1,
+            id: psf_stacking::ids::ImageId(1),
+            project_id: psf_stacking::ids::ProjectId(1),
+            target_id: psf_stacking::ids::TargetId(1),
             acquired_date: Some(1_790_000_000),
             filter_name: "L".into(),
             grading_status: 0,

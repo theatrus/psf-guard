@@ -123,8 +123,8 @@ pub fn outputs(
 ) -> Result<Outputs, Failure> {
     let rows = rows(catalog, import, selection)?;
     let image = &rows.first().ok_or_else(invalid)?.1 .0;
-    let ids = rows.iter().map(|(_, r)| r.0.id).collect::<BTreeSet<_>>();
-    let entries = catalog.contribution_outputs(image.project_id, image.target_id);
+    let ids = rows.iter().map(|(_, r)| r.0.id.get()).collect::<BTreeSet<_>>();
+    let entries = catalog.contribution_outputs(image.project_id.get(), image.target_id.get());
     let outputs = entries
         .into_iter()
         .filter(|e| e.filter_name.eq_ignore_ascii_case(&image.filter_name))
@@ -281,7 +281,7 @@ pub fn manifest(
     if let Some(output) = &request.output {
         let image = &rows[0].1 .0;
         let entry = catalog
-            .contribution_outputs(image.project_id, image.target_id)
+            .contribution_outputs(image.project_id.get(), image.target_id.get())
             .into_iter()
             .find(|e| {
                 e.job_id == output.job_id
@@ -302,7 +302,7 @@ pub fn manifest(
                 .filter(|f| matches!(f.disposition.as_str(), "reference" | "accepted"))
                 .map(|f| f.image_id)
                 .collect::<BTreeSet<_>>();
-            if integrated != rows.iter().map(|(_, r)| r.0.id).collect() {
+            if integrated != rows.iter().map(|(_, r)| r.0.id.get()).collect() {
                 return Err(held(
                     "Select exactly the accepted images integrated in this PSF Guard stack",
                 ));
@@ -313,7 +313,7 @@ pub fn manifest(
                 if entry
                     .frames
                     .iter()
-                    .filter(|f| f.image_id == image.id)
+                    .filter(|f| f.image_id == image.id.get())
                     .all(|f| f.source_fingerprint.as_deref() != Some(&fingerprint))
                 {
                     return Err(held("A stack input changed or has no saved fingerprint; rebuild the stack before uploading"));

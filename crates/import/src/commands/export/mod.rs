@@ -533,8 +533,8 @@ pub fn plan_export_in(
     let mut missing_calibration = std::collections::BTreeSet::new();
 
     for (image, _project_name, target_name) in rows {
-        if options.project_id.is_some_and(|id| image.project_id != id)
-            || options.target_id.is_some_and(|id| image.target_id != id)
+        if options.project_id.is_some_and(|id| image.project_id != psf_stacking::ids::ProjectId(id))
+            || options.target_id.is_some_and(|id| image.target_id != psf_stacking::ids::TargetId(id))
         {
             continue;
         }
@@ -548,7 +548,7 @@ pub fn plan_export_in(
             continue;
         };
         let Some(source) = tree.find_file_first(&basename).cloned() else {
-            plan.missing.push((image.id, basename));
+            plan.missing.push((image.id.get(), basename));
             continue;
         };
         let size_bytes = std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0);
@@ -573,12 +573,12 @@ pub fn plan_export_in(
                 && let Some(reason) = &calibration.gap
             {
                 plan.uncalibrated
-                    .push((image.id, basename.clone(), reason.clone()));
+                    .push((image.id.get(), basename.clone(), reason.clone()));
                 continue;
             }
             if let Some(reason) = calibration.without_flats {
                 plan.without_flats
-                    .push((image.id, basename.clone(), reason));
+                    .push((image.id.get(), basename.clone(), reason));
             }
             notes.note(&calibration.rules, options.exclude_uncalibrated);
             if let Some(set) = &calibration.dark_set {
@@ -604,7 +604,7 @@ pub fn plan_export_in(
             }
             if let Some(choice) = calibration.flat_choice {
                 flat_changes.insert(choice.change.clone());
-                plan.flat_choices.push((image.id, basename.clone(), choice));
+                plan.flat_choices.push((image.id.get(), basename.clone(), choice));
             }
             calibration_items.extend(calibration.items);
             plan.kept_out.extend(calibration.kept_out);
@@ -640,7 +640,7 @@ pub fn plan_export_in(
             light_dark_sets.push((plan.items.len(), set));
         }
         plan.items.push(ExportItem {
-            image_id: image.id,
+            image_id: image.id.get(),
             calibration_frame_id: None,
             kind: FrameKind::Light,
             source,

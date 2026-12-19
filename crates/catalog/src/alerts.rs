@@ -433,7 +433,7 @@ fn check_frames(
         let images: Vec<_> = db
             .get_images_by_project_id(project_id)?
             .into_iter()
-            .filter(|(image, _, _)| targets.contains(&image.target_id))
+            .filter(|(image, _, _)| targets.contains(&image.target_id.get()))
             .collect();
         if images.is_empty() {
             continue;
@@ -454,23 +454,23 @@ fn check_frames(
             let Some(captured) = image.acquired_date else {
                 continue;
             };
-            names.insert(image.target_id, (project_name.clone(), target_name.clone()));
+            names.insert(image.target_id.get(), (project_name.clone(), target_name.clone()));
             // A rejected frame counts as bad: Target Scheduler's grader
             // rejects frames as they are captured.
             let reason = if image.grading_status == 2 {
                 Some(rejected_reason(image.reject_reason.as_deref()))
             } else {
-                scores.get(&image.id).and_then(|result| {
+                scores.get(&image.id.get()).and_then(|result| {
                     bad_reason(result.regrade_reason.as_deref(), result.category.as_ref())
                 })
             };
             frames
-                .entry((image.target_id, image.filter_name.clone()))
+                .entry((image.target_id.get(), image.filter_name.clone()))
                 .or_default()
                 .push(Frame {
                     captured,
                     reason,
-                    image_id: image.id,
+                    image_id: image.id.get(),
                 });
         }
         for ((target_id, filter), mut frames) in frames {
@@ -515,7 +515,7 @@ fn check_frames(
             let newest = images
                 .iter()
                 .map(|(image, _, _)| image)
-                .find(|image| image.id == streak.newest_image_id);
+                .find(|image| image.id == psf_stacking::ids::ImageId(streak.newest_image_id));
             alert.profile_id = newest.and_then(|image| image.profile_id.clone());
             if settings.sends_to(DestinationKind::Chatstronomy) {
                 alert.preview = newest.and_then(|image| chatstronomy::cached_preview(ctx, image));

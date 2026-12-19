@@ -842,7 +842,7 @@ pub fn project_lights(
             continue;
         };
         lights.push(ProjectLight {
-            image_id: image.id,
+            image_id: image.id.get(),
             path,
             night: image
                 .acquired_date

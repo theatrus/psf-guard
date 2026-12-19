@@ -78,7 +78,7 @@ pub async fn analyze_sequence(
         for image in all_images.into_iter().filter(|(image, _, _)| {
             target_ids
                 .as_ref()
-                .is_none_or(|target_ids| target_ids.contains(&image.target_id))
+                .is_none_or(|target_ids| target_ids.contains(&image.target_id.get()))
                 && filter_name.as_ref().is_none_or(|filter| {
                     psf_stacking::utils::filter_names_match(&image.filter_name, filter)
                 })
@@ -172,9 +172,9 @@ pub async fn analyze_sequence(
             std::collections::HashMap::new();
         for (img, _project_name, target_name) in &images_data {
             let mut metrics = extract_light_metrics(img);
-            let mapped_source = mapped_sources.get(&img.id);
+            let mapped_source = mapped_sources.get(&img.id.get());
             let mapped_source_revision =
-                mapped_sources.quality_revision(psf_stacking::ids::ImageId(img.id));
+                mapped_sources.quality_revision(img.id);
             merge_spatial_metrics(
                 &mut metrics,
                 &spatial_store,
@@ -191,14 +191,14 @@ pub async fn analyze_sequence(
                     planned_rotation_deg: planned_rotation_by_image.get(&img.id).copied().flatten(),
                     mapped_source_path: mapped_source.map(|source| source.path.as_path()),
                     mapped_source_invalid: mapped_sources
-                        .is_invalid(psf_stacking::ids::ImageId(img.id)),
+                        .is_invalid(img.id),
                 },
             );
             // Key on the normalized filter so case or whitespace variants of
             // one physical filter form ONE comparison cohort; the raw name
             // of the group's first frame stays as the display name.
             let group = (
-                img.target_id,
+                img.target_id.get(),
                 target_name.clone(),
                 psf_stacking::utils::normalized_filter_name(&img.filter_name),
             );
@@ -210,7 +210,7 @@ pub async fn analyze_sequence(
                 .or_default()
                 .push(stored_entry_for(
                     &spatial_store,
-                    img.id,
+                    img.id.get(),
                     &img.metadata,
                     mapped_source_revision,
                 ));
@@ -302,14 +302,14 @@ pub async fn get_image_quality(
 
         // Get target name
         let targets = db
-            .get_targets_by_ids(&[target_image.target_id])
+            .get_targets_by_ids(&[target_image.target_id.get()])
             .map_err(AppError::db)?;
         let target = targets.into_iter().next().ok_or(AppError::NotFound)?;
         let target_name = target.name.clone();
 
         // Get all images for the same target + filter
         let all_images = db
-            .query_images_scoped(None, None, Some(target_image.target_id), None, 0)
+            .query_images_scoped(None, None, Some(target_image.target_id.get()), None, 0)
             .map_err(AppError::db)?;
 
         let filter_images: Vec<_> = all_images
@@ -394,9 +394,9 @@ pub async fn get_image_quality(
         let mut entries = Vec::with_capacity(all_filter_images.len());
         for (img, _, _) in &all_filter_images {
             let mut m = extract_light_metrics(img);
-            let mapped_source = mapped_sources.get(&img.id);
+            let mapped_source = mapped_sources.get(&img.id.get());
             let mapped_source_revision =
-                mapped_sources.quality_revision(psf_stacking::ids::ImageId(img.id));
+                mapped_sources.quality_revision(img.id);
             merge_spatial_metrics(
                 &mut m,
                 &spatial_store,
@@ -413,12 +413,12 @@ pub async fn get_image_quality(
                     planned_rotation_deg: planned_rotation_by_image.get(&img.id).copied().flatten(),
                     mapped_source_path: mapped_source.map(|source| source.path.as_path()),
                     mapped_source_invalid: mapped_sources
-                        .is_invalid(psf_stacking::ids::ImageId(img.id)),
+                        .is_invalid(img.id),
                 },
             );
             entries.push(stored_entry_for(
                 &spatial_store,
-                img.id,
+                img.id.get(),
                 &img.metadata,
                 mapped_source_revision,
             ));
@@ -428,7 +428,7 @@ pub async fn get_image_quality(
 
         analyzer.analyze(
             &metrics,
-            seq_target_id,
+            seq_target_id.get(),
             &target_name_clone,
             &filter_name_for_task,
         )
@@ -457,7 +457,7 @@ pub async fn get_image_quality(
         crate::api::ImageQualityContextResponse {
             image_id,
             quality: None,
-            sequence_target_id: Some(seq_target_id),
+            sequence_target_id: Some(seq_target_id.get()),
             sequence_filter_name: Some(filter_name),
             sequence_image_count: None,
             reference_values: None,

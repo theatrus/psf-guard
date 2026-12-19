@@ -39,6 +39,12 @@ macro_rules! row_id {
             }
         }
 
+        impl rusqlite::types::FromSql for $name {
+            fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+                i32::column_result(value).map(Self)
+            }
+        }
+
         impl rusqlite::ToSql for $name {
             fn to_sql(&self, assign: rusqlite::types::Assign) -> rusqlite::Result<()> {
                 self.0.to_sql(assign)

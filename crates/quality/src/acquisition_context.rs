@@ -158,7 +158,7 @@ impl FramingResolver {
         conn: &Connection,
         image: &AcquiredImage,
     ) -> rusqlite::Result<Option<ExpectedFraming>> {
-        if let Some(framing) = self.target_framing(conn, image.target_id)? {
+        if let Some(framing) = self.target_framing(conn, image.target_id.get())? {
             return Ok(Some(framing));
         }
         // Capture-level fallback needs only the image's own metadata JSON,
@@ -219,9 +219,9 @@ pub fn load(conn: &Connection, image: &AcquiredImage) -> rusqlite::Result<Acquis
     };
 
     Ok(AcquisitionContext {
-        image_id: image.id,
-        target_id: image.target_id,
-        project_id: image.project_id,
+        image_id: image.id.get(),
+        target_id: image.target_id.get(),
+        project_id: image.project_id.get(),
         exposure_id,
         session_id: image_metadata
             .as_ref()
@@ -339,9 +339,9 @@ mod tests {
 
     fn image(metadata: &str) -> AcquiredImage {
         AcquiredImage {
-            id: 7,
-            project_id: 2,
-            target_id: 3,
+            id: psf_stacking::ids::ImageId(7),
+            project_id: psf_stacking::ids::ProjectId(2),
+            target_id: psf_stacking::ids::TargetId(3),
             acquired_date: Some(100),
             filter_name: "L".to_string(),
             grading_status: 0,

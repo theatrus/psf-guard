@@ -241,9 +241,9 @@ mod tests {
 
     fn image(profile: &str) -> AcquiredImage {
         AcquiredImage {
-            id: 1,
-            project_id: 1,
-            target_id: 1,
+            id: psf_stacking::ids::ImageId(1),
+            project_id: psf_stacking::ids::ProjectId(1),
+            target_id: psf_stacking::ids::TargetId(1),
             acquired_date: None,
             filter_name: "L".into(),
             grading_status: 0,

@@ -91,7 +91,7 @@ pub async fn get_images(
                 psf_guard_core::exposure_groups::cached_groups(
                     ctx.stack_catalog().exposure_groups_cache(),
                     &conn,
-                    project_id,
+                    project_id.get(),
                     params.mosaic,
                 )?,
             );
@@ -137,7 +137,7 @@ pub async fn get_images(
                     .and_then(|name| name.split(&['\\', '/'][..]).next_back())
                     .filter(|name| !name.is_empty());
                 if let Some(file_name) = file_name
-                    && !ctx.files().requires_delayed_file_identity(img.id)
+                    && !ctx.files().requires_delayed_file_identity(img.id.get())
                 {
                     let frames = candidates.entry(setup.clone()).or_default();
                     if frames.len() < 3 {
@@ -158,15 +158,15 @@ pub async fn get_images(
                 };
 
                 ImageResponse {
-                    id: img.id,
+                    id: img.id.get(),
                     exposure_group: exposure_groups
                         .get(&img.project_id)
-                        .and_then(|groups| groups.by_image.get(&img.id))
+                        .and_then(|groups| groups.by_image.get(&img.id.get()))
                         .cloned(),
-                    project_id: img.project_id,
+                    project_id: img.project_id.get(),
                     project_name: proj_name,
                     project_display_name,
-                    target_id: img.target_id,
+                    target_id: img.target_id.get(),
                     target_name,
                     night: img
                         .acquired_date
@@ -249,12 +249,12 @@ pub async fn get_image(
 
         // Get project and target names
         let scoped_images = db
-            .query_images_scoped(None, Some(image.project_id), Some(image.target_id), None, 0)
+            .query_images_scoped(None, Some(image.project_id.get()), Some(image.target_id.get()), None, 0)
             .map_err(AppError::db)?;
 
         let (_, proj_name, target_name) = scoped_images
             .into_iter()
-            .find(|(img, _, _)| img.id == image_id)
+            .find(|(img, _, _)| img.id == psf_stacking::ids::ImageId(image_id))
             .ok_or(AppError::NotFound)?;
 
         let metadata: serde_json::Value = serde_json::from_str(&image.metadata)
@@ -263,10 +263,10 @@ pub async fn get_image(
         let exposure_group = psf_guard_core::exposure_groups::cached_project_groups(
             ctx.stack_catalog().exposure_groups_cache(),
             &conn,
-            image.project_id,
+            image.project_id.get(),
         )?
         .by_image
-        .get(&image.id)
+        .get(&image.id.get())
         .cloned();
         (
             image,
@@ -279,7 +279,7 @@ pub async fn get_image(
     }; // Database connection is dropped here
 
     // Try to resolve the filesystem path for the FITS file
-    let delayed_probe = ctx.files().delayed_file_probe(image.id);
+    let delayed_probe = ctx.files().delayed_file_probe(image.id.get());
     let resolved_fits_path = if let Some(filename) = metadata["FileName"].as_str() {
         let file_only = filename.split(&['\\', '/'][..]).next_back();
         if delayed_probe == crate::files::DelayedFileProbe::Wait {
@@ -294,7 +294,7 @@ pub async fn get_image(
             // source; preview generation-status carries the terminal message.
             resolved.ok().filter(|path| {
                 delayed_probe != crate::files::DelayedFileProbe::Probe
-                    || ctx.files().delayed_source_is_stable(image.id, path)
+                    || ctx.files().delayed_source_is_stable(image.id.get(), path)
             })
         } else {
             None
@@ -416,11 +416,11 @@ pub async fn get_image(
 
     let response = ImageResponse {
         exposure_group,
-        id: image.id,
-        project_id: image.project_id,
+        id: image.id.get(),
+        project_id: image.project_id.get(),
         project_name: proj_name,
         project_display_name,
-        target_id: image.target_id,
+        target_id: image.target_id.get(),
         target_name,
         // The grid's list carries the night; the detail walks its groups.
         night: None,
@@ -518,7 +518,7 @@ fn note_grade_changes<H: GradingHost>(
     // light changes none.
     psf_guard_calibration::health::request(state, &ctx.catalog().key());
     let projects: std::collections::HashSet<i32> = match db.get_images_by_ids(image_ids) {
-        Ok(images) => images.into_iter().map(|image| image.project_id).collect(),
+        Ok(images) => images.into_iter().map(|image| image.project_id.get()).collect(),
         Err(error) => {
             tracing::warn!("could not find the projects of regraded images: {error}");
             return;
@@ -604,7 +604,7 @@ pub fn apply_grades<H: GradingHost>(
     for chunk in ids.chunks(500) {
         for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {
             previous.push(BatchGradeEntry {
-                image_id: image.id,
+                image_id: image.id.get(),
                 status: grading_status_label(image.grading_status).to_string(),
                 reason: image.reject_reason.clone(),
             });

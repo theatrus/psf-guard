@@ -172,7 +172,7 @@ pub fn project_calibration_gaps(
         let meta = crate::frame_headers::read_frame_meta(&path);
         if let Some(reason) = judge.gap(&meta)? {
             lights.push(UncalibratedLight {
-                image_id: image.id,
+                image_id: image.id.get(),
                 filter: image.filter_name.clone(),
                 night: image
                     .acquired_date

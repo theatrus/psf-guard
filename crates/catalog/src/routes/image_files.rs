@@ -82,7 +82,7 @@ pub async fn get_image_preview<H: PreviewHost>(
         return Ok(generating_response());
     }
 
-    let delayed_probe = ctx.files().delayed_file_probe(image.id);
+    let delayed_probe = ctx.files().delayed_file_probe(image.id.get());
     if delayed_probe == crate::files::DelayedFileProbe::NotPending && cache_path.exists() {
         return serve_cached_png(&cache_path, &headers).await;
     }
@@ -104,7 +104,7 @@ pub async fn get_image_preview<H: PreviewHost>(
         }
         Err(error) => return Err(error),
     };
-    if !ctx.files().delayed_source_is_stable(image.id, &fits_path) {
+    if !ctx.files().delayed_source_is_stable(image.id.get(), &fits_path) {
         return Ok(generating_response());
     }
     if delayed_probe == crate::files::DelayedFileProbe::Probe
@@ -115,7 +115,7 @@ pub async fn get_image_preview<H: PreviewHost>(
     {
         if ctx
             .files()
-            .complete_delayed_file_probe(image.id, &fits_path)
+            .complete_delayed_file_probe(image.id.get(), &fits_path)
         {
             return serve_cached_png(&cache_path, &headers).await;
         }
@@ -175,7 +175,7 @@ pub async fn get_image_stars(
 
         // Get target name
         let targets = db
-            .get_targets_by_ids(&[image.target_id])
+            .get_targets_by_ids(&[image.target_id.get()])
             .map_err(AppError::db)?;
 
         let target = targets.into_iter().next().ok_or(AppError::NotFound)?;

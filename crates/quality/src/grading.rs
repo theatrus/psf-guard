@@ -599,8 +599,8 @@ pub fn light_statistics(
     target_name: &str,
 ) -> Result<LightStatistics> {
     let mut stats = parse_image_metadata(
-        image.id,
-        image.target_id,
+        image.id.get(),
+        image.target_id.get(),
         target_name,
         &image.metadata,
         &image.filter_name,
@@ -749,9 +749,9 @@ mod tests {
                     (askar, 2.0, 1000)
                 };
                 psf_stacking::models::AcquiredImage {
-                    id: i,
-                    project_id: 1,
-                    target_id: 1,
+                    id: psf_stacking::ids::ImageId(i),
+                    project_id: psf_stacking::ids::ProjectId(1),
+                    target_id: psf_stacking::ids::TargetId(1),
                     acquired_date: None,
                     filter_name: "Ha".into(),
                     grading_status: 0,

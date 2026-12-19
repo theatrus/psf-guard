@@ -54,9 +54,9 @@ pub struct TargetNavigation {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AcquiredImage {
-    pub id: i32,
-    pub project_id: i32,
-    pub target_id: i32,
+    pub id: crate::ids::ImageId,
+    pub project_id: crate::ids::ProjectId,
+    pub target_id: crate::ids::TargetId,
     pub acquired_date: Option<i64>,
     pub filter_name: String,
     pub grading_status: i32,
@@ -239,9 +239,9 @@ mod tests {
     #[test]
     fn test_acquired_image_complete() {
         let image = AcquiredImage {
-            id: 123,
-            project_id: 1,
-            target_id: 2,
+            id: crate::ids::ImageId(123),
+            project_id: crate::ids::ProjectId(1),
+            target_id: crate::ids::TargetId(2),
             acquired_date: Some(1693526400),
             filter_name: "Ha".to_string(),
             grading_status: 1,
@@ -269,9 +269,9 @@ mod tests {
     #[test]
     fn test_acquired_image_without_guid() {
         let image = AcquiredImage {
-            id: 123,
-            project_id: 1,
-            target_id: 2,
+            id: crate::ids::ImageId(123),
+            project_id: crate::ids::ProjectId(1),
+            target_id: crate::ids::TargetId(2),
             acquired_date: Some(1693526400),
             filter_name: "Ha".to_string(),
             grading_status: 1,

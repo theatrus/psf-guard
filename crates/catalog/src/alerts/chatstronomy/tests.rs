@@ -244,9 +244,9 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
         .named("obs", "Observatory")
         .with_images(vec![temp.path().to_path_buf()]);
     let image = AcquiredImage {
-        id: 9,
-        project_id: 1,
-        target_id: 2,
+        id: psf_stacking::ids::ImageId(9),
+        project_id: psf_stacking::ids::ProjectId(1),
+        target_id: psf_stacking::ids::TargetId(2),
         acquired_date: Some(1_800_000_000),
         filter_name: "Ha".into(),
         grading_status: 0,

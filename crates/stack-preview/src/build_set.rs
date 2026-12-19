@@ -1189,7 +1189,7 @@ pub(super) fn prepare_whole(
         }
         let found = images
             .iter()
-            .filter(|(image, _, _)| requested.contains(&image.id))
+            .filter(|(image, _, _)| requested.contains(&image.id.get()))
             .count();
         if found != requested.len() {
             return Err(AppError::BadRequest(
@@ -1198,11 +1198,11 @@ pub(super) fn prepare_whole(
         }
         if let Some(mosaic) = &mosaic
             && images.iter().any(|(image, _, _)| {
-                requested.contains(&image.id)
+                requested.contains(&image.id.get())
                     && !mosaic
                         .panels
                         .iter()
-                        .any(|panel| panel.target_id == image.target_id)
+                        .any(|panel| panel.target_id == image.target_id.get())
             })
         {
             return Err(AppError::BadRequest(
@@ -1211,7 +1211,7 @@ pub(super) fn prepare_whole(
         }
         let selected_groups = images
             .iter()
-            .filter(|(image, _, _)| requested.contains(&image.id))
+            .filter(|(image, _, _)| requested.contains(&image.id.get()))
             .map(|(image, _, _)| (image.target_id, image.filter_name.clone()))
             .collect::<HashSet<_>>();
         let relevant = images
@@ -1251,7 +1251,7 @@ pub(super) fn prepare_whole(
                 comets,
                 relevant
                     .iter()
-                    .map(|(image, _, _)| image.target_id)
+                    .map(|(image, _, _)| image.target_id.get())
                     .collect::<HashSet<_>>(),
             )?
         };
@@ -1281,19 +1281,19 @@ pub(super) fn prepare_whole(
     type ScoredImages = Vec<(AcquiredImage, ImageQualityResult, String)>;
     let mut grouped: BTreeMap<StackGroupKey, ScoredImages> = BTreeMap::new();
     for (image, _project_name, target_name) in project_images {
-        if !requested.contains(&image.id) {
+        if !requested.contains(&image.id.get()) {
             continue;
         }
         let scored = quality_by_id
-            .get(&image.id)
+            .get(&image.id.get())
             .cloned()
-            .unwrap_or_else(|| fallback_quality(image.id));
+            .unwrap_or_else(|| fallback_quality(image.id.get()));
         grouped
             .entry((
                 if request.mosaic {
                     -project_id
                 } else {
-                    image.target_id
+                    image.target_id.get()
                 },
                 mosaic
                     .as_ref()
@@ -1302,7 +1302,7 @@ pub(super) fn prepare_whole(
                 image.filter_name.clone(),
                 exposure_groups
                     .by_image
-                    .get(&image.id)
+                    .get(&image.id.get())
                     .map(|group| group.key.clone()),
             ))
             .or_default()
@@ -1397,7 +1397,7 @@ pub(super) fn prepare_whole(
             request.calibration_for(target_id, &filter_name, exposure_group_key.as_deref());
         let exposure_group = entries
             .first()
-            .and_then(|(image, _, _)| exposure_groups.by_image.get(&image.id))
+            .and_then(|(image, _, _)| exposure_groups.by_image.get(&image.id.get()))
             .cloned();
         hasher.update(target_id.to_le_bytes());
         group_hasher.update(target_id.to_le_bytes());
@@ -1418,7 +1418,7 @@ pub(super) fn prepare_whole(
         let input_images = entries
             .iter()
             .map(|(image, _, _)| StackInputImage {
-                image_id: image.id,
+                image_id: image.id.get(),
                 grading_status: image.grading_status,
             })
             .collect();
@@ -1429,11 +1429,11 @@ pub(super) fn prepare_whole(
 
         for (image, scored, source_target_name) in entries {
             if request.mosaic {
-                hasher.update(image.target_id.to_le_bytes());
-                group_hasher.update(image.target_id.to_le_bytes());
+                hasher.update(image.target_id.get().to_le_bytes());
+                group_hasher.update(image.target_id.get().to_le_bytes());
             }
-            hasher.update(image.id.to_le_bytes());
-            group_hasher.update(image.id.to_le_bytes());
+            hasher.update(image.id.get().to_le_bytes());
+            group_hasher.update(image.id.get().to_le_bytes());
             hasher.update(image.grading_status.to_le_bytes());
             group_hasher.update(image.grading_status.to_le_bytes());
             hasher.update(image.acquired_date.unwrap_or(0).to_le_bytes());
@@ -1484,8 +1484,8 @@ pub(super) fn prepare_whole(
             hasher.update(exposure_seconds.to_le_bytes());
             group_hasher.update(exposure_seconds.to_le_bytes());
             frames.push(PreparedFrame {
-                image_id: image.id,
-                target_id: image.target_id,
+                image_id: image.id.get(),
+                target_id: image.target_id.get(),
                 acquired_date: image.acquired_date,
                 quality_score: Some(scored.quality_score),
                 path,
@@ -1871,7 +1871,7 @@ pub fn score_with_defaults(
 pub(super) fn quality_results(
     ctx: &dyn StackCatalog,
     images: &[(AcquiredImage, String, String)],
-    framing_by_image: &HashMap<i32, GradingFraming>,
+    framing_by_image: &HashMap<psf_stacking::ids::ImageId, GradingFraming>,
     mapped_sources: &psf_guard_frames::remote_mappings::MappedLightSources,
     scoring: &StackScoringSettings,
 ) -> Vec<ImageQualityResult> {
@@ -1883,7 +1883,7 @@ pub(super) fn quality_results(
     for (image, _, target_name) in images {
         grouped
             .entry((
-                image.target_id,
+                image.target_id.get(),
                 target_name.clone(),
                 image.filter_name.clone(),
             ))
@@ -1900,9 +1900,9 @@ pub(super) fn quality_results(
         let mut entries = Vec::with_capacity(group.len());
         for image in group {
             let mut value = extract_light_metrics(image);
-            let mapped_source = mapped_sources.get(&image.id);
+            let mapped_source = mapped_sources.get(&image.id.get());
             let mapped_source_revision =
-                mapped_sources.quality_revision(psf_stacking::ids::ImageId(image.id));
+                mapped_sources.quality_revision(image.id);
             let framing = framing_by_image.get(&image.id).copied().unwrap_or_default();
             psf_guard_quality::quality_merge::merge_spatial_metrics(
                 &mut value,
@@ -1922,12 +1922,12 @@ pub(super) fn quality_results(
                     planned_rotation_deg: framing.planned_rotation,
                     mapped_source_path: mapped_source.map(|source| source.path.as_path()),
                     mapped_source_invalid: mapped_sources
-                        .is_invalid(psf_stacking::ids::ImageId(image.id)),
+                        .is_invalid(image.id),
                 },
             );
             entries.push(psf_guard_quality::quality_merge::stored_entry_for(
                 ctx.spatial_metrics(),
-                image.id,
+                image.id.get(),
                 &image.metadata,
                 mapped_source_revision,
             ));

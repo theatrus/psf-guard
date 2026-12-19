@@ -45,9 +45,9 @@ fn context_with_roots(temp: &tempfile::TempDir, names: &[&str]) -> (DatabaseCont
 
 fn image(metadata_path: &str, filter: &str) -> AcquiredImage {
     AcquiredImage {
-        id: 42,
-        project_id: 7,
-        target_id: 3,
+        id: psf_stacking::ids::ImageId(42),
+        project_id: psf_stacking::ids::ProjectId(7),
+        target_id: psf_stacking::ids::TargetId(3),
         acquired_date: Some(CAPTURE_TIME),
         filter_name: filter.into(),
         grading_status: 0,
@@ -662,9 +662,9 @@ fn expired_remote_arrival_stops_polling_but_keeps_strict_identity() {
     psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let image = image(r"C:\remote\remote.fits", "Ha");
     ctx.files.register_remote_image_arrivals(&[RemoteArrival {
-        id: image.id,
-        project_id: image.project_id,
-        target_id: image.target_id,
+        id: image.id.get(),
+        project_id: image.project_id.get(),
+        target_id: image.target_id.get(),
         acquired_date: image.acquired_date,
     }]);
 
@@ -673,17 +673,17 @@ fn expired_remote_arrival_stops_polling_but_keeps_strict_identity() {
         Err(AppError::NotFound)
     ));
     assert_eq!(
-        ctx.files.delayed_file_probe(image.id),
+        ctx.files.delayed_file_probe(image.id.get()),
         psf_guard_catalog::files::DelayedFileProbe::Probe,
         "strict resolution must not consume the preview probe"
     );
 
-    ctx.files.expire_delayed_remote_image_for_test(image.id);
+    ctx.files.expire_delayed_remote_image_for_test(image.id.get());
     assert_eq!(
-        ctx.files.delayed_file_probe(image.id),
+        ctx.files.delayed_file_probe(image.id.get()),
         psf_guard_catalog::files::DelayedFileProbe::NotPending
     );
-    assert!(ctx.files.requires_delayed_file_identity(image.id));
+    assert!(ctx.files.requires_delayed_file_identity(image.id.get()));
     assert!(matches!(
         find_fits_file(&ctx, &image, "M 31", "remote.fits"),
         Err(AppError::NotFound)

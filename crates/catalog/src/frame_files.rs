@@ -18,7 +18,7 @@ pub fn find_fits_file<C: FileCatalog + ?Sized>(
     target_name: &str,
     filename: &str,
 ) -> Result<std::path::PathBuf, AppError> {
-    let policy = if ctx.files().requires_delayed_file_identity(image.id) {
+    let policy = if ctx.files().requires_delayed_file_identity(image.id.get()) {
         FileResolutionPolicy::DelayedRemote
     } else {
         FileResolutionPolicy::Ordinary
@@ -144,7 +144,7 @@ pub fn find_fits_file_inner<C: FileCatalog + ?Sized>(
 
     if let Some(path) = resolve_mapped_remote_image(ctx, image, canonical_roots)? {
         tracing::debug!(
-            image_id = image.id,
+            image_id = image.id.get(),
             path = %path.display(),
             "Resolved image through durable remote-upload provenance"
         );
@@ -332,7 +332,7 @@ pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
 
     let observed_identity = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
     if ctx.files().remote_image_verification_is_current(
-        image.id,
+        image.id.get(),
         &observed_identity,
         &expected_sha256,
     ) {
@@ -351,7 +351,7 @@ pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
     // lock keyed for different bytes.
     let before = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
     if before != observed_identity {
-        ctx.files().clear_remote_image_verification(image.id);
+        ctx.files().clear_remote_image_verification(image.id.get());
         return Err(AppError::Conflict(format!(
             "mapped remote image {} changed while its upload identity was being verified",
             path.display()
@@ -359,7 +359,7 @@ pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
     }
     if ctx
         .files()
-        .remote_image_verification_is_current(image.id, &before, &expected_sha256)
+        .remote_image_verification_is_current(image.id.get(), &before, &expected_sha256)
     {
         return Ok(Some(path));
     }
@@ -368,21 +368,21 @@ pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
         .remote_image_verification_is_known(&before, &expected_sha256)
     {
         ctx.files()
-            .record_remote_image_verification(image.id, before, &expected_sha256);
+            .record_remote_image_verification(image.id.get(), before, &expected_sha256);
         return Ok(Some(path));
     }
 
     let actual_sha256 = hash_file(&path)?;
     let after = remote_image_file_identity(&path).ok_or(AppError::NotFound)?;
     if before != after {
-        ctx.files().clear_remote_image_verification(image.id);
+        ctx.files().clear_remote_image_verification(image.id.get());
         return Err(AppError::Conflict(format!(
             "mapped remote image {} changed while its upload identity was being verified",
             path.display()
         )));
     }
     if !actual_sha256.eq_ignore_ascii_case(&expected_sha256) {
-        ctx.files().clear_remote_image_verification(image.id);
+        ctx.files().clear_remote_image_verification(image.id.get());
         return Err(AppError::Conflict(format!(
             "mapped remote image {} no longer matches the content accepted during upload",
             path.display()
@@ -390,7 +390,7 @@ pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
     }
 
     ctx.files()
-        .record_remote_image_verification(image.id, after, &expected_sha256);
+        .record_remote_image_verification(image.id.get(), after, &expected_sha256);
     Ok(Some(path))
 }
 
@@ -657,7 +657,7 @@ fn most_complete_of_listed_copies<C: FileCatalog + ?Sized>(
     } else {
         return found;
     };
-    most_complete_copy(image.id, filename, copies).unwrap_or(found)
+    most_complete_copy(image.id.get(), filename, copies).unwrap_or(found)
 }
 
 /// Resolve an ordinary catalog's basename candidates. One file is the frame.
@@ -688,7 +688,7 @@ pub fn contained_frame_file(
         files
     } else {
         tracing::warn!(
-            image_id = image.id,
+            image_id = image.id.get(),
             "Refusing {} files named {} that hold different captures",
             files.len(),
             filename
@@ -697,7 +697,7 @@ pub fn contained_frame_file(
             "{filename} matches multiple files in configured image directories"
         )));
     };
-    Ok(most_complete_copy(image.id, filename, copies))
+    Ok(most_complete_copy(image.id.get(), filename, copies))
 }
 
 /// Resolve a delayed remote row's candidates: only files whose capture
@@ -723,7 +723,7 @@ pub fn header_matched_frame_file(
             matches
         })
         .collect();
-    Ok(most_complete_copy(image.id, filename, copies))
+    Ok(most_complete_copy(image.id.get(), filename, copies))
 }
 
 pub fn basename_headers_match(path: &FsPath, image: &psf_stacking::models::AcquiredImage) -> bool {

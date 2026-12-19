@@ -1921,7 +1921,7 @@ pub fn resolve_mapped_light_file(
     if !psf_stacking::ts_schema::table_exists(connection, "psf_guard_remote_image_file") {
         return Ok(MappedLightFile::Absent);
     }
-    let Some(mapping) = load_remote_image_file_mapping(connection, i64::from(image.id))? else {
+    let Some(mapping) = load_remote_image_file_mapping(connection, i64::from(image.id.get()))? else {
         return Ok(MappedLightFile::Absent);
     };
     if !mapping_matches_image(&mapping, image) {

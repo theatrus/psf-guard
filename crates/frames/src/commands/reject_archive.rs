@@ -869,7 +869,7 @@ pub fn move_rejects(
         // mid-sequence fails.
         let ctx = MoveContext {
             guid,
-            image_id: image.id,
+            image_id: image.id.get(),
             source_path: &source_path,
             archive_path: &archive_path,
             archive_root: &archive_root,

@@ -1035,9 +1035,9 @@ mod tests {
     #[test]
     fn frames_read_target_scheduler_metadata() {
         let image = AcquiredImage {
-            id: 1,
-            project_id: 1,
-            target_id: 1,
+            id: psf_stacking::ids::ImageId(1),
+            project_id: psf_stacking::ids::ProjectId(1),
+            target_id: psf_stacking::ids::TargetId(1),
             acquired_date: Some(EVENING),
             filter_name: "OIII".into(),
             grading_status: 1,

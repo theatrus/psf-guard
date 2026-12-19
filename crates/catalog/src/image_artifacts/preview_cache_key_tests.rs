@@ -7,9 +7,9 @@ use psf_stacking::models::AcquiredImage;
 
 fn image() -> AcquiredImage {
     AcquiredImage {
-        id: 42,
-        project_id: 7,
-        target_id: 3,
+        id: psf_stacking::ids::ImageId(42),
+        project_id: psf_stacking::ids::ProjectId(7),
+        target_id: psf_stacking::ids::TargetId(3),
         acquired_date: Some(1_750_000_000),
         filter_name: "OSC".into(),
         grading_status: 0,

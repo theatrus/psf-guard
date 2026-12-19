@@ -110,8 +110,8 @@ pub fn mapping_matches_image(
         Some(guid) => mapping.acquiredimage_guid.as_deref() == Some(guid),
         None => {
             let legacy_identity = legacy_image_identity(
-                i64::from(image.project_id),
-                i64::from(image.target_id),
+                i64::from(image.project_id.get()),
+                i64::from(image.target_id.get()),
                 image.acquired_date,
                 Some(&image.filter_name),
                 &image.metadata,
@@ -192,7 +192,7 @@ pub fn mapped_light_sources<'a>(
     })?;
     for mapping in mappings {
         let (image_id, mapping) = mapping?;
-        let Some(image) = images.get(&image_id) else {
+        let Some(image) = images.get(&psf_stacking::ids::ImageId(image_id)) else {
             continue;
         };
         if mapping_matches_image(&mapping, image)

@@ -1859,7 +1859,7 @@ mod tests {
         assert_eq!(
             target_rows
                 .iter()
-                .map(|(image, _, _)| image.id)
+                .map(|(image, _, _)| image.id.get())
                 .collect::<Vec<_>>(),
             vec![2, 1]
         );
@@ -1868,12 +1868,12 @@ mod tests {
             .query_images_scoped(Some(GradingStatus::Accepted), Some(1), None, Some(1), 0)
             .unwrap();
         assert_eq!(accepted.len(), 1);
-        assert_eq!(accepted[0].0.id, 2);
+        assert_eq!(accepted[0].0.id, crate::ids::ImageId(2));
 
         let second_project_row = db
             .query_images_scoped(None, Some(1), None, Some(1), 1)
             .unwrap();
-        assert_eq!(second_project_row[0].0.id, 2);
+        assert_eq!(second_project_row[0].0.id, crate::ids::ImageId(2));
 
         // Lights captured at the same time come newest id first, so a page
         // at a time reads each once.
@@ -1888,7 +1888,7 @@ mod tests {
                 db.query_images_scoped(None, None, Some(10), Some(1), offset)
                     .unwrap()
             })
-            .map(|(image, _, _)| image.id)
+            .map(|(image, _, _)| image.id.get())
             .collect();
         assert_eq!(paged, vec![5, 4, 2, 1]);
     }
@@ -1932,7 +1932,7 @@ mod tests {
 
         let after = db.get_images_by_ids(&[1, 2, 3]).unwrap();
         let by_id: std::collections::HashMap<i32, _> =
-            after.into_iter().map(|image| (image.id, image)).collect();
+            after.into_iter().map(|image| (image.id.get(), image)).collect();
         assert_eq!(by_id[&1].grading_status, 2);
         assert_eq!(by_id[&1].reject_reason.as_deref(), Some("Poor stars"));
         assert_eq!(by_id[&2].grading_status, 2);

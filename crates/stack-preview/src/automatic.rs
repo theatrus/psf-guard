@@ -1145,11 +1145,11 @@ fn plan_refresh_mode(
         (images, groups)
     };
     let key_of = |image: &AcquiredImage| StackChannelKey {
-        target_id: if mosaic { -project_id } else { image.target_id },
+        target_id: if mosaic { -project_id } else { image.target_id.get() },
         filter_name: image.filter_name.clone(),
         exposure_group_key: exposure_groups
             .by_image
-            .get(&image.id)
+            .get(&image.id.get())
             .map(|group| group.key.clone()),
     };
     let mut current: BTreeMap<StackChannelKey, Vec<&AcquiredImage>> = BTreeMap::new();
@@ -1169,7 +1169,7 @@ fn plan_refresh_mode(
                 mosaic_name.as_deref().unwrap_or(target_name),
                 &image.filter_name,
             );
-            if let Some(group) = exposure_groups.by_image.get(&image.id) {
+            if let Some(group) = exposure_groups.by_image.get(&image.id.get()) {
                 name.push_str(" · ");
                 name.push_str(&group.label);
             }
@@ -1231,7 +1231,7 @@ fn plan_refresh_mode(
                 channels.push(key.clone());
                 let now = frames
                     .iter()
-                    .map(|image| (image.id, image.grading_status))
+                    .map(|image| (image.id.get(), image.grading_status))
                     .collect::<HashSet<_>>();
                 // A card scored otherwise than the server's defaults is
                 // stacked again too, and listed as such.
@@ -1275,8 +1275,8 @@ fn plan_refresh_mode(
     // the pier-side mapping as they do in a person's build.
     let image_ids = images
         .iter()
-        .filter(|(image, _, _)| mosaic || targets.contains(&image.target_id))
-        .map(|(image, _, _)| image.id)
+        .filter(|(image, _, _)| mosaic || targets.contains(&image.target_id.get()))
+        .map(|(image, _, _)| image.id.get())
         .collect::<Vec<_>>();
     request.mosaic = mosaic;
     request.image_ids = image_ids;
@@ -1313,12 +1313,12 @@ pub(super) fn refresh_request(
                 if newest.group.target_id < 0 {
                     newest.group.target_id
                 } else {
-                    image.target_id
+                    image.target_id.get()
                 },
                 image.filter_name.clone(),
             ))
         })
-        .map(|image| image.id)
+        .map(|image| image.id.get())
         .collect();
     image_ids.sort_unstable();
     image_ids.dedup();
@@ -1663,9 +1663,9 @@ mod tests {
 
     fn image(id: i32, target_id: i32, filter: &str) -> AcquiredImage {
         AcquiredImage {
-            id,
-            project_id: 1,
-            target_id,
+            id: psf_stacking::ids::ImageId(id),
+            project_id: psf_stacking::ids::ProjectId(1),
+            target_id: psf_stacking::ids::TargetId(target_id),
             acquired_date: Some(1_700_000_000 + i64::from(id)),
             filter_name: filter.into(),
             grading_status: 1,

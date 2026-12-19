@@ -159,7 +159,7 @@ pub(super) fn settle_instruments(images: &[ImageMetrics]) -> Vec<ImageMetrics> {
 /// it was captured with ([`instrument_of`]). The analyzer compares
 /// instruments apart only where a set holds several ([`settle_instruments`]).
 pub fn extract_light_metrics(image: &psf_stacking::models::AcquiredImage) -> ImageMetrics {
-    let mut metrics = extract_metrics_from_metadata(image.id, &image.metadata, image.acquired_date);
+    let mut metrics = extract_metrics_from_metadata(image.id.get(), &image.metadata, image.acquired_date);
     metrics.instrument = instrument_of(image.profile_id.as_deref());
     metrics
 }

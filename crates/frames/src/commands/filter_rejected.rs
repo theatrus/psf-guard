@@ -100,7 +100,7 @@ pub fn filter_rejected_files(
         // Check if this image should be moved
         let should_move = if perform_statistical {
             // Move if rejected in database OR statistically rejected
-            image.grading_status == 2 || statistical_rejections.contains_key(&image.id)
+            image.grading_status == 2 || statistical_rejections.contains_key(&image.id.get())
         } else {
             // Move only if rejected in database
             image.grading_status == 2
@@ -231,7 +231,7 @@ fn process_file_movement(
     // Create the reject path by replacing LIGHT with LIGHT_REJECT
     let reject_path = get_reject_path(&source_path)?;
 
-    let rejection_reason = if let Some(stat_rejection) = statistical_rejections.get(&image.id) {
+    let rejection_reason = if let Some(stat_rejection) = statistical_rejections.get(&image.id.get()) {
         format!("{} - {}", stat_rejection.reason, stat_rejection.details)
     } else {
         image
@@ -424,7 +424,7 @@ fn handle_file_not_found(
     verbose: bool,
     possible_paths: &[PathBuf],
 ) -> Result<bool> {
-    let rejection_reason = if let Some(stat_rejection) = statistical_rejections.get(&image.id) {
+    let rejection_reason = if let Some(stat_rejection) = statistical_rejections.get(&image.id.get()) {
         format!("{} - {}", stat_rejection.reason, stat_rejection.details)
     } else {
         image
