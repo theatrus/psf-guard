@@ -31,7 +31,8 @@ pub mod extract;
 pub mod flat_choices;
 pub mod flat_group_use;
 pub mod flat_groups;
-pub mod flat_history;
+#[cfg(test)]
+mod flat_history_tests;
 pub mod flat_measure;
 pub mod frame_files;
 pub mod frame_shapes;

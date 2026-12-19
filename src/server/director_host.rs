@@ -153,7 +153,7 @@ impl Host for AppState {
         results: Vec<psf_guard_core::flat_history::AcknowledgeResult>,
     ) -> Result<FlatExchange, AppError> {
         let catalog = AppState::get_database(self, slug).ok_or(AppError::NotFound)?;
-        crate::server::flat_history::director_exchange(catalog, snapshot, results).await
+        psf_guard_sync::flat_history::director_exchange(catalog, snapshot, results).await
     }
     async fn receive_director_image(
         self: &Arc<Self>,
