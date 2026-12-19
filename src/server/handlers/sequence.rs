@@ -9,7 +9,7 @@ pub async fn analyze_sequence(
     ctx: DbContext,
     Query(params): Query<crate::server::api::SequenceAnalysisQuery>,
 ) -> Result<Json<ApiResponse<crate::server::api::SequenceAnalysisResponse>>, AppError> {
-    use crate::sequence_analysis::{
+    use psf_guard_quality::sequence_analysis::{
         extract_light_metrics, QualityWeights, SequenceAnalyzer, SequenceAnalyzerConfig,
     };
 
@@ -59,8 +59,8 @@ pub async fn analyze_sequence(
             }
         };
 
-        let mut resolver =
-            crate::acquisition_context::FramingResolver::new(&conn).map_err(AppError::db)?;
+        let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
+            .map_err(AppError::db)?;
         let mut images_data = Vec::new();
         let mut expected_by_image = std::collections::HashMap::new();
         let mut planned_rotation_by_image = std::collections::HashMap::new();
@@ -268,7 +268,7 @@ pub async fn get_image_quality(
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(overrides): Query<crate::server::api::ScoringOverrideQuery>,
 ) -> Result<Json<ApiResponse<crate::server::api::ImageQualityContextResponse>>, AppError> {
-    use crate::sequence_analysis::{
+    use psf_guard_quality::sequence_analysis::{
         extract_light_metrics, SequenceAnalyzer, SequenceAnalyzerConfig,
     };
 
@@ -307,8 +307,8 @@ pub async fn get_image_quality(
                     && crate::utils::filter_names_match(&img.filter_name, &target_image.filter_name)
             })
             .collect();
-        let mut resolver =
-            crate::acquisition_context::FramingResolver::new(&conn).map_err(AppError::db)?;
+        let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
+            .map_err(AppError::db)?;
         let expected_by_image = filter_images
             .iter()
             .map(|(image, _, _)| {

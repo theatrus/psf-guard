@@ -167,7 +167,7 @@ pub struct ServerConfig {
     /// Where cloud forecasts come from, for the sites that take one.
     pub forecasts: crate::config::ForecastsConfig,
     /// Process-global Seiza catalog configuration from the shared registry.
-    pub astrometry_config: Option<crate::astrometry::AstrometryConfig>,
+    pub astrometry_config: Option<psf_guard_quality::astrometry::AstrometryConfig>,
     /// The server's stop, when the caller wants to see what a stop waits
     /// for: the desktop app does, to say why a restart is taking long.
     /// `None` makes a new one.
@@ -203,7 +203,7 @@ fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
     crate::calibration::configure(registry.calibration.as_ref());
     stack_preview::automatic::configure_from_registry(registry.stacking.as_ref());
     crate::scoring_defaults::configure(registry.scoring.as_ref());
-    crate::star_detection::configure(registry.star_detection.as_ref());
+    psf_guard_quality::star_detection::configure(registry.star_detection.as_ref());
     cache_budget::configure(registry.storage.as_ref());
     noise_model::configure(registry.noise_model.as_ref());
     sky_map_admin::configure(registry.sky_maps.as_ref());

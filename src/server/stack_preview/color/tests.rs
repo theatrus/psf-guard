@@ -503,16 +503,18 @@ pub(super) fn calibration_basis(size_bytes: u64) -> StackColorCalibrationBasis {
         sensor: None,
         gaia_spectra: None,
         space: None,
-        catalog: Some(crate::astrometry::AstrometryCatalogFileSignature {
-            name: "gaia_photometry".into(),
-            path: "/catalogs/stars-gaia-photometry.bin".into(),
-            format: "SEIZAPH1".into(),
-            size_bytes,
-            modified_unix_seconds: 1,
-            modified_subsec_nanos: 0,
-            sha256: None,
-            companions: None,
-        }),
+        catalog: Some(
+            psf_guard_quality::astrometry::AstrometryCatalogFileSignature {
+                name: "gaia_photometry".into(),
+                path: "/catalogs/stars-gaia-photometry.bin".into(),
+                format: "SEIZAPH1".into(),
+                size_bytes,
+                modified_unix_seconds: 1,
+                modified_subsec_nanos: 0,
+                sha256: None,
+                companions: None,
+            },
+        ),
         observation_epoch: None,
     }
 }

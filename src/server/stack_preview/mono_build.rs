@@ -95,7 +95,7 @@ pub(super) fn solved_orientation(
             .ok()?;
         cached_or_embedded_wcs(ctx, frame, &headers)
     })?;
-    crate::sequence_analysis::field_rotation_from_cd(wcs.cd)
+    psf_guard_quality::sequence_analysis::field_rotation_from_cd(wcs.cd)
 }
 
 /// Put Seiza's choice of reference at the front of every group that will
@@ -1067,7 +1067,7 @@ pub(super) fn cached_or_embedded_wcs(
         .and_then(|analysis| analysis.solution)
     {
         return Some((
-            crate::astrometry::wcs_from_response(&solution.wcs),
+            psf_guard_quality::astrometry::wcs_from_response(&solution.wcs),
             "cached_pixel_solve".into(),
         ));
     }
@@ -1161,7 +1161,7 @@ pub(super) fn resolve_stack_wcs<S: StackHost>(
         )
     })?;
     Ok((
-        crate::astrometry::wcs_from_response(&solution.wcs),
+        psf_guard_quality::astrometry::wcs_from_response(&solution.wcs),
         "stack_reference_solve".into(),
     ))
 }

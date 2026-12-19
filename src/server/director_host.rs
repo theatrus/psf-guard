@@ -12,12 +12,14 @@ use crate::server::database_context::DatabaseContext;
 use crate::server::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
 use crate::server::stack_preview::automatic::RefreshReason;
 use crate::server::state::AppState;
-use crate::star_detection::plugin_snapshot::{PluginProfileRequest, PluginProfileResponse};
-use crate::star_detection::RecordSource;
 use psf_guard_director::host::{
     Catalog, FlatExchange, Host, PlanningPush, StackOutput, UploadAnswer,
 };
 use psf_guard_director::Service;
+use psf_guard_quality::star_detection::plugin_snapshot::{
+    PluginProfileRequest, PluginProfileResponse,
+};
+use psf_guard_quality::star_detection::RecordSource;
 
 impl Catalog for DatabaseContext {
     fn catalog(&self) -> &crate::catalog::Catalog {
@@ -32,7 +34,7 @@ impl Catalog for DatabaseContext {
     fn remote_image_upload_dir(&self) -> Option<&Path> {
         self.settings.remote_image_upload_dir.as_deref()
     }
-    fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
+    fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache> {
         &self.astrometry_evidence
     }
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>> {

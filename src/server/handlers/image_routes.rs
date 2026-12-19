@@ -207,7 +207,7 @@ pub async fn get_image(
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<ImageResponse>>, AppError> {
-    use crate::image_analysis::FitsImage;
+    use psf_guard_quality::image_analysis::FitsImage;
 
     // Get image data from database first (before any async operations)
     let (image, proj_name, target_name, mut metadata, ambiguous_names, exposure_group) = {

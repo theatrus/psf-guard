@@ -668,7 +668,7 @@ fn run_with(
         goes_first: &goes_first,
         find_light,
         pool: Some(&workers),
-        solves: &crate::astrometry::CachedPixelSolves,
+        solves: &psf_guard_quality::astrometry::CachedPixelSolves,
     })
 }
 

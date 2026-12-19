@@ -7,7 +7,7 @@ fn default_scoring_matches_the_sequence_analyzer_defaults() {
     assert_eq!(
         super::StackScoringSettings::default(),
         super::scoring_from_overrides(
-            &crate::sequence_analysis::overrides::ScoringOverrideQuery::default()
+            &psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery::default()
         )
     );
 }
@@ -1581,7 +1581,7 @@ fn noise_weighting_asks_seiza_for_inverse_noise_variance() {
 
 #[test]
 fn scoring_snapshot_normalizes_request_overrides() {
-    let overrides = crate::sequence_analysis::overrides::ScoringOverrideQuery {
+    let overrides = psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery {
         penalty_satellite: Some(3.0),
         penalty_pointing: Some(-0.0),
         penalty_temporal: Some(f64::NAN),
@@ -1589,7 +1589,7 @@ fn scoring_snapshot_normalizes_request_overrides() {
         penalty_star_loss: Some(0.4),
         hfr_reject_above: Some(0.0),
         star_count_reject_below: Some(35.0),
-        star_source: Some(crate::sequence_analysis::StarSource::Capture),
+        star_source: Some(psf_guard_quality::sequence_analysis::StarSource::Capture),
     };
 
     let normalized = scoring_from_overrides(&overrides);
@@ -1603,7 +1603,7 @@ fn scoring_snapshot_normalizes_request_overrides() {
             penalty_star_loss: 0.4,
             hfr_reject_above: None,
             star_count_reject_below: Some(35.0),
-            star_source: crate::sequence_analysis::StarSource::Capture,
+            star_source: psf_guard_quality::sequence_analysis::StarSource::Capture,
         }
     );
     assert_eq!(normalized.penalty_pointing.to_bits(), 0.0_f64.to_bits());
@@ -5183,16 +5183,18 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
         reference_image_id: Some(1),
         orientation: None,
         solution: None,
-        catalog: Some(crate::astrometry::AstrometryCatalogFileSignature {
-            name: "gaia_photometry".into(),
-            path: "/catalogs/stars-gaia-photometry.bin".into(),
-            format: "SEIZAPH1".into(),
-            size_bytes: 1,
-            modified_unix_seconds: 1,
-            modified_subsec_nanos: 0,
-            sha256: None,
-            companions: None,
-        }),
+        catalog: Some(
+            psf_guard_quality::astrometry::AstrometryCatalogFileSignature {
+                name: "gaia_photometry".into(),
+                path: "/catalogs/stars-gaia-photometry.bin".into(),
+                format: "SEIZAPH1".into(),
+                size_bytes: 1,
+                modified_unix_seconds: 1,
+                modified_subsec_nanos: 0,
+                sha256: None,
+                companions: None,
+            },
+        ),
         camera: None,
         spectra: color_calibration::tests::NO_SPECTRA.clone(),
     };

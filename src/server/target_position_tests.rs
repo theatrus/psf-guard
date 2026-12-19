@@ -294,7 +294,7 @@ fn a_target_already_at_its_frames_is_not_moved() {
 
 /// Persist a hinted pixel solve of `file` centered at `center`.
 fn persist_solve(cache: &Path, image_id: i32, file: &Path, center: SkyPosition) {
-    use crate::astrometry::*;
+    use psf_guard_quality::astrometry::*;
     let analysis = AstrometryAnalysis {
         camera: None,
         image_id,

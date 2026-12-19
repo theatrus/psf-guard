@@ -6,7 +6,7 @@ use super::*;
 use crate::Host;
 use axum::http::HeaderMap;
 use psf_guard_api::error::AppError;
-use psf_guard_core::star_detection::plugin_snapshot::{
+use psf_guard_quality::star_detection::plugin_snapshot::{
     plugin_body, PluginProfileRequest, PluginProfileResponse,
 };
 

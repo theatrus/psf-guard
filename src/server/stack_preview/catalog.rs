@@ -16,7 +16,7 @@ pub trait StackCatalog: Send + Sync + 'static {
     /// The catalog's slug, name, file, folders and connection.
     fn catalog(&self) -> &crate::catalog::Catalog;
     /// The plate-solve results of the catalog's frames.
-    fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache>;
+    fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache>;
     /// Held while the catalog's frames are plate solved.
     fn astrometry_solve_mutex(&self) -> &Arc<tokio::sync::Mutex<()>>;
     /// Whether the catalog's quality analysis is running.
@@ -45,7 +45,7 @@ pub trait StackCatalog: Send + Sync + 'static {
         project_id: i32,
     ) -> Result<Arc<crate::exposure_groups::ProjectExposureGroups>, psf_guard_api::error::AppError>;
     /// The spatial metrics measured on the catalog's frames.
-    fn spatial_metrics(&self) -> &crate::spatial_scan::SharedSpatialStore;
+    fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore;
     /// The outside stacking run under way in the catalog, with its process id.
     fn running_wbpp_request(
         &self,
@@ -64,7 +64,7 @@ macro_rules! forward_stack_catalog {
                 let $this = self;
                 $catalog.catalog()
             }
-            fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
+            fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache> {
                 let $this = self;
                 $catalog.astrometry_evidence()
             }
@@ -114,7 +114,7 @@ macro_rules! forward_stack_catalog {
                 let $this = self;
                 $catalog.project_exposure_groups(conn, project_id)
             }
-            fn spatial_metrics(&self) -> &crate::spatial_scan::SharedSpatialStore {
+            fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
                 let $this = self;
                 $catalog.spatial_metrics()
             }
@@ -142,7 +142,7 @@ pub async fn resolve_astrometry_input(
     let expected_target = {
         let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(psf_guard_api::error::AppError::db)?;
-        crate::acquisition_context::load(&conn, &image)
+        psf_guard_quality::acquisition_context::load(&conn, &image)
             .map_err(psf_guard_api::error::AppError::db)?
             .expected_for_grading()
     };

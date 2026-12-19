@@ -257,7 +257,9 @@ fn placed_cells(conn: &Connection, rows: &[(i32, String, String)]) -> rusqlite::
         )?;
         let center = ra_hours
             .zip(dec)
-            .and_then(|(ra, dec)| psf_guard_core::astrometry::target_scheduler_coordinates(ra, dec))
+            .and_then(|(ra, dec)| {
+                psf_guard_quality::astrometry::target_scheduler_coordinates(ra, dec)
+            })
             .map(|(ra_degrees, dec_degrees)| IcrsPosition {
                 ra_degrees,
                 dec_degrees,

@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 use crate::astrometry::{
     wcs_from_response, AstrometryAnalysis, AstrometrySourceFingerprint, WcsResponse,
 };
-use crate::astrometry_headers::FitsAstrometryHeaders;
-use crate::FitsImage;
+use crate::image_analysis::FitsImage;
+use psf_stacking::astrometry_headers::FitsAstrometryHeaders;
 
 /// Stamped on every persisted prediction. Following the resolved crate version
 /// lets the next quality scan recompute predictions after an upgrade.

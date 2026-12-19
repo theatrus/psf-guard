@@ -329,7 +329,7 @@ fn outdated_channel_tools(job: &StackColorJob) -> Option<&'static str> {
 #[cfg(test)]
 pub(in crate::server::stack_preview) fn outdated_reason(
     ctx: &dyn StackCatalog,
-    astrometry: &crate::astrometry::AstrometryContext,
+    astrometry: &psf_guard_quality::astrometry::AstrometryContext,
     job: &StackColorJob,
 ) -> Result<Option<String>, AppError> {
     let latest = load_latest_stacks(ctx, job.project_id)?;
@@ -355,7 +355,7 @@ pub(in crate::server::stack_preview) fn write_placeholder_artifacts(
 
 pub(super) fn color_job_outdated_reason(
     ctx: &dyn StackCatalog,
-    astrometry: &crate::astrometry::AstrometryContext,
+    astrometry: &psf_guard_quality::astrometry::AstrometryContext,
     job: &StackColorJob,
     latest: &LatestStackPreviews,
 ) -> Result<Option<String>, AppError> {

@@ -214,7 +214,7 @@ fn load_lights(conn: &Connection) -> rusqlite::Result<Vec<LightRow>> {
             seconds: super::exposure_groups::exposure_seconds_from_metadata(&metadata)
                 .unwrap_or(0.0),
             profile: row.get(6)?,
-            file_name: crate::nina_metadata::filename_from_metadata(&metadata),
+            file_name: psf_guard_quality::nina_metadata::filename_from_metadata(&metadata),
         })
     })?;
     rows.collect()
@@ -310,8 +310,10 @@ fn assemble(
             let tally = per_target.remove(&target.id).unwrap_or_default();
             let span = per_target_span.get(&target.id).copied();
             let (ra_deg, dec_deg) = match (target.ra_hours, target.dec_deg) {
-                (Some(ra), Some(dec)) => crate::astrometry::target_scheduler_coordinates(ra, dec)
-                    .map_or((None, None), |(ra, dec)| (Some(ra), Some(dec))),
+                (Some(ra), Some(dec)) => {
+                    psf_guard_quality::astrometry::target_scheduler_coordinates(ra, dec)
+                        .map_or((None, None), |(ra, dec)| (Some(ra), Some(dec)))
+                }
                 _ => (None, None),
             };
             SkyTarget {
@@ -446,7 +448,8 @@ fn footprints_for(
             let Some(light) = candidate else {
                 continue;
             };
-            let Some(analysis) = crate::astrometry::persisted_pixel_analysis(&cache_dir, light.id)
+            let Some(analysis) =
+                psf_guard_quality::astrometry::persisted_pixel_analysis(&cache_dir, light.id)
             else {
                 continue;
             };

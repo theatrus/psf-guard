@@ -200,14 +200,15 @@ catalog unless the task grants that access.
 | `src/cli_main.rs`, `crates/core/src/commands/` | CLI commands and batch workflows |
 | `crates/psf-stacking/src/db.rs`, `crates/core/src/db_registry.rs` | Target Scheduler access and multi-database registry |
 | `src/server/` | Axum API, jobs, caches, import, sync, previews, and remote intake |
-| `crates/core/src/sequence_analysis.rs`, `crates/core/src/sequence_analysis/` | Sequence scoring and issue classification |
-| `crates/core/src/spatial_analysis.rs`, `crates/core/src/photometry.rs` | Cloud, obstruction, glow, and transparency evidence |
-| `crates/core/src/astrometry.rs`, `crates/core/src/acquisition_context.rs` | Solving, target context, and pointing evidence |
-| `crates/core/src/satellites.rs` | Cached satellite prediction and trail alignment |
+| `crates/quality/src/sequence_analysis.rs`, `crates/quality/src/sequence_analysis/` | Sequence scoring and issue classification |
+| `crates/quality/src/spatial_analysis.rs`, `crates/quality/src/photometry.rs` | Cloud, obstruction, glow, and transparency evidence |
+| `crates/quality/src/astrometry.rs`, `crates/quality/src/acquisition_context.rs` | Solving, target context, and pointing evidence |
+| `crates/quality/src/satellites.rs` | Cached satellite prediction and trail alignment |
 | `crates/psf-stacking/` | Calibration and stacking, shared by PSF Guard and PSF Studio: the calibration catalog, matching and master provenance (`calibration`), channel integration (`stacking`), frame headers, and the Target Scheduler access they read; PSF Guard re-exports its modules at their old paths |
 | `crates/api/` | What the server and the planner share: `AppError`, the `ApiResponse` envelope, `RequestAccess`, and the functions that write the browser's generated API types. Import them from the crate (`psf_guard_api::error::AppError`) |
 | `crates/core/` | Everything below the server, which the server, the command line and the planner build on: catalogs and the registry, imports and CLI commands, grading and sequence analysis, image analysis, astrometry, satellites, backups and remote work; PSF Guard re-exports each module at the crate root (`crate::astrometry`), and the server imports them from there rather than through a server module. It must not import from the server |
 | `crates/director/` | The planner (`psf-guard-director`): rigs, plans, activations, night plans, check-ins and collaboration. It reaches the server only through its `Host` and `Catalog` traits, which the server implements in `src/server/director_host.rs`; its tests that need a running server are in `src/server/director_tests/` |
+| `crates/quality/` | The evidence PSF Guard grades by: star detection and PSF fits, photometry, spatial screening, astrometry, satellites and sequence scoring. It knows nothing of catalogs, servers or jobs |
 | `crates/psf-studio-core/` | What PSF Guard and PSF Studio share: the Studio document model, image steps, frame reading (`image_io`), tile stores, and the downloads that install catalogs, the noise model and ONNX Runtime; PSF Guard re-exports its modules at their old paths |
 | `crates/psf-studio-scene/` | A Studio document and its tile store as a Seiza picture: the scene PSF Studio draws and exports. Both workspaces build it; it must depend on no window toolkit (`scripts/check-studio-scene-deps.sh`) |
 | `static/src/` | React application |

@@ -68,7 +68,7 @@ pub trait ServerRuntime: Send + Sync + 'static {
 /// Settings every feature reads from the server.
 pub trait ServerSettings: Send + Sync + 'static {
     /// Plate solving, its catalogs and their settings.
-    fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext>;
+    fn astrometry(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryContext>;
     /// Whether this server lets people add, change and remove databases.
     fn database_management_allowed(&self) -> bool;
     /// The registry file the server was started with, if any.
@@ -124,7 +124,7 @@ impl<H: ServerRuntime> ServerRuntime for Arc<H> {
 }
 
 impl<H: ServerSettings> ServerSettings for Arc<H> {
-    fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext> {
+    fn astrometry(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryContext> {
         (**self).astrometry()
     }
     fn database_management_allowed(&self) -> bool {

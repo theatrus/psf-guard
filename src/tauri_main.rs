@@ -611,7 +611,7 @@ fn get_nina_database_path() -> Option<String> {
 async fn start_server_for_tauri(
     socket: ReadyListener,
     databases: Vec<DbEntry>,
-    astrometry_config: Option<crate::astrometry::AstrometryConfig>,
+    astrometry_config: Option<psf_guard_quality::astrometry::AstrometryConfig>,
     server_config: TauriServerConfig,
     registry_path: PathBuf,
     shutdown_rx: oneshot::Receiver<()>,

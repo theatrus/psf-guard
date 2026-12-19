@@ -86,7 +86,7 @@ fn source_targets(
             continue;
         };
         let Some((ra_degrees, dec_degrees)) =
-            psf_guard_core::astrometry::target_scheduler_coordinates(ra_hours, dec)
+            psf_guard_quality::astrometry::target_scheduler_coordinates(ra_hours, dec)
         else {
             continue;
         };

@@ -140,14 +140,16 @@ pub(crate) fn stacks_for(context: &dyn StackCatalog) -> HashMap<i32, Vec<SkyPrev
 /// Each frame's persisted plate solution, read once per frame.
 fn solution_lookup(
     context: &dyn StackCatalog,
-) -> impl FnMut(i32) -> Option<crate::astrometry::AstrometrySolutionResponse> + '_ {
-    let mut solutions: HashMap<i32, Option<crate::astrometry::AstrometrySolutionResponse>> =
-        HashMap::new();
+) -> impl FnMut(i32) -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse> + '_ {
+    let mut solutions: HashMap<
+        i32,
+        Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
+    > = HashMap::new();
     move |image_id: i32| {
         solutions
             .entry(image_id)
             .or_insert_with(|| {
-                crate::astrometry::persisted_pixel_analysis(
+                psf_guard_quality::astrometry::persisted_pixel_analysis(
                     context.catalog().cache_dir_path.as_path(),
                     image_id,
                 )
@@ -167,7 +169,7 @@ pub struct StackSolution {
     pub center_ra_deg: f64,
     pub center_dec_deg: f64,
     pub pixel_scale_arcsec_per_pixel: f64,
-    pub wcs: crate::astrometry::WcsResponse,
+    pub wcs: psf_guard_quality::astrometry::WcsResponse,
 }
 
 impl StackSolution {
@@ -175,7 +177,7 @@ impl StackSolution {
         if width <= 1 || height <= 1 {
             return None;
         }
-        let response = crate::astrometry::WcsResponse {
+        let response = psf_guard_quality::astrometry::WcsResponse {
             crval: [wcs.crval1, wcs.crval2],
             crpix: [wcs.crpix1, wcs.crpix2],
             cd: [[wcs.cd11, wcs.cd12], [wcs.cd21, wcs.cd22]],
@@ -184,7 +186,7 @@ impl StackSolution {
             radesys: "ICRS".into(),
             equinox: 2000.0,
         };
-        let projection = crate::astrometry::wcs_from_response(&response);
+        let projection = psf_guard_quality::astrometry::wcs_from_response(&response);
         let (center_ra_deg, center_dec_deg) =
             projection.pixel_to_world((width as f64 - 1.0) / 2.0, (height as f64 - 1.0) / 2.0);
         Some(Self {
@@ -264,7 +266,10 @@ fn colour_reference_source(
 /// solution on that grid.
 fn mono_grid(
     group: &super::StackGroupStatus,
-    solution_for: &mut impl FnMut(i32) -> Option<crate::astrometry::AstrometrySolutionResponse>,
+    solution_for: &mut impl FnMut(
+        i32,
+    )
+        -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
 ) -> (usize, usize, Option<SkyTanWcs>) {
     let solution = grid_solution(&group.frames, group.reference_image_id, solution_for);
     preview_geometry(group.sky_orientation.as_ref(), solution.as_ref())
@@ -276,7 +281,10 @@ fn mono_grid(
 fn colour_grid(
     job: &super::color::StackColorJob,
     mono: &[super::StackGroupStatus],
-    solution_for: &mut impl FnMut(i32) -> Option<crate::astrometry::AstrometrySolutionResponse>,
+    solution_for: &mut impl FnMut(
+        i32,
+    )
+        -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
 ) -> (usize, usize, Option<SkyTanWcs>) {
     let reference = colour_reference_source(job);
     let orientation = reference
@@ -344,9 +352,12 @@ fn colour_grid(
 fn grid_solution(
     frames: &[psf_stacking::stacking::StackFrameDecision],
     reference_image_id: Option<i32>,
-    solution_for: &mut impl FnMut(i32) -> Option<crate::astrometry::AstrometrySolutionResponse>,
+    solution_for: &mut impl FnMut(
+        i32,
+    )
+        -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
 ) -> Option<(
-    crate::astrometry::AstrometrySolutionResponse,
+    psf_guard_quality::astrometry::AstrometrySolutionResponse,
     seiza_stacking::AffineTransform,
 )> {
     if let Some(solution) = reference_image_id.and_then(&mut *solution_for) {
@@ -401,7 +412,7 @@ fn compose(
 fn preview_geometry(
     orientation: Option<&psf_stacking::stacking::StackSkyOrientation>,
     solution: Option<&(
-        crate::astrometry::AstrometrySolutionResponse,
+        psf_guard_quality::astrometry::AstrometrySolutionResponse,
         seiza_stacking::AffineTransform,
     )>,
 ) -> (usize, usize, Option<SkyTanWcs>) {
@@ -456,7 +467,7 @@ mod tests {
         // A 100x50 reference frame solved with north up and 1"/px, published
         // turned half a turn: the output's reference pixel is the frame's
         // mirrored through the centre, and the CD matrix flips sign.
-        let solution = crate::astrometry::AstrometrySolutionResponse {
+        let solution = psf_guard_quality::astrometry::AstrometrySolutionResponse {
             center_ra_deg: 10.0,
             center_dec_deg: 20.0,
             pixel_scale_arcsec_per_pixel: 1.0,
@@ -464,7 +475,7 @@ mod tests {
             rms_arcsec: 0.0,
             image_width: 100,
             image_height: 50,
-            wcs: crate::astrometry::WcsResponse {
+            wcs: psf_guard_quality::astrometry::WcsResponse {
                 crval: [10.0, 20.0],
                 crpix: [49.5, 24.5],
                 cd: [[-1.0 / 3600.0, 0.0], [0.0, 1.0 / 3600.0]],

@@ -33,9 +33,9 @@ fn a_refused_rc_astro_step_from_a_card_says_which_card() {
 }
 
 fn background_solution(
-    outlines: Vec<crate::astrometry::OverlayOutlineResponse>,
-) -> crate::astrometry::AstrometrySolutionResponse {
-    use crate::astrometry::{
+    outlines: Vec<psf_guard_quality::astrometry::OverlayOutlineResponse>,
+) -> psf_guard_quality::astrometry::AstrometrySolutionResponse {
+    use psf_guard_quality::astrometry::{
         AstrometrySolutionResponse, CatalogObjectIdentity, OverlayObjectResponse, WcsResponse,
     };
     AstrometrySolutionResponse {
@@ -110,11 +110,12 @@ fn mosaic_rgb_lrgb_and_rgb_star_plans_use_the_artifact_solve() {
     seiza::catalog::PhotometryCatalogBuilder::new(90, 2016.0, "test")
         .write_to(&gaia_path)
         .unwrap();
-    let astrometry =
-        crate::astrometry::AstrometryContext::new(crate::astrometry::AstrometryConfig {
+    let astrometry = psf_guard_quality::astrometry::AstrometryContext::new(
+        psf_guard_quality::astrometry::AstrometryConfig {
             gaia_photometry: Some(gaia_path.display().to_string()),
             ..Default::default()
-        });
+        },
+    );
     let job = "a".repeat(64);
     let path = crate::server::stack_preview::fits_path(root.path(), &job, 0);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -207,7 +208,7 @@ fn following_the_cards_replaces_each_inputs_own_tools() {
 
 #[test]
 fn catalog_outline_is_preferred_for_background_protection() {
-    use crate::astrometry::{OverlayContourResponse, OverlayOutlineResponse};
+    use psf_guard_quality::astrometry::{OverlayContourResponse, OverlayOutlineResponse};
     let solution = background_solution(vec![OverlayOutlineResponse {
         geometry_id: "outline".into(),
         source_record_id: "ngc1499".into(),
@@ -232,7 +233,7 @@ fn catalog_outline_is_preferred_for_background_protection() {
 
 #[test]
 fn background_protection_follows_the_sky_orientation_transform() {
-    use crate::astrometry::{OverlayContourResponse, OverlayOutlineResponse};
+    use psf_guard_quality::astrometry::{OverlayContourResponse, OverlayOutlineResponse};
     let solution = background_solution(vec![OverlayOutlineResponse {
         geometry_id: "outline".into(),
         source_record_id: "ngc1499".into(),
@@ -264,7 +265,7 @@ fn background_protection_follows_the_sky_orientation_transform() {
 
 #[test]
 fn estimated_outline_falls_back_to_projected_catalog_ellipse() {
-    use crate::astrometry::{OverlayContourResponse, OverlayOutlineResponse};
+    use psf_guard_quality::astrometry::{OverlayContourResponse, OverlayOutlineResponse};
     let solution = background_solution(vec![OverlayOutlineResponse {
         geometry_id: "estimate".into(),
         source_record_id: "ngc1499".into(),

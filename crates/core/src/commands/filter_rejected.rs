@@ -1,8 +1,8 @@
 use crate::db::Database;
 use crate::directory_tree::DirectoryTree;
-use crate::grading;
 use crate::models::{AcquiredImage, GradingStatus};
 use anyhow::Result;
+use psf_guard_quality::grading;
 use rusqlite::Connection;
 use std::collections::HashMap;
 use std::fs;

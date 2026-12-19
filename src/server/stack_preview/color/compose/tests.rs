@@ -148,8 +148,8 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
     let gaia = std::env::var("PSF_GUARD_TEST_GAIA_PHOTOMETRY").unwrap();
     let root = tempfile::tempdir().unwrap();
     let mut state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
-    state.astrometry = Arc::new(crate::astrometry::AstrometryContext::new(
-        crate::astrometry::AstrometryConfig {
+    state.astrometry = Arc::new(psf_guard_quality::astrometry::AstrometryContext::new(
+        psf_guard_quality::astrometry::AstrometryConfig {
             gaia_photometry: Some(gaia),
             ..Default::default()
         },

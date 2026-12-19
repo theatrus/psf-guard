@@ -213,7 +213,9 @@ fn score_frames(candidates: &mut [Candidate], threads: Option<usize>) -> Result<
         .context("Building the detection pool")?;
     pool.install(|| {
         candidates.par_iter_mut().for_each(|candidate| {
-            let Ok(image) = crate::image_analysis::FitsImage::from_file(&candidate.path) else {
+            let Ok(image) =
+                psf_guard_quality::image_analysis::FitsImage::from_file(&candidate.path)
+            else {
                 return;
             };
             let params = seiza_stars::hocus_focus_star_detection::HocusFocusParams::default();

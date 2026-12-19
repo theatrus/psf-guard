@@ -91,16 +91,16 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::acquisition_context::FramingResolver;
 use crate::db::Database;
 use crate::exposure_groups::{ExposureGroup, ProjectExposureGroups};
 use crate::models::AcquiredImage;
-use crate::sequence_analysis::{
-    extract_light_metrics, ImageQualityResult, SequenceAnalyzer, SequenceAnalyzerConfig,
-};
 use crate::server::extract::DbContext;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_quality::acquisition_context::FramingResolver;
+use psf_guard_quality::sequence_analysis::{
+    extract_light_metrics, ImageQualityResult, SequenceAnalyzer, SequenceAnalyzerConfig,
+};
 // A channel's integration, its checkpoint and the types they share live in
 // `psf-stacking`, which PSF Studio builds too.
 use psf_stacking::stacking::maps::{
@@ -193,7 +193,7 @@ pub struct StackPreviewRequest {
     /// trailed frames. The job records and hashes the normalized settings so
     /// callers can tell whether a remembered result matches their policy.
     #[serde(default)]
-    pub scoring: crate::sequence_analysis::overrides::ScoringOverrideQuery,
+    pub scoring: psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery,
     /// How the frames integrate. Omitted uses the server's stacking
     /// method, set on the Stacking settings page.
     #[serde(default)]
@@ -507,7 +507,7 @@ pub struct StackPreviewJob {
 
 /// The scoring snapshot a request's overrides make.
 fn scoring_from_overrides(
-    overrides: &crate::sequence_analysis::overrides::ScoringOverrideQuery,
+    overrides: &psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery,
 ) -> StackScoringSettings {
     let mut config = SequenceAnalyzerConfig::default();
     overrides.apply_to(&mut config);

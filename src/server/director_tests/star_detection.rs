@@ -65,11 +65,11 @@ async fn a_paired_rig_records_its_profiles_star_detection_once() {
     .await;
     assert_eq!(changed["data"]["stored"], true);
 
-    let settings = crate::star_detection::current();
+    let settings = psf_guard_quality::star_detection::current();
     let records = &settings.profiles[&profile.to_string()].records;
     assert_eq!(records.len(), 2);
     assert!(records.iter().all(|record| record.source
-        == crate::star_detection::RecordSource::DirectorPlugin
+        == psf_guard_quality::star_detection::RecordSource::DirectorPlugin
         && record.catalog_id.as_deref() == Some(catalog.to_string().as_str())));
     drop(settings);
 

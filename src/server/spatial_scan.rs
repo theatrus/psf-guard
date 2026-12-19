@@ -1,4 +1,4 @@
 //! The per-catalog store of spatial and detector results is
-//! `crate::spatial_scan`.
+//! `psf_guard_quality::spatial_scan`.
 
-pub use crate::spatial_scan::*;
+pub use psf_guard_quality::spatial_scan::*;

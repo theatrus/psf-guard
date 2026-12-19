@@ -870,7 +870,7 @@ pub fn routes<S: Host>() -> Router<Arc<S>> {
         .route(
             "/rigs/{rig}/star-detection-settings",
             axum::routing::post(star_detection::submit::<S>).layer(DefaultBodyLimit::max(
-                psf_guard_core::star_detection::plugin_snapshot::MAX_PLUGIN_BODY_BYTES,
+                psf_guard_quality::star_detection::plugin_snapshot::MAX_PLUGIN_BODY_BYTES,
             )),
         )
         .route(

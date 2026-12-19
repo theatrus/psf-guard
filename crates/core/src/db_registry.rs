@@ -642,7 +642,7 @@ pub struct DbRegistry {
     /// Additive within registry v2: an absent block lets Seiza search its
     /// standard environment, executable-adjacent, and platform data paths.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub astrometry: Option<crate::astrometry::AstrometryConfig>,
+    pub astrometry: Option<psf_guard_quality::astrometry::AstrometryConfig>,
     /// Remote PSF Guard instances this one can sync with. Additive within
     /// registry v2; absent means none are configured.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -660,7 +660,7 @@ pub struct DbRegistry {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::star_detection::deserialize_lenient"
+        deserialize_with = "psf_guard_quality::star_detection::deserialize_lenient"
     )]
     pub star_detection: Option<StarDetectionSettings>,
     /// Process-global export defaults shared by every database, edited from
@@ -1014,8 +1014,8 @@ pub struct StackAutomationSettings {
 
 pub use psf_stacking::calibration::settings::{CalibrationSettings, RigCalibrationSettings};
 
-/// How the quality scan detects stars, by rig: see [`crate::star_detection`].
-pub use crate::star_detection::{RigStarDetectionEntry, StarDetectionSettings};
+/// How the quality scan detects stars, by rig: see [`psf_guard_quality::star_detection`].
+pub use psf_guard_quality::star_detection::{RigStarDetectionEntry, StarDetectionSettings};
 
 /// What the export dialog starts from. The dialog still offers every layout
 /// on each export; this only seeds the choice.
@@ -1962,7 +1962,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("config.json");
         let reg = DbRegistry {
-            astrometry: Some(crate::astrometry::AstrometryConfig {
+            astrometry: Some(psf_guard_quality::astrometry::AstrometryConfig {
                 data_dir: Some("/catalogs/seiza".to_string()),
                 objects: None,
                 stars: Some("stars-lite-tycho2.bin".to_string()),
@@ -2177,7 +2177,7 @@ mod tests {
         let star_detection = reg.star_detection.unwrap();
         assert_eq!(
             star_detection.default.detector,
-            crate::star_detection::DetectorChoice::Nina
+            psf_guard_quality::star_detection::DetectorChoice::Nina
         );
         assert_eq!(star_detection.profiles.len(), 1);
 

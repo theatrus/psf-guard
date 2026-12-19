@@ -3702,7 +3702,7 @@ mod tests {
         };
         let request: StackViewProcessingRequest =
             serde_json::from_value(serde_json::json!({"model": {"type": "identity"}})).unwrap();
-        let catalog = crate::astrometry::AstrometryCatalogFileSignature {
+        let catalog = psf_guard_quality::astrometry::AstrometryCatalogFileSignature {
             name: "gaia_photometry".into(),
             path: "/catalogs/stars-gaia-photometry.bin".into(),
             format: "SEIZAPH1".into(),
@@ -3712,26 +3712,28 @@ mod tests {
             sha256: None,
             companions: None,
         };
-        let source =
-            |solved: bool, catalog: Option<crate::astrometry::AstrometryCatalogFileSignature>| {
-                StackCalibrationSource {
-                    solve_error: None,
-                    mosaic_retry_fingerprint: None,
-                    reference_image_id: Some(7),
-                    orientation: Some(super::super::StackSkyOrientation {
-                        convention: seiza_stacking::SKY_ORIENTATION_NAME.into(),
-                        version: seiza_stacking::SKY_ORIENTATION_VERSION,
-                        source: "test".into(),
-                        output_width: 1000,
-                        output_height: 800,
-                        source_to_output: seiza_stacking::AffineTransform::IDENTITY,
-                    }),
-                    solution: solved.then(solution),
-                    catalog,
-                    camera: None,
-                    spectra: super::super::color_calibration::tests::NO_SPECTRA.clone(),
-                }
-            };
+        let source = |solved: bool,
+                      catalog: Option<
+            psf_guard_quality::astrometry::AstrometryCatalogFileSignature,
+        >| {
+            StackCalibrationSource {
+                solve_error: None,
+                mosaic_retry_fingerprint: None,
+                reference_image_id: Some(7),
+                orientation: Some(super::super::StackSkyOrientation {
+                    convention: seiza_stacking::SKY_ORIENTATION_NAME.into(),
+                    version: seiza_stacking::SKY_ORIENTATION_VERSION,
+                    source: "test".into(),
+                    output_width: 1000,
+                    output_height: 800,
+                    source_to_output: seiza_stacking::AffineTransform::IDENTITY,
+                }),
+                solution: solved.then(solution),
+                catalog,
+                camera: None,
+                spectra: super::super::color_calibration::tests::NO_SPECTRA.clone(),
+            }
+        };
         async fn id(
             calibration: Option<&StackCalibrationSource>,
             request: StackViewProcessingRequest,

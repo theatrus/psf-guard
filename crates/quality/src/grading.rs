@@ -595,7 +595,7 @@ pub fn parse_image_metadata(
 /// instruments apart only where a target and filter hold two or more, as
 /// sequence scoring does.
 pub fn light_statistics(
-    image: &crate::models::AcquiredImage,
+    image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
 ) -> Result<LightStatistics> {
     let mut stats = parse_image_metadata(
@@ -740,7 +740,7 @@ mod tests {
     fn two_rig_rows(
         askar: Option<&str>,
         esprit: Option<&str>,
-    ) -> Vec<crate::models::AcquiredImage> {
+    ) -> Vec<psf_stacking::models::AcquiredImage> {
         (0..17)
             .map(|i| {
                 let (profile, hfr, stars) = if i % 5 == 4 {
@@ -748,7 +748,7 @@ mod tests {
                 } else {
                     (askar, 2.0, 1000)
                 };
-                crate::models::AcquiredImage {
+                psf_stacking::models::AcquiredImage {
                     id: i,
                     project_id: 1,
                     target_id: 1,
@@ -769,7 +769,7 @@ mod tests {
             .collect()
     }
 
-    fn rejected_ids(rows: &[crate::models::AcquiredImage]) -> Vec<i32> {
+    fn rejected_ids(rows: &[psf_stacking::models::AcquiredImage]) -> Vec<i32> {
         let stats = rows
             .iter()
             .map(|row| light_statistics(row, "M42").unwrap())

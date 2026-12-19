@@ -4535,6 +4535,7 @@ dependencies = [
  "psf-guard-director-core",
  "psf-guard-director-interop",
  "psf-guard-director-meta",
+ "psf-guard-quality",
  "psf-guard-ts-planner",
  "psf-stacking",
  "psf-studio-core",
@@ -4625,6 +4626,7 @@ dependencies = [
  "psf-guard-director-core",
  "psf-guard-director-interop",
  "psf-guard-director-meta",
+ "psf-guard-quality",
  "psf-stacking",
  "psf-studio-core",
  "psf-studio-scene",
@@ -4678,6 +4680,7 @@ dependencies = [
  "psf-guard-director-core",
  "psf-guard-director-interop",
  "psf-guard-director-meta",
+ "psf-guard-quality",
  "psf-guard-ts-planner",
  "psf-stacking",
  "psf-studio-core",
@@ -4778,6 +4781,39 @@ dependencies = [
  "tempfile",
  "tokio",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "psf-guard-quality"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "dunce",
+ "image",
+ "psf-guard-api",
+ "psf-stacking",
+ "psf-studio-core",
+ "quick-xml",
+ "rand 0.10.5",
+ "rayon",
+ "rusqlite",
+ "seiza",
+ "seiza-fits",
+ "seiza-image-io",
+ "seiza-satellites",
+ "seiza-stacking",
+ "seiza-stars",
+ "seiza-stretch",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "toml_edit",
+ "tracing",
+ "ts-rs",
+ "uuid",
 ]
 
 [[package]]

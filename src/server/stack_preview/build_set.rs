@@ -1349,8 +1349,8 @@ pub(super) fn prepare_whole(
         if !scoring.star_source.is_default() {
             hasher.update(b"star-source");
             hasher.update(match scoring.star_source {
-                crate::sequence_analysis::StarSource::Scan => b"scan".as_slice(),
-                crate::sequence_analysis::StarSource::Capture => b"capture",
+                psf_guard_quality::sequence_analysis::StarSource::Scan => b"scan".as_slice(),
+                psf_guard_quality::sequence_analysis::StarSource::Capture => b"capture",
             });
         }
     }
@@ -1447,7 +1447,8 @@ pub(super) fn prepare_whole(
                 continue;
             }
 
-            let Some(filename) = crate::nina_metadata::filename_from_metadata(&image.metadata)
+            let Some(filename) =
+                psf_guard_quality::nina_metadata::filename_from_metadata(&image.metadata)
             else {
                 missing_files += 1;
                 decisions.push(excluded_decision(
@@ -1869,7 +1870,7 @@ pub(super) fn quality_results(
     mapped_sources: &crate::remote_mappings::MappedLightSources,
     scoring: &StackScoringSettings,
 ) -> Vec<ImageQualityResult> {
-    crate::spatial_scan::ensure_loaded(
+    psf_guard_quality::spatial_scan::ensure_loaded(
         ctx.spatial_metrics(),
         ctx.catalog().cache_dir_path.as_path(),
     );
@@ -1897,17 +1898,17 @@ pub(super) fn quality_results(
             let mapped_source = mapped_sources.get(&image.id);
             let mapped_source_revision = mapped_sources.quality_revision(image.id);
             let framing = framing_by_image.get(&image.id).copied().unwrap_or_default();
-            crate::quality_merge::merge_spatial_metrics(
+            psf_guard_quality::quality_merge::merge_spatial_metrics(
                 &mut value,
                 ctx.spatial_metrics(),
                 &image.metadata,
                 mapped_source_revision,
             );
-            crate::quality_merge::merge_astrometry_metrics(
+            psf_guard_quality::quality_merge::merge_astrometry_metrics(
                 &mut value,
                 ctx.catalog().cache_dir_path.as_path(),
                 ctx.astrometry_evidence(),
-                crate::quality_merge::SolvedLight {
+                psf_guard_quality::quality_merge::SolvedLight {
                     metadata_json: &image.metadata,
                     expected_target: framing.expected,
                     // A frame shot off the planned rotation is flagged
@@ -1917,7 +1918,7 @@ pub(super) fn quality_results(
                     mapped_source_invalid: mapped_sources.is_invalid(image.id),
                 },
             );
-            entries.push(crate::quality_merge::stored_entry_for(
+            entries.push(psf_guard_quality::quality_merge::stored_entry_for(
                 ctx.spatial_metrics(),
                 image.id,
                 &image.metadata,
@@ -1925,7 +1926,11 @@ pub(super) fn quality_results(
             ));
             metrics.push(value);
         }
-        crate::quality_merge::merge_photometric_signals(&mut metrics, &entries, session_gap);
+        psf_guard_quality::quality_merge::merge_photometric_signals(
+            &mut metrics,
+            &entries,
+            session_gap,
+        );
         let (sequences, rollup) = analyzer.analyze_with_target_filter_rollup(
             &metrics,
             target_id,
@@ -1960,7 +1965,7 @@ pub(super) fn prefer_target_filter_scores(
 }
 
 pub(super) fn fallback_quality(image_id: i32) -> ImageQualityResult {
-    use crate::sequence_analysis::NormalizedMetrics;
+    use psf_guard_quality::sequence_analysis::NormalizedMetrics;
 
     ImageQualityResult {
         image_id,

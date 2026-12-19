@@ -196,7 +196,7 @@ pub fn run(
         goes_first: &|_| false,
         find_light: &find_light,
         pool: None,
-        solves: &crate::astrometry::CachedPixelSolves,
+        solves: &psf_guard_quality::astrometry::CachedPixelSolves,
     })?;
     let book = flat_groups::load_book(&conn)?;
     let mut report = Report {

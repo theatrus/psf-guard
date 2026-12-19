@@ -533,9 +533,11 @@ pub struct StatisticalOptions {
 }
 
 impl StatisticalOptions {
-    pub fn to_grading_config(&self) -> Option<crate::grading::StatisticalGradingConfig> {
+    pub fn to_grading_config(
+        &self,
+    ) -> Option<psf_guard_quality::grading::StatisticalGradingConfig> {
         if self.enable_statistical {
-            Some(crate::grading::StatisticalGradingConfig {
+            Some(psf_guard_quality::grading::StatisticalGradingConfig {
                 enable_hfr_analysis: self.stat_hfr,
                 hfr_stddev_threshold: self.hfr_stddev,
                 enable_star_count_analysis: self.stat_stars,

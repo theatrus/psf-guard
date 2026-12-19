@@ -238,7 +238,7 @@ impl ScanWorkItem {
     /// An item for `image`'s pixels at `fits_path`, with the light whose
     /// header resolves its star detection.
     pub fn new(
-        image: &crate::models::AcquiredImage,
+        image: &psf_stacking::models::AcquiredImage,
         filename: String,
         fits_path: PathBuf,
         light_path: Option<PathBuf>,
@@ -263,7 +263,7 @@ impl ScanWorkItem {
     /// header read: the light's, or the copy's for the scale and exposure
     /// alone when there is no light.
     fn detection(&self) -> (DetectionSettings, FrameFacts, Option<f64>, Option<f64>) {
-        use crate::commands::import::headers::read_frame_meta;
+        use psf_stacking::frame_headers::read_frame_meta;
         let light = self.light_path.as_deref().map(read_frame_meta);
         let facts = FrameFacts::of_frame(
             light.as_ref().unwrap_or(&Default::default()),
@@ -522,7 +522,7 @@ pub fn run_scan(
 
     // A pool sized by the caller's worker budget, which the detectors' own
     // rayon work shares.
-    crate::concurrency::parallel_in_pool(work.len(), workers, |i| {
+    psf_stacking::concurrency::parallel_in_pool(work.len(), workers, |i| {
         if !wait_for_turn() {
             return;
         }
@@ -1056,7 +1056,7 @@ mod tests {
                 "EXPTIME =                300.0",
             ],
         );
-        let image = crate::models::AcquiredImage {
+        let image = psf_stacking::models::AcquiredImage {
             id: 1,
             project_id: 1,
             target_id: 1,
@@ -1068,7 +1068,7 @@ mod tests {
             profile_id: Some("DAACEA0C-6D1D-4163-B582-78B2BB178FD6".into()),
             guid: None,
         };
-        let light_meta = crate::commands::import::headers::read_frame_meta(&light);
+        let light_meta = psf_stacking::frame_headers::read_frame_meta(&light);
         let item = ScanWorkItem::new(
             &image,
             "light.fits".into(),
@@ -1081,7 +1081,9 @@ mod tests {
         assert_eq!(facts.software.as_deref(), Some("N.I.N.A. 3.1.2.9001 (x64)"));
         assert_eq!(
             facts.rig_uuid,
-            Some(crate::calibration::rules::light_rig_uuid(&light_meta))
+            Some(psf_stacking::calibration::rules::light_rig_uuid(
+                &light_meta
+            ))
         );
         assert_eq!(
             facts.profile_id.as_deref(),
@@ -1117,12 +1119,8 @@ mod tests {
     fn the_image_scale_counts_binning_once() {
         let dir = tempfile::tempdir().unwrap();
         let scale = |name: &str, cards: &[&str]| {
-            crate::commands::import::headers::read_frame_meta(&fits_with_cards(
-                dir.path(),
-                name,
-                cards,
-            ))
-            .image_scale_arcsec
+            psf_stacking::frame_headers::read_frame_meta(&fits_with_cards(dir.path(), name, cards))
+                .image_scale_arcsec
         };
         // XPIXSZ is already binned, as N.I.N.A. writes it.
         let binned = scale(

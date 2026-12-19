@@ -379,7 +379,7 @@ fn target_progress(
             let dec: Option<f64> = row.get(6)?;
             let center = match (ra_hours, dec) {
                 (Some(ra_hours), Some(dec_degrees)) => {
-                    psf_guard_core::astrometry::target_scheduler_coordinates(ra_hours, dec_degrees).map(
+                    psf_guard_quality::astrometry::target_scheduler_coordinates(ra_hours, dec_degrees).map(
                         |(ra_degrees, dec_degrees)| IcrsPosition {
                             ra_degrees,
                             dec_degrees,

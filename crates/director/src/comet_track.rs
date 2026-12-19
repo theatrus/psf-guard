@@ -43,7 +43,7 @@ pub struct CometOrbits {
 }
 
 impl CometOrbits {
-    pub fn load(astrometry: &psf_guard_core::astrometry::AstrometryContext) -> Self {
+    pub fn load(astrometry: &psf_guard_quality::astrometry::AstrometryContext) -> Self {
         Self {
             catalog: astrometry.minor_body_catalog(),
         }

@@ -557,10 +557,11 @@ fn prepare_search(
         let mut sources = Vec::with_capacity(decisions.len());
         for decision in decisions {
             let image = images.get(&decision.image_id).ok_or(AppError::NotFound)?;
-            let filename = crate::nina_metadata::filename_from_metadata(&image.metadata)
-                .ok_or_else(|| {
-                    AppError::BadRequest("Stack input metadata has no FITS filename".into())
-                })?;
+            let filename =
+                psf_guard_quality::nina_metadata::filename_from_metadata(&image.metadata)
+                    .ok_or_else(|| {
+                        AppError::BadRequest("Stack input metadata has no FITS filename".into())
+                    })?;
             let path = ctx.find_frame_file(image, &group.target_name, &filename)?;
             let fingerprint = source_fingerprint(&path);
             if decision.source_fingerprint.as_deref() != Some(fingerprint.as_str()) {

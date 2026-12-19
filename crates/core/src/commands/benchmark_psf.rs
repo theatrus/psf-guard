@@ -1,5 +1,5 @@
-use crate::image_analysis::FitsImage;
 use anyhow::Result;
+use psf_guard_quality::image_analysis::FitsImage;
 use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stars::psf_fitting::PSFType;
 use std::path::Path;

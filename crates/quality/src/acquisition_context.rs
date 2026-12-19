@@ -5,7 +5,7 @@
 //! databases can still be inspected and graded.
 
 use crate::astrometry::target_scheduler_coordinates;
-use crate::models::AcquiredImage;
+use psf_stacking::models::AcquiredImage;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 

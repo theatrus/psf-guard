@@ -5,7 +5,7 @@
 //! detector at the rig's star sensitivity and noise reduction, measured as
 //! the N.I.N.A. release that wrote the frame measures, or with Hocus Focus
 //! when the rig ran it. Each rig, by the calibration library's rig UUID
-//! ([`crate::calibration::rules::light_rig_uuid`]), may have its own
+//! ([`psf_stacking::calibration::rules::light_rig_uuid`]), may have its own
 //! choices in the registry; a rig without them uses the default row.
 //!
 //! A N.I.N.A. profile may also have recorded settings ([`ProfileRecord`]):
@@ -354,7 +354,7 @@ pub struct FrameFacts {
 impl FrameFacts {
     /// The header's facts, with the catalog row's profile and capture time.
     pub fn of_frame(
-        meta: &crate::commands::import::headers::FrameMeta,
+        meta: &psf_stacking::frame_headers::FrameMeta,
         profile_id: Option<&str>,
         captured_at: Option<i64>,
     ) -> Self {
@@ -364,7 +364,7 @@ impl FrameFacts {
             ..Self::default()
         };
         if meta.readable {
-            facts.rig_uuid = Some(crate::calibration::rules::light_rig_uuid(meta));
+            facts.rig_uuid = Some(psf_stacking::calibration::rules::light_rig_uuid(meta));
             facts.software = meta.software.clone();
         }
         facts

@@ -459,9 +459,9 @@ pub async fn get_psf_visualization(
     Query(options): Query<PsfMultiOptions>,
 ) -> Result<impl IntoResponse, AppError> {
     use crate::commands::visualize_psf_multi_common::create_psf_multi_image;
-    use crate::image_analysis::FitsImage;
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::{ColorType, ImageEncoder};
+    use psf_guard_quality::image_analysis::FitsImage;
     use seiza_stars::psf_fitting::PSFType;
 
     // Get image metadata from database

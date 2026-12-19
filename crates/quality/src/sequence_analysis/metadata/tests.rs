@@ -27,8 +27,8 @@ fn light_row(
     stars: i32,
     hfr: f64,
     profile: Option<&str>,
-) -> crate::models::AcquiredImage {
-    crate::models::AcquiredImage {
+) -> psf_stacking::models::AcquiredImage {
+    psf_stacking::models::AcquiredImage {
         id,
         project_id: 1,
         target_id: 1,
@@ -58,7 +58,7 @@ fn scores(sequences: &[ScoredSequence]) -> Vec<(i32, f64)> {
 
 /// Two rigs merged into one catalog, shooting one target at once with
 /// the same settings: the Askar sees twice the stars at a tighter HFR.
-fn two_rigs() -> Vec<crate::models::AcquiredImage> {
+fn two_rigs() -> Vec<psf_stacking::models::AcquiredImage> {
     (0..16)
         .map(|i| {
             let at = 1_000_000 + i as i64 * 150;

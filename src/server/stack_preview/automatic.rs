@@ -30,10 +30,10 @@ use super::{
 };
 use crate::db::Database;
 use crate::models::AcquiredImage;
-use crate::sequence_analysis::overrides::ScoringOverrideQuery;
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use psf_guard_api::error::AppError;
+use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -2186,7 +2186,7 @@ mod tests {
                 penalty_star_loss: 0.7,
                 hfr_reject_above: Some(2.55),
                 star_count_reject_below: Some(505.0),
-                star_source: crate::sequence_analysis::StarSource::Capture,
+                star_source: psf_guard_quality::sequence_analysis::StarSource::Capture,
             },
         ] {
             assert_eq!(

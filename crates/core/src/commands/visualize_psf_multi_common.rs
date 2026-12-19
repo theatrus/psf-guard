@@ -3,7 +3,7 @@ use image::{ImageBuffer, Rgba};
 use imageproc::drawing::draw_hollow_rect_mut;
 use imageproc::rect::Rect;
 
-use crate::image_analysis::FitsImage;
+use psf_guard_quality::image_analysis::FitsImage;
 use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stars::psf_fitting::{PSFFitter, PSFType};
 

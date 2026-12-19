@@ -34,7 +34,7 @@ struct Fixture {
 }
 
 fn persist_solve(cache: &Path, image_id: i32, file: &Path, center: SkyPosition) {
-    use crate::astrometry::*;
+    use psf_guard_quality::astrometry::*;
     let analysis = AstrometryAnalysis {
         camera: None,
         image_id,

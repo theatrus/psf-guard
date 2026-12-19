@@ -900,7 +900,7 @@ pub fn move_rejects(
 /// The FITS basename from an acquiredimage metadata JSON blob; `FileName`
 /// can be a full path from N.I.N.A.
 pub fn parse_filename_from_metadata(metadata_json: &str) -> Option<String> {
-    crate::nina_metadata::filename_from_metadata(metadata_json)
+    psf_guard_quality::nina_metadata::filename_from_metadata(metadata_json)
 }
 
 /// Per-image move context — kept as a struct rather than positional args so

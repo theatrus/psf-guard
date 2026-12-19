@@ -1212,8 +1212,8 @@ fn comet_state(dir: &tempfile::TempDir) -> Arc<AppState> {
     }])
     .write_to(&comets)
     .unwrap();
-    state.astrometry = Arc::new(crate::astrometry::AstrometryContext::new(
-        crate::astrometry::AstrometryConfig {
+    state.astrometry = Arc::new(psf_guard_quality::astrometry::AstrometryContext::new(
+        psf_guard_quality::astrometry::AstrometryConfig {
             minor_bodies: Some(comets.to_string_lossy().into()),
             ..Default::default()
         },

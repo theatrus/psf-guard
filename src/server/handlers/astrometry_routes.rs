@@ -6,7 +6,7 @@ use super::*;
 /// capability checks are bounded header/index opens, not exhaustive scans.
 pub async fn get_astrometry_capabilities(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<ApiResponse<crate::astrometry::AstrometryCapabilities>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_quality::astrometry::AstrometryCapabilities>>, AppError> {
     let astrometry = Arc::clone(&state.astrometry);
     let capabilities = tokio::task::spawn_blocking(move || astrometry.capabilities())
         .await
@@ -20,7 +20,8 @@ pub async fn get_astrometry_capabilities(
 /// runs on the blocking pool and participates in the interactive-work gauge.
 pub async fn validate_astrometry_catalogs(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<ApiResponse<crate::astrometry::AstrometryValidationReport>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_quality::astrometry::AstrometryValidationReport>>, AppError>
+{
     let guard = state.begin_named_interactive_job("a star catalog check");
     let astrometry = Arc::clone(&state.astrometry);
     let report = tokio::task::spawn_blocking(move || {
@@ -132,7 +133,7 @@ pub async fn get_image_astrometry(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
-) -> Result<Json<ApiResponse<crate::astrometry::AstrometryAnalysis>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_quality::astrometry::AstrometryAnalysis>>, AppError> {
     let (fits_path, expected_target) =
         resolve_astrometry_input(&ctx.stack_catalog(), image_id).await?;
     let cache_dir = ctx.cache_dir_path.clone();
@@ -143,14 +144,18 @@ pub async fn get_image_astrometry(
         astrometry
             .analyze_image(image_id, &fits_path, expected_target)
             .map(|analysis| astrometry.with_cached_solution(&cache_dir, analysis))
-            .map(|analysis| crate::astrometry::AstrometryAnalysis {
-                // Empty when the file names no camera: asked, and none found.
-                camera: Some(
-                    crate::image_analysis::FitsImage::extract_camera_model(&fits_path)
+            .map(
+                |analysis| psf_guard_quality::astrometry::AstrometryAnalysis {
+                    // Empty when the file names no camera: asked, and none found.
+                    camera: Some(
+                        psf_guard_quality::image_analysis::FitsImage::extract_camera_model(
+                            &fits_path,
+                        )
                         .unwrap_or_default(),
-                ),
-                ..analysis
-            })
+                    ),
+                    ..analysis
+                },
+            )
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Image astrometry task failed: {error}")))?
@@ -165,7 +170,7 @@ pub async fn solve_image_astrometry(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
-) -> Result<Json<ApiResponse<crate::astrometry::AstrometryAnalysis>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_quality::astrometry::AstrometryAnalysis>>, AppError> {
     let _solve_guard = ctx.astrometry_solve_mutex.lock().await;
     let (fits_path, expected_target) =
         resolve_astrometry_input(&ctx.stack_catalog(), image_id).await?;
@@ -190,12 +195,12 @@ pub async fn solve_image_astrometry(
                 .as_ref()
                 .is_some_and(|attempt| attempt.cacheable)
         {
-            crate::astrometry::persist_pixel_analysis(&cache_dir, &analysis)?;
+            psf_guard_quality::astrometry::persist_pixel_analysis(&cache_dir, &analysis)?;
         }
-        Ok::<_, String>(crate::astrometry::AstrometryAnalysis {
+        Ok::<_, String>(psf_guard_quality::astrometry::AstrometryAnalysis {
             // Empty when the file names no camera: asked, and none found.
             camera: Some(
-                crate::image_analysis::FitsImage::extract_camera_model(&fits_path)
+                psf_guard_quality::image_analysis::FitsImage::extract_camera_model(&fits_path)
                     .unwrap_or_default(),
             ),
             ..analysis
@@ -213,7 +218,7 @@ pub async fn get_image_satellites(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
-) -> Result<Json<ApiResponse<crate::satellites::SatelliteAnalysisStatus>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_quality::satellites::SatelliteAnalysisStatus>>, AppError> {
     let (fits_path, expected_target) =
         resolve_astrometry_input(&ctx.stack_catalog(), image_id).await?;
     let cache_dir = ctx.cache_dir_path.clone();
@@ -225,7 +230,7 @@ pub async fn get_image_satellites(
             .analyze_image(image_id, &fits_path, expected_target)
             .map(|analysis| astrometry.with_cached_solution(&cache_dir, analysis))
             .map(|astrometry| {
-                crate::satellites::persisted_analysis(&cache_dir, image_id, &astrometry)
+                psf_guard_quality::satellites::persisted_analysis(&cache_dir, image_id, &astrometry)
             })
     })
     .await
@@ -234,7 +239,7 @@ pub async fn get_image_satellites(
     })?
     .map_err(AppError::BadRequest)?;
     Ok(Json(ApiResponse::success(
-        crate::satellites::SatelliteAnalysisStatus {
+        psf_guard_quality::satellites::SatelliteAnalysisStatus {
             analysis,
             orbital_elements_cached: state.satellites.has_cached_elements(),
         },
@@ -249,19 +254,21 @@ pub async fn predict_image_satellites(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Path((_db_id, image_id)): Path<(String, i32)>,
-) -> Result<Json<ApiResponse<crate::satellites::SatelliteAnalysis>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_quality::satellites::SatelliteAnalysis>>, AppError> {
     let (fits_path, expected_target) =
         resolve_astrometry_input(&ctx.stack_catalog(), image_id).await?;
     let cache_dir = ctx.cache_dir_path.clone();
     let astrometry = Arc::clone(&state.astrometry);
     let guard = state.begin_named_interactive_job("a satellite prediction");
     let validation_path = fits_path.clone();
-    tokio::task::spawn_blocking(move || crate::satellites::validate_exposure(&validation_path))
-        .await
-        .map_err(|error| {
-            AppError::InternalError(format!("Satellite exposure validation failed: {error}"))
-        })?
-        .map_err(AppError::BadRequest)?;
+    tokio::task::spawn_blocking(move || {
+        psf_guard_quality::satellites::validate_exposure(&validation_path)
+    })
+    .await
+    .map_err(|error| {
+        AppError::InternalError(format!("Satellite exposure validation failed: {error}"))
+    })?
+    .map_err(AppError::BadRequest)?;
     let astrometry_analysis = {
         let _solve_guard = ctx.astrometry_solve_mutex.lock().await;
         let solve_path = fits_path.clone();
@@ -283,7 +290,7 @@ pub async fn predict_image_satellites(
                     .as_ref()
                     .is_some_and(|attempt| attempt.cacheable)
             {
-                crate::astrometry::persist_pixel_analysis(&solve_cache, &analysis)?;
+                psf_guard_quality::astrometry::persist_pixel_analysis(&solve_cache, &analysis)?;
             }
             Ok::<_, String>(analysis)
         })
@@ -307,13 +314,13 @@ pub async fn predict_image_satellites(
         let snapshot = satellite_context
             .cached_for_exposure(&prediction_path)?
             .ok_or_else(|| "no cached satellite elements are available".to_string())?;
-        let analysis = crate::satellites::predict_tracks(
+        let analysis = psf_guard_quality::satellites::predict_tracks(
             image_id,
             &prediction_path,
             &astrometry_analysis,
             &snapshot,
         )?;
-        crate::satellites::persist_analysis(&prediction_cache, &analysis)?;
+        psf_guard_quality::satellites::persist_analysis(&prediction_cache, &analysis)?;
         Ok::<_, String>(analysis)
     })
     .await

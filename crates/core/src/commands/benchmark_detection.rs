@@ -7,8 +7,8 @@
 //! binning, saturated-star policy) are selected by flags so before/after
 //! comparisons run the same code path users run.
 
-use crate::image_analysis::FitsImage;
 use anyhow::{Context, Result};
+use psf_guard_quality::image_analysis::FitsImage;
 use seiza_stars::hocus_focus_star_detection::{
     detect_stars_hocus_focus, HocusFocusParams, StructureRemovalMethod, TelescopeClass,
 };
@@ -103,7 +103,7 @@ pub fn benchmark_detection(
         let class = match &preset_mode {
             PresetMode::Fixed => return (apply_flags(HocusFocusParams::default()), "fixed"),
             PresetMode::Class(class) => *class,
-            PresetMode::Auto => crate::star_detection::params_for_frame_path(path).1,
+            PresetMode::Auto => psf_guard_quality::star_detection::params_for_frame_path(path).1,
         };
         let label = match class {
             TelescopeClass::WideField => "wide",

@@ -6,8 +6,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::db::Database;
-use crate::nina_metadata::filename_from_metadata;
-pub use crate::quality_merge::*;
 use crate::server::api::*;
 use crate::server::database_context::DatabaseContext;
 use crate::server::frame_files::find_fits_file;
@@ -17,6 +15,8 @@ use crate::server::image_artifacts::{
 use crate::server::import_run::fill_missing_star_metadata;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
+use psf_guard_quality::nina_metadata::filename_from_metadata;
+pub use psf_guard_quality::quality_merge::*;
 
 /// One frame of a quality scan: the work item, the expected target position,
 /// and whether it needs the spatial, astrometry and satellite stages.
@@ -36,7 +36,7 @@ pub(crate) type QualityScanItem = (
 /// drifting with star color, which Tycho's mixed VT and BT would not.
 pub(crate) fn record_frame_zero_points(
     ctx: &DatabaseContext,
-    astrometry: &crate::astrometry::AstrometryContext,
+    astrometry: &psf_guard_quality::astrometry::AstrometryContext,
     items: &[QualityScanItem],
 ) {
     let Some(catalog) = astrometry
@@ -64,8 +64,8 @@ pub(crate) fn record_frame_zero_points(
             continue;
         };
         let zero_point = entry.exposure_s.and_then(|exposure_s| {
-            crate::zero_point::measure(
-                &crate::astrometry::wcs_from_response(&solution.wcs),
+            psf_guard_quality::zero_point::measure(
+                &psf_guard_quality::astrometry::wcs_from_response(&solution.wcs),
                 solution.image_width as usize,
                 solution.image_height as usize,
                 &entry.measured_stars(),
@@ -232,8 +232,8 @@ pub(crate) fn scan_target(
             .query_images_scoped(None, None, Some(req.target_id), None, 0)
             .map_err(AppError::db)?;
 
-        let mut resolver =
-            crate::acquisition_context::FramingResolver::new(&conn).map_err(AppError::db)?;
+        let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
+            .map_err(AppError::db)?;
         let mut candidates = Vec::new();
         for (img, _, _) in all_images.into_iter().filter(|(img, _, _)| {
             img.target_id == req.target_id
@@ -366,8 +366,12 @@ pub(crate) fn scan_target(
         let satellite_cached = !include_satellites
             || (!force_satellites
                 && cached_astrometry.as_ref().is_some_and(|analysis| {
-                    crate::satellites::persisted_analysis(&ctx.cache_dir_path, img.id, analysis)
-                        .is_some()
+                    psf_guard_quality::satellites::persisted_analysis(
+                        &ctx.cache_dir_path,
+                        img.id,
+                        analysis,
+                    )
+                    .is_some()
                 }));
         if !spatial_cached || !astrometry_cached || !satellite_cached || zero_point_pending {
             work.push((
@@ -620,13 +624,13 @@ pub(crate) fn scan_target(
                             let attempt = analysis.solve_attempt.as_ref();
                             let solved = attempt.is_some_and(|attempt| {
                                 attempt.outcome
-                                    == crate::astrometry::AstrometryAttemptOutcome::Solved
+                                    == psf_guard_quality::astrometry::AstrometryAttemptOutcome::Solved
                             });
                             let quality_failure = attempt
                                 .is_some_and(|attempt| attempt.image_quality_evidence && !solved);
                             let operational_error =
                                 if attempt.is_some_and(|attempt| attempt.cacheable) {
-                                    crate::astrometry::persist_pixel_analysis(
+                                    psf_guard_quality::astrometry::persist_pixel_analysis(
                                         &ctx_arc.cache_dir_path,
                                         &analysis,
                                     )
@@ -641,18 +645,22 @@ pub(crate) fn scan_target(
                                     .block_on(satellite_context.load_for_exposure(&item.fits_path))
                                 {
                                     Ok(snapshot) => {
-                                        if let Err(error) = crate::satellites::predict_tracks(
-                                            item.image_id,
-                                            &item.fits_path,
-                                            &analysis,
-                                            &snapshot,
-                                        )
-                                        .and_then(|prediction| {
-                                            crate::satellites::persist_analysis(
-                                                &ctx_arc.cache_dir_path,
-                                                &prediction,
+                                        if let Err(error) =
+                                            psf_guard_quality::satellites::predict_tracks(
+                                                item.image_id,
+                                                &item.fits_path,
+                                                &analysis,
+                                                &snapshot,
                                             )
-                                        }) {
+                                            .and_then(
+                                                |prediction| {
+                                                    psf_guard_quality::satellites::persist_analysis(
+                                                        &ctx_arc.cache_dir_path,
+                                                        &prediction,
+                                                    )
+                                                },
+                                            )
+                                        {
                                             tracing::warn!(
                                                 "Satellite prediction unavailable for {}: {}",
                                                 item.filename,

@@ -1,6 +1,6 @@
 use crate::directory_tree::DirectoryTree;
-use crate::image_analysis::{FitsImage, ImageStatistics as ComputedStats};
 use anyhow::Result;
+use psf_guard_quality::image_analysis::{FitsImage, ImageStatistics as ComputedStats};
 use rusqlite::Connection;
 use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stars::nina_star_detection::{
@@ -663,12 +663,12 @@ pub fn scan_settings(
     sensitivity: &str,
     noise_reduction: &str,
     hocus_focus_version: &str,
-) -> Result<crate::star_detection::RigStarDetection> {
+) -> Result<psf_guard_quality::star_detection::RigStarDetection> {
     fn choice<T: serde::de::DeserializeOwned>(option: &str, value: &str) -> Result<T> {
         serde_json::from_value(serde_json::Value::String(value.to_ascii_lowercase()))
             .map_err(|_| anyhow::anyhow!("--{option} does not take {value:?}"))
     }
-    Ok(crate::star_detection::RigStarDetection {
+    Ok(psf_guard_quality::star_detection::RigStarDetection {
         detector: choice("scan-detector", detector)?,
         sensitivity: choice("scan-sensitivity", sensitivity)?,
         noise_reduction: choice("scan-noise-reduction", noise_reduction)?,
@@ -706,7 +706,7 @@ fn frames_under(path: &Path) -> Vec<PathBuf> {
 pub fn analyze_as_scan(
     conn: &Connection,
     path: &str,
-    settings: &crate::star_detection::StarDetectionSettings,
+    settings: &psf_guard_quality::star_detection::StarDetectionSettings,
 ) -> Result<()> {
     struct Row {
         metadata: String,
@@ -743,19 +743,19 @@ pub fn analyze_as_scan(
         let metadata = row.map_or("{}", |row| row.metadata.as_str());
         let catalog: serde_json::Value = serde_json::from_str(metadata).unwrap_or_default();
         let meta = crate::commands::import::headers::read_frame_meta(&frame);
-        let facts = crate::star_detection::FrameFacts::of_frame(
+        let facts = psf_guard_quality::star_detection::FrameFacts::of_frame(
             &meta,
             row.and_then(|row| row.profile_id.as_deref()),
             row.and_then(|row| row.captured_at),
         );
         let detection = settings.resolve(
             &facts,
-            crate::star_detection::FwhmEvidence::of_metadata(metadata),
+            psf_guard_quality::star_detection::FwhmEvidence::of_metadata(metadata),
         );
         let started = std::time::Instant::now();
         let measured = FitsImage::from_file(&frame).map(|fits| {
             let stats = fits.calculate_basic_statistics();
-            crate::frame_stars::measure_frame_stars(
+            psf_guard_quality::frame_stars::measure_frame_stars(
                 &fits,
                 &stats,
                 &detection,

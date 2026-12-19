@@ -6,7 +6,7 @@ use std::io::BufWriter;
 use std::path::Path;
 
 use crate::commands::visualize_psf_multi_common::create_psf_multi_image;
-use crate::image_analysis::FitsImage;
+use psf_guard_quality::image_analysis::FitsImage;
 use seiza_stars::psf_fitting::PSFType;
 
 /// Which stars [`visualize_psf_multi`] shows, and how it lays them out.

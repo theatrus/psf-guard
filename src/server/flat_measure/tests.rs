@@ -982,7 +982,7 @@ fn the_rig_a_page_shows_goes_first() {
         goes_first: &|rig| rig == last,
         find_light: &|_| None,
         pool: None,
-        solves: &crate::astrometry::CachedPixelSolves,
+        solves: &psf_guard_quality::astrometry::CachedPixelSolves,
     })
     .unwrap();
     assert_eq!(order.first(), Some(&last), "{order:?}");
@@ -1009,7 +1009,7 @@ fn a_pass_counts_the_rigs_after_this_one() {
         goes_first: &|_| false,
         find_light: &|_| None,
         pool: None,
-        solves: &crate::astrometry::CachedPixelSolves,
+        solves: &psf_guard_quality::astrometry::CachedPixelSolves,
     })
     .unwrap();
     let counts: Vec<usize> = after.iter().map(|(_, count)| *count).collect();

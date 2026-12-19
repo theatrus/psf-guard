@@ -1,10 +1,10 @@
 use crate::scheduler_sync::SchedulerSyncResponse;
-pub use crate::sequence_analysis::overrides::ScoringOverrideQuery;
-use crate::sequence_analysis::{
+use crate::server::state::RefreshStatus;
+pub use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
+use psf_guard_quality::sequence_analysis::{
     ImageQualityResult, NormalizedMetrics, ReferenceValues, ScoredSequence, SequenceSummary,
     TargetFilterRollup,
 };
-use crate::server::state::RefreshStatus;
 use serde::{Deserialize, Serialize};
 
 use psf_guard_api::response::ApiRefreshStatus;
@@ -1138,7 +1138,7 @@ pub struct SequenceAnalysisQuery {
     pub star_count_reject_below: Option<f64>,
     /// Which measurement of stars and HFR to prefer: `scan` (PSF Guard's
     /// quality scan, the default) or `capture` (N.I.N.A.'s recorded values).
-    pub star_source: Option<crate::sequence_analysis::StarSource>,
+    pub star_source: Option<psf_guard_quality::sequence_analysis::StarSource>,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]

@@ -69,13 +69,13 @@ pub fn generate_annotated(
     encoding: crate::preview_format::PreviewEncoding,
 ) -> anyhow::Result<()> {
     use crate::commands::annotate_stars_common::create_annotated_image;
-    use crate::image_analysis::FitsImage;
     use image::{ColorType, Rgb};
+    use psf_guard_quality::image_analysis::FitsImage;
 
     let fits = FitsImage::from_file(fits_path)?;
     // Telescope-class preset from the frame's own headers, so a wide-field
     // or long-focal-length frame is annotated with knobs sized to its stars.
-    let (params, _class) = crate::star_detection::params_for_frame_path(fits_path);
+    let (params, _class) = psf_guard_quality::star_detection::params_for_frame_path(fits_path);
     let label_scale = hfr_label_scale_for(fits.width as u32, size);
     let rgb = create_annotated_image(
         &fits,

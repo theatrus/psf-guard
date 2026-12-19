@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
-use crate::image_analysis::FitsImage;
+use psf_guard_quality::image_analysis::FitsImage;
 use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stars::nina_star_detection::{
     detect_stars_with_original, StarDetectionParams, StarSensitivity,

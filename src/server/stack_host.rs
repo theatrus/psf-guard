@@ -56,7 +56,7 @@ impl ComputeBudget for AppState {
 }
 
 impl ServerSettings for AppState {
-    fn astrometry(&self) -> &Arc<crate::astrometry::AstrometryContext> {
+    fn astrometry(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryContext> {
         &self.astrometry
     }
     fn database_management_allowed(&self) -> bool {
@@ -174,7 +174,7 @@ impl StackCatalog for DatabaseContext {
     fn catalog(&self) -> &crate::catalog::Catalog {
         &self.catalog
     }
-    fn astrometry_evidence(&self) -> &Arc<crate::astrometry::AstrometryEvidenceCache> {
+    fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache> {
         &self.astrometry_evidence
     }
     fn astrometry_solve_mutex(&self) -> &Arc<tokio::sync::Mutex<()>> {

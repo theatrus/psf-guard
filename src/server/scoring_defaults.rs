@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn the_star_source_is_kept_and_stays_out_of_settings_at_its_default() {
-        use crate::sequence_analysis::StarSource;
+        use psf_guard_quality::sequence_analysis::StarSource;
         let builtin = StackScoringSettings::default();
         let capture = StackScoringSettings {
             star_source: StarSource::Capture,

@@ -1,9 +1,9 @@
 //! Tests of `psf_guard_director::collaboration_auth::workflows::evidence` that need the server.
 use super::*;
-use psf_guard_core::astrometry::AstrometrySolutionResponse;
 use psf_guard_director::collaboration_auth::workflows::evidence::*;
 use psf_guard_director_interop::astrocollab::Source;
 use psf_guard_director_interop::collaboration;
+use psf_guard_quality::astrometry::AstrometrySolutionResponse;
 use serde_json::json;
 
 #[test]
@@ -189,7 +189,8 @@ fn catalog_evidence_uses_actual_headers_and_holds_duplicate_or_stale_sources() {
     let analysis = serde_json::from_value(json!({"image_id":1,"status":"solved","mode":"hinted","solution":solved,
         "source_fingerprint":{"canonical_path":source.to_string_lossy(),"size_bytes":metadata.len(),"modified_unix_seconds":modified.as_secs(),"modified_subsec_nanos":modified.subsec_nanos()},
         "solve_attempt":{"outcome":"solved","modes_attempted":["hinted"],"detected_stars":30,"duration_ms":5,"image_quality_evidence":true,"cacheable":true},"computed_at":1791171000})).unwrap();
-    crate::astrometry::persist_pixel_analysis(&catalog.cache_dir_path, &analysis).unwrap();
+    psf_guard_quality::astrometry::persist_pixel_analysis(&catalog.cache_dir_path, &analysis)
+        .unwrap();
     let source = Source::new("https://collab.example/", "000000000001", false).unwrap();
     let import = collaboration::prepare_import(
         include_bytes!(concat!(
@@ -267,8 +268,11 @@ fn catalog_evidence_uses_actual_headers_and_holds_duplicate_or_stale_sources() {
     .unwrap();
     let mut duplicate_analysis = analysis.clone();
     duplicate_analysis.image_id = 2;
-    crate::astrometry::persist_pixel_analysis(&catalog.cache_dir_path, &duplicate_analysis)
-        .unwrap();
+    psf_guard_quality::astrometry::persist_pixel_analysis(
+        &catalog.cache_dir_path,
+        &duplicate_analysis,
+    )
+    .unwrap();
     assert!(frames(
         &catalog,
         &import,

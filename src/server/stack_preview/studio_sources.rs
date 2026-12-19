@@ -31,7 +31,7 @@ pub fn is_job_id(job_id: &str) -> bool {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct FrameSolve {
     #[serde(flatten)]
-    pub solution: crate::astrometry::AstrometrySolutionResponse,
+    pub solution: psf_guard_quality::astrometry::AstrometrySolutionResponse,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub camera: Option<String>,
 }

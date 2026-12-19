@@ -3,8 +3,8 @@ use image::ColorType;
 use image::{ImageBuffer, Luma};
 use std::path::{Path, PathBuf};
 
-use crate::image_analysis::{ColorFrame, FitsImage};
 use crate::preview_format::PreviewEncoding;
+use psf_guard_quality::image_analysis::{ColorFrame, FitsImage};
 
 pub fn stretch_to_png(
     fits_path: &str,
@@ -291,7 +291,7 @@ pub fn render_preview(
 
 fn apply_mtf_stretch(
     image: &FitsImage,
-    stats: &crate::image_analysis::ImageStatistics,
+    stats: &psf_guard_quality::image_analysis::ImageStatistics,
     midtone_factor: f64,
     shadow_clipping: f64,
     invert: bool,

@@ -139,7 +139,7 @@ pub struct DatabaseContext {
     pub astrometry_solve_mutex: Arc<TokioMutex<()>>,
     /// In-memory view of the persisted astrometry evidence, so sequence
     /// requests do not re-read and re-parse one JSON per frame per request.
-    pub astrometry_evidence: Arc<crate::astrometry::AstrometryEvidenceCache>,
+    pub astrometry_evidence: Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache>,
     /// Per-DB spatial (occlusion) metrics store + scan progress; persisted
     /// under `cache_dir` as spatial_metrics.json.
     pub spatial_metrics: crate::server::spatial_scan::SharedSpatialStore,
@@ -696,7 +696,9 @@ impl DatabaseContext {
             organization_mutex: Arc::new(Mutex::new(())),
             files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
-            astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
+            astrometry_evidence: Arc::new(
+                psf_guard_quality::astrometry::AstrometryEvidenceCache::new(),
+            ),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
             jobs: CatalogJobRecords::default(),
         }
@@ -1828,7 +1830,9 @@ impl DatabaseContext {
             organization_mutex: Arc::new(Mutex::new(())),
             files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
-            astrometry_evidence: Arc::new(crate::astrometry::AstrometryEvidenceCache::new()),
+            astrometry_evidence: Arc::new(
+                psf_guard_quality::astrometry::AstrometryEvidenceCache::new(),
+            ),
             spatial_metrics: Arc::new(RwLock::new(Default::default())),
             jobs: CatalogJobRecords::default(),
         }

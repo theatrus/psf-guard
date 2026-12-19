@@ -2,7 +2,7 @@
 
 use super::activation::activated;
 use super::*;
-use crate::astrometry::{
+use psf_guard_quality::astrometry::{
     AstrometryAnalysis, AstrometryAnalysisStatus, AstrometryAttemptOutcome,
     AstrometrySolutionResponse, AstrometrySolveAttempt, AstrometrySolveMode,
     AstrometrySourceFingerprint, WcsResponse,
@@ -88,7 +88,7 @@ fn write_stack(cache: &std::path::Path, project_row: i64, target_id: i64, solved
         computed_at: 1,
         error: None,
     };
-    crate::astrometry::persist_pixel_analysis(cache, &analysis).unwrap();
+    psf_guard_quality::astrometry::persist_pixel_analysis(cache, &analysis).unwrap();
 }
 
 #[tokio::test]
@@ -395,7 +395,7 @@ pub(super) fn persist_solve(
         catalog_scope: None,
         catalog_radius_deg: None,
         pointing: None,
-        source_fingerprint: crate::astrometry::source_fingerprint(path).unwrap(),
+        source_fingerprint: psf_guard_quality::astrometry::source_fingerprint(path).unwrap(),
         catalog_signature: None,
         solver_provenance: None,
         solve_attempt: Some(AstrometrySolveAttempt {
@@ -409,7 +409,7 @@ pub(super) fn persist_solve(
         computed_at: 1,
         error: None,
     };
-    crate::astrometry::persist_pixel_analysis(cache, &analysis).unwrap();
+    psf_guard_quality::astrometry::persist_pixel_analysis(cache, &analysis).unwrap();
 }
 
 fn measured_of<'a>(mosaic: &'a Value, panel: &str) -> &'a Value {

@@ -895,7 +895,7 @@ impl AstrometryContext {
         use seiza::objects::{ObjectQuery, SkyRegion};
 
         let fingerprint = source_fingerprint(path)?;
-        let headers = crate::astrometry_headers::FitsAstrometryHeaders::from_path(path)
+        let headers = psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_path(path)
             .map_err(|error| format!("failed to read FITS astrometry headers: {error}"))?;
         let dimensions = headers
             .width
@@ -1342,7 +1342,7 @@ impl AstrometryContext {
             analysis.mode = None;
         }
 
-        let headers = crate::astrometry_headers::FitsAstrometryHeaders::from_path(path)
+        let headers = psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_path(path)
             .map_err(|error| format!("failed to read FITS astrometry headers: {error}"))?;
         if let Some(given) = given_hint {
             analysis.hint_source = Some(AstrometryCoordinateSource {
@@ -1868,7 +1868,7 @@ fn detect_fits_stars(
     path: &Path,
     pass: DetectionPass,
 ) -> Result<(Vec<seiza::DetectedStar>, (u32, u32)), String> {
-    let fits = crate::image_io::open(path)
+    let fits = psf_studio_core::image_io::open(path)
         .map_err(|error| format!("failed to decode image pixels: {error}"))?;
     let width = u32::try_from(fits.width)
         .map_err(|_| "FITS width exceeds supported dimensions".to_string())?;
@@ -2083,7 +2083,7 @@ pub fn persisted_analysis_path(cache_dir: &Path, image_id: i32) -> PathBuf {
 /// The astrometry cache, as the flat-grouping job reads a light's solve.
 pub struct CachedPixelSolves;
 
-impl crate::calibration::flat_groups::epochs::PixelSolves for CachedPixelSolves {
+impl psf_stacking::calibration::flat_groups::epochs::PixelSolves for CachedPixelSolves {
     fn path(&self, cache: &Path, light: i32) -> PathBuf {
         persisted_analysis_path(cache, light)
     }

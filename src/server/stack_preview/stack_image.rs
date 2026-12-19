@@ -8,11 +8,11 @@
 //! enters the catalog's astrometry cache.
 
 use super::*;
-use crate::astrometry::{AstrometryAnalysis, PixelSolveHint};
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
 use crate::server::stack_preview::sky::StackSolution;
 use axum::http::HeaderMap;
+use psf_guard_quality::astrometry::{AstrometryAnalysis, PixelSolveHint};
 
 // The astrometry engine's response needs an ID. Zero is local to this
 // stack's private cache, never an ID in the acquisition database.
@@ -102,7 +102,7 @@ fn solve_cache_dir(path: &FsPath) -> PathBuf {
 /// is left out: it may not fit the stack's grid, and a solve of the stack's
 /// own pixels replaces it.
 fn header_analysis(
-    astrometry: &crate::astrometry::AstrometryContext,
+    astrometry: &psf_guard_quality::astrometry::AstrometryContext,
     stack: &StackImage,
     expected_target: Option<(f64, f64)>,
 ) -> Result<AstrometryAnalysis, String> {
@@ -212,7 +212,10 @@ async fn astrometry<S: StackHost>(
             .as_ref()
             .is_some_and(|attempt| attempt.cacheable)
         {
-            crate::astrometry::persist_pixel_analysis(&solve_cache_dir(&stack.path), &analysis)?;
+            psf_guard_quality::astrometry::persist_pixel_analysis(
+                &solve_cache_dir(&stack.path),
+                &analysis,
+            )?;
         }
         Ok::<_, String>(analysis)
     })
@@ -317,7 +320,7 @@ async fn psf<S: StackHost>(
             render_atomically(&source, &token, &destination, |temporary| {
                 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
                 use image::{ColorType, ImageEncoder};
-                let fits = crate::image_analysis::FitsImage::from_file(&source)?;
+                let fits = psf_guard_quality::image_analysis::FitsImage::from_file(&source)?;
                 let rgba = crate::commands::visualize_psf_multi_common::create_psf_multi_image(
                     &fits, num_stars, psf_type, &sort_by, grid_cols, &selection,
                 )?;
@@ -538,7 +541,7 @@ mod tests {
             center_ra_deg: 130.0,
             center_dec_deg: 19.5,
             pixel_scale_arcsec_per_pixel: 1.5,
-            wcs: crate::astrometry::WcsResponse {
+            wcs: psf_guard_quality::astrometry::WcsResponse {
                 crval: [130.0, 19.5],
                 crpix: [199.5, 149.5],
                 cd: [[-1.5 / 3600.0, 0.0], [0.0, 1.5 / 3600.0]],

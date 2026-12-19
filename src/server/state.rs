@@ -74,10 +74,10 @@ pub struct AppState {
     pub remote: groups::RemoteClients,
     /// Process-global Seiza catalogs and capability diagnostics. Catalogs are
     /// shared across databases and opened lazily on first use.
-    pub astrometry: Arc<crate::astrometry::AstrometryContext>,
+    pub astrometry: Arc<psf_guard_quality::astrometry::AstrometryContext>,
     /// Process-global orbital-element cache and satellite predictor. Network
     /// refresh is explicit; sequence grading consumes cached predictions only.
-    pub satellites: Arc<crate::satellites::SatelliteContext>,
+    pub satellites: Arc<psf_guard_quality::satellites::SatelliteContext>,
     /// This server's stop: background work reads it between units and holds
     /// it while a write must finish. Each server has its own, since the
     /// desktop app starts a new one in the same process.
@@ -450,12 +450,12 @@ impl AppState {
         databases: Vec<DbEntry>,
         roots: impl Into<crate::config::StorageRoots>,
         pregeneration_config: PregenerationConfig,
-        astrometry_config: Option<crate::astrometry::AstrometryConfig>,
+        astrometry_config: Option<psf_guard_quality::astrometry::AstrometryConfig>,
     ) -> Result<Self> {
         let storage_roots = roots.into();
         let cache_dir = storage_roots.cache.clone();
         let astrometry_config = astrometry_config.unwrap_or_default();
-        let satellites = crate::satellites::SatelliteContext::new(
+        let satellites = psf_guard_quality::satellites::SatelliteContext::new(
             cache_dir.join("satellites"),
             astrometry_config.satellite_elements_path(),
         )
@@ -484,7 +484,9 @@ impl AppState {
             studio: groups::StudioState::default(),
             transfers: groups::Transfers::new(&cache_dir),
             remote: groups::RemoteClients::new(&cache_dir),
-            astrometry: Arc::new(crate::astrometry::AstrometryContext::new(astrometry_config)),
+            astrometry: Arc::new(psf_guard_quality::astrometry::AstrometryContext::new(
+                astrometry_config,
+            )),
             satellites: Arc::new(satellites),
             shutdown: crate::shutdown::Shutdown::new(),
         })
@@ -757,9 +759,9 @@ impl AppState {
             studio: groups::StudioState::default(),
             transfers: groups::Transfers::new("/tmp/psf-guard-test"),
             remote: groups::RemoteClients::new_for_test("/tmp/psf-guard-test"),
-            astrometry: Arc::new(crate::astrometry::AstrometryContext::default()),
+            astrometry: Arc::new(psf_guard_quality::astrometry::AstrometryContext::default()),
             satellites: Arc::new(
-                crate::satellites::SatelliteContext::new(
+                psf_guard_quality::satellites::SatelliteContext::new(
                     PathBuf::from("/tmp/psf-guard-test/satellites"),
                     None,
                 )

@@ -147,7 +147,7 @@ impl FitsImage {
 
     /// Extract camera model from FITS headers
     pub fn extract_camera_model(path: &Path) -> Option<String> {
-        crate::image_io::camera_of(path)
+        psf_studio_core::image_io::camera_of(path)
     }
 
     /// Load FITS image data from file.
@@ -159,7 +159,7 @@ impl FitsImage {
     /// debayered image, so this keeps numbers comparable. Planar RGB, such as
     /// an integrated master, is averaged to one plane for the same reason.
     pub fn from_file(path: &Path) -> Result<Self> {
-        let fits = crate::image_io::open(path)
+        let fits = psf_studio_core::image_io::open(path)
             .map_err(|e| anyhow::anyhow!("Failed to open image file {}: {e:?}", path.display()))?;
         Ok(Self::from_decoded(fits))
     }

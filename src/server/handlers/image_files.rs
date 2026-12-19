@@ -136,7 +136,7 @@ pub async fn get_image_stars(
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(copy_query): Query<CopyQuery>,
 ) -> Result<Json<ApiResponse<StarDetectionResponse>>, AppError> {
-    use crate::image_analysis::FitsImage;
+    use psf_guard_quality::image_analysis::FitsImage;
     use seiza_stars::hocus_focus_star_detection::detect_stars_hocus_focus;
     use seiza_stars::psf_fitting::PSFType;
 
@@ -228,8 +228,9 @@ pub async fn get_image_stars(
 
             // Telescope-class preset from the frame's headers, with the
             // endpoint's PSF fitting on top.
-            let (mut params, _class) =
-                crate::star_detection::params_for_frame_path(std::path::Path::new(&fits_path_str));
+            let (mut params, _class) = psf_guard_quality::star_detection::params_for_frame_path(
+                std::path::Path::new(&fits_path_str),
+            );
             params.psf_type = PSFType::Moffat4;
 
             let detection_result =
