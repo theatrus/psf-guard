@@ -68,7 +68,11 @@ fn the_watch_starts_no_runner_for_a_paused_job() {
         status(&state, &crate::catalog::CatalogKey::of(&path)).state,
         "paused"
     );
-    assert!(state.jobs.catalogs.frame_sites.resume(&state, &path));
+    assert!(state
+        .jobs
+        .catalogs
+        .frame_sites
+        .resume(&state, &crate::catalog::CatalogKey::of(&path)));
     wait_until("the pass ran after Resume", || {
         !job(&state, &crate::catalog::CatalogKey::of(&path))
             .queue()

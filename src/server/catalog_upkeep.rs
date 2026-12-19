@@ -335,7 +335,11 @@ mod tests {
     }
 
     fn wait_for_runner_to_exit(state: &AppState, path: &str) {
-        let job = state.jobs.catalogs.catalog_upkeep.job(path);
+        let job = state
+            .jobs
+            .catalogs
+            .catalog_upkeep
+            .job(&crate::catalog::CatalogKey::of(path));
         for _ in 0..400 {
             if !job.queue().has_runner() {
                 return;
@@ -384,7 +388,12 @@ mod tests {
             LiveSetting::new(true),
             Arc::clone(&lock),
         );
-        assert!(state.jobs.catalogs.catalog_upkeep.existing(&path).is_none());
+        assert!(state
+            .jobs
+            .catalogs
+            .catalog_upkeep
+            .existing(&crate::catalog::CatalogKey::of(&path))
+            .is_none());
 
         start(&state, &crate::catalog::CatalogKey::of(&path));
         wait_for_runner_to_exit(&state, &path);
@@ -412,7 +421,7 @@ mod tests {
             .jobs
             .catalogs
             .catalog_upkeep
-            .job(&path)
+            .job(&crate::catalog::CatalogKey::of(&path))
             .queue()
             .pairing
             .is_none());
