@@ -4,11 +4,10 @@
 use serde::{Deserialize, Serialize};
 
 /// Scoring overrides (penalty scales and absolute reject limits) for
-/// endpoints that score without the full sequence query (the per-image
-/// quality context). Same semantics as the matching fields on
-/// the server's `SequenceAnalysisQuery`, which converts into this via
-/// its `scoring_overrides` so both endpoints apply
-/// overrides through one method.
+/// endpoints that score without the full sequence query, such as the
+/// per-image quality context. The fields mean what the matching fields of
+/// the server's `SequenceAnalysisQuery` mean; its `scoring_overrides`
+/// converts to this type, so both endpoints apply overrides the same way.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, ts_rs::TS)]
 #[ts(rename = "PenaltyScaleParams", optional_fields)]
 pub struct ScoringOverrideQuery {
