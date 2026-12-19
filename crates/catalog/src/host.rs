@@ -57,6 +57,8 @@ pub struct CatalogJobs<H: CatalogHost> {
     pub target_positions: Jobs<crate::target_positions::TargetPositions<H>>,
     pub reject_removal: Jobs<crate::reject_removal::RejectRemoval<H>>,
     pub catalog_upkeep: Jobs<crate::catalog_upkeep::CatalogUpkeep<H>>,
+    pub quality_scans: Jobs<crate::quality_scans::QualityScans<H>>,
+    pub arrivals: Jobs<crate::quality_arrival::Arrivals<H>>,
 }
 
 impl<H: CatalogHost> Default for CatalogJobs<H> {
@@ -65,6 +67,8 @@ impl<H: CatalogHost> Default for CatalogJobs<H> {
             target_positions: Jobs::default(),
             reject_removal: Jobs::default(),
             catalog_upkeep: Jobs::default(),
+            quality_scans: Jobs::default(),
+            arrivals: Jobs::default(),
         }
     }
 }

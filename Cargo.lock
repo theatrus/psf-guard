@@ -4682,6 +4682,7 @@ dependencies = [
  "psf-guard-stack-preview",
  "psf-guard-sync",
  "psf-stacking",
+ "psf-studio-core",
  "rusqlite",
  "seiza-fits",
  "seiza-image-io",

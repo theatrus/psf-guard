@@ -13,13 +13,15 @@
 //! is not tried again for a day, so a broken file never keeps the scan busy.
 //! That memory lasts until the server restarts. Each start checks every
 //! database that asks, for frames that arrived while it was down. One job
-//! per database waits for arrivals to settle ([`CatalogJobs`]).
+//! per database waits for arrivals to settle
+//! ([`psf_guard_core::job_line::catalog::CatalogJobs`]).
 
-use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
+use crate::host::CatalogHost;
+use crate::quality_catalog::QualityCatalog;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use psf_stacking::concurrency::Stop;
 use std::collections::{HashMap, HashSet};
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,13 +35,13 @@ const RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 const RETRY: Duration = Duration::from_secs(30);
 
 /// Scans of newly arrived frames, run on one thread per database.
-pub(crate) struct Arrivals;
+pub struct Arrivals<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<Arrivals>;
+type Job<H> = CatalogJob<Arrivals<H>>;
 
 /// What waits for one database's scan of arrived frames.
 #[derive(Debug, Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     /// Frames arrived: the scan is queued once arrivals pause for
     /// [`SETTLE`].
     arrivals: Settling,
@@ -50,8 +52,8 @@ pub(crate) struct Queue {
     tried: HashMap<i32, Instant>,
 }
 
-impl CatalogWork for Arrivals {
-    type Host = AppState;
+impl<H: CatalogHost> CatalogWork for Arrivals<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = ();
     type Item = ();
@@ -59,7 +61,7 @@ impl CatalogWork for Arrivals {
     /// It reads the catalog and queues a scan; the scan holds shutdown.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, now: Instant) -> Step<()> {
+    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<()> {
         if let Some(at) = queue.retry_at {
             if now < at {
                 return Step::Sleep(at - now);
@@ -70,7 +72,7 @@ impl CatalogWork for Arrivals {
         queue.arrivals.step(now, SETTLE, None)
     }
 
-    fn run(state: &Arc<AppState>, database_id: &str, job: &Job, (): (), _: &Stop) {
+    fn run(state: &Arc<H>, database_id: &str, job: &Job<H>, (): (), _: &Stop) {
         queue_scan(state, database_id, job);
     }
 
@@ -86,12 +88,11 @@ impl CatalogWork for Arrivals {
 /// Frames arrived in a database. Cheap: the scan is queued later, if the
 /// database asks for it, and the alerts check once arrivals settle, if an
 /// alert is on.
-pub fn note_arrival(state: &Arc<AppState>, database_id: &str) {
-    crate::server::alerts::note_change(state, database_id);
+pub fn note_arrival<H: CatalogHost>(state: &Arc<H>, database_id: &str) {
+    state.note_catalog_change(database_id);
     // One job per database id.
     state
-        .jobs
-        .catalogs
+        .catalog_jobs()
         .arrivals
         .request(state, database_id, |queue| {
             queue.arrivals.touch(Instant::now());
@@ -100,10 +101,10 @@ pub fn note_arrival(state: &Arc<AppState>, database_id: &str) {
 
 /// Frames that arrived while the server was down raised no arrival: every
 /// database that analyzes new frames is looked at once arrivals settle.
-pub fn note_start(state: &Arc<AppState>) {
-    for ctx in state.all_databases() {
-        if ctx.settings.analyze_new_frames.is_on() {
-            note_arrival(state, &ctx.id);
+pub fn note_start<H: CatalogHost>(state: &Arc<H>) {
+    for ctx in state.quality_catalogs() {
+        if ctx.analyze_new_frames().is_on() {
+            note_arrival(state, &ctx.catalog().id);
         }
     }
 }
@@ -111,23 +112,23 @@ pub fn note_start(state: &Arc<AppState>) {
 /// Queue the database-wide analysis for the targets that hold unmeasured
 /// frames not tried in the last day. A database that is scanning already,
 /// or whose catalog cannot be read now, is looked at again after [`RETRY`].
-fn queue_scan(state: &Arc<AppState>, database_id: &str, job: &Job) {
-    let Some(ctx) = state.get_database(database_id) else {
+fn queue_scan<H: CatalogHost>(state: &Arc<H>, database_id: &str, job: &Job<H>) {
+    let Some(ctx) = state.quality_catalog(database_id) else {
         return;
     };
-    if !ctx.settings.analyze_new_frames.is_on() {
+    if !ctx.analyze_new_frames().is_on() {
         return;
     }
     let retry = || job.queue().retry_at = Some(Instant::now() + RETRY);
     // A backfill or scan under way would refuse this one: wait for it
     // rather than read the whole catalog meanwhile.
-    if ctx.jobs.quality_backfill.read().unwrap().progress.running
-        || ctx.spatial_metrics.read().unwrap().progress.running
+    if ctx.quality_backfill().read().unwrap().progress.running
+        || ctx.spatial_metrics().read().unwrap().progress.running
     {
         retry();
         return;
     }
-    let Some(unmeasured) = unmeasured_frames(&ctx) else {
+    let Some(unmeasured) = unmeasured_frames(&*ctx) else {
         retry();
         return;
     };
@@ -136,7 +137,7 @@ fn queue_scan(state: &Arc<AppState>, database_id: &str, job: &Job) {
         return;
     }
     // A backfill already running keeps the arrival waiting.
-    if crate::server::quality_scans::queue_analysis(state, &ctx, targets, false, false) {
+    if crate::quality_scans::queue_analysis(state, Arc::clone(&ctx), targets, false, false) {
         let now = Instant::now();
         let mut queue = job.queue();
         for (image_id, _) in &unmeasured {
@@ -164,12 +165,15 @@ fn untried(tried: &mut HashMap<i32, Instant>, unmeasured: &[(i32, i32)], now: In
 
 /// Every light frame with no current quality measurement, as (image, target).
 /// `None` when the catalog cannot be read.
-fn unmeasured_frames(ctx: &DatabaseContext) -> Option<Vec<(i32, i32)>> {
+fn unmeasured_frames(ctx: &dyn QualityCatalog) -> Option<Vec<(i32, i32)>> {
     // After a start or a database edit the store is empty until loaded, and
     // every frame would look unmeasured.
-    psf_guard_quality::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
+    psf_guard_quality::spatial_scan::ensure_loaded(
+        ctx.spatial_metrics(),
+        &ctx.catalog().cache_dir_path,
+    );
     let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        &ctx.database_path,
+        &ctx.catalog().database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .ok()?;
@@ -186,7 +190,7 @@ fn unmeasured_frames(ctx: &DatabaseContext) -> Option<Vec<(i32, i32)>> {
             .filter_map(|(image_id, target_id, metadata)| {
                 let (filename, fwhm) = psf_guard_quality::quality_merge::row_facts(&metadata)?;
                 psf_guard_quality::spatial_scan::valid_quality_entry(
-                    &ctx.spatial_metrics,
+                    ctx.spatial_metrics(),
                     image_id,
                     &filename,
                     fwhm,
@@ -215,10 +219,14 @@ mod tests {
 
     #[test]
     fn arrivals_queue_a_scan_once_they_settle_and_a_busy_database_is_retried() {
-        let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+        let state = crate::test_host::TestHost::new_for_test(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
         let start = Instant::now();
         let mut queue = Queue::default();
-        let next = |queue: &mut Queue, now| Arrivals::next(&state, "db", queue, now);
+        let next = |queue: &mut Queue, now| {
+            Arrivals::<crate::test_host::TestHost>::next(&state, "db", queue, now)
+        };
         assert_eq!(next(&mut queue, start), Step::Exit);
         queue.arrivals.touch(start);
         assert_eq!(next(&mut queue, start), Step::Sleep(SETTLE));
@@ -226,10 +234,10 @@ mod tests {
         assert_eq!(next(&mut queue, start + SETTLE), Step::Exit);
         // A busy database is looked at again after the retry wait.
         queue.retry_at = Some(start + RETRY);
-        assert!(Arrivals::has_work(&queue));
+        assert!(Arrivals::<crate::test_host::TestHost>::has_work(&queue));
         assert_eq!(next(&mut queue, start), Step::Sleep(RETRY));
         assert_eq!(next(&mut queue, start + RETRY), Step::Run(()));
-        assert!(!Arrivals::has_work(&queue));
+        assert!(!Arrivals::<crate::test_host::TestHost>::has_work(&queue));
     }
 
     #[test]
@@ -238,7 +246,7 @@ mod tests {
             retry_at: Some(Instant::now()),
             ..Queue::default()
         };
-        Arrivals::runner_failed(&mut queue, &mut ());
+        Arrivals::<crate::test_host::TestHost>::runner_failed(&mut queue, &mut ());
         assert!(queue.retry_at.is_none());
     }
 
@@ -247,20 +255,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let database = temp.path().join("catalog.sqlite");
         psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
-        let images = temp.path().join("images");
-        std::fs::create_dir_all(&images).unwrap();
-        let ctx = DatabaseContext::new(
-            "db".into(),
-            "Db".into(),
-            database.to_string_lossy().into_owned(),
-            crate::server::database_context::DatabaseFolders::images(vec![images
-                .to_string_lossy()
-                .into_owned()]),
-            temp.path().join("cache"),
-        )
-        .unwrap();
+        let ctx = crate::test_host::TestFileCatalog::open(&database, &temp.path().join("cache"));
         {
-            let connection = ctx.db();
+            let connection = ctx.catalog.db();
             let connection = connection.lock().unwrap();
             connection
                 .execute_batch(

@@ -6,21 +6,19 @@ use psf_guard_quality::quality_merge::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::server::api::*;
-use crate::server::database_context::DatabaseContext;
-use crate::server::state::AppState;
+use crate::frame_files::find_fits_file;
+use crate::host::CatalogHost;
+use crate::image_artifacts::{rendered_artifact_mapping_revision, resolve_copy, ResolvedCopy};
+use crate::quality_catalog::QualityCatalog;
+use crate::quality_scans::SpatialScanRequest;
 use psf_guard_api::error::AppError;
-use psf_guard_catalog::frame_files::find_fits_file;
-use psf_guard_catalog::image_artifacts::{
-    rendered_artifact_mapping_revision, resolve_copy, ResolvedCopy,
-};
 use psf_guard_core::image_artifacts::source_file_cache_token;
 use psf_guard_quality::nina_metadata::filename_from_metadata;
 use psf_stacking::db::Database;
 
 /// One frame of a quality scan: the work item, the expected target position,
 /// and whether it needs the spatial, astrometry and satellite stages.
-pub(crate) type QualityScanItem = (
+pub type QualityScanItem = (
     psf_guard_quality::spatial_scan::ScanWorkItem,
     Option<(f64, f64)>,
     bool,
@@ -34,8 +32,8 @@ pub(crate) type QualityScanItem = (
 ///
 /// Only a Gaia catalog is used: its single G band keeps the zero point from
 /// drifting with star color, which Tycho's mixed VT and BT would not.
-pub(crate) fn record_frame_zero_points(
-    ctx: &DatabaseContext,
+pub fn record_frame_zero_points(
+    ctx: &dyn QualityCatalog,
     astrometry: &psf_guard_quality::astrometry::AstrometryContext,
     items: &[QualityScanItem],
 ) {
@@ -49,7 +47,7 @@ pub(crate) fn record_frame_zero_points(
     let mut attempts = Vec::new();
     for (item, expected, ..) in items {
         let entry = {
-            let store = ctx.spatial_metrics.read().unwrap();
+            let store = ctx.spatial_metrics().read().unwrap();
             match store.metrics.get(&item.image_id) {
                 Some(entry) if entry.filename == item.filename && entry.wants_zero_point() => {
                     entry.clone()
@@ -58,7 +56,11 @@ pub(crate) fn record_frame_zero_points(
             }
         };
         let Some(solution) = astrometry
-            .validated_persisted_pixel_analysis(&ctx.cache_dir_path, item.image_id, *expected)
+            .validated_persisted_pixel_analysis(
+                &ctx.catalog().cache_dir_path,
+                item.image_id,
+                *expected,
+            )
             .and_then(|analysis| analysis.solution)
         else {
             continue;
@@ -76,8 +78,8 @@ pub(crate) fn record_frame_zero_points(
         attempts.push((item.image_id, zero_point));
     }
     psf_guard_quality::spatial_scan::record_zero_points(
-        &ctx.spatial_metrics,
-        &ctx.cache_dir_path,
+        ctx.spatial_metrics(),
+        &ctx.catalog().cache_dir_path,
         &attempts,
     );
 }
@@ -89,8 +91,8 @@ pub(crate) fn record_frame_zero_points(
 /// same prefix; otherwise, or when no copy is on disk, from its own file.
 /// The prefix is what keeps calibrated measurements out of a raw cohort. A registered copy is never measured:
 /// resampling changes the stars, the HFR and the pointing.
-pub(crate) fn quality_scan_source(
-    ctx: &DatabaseContext,
+pub fn quality_scan_source(
+    ctx: &dyn QualityCatalog,
     image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     file_only: &str,
@@ -110,7 +112,7 @@ pub(crate) fn quality_scan_source(
         let revision = source_file_cache_token(&path).map(calibrated);
         return Ok((path, revision));
     }
-    if ctx.settings.scan_calibrated_copies.is_on()
+    if ctx.scan_calibrated_copies().is_on()
         && let Some(copy) = calibrated_copy_for_scan(ctx, image)
     {
         let revision = format!(
@@ -129,8 +131,8 @@ pub(crate) fn quality_scan_source(
 /// scan's source itself, unless that is a calibrated copy, then the
 /// catalog's own light. `None` when the light's own file is the copy: its
 /// software and rig keys are the calibration's, not the capture's.
-pub(crate) fn light_header_path(
-    ctx: &DatabaseContext,
+pub fn light_header_path(
+    ctx: &dyn QualityCatalog,
     image: &psf_stacking::models::AcquiredImage,
     target_name: &str,
     file_only: &str,
@@ -151,14 +153,14 @@ pub(crate) fn light_header_path(
 
 /// Whether the light's own file is a calibrated copy: the catalog took it
 /// from one because it had no raw frame.
-pub(crate) fn own_file_is_calibrated(
-    ctx: &DatabaseContext,
+pub fn own_file_is_calibrated(
+    ctx: &dyn QualityCatalog,
     image: &psf_stacking::models::AcquiredImage,
 ) -> bool {
     let Some(guid) = image.guid.as_deref() else {
         return false;
     };
-    let connection = ctx.db();
+    let connection = ctx.catalog().db();
     let Ok(connection) = connection.lock() else {
         return false;
     };
@@ -167,13 +169,13 @@ pub(crate) fn own_file_is_calibrated(
 }
 
 /// The light's calibrated copy with the most steps that is on disk.
-pub(crate) fn calibrated_copy_for_scan(
-    ctx: &DatabaseContext,
+pub fn calibrated_copy_for_scan(
+    ctx: &dyn QualityCatalog,
     image: &psf_stacking::models::AcquiredImage,
 ) -> Option<ResolvedCopy> {
     let guid = image.guid.as_deref()?;
     let mut records = {
-        let connection = ctx.db();
+        let connection = ctx.catalog().db();
         let connection = connection.lock().ok()?;
         psf_guard_frames::frame_derivatives::derivatives_for_light(&connection, guid).ok()?
     };
@@ -191,9 +193,9 @@ pub(crate) fn calibrated_copy_for_scan(
 /// satellite work, then measure them. `stop`
 /// ends the scan at its next frame; what was measured is still saved.
 /// Returns false when no frame needed computing.
-pub(crate) fn scan_target(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
+pub fn scan_target<H: CatalogHost>(
+    state: &Arc<H>,
+    ctx: &dyn QualityCatalog,
     req: &SpatialScanRequest,
     priority: psf_stacking::concurrency::Priority,
     include_satellites: bool,
@@ -202,12 +204,12 @@ pub(crate) fn scan_target(
 ) -> Result<bool, AppError> {
     use psf_guard_quality::spatial_scan as scan;
 
-    scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
+    scan::ensure_loaded(ctx.spatial_metrics(), &ctx.catalog().cache_dir_path);
 
     // This is an explicit user-triggered background action, so it may seed the
     // durable orbital cache for an exposure. Read-only sequence queries and
     // CLI regrading remain cache-only.
-    let satellite_context = Arc::clone(&state.satellites);
+    let satellite_context = Arc::clone(state.satellites());
 
     // Collect this target's images together with schema-adaptive intended
     // framing. Unsupported coordinate epochs are deliberately omitted from
@@ -216,7 +218,7 @@ pub(crate) fn scan_target(
     // the scan does not wait for them.
     let (candidates, mapped_sources) =
         {
-            let conn = ctx.db();
+            let conn = ctx.catalog().db();
             let conn = conn.lock().map_err(AppError::db)?;
             let db = Database::new(&conn);
 
@@ -248,7 +250,7 @@ pub(crate) fn scan_target(
             }
             let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
                 &conn,
-                &ctx.image_dir_paths,
+                &ctx.catalog().image_dir_paths,
                 candidates.iter().map(|(image, _, _)| image),
             )?;
             (candidates, mapped_sources)
@@ -283,7 +285,7 @@ pub(crate) fn scan_target(
             .filter_map(|(img, target_name, _)| {
                 let file_only = filename_from_metadata(&img.metadata)?;
                 let measured_from =
-                    scan::valid_entry(&ctx.spatial_metrics, img.id, &file_only)?.source_revision?;
+                    scan::valid_entry(ctx.spatial_metrics(), img.id, &file_only)?.source_revision?;
                 // Only own-file and calibrated-copy measurements can go stale
                 // this way; a mapped upload has its own revision check.
                 if !(measured_from.starts_with("file:")
@@ -328,7 +330,7 @@ pub(crate) fn scan_target(
         let spatial_cached = !force_spatial
             && !changed_sources.contains(&img.id)
             && scan::valid_quality_entry_for_source(
-                &ctx.spatial_metrics,
+                ctx.spatial_metrics(),
                 img.id,
                 &file_only,
                 mapped_sources.quality_revision(psf_stacking::ids::ImageId(img.id)),
@@ -340,8 +342,8 @@ pub(crate) fn scan_target(
         }
         let cached_astrometry = (!force_astrometry)
             .then(|| {
-                state.astrometry.validated_persisted_pixel_analysis(
-                    &ctx.cache_dir_path,
+                state.astrometry().validated_persisted_pixel_analysis(
+                    &ctx.catalog().cache_dir_path,
                     img.id,
                     expected,
                 )
@@ -363,7 +365,7 @@ pub(crate) fn scan_target(
         let zero_point_pending = spatial_cached
             && astrometry_cached
             && ctx
-                .spatial_metrics
+                .spatial_metrics()
                 .read()
                 .unwrap()
                 .metrics
@@ -375,7 +377,7 @@ pub(crate) fn scan_target(
             || (!force_satellites
                 && cached_astrometry.as_ref().is_some_and(|analysis| {
                     psf_guard_quality::satellites::persisted_analysis(
-                        &ctx.cache_dir_path,
+                        &ctx.catalog().cache_dir_path,
                         img.id,
                         analysis,
                     )
@@ -401,12 +403,12 @@ pub(crate) fn scan_target(
         if !star_fill.is_empty() {
             fill_missing_star_metadata(ctx, &star_fill);
         }
-        scan::end_preparing(&ctx.spatial_metrics);
+        scan::end_preparing(ctx.spatial_metrics());
         return Ok(false);
     }
 
     scan::begin_scan(
-        &ctx.spatial_metrics,
+        ctx.spatial_metrics(),
         req.target_id,
         req.filter_name.clone(),
         work.iter().filter(|item| item.4).count(),
@@ -416,16 +418,16 @@ pub(crate) fn scan_target(
 
     tracing::info!(
         "Quality scan started for db={} target={} ({} images, {} spatial cached)",
-        ctx.id,
+        ctx.catalog().id,
         req.target_id,
         work.len(),
         skipped_cached
     );
 
-    let ctx_arc = Arc::clone(ctx);
+    let ctx_arc = ctx;
     let target_id = req.target_id;
     let worker_policy = state.worker_policy();
-    let astrometry = Arc::clone(&state.astrometry);
+    let astrometry = Arc::clone(state.astrometry());
     let runtime_handle = runtime.clone();
     // A person's scan is interactive work for its whole run, so background
     // pre-generation yields cores and memory to it. Dropped when the scan
@@ -450,14 +452,14 @@ pub(crate) fn scan_target(
             ) in &work
             {
                 let source_generation = psf_guard_quality::spatial_scan::source_generation(
-                    &ctx_arc.spatial_metrics,
+                    ctx_arc.spatial_metrics(),
                     psf_stacking::ids::ImageId(img.id),
                 );
-                let resolved = quality_scan_source(&ctx_arc, img, target_name, file_only).and_then(
+                let resolved = quality_scan_source(ctx_arc, img, target_name, file_only).and_then(
                     |(path, source_revision)| {
                         if source_generation
                             != psf_guard_quality::spatial_scan::source_generation(
-                                &ctx_arc.spatial_metrics,
+                                ctx_arc.spatial_metrics(),
                                 psf_stacking::ids::ImageId(img.id),
                             )
                         {
@@ -476,7 +478,7 @@ pub(crate) fn scan_target(
                             // the scan reads its header when it measures.
                             let light_path = if *need_spatial {
                                 light_header_path(
-                                    &ctx_arc,
+                                    ctx_arc,
                                     img,
                                     target_name,
                                     file_only,
@@ -501,7 +503,7 @@ pub(crate) fn scan_target(
                         *need_satellite,
                     )),
                     Err(error) => {
-                        let mut s = ctx_arc.spatial_metrics.write().unwrap();
+                        let mut s = ctx_arc.spatial_metrics().write().unwrap();
                         // The stage total counts only spatial work; advancing
                         // it for an astrometry-only item would overshoot it.
                         if *need_spatial {
@@ -553,13 +555,13 @@ pub(crate) fn scan_target(
                     return false;
                 }
                 if priority != psf_stacking::concurrency::Priority::Background {
-                    return !scheduling_state.shutdown.is_stopping();
+                    return !scheduling_state.shutdown().is_stopping();
                 }
                 scheduling_state.wait_for_interactive_work(
                     std::time::Duration::from_millis(250),
                     |waiting_for| {
                         psf_guard_quality::spatial_scan::set_waiting_for(
-                            &ctx_arc.spatial_metrics,
+                            ctx_arc.spatial_metrics(),
                             waiting_for,
                         )
                     },
@@ -573,8 +575,8 @@ pub(crate) fn scan_target(
                     lease.summary()
                 );
                 psf_guard_quality::spatial_scan::run_scan(
-                    &ctx_arc.spatial_metrics,
-                    &ctx_arc.cache_dir_path,
+                    ctx_arc.spatial_metrics(),
+                    &ctx_arc.catalog().cache_dir_path,
                     &spatial_items,
                     lease.workers,
                     &wait_for_turn,
@@ -584,7 +586,7 @@ pub(crate) fn scan_target(
             // The star-detection stage is done (fresh or cached), so imported
             // rows without star metrics can take the measured values now,
             // before the (much slower) astrometry stage.
-            fill_missing_star_metadata(&ctx_arc, &star_fill);
+            fill_missing_star_metadata(ctx_arc, &star_fill);
 
             let astrometry_items = items
                 .iter()
@@ -592,7 +594,7 @@ pub(crate) fn scan_target(
                 .collect::<Vec<_>>();
             if !astrometry_items.is_empty() {
                 psf_guard_quality::spatial_scan::begin_astrometry_stage(
-                    &ctx_arc.spatial_metrics,
+                    ctx_arc.spatial_metrics(),
                     astrometry_items.len(),
                 );
                 // Solves run side by side within the same budget as the
@@ -613,7 +615,7 @@ pub(crate) fn scan_target(
                             return;
                         }
                         psf_guard_quality::spatial_scan::begin_astrometry_item(
-                            &ctx_arc.spatial_metrics,
+                            ctx_arc.spatial_metrics(),
                             &item.filename,
                         );
                         // No per-database solve lock: the worker budget bounds the
@@ -628,7 +630,7 @@ pub(crate) fn scan_target(
                         } else {
                             astrometry
                                 .validated_persisted_pixel_analysis(
-                                    &ctx_arc.cache_dir_path,
+                                    &ctx_arc.catalog().cache_dir_path,
                                     item.image_id,
                                     *expected,
                                 )
@@ -649,7 +651,7 @@ pub(crate) fn scan_target(
                                 let operational_error =
                                     if attempt.is_some_and(|attempt| attempt.cacheable) {
                                         psf_guard_quality::astrometry::persist_pixel_analysis(
-                                            &ctx_arc.cache_dir_path,
+                                            &ctx_arc.catalog().cache_dir_path,
                                             &analysis,
                                         )
                                         .err()
@@ -672,7 +674,7 @@ pub(crate) fn scan_target(
                                                 )
                                                 .and_then(|prediction| {
                                                     psf_guard_quality::satellites::persist_analysis(
-                                                        &ctx_arc.cache_dir_path,
+                                                        &ctx_arc.catalog().cache_dir_path,
                                                         &prediction,
                                                     )
                                                 })
@@ -692,7 +694,7 @@ pub(crate) fn scan_target(
                                     }
                                 }
                                 psf_guard_quality::spatial_scan::record_astrometry_result(
-                                    &ctx_arc.spatial_metrics,
+                                    ctx_arc.spatial_metrics(),
                                     &item.filename,
                                     solved,
                                     quality_failure,
@@ -701,7 +703,7 @@ pub(crate) fn scan_target(
                             }
                             Err(error) => {
                                 psf_guard_quality::spatial_scan::record_astrometry_result(
-                                    &ctx_arc.spatial_metrics,
+                                    ctx_arc.spatial_metrics(),
                                     &item.filename,
                                     false,
                                     false,
@@ -712,20 +714,20 @@ pub(crate) fn scan_target(
                     },
                 );
             }
-            record_frame_zero_points(&ctx_arc, &astrometry, &items);
-            psf_guard_quality::spatial_scan::finalize_scan(&ctx_arc.spatial_metrics);
+            record_frame_zero_points(ctx_arc, &astrometry, &items);
+            psf_guard_quality::spatial_scan::finalize_scan(ctx_arc.spatial_metrics());
         }));
         if scan_body.is_err() {
             tracing::error!(
                 "Spatial scan panicked for db={} target={}; finalizing progress",
-                ctx_arc.id,
+                ctx_arc.catalog().id,
                 target_id
             );
-            psf_guard_quality::spatial_scan::finalize_scan(&ctx_arc.spatial_metrics);
+            psf_guard_quality::spatial_scan::finalize_scan(ctx_arc.spatial_metrics());
         } else {
             tracing::info!(
                 "Quality scan finished for db={} target={}",
-                ctx_arc.id,
+                ctx_arc.catalog().id,
                 target_id
             );
         }
@@ -739,8 +741,8 @@ pub(crate) fn scan_target(
 /// metadata JSON as read, mapped source revision)`. The patch fills only missing keys — a measured
 /// N.I.N.A. value is never overwritten — and a row that changed since it was
 /// read is left alone.
-pub(crate) fn fill_missing_star_metadata(
-    ctx: &DatabaseContext,
+pub fn fill_missing_star_metadata(
+    ctx: &dyn QualityCatalog,
     pending: &[(i32, String, String, Option<String>)],
 ) -> usize {
     use psf_guard_quality::spatial_scan as scan;
@@ -749,7 +751,7 @@ pub(crate) fn fill_missing_star_metadata(
         .iter()
         .filter_map(|(image_id, filename, metadata, mapped_source_revision)| {
             let entry = scan::valid_quality_entry_for_source(
-                &ctx.spatial_metrics,
+                ctx.spatial_metrics(),
                 *image_id,
                 filename,
                 mapped_source_revision.as_deref(),
@@ -779,14 +781,19 @@ pub(crate) fn fill_missing_star_metadata(
 
     // A dedicated connection: this runs on a blocking scan thread and must
     // not tie up the shared request connection.
-    let mut conn =
-        match psf_guard_core::scheduler_connection::open_scheduler_connection(&ctx.database_path) {
-            Ok(conn) => conn,
-            Err(e) => {
-                tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
-                return 0;
-            }
-        };
+    let mut conn = match psf_guard_core::scheduler_connection::open_scheduler_connection(
+        &ctx.catalog().database_path,
+    ) {
+        Ok(conn) => conn,
+        Err(e) => {
+            tracing::warn!(
+                "Star-metadata fill skipped for db={}: {}",
+                ctx.catalog().id,
+                e
+            );
+            return 0;
+        }
+    };
     // Reserve the writer before re-reading upload provenance. This makes the
     // source check and metadata CAS one serializable operation with a remote
     // upload's mapping update and stale-metadata cleanup.
@@ -794,7 +801,11 @@ pub(crate) fn fill_missing_star_metadata(
     {
         Ok(transaction) => transaction,
         Err(e) => {
-            tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
+            tracing::warn!(
+                "Star-metadata fill skipped for db={}: {}",
+                ctx.catalog().id,
+                e
+            );
             return 0;
         }
     };
@@ -805,20 +816,24 @@ pub(crate) fn fill_missing_star_metadata(
     let images = match Database::new(&transaction).get_images_by_ids(&image_ids) {
         Ok(images) => images,
         Err(e) => {
-            tracing::warn!("Star-metadata fill skipped for db={}: {}", ctx.id, e);
+            tracing::warn!(
+                "Star-metadata fill skipped for db={}: {}",
+                ctx.catalog().id,
+                e
+            );
             return 0;
         }
     };
     let mapped_sources = match psf_guard_frames::remote_mappings::mapped_light_sources(
         &transaction,
-        &ctx.image_dir_paths,
+        &ctx.catalog().image_dir_paths,
         images.iter(),
     ) {
         Ok(sources) => sources,
         Err(e) => {
             tracing::warn!(
                 "Star-metadata provenance check skipped for db={}: {:?}",
-                ctx.id,
+                ctx.catalog().id,
                 e
             );
             return 0;
@@ -844,14 +859,18 @@ pub(crate) fn fill_missing_star_metadata(
         filled
     };
     if let Err(e) = transaction.commit() {
-        tracing::warn!("Star-metadata fill commit failed for db={}: {}", ctx.id, e);
+        tracing::warn!(
+            "Star-metadata fill commit failed for db={}: {}",
+            ctx.catalog().id,
+            e
+        );
         return 0;
     }
     if filled > 0 {
         tracing::info!(
             "Filled measured star metrics into {} imported image(s) (db={})",
             filled,
-            ctx.id
+            ctx.catalog().id
         );
     }
     filled

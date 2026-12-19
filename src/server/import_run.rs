@@ -251,15 +251,15 @@ pub(crate) fn run_import(
     // picks the frames up once it finishes, if the database asks.
     let queued = backfill
         && !target_ids.is_empty()
-        && crate::server::quality_scans::queue_analysis(
+        && psf_guard_catalog::quality_scans::queue_analysis(
             state,
-            &ctx,
+            ctx.clone(),
             target_ids,
             false,
             fill_metadata,
         );
     if !queued && imported_any {
-        crate::server::quality_arrival::note_arrival(state, &ctx.id);
+        psf_guard_catalog::quality_arrival::note_arrival(state, &ctx.id);
     }
 }
 

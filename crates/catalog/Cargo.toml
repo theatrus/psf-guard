@@ -23,6 +23,7 @@ psf-guard-quality = { path = "../quality" }
 psf-guard-stack-preview = { path = "../stack-preview" }
 psf-guard-sync = { path = "../sync" }
 psf-stacking = { path = "../psf-stacking", features = ["ts"] }
+psf-studio-core = { path = "../psf-studio-core" }
 seiza-image-io.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 axum = { version = "0.8", features = ["multipart", "macros"] }

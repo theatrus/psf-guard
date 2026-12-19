@@ -512,7 +512,7 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
         );
     }
     fn note_synced_arrival(self: &Arc<Self>, database: &str) {
-        crate::server::quality_arrival::note_arrival(self, database);
+        psf_guard_catalog::quality_arrival::note_arrival(self, database);
     }
     fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
         psf_guard_calibration::quality::request(self, catalog);
