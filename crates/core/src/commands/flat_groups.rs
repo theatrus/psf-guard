@@ -352,7 +352,7 @@ fn light_reports(
         let Some(path) = find(psf_stacking::utils::file_name_of(&name)) else {
             continue;
         };
-        let meta = crate::commands::import::headers::read_frame_meta(&path);
+        let meta = psf_stacking::frame_headers::read_frame_meta(&path);
         let selected = psf_stacking::calibration::select_for_light(conn, &meta)?;
         let mut nights: Vec<String> = selected
             .flat

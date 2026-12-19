@@ -7,7 +7,6 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::commands::import;
 
 pub fn metadata_text<'a>(metadata: &'a serde_json::Value, name: &str) -> Option<&'a str> {
     metadata.as_object()?.iter().find_map(|(key, value)| {
@@ -29,7 +28,7 @@ pub fn legacy_image_identity(
         metadata
             .as_ref()
             .and_then(|value| metadata_text(value, "ExposureStartTime"))
-            .and_then(import::headers::parse_fits_datetime)
+            .and_then(psf_stacking::frame_headers::parse_fits_datetime)
     })?;
     let filter_name = filter_name
         .filter(|value| !value.trim().is_empty())

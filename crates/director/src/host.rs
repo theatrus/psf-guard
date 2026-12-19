@@ -20,7 +20,7 @@ pub trait Catalog: Send + Sync + 'static {
     /// The catalog's slug, name, file, folders and connection.
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog;
     /// How the catalog syncs with Target Scheduler, when it does.
-    fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync::Settings>;
+    fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync_settings::Settings>;
     /// Where remote clients upload frames, when they may.
     fn remote_image_upload(&self) -> Option<&psf_guard_core::db_registry::RemoteImageUploadConfig>;
     fn remote_image_upload_dir(&self) -> Option<&Path>;
@@ -82,7 +82,7 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
         (**self).catalog()
     }
-    fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync::Settings> {
+    fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync_settings::Settings> {
         (**self).ts_sync()
     }
     fn remote_image_upload(&self) -> Option<&psf_guard_core::db_registry::RemoteImageUploadConfig> {

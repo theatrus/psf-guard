@@ -327,7 +327,7 @@ async fn receive_image(
     let temporary_path = temporary.path().to_path_buf();
     let declared_name = PathBuf::from(&filename);
     let frame = tokio::task::spawn_blocking(move || {
-        import::headers::read_frame_meta_named(&temporary_path, &declared_name)
+        psf_stacking::frame_headers::read_frame_meta_named(&temporary_path, &declared_name)
     })
     .await
     .map_err(|error| {
@@ -474,7 +474,7 @@ struct UploadDestination<'a> {
 /// is not a light.
 struct UploadedFrame {
     temporary: tempfile::NamedTempFile,
-    frame: import::headers::FrameMeta,
+    frame: psf_stacking::frame_headers::FrameMeta,
     filename: String,
     bytes: u64,
     sha256: String,
@@ -917,7 +917,7 @@ fn validate_concurrent_upload(
 
 fn upload_relative_destination(
     connection: &rusqlite::Connection,
-    frame: &import::headers::FrameMeta,
+    frame: &psf_stacking::frame_headers::FrameMeta,
     calibration_kind: Option<CalibrationKind>,
     existing_resolution: Option<&RemoteImageResolution>,
     filename: &str,
@@ -1036,7 +1036,7 @@ fn render_upload_template_component(
 
 fn upload_directory_identity(
     connection: &rusqlite::Connection,
-    frame: &import::headers::FrameMeta,
+    frame: &psf_stacking::frame_headers::FrameMeta,
     calibration_kind: Option<CalibrationKind>,
     existing_resolution: Option<&RemoteImageResolution>,
 ) -> Result<(String, String), AppError> {
@@ -1073,10 +1073,10 @@ fn upload_directory_identity(
     Ok((target.clone(), target))
 }
 
-fn upload_capture_dates(frame: &import::headers::FrameMeta) -> (String, String) {
+fn upload_capture_dates(frame: &psf_stacking::frame_headers::FrameMeta) -> (String, String) {
     let local = frame.date_local.as_deref().or(frame.date_obs.as_deref());
     let timestamp = local
-        .and_then(import::headers::parse_fits_datetime)
+        .and_then(psf_stacking::frame_headers::parse_fits_datetime)
         .or(frame.timestamp);
     let Some(timestamp) =
         timestamp.and_then(|value| chrono::DateTime::<chrono::Utc>::from_timestamp(value, 0))
@@ -1518,7 +1518,7 @@ fn find_resolution(
     registered_roots: &[PathBuf],
     filename: &str,
     expected_sha256: &str,
-    frame: &import::headers::FrameMeta,
+    frame: &psf_stacking::frame_headers::FrameMeta,
 ) -> Result<Option<ExistingImageResolution>, AppError> {
     let resolved_upload_target =
         import::resolve_existing_target_name(connection, frame, import::DEFAULT_MATCH_RADIUS_DEG)
@@ -1689,7 +1689,7 @@ fn light_import_outcome_is_accepted(
     registered_roots: &[PathBuf],
     filename: &str,
     expected_sha256: &str,
-    frame: &import::headers::FrameMeta,
+    frame: &psf_stacking::frame_headers::FrameMeta,
     outcome: &ImportOutcome,
 ) -> Result<bool, AppError> {
     // A new light, a raw that took over the light its calibrated copy
@@ -1727,11 +1727,11 @@ fn light_capture_identity(
     metadata: Option<&serde_json::Value>,
     acquired_date: Option<i64>,
     filter_name: Option<&str>,
-    frame: &import::headers::FrameMeta,
+    frame: &psf_stacking::frame_headers::FrameMeta,
 ) -> CaptureIdentity {
     let expected_timestamp = metadata
         .and_then(|value| metadata_text(value, "ExposureStartTime"))
-        .and_then(import::headers::parse_fits_datetime)
+        .and_then(psf_stacking::frame_headers::parse_fits_datetime)
         .or(acquired_date);
     let timestamp_identity = match (expected_timestamp, frame.timestamp) {
         (Some(expected), Some(actual))
@@ -2373,7 +2373,7 @@ mod tests {
             )
             .unwrap();
         let filename = "race.fits";
-        let frame = import::headers::FrameMeta {
+        let frame = psf_stacking::frame_headers::FrameMeta {
             path: temp.path().join(filename),
             readable: true,
             image_type: Some("LIGHT".into()),
@@ -2426,7 +2426,7 @@ mod tests {
 
     #[test]
     fn nina_local_date_drives_observing_night_folders() {
-        let frame = import::headers::FrameMeta {
+        let frame = psf_stacking::frame_headers::FrameMeta {
             date_obs: Some("2026-08-31T11:30:00Z".into()),
             date_local: Some("2026-08-31T04:30:00".into()),
             ..Default::default()
@@ -2441,7 +2441,7 @@ mod tests {
     #[test]
     fn catalog_template_renders_server_owned_components() {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
-        let frame = import::headers::FrameMeta {
+        let frame = psf_stacking::frame_headers::FrameMeta {
             object: Some("M 31".into()),
             filter: Some("Ha".into()),
             date_local: Some("2026-08-31T04:30:00".into()),
@@ -2502,7 +2502,7 @@ mod tests {
                      VALUES (2, 'Shared target', 1, 2.0, 20.0, 0, 2, 'target-near');",
             )
             .unwrap();
-        let frame = import::headers::FrameMeta {
+        let frame = psf_stacking::frame_headers::FrameMeta {
             object: Some("Shared target".into()),
             ra_deg: Some(30.0),
             dec_deg: Some(20.0),

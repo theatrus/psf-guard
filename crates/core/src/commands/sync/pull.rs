@@ -3526,7 +3526,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let dark = temp.path().join("dark.fits");
         std::fs::write(&dark, b"dark").unwrap();
-        let meta = crate::commands::import::headers::FrameMeta {
+        let meta = psf_stacking::frame_headers::FrameMeta {
             path: dark,
             readable: true,
             image_type: Some("DARK".into()),

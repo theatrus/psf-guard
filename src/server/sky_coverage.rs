@@ -545,7 +545,7 @@ mod tests {
         use std::sync::Arc;
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         psf_stacking::calibration::ensure_schema(&conn).unwrap();
-        let light = psf_guard_core::commands::import::headers::FrameMeta {
+        let light = psf_stacking::frame_headers::FrameMeta {
             camera: Some("ASI2600MM".into()),
             telescope: Some("C925".into()),
             width: Some(6248),

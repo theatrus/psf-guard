@@ -697,7 +697,7 @@ pub fn export(
                         .and_then(|name| tree.find_file_first(name));
                     let gap = match path {
                         Some(path) => {
-                            judge.gap(&crate::commands::import::headers::read_frame_meta(path))?
+                            judge.gap(&psf_stacking::frame_headers::read_frame_meta(path))?
                         }
                         None => None,
                     };
@@ -815,7 +815,7 @@ fn night_filter_extras(
             missing += lights.len();
             continue;
         };
-        let meta = crate::commands::import::headers::read_frame_meta(&path);
+        let meta = psf_stacking::frame_headers::read_frame_meta(&path);
         let selection = library.select(&meta);
         let counts = psf_stacking::calibration::master_input_counts(&selection);
         extras.insert(

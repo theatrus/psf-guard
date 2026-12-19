@@ -346,13 +346,13 @@ pub(crate) fn run_import_blocking(
     job::set_scan_totals(&ctx.jobs.import_job, claim, files.len(), 0);
 
     let store = ctx.jobs.import_job.clone();
-    let frames: Option<Vec<imp::headers::FrameMeta>> = files
+    let frames: Option<Vec<psf_stacking::frame_headers::FrameMeta>> = files
         .par_iter()
         .map(|path| {
             if stopping() {
                 return None;
             }
-            let meta = imp::headers::read_frame_meta(path);
+            let meta = psf_stacking::frame_headers::read_frame_meta(path);
             job::count_scanned(&store, claim);
             Some(meta)
         })

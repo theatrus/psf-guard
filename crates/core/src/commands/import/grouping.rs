@@ -12,7 +12,7 @@
 //! The plan is deterministic for a given frame set, so `--dry-run` previews
 //! exactly what a real run inserts.
 
-use super::headers::FrameMeta;
+use psf_stacking::frame_headers::FrameMeta;
 use std::collections::BTreeMap;
 
 /// Equipment that must not be mixed within one project.

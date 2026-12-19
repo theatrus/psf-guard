@@ -43,7 +43,7 @@ fn write_dark(path: &Path, minute: u32) {
 fn import(connection: &mut Connection, paths: &[std::path::PathBuf]) {
     let metas: Vec<_> = paths
         .iter()
-        .map(|path| psf_guard_core::commands::import::headers::read_frame_meta(path))
+        .map(|path| psf_stacking::frame_headers::read_frame_meta(path))
         .collect();
     let tx = connection.transaction().unwrap();
     psf_stacking::calibration::import_calibration_frames(&tx, &metas, Some("p")).unwrap();

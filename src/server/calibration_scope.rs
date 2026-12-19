@@ -27,12 +27,12 @@ use axum::extract::{Query, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::commands::import::headers::FrameMeta;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_stacking::calibration::project_scope::{self, ProjectScope};
 use psf_stacking::calibration::{KeptHeader, ProjectLight};
 use psf_stacking::concurrency::Stop;
 use psf_stacking::concurrency::{ComputePool, Priority};
+use psf_stacking::frame_headers::FrameMeta;
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
@@ -352,7 +352,7 @@ fn read_headers(
             .par_iter()
             .filter(|_| !state.shutdown.is_stopping())
             .map(|light| {
-                let meta = psf_guard_core::commands::import::headers::read_frame_meta(&light.path);
+                let meta = psf_stacking::frame_headers::read_frame_meta(&light.path);
                 (light.image_id, light.path.clone(), meta)
             })
             .collect()

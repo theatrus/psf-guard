@@ -158,7 +158,7 @@ pub async fn start_import_route(
         // The import job applies the database's light filters.
         light_filter: Default::default(),
         // A person asked for this import, and previews it first.
-        new_targets: psf_guard_core::commands::import::NewTargets::Create,
+        new_targets: psf_guard_core::import_settings::NewTargets::Create,
         admit_removed_names: false,
         // The import job sets it when it walks every image folder.
         find_files: None,

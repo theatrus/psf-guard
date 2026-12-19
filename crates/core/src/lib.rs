@@ -25,6 +25,7 @@ pub mod forecast;
 pub mod frame_derivatives;
 pub mod host;
 pub mod image_artifacts;
+pub mod import_settings;
 pub mod imported_copies;
 pub mod job_line;
 pub mod pixel_window;
@@ -36,6 +37,7 @@ pub mod remote_mappings;
 pub mod remote_upload_response;
 pub mod remote_upload_template;
 pub mod renamed_lights;
+pub mod scan_rules;
 pub mod schedule;
 pub mod scheduler_connection;
 pub mod scheduler_sync;
@@ -51,7 +53,9 @@ pub mod sync_sequence;
 pub mod template_repeats;
 pub mod ts_guids;
 pub mod ts_sync;
+pub mod ts_sync_settings;
 pub mod user_preferences;
+pub mod wbpp_options;
 pub mod wbpp_output;
 
 /// The PSF Guard release this crate is built for: the `psf-guard`

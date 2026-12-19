@@ -824,7 +824,7 @@ mod tests {
             path: PathBuf::from("light.fits"),
             size: 1,
             modified_ns: 2,
-            meta: psf_guard_core::commands::import::headers::FrameMeta::default(),
+            meta: psf_stacking::frame_headers::FrameMeta::default(),
         };
         std::thread::sleep(Duration::from_millis(20));
         write_headers(temp.path(), 1, BTreeMap::from([(7, light)])).unwrap();

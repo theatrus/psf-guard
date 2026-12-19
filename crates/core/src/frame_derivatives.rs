@@ -736,7 +736,7 @@ fn stem_of(file_name: &str) -> String {
 }
 
 /// What pairing compares, read from a frame's headers.
-pub fn identity_of(frame: &crate::commands::import::headers::FrameMeta) -> FrameIdentity {
+pub fn identity_of(frame: &psf_stacking::frame_headers::FrameMeta) -> FrameIdentity {
     FrameIdentity {
         captured_at: frame
             .date_obs_utc
@@ -928,7 +928,7 @@ fn now_epoch() -> i64 {
 
 /// The record for one paired file.
 fn record_for(
-    frame: &crate::commands::import::headers::FrameMeta,
+    frame: &psf_stacking::frame_headers::FrameMeta,
     light_guid: &str,
     primary_source: bool,
 ) -> DerivativeRecord {
@@ -955,7 +955,7 @@ fn record_for(
 
 /// Derivative candidates for these frames, keyed by their index.
 pub fn derivative_candidates(
-    frames: &[crate::commands::import::headers::FrameMeta],
+    frames: &[psf_stacking::frame_headers::FrameMeta],
 ) -> Vec<DerivativeCandidate<usize>> {
     let mut siril: HashMap<std::path::PathBuf, HashMap<String, String>> = HashMap::new();
     frames
@@ -995,7 +995,7 @@ pub fn derivative_candidates(
 /// Returns the report and the indices of the frames no light matched.
 pub fn pair_into_catalog(
     conn: &Connection,
-    frames: &[crate::commands::import::headers::FrameMeta],
+    frames: &[psf_stacking::frame_headers::FrameMeta],
     lights: &[LightCandidate<CatalogLight>],
 ) -> Result<(PairingReport, Vec<usize>)> {
     let candidates = derivative_candidates(frames);
@@ -1060,7 +1060,7 @@ pub fn pair_into_catalog(
 /// their pixels are resampled, and a registered stack carries a light's
 /// keywords.
 pub fn choose_primaries(
-    frames: &[crate::commands::import::headers::FrameMeta],
+    frames: &[psf_stacking::frame_headers::FrameMeta],
     unmatched: &[usize],
 ) -> Vec<usize> {
     let mut contenders: Vec<(usize, FrameIdentity, Option<i64>)> = unmatched
@@ -1098,7 +1098,7 @@ pub fn choose_primaries(
 /// the import wrote into their metadata.
 pub fn record_primaries(
     conn: &Connection,
-    frames: &[crate::commands::import::headers::FrameMeta],
+    frames: &[psf_stacking::frame_headers::FrameMeta],
 ) -> Result<usize> {
     if frames.is_empty() {
         return Ok(0);
@@ -1131,7 +1131,7 @@ pub fn record_primaries(
 /// a raw that matches two such lights adopts neither.
 pub fn adopt_raw_frames(
     conn: &Connection,
-    frames: &[crate::commands::import::headers::FrameMeta],
+    frames: &[psf_stacking::frame_headers::FrameMeta],
 ) -> Result<Vec<usize>> {
     if !schema_exists(conn) || frames.is_empty() || !catalog_has_guids(conn) {
         return Ok(Vec::new());
@@ -1245,11 +1245,9 @@ pub fn pair_files_on_disk(
         return Ok(PairingReport::default());
     }
     // A stop ends the header reads; the headers already read are paired.
-    let frames: Vec<crate::commands::import::headers::FrameMeta> = fresh
+    let frames: Vec<psf_stacking::frame_headers::FrameMeta> = fresh
         .iter()
-        .map_while(|path| {
-            keep_going().then(|| crate::commands::import::headers::read_frame_meta(path))
-        })
+        .map_while(|path| keep_going().then(|| psf_stacking::frame_headers::read_frame_meta(path)))
         .collect();
     for frame in &frames {
         if !(frame.class.kind.is_derivative() && frame.is_light()) {

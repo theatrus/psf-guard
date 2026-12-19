@@ -233,12 +233,12 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
                          --layout wbpp"
             ));
         }
-        wbpp::WbppFiles::Referenced {
+        psf_guard_core::wbpp_options::WbppFiles::Referenced {
             local_root: local_root.map(PathBuf::from),
             remote_root,
         }
     } else {
-        wbpp::WbppFiles::Placed
+        psf_guard_core::wbpp_options::WbppFiles::Placed
     };
     let plan = plan_export(&conn, &dirs, &options)?;
     let dest_root = PathBuf::from(&dest);
@@ -246,7 +246,7 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
     if options.layout == ExportLayout::Wbpp && !dry_run {
         use psf_guard_core::commands::export::write_wbpp_scripts;
         let spec = wbpp::WbppScriptSpec {
-            run: wbpp::WbppRun::default(),
+            run: psf_guard_core::wbpp_options::WbppRun::default(),
             files,
             options: (&wbpp_args).into(),
             bpp_main: None,
@@ -365,10 +365,10 @@ pub(super) fn run_create_db(args: CreateDbArgs) -> Result<()> {
         registry,
     } = args;
     use psf_guard_core::commands::import::{
-        collect_image_files, import_frames, print_outcome, scan_frames, scan_rules::ScanRules,
-        ImportOptions,
+        collect_image_files, import_frames, print_outcome, scan_frames, ImportOptions,
     };
     use psf_guard_core::db_registry::DbRegistry;
+    use psf_guard_core::scan_rules::ScanRules;
     use std::path::PathBuf;
 
     let dirs: Vec<PathBuf> = directories.iter().map(PathBuf::from).collect();
@@ -519,11 +519,11 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
         match_radius_deg,
         match_by_position: rules.match_by_position,
         scope: if lights_only {
-            psf_guard_core::commands::import::ImportScope::Lights
+            psf_guard_core::import_settings::ImportScope::Lights
         } else if calibration_only {
-            psf_guard_core::commands::import::ImportScope::Calibration
+            psf_guard_core::import_settings::ImportScope::Calibration
         } else {
-            psf_guard_core::commands::import::ImportScope::All
+            psf_guard_core::import_settings::ImportScope::All
         },
         skip_processed,
         pair_derivatives: !no_pairing,
@@ -531,7 +531,7 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
         only_new: false,
         light_filter: rules.light_filter(),
         // A person ran this import; it creates what matches nothing.
-        new_targets: psf_guard_core::commands::import::NewTargets::Create,
+        new_targets: psf_guard_core::import_settings::NewTargets::Create,
         admit_removed_names: false,
         // The folders named here may not be all of the catalog's.
         find_files: None,

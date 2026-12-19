@@ -19,51 +19,19 @@
 //! folder that gained new subs only adds the new ones.
 
 pub mod grouping;
-pub use psf_stacking::frame_headers as headers;
-pub mod scan_rules;
 pub mod wbpp_masters;
 
+use crate::import_settings::{ImportScope, NewTargets};
+use crate::scan_rules::{LeftOutReason, LightFilter, PathFilter, ScanRuleReport, WalkRootSkip};
 use anyhow::{bail, Context, Result};
 use chrono::TimeZone;
 use grouping::{build_plan, ImportPlan, TemplateKey, DEFAULT_TIME_GAP_DAYS};
-use headers::FrameMeta;
+use psf_stacking::frame_headers::FrameMeta;
 use psf_stacking::ts_schema::new_guid;
 use rayon::prelude::*;
 use rusqlite::{params, Connection, TransactionBehavior};
-use scan_rules::{LeftOutReason, LightFilter, PathFilter, ScanRuleReport, WalkRootSkip};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-
-/// Which frames an import run touches.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum ImportScope {
-    /// Lights and calibration frames alike.
-    #[default]
-    All,
-    /// Only light frames; calibration files are counted and left alone.
-    Lights,
-    /// Only calibration frames; lights are counted and left alone.
-    Calibration,
-}
-
-/// What a run does with lights that match no target the catalog has.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum NewTargets {
-    /// Create projects and targets for them, as an import always has.
-    #[default]
-    Create,
-    /// Leave them out and list them.
-    Skip,
-    /// Leave them out and list them with their folders, for a person to
-    /// review and import with the Import button.
-    Ask,
-}
 
 #[derive(Debug, Clone)]
 pub struct ImportOptions {
@@ -519,7 +487,7 @@ pub fn collect_image_files(dirs: &[PathBuf], filter: &PathFilter) -> Result<Coll
                 .with_context(|| format!("reading directory {}", d.display()))?;
             if entries.iter().any(|path| {
                 path.file_name()
-                    .is_some_and(|name| name == scan_rules::IGNORE_FILE)
+                    .is_some_and(|name| name == crate::scan_rules::IGNORE_FILE)
             }) {
                 collected.skipped.ignored_folders += 1;
                 continue;
@@ -566,7 +534,7 @@ pub fn scan_frames_counted(
     files
         .par_iter()
         .map(|path| {
-            let meta = headers::read_frame_meta(path);
+            let meta = psf_stacking::frame_headers::read_frame_meta(path);
             progress.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             meta
         })
@@ -2169,7 +2137,7 @@ pub fn print_outcome(outcome: &ImportOutcome) {
     if rules.ignored_folders > 0 {
         println!(
             "  Skipped for {}: {} folder(s)",
-            scan_rules::IGNORE_FILE,
+            crate::scan_rules::IGNORE_FILE,
             rules.ignored_folders
         );
     }
@@ -2248,7 +2216,7 @@ mod tests {
         for index in 0..2 {
             let path = temp.path().join(format!("flat-{index}.fits"));
             psf_stacking::test_support::write_test_fits(&path, "FLAT", 1_000 + index);
-            let mut meta = headers::read_frame_meta(&path);
+            let mut meta = psf_stacking::frame_headers::read_frame_meta(&path);
             meta.timestamp = Some(night_one + 3_600 + index as i64);
             calibration_meta.push(meta);
         }
@@ -2257,7 +2225,7 @@ mod tests {
         for (index, timestamp) in [(0, night_one), (1, night_two)] {
             let path = temp.path().join(format!("light-{index}.fits"));
             psf_stacking::test_support::write_test_fits(&path, "LIGHT", 1_100);
-            let mut meta = headers::read_frame_meta(&path);
+            let mut meta = psf_stacking::frame_headers::read_frame_meta(&path);
             meta.timestamp = Some(timestamp);
             meta.object = Some("M 31".into());
             meta.ra_deg = Some(10.68);
@@ -3133,7 +3101,7 @@ mod tests {
         let frame = |name: &str, cards: &[&str]| {
             let path = temp.path().join(name);
             psf_stacking::test_support::write_fits(&path, cards);
-            headers::read_frame_meta(&path)
+            psf_stacking::frame_headers::read_frame_meta(&path)
         };
         let frames = vec![
             frame(
@@ -3868,7 +3836,7 @@ mod tests {
         touch("PierCam/2026-10-01/timelapse_001.fits");
         touch("PierCam/.psfguardignore");
         touch("M31/LIGHT/m31_002_snapshot.fits");
-        let rules = scan_rules::ScanRules {
+        let rules = crate::scan_rules::ScanRules {
             exclude: vec!["Images\\Hocus Focus".into(), "*_snapshot*".into()],
             ..Default::default()
         };

@@ -19,7 +19,7 @@ use axum::{
     http::header,
     Json,
 };
-use psf_guard_core::commands::export::wbpp::StartWbppRunRequest;
+use psf_guard_core::wbpp_options::StartWbppRunRequest;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -34,10 +34,7 @@ use crate::server::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::commands::export::wbpp::QueuedRun;
-use psf_guard_core::commands::export::wbpp::{
-    WbppFiles, WbppOptions, WbppRun, WbppScriptSpec, OUTPUT_DIRECTORY,
-};
+use psf_guard_core::commands::export::wbpp::{WbppScriptSpec, OUTPUT_DIRECTORY};
 use psf_guard_core::commands::export::{
     plan_export, sanitize_component, ExportLayout, ExportOptions,
 };
@@ -46,6 +43,8 @@ use psf_guard_core::pixinsight::{
     self, detect, display_plan, Detection, DisplayPlan, OutputFile, PixInsightInstall,
 };
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_guard_core::wbpp_options::QueuedRun;
+use psf_guard_core::wbpp_options::{WbppFiles, WbppOptions, WbppRun};
 use psf_stacking::concurrency::Stop;
 
 /// How many log lines the status carries.
@@ -643,7 +642,7 @@ pub struct WbppRunStatusResponse {
     pub queue_id: Option<String>,
     /// This database's runs waiting their turn, with their place in the
     /// server-wide line.
-    pub queued: Vec<psf_guard_core::commands::export::wbpp::QueuedRunSummary>,
+    pub queued: Vec<psf_guard_core::wbpp_options::QueuedRunSummary>,
     pub progress: WbppRunProgress,
 }
 
@@ -1582,7 +1581,7 @@ pub struct WbppQueuedActivity {
     pub db_id: String,
     pub db_name: String,
     #[serde(flatten)]
-    pub run: psf_guard_core::commands::export::wbpp::QueuedRunSummary,
+    pub run: psf_guard_core::wbpp_options::QueuedRunSummary,
 }
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]

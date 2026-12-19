@@ -109,9 +109,7 @@ fn server() -> Server {
     for index in 0..3 {
         let path = root.join(format!("bias-{index}.fits"));
         write_fits(&path, "BIAS", "Camera", "2026-09-09T12:00:00", 500);
-        bias.push(psf_guard_core::commands::import::headers::read_frame_meta(
-            &path,
-        ));
+        bias.push(psf_stacking::frame_headers::read_frame_meta(&path));
     }
     let tx = connection.transaction().unwrap();
     psf_stacking::calibration::import_calibration_frames(&tx, &bias, Some("p")).unwrap();

@@ -7,9 +7,9 @@
 //! scheduler row. A `.psfguardignore` file skips its folder on every import,
 //! with or without rules. See `docs/IMPORTING.md`.
 
-use super::headers::FrameMeta;
 use anyhow::{bail, Context, Result};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use psf_stacking::frame_headers::FrameMeta;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

@@ -158,10 +158,10 @@ pub async fn export_archive_route(
         // the machine PixInsight runs on already knows how to hand itself to
         // WBPP. A zip has no destination path, so nothing here can be
         // inexpressible the way a comma in a local path can be.
-        if layout == psf_guard_core::commands::export::ExportLayout::Wbpp {
+        if layout == psf_stacking::hosted::ExportLayout::Wbpp {
             use psf_guard_core::commands::export::wbpp;
             let spec = wbpp::WbppScriptSpec {
-                run: wbpp::WbppRun::default(),
+                run: psf_guard_core::wbpp_options::WbppRun::default(),
                 files,
                 options: wbpp_options,
                 bpp_main: None,
@@ -215,9 +215,10 @@ pub(super) fn wbpp_files(
     placement: psf_guard_core::commands::export::Placement,
     local_root: Option<String>,
     remote_root: Option<String>,
-    layout: psf_guard_core::commands::export::ExportLayout,
-) -> Result<psf_guard_core::commands::export::wbpp::WbppFiles, AppError> {
-    use psf_guard_core::commands::export::{wbpp::WbppFiles, ExportLayout, Placement};
+    layout: psf_stacking::hosted::ExportLayout,
+) -> Result<psf_guard_core::wbpp_options::WbppFiles, AppError> {
+    use psf_guard_core::commands::export::{ExportLayout, Placement};
+    use psf_guard_core::wbpp_options::WbppFiles;
     if placement != Placement::Reference {
         return Ok(WbppFiles::Placed);
     }
@@ -302,13 +303,13 @@ pub async fn export_local_route(
             dry_run,
             &mut |_, _| {},
         );
-        if options.layout == psf_guard_core::commands::export::ExportLayout::Wbpp && !dry_run {
+        if options.layout == psf_stacking::hosted::ExportLayout::Wbpp && !dry_run {
             use psf_guard_core::commands::export::{wbpp, write_wbpp_scripts};
             // With frames placed, a runner that cannot be written is worth
             // logging but never worth failing the export over. A referenced
             // export IS the runner, so there it is the failure.
             let spec = wbpp::WbppScriptSpec {
-                run: wbpp::WbppRun::default(),
+                run: psf_guard_core::wbpp_options::WbppRun::default(),
                 files: files.clone(),
                 options: req.wbpp.clone().unwrap_or_default(),
                 bpp_main: None,

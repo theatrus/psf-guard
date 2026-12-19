@@ -112,17 +112,14 @@ impl StackHost for AppState {
     fn record_wbpp_cut_off(
         self: &Arc<Self>,
         db_id: &str,
-        request: &psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
+        request: &psf_guard_core::wbpp_options::StartWbppRunRequest,
         pid: Option<u32>,
     ) {
         crate::server::wbpp_run::record_cut_off(self, db_id, request, pid)
     }
     fn restore_wbpp_queue(
         self: &Arc<Self>,
-        runs: Vec<(
-            String,
-            psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
-        )>,
+        runs: Vec<(String, psf_guard_core::wbpp_options::StartWbppRunRequest)>,
     ) {
         crate::server::wbpp_run::restore_queue(self, runs)
     }
@@ -147,7 +144,7 @@ impl StackHost for AppState {
                     .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
             })
     }
-    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::commands::export::wbpp::QueuedRun> {
+    fn wbpp_journal_entries(&self) -> Vec<psf_guard_core::wbpp_options::QueuedRun> {
         self.jobs.wbpp_queue.journal_entries()
     }
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
@@ -233,7 +230,7 @@ impl StackCatalog for DatabaseContext {
     fn running_wbpp_request(
         &self,
     ) -> Option<(
-        psf_guard_core::commands::export::wbpp::StartWbppRunRequest,
+        psf_guard_core::wbpp_options::StartWbppRunRequest,
         Option<u32>,
     )> {
         self.jobs.wbpp_run.read().unwrap().running_request()

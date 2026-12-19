@@ -392,7 +392,7 @@ pub async fn get_image_calibration(
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
-        let light = psf_guard_core::commands::import::headers::read_frame_meta(&path);
+        let light = psf_stacking::frame_headers::read_frame_meta(&path);
         psf_stacking::calibration::explain_calibration(&conn, &light)
     })
     .await

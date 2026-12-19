@@ -17,9 +17,9 @@
 
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
-use psf_guard_core::commands::import::scan_rules::{LeftOutReason, LightFilter};
 use psf_guard_core::commands::import::ImportOptions;
 use psf_guard_core::db_registry::AutoImportSettings;
+use psf_guard_core::scan_rules::{LeftOutReason, LightFilter};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -377,7 +377,7 @@ mod tests {
                 .unwrap();
         assert_eq!(
             saved.new_targets,
-            psf_guard_core::commands::import::NewTargets::Ask
+            psf_guard_core::import_settings::NewTargets::Ask
         );
         // Off with every other choice at its default still reads as unset.
         let off: AutoImportSettings = serde_json::from_str(r#"{"enabled":false}"#).unwrap();

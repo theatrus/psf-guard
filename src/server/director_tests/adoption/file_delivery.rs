@@ -3,7 +3,7 @@ use super::{
     *,
 };
 use crate::server::{database_context::DatabaseContext, sync_preview::SyncPreviewManager};
-use psf_guard_core::{db_registry::DbRegistry, ts_sync::Settings};
+use psf_guard_core::{db_registry::DbRegistry, ts_sync_settings::Settings};
 
 fn connect(a: &Activated) -> Connection {
     let source = a.f._dir.path().join("TargetScheduler.sqlite");

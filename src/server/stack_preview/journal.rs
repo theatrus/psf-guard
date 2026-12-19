@@ -14,7 +14,7 @@ use super::color::StackColorRequest;
 use super::{StackPreviewJob, StackPreviewRequest};
 use crate::server::stack_preview::catalog::StackCatalog;
 use crate::server::stack_preview::host::StackHost;
-use psf_guard_core::commands::export::wbpp::StartWbppRunRequest;
+use psf_guard_core::wbpp_options::StartWbppRunRequest;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

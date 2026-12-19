@@ -552,7 +552,7 @@ pub fn plan_export_in(
             continue;
         };
         let size_bytes = std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0);
-        let light_meta = crate::commands::import::headers::read_frame_meta(&source);
+        let light_meta = psf_stacking::frame_headers::read_frame_meta(&source);
         let mut flat_session = None;
         let mut dark_set = None;
         if light_meta.readable {
@@ -1057,7 +1057,7 @@ pub fn write_wbpp_scripts(
     // Frames an earlier export left under the scanned roots, which WBPP
     // would take along with this one's: the scripts warn about them.
     let mut placed;
-    let spec = if matches!(spec.files, wbpp::WbppFiles::Placed) {
+    let spec = if matches!(spec.files, crate::wbpp_options::WbppFiles::Placed) {
         placed = spec.clone();
         placed.stale_frames = wbpp::stale_frames(plan, dest_root);
         &placed
@@ -1241,7 +1241,7 @@ mod tests {
         ] {
             let path = dir.path().join(name);
             write_test_fits(&path, kind);
-            calibration.push(crate::commands::import::headers::read_frame_meta(&path));
+            calibration.push(psf_stacking::frame_headers::read_frame_meta(&path));
         }
         {
             let tx = conn.transaction().unwrap();
@@ -1318,7 +1318,7 @@ mod tests {
                     "DARK",
                     &[&format!("DATE-OBS= '{day}T20:{index:02}:00'")],
                 );
-                calibration.push(crate::commands::import::headers::read_frame_meta(&path));
+                calibration.push(psf_stacking::frame_headers::read_frame_meta(&path));
             }
         }
         {
@@ -1454,7 +1454,7 @@ mod tests {
         ] {
             let path = dir.path().join(name);
             write_test_fits_with(&path, "FLAT", &[&format!("DATE-OBS= '{when}'")]);
-            calibration.push(crate::commands::import::headers::read_frame_meta(&path));
+            calibration.push(psf_stacking::frame_headers::read_frame_meta(&path));
         }
         {
             let tx = conn.transaction().unwrap();
@@ -1666,7 +1666,7 @@ mod tests {
         for index in 0..2 {
             let path = dir.path().join(format!("bias-{index}.fits"));
             write_test_fits(&path, "BIAS");
-            calibration.push(crate::commands::import::headers::read_frame_meta(&path));
+            calibration.push(psf_stacking::frame_headers::read_frame_meta(&path));
         }
         {
             let tx = conn.transaction().unwrap();
@@ -1708,7 +1708,7 @@ mod tests {
         for index in 0..2 {
             let path = dir.path().join(format!("bias-{index}.fits"));
             write_test_fits(&path, "BIAS");
-            calibration.push(crate::commands::import::headers::read_frame_meta(&path));
+            calibration.push(psf_stacking::frame_headers::read_frame_meta(&path));
         }
         {
             let tx = conn.transaction().unwrap();
@@ -1837,7 +1837,7 @@ mod tests {
                     let mut all = vec![date.as_str()];
                     all.extend_from_slice(cards);
                     write_test_fits_with(&path, kind, &all);
-                    metas.push(crate::commands::import::headers::read_frame_meta(&path));
+                    metas.push(psf_stacking::frame_headers::read_frame_meta(&path));
                 }
                 let tx = self.conn.transaction().unwrap();
                 psf_stacking::calibration::import_calibration_frames(&tx, &metas, Some("p"))
@@ -1848,7 +1848,7 @@ mod tests {
             /// The rig the lights were shot with, as the settings name it.
             fn rig(&self) -> String {
                 psf_stacking::calibration::rules::light_rig_uuid(
-                    &crate::commands::import::headers::read_frame_meta(
+                    &psf_stacking::frame_headers::read_frame_meta(
                         &self.dir.path().join("acc_Ha_0001.fits"),
                     ),
                 )

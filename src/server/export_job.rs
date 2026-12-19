@@ -106,8 +106,8 @@ pub(crate) struct ExportRun {
     pub dest: std::path::PathBuf,
     pub options: psf_guard_core::commands::export::ExportOptions,
     pub placement: psf_guard_core::commands::export::Placement,
-    pub files: psf_guard_core::commands::export::wbpp::WbppFiles,
-    pub wbpp_options: psf_guard_core::commands::export::wbpp::WbppOptions,
+    pub files: psf_guard_core::wbpp_options::WbppFiles,
+    pub wbpp_options: psf_guard_core::wbpp_options::WbppOptions,
 }
 
 /// Exports into the server's export folders, one runner per database.
@@ -232,14 +232,14 @@ pub(crate) fn run_server_export(state: &Arc<AppState>, run: ExportRun, stop: &St
             !summary.stopped,
             "The export stopped. The files placed stay, and the next export skips them."
         );
-        if options.layout == psf_guard_core::commands::export::ExportLayout::Wbpp {
+        if options.layout == psf_stacking::hosted::ExportLayout::Wbpp {
             use psf_guard_core::commands::export::{wbpp, write_wbpp_scripts};
             set_stage(&job_store, "scripts");
             // With frames placed, a runner that cannot be written is worth
             // logging but never worth failing over. A referenced export IS
             // the runner, so there it is the failure.
             let spec = wbpp::WbppScriptSpec {
-                run: wbpp::WbppRun::default(),
+                run: psf_guard_core::wbpp_options::WbppRun::default(),
                 files: files.clone(),
                 options: wbpp_options.clone(),
                 bpp_main: None,

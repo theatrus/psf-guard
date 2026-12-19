@@ -80,7 +80,7 @@ pub fn choose_masters(files: &[PathBuf]) -> Vec<(PathBuf, MasterName)> {
 /// normalization references (`LN_Reference_Light_...`) carry the same image
 /// type, but they integrate only the best few lights and are not stacks to
 /// keep.
-pub fn is_master_light(frame: &crate::commands::import::headers::FrameMeta) -> bool {
+pub fn is_master_light(frame: &psf_stacking::frame_headers::FrameMeta) -> bool {
     if frame.class.kind != psf_studio_core::image_io::FrameKind::Integration {
         return false;
     }
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn a_reference_frame_is_not_a_master() {
-        let frame = |name: &str| crate::commands::import::headers::FrameMeta {
+        let frame = |name: &str| psf_stacking::frame_headers::FrameMeta {
             path: PathBuf::from("/w/master").join(name),
             image_type: Some("MASTER LIGHT".into()),
             class: psf_studio_core::image_io::FrameClass {
@@ -340,7 +340,7 @@ mod tests {
         assert!(is_master_light(&frame("masterLight_FILTER-B_mono.xisf")));
         assert!(is_master_light(&frame("M81 blue.xisf")));
         // Another tool's master light is a stack, not a WBPP master.
-        let other = crate::commands::import::headers::FrameMeta {
+        let other = psf_stacking::frame_headers::FrameMeta {
             class: psf_studio_core::image_io::FrameClass {
                 kind: psf_studio_core::image_io::FrameKind::Integration,
                 ..Default::default()
@@ -351,7 +351,7 @@ mod tests {
         assert!(!is_master_light(&frame(
             "LN_Reference_Light_BIN-1_EXPOSURE-60.00s_FILTER-B_mono.xisf"
         )));
-        let raw = crate::commands::import::headers::FrameMeta {
+        let raw = psf_stacking::frame_headers::FrameMeta {
             class: Default::default(),
             ..frame("masterLight_FILTER-B_mono.xisf")
         };

@@ -96,9 +96,7 @@ fn server() -> Server {
     for index in 0..3 {
         let path = root.join(format!("flat-{index}.fits"));
         write_fits(&path, "FLAT", 94.7);
-        flats.push(psf_guard_core::commands::import::headers::read_frame_meta(
-            &path,
-        ));
+        flats.push(psf_stacking::frame_headers::read_frame_meta(&path));
     }
     let tx = connection.transaction().unwrap();
     psf_stacking::calibration::import_calibration_frames(&tx, &flats, Some("p")).unwrap();

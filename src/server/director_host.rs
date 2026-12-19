@@ -25,7 +25,7 @@ impl Catalog for DatabaseContext {
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
         &self.catalog
     }
-    fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync::Settings> {
+    fn ts_sync(&self) -> Option<&psf_guard_core::ts_sync_settings::Settings> {
         self.settings.ts_sync.as_ref()
     }
     fn remote_image_upload(&self) -> Option<&psf_guard_core::db_registry::RemoteImageUploadConfig> {

@@ -591,7 +591,7 @@ fn same_name(left: &str, right: &str) -> bool {
 /// already sees, and the import decides about it as before.
 pub fn relink_renamed(
     conn: &Connection,
-    frames: &[crate::commands::import::headers::FrameMeta],
+    frames: &[psf_stacking::frame_headers::FrameMeta],
     finder: &FileFinder,
 ) -> Result<Vec<usize>> {
     let candidates: Vec<(usize, FrameIdentity)> = frames
@@ -1058,8 +1058,8 @@ pub fn repair_database(
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod tests {
     use super::*;
-    use crate::commands::import::headers::FrameMeta;
     use crate::commands::import::{import_frames, ImportOptions};
+    use psf_stacking::frame_headers::FrameMeta;
     use std::path::Path;
 
     const TARGET: &str = "Jellyfish Nebula SHO";

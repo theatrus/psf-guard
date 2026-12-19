@@ -18,7 +18,7 @@ use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::{
     db_registry::{DbEntry, DbRegistry},
-    ts_sync::Settings,
+    ts_sync_settings::Settings,
 };
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};

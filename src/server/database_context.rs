@@ -211,7 +211,7 @@ impl CatalogFiles {
 /// Clones share the live settings.
 #[derive(Clone)]
 pub struct CatalogSettings {
-    pub ts_sync: Option<psf_guard_core::ts_sync::Settings>,
+    pub ts_sync: Option<psf_guard_core::ts_sync_settings::Settings>,
     pub remote_image_upload: Option<psf_guard_core::db_registry::RemoteImageUploadConfig>,
     pub remote_image_upload_dir: Option<PathBuf>,
     /// Operator-configured destination for UI-triggered exports. Consent to
@@ -225,7 +225,7 @@ pub struct CatalogSettings {
     /// Automatic import of new frames, when the operator turned it on.
     pub autoimport: Option<psf_guard_core::db_registry::AutoImportSettings>,
     /// What every import from the image folders leaves out.
-    pub scan_rules: psf_guard_core::commands::import::scan_rules::ScanRules,
+    pub scan_rules: psf_guard_core::scan_rules::ScanRules,
     /// Scan frames that arrive by sync, upload or auto-import for quality.
     /// Settings changes it on the live context.
     pub analyze_new_frames: psf_stacking::concurrency::LiveSetting,

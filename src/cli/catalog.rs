@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// CLI spelling of [`psf_guard_core::commands::export::ExportLayout`].
+/// CLI spelling of [`psf_stacking::hosted::ExportLayout`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum ExportLayoutArg {
     /// Grouped by target, PSF Guard's own tree.
@@ -13,7 +13,7 @@ pub enum ExportLayoutArg {
     Wbpp,
 }
 
-impl From<ExportLayoutArg> for psf_guard_core::commands::export::ExportLayout {
+impl From<ExportLayoutArg> for psf_stacking::hosted::ExportLayout {
     fn from(value: ExportLayoutArg) -> Self {
         match value {
             ExportLayoutArg::Standard => Self::Standard,
@@ -77,7 +77,7 @@ pub enum WbppQualityArg {
     Fast,
 }
 
-impl From<WbppQualityArg> for psf_guard_core::commands::export::wbpp::WbppQuality {
+impl From<WbppQualityArg> for psf_guard_core::wbpp_options::WbppQuality {
     fn from(value: WbppQualityArg) -> Self {
         match value {
             WbppQualityArg::Maximum => Self::Maximum,
@@ -95,7 +95,7 @@ pub enum WbppFastIntegrationArg {
     On,
 }
 
-impl From<WbppFastIntegrationArg> for psf_guard_core::commands::export::wbpp::WbppFastIntegration {
+impl From<WbppFastIntegrationArg> for psf_guard_core::wbpp_options::WbppFastIntegration {
     fn from(value: WbppFastIntegrationArg) -> Self {
         match value {
             WbppFastIntegrationArg::Off => Self::Off,
@@ -115,7 +115,7 @@ pub enum WbppDrizzleArg {
     Scale3,
 }
 
-impl From<WbppDrizzleArg> for psf_guard_core::commands::export::wbpp::WbppDrizzle {
+impl From<WbppDrizzleArg> for psf_guard_core::wbpp_options::WbppDrizzle {
     fn from(value: WbppDrizzleArg) -> Self {
         match value {
             WbppDrizzleArg::Off => Self::Off,
@@ -135,7 +135,7 @@ pub enum WbppRejectionArg {
     Auto,
 }
 
-impl From<WbppRejectionArg> for psf_guard_core::commands::export::wbpp::WbppRejection {
+impl From<WbppRejectionArg> for psf_guard_core::wbpp_options::WbppRejection {
     fn from(value: WbppRejectionArg) -> Self {
         match value {
             WbppRejectionArg::PercentileClip => Self::PercentileClip,
@@ -174,7 +174,7 @@ pub struct WbppOptionArgs {
     pub wbpp_rejection: Option<WbppRejectionArg>,
 }
 
-impl From<&WbppOptionArgs> for psf_guard_core::commands::export::wbpp::WbppOptions {
+impl From<&WbppOptionArgs> for psf_guard_core::wbpp_options::WbppOptions {
     fn from(args: &WbppOptionArgs) -> Self {
         Self {
             quality: args.wbpp_quality.into(),

@@ -742,7 +742,7 @@ pub fn analyze_as_scan(
         let row = by_name.get(&name);
         let metadata = row.map_or("{}", |row| row.metadata.as_str());
         let catalog: serde_json::Value = serde_json::from_str(metadata).unwrap_or_default();
-        let meta = crate::commands::import::headers::read_frame_meta(&frame);
+        let meta = psf_stacking::frame_headers::read_frame_meta(&frame);
         let facts = psf_guard_quality::star_detection::FrameFacts::of_frame(
             &meta,
             row.and_then(|row| row.profile_id.as_deref()),

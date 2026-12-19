@@ -11,9 +11,9 @@
 //! in the catalog, the master's OBJECT name and coordinates are matched as
 //! a light's are.
 
-use super::headers::FrameMeta;
 use super::{load_existing_targets, match_existing_target, ImportOptions};
 use anyhow::Result;
+use psf_stacking::frame_headers::FrameMeta;
 use rusqlite::Connection;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;

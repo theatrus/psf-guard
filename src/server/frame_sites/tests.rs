@@ -128,9 +128,7 @@ fn library(dir: &std::path::Path, count: usize) -> (String, Vec<std::path::PathB
             &[card.as_str()],
             |_, _| 20_000.0,
         );
-        frames.push(psf_guard_core::commands::import::headers::read_frame_meta(
-            &path,
-        ));
+        frames.push(psf_stacking::frame_headers::read_frame_meta(&path));
         files.push(path);
     }
     let catalog = dir.join("catalog.sqlite");

@@ -1388,7 +1388,7 @@ pub(crate) mod tests {
                         &format!("{morning}{index}:00"),
                         |_, _| 30_000.0,
                     );
-                    psf_guard_core::commands::import::headers::read_frame_meta(&path)
+                    psf_stacking::frame_headers::read_frame_meta(&path)
                 })
             })
             .collect();

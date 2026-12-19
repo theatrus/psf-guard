@@ -565,7 +565,7 @@ pub async fn put_light_choices(
             Some(path) => Some(
                 psf_stacking::calibration::offered_flat_changes(
                     &conn,
-                    &psf_guard_core::commands::import::headers::read_frame_meta(&path),
+                    &psf_stacking::frame_headers::read_frame_meta(&path),
                 )
                 .map_err(AppError::db)?,
             ),

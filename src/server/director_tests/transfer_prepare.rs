@@ -63,9 +63,7 @@ fn transfer_package_matches_export_inputs_and_rechecks_grades() {
     ] {
         let path = dir.path().join(format!("{name}.fits"));
         frame(&path, kind, filter, exposure, "2026-10-05T12:00:00");
-        calibration_frames.push(psf_guard_core::commands::import::headers::read_frame_meta(
-            &path,
-        ));
+        calibration_frames.push(psf_stacking::frame_headers::read_frame_meta(&path));
     }
     let tx = conn.transaction().unwrap();
     calibration::import_calibration_frames(&tx, &calibration_frames, Some("profile")).unwrap();
@@ -108,13 +106,13 @@ fn transfer_package_matches_export_inputs_and_rechecks_grades() {
     assert!(!automatic.review_required(&json!({"review_reasons":[]})));
     assert!(automatic.review_required(&json!({"review_reasons":["Incomplete calibration"]})));
     let (snapshot, paths, _) = manifest(&catalog, &import, &request, || false).unwrap();
-    let meta = psf_guard_core::commands::import::headers::read_frame_meta(&light);
+    let meta = psf_stacking::frame_headers::read_frame_meta(&light);
     let export = calibration::export_destinations(
         &conn,
         &meta,
         "Target",
         None,
-        psf_guard_core::commands::export::ExportLayout::Standard,
+        psf_stacking::hosted::ExportLayout::Standard,
         &calibration::Nights::load(&conn),
         false,
     )
