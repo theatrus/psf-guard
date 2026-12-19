@@ -10,7 +10,8 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{database_context::DatabaseContext, reject_removal, state::AppState};
+use psf_guard::server::{database_context::DatabaseContext, state::AppState};
+use psf_guard_catalog::reject_removal;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -66,19 +67,19 @@ fn server() -> Server {
     let app = Router::new()
         .route(
             "/api/db/{db_id}/rejects/removal",
-            get(reject_removal::get_status),
+            get(reject_removal::get_status::<AppState>),
         )
         .route(
             "/api/db/{db_id}/rejects/removal/stop",
-            post(reject_removal::stop_removal),
+            post(reject_removal::stop_removal::<AppState>),
         )
         .route(
             "/api/db/{db_id}/rejects/removal/preview",
-            post(reject_removal::preview),
+            post(reject_removal::preview::<AppState>),
         )
         .route(
             "/api/db/{db_id}/rejects/removal/apply",
-            post(reject_removal::apply),
+            post(reject_removal::apply::<AppState>),
         )
         .route(
             "/api/db/{db_id}/rejects/removed",
@@ -86,11 +87,11 @@ fn server() -> Server {
         )
         .route(
             "/api/db/{db_id}/rejects/removed/restore",
-            post(reject_removal::restore),
+            post(reject_removal::restore::<AppState>),
         )
         .route(
             "/api/db/{db_id}/rejects/trash/empty",
-            post(reject_removal::empty_trash),
+            post(reject_removal::empty_trash::<AppState>),
         )
         .route(
             "/api/db/{db_id}/rejects/removed/purge",

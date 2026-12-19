@@ -18,7 +18,6 @@ use psf_guard_core::job_line::catalog::{CatalogJobs, CatalogWork};
 pub struct CatalogJobRegistry {
     pub(crate) wbpp_storage:
         CatalogJobs<psf_guard_stack_preview::wbpp_storage::Cleanup<crate::server::state::AppState>>,
-    pub(crate) reject_removal: CatalogJobs<crate::server::reject_removal::RejectRemoval>,
     pub(crate) quality_scans: CatalogJobs<crate::server::quality_scans::QualityScans>,
     pub(crate) calibration: psf_guard_calibration::host::CalibrationJobs<AppState>,
     pub(crate) catalog: psf_guard_catalog::host::CatalogJobs<AppState>,

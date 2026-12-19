@@ -159,7 +159,7 @@ pub async fn merge(
             .collect();
         if !removed.is_empty() {
             let conn = open_scheduler_connection(&ctx.database_path)?;
-            crate::server::reject_removal::after_change(&ctx, &conn, &removed);
+            psf_guard_catalog::reject_removal::after_change(&*ctx, &conn, &removed);
         }
         Ok(RenamedLightsMerged {
             merged: repaired.outcome.merged,

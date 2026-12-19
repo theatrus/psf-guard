@@ -101,4 +101,15 @@ impl CatalogHost for TestHost {
     fn catalog_jobs(&self) -> &CatalogJobs<Self> {
         &self.catalog_jobs
     }
+
+    /// The test catalogs keep no file caches, so none can be reorganized.
+    fn organized_catalog(&self, _: &str) -> Option<Arc<dyn crate::organized::OrganizedCatalog>> {
+        None
+    }
+
+    fn catalog_rows_changed(&self, _: &str) {}
+
+    async fn reported_image_guids(&self) -> Result<std::collections::BTreeSet<String>, String> {
+        Ok(Default::default())
+    }
 }

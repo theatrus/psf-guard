@@ -602,6 +602,39 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
     fn catalog_jobs(&self) -> &psf_guard_catalog::host::CatalogJobs<Self> {
         &self.jobs.catalogs.catalog
     }
+
+    fn organized_catalog(
+        &self,
+        id: &str,
+    ) -> Option<Arc<dyn psf_guard_catalog::organized::OrganizedCatalog>> {
+        self.get_database(id)
+            .map(|ctx| ctx as Arc<dyn psf_guard_catalog::organized::OrganizedCatalog>)
+    }
+
+    fn catalog_rows_changed(&self, id: &str) {
+        self.jobs
+            .auto_stacks
+            .touch_database(id, psf_guard_stack_preview::automatic::RefreshReason::Sync);
+    }
+
+    async fn reported_image_guids(&self) -> Result<std::collections::BTreeSet<String>, String> {
+        match self.director.clone() {
+            Some(service) => service
+                .reported_image_guids()
+                .await
+                .map_err(|error| error.to_string()),
+            None => Ok(std::collections::BTreeSet::new()),
+        }
+    }
+}
+
+impl psf_guard_catalog::organized::OrganizedCatalog for DatabaseContext {
+    fn organization_lock(&self) -> &Arc<std::sync::Mutex<()>> {
+        &self.organization_mutex
+    }
+    fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
+        &self.spatial_metrics
+    }
 }
 
 impl psf_guard_calibration::host::CalibrationHost for AppState {

@@ -51,7 +51,6 @@ pub mod quality_backfill;
 pub mod quality_scan_work;
 pub mod quality_scans;
 pub mod registry_edits;
-pub mod reject_removal;
 pub mod renamed_lights;
 mod routes;
 #[cfg(test)]

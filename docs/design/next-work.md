@@ -767,8 +767,11 @@ steps:
    Organizing rows refreshes navigation through `CatalogFiles`.
 4. **Work through a `CatalogHost`:** the target position check and
    move for every target (`target_positions`, done 2026-12-19; its job
-   is the first in `psf_guard_catalog::host::CatalogJobs`),
-   `reject_removal`, `project_removal`, `catalog_upkeep`, `catalog_files`,
+   is the first in `psf_guard_catalog::host::CatalogJobs`), reject
+   removal (`reject_removal`, done 2026-12-19, through an
+   `OrganizedCatalog`: the refresh trait plus the organization lock and
+   spatial metrics, with a route extractor; the host reports changed rows
+   and the frames collaborations report), `project_removal`, `catalog_upkeep`, `catalog_files`,
    `cache_budget`, the preview queue and pre-generation, quality scans,
    and imports. `CatalogHost` takes core's small traits as supertraits and
    adds only what no other crate needs.

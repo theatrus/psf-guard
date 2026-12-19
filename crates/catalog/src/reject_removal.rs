@@ -14,7 +14,7 @@
 //! between an image folder and its own trash, so the database-management
 //! gate, which guards client-named paths, does not apply.
 
-use std::{collections::BTreeSet, sync::Arc, time::Instant};
+use std::{collections::BTreeSet, marker::PhantomData, sync::Arc, time::Instant};
 
 use axum::{
     extract::{Query, State},
@@ -23,7 +23,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::server::{database_context::DatabaseContext, extract::DbContext, state::AppState};
+use crate::host::CatalogHost;
+use crate::organized::{OrganizedCatalog, RouteOrganizedCatalog};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
@@ -177,13 +178,13 @@ pub struct RemovalJobStatus {
 }
 
 /// Reject removal, run on one thread per catalog.
-pub(crate) struct RejectRemoval;
+pub struct RejectRemoval<H>(PhantomData<fn() -> H>);
 
-type Job = CatalogJob<RejectRemoval>;
+type Job<H> = CatalogJob<RejectRemoval<H>>;
 
 /// The catalog's removal run. Only one run per catalog is active at a time.
 #[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue {
     /// The requested run, until the runner thread starts it.
     pending: Option<PendingRun>,
     /// Whether a run is pending or running. A second request fails with a
@@ -192,17 +193,17 @@ pub(crate) struct Queue {
 }
 
 /// A run that a person requested.
-pub(crate) struct PendingRun {
+pub struct PendingRun {
     action: Action,
-    ctx: Arc<DatabaseContext>,
+    ctx: Arc<dyn OrganizedCatalog>,
     protected: BTreeSet<String>,
     /// The server's async runtime, which runs the refreshes that a change
     /// starts.
     runtime: tokio::runtime::Handle,
 }
 
-impl CatalogWork for RejectRemoval {
-    type Host = AppState;
+impl<H: CatalogHost> CatalogWork for RejectRemoval<H> {
+    type Host = H;
     type Queue = Queue;
     type Status = RemovalJobStatus;
     type Item = PendingRun;
@@ -210,11 +211,11 @@ impl CatalogWork for RejectRemoval {
     /// Each run registers its own shutdown hold, labelled with its action.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<PendingRun> {
+    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<PendingRun> {
         queue.pending.take().map_or(Step::Exit, Step::Run)
     }
 
-    fn run(state: &Arc<AppState>, _: &str, job: &Job, pending: PendingRun, stop: &Stop) {
+    fn run(state: &Arc<H>, _: &str, job: &Job<H>, pending: PendingRun, stop: &Stop) {
         let _runtime = pending.runtime.enter();
         run(
             state,
@@ -237,11 +238,11 @@ impl CatalogWork for RejectRemoval {
     }
 }
 
-fn job(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job> {
-    state.jobs.catalogs.reject_removal.job(path)
+fn job<H: CatalogHost>(state: &H, path: &psf_guard_core::catalog::CatalogKey) -> Arc<Job<H>> {
+    state.catalog_jobs().reject_removal.job(path)
 }
 
-fn progress(job: &Job, stage: Stage, done: usize, total: usize) {
+fn progress<H: CatalogHost>(job: &Job<H>, stage: Stage, done: usize, total: usize) {
     job.update(|status| {
         status.stage = Some(stage.name().into());
         status.done = done;
@@ -250,7 +251,10 @@ fn progress(job: &Job, stage: Stage, done: usize, total: usize) {
 }
 
 /// Where the reject removal job stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> RemovalJobStatus {
+pub fn status<H: CatalogHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> RemovalJobStatus {
     let mut status = job(state, path).status();
     if status.state.is_empty() {
         status.state = "idle".into();
@@ -285,7 +289,10 @@ pub fn label(stage: Option<&str>, done: usize, total: usize) -> String {
 }
 
 /// Stop the run between frames: the frames done stay done.
-pub fn stop(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> RemovalJobStatus {
+pub fn stop<H: CatalogHost>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> RemovalJobStatus {
     let job = job(state, path);
     job.stop(|queue| {
         // A run that is pending, and not started by the runner thread, is
@@ -305,28 +312,25 @@ pub fn stop(state: &AppState, path: &psf_guard_core::catalog::CatalogKey) -> Rem
 }
 
 /// Frames a collaboration report names: none without Director.
-async fn protected(state: &AppState) -> Result<BTreeSet<String>, AppError> {
-    match state.director.clone() {
-        Some(service) => service.reported_image_guids().await.map_err(|error| {
-            AppError::InternalError(format!("reading collaboration reports: {error}"))
-        }),
-        None => Ok(BTreeSet::new()),
-    }
+async fn protected<H: CatalogHost>(state: &H) -> Result<BTreeSet<String>, AppError> {
+    state
+        .reported_image_guids()
+        .await
+        .map_err(|error| AppError::InternalError(format!("reading collaboration reports: {error}")))
 }
 
 /// Start a run on the catalog's runner, or refuse while one runs.
-fn start(
-    state: &Arc<AppState>,
-    ctx: &Arc<DatabaseContext>,
+fn start<H: CatalogHost>(
+    state: &Arc<H>,
+    ctx: &Arc<dyn OrganizedCatalog>,
     action: Action,
     protected: BTreeSet<String>,
 ) -> Result<RemovalJobStatus, AppError> {
-    let job = job(state, &ctx.key());
+    let job = job(&**state, &ctx.catalog().key());
     state
-        .jobs
-        .catalogs
+        .catalog_jobs()
         .reject_removal
-        .request(state, &ctx.key(), |queue| {
+        .request(state, &ctx.catalog().key(), |queue| {
             if queue.run_active {
                 return Err(AppError::Conflict(
                     "Reject removal is already running on this catalog. Wait for it, or stop it."
@@ -355,7 +359,7 @@ fn start(
             });
             Ok(())
         })?;
-    Ok(status(state, &ctx.key()))
+    Ok(status(&**state, &ctx.catalog().key()))
 }
 
 /// How a run ended short of its result.
@@ -376,10 +380,10 @@ fn ended(error: impl Into<FramesError>) -> Ended {
     }
 }
 
-fn run(
-    state: &Arc<AppState>,
-    ctx: &DatabaseContext,
-    job: &Job,
+fn run<H: CatalogHost>(
+    state: &Arc<H>,
+    ctx: &dyn OrganizedCatalog,
+    job: &Job<H>,
     stop: &Stop,
     action: &Action,
     protected: &BTreeSet<String>,
@@ -389,9 +393,9 @@ fn run(
         // A person started this: background work steps aside, and says what
         // for. A server stop waits for the frame in hand, then the run ends.
         let _person = state.begin_named_interactive_job(action.waited_for());
-        let _hold = state.shutdown.hold(action.waited_for());
+        let _hold = state.shutdown().hold(action.waited_for());
         let progress = |stage: Stage, done: usize, total: usize| progress(job, stage, done, total);
-        let stop = || stop.requested() || state.shutdown.is_stopping();
+        let stop = || stop.requested() || state.shutdown().is_stopping();
         let work = Work {
             progress: &progress,
             stop: &stop,
@@ -423,7 +427,7 @@ fn run(
     let status = job.status();
     drop(queue);
     tracing::info!(
-        db = %ctx.id,
+        db = %ctx.catalog().id,
         "reject removal: {} {} in {:.2}s{}",
         action.name(),
         status.state,
@@ -455,17 +459,17 @@ fn plan_options<'a>(
 
 /// What a removal of this scope would take, and why each reject stays.
 /// Returns whether it finished.
-fn preview_run(
-    ctx: &DatabaseContext,
-    job: &Job,
+fn preview_run<H: CatalogHost>(
+    ctx: &dyn OrganizedCatalog,
+    job: &Job<H>,
     request: &PreviewRequest,
     protected: &BTreeSet<String>,
     work: &Work<'_>,
 ) -> Result<bool, Ended> {
-    let conn = open_scheduler_connection(&ctx.database_path).map_err(failed)?;
+    let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
     let plan = reject_removal::plan_with(
         &conn,
-        &ctx.image_dirs,
+        &ctx.catalog().image_dirs,
         &plan_options(
             request.project_id,
             request.target_id,
@@ -481,10 +485,10 @@ fn preview_run(
 
 /// Remove what the preview showed. When the rejects changed since, remove
 /// nothing and leave the new preview, saying so.
-fn remove_run(
-    state: &Arc<AppState>,
-    ctx: &DatabaseContext,
-    job: &Job,
+fn remove_run<H: CatalogHost>(
+    state: &Arc<H>,
+    ctx: &dyn OrganizedCatalog,
+    job: &Job<H>,
     request: &ApplyRequest,
     protected: &BTreeSet<String>,
     work: &Work<'_>,
@@ -496,11 +500,11 @@ fn remove_run(
         protected,
     );
     let applied = {
-        let _guard = ctx.organization_mutex.lock().map_err(failed)?;
-        let conn = open_scheduler_connection(&ctx.database_path).map_err(failed)?;
+        let _guard = ctx.organization_lock().lock().map_err(failed)?;
+        let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
         let applied = reject_removal::apply_with(
             &conn,
-            &ctx.image_dirs,
+            &ctx.catalog().image_dirs,
             &options,
             &request.digest,
             request.retention_days,
@@ -514,9 +518,9 @@ fn remove_run(
     let report = match applied {
         Ok(report) => report,
         Err(FramesError::StaleRemovalPlan) => {
-            let conn = open_scheduler_connection(&ctx.database_path).map_err(failed)?;
-            let fresh =
-                reject_removal::plan_with(&conn, &ctx.image_dirs, &options, work).map_err(ended)?;
+            let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
+            let fresh = reject_removal::plan_with(&conn, &ctx.catalog().image_dirs, &options, work)
+                .map_err(ended)?;
             job.update(|status| {
                 status.plan = Some(fresh);
                 status.changed = true;
@@ -525,13 +529,10 @@ fn remove_run(
         }
         Err(error) => return Err(ended(error)),
     };
-    tracing::info!(db = %ctx.id, batch = %report.batch_id, removed = report.removed.len(),
+    tracing::info!(db = %ctx.catalog().id, batch = %report.batch_id, removed = report.removed.len(),
         failed = report.failed.len(), stopped = report.stopped, "Removed rejects");
     if !report.removed.is_empty() {
-        state.jobs.auto_stacks.touch_database(
-            &ctx.id,
-            psf_guard_stack_preview::automatic::RefreshReason::Sync,
-        );
+        state.catalog_rows_changed(&ctx.catalog().id);
     }
     let finished = !report.stopped;
     let run = job.status().run;
@@ -550,42 +551,42 @@ fn remove_run(
 
 /// What the server holds about frames that left or came back: their cache
 /// files and pixel evidence, the file lookups, and the navigation counts.
-pub(crate) fn after_change(
-    context: &DatabaseContext,
+pub fn after_change<C: OrganizedCatalog + ?Sized>(
+    context: &C,
     conn: &rusqlite::Connection,
     frames: &[RemovedFrame],
 ) {
     if frames.is_empty() {
         return;
     }
-    reject_removal::forget_image_caches(&context.cache_dir_path, frames);
+    reject_removal::forget_image_caches(&context.catalog().cache_dir_path, frames);
     for frame in frames {
         if let Ok(id) = i32::try_from(frame.image_id) {
             psf_guard_quality::spatial_scan::invalidate_image_source(
-                &context.spatial_metrics,
-                &context.cache_dir_path,
+                context.spatial_metrics(),
+                &context.catalog().cache_dir_path,
                 id,
             );
         }
     }
-    context.files.file_check_cache.write().unwrap().clear();
-    let _ = psf_guard_catalog::refresh::force_directory_tree_refresh(context);
-    if let Err(error) = context.files.refresh_organization_navigation(conn) {
-        tracing::warn!(db = %context.id, "Reject removal succeeded but navigation refresh failed: {error}");
+    context.files().file_check_cache.write().unwrap().clear();
+    let _ = crate::refresh::force_directory_tree_refresh(context);
+    if let Err(error) = context.files().refresh_organization_navigation(conn) {
+        tracing::warn!(db = %context.catalog().id, "Reject removal succeeded but navigation refresh failed: {error}");
     }
 }
 
 /// Put removed frames back while their files are still in the trash.
-fn restore_run(
-    state: &Arc<AppState>,
-    ctx: &DatabaseContext,
-    job: &Job,
+fn restore_run<H: CatalogHost>(
+    state: &Arc<H>,
+    ctx: &dyn OrganizedCatalog,
+    job: &Job<H>,
     selection: &RestoreSelection,
     work: &Work<'_>,
 ) -> Result<bool, Ended> {
     let report = {
-        let _guard = ctx.organization_mutex.lock().map_err(failed)?;
-        let conn = open_scheduler_connection(&ctx.database_path).map_err(failed)?;
+        let _guard = ctx.organization_lock().lock().map_err(failed)?;
+        let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
         let report = reject_removal::restore_with(&conn, selection, work).map_err(ended)?;
         // A restored frame can come back under a new row Id; whatever the
         // cache holds under that Id belongs to no one.
@@ -603,10 +604,7 @@ fn restore_run(
         report
     };
     if !report.restored.is_empty() {
-        state.jobs.auto_stacks.touch_database(
-            &ctx.id,
-            psf_guard_stack_preview::automatic::RefreshReason::Sync,
-        );
+        state.catalog_rows_changed(&ctx.catalog().id);
     }
     let finished = !report.stopped;
     let run = job.status().run;
@@ -623,8 +621,12 @@ fn restore_run(
 }
 
 /// Delete the files of removals past their retention.
-fn empty_run(ctx: &DatabaseContext, job: &Job, work: &Work<'_>) -> Result<bool, Ended> {
-    let conn = open_scheduler_connection(&ctx.database_path).map_err(failed)?;
+fn empty_run<H: CatalogHost>(
+    ctx: &dyn OrganizedCatalog,
+    job: &Job<H>,
+    work: &Work<'_>,
+) -> Result<bool, Ended> {
+    let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
     let report = reject_removal::empty_trash_with(&conn, now(), work).map_err(ended)?;
     let finished = !report.stopped;
     let run = job.status().run;
@@ -648,51 +650,51 @@ fn accepted(status: RemovalJobStatus) -> Started {
 
 /// `GET /api/db/{db}/rejects/removal` — where the catalog's reject removal
 /// job stands, with the latest preview and outcome. Never does the work.
-pub async fn get_status(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_status<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteOrganizedCatalog,
 ) -> Json<ApiResponse<RemovalJobStatus>> {
-    Json(ApiResponse::success(status(&state, &ctx.key())))
+    Json(ApiResponse::success(status(&*state, &ctx.catalog().key())))
 }
 
 /// `POST /api/db/{db}/rejects/removal/preview` — work out what a removal of
 /// this scope would take: `202` and the status, which the page polls. It
 /// changes nothing but the rejects' recorded dates.
-pub async fn preview(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn preview<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteOrganizedCatalog,
     Json(request): Json<PreviewRequest>,
 ) -> Started {
-    let protected = protected(&state).await?;
+    let protected = protected(&*state).await?;
     accepted(start(&state, &ctx.0, Action::Preview(request), protected)?)
 }
 
 /// `POST /api/db/{db}/rejects/removal/apply` — remove what the preview
 /// showed: `202` and the status. When the rejects changed since, the run
 /// removes nothing, sets `changed` and leaves the new preview.
-pub async fn apply(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn apply<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteOrganizedCatalog,
     Json(request): Json<ApplyRequest>,
 ) -> Started {
-    let protected = protected(&state).await?;
+    let protected = protected(&*state).await?;
     accepted(start(&state, &ctx.0, Action::Remove(request), protected)?)
 }
 
 /// `POST /api/db/{db}/rejects/removal/stop` — stop the run between frames.
-pub async fn stop_removal(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn stop_removal<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteOrganizedCatalog,
 ) -> Json<ApiResponse<RemovalJobStatus>> {
-    Json(ApiResponse::success(stop(&state, &ctx.key())))
+    Json(ApiResponse::success(stop(&*state, &ctx.catalog().key())))
 }
 
 /// Every removal batch, and the frames of one when pending.
 pub async fn removed(
-    ctx: DbContext,
+    ctx: RouteOrganizedCatalog,
     Query(query): Query<RemovedQuery>,
 ) -> Result<Json<ApiResponse<RemovedView>>, AppError> {
-    let path = ctx.database_path.clone();
+    let path = ctx.catalog().database_path.clone();
     let view = tokio::task::spawn_blocking(move || {
         let conn = open_scheduler_connection(&path).map_err(AppError::db)?;
         let batches = reject_removal::batches(&conn).map_err(AppError::db)?;
@@ -709,9 +711,9 @@ pub async fn removed(
 
 /// `POST /api/db/{db}/rejects/removed/restore` — put removed frames back
 /// while their files are still in the trash: `202` and the status.
-pub async fn restore(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn restore<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteOrganizedCatalog,
     Json(selection): Json<RestoreSelection>,
 ) -> Started {
     if selection.batch_id.is_none() && selection.guids.is_empty() {
@@ -729,7 +731,10 @@ pub async fn restore(
 
 /// `POST /api/db/{db}/rejects/trash/empty` — delete the files of removals
 /// past their retention: `202` and the status.
-pub async fn empty_trash(State(state): State<Arc<AppState>>, ctx: DbContext) -> Started {
+pub async fn empty_trash<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteOrganizedCatalog,
+) -> Started {
     accepted(start(&state, &ctx.0, Action::EmptyTrash, BTreeSet::new())?)
 }
 
@@ -743,11 +748,11 @@ pub struct PurgeRequest {
 /// Forget the saved rows of removals whose files are gone; markers stay.
 /// Only database rows change, so it answers directly.
 pub async fn purge(
-    ctx: DbContext,
+    ctx: RouteOrganizedCatalog,
     request: Option<Json<PurgeRequest>>,
 ) -> Result<Json<ApiResponse<PurgeReport>>, AppError> {
     let request = request.map(|Json(request)| request).unwrap_or_default();
-    let path = ctx.database_path.clone();
+    let path = ctx.catalog().database_path.clone();
     let report = tokio::task::spawn_blocking(move || {
         let conn = open_scheduler_connection(&path).map_err(AppError::db)?;
         reject_removal::purge(&conn, request.batch_id.as_deref(), now())
