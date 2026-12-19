@@ -485,13 +485,22 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       `scheduler_sync_run`, and `run_server_export` in `export_job`.
       Other modules now reach `handlers` only to mount its routes and for
       a few response types.
-   5. Then the route handlers become generic and `stack_preview` moves to
-      its own crate.
-   Counted on 2026-12-18 after step 4, by the paths that name them:
-   `workers` (31, now a re-export of `crate::workers`), `exposure_groups`
-   (17), `handlers` (14), `extract` (14), `pixel_window` (12),
-   `sky_coverage` (8), `preview_queue` (8), and others with six or fewer.
-   `state` and `database_context` are named only by tests.
+   5. Started on 2026-12-18: the route handlers become generic and
+      `stack_preview` (61,600 lines) moves to its own crate. Done: server
+      timers run through `crate::schedule::every`, and the scoring
+      defaults in force and the scoring overrides a request sends are in
+      core. Outside its tests, `stack_preview` no longer names `AppState`
+      or `DatabaseContext`. Still to move, counted by item:
+      - about 45 items from 20 server modules. The largest groups are
+        exposure groups and the sky solutions (`exposure_groups`,
+        `sky_coverage`), the preview queue, image artifacts, the quality
+        merges, and the outside stacking run's request, queue and storage
+        guard. The job journal records those runs, so their request type
+        moves with it;
+      - root modules that are not in core: `comet`, `ts_schema`,
+        `astrometry_headers`, `directory_tree` and `studio`;
+      - the routes, which take `State<Arc<AppState>>` and `DbContext`.
+      Each group is a change of its own. The crate split comes last.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left
