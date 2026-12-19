@@ -97,7 +97,7 @@ this order after item 10's last step.
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Started (2026-12-19): frames, backup and user preferences; extends item 16 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Proposed (2026-12-19) |
-| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19) |
+| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19): core's Studio picture modules are `crates/studio-pictures`; the server's Studio routes remain |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -718,6 +718,23 @@ Studio picture modules (3,500 lines). Make the division visible:
 - Keep the crates both products build under `crates/`, and keep
   `scripts/check-studio-scene-deps.sh` passing.
 - State in `CLAUDE.md`'s repository map which crates each product builds.
+
+Later on 2026-12-19 core's Studio picture modules became
+`crates/studio-pictures` (item 35), so the server's Studio routes are
+what is left: `studio_home` (1,217 lines), `studio_connect` (865),
+`studio_documents` (501), `studio_flow` (183) and their route list (91).
+They read the server's Studio state (`studio.home_moves`, `connects`,
+`documents_write`), server sign-in for connecting PSF Studio, the
+registry file and the storage roots. The plan:
+
+1. Move the server's Studio state group into `crates/studio-pictures`,
+   with a `StudioHost` trait for the rest: the registry file, sign-in and
+   stopping. The three Studio methods of `StackHost` (item 38) become
+   that trait, so stack previews' Studio renders and the Studio routes
+   share it.
+2. Move the routes beside it, taking a catalog through a route
+   extractor as stack previews do (`RouteCatalog`).
+3. List in `CLAUDE.md` which crates each product builds.
 
 ### Group the PSF Studio app's modules
 
