@@ -5,7 +5,7 @@
 //! [`StackColorProcessing`], so a document made here gives the color pipeline
 //! exactly the settings a saved setup would.
 
-use crate::server::stack_preview::color::{StackColorProcessing, StackColorRole};
+use psf_guard_stack_preview::color::{StackColorProcessing, StackColorRole};
 use psf_guard_studio_pictures::processing_setups::{ProcessingSetupKind, ProcessingSetupRecord};
 pub use psf_studio_core::color::role_name;
 use psf_studio_core::studio::{

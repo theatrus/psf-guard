@@ -24,14 +24,10 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::server::{
-    extract::DbContext,
-    sky_coverage,
-    stack_preview::{LatestStackPreviews, StackGroupStatus, StackPreviewJob},
-    state::AppState,
-};
+use crate::server::{extract::DbContext, sky_coverage, state::AppState};
 use api::{Caller, Reply};
 use psf_guard_api::error::AppError;
+use psf_guard_stack_preview::{LatestStackPreviews, StackGroupStatus, StackPreviewJob};
 
 mod api;
 mod stacks;

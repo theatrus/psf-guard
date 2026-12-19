@@ -432,7 +432,7 @@ fn check_frames(
         if images.is_empty() {
             continue;
         }
-        let scores = crate::server::stack_preview::score_with_defaults(ctx, conn, &images)
+        let scores = psf_guard_stack_preview::build_set::score_with_defaults(ctx, conn, &images)
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let scores: HashMap<i32, ImageQualityResult> = scores
             .into_iter()

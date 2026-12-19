@@ -417,7 +417,7 @@ async fn receive_image(
     let _ = ctx.ensure_cache_available();
     state.jobs.auto_stacks.touch_database(
         &ctx.id,
-        crate::server::stack_preview::automatic::RefreshReason::Arrival,
+        psf_guard_stack_preview::automatic::RefreshReason::Arrival,
     );
     crate::server::quality_arrival::note_arrival(&state, &ctx.id);
     // Once the batch stops arriving, a new calibration frame is graded

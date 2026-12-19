@@ -17,13 +17,13 @@ use psf_guard::server::{
     auth::{self, ServerAuth},
     database_context::DatabaseContext,
     scoring_defaults,
-    stack_preview::automatic::{self, AutomationPolicy},
     state::AppState,
 };
 use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
 };
+use psf_guard_stack_preview::automatic::{self, AutomationPolicy};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;

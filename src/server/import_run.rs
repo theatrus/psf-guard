@@ -204,9 +204,9 @@ pub(crate) fn run_import(
             .any(|plan| plan.target_id.is_some())
     {
         job::set_stage(&job_store, claim, "wbpp");
-        crate::server::stack_preview::wbpp_stacks::import_planned(
-            crate::server::stack_preview::wbpp_stacks::StackStore::from(
-                &*ctx as &dyn crate::server::stack_preview::catalog::StackCatalog,
+        psf_guard_stack_preview::wbpp_stacks::import_planned(
+            psf_guard_stack_preview::wbpp_stacks::StackStore::from(
+                &*ctx as &dyn psf_guard_stack_preview::catalog::StackCatalog,
             ),
             &mut outcome.wbpp_masters,
         );
@@ -226,7 +226,7 @@ pub(crate) fn run_import(
     job::complete_import(&job_store, claim, outcome);
     state.jobs.auto_stacks.touch_database(
         &ctx.id,
-        crate::server::stack_preview::automatic::RefreshReason::Arrival,
+        psf_guard_stack_preview::automatic::RefreshReason::Arrival,
     );
 
     // New rows reference files the DB-based file cache hasn't seen; kick

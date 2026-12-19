@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Started (2026-12-16): no module below the server imports from it (2026-12-17); the modules below the server are `crates/core`, and `director` is `crates/director`, which reaches the server through its `Host` and `Catalog` traits (2026-12-18); `stack_preview` still uses `AppState` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Done (2026-12-19): the planner is `crates/director` and stack previews are `crates/stack-preview`; each reaches the server through its own traits. `StackHost` still has 18 methods; item 38 divides it |
 | 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -95,9 +95,9 @@ this order after item 10's last step.
 |---|---|---|
 | 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Proposed (2026-12-19) |
-| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Started (2026-12-19): frames, backup and user preferences; extends item 16 |
+| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Proposed (2026-12-19) |
-| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19) |
+| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Proposed (2026-12-19): core's Studio picture modules are `crates/studio-pictures`; the server's Studio routes remain |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -535,6 +535,29 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       item. A re-export stays only where it makes a crate's own API
       simpler to use.
       Each group is a change of its own. The crate split comes last.
+   6. Done on 2026-12-19: **`crates/stack-preview`**
+      (`psf-guard-stack-preview`, 63,000 lines). The server keeps
+      `stack_host.rs`, where `AppState` and `DatabaseContext` implement
+      `StackHost` and `StackCatalog`, and mounts the crate's routes. The
+      crate's tests run on `test_host.rs`, an in-memory `TestHost` and
+      `TestCatalog`: the host draws a master preview as soon as it is
+      queued, and the catalog finds frames by the capture-date layout or
+      by name below its image folders. Two things moved with the crate
+      because its tests need them and they are stack-preview work: the
+      default Color setup (`processing_setups`, now a provided
+      `StackHost` method that reads the setups file beside the registry)
+      and drawing a calibration master's preview
+      (`calibration_masters::draw_master_preview`), which the server's
+      preview queue calls. The test that the server sweeps Studio files
+      once an hour moved to the server. The worker tests' helpers (a
+      synthetic channel stacked here or on a worker, and a stand-in
+      rc-astro) are behind the crate's `test-support` feature.
+      Measured on the same Mac in the development profile with a warm
+      cache: one line in a function in
+      `crates/stack-preview/src/calibration_masters.rs` costs 6–7 s of
+      `cargo build --lib -p psf-guard`, against 39–52 s for a line in
+      `src/server/stack_preview.rs` before the move. The first build
+      after the move took 38 s.
 
 Building the main crate alone without optimization halves the rebuild
 after a one-line change (34 s against 68 s), with the dependencies left
@@ -651,10 +674,14 @@ Started on 2026-12-19:
   the size cap (`TooLarge`) from other failures, so the preferences
   route matches a variant.
 
-Still to do: the sync and import crates, whose callers do not choose by
-their errors today. `sqlite_copy::Cancelled`
-stays a public marker because Target Scheduler sync uses it for its own
-stops.
+Checked later on 2026-12-19: no caller chooses by an error of the sync
+or import crates, so neither needs an error type yet. The server does
+choose by five markers of its own sync code: `PreviewStopped` and
+`StaleSyncPreview` (`scheduler_sync_run`), `SyncSnapshotContention` and
+`SnapshotStopped` (`sync_preview`), and `LiveDestinationCatalogAccess`
+(`remote_sync`). They become the sync crate's error type when item 34
+moves that code into it. `sqlite_copy::Cancelled` stays a public marker
+because Target Scheduler sync uses it for its own stops.
 
 ### Small traits between the crates
 
@@ -663,6 +690,25 @@ traits in `crates/core/src/host.rs`, not through `AppState`. Do the same
 for the domain crates: each trait covers one need, such as
 `InteractiveWork` or `ComputeBudget`. No trait collects every need of a
 crate. A shared handle is a named type, not a bare `Arc`.
+
+`StackHost` is the first to divide. On 2026-12-19 it had 18 methods;
+outside its tests the crate calls most of them from one or two files:
+
+| Group | Methods | Where the crate calls them |
+|---|---|---|
+| The crate's own state | `stack_previews`, `auto_stacks`, `workers` | throughout (305, 18 and 21 calls) |
+| Studio pictures | `lock_studio_documents`, `refuse_studio_write_during_move`, `studio_folder` | `studio_render` (9 calls in 6 files) |
+| Outside stacking runs | `record_wbpp_cut_off`, `restore_wbpp_queue`, `wbpp_journal_entries` | `wbpp_stacks` and its queue (3) |
+| Previews | `preview_encoding`, `preview_status`, `queue_master_preview` | `calibration_masters` and `stretch` (3) |
+| Catalogs | `all_databases`, `catalog` | the janitor, the extractor and sweeps |
+| Maintenance | `quality_paused`, `sweep_masters`, `noise_model_install` | `automatic`, the janitor and `rc_astro` (4) |
+
+The plan: `StackHost` keeps the first group. The Studio group becomes a
+trait in `crates/studio-pictures`, which the server's Studio routes use
+too once item 39 moves them there. The outside stacking run's methods
+become a trait beside its queue entries in core. The others become small
+traits in `crates/core/src/host.rs`. Each function names the traits it
+uses, so a change to one group rebuilds and retests only its callers.
 
 ### Divide PSF Studio and PSF Guard in the repository
 
@@ -676,6 +722,23 @@ Studio picture modules (3,500 lines). Make the division visible:
 - Keep the crates both products build under `crates/`, and keep
   `scripts/check-studio-scene-deps.sh` passing.
 - State in `CLAUDE.md`'s repository map which crates each product builds.
+
+Later on 2026-12-19 core's Studio picture modules became
+`crates/studio-pictures` (item 35), so the server's Studio routes are
+what is left: `studio_home` (1,217 lines), `studio_connect` (865),
+`studio_documents` (501), `studio_flow` (183) and their route list (91).
+They read the server's Studio state (`studio.home_moves`, `connects`,
+`documents_write`), server sign-in for connecting PSF Studio, the
+registry file and the storage roots. The plan:
+
+1. Move the server's Studio state group into `crates/studio-pictures`,
+   with a `StudioHost` trait for the rest: the registry file, sign-in and
+   stopping. The three Studio methods of `StackHost` (item 38) become
+   that trait, so stack previews' Studio renders and the Studio routes
+   share it.
+2. Move the routes beside it, taking a catalog through a route
+   extractor as stack previews do (`RouteCatalog`).
+3. List in `CLAUDE.md` which crates each product builds.
 
 ### Group the PSF Studio app's modules
 

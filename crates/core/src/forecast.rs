@@ -90,11 +90,11 @@ impl ForecastClient {
         let agent = match &config.contact {
             Some(contact) => format!(
                 "psf-guard/{} (+https://github.com/theatrus/psf-guard; {contact})",
-                env!("CARGO_PKG_VERSION")
+                crate::VERSION
             ),
             None => format!(
                 "psf-guard/{} (+https://github.com/theatrus/psf-guard)",
-                env!("CARGO_PKG_VERSION")
+                crate::VERSION
             ),
         };
         let base = |url: &Option<String>, default: &str| {

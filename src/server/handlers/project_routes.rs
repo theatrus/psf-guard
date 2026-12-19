@@ -170,7 +170,7 @@ pub async fn update_target_route(
     .map_err(|error| AppError::InternalError(format!("target move: {error}")))??;
     state.jobs.auto_stacks.touch_database(
         &ctx.id,
-        crate::server::stack_preview::automatic::RefreshReason::Sync,
+        psf_guard_stack_preview::automatic::RefreshReason::Sync,
     );
     Ok(Json(ApiResponse::success(TargetUpdated {
         updated: true,
@@ -206,13 +206,13 @@ pub async fn merge_project_route(
     let stack_ctx = ctx.0.clone();
     let into = req.into_project_id;
     let _ = tokio::task::spawn_blocking(move || {
-        crate::server::stack_preview::move_project_stacks(&stack_ctx, project_id, into)
+        psf_guard_stack_preview::move_project_stacks(&stack_ctx, project_id, into)
     })
     .await;
     // Targets and frames changed projects: the cards of both are out of date.
     state.jobs.auto_stacks.touch_database(
         &ctx.id,
-        crate::server::stack_preview::automatic::RefreshReason::Sync,
+        psf_guard_stack_preview::automatic::RefreshReason::Sync,
     );
     Ok(Json(ApiResponse::success(MergeProjectResponse {
         targets_moved,

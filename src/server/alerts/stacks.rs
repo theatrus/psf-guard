@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{link, rfc3339, Alert, AlertKey, AlertSettings, DestinationKind, StacksMessages};
 use crate::server::database_context::DatabaseContext;
-use crate::server::stack_preview::{self, Integration, TargetStacks};
 use crate::server::state::AppState;
+use psf_guard_stack_preview::{self, Integration, TargetStacks};
 
 /// How long after a target's newest frame its stacks count as finished.
 pub(super) const QUIET: i64 = 90 * 60;
@@ -243,7 +243,7 @@ pub(super) fn check(
     work: &StackWork,
 ) -> anyhow::Result<Vec<Alert>> {
     check_read(ctx, conn, settings, memory, now, work, |since| {
-        stack_preview::finished_target_stacks(ctx, since)
+        psf_guard_stack_preview::finished_target_stacks(ctx, since)
     })
 }
 
@@ -391,7 +391,7 @@ fn picture(
 ) -> Option<std::path::PathBuf> {
     settings
         .sends_to(DestinationKind::Chatstronomy)
-        .then(|| stack_preview::target_stack_picture(ctx, project_id, target_id))
+        .then(|| psf_guard_stack_preview::target_stack_picture(ctx, project_id, target_id))
         .flatten()
 }
 

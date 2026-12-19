@@ -5,22 +5,25 @@ use crate::server::*;
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/stack-activity", get(stack_preview::get_stack_activity))
+        .route(
+            "/stack-activity",
+            get(psf_guard_stack_preview::get_stack_activity),
+        )
         .route(
             "/stack-activity/scheduled/skip",
-            post(stack_preview::skip_scheduled_refresh),
+            post(psf_guard_stack_preview::skip_scheduled_refresh),
         )
         .route(
             "/stack-activity/scheduled/run-now",
-            post(stack_preview::run_scheduled_refresh_now),
+            post(psf_guard_stack_preview::run_scheduled_refresh_now),
         )
         .route(
             "/stack-activity/{job_id}/move",
-            post(stack_preview::move_stack_job),
+            post(psf_guard_stack_preview::move_stack_job),
         )
         .route(
             "/stack-activity/{job_id}/cancel",
-            post(stack_preview::cancel_stack_activity_job),
+            post(psf_guard_stack_preview::cancel_stack_activity_job),
         )
 }
 
@@ -29,40 +32,40 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route(
             "/projects/{project_id}/stack-previews",
-            post(stack_preview::start_stack_previews),
+            post(psf_guard_stack_preview::start_stack_previews),
         )
         .route(
             "/projects/{project_id}/stack-previews/channels",
-            post(stack_preview::start_stack_preview_channels),
+            post(psf_guard_stack_preview::start_stack_preview_channels),
         )
         .route(
             "/projects/{project_id}/stack-previews/latest",
-            get(stack_preview::get_latest_stack_previews),
+            get(psf_guard_stack_preview::get_latest_stack_previews),
         )
         .route(
             "/projects/{project_id}/stack-previews/color",
-            get(stack_preview::color::get_stack_color_catalog)
-                .post(stack_preview::color::start_stack_color),
+            get(psf_guard_stack_preview::color::get_stack_color_catalog)
+                .post(psf_guard_stack_preview::color::start_stack_color),
         )
         .route(
             "/projects/{project_id}/stack-previews/color/{job_id}",
-            get(stack_preview::color::get_stack_color_job),
+            get(psf_guard_stack_preview::color::get_stack_color_job),
         )
         .route(
             "/projects/{project_id}/stack-previews/{job_id}",
-            get(stack_preview::get_stack_preview_job),
+            get(psf_guard_stack_preview::get_stack_preview_job),
         )
         .route(
             "/projects/{project_id}/stack-previews/wbpp",
-            get(stack_preview::get_wbpp_stacks),
+            get(psf_guard_stack_preview::get_wbpp_stacks),
         )
         .route(
             "/projects/{project_id}/stack-previews/osc",
-            get(stack_preview::get_osc_channels),
+            get(psf_guard_stack_preview::get_osc_channels),
         )
         .route(
             "/projects/{project_id}/stack-previews/osc/modes",
-            put(stack_preview::set_osc_mode),
+            put(psf_guard_stack_preview::set_osc_mode),
         )
         .route(
             "/projects/{project_id}/stack-previews/wbpp/import",
@@ -70,166 +73,166 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/projects/{project_id}/stack-previews/wbpp/{job_id}/log",
-            get(stack_preview::download_wbpp_stack_log),
+            get(psf_guard_stack_preview::download_wbpp_stack_log),
         )
         .route(
             "/projects/{project_id}/stack-previews/{job_id}/cancel",
-            post(stack_preview::cancel_stack_preview_job),
+            post(psf_guard_stack_preview::cancel_stack_preview_job),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/preview",
-            get(stack_preview::get_stack_preview_image),
+            get(psf_guard_stack_preview::get_stack_preview_image),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/stretch",
-            post(stack_preview::apply_stack_preview_stretch)
-                .get(stack_preview::get_stack_preview_processing)
-                .delete(stack_preview::clear_stack_preview_processing),
+            post(psf_guard_stack_preview::apply_stack_preview_stretch)
+                .get(psf_guard_stack_preview::get_stack_preview_processing)
+                .delete(psf_guard_stack_preview::clear_stack_preview_processing),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/artifact-searches",
-            post(stack_preview::artifact::start_mono_artifact_search),
+            post(psf_guard_stack_preview::artifact::start_mono_artifact_search),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/calibration-masters",
-            get(stack_preview::calibration_masters::get_catalog),
+            get(psf_guard_stack_preview::calibration_masters::get_catalog),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/calibration-masters/{master_id}/preview",
-            get(stack_preview::calibration_masters::get_preview),
+            get(psf_guard_stack_preview::calibration_masters::get_preview),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/calibration-masters/{master_id}/fits",
-            get(stack_preview::calibration_masters::download_fits),
+            get(psf_guard_stack_preview::calibration_masters::download_fits),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/calibration-masters/{master_id}/fits/window",
-            get(stack_preview::calibration_masters::read_window),
+            get(psf_guard_stack_preview::calibration_masters::read_window),
         )
         .route(
             "/stack-previews/color/{job_id}/calibration-masters",
-            get(stack_preview::calibration_masters::get_catalog),
+            get(psf_guard_stack_preview::calibration_masters::get_catalog),
         )
         .route(
             "/stack-previews/color/{job_id}/calibration-masters/{master_id}/preview",
-            get(stack_preview::calibration_masters::get_preview),
+            get(psf_guard_stack_preview::calibration_masters::get_preview),
         )
         .route(
             "/stack-previews/color/{job_id}/calibration-masters/{master_id}/fits",
-            get(stack_preview::calibration_masters::download_fits),
+            get(psf_guard_stack_preview::calibration_masters::download_fits),
         )
         .route(
             "/stack-previews/color/{job_id}/calibration-masters/{master_id}/fits/window",
-            get(stack_preview::calibration_masters::read_window),
+            get(psf_guard_stack_preview::calibration_masters::read_window),
         )
         .route(
             "/stack-previews/calibration-masters/generation-status",
-            post(stack_preview::calibration_masters::post_generation_status),
+            post(psf_guard_stack_preview::calibration_masters::post_generation_status),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/fits",
-            get(stack_preview::download_stack_preview_fits),
+            get(psf_guard_stack_preview::download_stack_preview_fits),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/clipped",
-            get(stack_preview::download_stack_preview_clipped),
+            get(psf_guard_stack_preview::download_stack_preview_clipped),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/fits/window",
-            get(stack_preview::read_stack_preview_window),
+            get(psf_guard_stack_preview::read_stack_preview_window),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/fits/astrometry",
-            get(stack_preview::stack_image::get_mono_astrometry)
-                .post(stack_preview::stack_image::solve_mono_astrometry),
+            get(psf_guard_stack_preview::stack_image::get_mono_astrometry)
+                .post(psf_guard_stack_preview::stack_image::solve_mono_astrometry),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/fits/annotated",
-            get(stack_preview::stack_image::mono_star_marks),
+            get(psf_guard_stack_preview::stack_image::mono_star_marks),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/fits/psf",
-            get(stack_preview::stack_image::mono_psf),
+            get(psf_guard_stack_preview::stack_image::mono_psf),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/solution",
-            get(stack_preview::get_stack_preview_solution),
+            get(psf_guard_stack_preview::get_stack_preview_solution),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/snr",
-            get(stack_preview::get_stack_preview_snr),
+            get(psf_guard_stack_preview::get_stack_preview_snr),
         )
         .route(
             "/stack-previews/{job_id}/{group_index}/maps",
-            get(stack_preview::get_stack_preview_maps),
+            get(psf_guard_stack_preview::get_stack_preview_maps),
         )
         .route(
             "/stack-previews/color/{job_id}/preview",
-            get(stack_preview::color::get_stack_color_image),
+            get(psf_guard_stack_preview::color::get_stack_color_image),
         )
         .route(
             "/stack-previews/color/{job_id}/artifact-searches",
-            post(stack_preview::artifact::start_color_artifact_search),
+            post(psf_guard_stack_preview::artifact::start_color_artifact_search),
         )
         .route(
             "/stack-previews/artifact-searches/{search_id}",
-            get(stack_preview::artifact::get_artifact_search),
+            get(psf_guard_stack_preview::artifact::get_artifact_search),
         )
         .route(
             "/stack-previews/artifact-searches/{search_id}/crops/{image_id}",
-            get(stack_preview::artifact::get_artifact_crop),
+            get(psf_guard_stack_preview::artifact::get_artifact_crop),
         )
         .route(
             "/stack-previews/rc-astro/{rc_astro_id}/fits",
-            get(stack_preview::rc_astro::download_rc_astro_fits),
+            get(psf_guard_stack_preview::rc_astro::download_rc_astro_fits),
         )
         .route(
             "/stack-previews/stretch/{stretch_id}/preview",
-            get(stack_preview::stretch::get_stack_stretch_image),
+            get(psf_guard_stack_preview::stretch::get_stack_stretch_image),
         )
         .route(
             "/stack-previews/stretch/{stretch_id}/fits",
-            get(stack_preview::stretch::download_stack_stretch_fits),
+            get(psf_guard_stack_preview::stretch::download_stack_stretch_fits),
         )
         .route(
             "/stack-previews/stretch/{stretch_id}/fits/window",
-            get(stack_preview::stretch::read_stack_stretch_window),
+            get(psf_guard_stack_preview::stretch::read_stack_stretch_window),
         )
         .route(
             "/stack-previews/stretch/{stretch_id}/stars",
-            get(stack_preview::stretch::get_stack_stretch_stars_image),
+            get(psf_guard_stack_preview::stretch::get_stack_stretch_stars_image),
         )
         .route(
             "/stack-previews/stretch/{stretch_id}/stars-fits",
-            get(stack_preview::stretch::download_stack_stretch_stars_fits),
+            get(psf_guard_stack_preview::stretch::download_stack_stretch_stars_fits),
         )
         .route(
             "/stack-previews/color/{job_id}/continuum/{role}/{kind}",
-            get(stack_preview::color::get_stack_color_continuum_artifact),
+            get(psf_guard_stack_preview::color::get_stack_color_continuum_artifact),
         )
         .route(
             "/stack-previews/color/{job_id}/fits",
-            get(stack_preview::color::download_stack_color_fits),
+            get(psf_guard_stack_preview::color::download_stack_color_fits),
         )
         .route(
             "/stack-previews/color/{job_id}/fits/window",
-            get(stack_preview::color::read_stack_color_window),
+            get(psf_guard_stack_preview::color::read_stack_color_window),
         )
         .route(
             "/stack-previews/color/{job_id}/fits/astrometry",
-            get(stack_preview::stack_image::get_colour_astrometry)
-                .post(stack_preview::stack_image::solve_colour_astrometry),
+            get(psf_guard_stack_preview::stack_image::get_colour_astrometry)
+                .post(psf_guard_stack_preview::stack_image::solve_colour_astrometry),
         )
         .route(
             "/stack-previews/color/{job_id}/fits/annotated",
-            get(stack_preview::stack_image::colour_star_marks),
+            get(psf_guard_stack_preview::stack_image::colour_star_marks),
         )
         .route(
             "/stack-previews/color/{job_id}/fits/psf",
-            get(stack_preview::stack_image::colour_psf),
+            get(psf_guard_stack_preview::stack_image::colour_psf),
         )
         .route(
             "/stack-previews/color/{job_id}/solution",
-            get(stack_preview::color::get_stack_color_solution),
+            get(psf_guard_stack_preview::color::get_stack_color_solution),
         )
 }

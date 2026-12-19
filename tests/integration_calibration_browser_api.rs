@@ -209,7 +209,7 @@ fn server() -> Server {
     let app = Router::new()
         .route(
             "/api/db/{db_id}/projects/{project_id}/stack-previews/latest",
-            get(psf_guard::server::stack_preview::get_latest_stack_previews::<AppState>),
+            get(psf_guard_stack_preview::get_latest_stack_previews::<AppState>),
         )
         .route(
             "/api/db/{db_id}/calibrations/frames",

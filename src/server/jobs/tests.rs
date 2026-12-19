@@ -1075,7 +1075,7 @@ fn an_export_shows_its_files_placed_and_stop() {
 
 #[test]
 fn an_artifact_search_waits_in_the_stack_line_and_stops() {
-    let search: crate::server::stack_preview::artifact::ArtifactSearchJob =
+    let search: psf_guard_stack_preview::artifact::ArtifactSearchJob =
         serde_json::from_value(serde_json::json!({
             "schema_version": 1,
             "search_id": "s1",
@@ -1116,7 +1116,7 @@ fn an_artifact_search_waits_in_the_stack_line_and_stops() {
 
 #[test]
 fn a_split_of_color_stacks_is_a_persons_work_that_stop_ends() {
-    use crate::server::stack_preview::osc_bands::{OscSplitState, OscSplitStatus};
+    use psf_guard_stack_preview::osc_bands::{OscSplitState, OscSplitStatus};
     let row = row_list(&Snapshot {
         databases: vec![db("db-1", "Home")],
         osc_splits: vec![OscSplitStatus {
@@ -1153,7 +1153,7 @@ fn a_split_of_color_stacks_is_a_persons_work_that_stop_ends() {
 
 #[test]
 fn a_studio_picture_is_listed_by_what_the_server_does_for_it() {
-    use crate::server::stack_preview::studio_render::{Stage, StudioRow, Work};
+    use psf_guard_stack_preview::studio_render::{Stage, StudioRow, Work};
     use psf_stacking::concurrency::Priority;
     let picture = |job_id: &str, work: Work, stage: Stage, priority: Priority| StudioRow {
         job_id: job_id.into(),

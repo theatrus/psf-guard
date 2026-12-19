@@ -272,7 +272,7 @@ pub async fn delete_route(
         // What the server prepared and rendered of the picture goes too.
         let cache = ctx.cache_dir_path.clone();
         let _ = tokio::task::spawn_blocking(move || {
-            crate::server::stack_preview::studio_render::sweep::forget(&cache, &deleted)
+            psf_guard_stack_preview::studio_render::sweep::forget(&cache, &deleted)
         })
         .await;
         Ok(Json(ApiResponse::success(())).into_response())

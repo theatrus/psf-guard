@@ -70,8 +70,8 @@ pub struct GenJob {
     pub encoding: psf_guard_core::preview_format::PreviewEncoding,
 }
 
-impl From<crate::server::stack_preview::host::MasterPreview> for GenJob {
-    fn from(preview: crate::server::stack_preview::host::MasterPreview) -> Self {
+impl From<psf_guard_stack_preview::host::MasterPreview> for GenJob {
+    fn from(preview: psf_guard_stack_preview::host::MasterPreview) -> Self {
         GenJob {
             fits_path: preview.fits_path,
             cache_path: preview.cache_path,
@@ -393,7 +393,13 @@ fn generate_with_fingerprint(
             midtone,
             shadow,
             max_dimensions,
-        } => generate_calibration_master(&job.fits_path, &tmp, *midtone, *shadow, *max_dimensions),
+        } => psf_guard_stack_preview::calibration_masters::draw_master_preview(
+            &job.fits_path,
+            &tmp,
+            *midtone,
+            *shadow,
+            *max_dimensions,
+        ),
         GenKind::CalibrationFrame(spec) => {
             crate::server::calibration_browser::render::render(&job.fits_path, &tmp, spec)
         }
@@ -430,93 +436,6 @@ fn generate_preview(
         Some(output.to_string_lossy().into_owned()),
         render,
     )
-}
-
-fn generate_calibration_master(
-    fits_path: &Path,
-    output: &Path,
-    midtone: f64,
-    shadow: f64,
-    max_dimensions: Option<(u32, u32)>,
-) -> anyhow::Result<()> {
-    use crate::server::stack_preview::stretch::{
-        default_linear_config, normalize_linear_image, render_dynamic_image,
-    };
-    use seiza_stretch::{StretchModel, StretchParams};
-
-    anyhow::ensure!(
-        midtone.is_finite() && midtone > 0.0 && midtone < 1.0 && shadow.is_finite(),
-        "invalid calibration master display stretch"
-    );
-    anyhow::ensure!(
-        max_dimensions.is_none_or(|(width, height)| width > 0 && height > 0),
-        "calibration master preview dimensions must be positive"
-    );
-    // This loader retains floating values and the original CFA sample grid.
-    // The ordinary light preview loader debayers and quantizes to camera ADU.
-    let frame = psf_studio_core::image_io::open_linear_frame(fits_path)?;
-    let mut config = default_linear_config();
-    config.model = StretchModel::AutoMtf(StretchParams {
-        target_median: midtone,
-        shadows_clip: shadow,
-    });
-    let prepared = match normalize_linear_image(&frame.image) {
-        Ok((image, _)) => image,
-        Err(error) => {
-            let (minimum, maximum) = frame
-                .image
-                .data
-                .iter()
-                .filter(|value| value.is_finite())
-                .fold(
-                    (f32::INFINITY, f32::NEG_INFINITY),
-                    |(minimum, maximum), &value| (minimum.min(value), maximum.max(value)),
-                );
-            anyhow::ensure!(minimum.is_finite() && maximum.is_finite(), "{error}");
-            if maximum == minimum {
-                // A uniform calibration frame has no contrast to stretch. A
-                // neutral display level distinguishes it from a failed image.
-                config.model = StretchModel::Identity;
-                let data = frame
-                    .image
-                    .data
-                    .iter()
-                    .map(|value| {
-                        if value.is_finite() {
-                            midtone as f32
-                        } else {
-                            f32::NAN
-                        }
-                    })
-                    .collect();
-                seiza_stacking::LinearImage::new(
-                    frame.image.width,
-                    frame.image.height,
-                    frame.image.channels,
-                    data,
-                )?
-            } else {
-                // Sparse detector defects can lie outside both robust bounds.
-                // Keep them visible using the shared linear transfer; do not
-                // round a near-unity flat or invent a spatial background.
-                let span = f64::from(maximum) - f64::from(minimum);
-                config.model = StretchModel::Linear {
-                    black: f64::from(minimum) - span * midtone / (1.0 - midtone),
-                    white: f64::from(maximum),
-                };
-                frame.image
-            }
-        }
-    };
-    let (dynamic, _) = render_dynamic_image(&prepared, &config).map_err(anyhow::Error::msg)?;
-    let dynamic = match max_dimensions {
-        Some((width, height)) if dynamic.width() > width || dynamic.height() > height => {
-            dynamic.resize(width, height, image::imageops::FilterType::Lanczos3)
-        }
-        _ => dynamic,
-    };
-    dynamic.save_with_format(output, image::ImageFormat::Png)?;
-    Ok(())
 }
 
 #[cfg(test)]

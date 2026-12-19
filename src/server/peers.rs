@@ -435,7 +435,7 @@ pub async fn sync_with_peer(
     if !request.dry_run && direction == RemoteDirection::Pull {
         state.jobs.auto_stacks.touch_database(
             &context.id,
-            crate::server::stack_preview::automatic::RefreshReason::Sync,
+            psf_guard_stack_preview::automatic::RefreshReason::Sync,
         );
         crate::server::quality_arrival::note_arrival(&state, &context.id);
         crate::server::calibration_quality::request(&state, &context.key());

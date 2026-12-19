@@ -547,7 +547,7 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
             .iter()
             .any(|plan| plan.target_id.is_some())
     {
-        use crate::server::stack_preview::wbpp_stacks;
+        use psf_guard_stack_preview::wbpp_stacks;
         let default_caches = [
             PathBuf::from(psf_guard_core::config::DEFAULT_CACHE_DIRECTORY),
             dirs::cache_dir()

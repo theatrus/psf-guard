@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::server::stack_preview::StackGroupStatus;
+use psf_guard_stack_preview::StackGroupStatus;
 
 /// One channel's latest stack, in the words an agent needs to pick one.
 #[derive(Debug, Serialize)]

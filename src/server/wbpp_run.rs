@@ -1148,11 +1148,9 @@ async fn prepare(
                 let target = {
                     let conn = import_ctx.db();
                     let conn = conn.lock().map_err(|error| error.to_string())?;
-                    crate::server::stack_preview::wbpp_stacks::run_target(
-                        &conn, project_id, target_id,
-                    )?
+                    psf_guard_stack_preview::wbpp_stacks::run_target(&conn, project_id, target_id)?
                 };
-                crate::server::stack_preview::wbpp_stacks::import_masters(
+                psf_guard_stack_preview::wbpp_stacks::import_masters(
                     &import_ctx,
                     project_id,
                     target,
@@ -1852,7 +1850,7 @@ pub async fn import_wbpp_stacks(
     ctx: DbContext,
     AxumPath((_db_id, project_id)): AxumPath<(String, i32)>,
     Json(request): Json<ImportWbppStacksRequest>,
-) -> Result<Json<ApiResponse<crate::server::stack_preview::wbpp_stacks::WbppImport>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_stack_preview::wbpp_stacks::WbppImport>>, AppError> {
     let (output_dir, last_target) = {
         let store = ctx.jobs.wbpp_run.read().unwrap();
         if store.progress.output_dir.is_empty() {
@@ -1881,14 +1879,9 @@ pub async fn import_wbpp_stacks(
         let target = {
             let conn = ctx.catalog().db();
             let conn = conn.lock().map_err(|error| error.to_string())?;
-            crate::server::stack_preview::wbpp_stacks::run_target(&conn, project_id, target_id)?
+            psf_guard_stack_preview::wbpp_stacks::run_target(&conn, project_id, target_id)?
         };
-        crate::server::stack_preview::wbpp_stacks::import_masters(
-            &ctx,
-            project_id,
-            target,
-            &output_dir,
-        )
+        psf_guard_stack_preview::wbpp_stacks::import_masters(&ctx, project_id, target, &output_dir)
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))?

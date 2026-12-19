@@ -131,7 +131,7 @@ fn start_controlled_worker(
         tools: LocalTools {
             rc_astro: psf_guard_workers::remote_work::rc_astro::locate(None),
             slots: 1,
-            stack_channel: Some(crate::server::stack_preview::remote_channel::execute),
+            stack_channel: Some(psf_guard_stack_preview::remote_channel::execute),
             ..Default::default()
         },
         work,
@@ -249,7 +249,7 @@ fn assert_same_pixels(processed: &LinearImage) {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_remote_worker_downloads_the_input_and_uploads_the_result() {
-    let tool = crate::server::stack_preview::rc_astro::test_tool::install(false);
+    let tool = psf_guard_stack_preview::rc_astro::test_tool::install(false);
     let server = server().await;
     let work = tempfile::tempdir().unwrap();
     let (stop, worker) = start_worker(&server, FileAccess::default(), work.path());
@@ -283,7 +283,7 @@ async fn a_remote_worker_downloads_the_input_and_uploads_the_result() {
 async fn a_busy_worker_answers_a_license_check_only_when_asked() {
     use tower::ServiceExt as _;
     // A holding tool: a step stays in the worker's one slot until released.
-    let tool = crate::server::stack_preview::rc_astro::test_tool::install(true);
+    let tool = psf_guard_stack_preview::rc_astro::test_tool::install(true);
     let server = server().await;
     let work = tempfile::tempdir().unwrap();
     let (stop, worker) = start_worker(&server, FileAccess::default(), work.path());
@@ -463,7 +463,7 @@ async fn a_busy_worker_answers_a_license_check_only_when_asked() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_large_output_streams_to_the_server() {
-    let _tool = crate::server::stack_preview::rc_astro::test_tool::install(false);
+    let _tool = psf_guard_stack_preview::rc_astro::test_tool::install(false);
     let server = server().await;
     let work = tempfile::tempdir().unwrap();
     let (stop, worker) = start_worker(&server, FileAccess::default(), work.path());
@@ -606,7 +606,7 @@ async fn an_upload_a_proxy_cuts_off_points_to_its_limit() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_worker_advertises_only_the_tools_its_work_choices_list() {
-    let _tool = crate::server::stack_preview::rc_astro::test_tool::install(false);
+    let _tool = psf_guard_stack_preview::rc_astro::test_tool::install(false);
     let server = server().await;
     let work = tempfile::tempdir().unwrap();
     let (stop, worker) = start_worker_taking(
@@ -632,7 +632,7 @@ async fn a_worker_advertises_only_the_tools_its_work_choices_list() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_shared_worker_reads_and_writes_through_its_map() {
-    let tool = crate::server::stack_preview::rc_astro::test_tool::install(false);
+    let tool = psf_guard_stack_preview::rc_astro::test_tool::install(false);
     let server = server().await;
     let work = tempfile::tempdir().unwrap();
     // The worker sees the exchange folder at another path.
@@ -667,7 +667,7 @@ async fn a_shared_worker_reads_and_writes_through_its_map() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_shared_worker_that_cannot_see_the_folder_falls_back_to_the_server() {
-    let tool = crate::server::stack_preview::rc_astro::test_tool::install(false);
+    let tool = psf_guard_stack_preview::rc_astro::test_tool::install(false);
     let server = server().await;
     let work = tempfile::tempdir().unwrap();
     let files = FileAccess {
@@ -695,7 +695,7 @@ async fn a_shared_worker_that_cannot_see_the_folder_falls_back_to_the_server() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_on_the_server_kills_the_tool_on_the_worker() {
-    let tool = crate::server::stack_preview::rc_astro::test_tool::install(true);
+    let tool = psf_guard_stack_preview::rc_astro::test_tool::install(true);
     let server = server().await;
     let work = tempfile::tempdir().unwrap();
     let (stop, worker) = start_worker(&server, FileAccess::default(), work.path());
@@ -902,7 +902,7 @@ async fn real_rc_astro_runs_on_a_remote_worker() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_slow_download_keeps_its_lease() {
-    let tool = crate::server::stack_preview::rc_astro::test_tool::install(false);
+    let tool = psf_guard_stack_preview::rc_astro::test_tool::install(false);
     // The download takes longer than the three-second lease.
     let server = server_with_slow_inputs(Duration::from_secs(5)).await;
     let work = tempfile::tempdir().unwrap();
@@ -918,7 +918,7 @@ async fn a_slow_download_keeps_its_lease() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn revoking_the_token_stops_the_running_tool() {
-    let tool = crate::server::stack_preview::rc_astro::test_tool::install(true);
+    let tool = psf_guard_stack_preview::rc_astro::test_tool::install(true);
     let server = server().await;
     let work = tempfile::tempdir().unwrap();
     let (_stop, worker) = start_worker(&server, FileAccess::default(), work.path());
@@ -995,7 +995,7 @@ fn a_task_id_or_file_name_that_leaves_the_work_folder_is_refused() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_worker_stacks_a_channel_to_the_same_pixels_as_this_server() {
-    use crate::server::stack_preview::remote_channel::testing;
+    use psf_guard_stack_preview::remote_channel::testing;
     let frames = tempfile::tempdir().unwrap();
     let group = testing::synthetic_group(frames.path());
     let here = tempfile::tempdir().unwrap();
@@ -1113,7 +1113,7 @@ async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a
     let client = Client::new(&server.address, &server.secret).unwrap();
     let (offers, _) = LocalTools {
         slots: 1,
-        stack_channel: Some(crate::server::stack_preview::remote_channel::execute),
+        stack_channel: Some(psf_guard_stack_preview::remote_channel::execute),
         ..Default::default()
     }
     .offers(1, &WorkChoice::parse(&["stack".into()]).unwrap());
@@ -1186,7 +1186,7 @@ async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_worker_stacks_a_mosaic_to_the_same_pixels_as_this_server() {
-    use crate::server::stack_preview::remote_channel::testing;
+    use psf_guard_stack_preview::remote_channel::testing;
     let frames = tempfile::tempdir().unwrap();
     let mosaic = testing::synthetic_mosaic(frames.path());
     let here = tempfile::tempdir().unwrap();
@@ -1268,7 +1268,7 @@ async fn a_worker_stacks_a_mosaic_to_the_same_pixels_as_this_server() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_paused_worker_takes_no_new_task_until_it_resumes_and_lists_the_one_it_runs() {
-    use crate::server::stack_preview::remote_channel::testing;
+    use psf_guard_stack_preview::remote_channel::testing;
     let frames = tempfile::tempdir().unwrap();
     let group = testing::synthetic_group(frames.path());
     let server = server().await;

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{api, failure, stacks, PsfGuardMcp, ToolResult};
-use crate::server::stack_preview::color::{StackColorKind, StackColorProcessing, StackColorRole};
+use psf_guard_stack_preview::color::{StackColorKind, StackColorProcessing, StackColorRole};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CreateDatabaseArgs {
@@ -251,7 +251,7 @@ impl PsfGuardMcp {
             }
         };
         let processing = processing_for(
-            crate::server::processing_setups::default_color_processing(&self.state),
+            psf_guard_stack_preview::host::StackHost::default_color_processing(&*self.state),
             args.kind,
         );
         let body = json!({

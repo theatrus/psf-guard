@@ -12,11 +12,11 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/tools/rc-astro",
-            get(stack_preview::rc_astro::get_rc_astro_capabilities),
+            get(psf_guard_stack_preview::rc_astro::get_rc_astro_capabilities),
         )
         .route(
             "/tools/processing",
-            get(stack_preview::rc_astro::get_rc_astro_capabilities),
+            get(psf_guard_stack_preview::rc_astro::get_rc_astro_capabilities),
         )
         .route(
             "/tools/noise-model/download",

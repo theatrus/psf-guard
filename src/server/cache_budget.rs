@@ -10,7 +10,7 @@
 //! reads each volume as `df` does and, when one is over, deletes from what
 //! lives on that volume only: image previews least recently used first, then
 //! what the server prepared and rendered of PSF Studio pictures (see
-//! [`crate::server::stack_preview::studio_render`]), then
+//! [`psf_guard_stack_preview::studio_render`]), then
 //! stack resume checkpoints a day old or more, then calibration masters
 //! unused for a week whose frames can build them again (see
 //! [`crate::server::master_cleanup`]), while no build runs. Stacks, color
@@ -48,7 +48,7 @@ const CHECKPOINT_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often the volume is read.
 const PASS_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// How often each database's PSF Studio folder is swept: see
-/// [`crate::server::stack_preview::studio_render::sweep`].
+/// [`psf_guard_stack_preview::studio_render::sweep`].
 const STUDIO_SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// How long a volume's cache sizes are trusted: walking a large cache over
 /// NFS is slow, and only Settings shows them.
@@ -238,7 +238,7 @@ pub(crate) fn sweep_studio_when_due(state: &AppState, now: Instant) -> bool {
         if state.shutdown.is_stopping() {
             break;
         }
-        crate::server::stack_preview::studio_render::sweep::sweep_database(
+        psf_guard_stack_preview::studio_render::sweep::sweep_database(
             state,
             &ctx,
             SystemTime::now(),
@@ -627,9 +627,7 @@ fn studio_candidates(
     let mut candidates: Vec<Candidate> = caches
         .iter()
         .flat_map(|cache| {
-            crate::server::stack_preview::studio_render::sweep::candidates(
-                cache, now, RECENT, in_use,
-            )
+            psf_guard_stack_preview::studio_render::sweep::candidates(cache, now, RECENT, in_use)
         })
         .map(|cullable| Candidate {
             paths: cullable.paths,
@@ -788,6 +786,21 @@ pub(crate) fn device_of(_path: &Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn studio_files_are_swept_once_an_hour() {
+        let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+        let now = Instant::now();
+        assert!(sweep_studio_when_due(&state, now));
+        assert!(!sweep_studio_when_due(
+            &state,
+            now + Duration::from_secs(59 * 60)
+        ));
+        assert!(sweep_studio_when_due(
+            &state,
+            now + Duration::from_secs(61 * 60)
+        ));
+    }
 
     #[test]
     fn use_is_counted_as_df_counts_it() {

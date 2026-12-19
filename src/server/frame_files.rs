@@ -744,4 +744,4 @@ pub(crate) fn basename_headers_match(
     }
 }
 
-pub(crate) use crate::server::stack_preview::catalog::resolve_astrometry_input;
+pub(crate) use psf_guard_stack_preview::catalog::resolve_astrometry_input;

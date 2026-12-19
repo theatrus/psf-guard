@@ -171,7 +171,7 @@ pub async fn merge(
         );
         state.jobs.auto_stacks.touch_database(
             &db_id,
-            crate::server::stack_preview::automatic::RefreshReason::Sync,
+            psf_guard_stack_preview::automatic::RefreshReason::Sync,
         );
     }
     Ok(Json(ApiResponse::success(outcome)))

@@ -80,7 +80,6 @@ pub mod scoring_defaults;
 pub mod sky_coverage;
 pub mod sky_map_admin;
 mod stack_host;
-pub mod stack_preview;
 pub mod stack_settings;
 pub mod star_detection_settings;
 pub mod state;
@@ -200,7 +199,7 @@ static SERVER_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// picks up what Settings saved. Runs before any catalog opens.
 fn apply_registry_settings(registry: &psf_guard_core::db_registry::DbRegistry) {
     psf_stacking::calibration::configure(registry.calibration.as_ref());
-    stack_preview::automatic::configure_from_registry(registry.stacking.as_ref());
+    psf_guard_stack_preview::automatic::configure_from_registry(registry.stacking.as_ref());
     psf_guard_core::scoring_defaults::configure(registry.scoring.as_ref());
     psf_guard_quality::star_detection::configure(registry.star_detection.as_ref());
     cache_budget::configure(registry.storage.as_ref());
@@ -214,7 +213,7 @@ fn apply_registry_settings(registry: &psf_guard_core::db_registry::DbRegistry) {
 /// `Interactive`, automatic work at `Viewed`. An automatic run also waits,
 /// between tiles, while a person's work runs.
 fn lease_noise_model_threads(state: &Arc<AppState>) {
-    workers::set_local_stack_channel(stack_preview::remote_channel::execute);
+    workers::set_local_stack_channel(psf_guard_stack_preview::remote_channel::execute);
     let waiting = Arc::downgrade(state);
     workers::set_local_yield(Arc::new(move |stop| {
         if let Some(state) = waiting.upgrade() {
@@ -530,7 +529,7 @@ async fn run_server_internal(
 
     // Remembered stack previews follow the catalog when the operator asked
     // for that; the scheduler idles otherwise.
-    crate::server::stack_preview::automatic::spawn(Arc::clone(&state));
+    psf_guard_stack_preview::automatic::spawn(Arc::clone(&state));
 
     // The queue from before a restart comes back, then the journal keeps it
     // from here on. Frames that arrived while the server was down reach
@@ -539,13 +538,13 @@ async fn run_server_internal(
     {
         let state = Arc::clone(&state);
         tokio::spawn(async move {
-            crate::server::stack_preview::journal::restore(&state).await;
-            crate::server::stack_preview::journal::spawn_writer(Arc::clone(&state));
-            if crate::server::stack_preview::automatic::policy().enabled {
+            psf_guard_stack_preview::journal::restore(&state).await;
+            psf_guard_stack_preview::journal::spawn_writer(Arc::clone(&state));
+            if psf_guard_stack_preview::automatic::policy().enabled {
                 for ctx in state.all_databases() {
                     state.jobs.auto_stacks.touch_database(
                         &ctx.id,
-                        crate::server::stack_preview::automatic::RefreshReason::Sync,
+                        psf_guard_stack_preview::automatic::RefreshReason::Sync,
                     );
                 }
             }
@@ -628,7 +627,7 @@ async fn run_server_internal(
     // Keep the cache's volume under its limit, culling previews first.
     cache_budget::spawn(&state);
     // Remove superseded stacks in every database, not only those building.
-    stack_preview::spawn_janitor(&state);
+    psf_guard_stack_preview::spawn_janitor(&state);
     // Scan newly arrived frames where a database asks for it.
     quality_arrival::note_start(&state);
     alerts::note_start(&state);
@@ -745,11 +744,11 @@ fn begin_stop(state: &AppState) {
 async fn finish_stop(state: &AppState) {
     // As a crash would leave it, in case something kills the process before
     // the work below finishes: a build still running counts as cut off.
-    crate::server::stack_preview::journal::write_now(state);
+    psf_guard_stack_preview::journal::write_now(state);
     state.shutdown.drained().await;
     // Builds that stopped at a checkpoint come back without counting as cut
     // off.
-    crate::server::stack_preview::journal::write_now(state);
+    psf_guard_stack_preview::journal::write_now(state);
 }
 
 /// Ctrl+C, or SIGTERM where there is one.

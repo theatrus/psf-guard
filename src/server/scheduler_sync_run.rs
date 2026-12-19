@@ -602,7 +602,7 @@ pub(crate) async fn execute_scheduler_sync_paths(
     if !dry_run {
         state.jobs.auto_stacks.touch_database(
             &destination_id_for_cache,
-            crate::server::stack_preview::automatic::RefreshReason::Sync,
+            psf_guard_stack_preview::automatic::RefreshReason::Sync,
         );
         crate::server::quality_arrival::note_arrival(state, &destination_id_for_cache);
         // Synced calibration frames are graded, and then every project's

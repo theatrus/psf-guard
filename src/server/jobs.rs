@@ -34,16 +34,16 @@ use crate::server::frame_sites::FrameSitesStatus;
 use crate::server::previews::{PreviewKind, PreviewRun};
 use crate::server::quality_backfill::QualityBackfillProgress;
 use crate::server::reject_removal::RemovalJobStatus;
-use crate::server::stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
-use crate::server::stack_preview::{
-    ScheduledRefreshView, StackActivity, StackActivityEntry, StackActivityKind, StackJobState,
-    WaitingReapplyView,
-};
 use crate::server::state::{AppState, RefreshProgress, RefreshStage};
 use crate::server::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_quality::spatial_scan::SpatialScanProgress;
+use psf_guard_stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
+use psf_guard_stack_preview::{
+    ScheduledRefreshView, StackActivity, StackActivityEntry, StackActivityKind, StackJobState,
+    WaitingReapplyView,
+};
 
 /// Where a job stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -447,10 +447,10 @@ pub struct Snapshot {
     /// wait.
     pub artifact_searches: Vec<(ArtifactSearchJob, Option<usize>)>,
     /// Splits of one-shot-color stacks into channel stacks that run now.
-    pub osc_splits: Vec<crate::server::stack_preview::osc_bands::OscSplitStatus>,
+    pub osc_splits: Vec<psf_guard_stack_preview::osc_bands::OscSplitStatus>,
     /// PSF Studio pictures the server prepares or renders, and the ones
     /// that wait.
-    pub studio_pictures: Vec<crate::server::stack_preview::studio_render::StudioRow>,
+    pub studio_pictures: Vec<psf_guard_stack_preview::studio_render::StudioRow>,
     /// Peers the director is resending planning to, by name.
     pub planning_pushes: Vec<String>,
     /// Moves of a database's PSF Studio files to another folder, with the
@@ -1646,7 +1646,7 @@ fn artifact_search_row(
 /// a person started with **Split into** on a stack's card. Stop ends it
 /// before its next stack.
 fn osc_split_row(
-    split: &crate::server::stack_preview::osc_bands::OscSplitStatus,
+    split: &psf_guard_stack_preview::osc_bands::OscSplitStatus,
     names: &HashMap<&str, &str>,
 ) -> Option<JobRow> {
     let job_id = split.job_id.clone()?;
@@ -1681,10 +1681,10 @@ fn osc_split_row(
 /// again after the stacks changed is automatic. Stop ends it and leaves no
 /// part of a file.
 fn studio_picture_row(
-    picture: &crate::server::stack_preview::studio_render::StudioRow,
+    picture: &psf_guard_stack_preview::studio_render::StudioRow,
     names: &HashMap<&str, &str>,
 ) -> JobRow {
-    use crate::server::stack_preview::studio_render::{Stage, Work};
+    use psf_guard_stack_preview::studio_render::{Stage, Work};
     use psf_stacking::concurrency::Priority;
     let database = names
         .get(picture.database_id.as_str())
@@ -2209,9 +2209,9 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         manages && crate::server::registry_edits::require_registry_path(state).is_ok();
     Snapshot {
         databases,
-        stacks: crate::server::stack_preview::stack_activity(
+        stacks: psf_guard_stack_preview::activity::stack_activity(
             state,
-            crate::server::stack_preview::RefreshPlanning::CachedOnly,
+            psf_guard_stack_preview::activity::RefreshPlanning::CachedOnly,
         ),
         wbpp: crate::server::wbpp_run::wbpp_activity(state),
         transfers,

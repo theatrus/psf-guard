@@ -229,7 +229,7 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
             yield_to_person: None,
             this_server: false,
             slots: args.slots,
-            stack_channel: Some(crate::server::stack_preview::remote_channel::execute),
+            stack_channel: Some(psf_guard_stack_preview::remote_channel::execute),
         },
         work: WorkChoice::parse(&args.work).map_err(anyhow::Error::msg)?,
         control: WorkerControl::default(),

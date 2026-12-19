@@ -12,6 +12,7 @@ pub mod catalog;
 pub mod catalog_identity;
 pub mod catalog_journal;
 pub mod commands;
+pub mod compute;
 pub mod config;
 pub mod db_registry;
 pub mod debug;

@@ -7,12 +7,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::server::database_context::DatabaseContext;
-use crate::server::stack_preview::automatic::AutomaticStackRefresh;
-use crate::server::stack_preview::catalog::StackCatalog;
-use crate::server::stack_preview::host::StackHost;
-use crate::server::stack_preview::StackPreviewManager;
-use crate::server::state::{AppState, InteractiveJobGuard};
+use crate::server::state::AppState;
+use psf_guard_core::compute::InteractiveJobGuard;
 use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime, ServerSettings};
+use psf_guard_stack_preview::automatic::AutomaticStackRefresh;
+use psf_guard_stack_preview::catalog::StackCatalog;
+use psf_guard_stack_preview::host::StackHost;
+use psf_guard_stack_preview::StackPreviewManager;
 use rusqlite::Connection;
 
 impl InteractiveWork for AppState {
@@ -104,11 +105,6 @@ impl StackHost for AppState {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-    fn default_color_processing(
-        &self,
-    ) -> crate::server::stack_preview::color::StackColorProcessing {
-        crate::server::processing_setups::default_color_processing(self)
-    }
     fn record_wbpp_cut_off(
         self: &Arc<Self>,
         db_id: &str,
@@ -167,7 +163,7 @@ impl StackHost for AppState {
     }
     fn queue_master_preview(
         self: &Arc<Self>,
-        preview: crate::server::stack_preview::host::MasterPreview,
+        preview: psf_guard_stack_preview::host::MasterPreview,
     ) {
         AppState::enqueue_preview(self, preview.into())
     }

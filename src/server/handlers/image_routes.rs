@@ -502,7 +502,7 @@ pub(super) fn note_grade_changes(
     state.jobs.auto_stacks.touch_projects(
         &ctx.id,
         projects,
-        crate::server::stack_preview::automatic::RefreshReason::Grade,
+        psf_guard_stack_preview::automatic::RefreshReason::Grade,
     );
 }
 

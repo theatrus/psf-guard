@@ -3,10 +3,10 @@
 //! integrates its frames with, and which of its passes run on the GPU.
 
 use crate::server::registry_edits::{require_registry_path, update_registry};
-use crate::server::stack_preview::automatic::{
+use psf_guard_core::db_registry::{DbRegistry, StackAutomationSettings};
+use psf_guard_stack_preview::automatic::{
     self, AutomationPolicy, MAX_DELAY_MINUTES, MAX_NEW_CHANNEL_WINDOW_DAYS,
 };
-use psf_guard_core::db_registry::{DbRegistry, StackAutomationSettings};
 
 use crate::server::state::AppState;
 use axum::{extract::State, Json};
@@ -192,7 +192,7 @@ pub async fn update_stack_settings(
         state.jobs.auto_stacks.clear();
     }
     if !policy.reapply_processing {
-        crate::server::stack_preview::reapply::turned_off(&state);
+        psf_guard_stack_preview::reapply::turned_off(&state);
     }
     Ok(Json(ApiResponse::success(response(policy))))
 }
