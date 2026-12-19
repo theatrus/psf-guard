@@ -1352,15 +1352,15 @@ async fn run_server_internal(
     }
     tracing::info!(
         "💾 Cache directory: {}",
-        startup_storage.roots.cache.display()
+        storage::shown_with_full_path(&startup_storage.roots.cache)
     );
     tracing::info!(
         "💾 Stack directory: {}",
-        startup_storage.roots.stacks.display()
+        storage::shown_with_full_path(&startup_storage.roots.stacks)
     );
     tracing::info!(
         "💾 Calibration master directory: {}",
-        startup_storage.roots.calibration.display()
+        storage::shown_with_full_path(&startup_storage.roots.calibration)
     );
     // Read after the storage step, which may have recorded the folders.
     let registry = config

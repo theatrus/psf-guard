@@ -918,10 +918,19 @@ fn export_row(db: &DatabaseState, export: &crate::server::export_job::ExportJobP
 
 /// Preview pre-generation, once a pass has previews to write: always
 /// automatic. A pass that finds every preview written gets no row. While it
-/// waits for a person's work, the row shows what for.
+/// waits for a person's work, the row shows what for. Frames whose file is
+/// not below the image folders are counted after the progress.
 fn pregeneration_row(db: &DatabaseState) -> JobRow {
     let pass = &db.pregeneration;
-    let label = crate::server::preview_pregeneration::label(pass.done, pass.total);
+    let mut label = crate::server::preview_pregeneration::label(pass.done, pass.total);
+    if pass.missing > 0 {
+        use crate::server::job_text::{grouped, plural};
+        label.push_str(&format!(
+            " · {} {} not found",
+            grouped(pass.missing),
+            plural(pass.missing, "file", "files")
+        ));
+    }
     // The pass a pause ended, if it had images left.
     let progress = if pass.done < pass.total {
         label.clone()

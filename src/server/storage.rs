@@ -372,10 +372,35 @@ pub fn prepare(
 
 pub mod relocate;
 
+/// A folder for the log: a relative folder, such as the default `./cache`,
+/// with the full path it is in, since it depends on the folder the server
+/// was started in.
+pub(crate) fn shown_with_full_path(folder: &Path) -> String {
+    match std::path::absolute(folder) {
+        Ok(full) if folder.is_relative() => {
+            format!("{} ({})", folder.display(), full.display())
+        }
+        _ => folder.display().to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::db_registry::{DbRegistry, StorageMove, StorageSettings};
+
+    #[test]
+    fn a_relative_folder_is_shown_with_its_full_path() {
+        let shown = shown_with_full_path(Path::new("./cache"));
+        let full = std::env::current_dir().unwrap().join("cache");
+        assert!(shown.starts_with("./cache ("), "{shown}");
+        assert!(shown.contains(&full.display().to_string()), "{shown}");
+        let absolute = std::env::temp_dir();
+        assert_eq!(
+            shown_with_full_path(&absolute),
+            absolute.display().to_string()
+        );
+    }
 
     #[test]
     fn the_config_file_wins_then_settings_then_the_cache() {
