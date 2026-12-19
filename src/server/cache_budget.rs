@@ -192,17 +192,7 @@ pub struct VolumeReport {
     pub checked_unix: i64,
 }
 
-/// Mark a cached preview as just used, so it is culled last, off the async
-/// runtime: on NFS a metadata call can wait on the network.
-pub fn note_served_soon(path: &Path) {
-    if !cfg!(any(unix, windows)) {
-        // Nothing is culled where volumes cannot be read.
-        return;
-    }
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || note_served(&path));
-}
-
+pub use crate::cache::note_served_soon;
 pub use psf_stacking::hosted::note_served;
 
 /// Read every cache volume every few minutes and cull when one is over,

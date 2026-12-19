@@ -30,6 +30,11 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    /// This catalog's per-image cache files.
+    pub fn cache(&self) -> crate::cache::CacheManager {
+        crate::cache::CacheManager::new(&self.cache_dir_path)
+    }
+
     /// The catalog's key, from its database path.
     pub fn key(&self) -> CatalogKey {
         if self.database_path == ":memory:" {

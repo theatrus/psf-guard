@@ -1780,11 +1780,6 @@ impl DatabaseContext {
         Ok(tree_result)
     }
 
-    /// This database's per-image cache files.
-    pub fn cache(&self) -> crate::server::cache::CacheManager {
-        crate::server::cache::CacheManager::new(&self.cache_dir_path)
-    }
-
     /// Point the cache, stacks and calibration masters all at one folder,
     /// for tests.
     #[doc(hidden)]

@@ -863,7 +863,7 @@ pub(in crate::server::stack_preview) fn reference_camera(
     {
         return known.clone();
     }
-    let camera = crate::server::image_artifacts::resolve_image_meta(ctx, image_id)
+    let camera = crate::image_artifacts::resolve_image_meta(ctx.catalog(), image_id)
         .ok()
         .and_then(|(image, file, target)| ctx.find_frame_file(&image, &target, &file).ok())
         .and_then(|path| crate::image_analysis::FitsImage::extract_camera_model(&path));

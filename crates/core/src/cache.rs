@@ -1,3 +1,5 @@
+//! A catalog's per-image cache folder: one subfolder per kind of artifact.
+
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -87,4 +89,15 @@ impl CacheManager {
         }
         Ok(())
     }
+}
+
+/// Mark a cached preview as just used, so it is culled last, off the async
+/// runtime: on NFS a metadata call can wait on the network.
+pub fn note_served_soon(path: &Path) {
+    if !cfg!(any(unix, windows)) {
+        // Nothing is culled where volumes cannot be read.
+        return;
+    }
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || psf_stacking::hosted::note_served(&path));
 }

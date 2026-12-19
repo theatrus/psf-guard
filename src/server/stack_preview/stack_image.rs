@@ -240,10 +240,10 @@ async fn star_marks<S: StackHost>(
     }
     let max_stars = query.max_stars.unwrap_or(1000).clamp(1, 10_000);
     let stack = resolve(state, ctx, stack).await?;
-    let token = crate::server::image_artifacts::source_file_cache_token(&stack.path)
-        .ok_or(AppError::NotFound)?;
+    let token =
+        crate::image_artifacts::source_file_cache_token(&stack.path).ok_or(AppError::NotFound)?;
     let encoding = state.preview_encoding();
-    let cache_path = crate::server::image_artifacts::artifact_cache_path(
+    let cache_path = crate::image_artifacts::artifact_cache_path(
         ctx,
         "stack_annotated",
         &format!("{}_{size}_{max_stars}_{token}", stack.key),
@@ -265,7 +265,7 @@ async fn star_marks<S: StackHost>(
         .map_err(|error| AppError::InternalError(format!("Star marks task failed: {error}")))?
         .map_err(|error| AppError::InternalError(format!("Failed to mark stars: {error}")))?;
     }
-    crate::server::image_artifacts::serve_cached_png(&cache_path, headers).await
+    crate::image_artifacts::serve_cached_png(&cache_path, headers).await
 }
 
 /// The PSF view a frame's `psf` route draws, on a stack.
@@ -293,8 +293,8 @@ async fn psf<S: StackHost>(
     let selection = query.selection.unwrap_or_else(|| "top-n".to_string());
     let grid_cols = query.grid_cols;
     let stack = resolve(state, ctx, stack).await?;
-    let token = crate::server::image_artifacts::source_file_cache_token(&stack.path)
-        .ok_or(AppError::NotFound)?;
+    let token =
+        crate::image_artifacts::source_file_cache_token(&stack.path).ok_or(AppError::NotFound)?;
     let key = format!(
         "{}_{num_stars}_{psf_type_name}_{sort_by}_{selection}_{}_{token}",
         stack.key,
@@ -330,7 +330,7 @@ async fn psf<S: StackHost>(
             AppError::InternalError(format!("Failed to generate PSF visualization: {error}"))
         })?;
     }
-    crate::server::image_artifacts::serve_cached_png(&cache_path, headers).await
+    crate::image_artifacts::serve_cached_png(&cache_path, headers).await
 }
 
 /// Render to a temporary file beside `destination` and publish it, unless the
@@ -351,8 +351,7 @@ fn render_atomically(
     ));
     let result = render(&temporary).and_then(|()| {
         anyhow::ensure!(
-            crate::server::image_artifacts::source_file_cache_token(source).as_deref()
-                == Some(token),
+            crate::image_artifacts::source_file_cache_token(source).as_deref() == Some(token),
             "the stack changed while it was drawn"
         );
         std::fs::rename(&temporary, destination).map_err(Into::into)

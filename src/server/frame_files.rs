@@ -746,7 +746,7 @@ pub(crate) async fn resolve_astrometry_input(
     ctx: &Arc<dyn crate::server::stack_preview::catalog::StackCatalog>,
     image_id: i32,
 ) -> Result<(PathBuf, Option<(f64, f64)>), AppError> {
-    let (image, file_only, target_name) = resolve_image_meta(&**ctx, image_id)?;
+    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
     let expected_target = {
         let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;

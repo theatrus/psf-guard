@@ -6,7 +6,6 @@ pub mod astrobin_export;
 pub mod auth;
 pub mod autoimport;
 pub mod backup_job;
-pub mod cache;
 pub mod cache_budget;
 pub mod calibration_browser;
 pub mod calibration_duplicates;

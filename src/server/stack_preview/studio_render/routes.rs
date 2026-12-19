@@ -201,7 +201,7 @@ async fn serve(
         .map_err(|error| AppError::InternalError(error.to_string()))?
         .len();
     // The storage budget culls the least recently served first.
-    crate::server::cache_budget::note_served_soon(path);
+    crate::cache::note_served_soon(path);
     let mut response = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
