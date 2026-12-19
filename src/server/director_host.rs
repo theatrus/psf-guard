@@ -43,7 +43,7 @@ impl Catalog for DatabaseContext {
     fn get_directory_tree(
         &self,
     ) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
-        DatabaseContext::get_directory_tree(self)
+        psf_guard_catalog::refresh::directory_tree(self)
     }
     fn find_fits_file(
         &self,

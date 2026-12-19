@@ -227,7 +227,7 @@ pub async fn list_projects(
     tracing::debug!("Listing projects");
 
     // Ensure cache is available (start refresh if needed)
-    let refresh_status = ctx.ensure_cache_available();
+    let refresh_status = psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
 
     match refresh_status {
         psf_guard_catalog::files::RefreshStatus::InProgressWait => {
@@ -316,7 +316,7 @@ pub async fn list_targets(
     tracing::debug!("Listing targets for project {}", project_id);
 
     // Ensure cache is available (start refresh if needed)
-    let refresh_status = ctx.ensure_cache_available();
+    let refresh_status = psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
 
     match refresh_status {
         psf_guard_catalog::files::RefreshStatus::InProgressWait => {
@@ -389,7 +389,7 @@ pub async fn list_all_targets(
 
     // Start a cache refresh if needed, but do not hide the target rows while
     // the first file scan runs. Navigation itself needs only the target table.
-    ctx.ensure_cache_available();
+    psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
 
     let (file_existence_map, cache_ready): (HashMap<i32, bool>, bool) = {
         let cache = ctx.files.file_check_cache.read().unwrap();

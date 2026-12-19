@@ -760,14 +760,19 @@ steps:
    (`frame_sites`) reads the site of each calibration frame and hands on
    to flat measuring, so it moved to the calibration crate instead, and
    `CalibrationHost` lost `queue_frame_sites`.
-3. **Work through a `CatalogHost`:** the target position check and
+3. **Refresh the directory tree and file caches from the crate** (done
+   2026-12-19): `psf_guard_catalog::refresh` holds the code that was on
+   `DatabaseContext`, generic over `CatalogRefresh`, a `FileCatalog` that
+   can queue a refresh on its server and hear that a tree was published.
+   Organizing rows refreshes navigation through `CatalogFiles`.
+4. **Work through a `CatalogHost`:** the target position check and
    move for every target (`target_positions`, done 2026-12-19; its job
    is the first in `psf_guard_catalog::host::CatalogJobs`),
    `reject_removal`, `project_removal`, `catalog_upkeep`, `catalog_files`,
    `cache_budget`, the preview queue and pre-generation, quality scans,
    and imports. `CatalogHost` takes core's small traits as supertraits and
    adds only what no other crate needs.
-4. **Routes:** `handlers` and `organization`.
+5. **Routes:** `handlers` and `organization`.
 
 ### Split `crates/core` into domain crates
 

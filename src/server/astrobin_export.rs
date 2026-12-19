@@ -187,7 +187,7 @@ async fn build(
     tokio::task::spawn_blocking(move || {
         // A cold folder index scans storage: off the async runtime.
         let directory_tree = needs_tree
-            .then(|| ctx.get_directory_tree())
+            .then(|| psf_guard_catalog::refresh::directory_tree(&*ctx))
             .transpose()
             .map_err(|error| anyhow::anyhow!("indexing image folders: {error}"))?;
         anyhow::ensure!(!stop.requested(), "the export preview was stopped");

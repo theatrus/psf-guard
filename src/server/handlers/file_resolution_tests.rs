@@ -555,7 +555,7 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     let temp = tempfile::tempdir().unwrap();
     let (ctx, image_root) = context(&temp);
 
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let tree_age_before = ctx.files.get_directory_tree_stats().unwrap().age;
     let file_cache_updated_at = {
         let mut cache = ctx.files.file_check_cache.write().unwrap();
@@ -597,7 +597,7 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
 fn delayed_flattened_copy_is_found_without_rebuilding_the_tree() {
     let temp = tempfile::tempdir().unwrap();
     let (ctx, image_root) = context(&temp);
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
 
     let flattened = image_root.join("flattened.fits");
     write_fits(&flattened, "Ha", "2026-07-24T05:00:00");
@@ -632,7 +632,7 @@ fn ordinary_unique_basename_accepts_legacy_coarse_timestamp() {
     let (ctx, image_root) = context(&temp);
     let expected = image_root.join("archive/legacy.fits");
     write_fits(&expected, "Ha", "2026-07-24T05:00:00");
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let mut image = image("legacy.fits", "Ha");
     image.acquired_date = Some(CAPTURE_TIME + 3_600);
     image.metadata = r#"{"FileName":"legacy.fits"}"#.into();
@@ -652,7 +652,7 @@ fn expired_remote_arrival_stops_polling_but_keeps_strict_identity() {
         "Ha",
         "2026-07-24T05:00:03",
     );
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let image = image(r"C:\remote\remote.fits", "Ha");
     ctx.files.register_remote_image_arrivals(&[RemoteArrival {
         id: image.id,
@@ -709,7 +709,7 @@ fn ordinary_basename_fallback_uses_the_file_of_the_images_capture() {
     );
     let correct = image_root.join("archive-b/repeated.fits");
     write_fits(&correct, "Ha", "2026-07-24T05:00:00");
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let mut image = image("repeated.fits", "Ha");
     image.metadata = r#"{"FileName":"repeated.fits"}"#.into();
 
@@ -733,7 +733,7 @@ fn ordinary_basename_fallback_rejects_captures_it_cannot_tell_apart() {
         "SII",
         "2026-07-24T07:00:00",
     );
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let mut image = image("repeated.fits", "Ha");
     image.metadata = r#"{"FileName":"repeated.fits"}"#.into();
 
@@ -753,7 +753,7 @@ fn ordinary_lookup_uses_one_of_two_finished_copies() {
     let archived = roots[1].join("M 31/LIGHT/frame_0001.fits");
     write_fits(&incoming, "Ha", "2026-07-24T05:00:00");
     write_fits(&archived, "Ha", "2026-07-24T05:00:00");
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let image = image("frame_0001.fits", "Ha");
 
     let resolved = find_fits_file(&ctx, &image, "M 31", "frame_0001.fits").unwrap();
@@ -772,7 +772,7 @@ fn ordinary_lookup_uses_the_complete_copy_while_another_is_written() {
     let partial = roots[1].join("M 31/LIGHT/frame_0001.fits");
     write_fits(&complete, "Ha", "2026-07-24T05:00:00");
     write_partial_copy(&complete, &partial);
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let image = image("frame_0001.fits", "Ha");
 
     assert_eq!(
@@ -798,7 +798,7 @@ fn a_copy_that_has_only_just_started_gives_way_to_the_complete_file() {
     write_fits(&complete, "Ha", "2026-07-24T05:00:00");
     std::fs::create_dir_all(started.parent().unwrap()).unwrap();
     std::fs::write(&started, b"").unwrap();
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let image = image("frame_0001.fits", "Ha");
 
     // Found first by the target-folder layout probe.
@@ -829,7 +829,7 @@ fn ordinary_lookup_keeps_the_target_folder_file_over_another_capture_of_that_nam
     other_bytes.extend([0u8; 2880]);
     std::fs::write(&other_capture, other_bytes).unwrap();
     write_fits(&in_target_folder, "Ha", "2026-07-24T05:00:00");
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let image = image("frame_0001.fits", "Ha");
 
     assert_eq!(
@@ -846,7 +846,7 @@ fn ordinary_lookup_without_a_capture_time_uses_copies_of_one_capture() {
     let partial = roots[1].join("M 31/LIGHT/frame_0001.fits");
     write_fits(&complete, "Ha", "2026-07-24T05:00:00");
     write_partial_copy(&complete, &partial);
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let mut image = image("frame_0001.fits", "Ha");
     image.acquired_date = None;
     image.metadata = r#"{"FileName":"frame_0001.fits"}"#.into();
@@ -873,7 +873,7 @@ fn delayed_basename_fallback_uses_header_matched_copies() {
     let correct = image_root.join("archive-b/repeated.fits");
     write_fits(&wrong, "OIII", "2026-07-24T05:00:00");
     write_fits(&correct, "Ha", "2026-07-24T05:00:00");
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let image = image(r"C:\elsewhere\repeated.fits", "Ha");
 
     assert_eq!(
@@ -907,7 +907,7 @@ fn delayed_basename_fallback_rejects_a_timestamp_mismatch() {
         "Ha",
         "2026-07-24T05:00:03",
     );
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let image = image(r"C:\elsewhere\repeated.fits", "Ha");
 
     assert!(matches!(
@@ -920,7 +920,7 @@ fn delayed_basename_fallback_rejects_a_timestamp_mismatch() {
 fn delayed_metadata_suffix_uses_header_matched_paths_across_roots() {
     let temp = tempfile::tempdir().unwrap();
     let (ctx, roots) = context_with_roots(&temp, &["images-a", "images-b"]);
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let first = roots[0].join("rig/night/repeated.fits");
     let second = roots[1].join("rig/night/repeated.fits");
     write_fits(&first, "OIII", "2026-07-24T05:00:00");
@@ -953,7 +953,7 @@ fn delayed_basename_fallback_prefers_exposure_start_over_acquired_date() {
     let (ctx, image_root) = context(&temp);
     let expected = image_root.join("archive/repeated.fits");
     write_fits(&expected, "Ha", "2026-07-24T05:00:00");
-    ctx.get_directory_tree().unwrap();
+    psf_guard_catalog::refresh::directory_tree(&ctx).unwrap();
     let mut image = image(r"C:\elsewhere\repeated.fits", "Ha");
     image.acquired_date = Some(CAPTURE_TIME + 3_600);
 

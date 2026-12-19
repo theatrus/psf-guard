@@ -328,7 +328,7 @@ pub async fn add_database_route(
 
     // Kick a background refresh for the newly-registered DB so file/dir caches
     // populate without the user having to refresh manually.
-    let _ = ctx.ensure_cache_available();
+    let _ = psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
     // Grade its calibration frames and judge its projects, as at start, and
     // measure the flats it has not measured.
     psf_guard_calibration::quality::request(&state, &ctx.key());
@@ -416,7 +416,7 @@ pub async fn update_database_route(
         &new_ctx,
     )?;
 
-    let _ = new_ctx.ensure_cache_available();
+    let _ = psf_guard_catalog::refresh::ensure_cache_available(&*new_ctx);
     // Lights may be found elsewhere, or found at last.
     if previous_entry.image_dirs != entry.image_dirs {
         psf_guard_calibration::health::request(&state, &new_ctx.key());

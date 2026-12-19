@@ -231,7 +231,7 @@ pub(crate) fn run_import(
 
     // New rows reference files the DB-based file cache hasn't seen; kick
     // the normal background refresh so the UI resolves them promptly.
-    let _ = ctx.ensure_cache_available();
+    let _ = psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
 
     // New calibration frames are graded before a stack or an export relies
     // on them; with none to measure this regrades the library. The flat

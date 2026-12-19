@@ -569,8 +569,8 @@ pub(crate) fn after_change(
         }
     }
     context.files.file_check_cache.write().unwrap().clear();
-    let _ = context.force_directory_tree_refresh();
-    if let Err(error) = context.refresh_organization_navigation(conn) {
+    let _ = psf_guard_catalog::refresh::force_directory_tree_refresh(context);
+    if let Err(error) = context.files.refresh_organization_navigation(conn) {
         tracing::warn!(db = %context.id, "Reject removal succeeded but navigation refresh failed: {error}");
     }
 }

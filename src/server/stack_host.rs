@@ -327,7 +327,7 @@ impl StackCatalog for DatabaseContext {
         psf_guard_catalog::frame_files::find_fits_file(self, image, target_name, filename)
     }
     fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
-        self.get_directory_tree()
+        psf_guard_catalog::refresh::directory_tree(self)
     }
     fn exposure_groups(
         &self,
@@ -373,6 +373,36 @@ impl StackCatalog for DatabaseContext {
     }
 }
 
+impl psf_guard_catalog::refresh::CatalogRefresh for DatabaseContext {
+    fn queue_refresh(&self, refresh: psf_guard_catalog::refresh::Refresh) -> bool {
+        let Some(state) = self.server.server() else {
+            return false;
+        };
+        crate::server::catalog_refresh::request(&state, self, refresh);
+        true
+    }
+
+    fn tree_published(
+        &self,
+        tree: &Arc<psf_stacking::directory_tree::DirectoryTree>,
+        build: psf_guard_catalog::refresh::TreeBuild,
+    ) {
+        let Some(state) = self.server.server() else {
+            return;
+        };
+        if build == psf_guard_catalog::refresh::TreeBuild::OnDemand {
+            crate::server::catalog_upkeep::tree_published(
+                &state,
+                &self.key(),
+                Arc::clone(tree),
+                self.settings.pair_calibrated_copies.clone(),
+                Arc::clone(&self.jobs.image_import_mutex),
+            );
+        }
+        psf_guard_calibration::health::tree_published(&state, &self.key());
+    }
+}
+
 impl psf_guard_catalog::files::FileCatalog for DatabaseContext {
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
         &self.catalog
@@ -381,7 +411,7 @@ impl psf_guard_catalog::files::FileCatalog for DatabaseContext {
         &self.files
     }
     fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
-        self.get_directory_tree()
+        psf_guard_catalog::refresh::directory_tree(self)
     }
 }
 
@@ -415,7 +445,7 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
         self.files.register_remote_image_arrivals(&arrivals);
     }
     fn ensure_cache_available(&self) {
-        let _ = crate::server::database_context::DatabaseContext::ensure_cache_available(self);
+        let _ = psf_guard_catalog::refresh::ensure_cache_available(self);
     }
     fn clear_directory_tree_cache(&self) {
         self.files.clear_directory_tree_cache(&self.id);

@@ -372,8 +372,8 @@ pub(crate) fn after_removal(
         psf_guard_stack_preview::forget_project_stacks(context, id);
     }
     context.files.file_check_cache.write().unwrap().clear();
-    let _ = context.force_directory_tree_refresh();
-    if let Err(error) = context.refresh_organization_navigation(conn) {
+    let _ = psf_guard_catalog::refresh::force_directory_tree_refresh(context);
+    if let Err(error) = context.files.refresh_organization_navigation(conn) {
         tracing::warn!(db = %context.id, "Deleted a project but navigation refresh failed: {error}");
     }
 }

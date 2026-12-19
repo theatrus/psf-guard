@@ -581,7 +581,7 @@ async fn run_server_internal(
 
     // Kick off a background cache refresh for every configured database.
     for ctx in state.all_databases() {
-        let status = ctx.ensure_cache_available();
+        let status = psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
         match status {
             psf_guard_catalog::files::RefreshStatus::InProgressWait
             | psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {

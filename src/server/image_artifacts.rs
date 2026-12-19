@@ -185,8 +185,7 @@ pub(crate) fn resolve_copy(
     }
     .filter(|record| record.acquired_image_guid == guid)
     .ok_or(AppError::NotFound)?;
-    let tree = ctx
-        .get_directory_tree()
+    let tree = psf_guard_catalog::refresh::directory_tree(ctx)
         .map_err(|error| AppError::InternalError(format!("listing image folders: {error:#}")))?;
     let path = tree
         .find_file(&record.file_name)

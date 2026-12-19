@@ -8,7 +8,7 @@ pub async fn refresh_file_cache(
     tracing::info!("Manual cache refresh requested");
 
     // Check current refresh status; the refresh is this person's.
-    let refresh_status = ctx.request_cache_refresh();
+    let refresh_status = psf_guard_catalog::refresh::request_cache_refresh(&*ctx);
 
     match refresh_status {
         psf_guard_catalog::files::RefreshStatus::InProgressWait
@@ -49,7 +49,7 @@ pub async fn refresh_file_cache(
             }
 
             // Now start refresh, as this person's
-            let refresh_status = ctx.request_cache_refresh();
+            let refresh_status = psf_guard_catalog::refresh::request_cache_refresh(&*ctx);
             if matches!(
                 refresh_status,
                 psf_guard_catalog::files::RefreshStatus::InProgressWait
@@ -170,7 +170,7 @@ pub async fn refresh_directory_tree_cache(
     tracing::info!("Directory tree cache refresh requested via singleton system");
 
     // Force directory tree refresh via singleton system (non-blocking)
-    let refresh_status = ctx.force_directory_tree_refresh();
+    let refresh_status = psf_guard_catalog::refresh::force_directory_tree_refresh(&*ctx);
 
     match refresh_status {
         psf_guard_catalog::files::RefreshStatus::InProgressWait

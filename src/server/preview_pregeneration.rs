@@ -373,7 +373,7 @@ fn pending_images(
     let tree = if missing.is_empty() {
         None
     } else {
-        ctx.get_directory_tree().ok()
+        psf_guard_catalog::refresh::directory_tree(ctx).ok()
     };
     let mut pending = Vec::new();
     let mut still_missing = std::collections::HashMap::new();
@@ -533,7 +533,7 @@ fn needs_writing(path: &std::path::Path, expiry: Duration) -> bool {
 /// directory tree without reading pixels. `None` when no frame resolves;
 /// the budget then counts cores only.
 fn probe_frame_pixels(ctx: &DatabaseContext, pending: &[Pending]) -> Option<usize> {
-    let tree = ctx.get_directory_tree().ok()?;
+    let tree = psf_guard_catalog::refresh::directory_tree(ctx).ok()?;
     pending.iter().find_map(|image| {
         tree.find_file_first(&image.file_only)
             .and_then(|path| psf_stacking::concurrency::probe_frame_pixels(path))

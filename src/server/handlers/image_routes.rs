@@ -431,7 +431,7 @@ pub(super) async fn image_copies_on_disk(
         if records.is_empty() {
             return Ok(Vec::new());
         }
-        let tree = ctx.get_directory_tree().map_err(|error| {
+        let tree = psf_guard_catalog::refresh::directory_tree(&*ctx).map_err(|error| {
             AppError::InternalError(format!("listing image folders: {error:#}"))
         })?;
         Ok(records

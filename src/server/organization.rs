@@ -292,7 +292,7 @@ fn after_apply(
     operation: &OrganizationOperation,
     result: &OrganizationResult,
 ) {
-    if let Err(error) = context.refresh_organization_navigation(conn) {
+    if let Err(error) = context.files.refresh_organization_navigation(conn) {
         tracing::warn!(db = %context.id, "Organization succeeded but navigation refresh failed: {error}");
     }
     if let OrganizationOperation::MergeTargets {
