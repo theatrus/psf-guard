@@ -2226,7 +2226,11 @@ fn apply_source_deletions(
             }));
             continue;
         }
-        let rejects = project_removal::restorable_rejects(tx, id)?;
+        // An id beyond i32 names no Target Scheduler project, so no rejects.
+        let rejects = match i32::try_from(id) {
+            Ok(id) => project_removal::restorable_rejects(tx, psf_stacking::ids::ProjectId(id))?,
+            Err(_) => 0,
+        };
         if rejects > 0 {
             changes.push(keep(format!(
                 "it has {} here that Restore can bring back",

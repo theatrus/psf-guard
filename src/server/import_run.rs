@@ -498,7 +498,9 @@ pub(crate) fn fill_missing_star_metadata(
         let db = Database::new(&transaction);
         let mut filled = 0usize;
         for (image_id, expected, updated, expected_mapped_source) in &patches {
-            if mapped_sources.quality_revision(*image_id) != expected_mapped_source.as_deref() {
+            if mapped_sources.quality_revision(psf_stacking::ids::ImageId(*image_id))
+                != expected_mapped_source.as_deref()
+            {
                 continue;
             }
             match db.update_image_metadata_if_unchanged(*image_id, expected, updated) {

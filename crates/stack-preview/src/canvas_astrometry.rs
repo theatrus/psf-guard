@@ -26,7 +26,7 @@ fn cache_dir(path: &Path) -> PathBuf {
 fn read(path: &Path) -> Option<AstrometryAnalysis> {
     let bytes = std::fs::read(psf_guard_quality::astrometry::persisted_analysis_path(
         &cache_dir(path),
-        CANVAS_ID,
+        psf_stacking::ids::ImageId(CANVAS_ID),
     ))
     .ok()?;
     let analysis: AstrometryAnalysis = serde_json::from_slice(&bytes).ok()?;
@@ -79,8 +79,10 @@ pub(super) fn ensure(astrometry: &AstrometryContext, path: &Path) -> Result<bool
         return Ok(false);
     }
     let analysis = astrometry.solve_image_for_quality(CANVAS_ID, path, None)?;
-    let destination =
-        psf_guard_quality::astrometry::persisted_analysis_path(&cache_dir(path), CANVAS_ID);
+    let destination = psf_guard_quality::astrometry::persisted_analysis_path(
+        &cache_dir(path),
+        psf_stacking::ids::ImageId(CANVAS_ID),
+    );
     // Unlike the acquisition evidence cache, this artifact-local record also
     // keeps operational errors so the calibration can explain a failed solve.
     write_json_atomic(&destination, &analysis)?;
@@ -151,7 +153,10 @@ pub(super) mod tests {
             blind_index: None,
         });
         write_json_atomic(
-            &psf_guard_quality::astrometry::persisted_analysis_path(&cache_dir(path), CANVAS_ID),
+            &psf_guard_quality::astrometry::persisted_analysis_path(
+                &cache_dir(path),
+                psf_stacking::ids::ImageId(CANVAS_ID),
+            ),
             &analysis,
         )
         .unwrap();
@@ -165,8 +170,10 @@ pub(super) mod tests {
         seiza_stacking::write_processed_image_fits_f32(&path, &image, &[], &[]).unwrap();
         save_pixel_solution(&path);
         assert!(solution(&path).is_some());
-        let cached_path =
-            psf_guard_quality::astrometry::persisted_analysis_path(&cache_dir(&path), CANVAS_ID);
+        let cached_path = psf_guard_quality::astrometry::persisted_analysis_path(
+            &cache_dir(&path),
+            psf_stacking::ids::ImageId(CANVAS_ID),
+        );
         let mut cached = read(&path).unwrap();
         cached.mode = Some(AstrometrySolveMode::EmbeddedWcs);
         write_json_atomic(&cached_path, &cached).unwrap();

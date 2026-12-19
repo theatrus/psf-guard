@@ -10,7 +10,7 @@ pub enum Error {
     Database(#[from] rusqlite::Error),
     /// The catalog has no target with this id.
     #[error("target {0} not found")]
-    TargetNotFound(i32),
+    TargetNotFound(psf_stacking::ids::TargetId),
     /// A stop request ended the work before it changed anything.
     #[error("Stopped")]
     Stopped,
@@ -40,7 +40,7 @@ mod tests {
     #[test]
     fn a_missing_target_answers_not_found_and_a_query_failure_a_database_error() {
         assert!(matches!(
-            AppError::from(Error::TargetNotFound(7)),
+            AppError::from(Error::TargetNotFound(psf_stacking::ids::TargetId(7))),
             AppError::NotFound
         ));
         let failure = rusqlite::Error::InvalidQuery;

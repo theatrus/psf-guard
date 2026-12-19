@@ -401,7 +401,7 @@ fn a_deletion_counts_only_for_frames_removed_before_it() {
     let conn = catalog();
     delete(&conn, 1);
     assert!(
-        project_removed_since(&conn, 1, NOW - 10).unwrap(),
+        project_removed_since(&conn, psf_stacking::ids::ProjectId(1), NOW - 10).unwrap(),
         "the row is gone"
     );
     conn.execute(
@@ -409,10 +409,10 @@ fn a_deletion_counts_only_for_frames_removed_before_it() {
         [],
     )
     .unwrap();
-    assert!(project_removed_since(&conn, 1, NOW - 10).unwrap());
-    assert!(project_removed_since(&conn, 1, NOW).unwrap());
-    assert!(!project_removed_since(&conn, 1, NOW + 10).unwrap());
-    assert!(!project_removed_since(&conn, 2, NOW - 10).unwrap());
+    assert!(project_removed_since(&conn, psf_stacking::ids::ProjectId(1), NOW - 10).unwrap());
+    assert!(project_removed_since(&conn, psf_stacking::ids::ProjectId(1), NOW).unwrap());
+    assert!(!project_removed_since(&conn, psf_stacking::ids::ProjectId(1), NOW + 10).unwrap());
+    assert!(!project_removed_since(&conn, psf_stacking::ids::ProjectId(2), NOW - 10).unwrap());
 }
 
 /// A table from before syncs recorded leaving a project out gains the
