@@ -514,11 +514,20 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       `stack_preview/sky.rs`; a project's mosaic panels moved into the
       planner crate; and the outside stacking run's request and queue
       entries moved beside its export options. Taking a run's masters in
-      as stacks is served from the run's module. Still to move:
-      - the preview queue's job (`GenJob`), the catalog lookup the
-        routes use (`DatabaseLookup`) and the saved Studio picture
-        response;
-      - the routes, which take `State<Arc<AppState>>` and `DbContext`;
+      as stacks is served from the run's module. Later on 2026-12-19 the
+      routes stopped naming the server: they find their catalog through
+      `RouteCatalog`, which looks up the `{db_id}` slug with
+      `StackHost::catalog`; a master's preview is a `MasterPreview` the
+      host turns into a queue job; the batch status response is in core;
+      and a save that another save beat answers through the API crate's
+      `changed_response`. Outside its tests, `stack_preview` names no
+      server module. The crate split is next. About 34,500 of its 62,300
+      lines are tests, and 22 test files build the server's state
+      (`AppState::new_for_test`, `DatabaseContext::new_for_test`). The
+      new crate needs a test host and a test catalog that implement
+      `StackHost` and `StackCatalog` from core parts, with defaults for
+      the server-only methods (outside stacking runs, the Studio home and
+      the default color setup).
       On 2026-12-19 the re-exports that kept old paths working were
       removed: the root crate's lists of core, `psf-stacking`,
       `psf-studio-core` and planner modules, core's own lists, and the

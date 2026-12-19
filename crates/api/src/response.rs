@@ -60,6 +60,24 @@ pub enum ApiErrorCode {
     RigMode,
 }
 
+/// 409 Conflict for a change that another change beat: the message says
+/// what happened, and `data` is the record as it is now, so the page can
+/// show it.
+pub fn changed_response<T: Serialize>(message: String, data: T) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    (
+        axum::http::StatusCode::CONFLICT,
+        axum::Json(ApiResponse {
+            success: false,
+            error: Some(message),
+            data: Some(data),
+            status: None,
+            code: Some(ApiErrorCode::Changed),
+        }),
+    )
+        .into_response()
+}
+
 impl<T> ApiResponse<T> {
     pub fn success(data: T) -> Self {
         Self {

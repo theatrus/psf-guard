@@ -208,6 +208,10 @@ fn server() -> Server {
         .insert("rig".into(), Arc::new(context));
     let app = Router::new()
         .route(
+            "/api/db/{db_id}/projects/{project_id}/stack-previews/latest",
+            get(psf_guard::server::stack_preview::get_latest_stack_previews::<AppState>),
+        )
+        .route(
             "/api/db/{db_id}/calibrations/frames",
             get(calibration_browser::list_frames),
         )
@@ -809,4 +813,27 @@ async fn a_frame_recorded_outside_the_databases_folders_reads_as_missing() {
     let missing = get_json(&server.app, &format!("{BASE}/frames?missing=true")).await;
     assert_eq!(missing["total"], 1);
     assert_eq!(missing["frames"][0]["frame_uuid"], bias.as_str());
+}
+
+/// A stack route finds its catalog by the slug in its path, and answers
+/// 404 for a slug no open catalog has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stack_route_finds_its_catalog_by_slug() {
+    let server = server();
+    let known = call(
+        &server.app,
+        "GET",
+        "/api/db/rig/projects/1/stack-previews/latest",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(known.status, StatusCode::OK);
+    let unknown = call(
+        &server.app,
+        "GET",
+        "/api/db/no-such-catalog/projects/1/stack-previews/latest",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
 }

@@ -1435,7 +1435,7 @@ mod tests {
     /// The route saves the mode, queues the split and answers at once.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_modes_route_answers_202_and_refuses_an_unknown_filter() {
-        use crate::server::extract::DbContext;
+        use crate::server::stack_preview::catalog::RouteCatalog;
         use psf_guard_api::error::AppError;
         let (_temp, state, ctx, cards) = fixture();
         let request = |filter: &str| {
@@ -1460,7 +1460,9 @@ mod tests {
         is_held.recv().unwrap();
         let (code, Json(answer)) = super::super::set_osc_mode(
             State(Arc::clone(&state)),
-            DbContext(Arc::clone(&ctx)),
+            RouteCatalog(
+                Arc::clone(&ctx) as Arc<dyn crate::server::stack_preview::catalog::StackCatalog>
+            ),
             RoutePath(("test".to_string(), 1)),
             request("L-eXtreme"),
         )
@@ -1485,7 +1487,9 @@ mod tests {
 
         let refused = super::super::set_osc_mode(
             State(Arc::clone(&state)),
-            DbContext(Arc::clone(&ctx)),
+            RouteCatalog(
+                Arc::clone(&ctx) as Arc<dyn crate::server::stack_preview::catalog::StackCatalog>
+            ),
             RoutePath(("test".to_string(), 1)),
             request("L-Ultimate"),
         )

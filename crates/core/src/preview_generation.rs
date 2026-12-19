@@ -25,6 +25,12 @@ pub struct GenerationStatus {
     pub error: Option<String>,
 }
 
+/// The statuses a batch request asked for, parallel to its requests.
+#[derive(Debug, Serialize)]
+pub struct GenerationStatusBatch {
+    pub statuses: Vec<GenerationStatus>,
+}
+
 impl GenerationStatus {
     pub fn ready() -> Self {
         Self {

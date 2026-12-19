@@ -30,7 +30,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::server::extract::DbContext;
+use crate::server::stack_preview::catalog::RouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_stacking::db::Database;
@@ -205,7 +205,7 @@ impl<S: StackHost> StackPreviewManager<S> {
 
 pub async fn start_mono_artifact_search<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
     Json(request): Json<ArtifactSearchRequest>,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
@@ -254,7 +254,7 @@ pub async fn start_mono_artifact_search<S: StackHost>(
 
 pub async fn start_color_artifact_search<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, job_id)): Path<(String, String)>,
     Json(request): Json<ArtifactSearchRequest>,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
@@ -283,7 +283,7 @@ pub async fn start_color_artifact_search<S: StackHost>(
 
 pub async fn get_artifact_search<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, search_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
     validate_search_id(&search_id)?;
@@ -297,7 +297,7 @@ pub async fn get_artifact_search<S: StackHost>(
 
 pub async fn get_artifact_crop<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, search_id, image_id)): Path<(String, String, i32)>,
 ) -> Result<Response, AppError> {
     validate_search_id(&search_id)?;
@@ -327,7 +327,7 @@ pub async fn get_artifact_crop<S: StackHost>(
 
 fn start_prepared_search<S: StackHost>(
     state: Arc<S>,
-    ctx: &DbContext,
+    ctx: &RouteCatalog,
     prepared: PreparedSearch,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
     if let Some(mut existing) = state
@@ -371,7 +371,7 @@ fn start_prepared_search<S: StackHost>(
     Ok(Json(ApiResponse::success(response)))
 }
 
-fn refresh_result_grades(ctx: &DbContext, job: &mut ArtifactSearchJob) -> Result<(), AppError> {
+fn refresh_result_grades(ctx: &RouteCatalog, job: &mut ArtifactSearchJob) -> Result<(), AppError> {
     if job.state != ArtifactSearchState::Completed || job.results.is_empty() {
         return Ok(());
     }
@@ -380,7 +380,7 @@ fn refresh_result_grades(ctx: &DbContext, job: &mut ArtifactSearchJob) -> Result
         .iter()
         .map(|result| result.image_id)
         .collect::<Vec<_>>();
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
     let grades = Database::new(&conn)
         .get_images_by_ids(&image_ids)
@@ -398,7 +398,7 @@ fn refresh_result_grades(ctx: &DbContext, job: &mut ArtifactSearchJob) -> Result
 
 fn load_stack_job<S: StackHost>(
     state: &Arc<S>,
-    ctx: &DbContext,
+    ctx: &RouteCatalog,
     job_id: &str,
 ) -> Result<StackPreviewJob, AppError> {
     if let Some(job) = state.stack_previews().get(job_id) {
@@ -415,7 +415,7 @@ fn load_stack_job<S: StackHost>(
 
 fn load_color_job<S: StackHost>(
     state: &Arc<S>,
-    ctx: &DbContext,
+    ctx: &RouteCatalog,
     job_id: &str,
 ) -> Result<StackColorJob, AppError> {
     state
@@ -429,7 +429,7 @@ fn load_color_job<S: StackHost>(
 
 fn load_color_stack_sources<S: StackHost>(
     state: &Arc<S>,
-    ctx: &DbContext,
+    ctx: &RouteCatalog,
     color_job: &StackColorJob,
 ) -> Result<Vec<StackSearchGroup>, AppError> {
     color_job
@@ -1432,7 +1432,7 @@ fn artifact_crop_path(stack_root: &FsPath, search_id: &str, image_id: i32) -> Pa
 
 fn load_artifact_job<S: StackHost>(
     state: &Arc<S>,
-    ctx: &DbContext,
+    ctx: &RouteCatalog,
     search_id: &str,
 ) -> Result<ArtifactSearchJob, AppError> {
     if let Some(job) = state.stack_previews().get_artifact_search(search_id) {

@@ -755,7 +755,7 @@ fn artifact_job<S: StackHost>(
 
 pub(super) async fn artifact<S: StackHost>(
     state: &Arc<S>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     job_id: String,
     role: String,
     kind: String,

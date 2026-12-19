@@ -135,7 +135,7 @@ macro_rules! forward_stack_catalog {
 }
 
 forward_stack_catalog!(@generic T, Arc<T>, this => (**this));
-forward_stack_catalog!(crate::server::extract::DbContext, this => (*this.0));
+forward_stack_catalog!(RouteCatalog, this => (*this.0));
 
 /// The file of frame `image_id` for plate solving, and its target's
 /// coordinates when the catalog knows them.
@@ -163,4 +163,52 @@ pub async fn resolve_astrometry_input(
         ))
     })??;
     Ok((fits_path, expected_target))
+}
+
+/// The catalog a stack-preview route names in its `{db_id}` path segment.
+/// The route answers 404 when no open catalog has that slug, and 400 when
+/// the route was mounted without a `{db_id}` segment.
+pub struct RouteCatalog(pub Arc<dyn StackCatalog>);
+
+impl RouteCatalog {
+    /// The catalog, for work that outlives the request.
+    pub fn stack_catalog(&self) -> Arc<dyn StackCatalog> {
+        Arc::clone(&self.0)
+    }
+}
+
+impl std::ops::Deref for RouteCatalog {
+    type Target = dyn StackCatalog;
+    fn deref(&self) -> &Self::Target {
+        &*self.0
+    }
+}
+
+impl<S> axum::extract::FromRequestParts<Arc<S>> for RouteCatalog
+where
+    S: super::host::StackHost + Send + Sync,
+{
+    type Rejection = (axum::http::StatusCode, String);
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &Arc<S>,
+    ) -> Result<Self, Self::Rejection> {
+        use axum::http::StatusCode;
+        let raw = axum::extract::RawPathParams::from_request_parts(parts, state)
+            .await
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+        let db_id = raw
+            .iter()
+            .find(|(key, _)| *key == "db_id")
+            .map(|(_, value)| value.to_string())
+            .ok_or((
+                StatusCode::BAD_REQUEST,
+                "route is missing required {db_id} segment".to_string(),
+            ))?;
+        state
+            .catalog(&db_id)
+            .map(RouteCatalog)
+            .ok_or((StatusCode::NOT_FOUND, format!("unknown database: {db_id}")))
+    }
 }

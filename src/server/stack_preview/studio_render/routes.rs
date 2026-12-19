@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use super::picture::{Draft, ExportFormat, Output, PreviewSize, Wanted};
 use super::{Asked, RenderStatus, Request, StatusQuery};
-use crate::server::extract::DbContext;
+use crate::server::stack_preview::catalog::RouteCatalog;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
@@ -235,7 +235,7 @@ async fn serve(
 /// `GET /studio-documents/{id}/render`
 pub async fn render_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<RenderQuery>,
@@ -277,7 +277,7 @@ pub async fn render_route<S: StackHost>(
 /// `GET /studio-documents/{id}/render/status`
 pub async fn render_status_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<RenderQuery>,
@@ -475,7 +475,7 @@ fn batch_status<S: StackHost>(
 /// to a reader. At most [`MAX_STATUS_REQUESTS`] pictures a call.
 pub async fn render_status_batch_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
     Json(body): Json<StatusBatch>,
 ) -> Result<Json<ApiResponse<BatchStatuses>>, AppError> {
@@ -523,7 +523,7 @@ pub struct DraftAnswer {
 /// is read with `GET …/render?draft=`.
 pub async fn render_draft_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Json(body): Json<DraftRender>,
@@ -613,7 +613,7 @@ fn export_answer(status: RenderStatus, format: ExportFormat) -> Response {
 /// with the reason.
 pub async fn export_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Json(body): Json<ExportRequest>,
@@ -667,7 +667,7 @@ pub async fn export_route<S: StackHost>(
 /// lists it for the revision.
 pub async fn export_status_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<ExportRequest>,
@@ -705,7 +705,7 @@ pub async fn export_status_route<S: StackHost>(
 /// rendered. Not found until then: the export is asked for with a POST.
 pub async fn export_file_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<ExportRequest>,
 ) -> Result<Response, AppError> {

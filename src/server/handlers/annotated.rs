@@ -2,6 +2,7 @@
 //! path like previews.
 
 use super::*;
+use psf_guard_core::preview_generation::GenerationStatusBatch;
 
 // Annotated (star-marked) image endpoint. Same async model as the preview:
 // cache hit → 200 PNG; miss → enqueue on the interactive queue and 202.
@@ -129,12 +130,6 @@ pub struct GenStatusItem {
 #[derive(Debug, Deserialize)]
 pub struct GenerationStatusRequest {
     pub requests: Vec<GenStatusItem>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct GenerationStatusBatch {
-    /// Parallel to the request's `requests`.
-    pub statuses: Vec<psf_guard_core::preview_generation::GenerationStatus>,
 }
 
 pub(super) const MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH: usize = 8;

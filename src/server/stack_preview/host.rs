@@ -8,7 +8,6 @@ use std::sync::Arc;
 /// The server, as stack previews see it.
 pub trait StackHost:
     Sized
-    + crate::server::extract::DatabaseLookup
     + psf_guard_core::job_line::LineHost
     + psf_guard_core::host::ComputeBudget
     + psf_guard_core::host::ServerSettings
@@ -69,6 +68,17 @@ pub trait StackHost:
     fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>>;
     /// The open catalog with slug `id`.
     fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>>;
-    /// Queues an image preview to be drawn.
-    fn enqueue_preview(self: &Arc<Self>, job: crate::server::preview_queue::GenJob);
+    /// Queues a calibration master's preview to be drawn.
+    fn queue_master_preview(self: &Arc<Self>, preview: MasterPreview);
+}
+
+/// A calibration master's preview to draw: the master's file, where its
+/// PNG goes and the display stretch.
+#[derive(Debug, Clone)]
+pub struct MasterPreview {
+    pub fits_path: std::path::PathBuf,
+    pub cache_path: std::path::PathBuf,
+    pub midtone: f64,
+    pub shadow: f64,
+    pub max_dimensions: Option<(u32, u32)>,
 }

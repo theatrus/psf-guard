@@ -18,7 +18,7 @@ use super::*;
 /// client follows through `replaced_by` once it is prepared.
 pub async fn start_stack_previews<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<StackPreviewJob>>), AppError> {
@@ -43,7 +43,7 @@ pub async fn start_stack_previews<S: StackHost>(
 /// one build being prepared, whose `replaced_by` names the channel builds.
 pub async fn start_stack_preview_channels<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<Vec<StackPreviewJob>>>), AppError> {
