@@ -8,6 +8,11 @@
 //! background workers. Before each batch the pass waits while a person's
 //! work runs, and the pass ends when the cache volume nears its limit.
 //!
+//! A frame whose file is not below the catalog's image folders counts once:
+//! the pass remembers it, later passes skip it until the folder index lists
+//! its file name, and the server logs how many frames have no file when
+//! that number changes.
+//!
 //! The header lists a pass that has previews to write. Pause ends the pass
 //! after its current batch, and no further pass runs for that catalog until
 //! Resume or until the server restarts. Resume starts a new pass, which
@@ -44,11 +49,16 @@ const POLL: Duration = Duration::from_millis(500);
 const ANNOTATED_SIZE: &str = "screen";
 const ANNOTATED_MAX_STARS: usize = 1000;
 
-/// A catalog's pending pass.
+/// A catalog's pending pass, and what its passes found.
 #[derive(Default)]
 pub(crate) struct Queue {
     /// A pass waits to run.
     pending: bool,
+    /// The frames whose file a pass did not find, by image id, with the
+    /// file name the folder index must list before a pass tries again.
+    missing: std::collections::HashMap<i32, String>,
+    /// How many frames had no file when the server last logged it.
+    missing_logged: usize,
 }
 
 /// Where a catalog's pre-generation stands, for the header.
@@ -65,6 +75,9 @@ pub struct PregenerationStatus {
     pub written: usize,
     /// Previews that could not be written.
     pub failed: usize,
+    /// Frames whose file is not below the image folders. Their previews
+    /// are not counted in `total` or `failed`.
+    pub missing: usize,
     /// The person's work the pass waits for, if it waits.
     pub waiting_for: Option<String>,
 }
@@ -170,9 +183,11 @@ fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
     let Some(ctx) = state.database_with_key(catalog) else {
         return;
     };
+    let missing = job.queue().missing.len();
     job.update(|status| {
         *status = PregenerationStatus {
             active: true,
+            missing,
             ..Default::default()
         }
     });
@@ -193,6 +208,7 @@ fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
         }
         Err(error) => tracing::error!("Preview pre-generation failed (db={}): {error:#}", ctx.id),
     }
+    report_missing(&ctx, job);
     // Paused: a new pass runs at Resume and skips the previews written.
     if stop.requested() && !state.shutdown.is_stopping() {
         job.queue().pending = true;
@@ -218,7 +234,12 @@ fn run(
         );
         return Ok(());
     }
-    let pending = pending_images(state, ctx)?;
+    let remembered = job.queue().missing.clone();
+    let listed = pending_images(state, ctx, &remembered)?;
+    let missing = listed.still_missing.len();
+    job.queue().missing = listed.still_missing;
+    job.update(|status| status.missing = missing);
+    let pending = listed.pending;
     if pending.is_empty() {
         return Ok(());
     }
@@ -271,12 +292,24 @@ fn run(
                 })
                 .collect()
         });
+        {
+            let mut queue = job.queue();
+            for (image, rendered) in batch.iter().zip(&rendered) {
+                if rendered.as_ref().is_some_and(|rendered| rendered.missing) {
+                    queue
+                        .missing
+                        .insert(image.image_id, image.file_only.clone());
+                }
+            }
+        }
+        let missing = job.queue().missing.len();
         job.update(|status| {
             for image in rendered.iter().flatten() {
                 status.done += 1;
                 status.written += image.written;
                 status.failed += image.failed;
             }
+            status.missing = missing;
         });
         // Images that stepped aside go first in the next batch.
         for (image, rendered) in batch.into_iter().zip(rendered).rev() {
@@ -313,29 +346,86 @@ struct Pending {
     target_name: String,
 }
 
+/// What a pass lists: the images to write previews for, and the frames an
+/// earlier pass found no file for that are still not in the folder index.
+struct Listed {
+    pending: Vec<Pending>,
+    still_missing: std::collections::HashMap<i32, String>,
+}
+
 /// The catalog's images whose enabled previews are missing or older than
-/// the cache expiry.
-fn pending_images(state: &AppState, ctx: &DatabaseContext) -> anyhow::Result<Vec<Pending>> {
+/// the cache expiry. A frame in `missing` is left out while the folder
+/// index does not list its file name; a frame deleted from the catalog, or
+/// whose previews are written, is forgotten.
+fn pending_images(
+    state: &AppState,
+    ctx: &DatabaseContext,
+    missing: &std::collections::HashMap<i32, String>,
+) -> anyhow::Result<Listed> {
     // `with_db` reopens the connection when the scheduler database was
     // replaced under it, so a pass after a replacement still runs.
     let images = ctx.with_db(|db| {
         db.query_images(None, None, None, None)
             .context("listing images for preview pre-generation")
     })?;
+    // Only frames an earlier pass missed need the index, so a pass with
+    // none builds no index.
+    let tree = if missing.is_empty() {
+        None
+    } else {
+        ctx.get_directory_tree().ok()
+    };
     let mut pending = Vec::new();
+    let mut still_missing = std::collections::HashMap::new();
     for (image, _project, target_name) in images {
         let Some(file_only) = file_name(&image) else {
             continue;
         };
-        if !previews_to_write(state, ctx, &image, &file_only)?.is_empty() {
-            pending.push(Pending {
-                image_id: image.id,
-                file_only,
-                target_name,
-            });
+        if previews_to_write(state, ctx, &image, &file_only)?.is_empty() {
+            continue;
         }
+        if missing.contains_key(&image.id)
+            && !tree
+                .as_ref()
+                .is_some_and(|tree| tree.find_file(&file_only).is_some())
+        {
+            still_missing.insert(image.id, file_only);
+            continue;
+        }
+        pending.push(Pending {
+            image_id: image.id,
+            file_only,
+            target_name,
+        });
     }
-    Ok(pending)
+    Ok(Listed {
+        pending,
+        still_missing,
+    })
+}
+
+/// Log how many of the catalog's frames have no file, when that number
+/// changed since the server last logged it.
+fn report_missing(ctx: &DatabaseContext, job: &Job) {
+    let mut queue = job.queue();
+    let missing = queue.missing.len();
+    if missing == queue.missing_logged {
+        return;
+    }
+    queue.missing_logged = missing;
+    if missing == 0 {
+        tracing::info!(
+            "Every frame with previews to write has a file again (db={})",
+            ctx.id
+        );
+    } else {
+        let frames = crate::server::job_text::plural(missing, "frame has", "frames have");
+        tracing::warn!(
+            "{missing} {frames} no file below the image folders (db={}). Pre-generation \
+             skips them until the folder index lists their files.",
+            ctx.id
+        );
+    }
 }
 
 /// The image's enabled previews that are missing or older than the cache
@@ -455,6 +545,8 @@ fn probe_frame_pixels(ctx: &DatabaseContext, pending: &[Pending]) -> Option<usiz
 struct Rendered {
     written: usize,
     failed: usize,
+    /// The frame's file is not below the image folders.
+    missing: bool,
 }
 
 /// The database rows of a batch's images, by id.
@@ -488,8 +580,8 @@ fn render(
                 ctx.id
             );
             return Rendered {
-                written: 0,
                 failed: 1,
+                ..Rendered::default()
             };
         }
     };
@@ -500,15 +592,27 @@ fn render(
         &image.file_only,
     ) {
         Ok(path) => path,
-        Err(error) => {
-            tracing::warn!(
-                "Pre-generation found no file for image {} (db={}): {error:?}",
+        // Counted, and logged once for the catalog by `report_missing`.
+        Err(psf_guard_api::error::AppError::NotFound) => {
+            tracing::debug!(
+                "Pre-generation found no file for image {} (db={})",
                 image.image_id,
                 ctx.id
             );
             return Rendered {
-                written: 0,
+                missing: true,
+                ..Rendered::default()
+            };
+        }
+        Err(error) => {
+            tracing::warn!(
+                "Pre-generation could not look up the file of image {} (db={}): {error:?}",
+                image.image_id,
+                ctx.id
+            );
+            return Rendered {
                 failed: previews.len(),
+                ..Rendered::default()
             };
         }
     };
