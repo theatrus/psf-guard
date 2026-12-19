@@ -1167,7 +1167,7 @@ pub(super) fn prepare_whole(
         let exposure_groups = ctx.exposure_groups(&conn, project_id, request.mosaic)?;
         let mosaic = if request.mosaic {
             Some(
-                crate::server::mosaic_scope::project_mosaic(&conn, project_id)?.ok_or_else(
+                psf_guard_director::mosaic_scope::project_mosaic(&conn, project_id)?.ok_or_else(
                     || AppError::BadRequest("This project has no mosaic panels".into()),
                 )?,
             )
