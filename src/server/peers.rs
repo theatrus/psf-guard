@@ -352,10 +352,12 @@ pub async fn sync_with_peer(
     // for the rigs it touched.
     let flats_before = if !request.dry_run && direction == RemoteDirection::Pull {
         let path = context.database_path.clone();
-        tokio::task::spawn_blocking(move || crate::server::flat_measure::rig_state_at(&path))
-            .await
-            .ok()
-            .flatten()
+        tokio::task::spawn_blocking(move || {
+            crate::server::flat_measure::rig_state_at(&crate::catalog::CatalogKey::of(&path))
+        })
+        .await
+        .ok()
+        .flatten()
     } else {
         None
     };
@@ -434,12 +436,12 @@ pub async fn sync_with_peer(
             crate::server::stack_preview::automatic::RefreshReason::Sync,
         );
         crate::server::quality_arrival::note_arrival(&state, &context.id);
-        crate::server::calibration_quality::request(&state, &context.database_path);
+        crate::server::calibration_quality::request(&state, &context.key());
         let (flat_state, path) = (Arc::clone(&state), context.database_path.clone());
         let _ = tokio::task::spawn_blocking(move || {
             crate::server::flat_measure::queue_change(
                 &flat_state,
-                &path,
+                &crate::catalog::CatalogKey::of(&path),
                 flats_before.as_ref(),
                 true,
             )

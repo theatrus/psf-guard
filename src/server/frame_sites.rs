@@ -183,7 +183,12 @@ impl CatalogWork for FrameSites {
     }
 
     fn run(state: &Arc<AppState>, path: &str, job: &Job, (): (), stop: &Stop) {
-        run_logged(state, path, job, stop);
+        run_logged(
+            state,
+            &crate::catalog::CatalogKey::from_registry(path),
+            job,
+            stop,
+        );
     }
 
     fn has_work(queue: &Queue) -> bool {
@@ -198,7 +203,7 @@ impl CatalogWork for FrameSites {
     }
 }
 
-fn job(state: &AppState, path: &str) -> Arc<Job> {
+fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.frame_sites.job(path)
 }
 
@@ -208,7 +213,7 @@ fn unix_at(at: Instant) -> i64 {
 }
 
 /// Where the frame-sites job stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &str) -> FrameSitesStatus {
+pub fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> FrameSitesStatus {
     let job = job(state, path);
     let mut status = job.status();
     let queue = job.queue();
@@ -246,17 +251,17 @@ pub fn label(done: usize, total: usize) -> String {
 }
 
 /// Read the sites of the catalog at `path`'s frames that have none yet.
-pub fn queue(state: &Arc<AppState>, path: &str) {
+pub fn queue(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
     request(state, path, Queue::add);
 }
 
 /// [`queue`] for the hourly watch: nothing while a retry waits, whose tries
 /// it leaves alone ([`Queue::nudge`]).
-pub fn nudge(state: &Arc<AppState>, path: &str) {
+pub fn nudge(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
     request(state, path, Queue::nudge);
 }
 
-fn request(state: &Arc<AppState>, path: &str, ask: fn(&mut Queue, Instant)) {
+fn request(state: &Arc<AppState>, path: &crate::catalog::CatalogKey, ask: fn(&mut Queue, Instant)) {
     if state.shutdown.is_stopping() {
         return;
     }
@@ -267,7 +272,7 @@ fn request(state: &Arc<AppState>, path: &str, ask: fn(&mut Queue, Instant)) {
         .request(state, path, |queue| ask(queue, Instant::now()));
 }
 
-fn run_logged(state: &Arc<AppState>, path: &str, job: &Job, stop: &Stop) {
+fn run_logged(state: &Arc<AppState>, path: &crate::catalog::CatalogKey, job: &Job, stop: &Stop) {
     job.update(|status| {
         *status = FrameSitesStatus {
             started_at: Some(chrono::Utc::now().timestamp()),
@@ -342,7 +347,7 @@ fn run_logged(state: &Arc<AppState>, path: &str, job: &Job, stop: &Stop) {
 
 fn run(
     state: &Arc<AppState>,
-    path: &str,
+    path: &crate::catalog::CatalogKey,
     job: &Job,
     stop: &Stop,
 ) -> anyhow::Result<SiteBackfillOutcome> {
@@ -359,7 +364,7 @@ fn run(
 
 fn run_on(
     state: &Arc<AppState>,
-    path: &str,
+    path: &crate::catalog::CatalogKey,
     job: &Job,
     stop: &Stop,
     conn: &Connection,
@@ -404,12 +409,12 @@ pub fn spawn_away_watch(state: &Arc<AppState>) {
         "away-frame watch",
         crate::schedule::Every::period(AWAY_WATCH),
         |state| async move {
-            let paths: Vec<String> = state
+            let paths: Vec<crate::catalog::CatalogKey> = state
                 .all_databases()
                 .into_iter()
-                .map(|ctx| ctx.database_path.clone())
+                .map(|ctx| ctx.key())
                 .collect();
-            let due: Vec<String> = tokio::task::spawn_blocking(move || {
+            let due: Vec<crate::catalog::CatalogKey> = tokio::task::spawn_blocking(move || {
                 paths
                     .into_iter()
                     .filter(|path| {
@@ -438,7 +443,7 @@ pub async fn get_status(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<FrameSitesStatus>> {
-    Json(ApiResponse::success(status(&state, &ctx.database_path)))
+    Json(ApiResponse::success(status(&state, &ctx.key())))
 }
 
 #[cfg(test)]

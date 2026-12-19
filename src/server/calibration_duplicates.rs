@@ -197,7 +197,7 @@ impl CatalogWork for Duplicates {
     }
 }
 
-fn job(state: &AppState, path: &str) -> Arc<Job> {
+fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.duplicates.job(path)
 }
 
@@ -243,7 +243,7 @@ fn now() -> i64 {
 }
 
 /// Where the duplicate check or repair stands for the catalog at `path`.
-pub fn status(state: &AppState, path: &str) -> DuplicateJobStatus {
+pub fn status(state: &AppState, path: &crate::catalog::CatalogKey) -> DuplicateJobStatus {
     let mut status = job(state, path).status();
     if status.state.is_empty() {
         status.state = "idle".into();
@@ -275,7 +275,7 @@ pub fn label(stage: Option<&str>, done: usize, total: usize) -> String {
 
 /// Stop: a check ends at its next file, a repair at its next exposure,
 /// rolled back whole.
-pub fn stop(state: &AppState, path: &str) -> DuplicateJobStatus {
+pub fn stop(state: &AppState, path: &crate::catalog::CatalogKey) -> DuplicateJobStatus {
     let job = job(state, path);
     job.stop(|queue| {
         // A run that is pending, and not started by the runner thread, is
@@ -346,7 +346,7 @@ fn catalog_revision(conn: &Connection) -> rusqlite::Result<String> {
     )
 }
 
-fn open_read_only(path: &str) -> rusqlite::Result<Connection> {
+fn open_read_only(path: &crate::catalog::CatalogKey) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -363,7 +363,7 @@ fn start(
     ctx: &Arc<DatabaseContext>,
     action: Action,
 ) -> Result<DuplicateJobStatus, AppError> {
-    let job = job(state, &ctx.database_path);
+    let job = job(state, &ctx.key());
     state
         .jobs
         .catalogs
@@ -412,7 +412,7 @@ fn start(
             queue.pending = Some((action, Arc::clone(ctx)));
             Ok(())
         })?;
-    Ok(status(state, &ctx.database_path))
+    Ok(status(state, &ctx.key()))
 }
 
 /// How a run ended short of its result.
@@ -527,7 +527,7 @@ fn plan(
     let _person = (priority == Priority::Interactive)
         .then(|| state.begin_named_interactive_job(waited_for("check")));
     let (snapshot, revision) = {
-        let conn = open_read_only(&ctx.database_path)?;
+        let conn = open_read_only(&ctx.key())?;
         let revision = catalog_revision(&conn)?;
         (calibration::duplicate_snapshot(&conn)?, revision)
     };
@@ -729,11 +729,11 @@ fn after_repair(state: &Arc<AppState>, ctx: &DatabaseContext, rigs: Vec<String>)
     let rigs = crate::calibration::flat_groups::job::Rigs::of(rigs);
     crate::server::flat_measure::queue(
         state,
-        &ctx.database_path,
+        &ctx.key(),
         crate::calibration::flat_groups::job::Scope::flats(rigs),
     );
-    crate::server::calibration_quality::request(state, &ctx.database_path);
-    crate::server::calibration_health::request(state, &ctx.database_path);
+    crate::server::calibration_quality::request(state, &ctx.key());
+    crate::server::calibration_health::request(state, &ctx.key());
 }
 
 /// GET /api/db/{db}/calibrations/duplicates — where the check or repair
@@ -742,13 +742,13 @@ pub async fn get_duplicates(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<DuplicateJobStatus>> {
-    let mut status = status(&state, &ctx.database_path);
+    let mut status = status(&state, &ctx.key());
     // Whether the plan still describes the catalog: one aggregate query on
     // a connection of its own, and none while a run is going.
     if status.state != "running"
         && let Some(made_from) = status.revision.clone()
     {
-        let path = ctx.database_path.clone();
+        let path = ctx.key();
         let now = tokio::task::spawn_blocking(move || {
             open_read_only(&path).and_then(|conn| catalog_revision(&conn))
         })
@@ -815,7 +815,7 @@ pub async fn stop_duplicates(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
 ) -> Json<ApiResponse<DuplicateJobStatus>> {
-    Json(ApiResponse::success(stop(&state, &ctx.database_path)))
+    Json(ApiResponse::success(stop(&state, &ctx.key())))
 }
 
 #[cfg(test)]

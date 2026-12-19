@@ -196,11 +196,11 @@ fn next_person_scan(queue: &mut Queue) -> Option<Step<Item>> {
     Some(Step::Run(Item::Scan(scan)))
 }
 
-/// The key of the job that scans for `ctx`: its scan progress store. A
-/// database's contexts share one store, and the store shows one scan at a
-/// time.
-pub(crate) fn scanner(ctx: &DatabaseContext) -> String {
-    format!("{:p}", Arc::as_ptr(&ctx.spatial_metrics))
+/// The key of the job that scans for `ctx`: its catalog's key. A
+/// database's contexts share one scan progress store, and the store shows
+/// one scan at a time.
+pub(crate) fn scanner(ctx: &DatabaseContext) -> crate::catalog::CatalogKey {
+    ctx.key()
 }
 
 /// Queue a person's scan of a target, and stop an analysis target scan that

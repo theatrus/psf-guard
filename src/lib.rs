@@ -7,10 +7,10 @@ pub mod worker;
 // The modules below the server, at their old paths; see the crate.
 pub use psf_guard_core::{
     acquisition_context, alert_message, alert_settings, astrobin, astrometry, auth_registry,
-    backup, catalog_identity, catalog_journal, comet_targets, commands, config, db_registry, debug,
-    ephemeris, file_body, flat_history, forecast, frame_derivatives, frame_stars, grading,
-    image_analysis, imported_copies, job_line, nina_metadata, photometry, pixinsight,
-    preview_format, processing_setups, remote_audit, remote_upload_response,
+    backup, catalog, catalog_identity, catalog_journal, comet_targets, commands, config,
+    db_registry, debug, ephemeris, file_body, flat_history, forecast, frame_derivatives,
+    frame_stars, grading, image_analysis, imported_copies, job_line, nina_metadata, photometry,
+    pixinsight, preview_format, processing_setups, remote_audit, remote_upload_response,
     remote_upload_template, remote_work, renamed_lights, satellites, schedule,
     scheduler_connection, scheduler_sync, sequence_analysis, server_files, shutdown,
     sky_map_install, sky_maps, sky_preview, slug, spatial_analysis, star_detection,

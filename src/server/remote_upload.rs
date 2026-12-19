@@ -412,7 +412,7 @@ async fn receive_image(
     // Once the batch stops arriving, a new calibration frame is graded
     // before a stack or an export relies on it, and every project's
     // calibration health is judged again, as after an import.
-    crate::server::calibration_quality::note_upload(&state, &ctx.database_path);
+    crate::server::calibration_quality::note_upload(&state, &ctx.key());
     // Its rig's flats once uploads pause and grading is done, or, for a
     // light, the lights shot during a change.
     {
@@ -423,7 +423,7 @@ async fn receive_image(
             None if response.resolution.is_some() => Scope::lights(Rigs::All),
             None => Scope::default(),
         };
-        crate::server::flat_measure::queue(&state, &ctx.database_path, scope);
+        crate::server::flat_measure::queue(&state, &ctx.key(), scope);
     }
     tracing::info!(
         "Remote image received for db={}: {} ({} bytes, sha256={})",

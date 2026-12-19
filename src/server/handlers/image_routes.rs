@@ -505,7 +505,7 @@ pub(super) fn note_grade_changes(
     // A rejected light leaves the lights calibration health judges. The
     // pass works out only the projects whose key changed, and accepting a
     // light changes none.
-    crate::server::calibration_health::request(state, &ctx.database_path);
+    crate::server::calibration_health::request(state, &ctx.key());
     let projects: std::collections::HashSet<i32> = match db.get_images_by_ids(image_ids) {
         Ok(images) => images.into_iter().map(|image| image.project_id).collect(),
         Err(error) => {

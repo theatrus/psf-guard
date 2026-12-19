@@ -375,10 +375,10 @@ pub async fn add_database_route(
     let _ = ctx.ensure_cache_available();
     // Grade its calibration frames and judge its projects, as at start, and
     // measure the flats it has not measured.
-    crate::server::calibration_quality::request(&state, &ctx.database_path);
+    crate::server::calibration_quality::request(&state, &ctx.key());
     crate::server::flat_measure::queue(
         &state,
-        &ctx.database_path,
+        &ctx.key(),
         crate::calibration::flat_groups::job::Scope::everything(),
     );
 
@@ -463,7 +463,7 @@ pub async fn update_database_route(
     let _ = new_ctx.ensure_cache_available();
     // Lights may be found elsewhere, or found at last.
     if previous_entry.image_dirs != entry.image_dirs {
-        crate::server::calibration_health::request(&state, &new_ctx.database_path);
+        crate::server::calibration_health::request(&state, &new_ctx.key());
     }
 
     Ok(Json(ApiResponse::success(summary_of(&state, &new_ctx))))

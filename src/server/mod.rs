@@ -568,17 +568,20 @@ async fn run_server_internal(
             })
             .unwrap_or_default();
         for path in paths {
-            crate::server::catalog_upkeep::start(&state, &path);
+            crate::server::catalog_upkeep::start(&state, &crate::catalog::CatalogKey::of(&path));
             // Frames imported before the catalog kept their sites: a rig
             // whose sites it reads is graded again and its flats planned
             // again as each chunk commits.
-            crate::server::frame_sites::queue(&state, &path);
-            crate::server::calibration_quality::request(&state, &path);
+            crate::server::frame_sites::queue(&state, &crate::catalog::CatalogKey::of(&path));
+            crate::server::calibration_quality::request(
+                &state,
+                &crate::catalog::CatalogKey::of(&path),
+            );
             // Only what is unfinished or stale: a catalog that is up to date
             // reads no pixels.
             crate::server::flat_measure::queue(
                 &state,
-                &path,
+                &crate::catalog::CatalogKey::of(&path),
                 crate::calibration::flat_groups::job::Scope::everything(),
             );
         }

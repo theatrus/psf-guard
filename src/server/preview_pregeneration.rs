@@ -121,7 +121,7 @@ pub fn spawn(state: &Arc<AppState>) {
         crate::schedule::Every::after(Duration::ZERO, PASS_EVERY),
         |state| async move {
             for ctx in state.all_databases() {
-                request(&state, &ctx.id);
+                request(&state, &ctx.key());
             }
         },
     );
@@ -130,7 +130,7 @@ pub fn spawn(state: &Arc<AppState>) {
 /// Request a pass for the catalog with database id `catalog`. Nothing
 /// happens while a pass runs. While the job is paused, the pass runs at
 /// Resume.
-pub fn request(state: &Arc<AppState>, catalog: &str) {
+pub fn request(state: &Arc<AppState>, catalog: &crate::catalog::CatalogKey) {
     if state.shutdown.is_stopping() {
         return;
     }
@@ -142,7 +142,7 @@ pub fn request(state: &Arc<AppState>, catalog: &str) {
 }
 
 /// Where the catalog's pre-generation stands.
-pub fn status(state: &AppState, catalog: &str) -> PregenerationStatus {
+pub fn status(state: &AppState, catalog: &crate::catalog::CatalogKey) -> PregenerationStatus {
     state
         .jobs
         .catalogs
@@ -164,7 +164,7 @@ pub fn label(done: usize, total: usize) -> String {
 }
 
 fn run_logged(state: &Arc<AppState>, catalog: &str, job: &Job, stop: &Stop) {
-    let Some(ctx) = state.get_database(catalog) else {
+    let Some(ctx) = state.database_with_key(catalog) else {
         return;
     };
     job.update(|status| {

@@ -215,8 +215,8 @@ pub async fn put_group_override(
     // The groups and changes are worked out again on the next read; the
     // rig's lights are asked again only where a change moved, and health
     // is judged again. No flat is measured again, nothing is regraded.
-    crate::server::flat_measure::queue(&state, &ctx.database_path, Scope::lights(Rigs::of([rig])));
-    crate::server::calibration_health::request(&state, &ctx.database_path);
+    crate::server::flat_measure::queue(&state, &ctx.key(), Scope::lights(Rigs::of([rig])));
+    crate::server::calibration_health::request(&state, &ctx.key());
     Ok(Json(ApiResponse::success(GroupOverrideResponse {
         anchor_frame: row.anchor_frame,
         choice: row.choice,
@@ -580,7 +580,7 @@ pub async fn put_light_choices(
         ));
     }
     // Which flats the lights take changed; nothing is measured again.
-    crate::server::calibration_health::request(&state, &ctx.database_path);
+    crate::server::calibration_health::request(&state, &ctx.key());
     Ok(Json(ApiResponse::success(response)))
 }
 

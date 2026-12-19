@@ -1026,12 +1026,12 @@ impl DatabaseContext {
         if let Some(state) = self.server.server() {
             crate::server::catalog_upkeep::tree_published(
                 &state,
-                &self.database_path,
+                &self.key(),
                 Arc::clone(&tree),
                 self.pair_calibrated_copies.clone(),
                 Arc::clone(&self.image_import_mutex),
             );
-            crate::server::calibration_health::tree_published(&state, &self.database_path);
+            crate::server::calibration_health::tree_published(&state, &self.key());
         }
         Ok(tree)
     }
@@ -1922,7 +1922,7 @@ impl DatabaseContext {
             cache.refresh_progress.complete_directory();
             drop(cache);
             if let Some(state) = self.server.server() {
-                crate::server::calibration_health::tree_published(&state, &self.database_path);
+                crate::server::calibration_health::tree_published(&state, &self.key());
             }
         } else {
             tracing::debug!(
@@ -1973,6 +1973,16 @@ impl DatabaseContext {
         self.cache_dir_path = directory.to_path_buf();
         self.stack_root = directory.to_path_buf();
         self.calibration_root = directory.to_path_buf();
+    }
+
+    /// The catalog's key, from its database path. Catalog jobs and pauses
+    /// use it, so every context on one file shares them.
+    pub fn key(&self) -> crate::catalog::CatalogKey {
+        if self.database_path == ":memory:" {
+            crate::catalog::CatalogKey::in_memory(&self.id)
+        } else {
+            crate::catalog::CatalogKey::of(&self.database_path)
+        }
     }
 
     /// Construct a DatabaseContext for integration testing with a pre-opened

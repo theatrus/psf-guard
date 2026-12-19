@@ -691,21 +691,32 @@ impl AppState {
         self.databases.read().unwrap().get(slug).cloned()
     }
 
+    /// A context of the catalog with key `key`. Contexts on one file share
+    /// their caches and jobs, so any of them serves.
+    pub fn database_with_key(&self, key: &str) -> Option<Arc<DatabaseContext>> {
+        self.databases
+            .read()
+            .unwrap()
+            .values()
+            .find(|ctx| ctx.key().as_str() == key)
+            .cloned()
+    }
+
     /// Serve `ctx` under its id, in place of any context there, and start
     /// its catalog's upkeep: query indexes, readout modes and pairing.
     pub fn add_database(self: &Arc<Self>, ctx: Arc<DatabaseContext>) {
-        let path = ctx.database_path.clone();
+        let key = ctx.key();
         let id = ctx.id.clone();
         self.databases.write().unwrap().insert(id.clone(), ctx);
-        crate::server::catalog_upkeep::start(self, &path);
+        crate::server::catalog_upkeep::start(self, &key);
         crate::server::alerts::note_database(self, &id);
     }
 
-    /// Link every context of the catalog at `path` to this server, so a
+    /// Link every context of `catalog` to this server, so a
     /// directory refresh the context finishes reaches this server's jobs.
-    pub fn link_contexts(self: &Arc<Self>, path: &str) {
+    pub fn link_contexts(self: &Arc<Self>, catalog: &crate::catalog::CatalogKey) {
         for ctx in self.all_databases() {
-            if ctx.database_path == path {
+            if ctx.key() == *catalog {
                 ctx.server.attach(self);
             }
         }

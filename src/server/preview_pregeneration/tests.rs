@@ -153,12 +153,12 @@ fn a_requested_pass_runs_on_the_catalog_runner() {
     let temp = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(temp.path());
 
-    request(&state, &ctx.id);
+    request(&state, &ctx.key());
     wait_until("the pass finishes", || {
-        let status = status(&state, &ctx.id);
+        let status = status(&state, &ctx.key());
         !status.active && status.done == 1
     });
-    let status = status(&state, &ctx.id);
+    let status = status(&state, &ctx.key());
     assert_eq!((status.total, status.written, status.failed), (1, 1, 0));
     assert_eq!(written(&ctx).len(), 1);
 }
@@ -173,21 +173,21 @@ fn a_pass_waits_for_a_persons_work_and_a_pause_holds_it_until_resume() {
     let (state, ctx) = catalog(temp.path());
     let person = state.begin_named_interactive_job("a stack build");
 
-    request(&state, &ctx.id);
+    request(&state, &ctx.key());
     wait_until("the pass waits for the build", || {
-        status(&state, &ctx.id).waiting_for.as_deref() == Some("a stack build")
+        status(&state, &ctx.key()).waiting_for.as_deref() == Some("a stack build")
     });
-    assert_eq!(status(&state, &ctx.id).total, 1);
+    assert_eq!(status(&state, &ctx.key()).total, 1);
 
     assert!(state.jobs.catalogs.pause(PausableJob::Pregeneration, &ctx));
-    let job = state.jobs.catalogs.pregeneration.job(&ctx.id);
+    let job = state.jobs.catalogs.pregeneration.job(&ctx.key());
     wait_until("the runner exits", || !job.queue().has_runner());
-    assert_eq!(status(&state, &ctx.id).written, 0);
+    assert_eq!(status(&state, &ctx.key()).written, 0);
     assert!(written(&ctx).is_empty());
 
     drop(person);
-    assert!(!status(&state, &ctx.id).active);
-    request(&state, &ctx.id);
+    assert!(!status(&state, &ctx.key()).active);
+    request(&state, &ctx.key());
     assert!(!job.queue().has_runner(), "no pass runs while paused");
 
     assert!(state

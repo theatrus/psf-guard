@@ -414,7 +414,7 @@ pub async fn start_server_export_route(
         .jobs
         .catalogs
         .exports
-        .request(&state, &ctx.0.id, |queue| queue.pending = Some(run));
+        .request(&state, &ctx.0.key(), |queue| queue.pending = Some(run));
 
     Ok(Json(ApiResponse::success(
         crate::server::api::ExportStatusResponse {

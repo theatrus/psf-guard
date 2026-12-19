@@ -292,10 +292,12 @@ pub(crate) async fn execute_scheduler_sync_paths(
     // for the rigs it touched.
     let flats_before = if !dry_run && matches!(kind, SchedulerSyncKind::Pull) {
         let path = destination_path.display().to_string();
-        tokio::task::spawn_blocking(move || crate::server::flat_measure::rig_state_at(&path))
-            .await
-            .ok()
-            .flatten()
+        tokio::task::spawn_blocking(move || {
+            crate::server::flat_measure::rig_state_at(&crate::catalog::CatalogKey::of(&path))
+        })
+        .await
+        .ok()
+        .flatten()
     } else {
         None
     };
@@ -607,13 +609,13 @@ pub(crate) async fn execute_scheduler_sync_paths(
         // Synced calibration frames are graded, and then every project's
         // calibration health is judged again.
         if let Some(destination) = state.get_database(&destination_id_for_cache) {
-            crate::server::calibration_quality::request(state, &destination.database_path);
+            crate::server::calibration_quality::request(state, &destination.key());
             if matches!(kind, SchedulerSyncKind::Pull) {
                 let (state, path) = (Arc::clone(state), destination.database_path.clone());
                 let _ = tokio::task::spawn_blocking(move || {
                     crate::server::flat_measure::queue_change(
                         &state,
-                        &path,
+                        &crate::catalog::CatalogKey::of(&path),
                         flats_before.as_ref(),
                         new_lights,
                     )

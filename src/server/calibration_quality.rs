@@ -102,13 +102,16 @@ impl CatalogWork for CalibrationQuality {
     }
 
     fn run(state: &Arc<AppState>, path: &str, job: &Job, (): (), _: &Stop) {
-        run_logged(state, path, job);
+        run_logged(state, &crate::catalog::CatalogKey::from_registry(path), job);
     }
 
     /// Grades decide which calibration frames each project's lights use, so
     /// health is judged again after the last pass of a batch.
     fn after_queue_empty(state: &Arc<AppState>, path: &str) {
-        crate::server::calibration_health::request(state, path);
+        crate::server::calibration_health::request(
+            state,
+            &crate::catalog::CatalogKey::from_registry(path),
+        );
     }
 
     fn has_work(queue: &Queue) -> bool {
@@ -125,14 +128,14 @@ impl CatalogWork for CalibrationQuality {
 /// The job of the catalog file at `path`, whichever database context
 /// asks: a database edit replaces its context, and two passes over one file
 /// would measure every frame twice.
-fn job(state: &AppState, path: &str) -> Arc<Job> {
+fn job(state: &AppState, path: &crate::catalog::CatalogKey) -> Arc<Job> {
     state.jobs.catalogs.calibration_quality.job(path)
 }
 
 /// Whether a grading pass runs over the catalog at `path`. It commits
 /// grades in batches, and each batch changes every project's calibration
 /// health key.
-pub fn running(state: &AppState, path: &str) -> bool {
+pub fn running(state: &AppState, path: &crate::catalog::CatalogKey) -> bool {
     let job = job(state, path);
     let queue = job.queue();
     queue.running() || queue.pass_requested
@@ -141,20 +144,20 @@ pub fn running(state: &AppState, path: &str) -> bool {
 /// Whether grading runs over the catalog at `path`, or waits for uploads
 /// to it to stop: flat measuring waits for it, since grades decide which
 /// flats are in use.
-pub fn busy(state: &AppState, path: &str) -> bool {
+pub fn busy(state: &AppState, path: &crate::catalog::CatalogKey) -> bool {
     let job = job(state, path);
     let queue = job.queue();
     queue.running() || queue.pass_requested || queue.uploads.is_pending()
 }
 
 /// Where grading stands for the catalog at `path`.
-pub fn progress(state: &AppState, path: &str) -> CalibrationQualityProgress {
+pub fn progress(state: &AppState, path: &crate::catalog::CatalogKey) -> CalibrationQualityProgress {
     job(state, path).status()
 }
 
 /// Measure what is new in the catalog at `path` and grade it, on a thread
 /// of its own.
-pub fn request(state: &Arc<AppState>, path: &str) {
+pub fn request(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
     state
         .jobs
         .catalogs
@@ -167,7 +170,7 @@ pub fn request(state: &Arc<AppState>, path: &str) {
 /// pixels. Each pass asks for its catalog's health when it ends.
 pub fn request_all(state: &Arc<AppState>) {
     for ctx in state.all_databases() {
-        request(state, &ctx.database_path);
+        request(state, &ctx.key());
     }
 }
 
@@ -175,7 +178,7 @@ pub fn request_all(state: &Arc<AppState>) {
 /// frame to grade, or a light whose project's calibration health the pass
 /// that follows judges again. The pass starts once uploads to it pause for
 /// [`UPLOAD_SETTLE`]; each new frame before then pushes it back.
-pub fn note_upload(state: &Arc<AppState>, path: &str) {
+pub fn note_upload(state: &Arc<AppState>, path: &crate::catalog::CatalogKey) {
     state
         .jobs
         .catalogs
@@ -183,7 +186,7 @@ pub fn note_upload(state: &Arc<AppState>, path: &str) {
         .request(state, path, |queue| queue.uploads.touch(Instant::now()));
 }
 
-fn run_logged(state: &AppState, path: &str, job: &Job) {
+fn run_logged(state: &AppState, path: &crate::catalog::CatalogKey, job: &Job) {
     match run_pass(state, path, job) {
         Ok((measured, graded)) => {
             if measured.pending > 0 || graded.changed > 0 {
@@ -218,7 +221,7 @@ fn run_logged(state: &AppState, path: &str, job: &Job) {
 /// One pass on its own connection: measure, then grade.
 fn run_pass(
     state: &AppState,
-    path: &str,
+    path: &crate::catalog::CatalogKey,
     job: &Job,
 ) -> anyhow::Result<(MeasureOutcome, GradeOutcome)> {
     job.update(|progress| {
@@ -322,7 +325,7 @@ pub async fn get_progress(
     .map_err(|error| AppError::InternalError(format!("counting calibration grades: {error}")))?
     .map_err(|error| AppError::InternalError(format!("counting calibration grades: {error:#}")))?;
     Ok(Json(ApiResponse::success(CalibrationQualityResponse {
-        progress: progress(&state, &path),
+        progress: progress(&state, &ctx.key()),
         counts,
     })))
 }
@@ -358,7 +361,7 @@ mod tests {
     fn an_upload_starts_a_pass_once_uploads_pause() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("uploads.sqlite");
-        let path = path.to_string_lossy();
+        let path = crate::catalog::CatalogKey::of(&path.to_string_lossy());
         let state = Arc::new(test_state());
         let started = Instant::now();
         note_upload(&state, &path);
@@ -379,7 +382,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = dark_catalog(temp.path());
         let job = Job::default();
-        let (measured, graded) = run_pass(&test_state(), &path, &job).unwrap();
+        let (measured, graded) =
+            run_pass(&test_state(), &crate::catalog::CatalogKey::of(&path), &job).unwrap();
         assert_eq!((measured.measured, graded.poor), (4, 1));
         let progress = job.status();
         assert_eq!((progress.to_measure, progress.done), (4, 4));
@@ -387,7 +391,8 @@ mod tests {
         assert_eq!(progress.last_graded, Some(graded));
 
         // The next pass has nothing to read and only grades.
-        let (measured, graded) = run_pass(&test_state(), &path, &job).unwrap();
+        let (measured, graded) =
+            run_pass(&test_state(), &crate::catalog::CatalogKey::of(&path), &job).unwrap();
         assert_eq!((measured.pending, graded.graded, graded.changed), (0, 4, 0));
     }
 
@@ -400,7 +405,9 @@ mod tests {
         let interactive = state.begin_interactive_job();
         let pass = {
             let (state, job, path) = (Arc::clone(&state), Arc::clone(&job), path.clone());
-            std::thread::spawn(move || run_pass(&state, &path, &job).unwrap())
+            std::thread::spawn(move || {
+                run_pass(&state, &crate::catalog::CatalogKey::of(&path), &job).unwrap()
+            })
         };
         let deadline = Instant::now() + Duration::from_secs(20);
         while job.status().stage.as_deref() != Some("waiting") {
@@ -418,10 +425,10 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = dark_catalog(temp.path());
         let state = Arc::new(test_state());
-        request(&state, &path);
+        request(&state, &crate::catalog::CatalogKey::of(&path));
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            let progress = progress(&state, &path);
+            let progress = progress(&state, &crate::catalog::CatalogKey::of(&path));
             if !progress.running
                 && let Some(graded) = &progress.last_graded
             {

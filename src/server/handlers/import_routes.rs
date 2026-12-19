@@ -333,7 +333,7 @@ pub(crate) fn spawn_import_job_with_trigger(
         .jobs
         .catalogs
         .imports
-        .request(state, &ctx.id, |queue| queue.pending = Some(run));
+        .request(state, &ctx.key(), |queue| queue.pending = Some(run));
     true
 }
 
@@ -427,7 +427,7 @@ pub(crate) fn run_import(
     tracing::info!("Import started for db={}", ctx.id);
     // The calibration frames before, so flat measuring is asked only for
     // the rigs this import touched.
-    let flats_before = crate::server::flat_measure::rig_state_at(&ctx.database_path);
+    let flats_before = crate::server::flat_measure::rig_state_at(&ctx.key());
     let dir_paths: Vec<std::path::PathBuf> = dirs.iter().map(std::path::PathBuf::from).collect();
     let mut outcome = match run_import_blocking(
         &state.jobs.autoimport,
@@ -501,10 +501,10 @@ pub(crate) fn run_import(
     // on them; with none to measure this regrades the library. The flat
     // sessions it touched are measured once grading is done, and new
     // lights shot during a change are asked which side they are on.
-    crate::server::calibration_quality::request(state, &ctx.database_path);
+    crate::server::calibration_quality::request(state, &ctx.key());
     crate::server::flat_measure::queue_change(
         state,
-        &ctx.database_path,
+        &ctx.key(),
         flats_before.as_ref(),
         imported_any,
     );

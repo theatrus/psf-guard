@@ -9,6 +9,7 @@ pub mod astrobin;
 pub mod astrometry;
 pub mod auth_registry;
 pub mod backup;
+pub mod catalog;
 pub mod catalog_identity;
 pub mod catalog_journal;
 pub mod comet_targets;

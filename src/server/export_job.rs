@@ -167,7 +167,7 @@ pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
     if !progress_snapshot(&ctx.export_job).running {
         return false;
     }
-    match state.jobs.catalogs.exports.existing(&ctx.id) {
+    match state.jobs.catalogs.exports.existing(&ctx.key()) {
         Some(job) => {
             job.stop(|queue| {
                 // An export its runner has not taken yet never starts.

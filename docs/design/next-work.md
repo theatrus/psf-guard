@@ -442,12 +442,16 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
 5. Open, decided on 2026-12-18: no large traits. `Host`, `StackHost` and
    `StackCatalog` each repeat dozens of methods; the steps below replace
    them.
-   1. **One catalog key.** Catalog jobs key a catalog three ways: by
-      slug (preview generation), by database path (flats and sites) and
-      by the address of its spatial-metrics store (quality scans). All
-      three stand for one database file, so a `CatalogKey` from the
-      file's normalized path replaces them. The address changes when a
-      context is rebuilt.
+   1. Done on 2026-12-18: **one catalog key.** Catalog jobs keyed a
+      catalog three ways: by slug (preview generation, refresh, imports,
+      exports), by database path as the registry spelled it (flats,
+      sites and eight calibration jobs) and by the address of its
+      spatial-metrics store (quality scans), which changed when a context
+      was rebuilt. They now take a `CatalogKey`, the normalized path of
+      the database file (`crates/core/src/catalog.rs`), so a pause holds
+      for every context on the file. Alerts and arrivals are still keyed
+      by slug: their memory and the automatic stack refreshes they read
+      are kept by slug.
    2. **Split `DatabaseContext`** (45 fields) into:
       - `Catalog`, a struct in `crates/core`: the key, name, database
         path, folders and connection;

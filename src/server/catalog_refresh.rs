@@ -111,7 +111,7 @@ pub(crate) fn request(state: &Arc<AppState>, ctx: &DatabaseContext, refresh: Ref
         .jobs
         .catalogs
         .catalog_refresh
-        .request(state, &ctx.id, |queue| match refresh {
+        .request(state, &ctx.key(), |queue| match refresh {
             Refresh::Files => {
                 if let Some(replaced) = queue.files.replace(ctx.clone())
                     && !Arc::ptr_eq(&replaced.file_check_cache, &ctx.file_check_cache)
@@ -165,14 +165,14 @@ mod tests {
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         let ctx = state.all_databases().remove(0);
-        state.link_contexts(&ctx.database_path);
+        state.link_contexts(&ctx.key());
         let _ = ctx.ensure_cache_available();
         assert!(
             state
                 .jobs
                 .catalogs
                 .catalog_refresh
-                .existing(&ctx.id)
+                .existing(&ctx.key())
                 .is_some(),
             "the refresh ran on the database's runner"
         );

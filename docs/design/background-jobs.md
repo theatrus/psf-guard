@@ -212,10 +212,10 @@ impl CatalogWork for MyJob {
 static JOBS: CatalogJobs<MyJob> = CatalogJobs::new();
 
 /// Called by a trigger (an import, a sync, a setting). Never does the work.
-pub fn queue(state: &Arc<AppState>, path: &str, scope: Scope) {
+pub fn queue(state: &Arc<AppState>, catalog: &CatalogKey, scope: Scope) {
     // Starts the catalog's runner thread unless one exists; a running one
     // reads the merged scope at its next step.
-    JOBS.request(state, path, |queue| queue.merge(scope));
+    JOBS.request(state, catalog, |queue| queue.merge(scope));
 }
 
 fn step(state: &AppState, job: &CatalogJob<MyJob>, frame: &Frame, priority: Priority) {
@@ -232,6 +232,14 @@ fn step(state: &AppState, job: &CatalogJob<MyJob>, frame: &Frame, priority: Prio
     }
 }
 ```
+
+A job for one catalog is keyed by the catalog's `CatalogKey`
+(`crates/core/src/catalog.rs`, `DatabaseContext::key`): the normalized
+path of its database file. Every context on the file then shares the job
+and its pause, and `run` receives the key as the `&str` the registry
+stores; `CatalogKey::from_registry` turns it back into a key. Alerts and
+arrivals are still keyed by the catalog's slug, and a few jobs that are
+one per server use a fixed key.
 
 `CatalogJobs` resets the runner state when the thread panics or cannot
 start, gives each item a fresh `Stop` that `CatalogJob::stop` and

@@ -179,7 +179,11 @@ async fn a_repair_needs_management_and_the_previewed_plan() {
     assert_eq!(fixture.rows(), 1);
     // The merged rows' rig, named by the plan, is queued for flats.
     assert_eq!(
-        crate::server::flat_measure::status(&fixture.state, fixture.path()).rigs,
+        crate::server::flat_measure::status(
+            &fixture.state,
+            &crate::catalog::CatalogKey::of(fixture.path())
+        )
+        .rigs,
         ["rig"]
     );
     fixture
@@ -234,7 +238,10 @@ async fn a_changed_plan_says_what_changed() {
 async fn stop_ends_a_check_and_one_run_at_a_time() {
     let fixture = Fixture::new();
     fixture.state.access.set_database_management(true);
-    let job = job(&fixture.state, fixture.path());
+    let job = job(
+        &fixture.state,
+        &crate::catalog::CatalogKey::of(fixture.path()),
+    );
     job.queue().hold = true;
     let started = fixture.check().await;
     // A second check joins the first; a repair waits its turn.
@@ -262,11 +269,17 @@ async fn a_stopped_repair_rolls_back() {
     fixture.state.access.set_database_management(true);
     let checked = fixture.check().await;
     let report = fixture.finished(checked.run).await.report.unwrap();
-    let job = job(&fixture.state, fixture.path());
+    let job = job(
+        &fixture.state,
+        &crate::catalog::CatalogKey::of(fixture.path()),
+    );
     job.queue().hold = true;
     let started = fixture.repair(&report.token).await.unwrap();
     // Held at its first step; Stop takes effect before the first merge.
-    stop(&fixture.state, fixture.path());
+    stop(
+        &fixture.state,
+        &crate::catalog::CatalogKey::of(fixture.path()),
+    );
     let stopped = fixture.finished(started.run).await;
     job.queue().hold = false;
     assert_eq!(stopped.state, "stopped");
