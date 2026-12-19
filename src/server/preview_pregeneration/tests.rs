@@ -80,6 +80,14 @@ fn catalog(temp: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
     (state, ctx)
 }
 
+/// The images a pass would write previews for, with no frames remembered
+/// as missing.
+fn listed(state: &AppState, ctx: &DatabaseContext) -> Vec<Pending> {
+    pending_images(state, ctx, &std::collections::HashMap::new())
+        .unwrap()
+        .pending
+}
+
 fn written(ctx: &DatabaseContext) -> Vec<String> {
     std::fs::read_dir(ctx.cache_dir_path.join("previews"))
         .map(|entries| {
@@ -107,7 +115,7 @@ fn a_pass_writes_the_preview_the_viewer_asks_for_once() {
     let temp = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(temp.path());
 
-    let pending = pending_images(&state, &ctx).unwrap();
+    let pending = listed(&state, &ctx);
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].file_only, "frame.fits");
     let rows = image_rows(&ctx, &pending).unwrap();
@@ -117,7 +125,57 @@ fn a_pass_writes_the_preview_the_viewer_asks_for_once() {
     assert_eq!(names.len(), 1, "{names:?}");
     assert!(names[0].ends_with(".jpg"), "{names:?}");
 
-    assert!(pending_images(&state, &ctx).unwrap().is_empty());
+    assert!(listed(&state, &ctx).is_empty());
+}
+
+/// A frame whose file is gone is counted as missing, not as failed
+/// previews. Later passes skip it until the folder index lists its file
+/// name, and then try it again.
+#[test]
+fn a_frame_with_no_file_is_skipped_until_the_folder_index_lists_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let (state, ctx) = catalog(temp.path());
+    let frame = temp.path().join("images").join("frame.fits");
+    std::fs::remove_file(&frame).unwrap();
+
+    let pending = listed(&state, &ctx);
+    let rows = image_rows(&ctx, &pending).unwrap();
+    let rendered = render(&state, &ctx, &pending[0], &rows[&1]);
+    assert!(rendered.missing);
+    assert_eq!((rendered.written, rendered.failed), (0, 0));
+
+    let missing = std::collections::HashMap::from([(1, "frame.fits".to_string())]);
+    let later = pending_images(&state, &ctx, &missing).unwrap();
+    assert!(later.pending.is_empty(), "the missing frame is skipped");
+    assert_eq!(later.still_missing, missing);
+
+    write_fits(&frame);
+    ctx.clear_directory_tree_cache();
+    let found = pending_images(&state, &ctx, &missing).unwrap();
+    assert_eq!(found.pending.len(), 1, "the index lists the file again");
+    assert!(found.still_missing.is_empty());
+}
+
+/// The runner counts a frame with no file in its status across passes.
+#[test]
+fn the_runner_counts_frames_with_no_file_across_passes() {
+    let temp = tempfile::tempdir().unwrap();
+    let (state, ctx) = catalog(temp.path());
+    std::fs::remove_file(temp.path().join("images").join("frame.fits")).unwrap();
+
+    request(&state, &ctx.key());
+    wait_until("the pass finishes", || {
+        let status = status(&state, &ctx.key());
+        !status.active && status.done == 1
+    });
+    let status = status(&state, &ctx.key());
+    assert_eq!(
+        (status.total, status.written, status.failed, status.missing),
+        (1, 0, 0, 1)
+    );
+    let job = state.jobs.catalogs.pregeneration.job(&ctx.key());
+    assert_eq!(job.queue().missing.len(), 1);
+    assert_eq!(job.queue().missing_logged, 1, "the count was logged");
 }
 
 /// A quality scan rewrites an image's metadata, which the cache key
@@ -127,7 +185,7 @@ fn a_pass_writes_the_preview_the_viewer_asks_for_once() {
 fn a_batch_writes_under_the_key_of_the_current_row() {
     let temp = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(temp.path());
-    let pending = pending_images(&state, &ctx).unwrap();
+    let pending = listed(&state, &ctx);
     assert_eq!(pending.len(), 1);
 
     ctx.db()
@@ -142,7 +200,7 @@ fn a_batch_writes_under_the_key_of_the_current_row() {
     let rendered = render(&state, &ctx, &pending[0], &rows[&1]);
     assert_eq!((rendered.written, rendered.failed), (1, 0));
     assert!(
-        pending_images(&state, &ctx).unwrap().is_empty(),
+        listed(&state, &ctx).is_empty(),
         "the preview is under the key of the rewritten row"
     );
 }

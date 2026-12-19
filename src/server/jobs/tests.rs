@@ -772,6 +772,18 @@ fn preview_pregeneration_shows_a_pass_with_previews_to_write() {
         "Waiting for a stack build · 812 of 4,000 images"
     );
 
+    let missing = row_list(&with_db(DatabaseState {
+        pregeneration: PregenerationStatus {
+            missing: 287,
+            ..writing.clone()
+        },
+        ..db("astro", "Observatory")
+    }));
+    assert_eq!(
+        missing[0].detail,
+        "812 of 4,000 images · 287 files not found"
+    );
+
     // A pass still checking which images need previews, or one that found
     // none, has no row.
     assert!(row_list(&with_db(DatabaseState {
