@@ -551,7 +551,7 @@ async fn the_newest_import_request_replaces_a_preview_and_stop_rolls_back() {
     };
     // Hold the import lock, so each run waits where it can be replaced.
     let ctx = state.get_database(&slug).unwrap();
-    let hold = ctx.image_import_mutex.clone().lock_owned().await;
+    let hold = ctx.jobs.image_import_mutex.clone().lock_owned().await;
 
     assert!(import(true).await);
     assert!(import(true).await, "a newer preview replaces the first");
@@ -1574,17 +1574,17 @@ async fn create_applies_and_persists_scan_rules_before_the_first_import() {
     assert_eq!(progress["stage"], "complete", "{progress}");
     assert_eq!(progress["outcome"]["imported"], 1, "{progress}");
     let ctx = state.get_database(slug).unwrap();
-    assert_eq!(ctx.scan_rules.exclude, ["**/ignore/**"]);
-    assert_eq!(ctx.scan_rules.include, ["LIGHT"]);
-    assert!(ctx.scan_rules.lights_must_say_light);
-    assert!(ctx.scan_rules.require_object);
-    assert_eq!(ctx.scan_rules.min_exposure_seconds, Some(200.0));
-    assert!(!ctx.scan_rules.match_by_position);
+    assert_eq!(ctx.settings.scan_rules.exclude, ["**/ignore/**"]);
+    assert_eq!(ctx.settings.scan_rules.include, ["LIGHT"]);
+    assert!(ctx.settings.scan_rules.lights_must_say_light);
+    assert!(ctx.settings.scan_rules.require_object);
+    assert_eq!(ctx.settings.scan_rules.min_exposure_seconds, Some(200.0));
+    assert!(!ctx.settings.scan_rules.match_by_position);
     let saved: Value =
         serde_json::from_slice(&std::fs::read(dir.path().join("config.json")).unwrap()).unwrap();
     assert_eq!(
         saved["databases"][0]["scan_rules"],
-        serde_json::to_value(&ctx.scan_rules).unwrap()
+        serde_json::to_value(&ctx.settings.scan_rules).unwrap()
     );
 }
 

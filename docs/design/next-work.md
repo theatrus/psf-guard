@@ -452,24 +452,23 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       for every context on the file. Alerts and arrivals are still keyed
       by slug: their memory and the automatic stack refreshes they read
       are kept by slug.
-   2. Started on 2026-12-18: `Catalog` (`crates/core/src/catalog.rs`)
-      holds the slug, name, file, folders, Studio home and connection,
-      and reopens the connection when the file is replaced; the server
-      registers what a reopen clears. `DatabaseContext` holds a `Catalog`
-      and dereferences to it. `StackCatalog` hands out the `Catalog` and
-      keeps only the nine methods that reach server caches. Still to do:
-      the caches and jobs below. The planner's `Catalog` trait hands out
-      the `Catalog` too.
-      **Split `DatabaseContext`** (45 fields) into:
-      - `Catalog`, a struct in `crates/core`: the key, name, database
-        path, folders and connection;
-      - the catalog's caches: file checks, directory tree, exposure
-        groups, frame shapes, plate solves, spatial metrics;
-      - the catalog's jobs: import, export, outside stacking runs,
-        quality backfill and their locks.
-      The planner and stack previews then take `&Catalog`; `StackCatalog`
-      and the planner's `Catalog` trait keep only what reaches a server
-      cache, or go when the caches move below the server.
+   2. Done on 2026-12-18: **`DatabaseContext` split** from 45 fields to
+      11:
+      - `catalog`: `Catalog` (`crates/core/src/catalog.rs`), with the slug,
+        name, file, folders, Studio home and connection. It reopens the
+        connection when the file is replaced, and the server registers
+        what a reopen clears. The context dereferences to it.
+      - `settings`: `CatalogSettings`, from the registry and Settings.
+      - `files`: `CatalogFiles`, the folder index, file checks and
+        remote-upload verifications.
+      - `jobs`: `CatalogJobRecords`, the import, export, outside stacking
+        run and quality analysis records.
+      - Measurements stay as fields: exposure groups, frame shapes, plate
+        solves and spatial metrics.
+
+      `StackCatalog` and the planner's `Catalog` trait hand out the
+      `Catalog`. They keep only the methods that reach the server's
+      caches, which go when those caches move below the server.
    3. Done on 2026-12-18: **small shared host traits** in
       `crates/core/src/host.rs`. `InteractiveWork` (the guard and the
       waits), `ComputeBudget` (worker policy and leases), `ServerRuntime`

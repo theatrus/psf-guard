@@ -345,7 +345,7 @@ async fn run_now_waits_for_the_import_lock_rather_than_refusing() {
     );
     // A remote upload, pairing or an import's follow-up holds the lock.
     let ctx = state.get_database(&slug).unwrap();
-    let held = ctx.image_import_mutex.lock().await;
+    let held = ctx.jobs.image_import_mutex.lock().await;
     let (status, body) = json_request(
         build_app(state.clone()),
         "POST",
