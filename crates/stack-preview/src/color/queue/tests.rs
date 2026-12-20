@@ -10,11 +10,11 @@ use crate::color::storage::{color_input_manifest_path, write_json_atomic};
 use crate::color::tests::*;
 use crate::color::*;
 #[cfg(unix)]
+use psf_guard_workers::workers::rc_astro::RcAstroRunner;
+#[cfg(unix)]
 use psf_guard_workers::workers::Workers;
 #[cfg(unix)]
 use psf_stacking::ids::DatabaseId;
-#[cfg(unix)]
-use psf_guard_workers::workers::rc_astro::RcAstroRunner;
 
 #[test]
 fn a_stopped_color_composition_stops_at_its_next_check() {
