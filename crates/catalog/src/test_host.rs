@@ -117,7 +117,7 @@ impl TestFileCatalog {
             stack_root: storage.to_path_buf(),
             calibration_root: storage.to_path_buf(),
             studio_home: Default::default(),
-            connection: psf_guard_core::catalog::CatalogConnection::new(conn, &path),
+            store: psf_guard_core::catalog::CatalogStore::new("test".into(), conn, &path),
         };
         Self {
             stacks: TestCatalog::with_catalog(catalog.clone()),

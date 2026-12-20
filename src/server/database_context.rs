@@ -306,7 +306,7 @@ impl DatabaseContext {
             cache_dir_path.join(psf_stacking::calibration::flat_groups::CACHE_CATEGORY),
         );
 
-        let connection = psf_guard_core::catalog::CatalogConnection::new(conn, &db_path);
+        let store = psf_guard_core::catalog::CatalogStore::new(id.clone(), conn, &db_path);
         Ok(Self {
             catalog: psf_guard_core::catalog::Catalog {
                 id,
@@ -318,7 +318,7 @@ impl DatabaseContext {
                 stack_root,
                 calibration_root,
                 studio_home: Default::default(),
-                connection,
+                store,
             },
             settings: CatalogSettings {
                 ts_sync: None,
@@ -352,7 +352,7 @@ impl DatabaseContext {
     fn clearing_caches_on_reopen(self) -> Self {
         let exposure_groups = Arc::clone(&self.exposure_groups_cache);
         let remote_verifications = self.files.remote_verification_reset();
-        self.catalog.connection.on_reopen(move || {
+        self.catalog.store.on_reopen(move || {
             lock_recover(&exposure_groups).clear();
             remote_verifications();
         });
@@ -393,7 +393,11 @@ impl DatabaseContext {
                 stack_root: PathBuf::from("/tmp/psf-guard-test"),
                 calibration_root: PathBuf::from("/tmp/psf-guard-test"),
                 studio_home: Default::default(),
-                connection: psf_guard_core::catalog::CatalogConnection::new(conn, ":memory:"),
+                store: psf_guard_core::catalog::CatalogStore::new(
+                    DatabaseId::from("test"),
+                    conn,
+                    ":memory:",
+                ),
             },
             settings: CatalogSettings {
                 ts_sync: None,

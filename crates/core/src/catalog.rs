@@ -9,7 +9,7 @@ use psf_stacking::ids::DatabaseId;
 use rusqlite::Connection;
 
 /// A catalog as every part of PSF Guard reads it: its slug, name and file,
-/// its folders, and one connection shared by every clone.
+/// its folders, and the store every clone shares.
 #[derive(Clone)]
 pub struct Catalog {
     /// The slug the URLs use.
@@ -27,7 +27,7 @@ pub struct Catalog {
     pub calibration_root: PathBuf,
     /// The folder Settings chose for the catalog's Studio files.
     pub studio_home: StudioHome,
-    pub connection: CatalogConnection,
+    pub store: CatalogStore,
 }
 
 impl Catalog {
@@ -56,49 +56,59 @@ impl Catalog {
     }
 
     /// Hand out the shared connection, first reopening it if the database
-    /// file has been replaced on disk since it was opened. Every query path
-    /// goes through here, so an external swap heals on the next request
-    /// rather than failing forever.
+    /// file has been replaced on disk since it was opened.
+    ///
+    /// Prefer [`Catalog::read`] and [`Catalog::write`], which run the work
+    /// off the async threads, or their blocking forms on a job's thread.
     pub fn db(&self) -> Arc<Mutex<Connection>> {
-        self.connection.ensure_fresh(&self.id, &self.database_path);
-        Arc::clone(&self.connection.conn)
+        self.store.ensure_fresh();
+        Arc::clone(&self.store.conn)
     }
 
     /// Open the database file again whatever its identity, and clear what
     /// the reopen hooks clear.
     pub fn reopen(&self) {
-        self.connection.reopen(&self.id, &self.database_path);
+        self.store.reopen();
     }
 
-    /// Run a query: lock the connection, hand `f` a ready `Database`, and
-    /// reopen and retry once if the query fails with a corruption-class
-    /// error. `db()` already catches the common external swap (an atomic
-    /// `rename` changes the file's identity); this also recovers from an
-    /// in-place overwrite that keeps the inode. `f` may run twice, so keep
-    /// it idempotent: a read, or a single transactional write.
-    pub fn with_db<T>(
+    /// Read on a blocking thread. See [`CatalogStore::read_blocking`].
+    pub async fn read<T, E>(
         &self,
-        f: impl Fn(&psf_stacking::db::Database) -> anyhow::Result<T>,
-    ) -> anyhow::Result<T> {
-        self.connection.ensure_fresh(&self.id, &self.database_path);
-        let run = || -> anyhow::Result<T> {
-            let conn = lock_recover(&self.connection.conn);
-            let db = psf_stacking::db::Database::new(&conn);
-            f(&db)
-        };
-        match run() {
-            Ok(value) => Ok(value),
-            Err(e) if error_is_corruption(&e) => {
-                tracing::warn!(
-                    "db={} query hit a corruption-class error ({}); reopening connection and retrying",
-                    self.id,
-                    e
-                );
-                self.connection.reopen(&self.id, &self.database_path);
-                run()
-            }
-            Err(e) => Err(e),
-        }
+        f: impl Fn(&Connection) -> Result<T, E> + Send + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: StoreError + Send + 'static,
+    {
+        self.store.read(f).await
+    }
+
+    /// Write on a blocking thread. See [`CatalogStore::write_blocking`].
+    pub async fn write<T, E>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, E> + Send + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: StoreError + Send + 'static,
+    {
+        self.store.write(f).await
+    }
+
+    /// Read on this thread. See [`CatalogStore::read_blocking`].
+    pub fn read_blocking<T, E: StoreError>(
+        &self,
+        f: impl Fn(&Connection) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.store.read_blocking(f)
+    }
+
+    /// Write on this thread. See [`CatalogStore::write_blocking`].
+    pub fn write_blocking<T, E: StoreError>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.store.write_blocking(f)
     }
 }
 
@@ -117,24 +127,80 @@ impl StudioHome {
     }
 }
 
+/// Why the store could not run a piece of work: the blocking thread that
+/// ran it panicked or the runtime shut down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoreFailure;
+
+impl fmt::Display for StoreFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the catalog's database work ended before it finished")
+    }
+}
+
+impl std::error::Error for StoreFailure {}
+
+impl From<StoreFailure> for psf_guard_api::error::AppError {
+    fn from(failure: StoreFailure) -> Self {
+        Self::InternalError(failure.to_string())
+    }
+}
+
+/// An error the store's functions return: it can carry a
+/// [`StoreFailure`], and it tells whether the file looks replaced with
+/// other bytes, after which the store opens the file again.
+pub trait StoreError: From<StoreFailure> {
+    fn is_corruption(&self) -> bool;
+}
+
+impl StoreError for anyhow::Error {
+    fn is_corruption(&self) -> bool {
+        error_is_corruption(self)
+    }
+}
+
+impl StoreError for psf_guard_api::error::AppError {
+    /// `AppError::db` keeps only the message, so this matches SQLite's own
+    /// text for `SQLITE_CORRUPT` and `SQLITE_NOTADB`.
+    fn is_corruption(&self) -> bool {
+        matches!(
+            self,
+            Self::DatabaseError(message)
+                if message.contains("database disk image is malformed")
+                    || message.contains("file is not a database")
+        )
+    }
+}
+
 /// What runs when a catalog's connection is opened again, while the new
 /// connection is locked. It must not take the connection.
 type ReopenHook = Box<dyn Fn() + Send + Sync>;
 
-/// One connection to a catalog's file, shared by every clone of the
-/// catalog, which reopens itself when the file is replaced.
+/// How every part of PSF Guard reaches one catalog's file, shared by every
+/// clone of the catalog. It holds the one writer connection, opens the file
+/// again when it is replaced, and runs reads and writes on it.
+///
+/// Work reaches the file through [`CatalogStore::read`] and
+/// [`CatalogStore::write`], which run it on a blocking thread, or their
+/// blocking forms on a thread that may wait. No lock is held on an async
+/// thread.
 #[derive(Clone)]
-pub struct CatalogConnection {
+pub struct CatalogStore {
+    id: DatabaseId,
+    database_path: String,
     conn: Arc<Mutex<Connection>>,
     fingerprint: Arc<Mutex<Option<FileFingerprint>>>,
     reopen_lock: Arc<Mutex<()>>,
     on_reopen: Arc<RwLock<Vec<ReopenHook>>>,
 }
 
-impl CatalogConnection {
-    /// `conn`, opened on the file at `database_path`.
-    pub fn new(conn: Connection, database_path: &str) -> Self {
+impl CatalogStore {
+    /// The store of catalog `id`, with `conn` opened on the file at
+    /// `database_path`.
+    pub fn new(id: DatabaseId, conn: Connection, database_path: &str) -> Self {
         Self {
+            id,
+            database_path: database_path.to_owned(),
             conn: Arc::new(Mutex::new(conn)),
             fingerprint: Arc::new(Mutex::new(fingerprint_path(database_path))),
             reopen_lock: Arc::new(Mutex::new(())),
@@ -142,11 +208,99 @@ impl CatalogConnection {
         }
     }
 
-    /// Run `hook` each time the connection opens the file again, such as
+    /// Run `hook` each time the store opens the file again, such as
     /// clearing a cache of what the old file held. It runs while the new
     /// connection is locked and must not take it.
     pub fn on_reopen(&self, hook: impl Fn() + Send + Sync + 'static) {
         self.on_reopen.write().unwrap().push(Box::new(hook));
+    }
+
+    /// Run `f` on a blocking thread, as [`CatalogStore::read_blocking`]
+    /// does.
+    pub async fn read<T, E>(
+        &self,
+        f: impl Fn(&Connection) -> Result<T, E> + Send + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: StoreError + Send + 'static,
+    {
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || store.read_blocking(f))
+            .await
+            .map_err(|_| E::from(StoreFailure))?
+    }
+
+    /// Run `f` on a blocking thread, as [`CatalogStore::write_blocking`]
+    /// does.
+    pub async fn write<T, E>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, E> + Send + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: StoreError + Send + 'static,
+    {
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || store.write_blocking(f))
+            .await
+            .map_err(|_| E::from(StoreFailure))?
+    }
+
+    /// Read on this thread, which may wait: a job's thread or a blocking
+    /// thread, never an async one.
+    ///
+    /// When `f` fails because the file looks replaced with other bytes, the
+    /// store opens the file again and runs `f` once more, so `f` must be
+    /// safe to run twice.
+    pub fn read_blocking<T, E: StoreError>(
+        &self,
+        f: impl Fn(&Connection) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.ensure_fresh();
+        let run = || {
+            let conn = lock_recover(&self.conn);
+            f(&conn)
+        };
+        match run() {
+            Err(error) if error.is_corruption() => {
+                tracing::warn!(
+                    "db={} read hit a corruption-class error; opening the file again and retrying",
+                    self.id
+                );
+                self.reopen();
+                run()
+            }
+            result => result,
+        }
+    }
+
+    /// Write on this thread, which may wait. A function that reads before it
+    /// writes, or writes more than one statement, opens its own
+    /// transaction with `TransactionBehavior::Immediate`.
+    ///
+    /// When `f` fails because the file looks replaced with other bytes, the
+    /// store opens the file again for the next piece of work but does not
+    /// run `f` again.
+    pub fn write_blocking<T, E: StoreError>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.ensure_fresh();
+        let result = {
+            let mut conn = lock_recover(&self.conn);
+            f(&mut conn)
+        };
+        if let Err(error) = &result
+            && error.is_corruption()
+        {
+            tracing::warn!(
+                "db={} write hit a corruption-class error; opening the file again",
+                self.id
+            );
+            self.reopen();
+        }
+        result
     }
 
     /// Swap in `new_conn` and run the reopen hooks while it is locked.
@@ -162,7 +316,8 @@ impl CatalogConnection {
     /// opened. One `stat` on the common unchanged path; the open runs
     /// without holding the connection lock, so queries keep running on the
     /// old connection until the swap.
-    fn ensure_fresh(&self, id: &DatabaseId, database_path: &str) {
+    fn ensure_fresh(&self) {
+        let (id, database_path) = (&self.id, self.database_path.as_str());
         let current = fingerprint_path(database_path);
         // Identity unchanged (or unstattable / non-unix, both `None`).
         if *lock_recover(&self.fingerprint) == current {
@@ -203,7 +358,8 @@ impl CatalogConnection {
     /// Reopen the connection whatever the file's identity (after a
     /// corruption-class error). Holds the reopen lock across the open,
     /// which no query takes.
-    fn reopen(&self, id: &DatabaseId, database_path: &str) {
+    fn reopen(&self) {
+        let (id, database_path) = (&self.id, self.database_path.as_str());
         let _reopen = lock_recover(&self.reopen_lock);
         match crate::scheduler_connection::open_scheduler_connection(database_path) {
             Ok(new_conn) => {
@@ -356,6 +512,99 @@ impl fmt::Display for CatalogKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_guard_api::error::AppError;
+
+    fn store_on(dir: &std::path::Path) -> CatalogStore {
+        let path = dir.join("catalog.sqlite");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE note (id INTEGER PRIMARY KEY, text TEXT);")
+            .unwrap();
+        CatalogStore::new("test".into(), conn, path.to_str().unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_write_and_a_read_run_off_the_async_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_on(dir.path());
+        let async_thread = std::thread::current().id();
+        store
+            .write(move |conn| {
+                assert_ne!(std::thread::current().id(), async_thread);
+                conn.execute("INSERT INTO note (text) VALUES ('kept')", [])
+                    .map_err(AppError::db)
+            })
+            .await
+            .unwrap();
+        let text: String = store
+            .read(move |conn| {
+                assert_ne!(std::thread::current().id(), async_thread);
+                conn.query_row("SELECT text FROM note", [], |row| row.get(0))
+                    .map_err(AppError::db)
+            })
+            .await
+            .unwrap();
+        assert_eq!(text, "kept");
+    }
+
+    #[tokio::test]
+    async fn work_that_panics_returns_a_store_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_on(dir.path());
+        let result: Result<(), AppError> = store.read(|_| panic!("stopped")).await;
+        assert!(matches!(result, Err(AppError::InternalError(_))));
+        // The panic poisoned no lock the next piece of work needs.
+        let count: i64 = store
+            .read(|conn| {
+                conn.query_row("SELECT COUNT(*) FROM note", [], |row| row.get(0))
+                    .map_err(AppError::db)
+            })
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn a_read_that_finds_the_file_corrupt_opens_it_again_and_retries() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_on(dir.path());
+        let reopened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&reopened);
+        store.on_reopen(move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let answer = store
+            .read_blocking(|_| {
+                if attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    Err(AppError::db("database disk image is malformed"))
+                } else {
+                    Ok(7)
+                }
+            })
+            .unwrap();
+        assert_eq!(answer, 7);
+        assert_eq!(reopened.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_write_that_finds_the_file_corrupt_opens_it_again_without_retrying() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_on(dir.path());
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let result: Result<(), AppError> = store.write_blocking(|_| {
+            attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(AppError::db("file is not a database"))
+        });
+        assert!(result.is_err());
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn other_database_errors_are_not_corruption() {
+        assert!(!AppError::db("database is locked").is_corruption());
+        assert!(!AppError::NotFound.is_corruption());
+        assert!(AppError::db("database disk image is malformed").is_corruption());
+    }
 
     #[test]
     fn spellings_of_one_file_have_one_key() {
