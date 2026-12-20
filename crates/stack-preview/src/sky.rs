@@ -2,6 +2,7 @@
 //! from its frames' solutions through registration, cropping and any turn,
 //! for the image viewers and the sky map.
 
+use psf_stacking::ids::{ImageId, StackTarget};
 use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
@@ -9,15 +10,13 @@ use serde::Serialize;
 use super::catalog::StackCatalog;
 use psf_guard_core::sky_preview::{SkyPreview, SkyTanWcs};
 
-type Ranked<R> = HashMap<psf_stacking::ids::StackTarget, Vec<(R, SkyPreview)>>;
+type Ranked<R> = HashMap<StackTarget, Vec<(R, SkyPreview)>>;
 
 /// Every finished stack of each target that can be drawn: one per colour
 /// composition and one per filter, best first. A current colour stack
 /// comes before an outdated one, the newest first; then mono stacks, the
 /// most integration first.
-pub fn stacks_for(
-    context: &dyn StackCatalog,
-) -> HashMap<psf_stacking::ids::StackTarget, Vec<SkyPreview>> {
+pub fn stacks_for(context: &dyn StackCatalog) -> HashMap<StackTarget, Vec<SkyPreview>> {
     use super::{
         color::{LatestStackColorPreviews, StackColorKind},
         LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState,
@@ -32,8 +31,7 @@ pub fn stacks_for(
         .collect();
 
     // Per target and composition, the best colour stack and its rank.
-    let mut colour: HashMap<(psf_stacking::ids::StackTarget, String), ((bool, i64), SkyPreview)> =
-        HashMap::new();
+    let mut colour: HashMap<(StackTarget, String), ((bool, i64), SkyPreview)> = HashMap::new();
     for index in super::read_latest_indices::<LatestStackColorPreviews>(&stack_folder(
         &context.catalog().stack_root,
         stack_kind::COLOR,
@@ -76,8 +74,7 @@ pub fn stacks_for(
     }
 
     // Per target and filter, the ready mono stack with the most integration.
-    let mut mono_best: HashMap<(psf_stacking::ids::StackTarget, String), (f64, SkyPreview)> =
-        HashMap::new();
+    let mut mono_best: HashMap<(StackTarget, String), (f64, SkyPreview)> = HashMap::new();
     for group in &mono {
         let Some(url) = group.preview_url.clone() else {
             continue;
@@ -119,7 +116,7 @@ pub fn stacks_for(
     for ((target, _), entry) in mono_best {
         ranked_mono.entry(target).or_default().push(entry);
     }
-    let targets: HashSet<psf_stacking::ids::StackTarget> = ranked_colour
+    let targets: HashSet<StackTarget> = ranked_colour
         .keys()
         .chain(ranked_mono.keys())
         .copied()
@@ -144,15 +141,12 @@ pub fn stacks_for(
 /// Each frame's persisted plate solution, read once per frame.
 fn solution_lookup(
     context: &dyn StackCatalog,
-) -> impl FnMut(
-    psf_stacking::ids::ImageId,
-) -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>
-       + '_ {
+) -> impl FnMut(ImageId) -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse> + '_ {
     let mut solutions: HashMap<
-        psf_stacking::ids::ImageId,
+        ImageId,
         Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
     > = HashMap::new();
-    move |image_id: psf_stacking::ids::ImageId| {
+    move |image_id: ImageId| {
         solutions
             .entry(image_id)
             .or_insert_with(|| {
@@ -239,7 +233,7 @@ pub(crate) fn colour_stack_solution(
 pub(crate) fn colour_reference_image(
     context: &dyn StackCatalog,
     job: &super::color::StackColorJob,
-) -> Option<psf_stacking::ids::ImageId> {
+) -> Option<ImageId> {
     use super::LatestStackPreviews;
     use psf_stacking::hosted::stacks;
     let source = colour_reference_source(job)?;
@@ -274,7 +268,7 @@ fn colour_reference_source(
 fn mono_grid(
     group: &super::StackGroupStatus,
     solution_for: &mut impl FnMut(
-        psf_stacking::ids::ImageId,
+        ImageId,
     )
         -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
 ) -> (usize, usize, Option<SkyTanWcs>) {
@@ -289,7 +283,7 @@ fn colour_grid(
     job: &super::color::StackColorJob,
     mono: &[super::StackGroupStatus],
     solution_for: &mut impl FnMut(
-        psf_stacking::ids::ImageId,
+        ImageId,
     )
         -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
 ) -> (usize, usize, Option<SkyTanWcs>) {
@@ -358,9 +352,9 @@ fn colour_grid(
 /// registration that placed it on the grid.
 fn grid_solution(
     frames: &[psf_stacking::stacking::StackFrameDecision],
-    reference_image_id: Option<psf_stacking::ids::ImageId>,
+    reference_image_id: Option<ImageId>,
     solution_for: &mut impl FnMut(
-        psf_stacking::ids::ImageId,
+        ImageId,
     )
         -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
 ) -> Option<(
@@ -375,7 +369,7 @@ fn grid_solution(
         .filter(|frame| matches!(frame.disposition.as_str(), "accepted" | "reference"))
         .find_map(|frame| {
             let mapping = frame.registered_mapping.as_ref()?;
-            let solution = solution_for(psf_stacking::ids::ImageId::from(frame.image_id))?;
+            let solution = solution_for(ImageId::from(frame.image_id))?;
             Some((solution, similarity_affine(mapping.transform())))
         })
 }

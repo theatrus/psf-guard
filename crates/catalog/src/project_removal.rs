@@ -19,6 +19,7 @@ use psf_guard_core::scheduler_connection::{
 };
 use psf_guard_director_meta::merge::SourcePlan;
 use psf_guard_frames::commands::{project_removal, reject_removal};
+use psf_stacking::ids::{ImageId, ProjectId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -286,7 +287,7 @@ pub fn after_removal<C: OrganizedCatalog + ?Sized>(
         .collect();
     reject_removal::forget_image_caches(&context.catalog().cache_dir_path, &removed);
     for frame in frames {
-        if let Ok(id) = psf_stacking::ids::ImageId::try_from(frame.image_id) {
+        if let Ok(id) = ImageId::try_from(frame.image_id) {
             psf_guard_quality::spatial_scan::invalidate_image_source(
                 context.spatial_metrics(),
                 &context.catalog().cache_dir_path,
@@ -294,11 +295,8 @@ pub fn after_removal<C: OrganizedCatalog + ?Sized>(
             );
         }
     }
-    if let Ok(id) = psf_stacking::ids::ProjectId::try_from(project_id) {
-        psf_guard_stack_preview::forget_project_stacks(
-            context.catalog(),
-            id,
-        );
+    if let Ok(id) = ProjectId::try_from(project_id) {
+        psf_guard_stack_preview::forget_project_stacks(context.catalog(), id);
     }
     context.files().file_check_cache.write().unwrap().clear();
     let _ = crate::refresh::force_directory_tree_refresh(context);

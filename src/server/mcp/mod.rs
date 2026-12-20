@@ -9,6 +9,7 @@
 //! they do to a person.
 
 use axum::http::Method;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use rmcp::{
     handler::server::wrapper::Parameters,
     model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
@@ -103,9 +104,9 @@ pub struct ImageListArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// Restrict to one project.
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
     /// Restrict to one target.
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub target_id: Option<TargetId>,
     /// Grade filter: `pending`, `accepted`, or `rejected`.
     pub status: Option<String>,
     /// Only this filter's frames, such as `SII`; case does not matter.
@@ -125,7 +126,7 @@ pub struct StackArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The project id from `list_projects`.
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
     /// The stack's job id from `list_stacks`.
     pub job_id: String,
     /// Which channel of that job, from `list_stacks`. Default 0.
@@ -138,7 +139,7 @@ pub struct StackImageArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The project id from `list_projects`.
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
     /// The stack's job id from `list_stacks`.
     pub job_id: String,
     /// Which channel of that job, from `list_stacks`. Default 0.
@@ -161,7 +162,7 @@ pub struct ImageArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The image id from `list_images`.
-    pub image_id: psf_stacking::ids::ImageId,
+    pub image_id: ImageId,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -169,7 +170,7 @@ pub struct ExplainArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The image id from `list_images`.
-    pub image_id: psf_stacking::ids::ImageId,
+    pub image_id: ImageId,
     /// Only these kinds: `bias`, `dark`, `dark_flat`, `flat`. Omitted keeps
     /// every kind.
     pub kinds: Option<Vec<String>>,
@@ -180,7 +181,7 @@ pub struct ProjectArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The project id from `list_projects`.
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -188,7 +189,7 @@ pub struct CalibrationReportArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The project id from `list_projects`.
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
     /// Count rejected lights too. They are left out by default, since no
     /// stack uses them.
     #[serde(default)]
@@ -200,9 +201,9 @@ pub struct SequenceArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// Score one target's sequence.
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub target_id: Option<TargetId>,
     /// Score every target in one project.
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
     /// Score every target in the database.
     #[serde(default)]
     pub all_projects: bool,
@@ -212,7 +213,7 @@ pub struct SequenceArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct GradeEntry {
-    pub image_id: psf_stacking::ids::ImageId,
+    pub image_id: ImageId,
     /// `accepted`, `rejected`, or `pending`.
     pub status: String,
     /// Why, for a rejection. Stored as the reject reason.
@@ -259,9 +260,9 @@ pub struct WbppArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// Stack one project; give this or `target_id`.
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
     /// Stack one target.
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub target_id: Option<TargetId>,
     /// Include ungraded lights. Rejects never go in.
     #[serde(default)]
     pub include_pending: bool,
@@ -274,9 +275,9 @@ pub struct AstroBinArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// Export one project; give this or `target_id`.
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
     /// Export one target.
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub target_id: Option<TargetId>,
     /// Count ungraded lights too. Rejects never count.
     #[serde(default)]
     pub include_pending: bool,
@@ -528,9 +529,9 @@ pub struct StartStackArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// The project to stack.
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
     /// Only this target's frames.
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub target_id: Option<TargetId>,
     /// Only this filter's frames, such as `SII`.
     pub filter_name: Option<String>,
     /// Leave out pending frames as well as rejected ones.
@@ -544,7 +545,7 @@ pub struct StartStackArgs {
 pub struct ProjectChangesArgs {
     /// Database id (slug) or name.
     pub database: String,
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
     /// Only the fields to change: `name`, `description`, `state`,
     /// `priority`, `minimum_time`, `minimum_altitude`, `maximum_altitude`,
     /// `use_custom_horizon`, `horizon_offset`, `meridian_window`,
@@ -558,7 +559,7 @@ pub struct ProjectChangesArgs {
 pub struct TargetChangesArgs {
     /// Database id (slug) or name.
     pub database: String,
-    pub target_id: psf_stacking::ids::TargetId,
+    pub target_id: TargetId,
     /// Only the fields to change: `name`, `active`, `ra_hours`,
     /// `dec_degrees`, `rotation`, `roi`, `project_id`, `epoch_code`. A new
     /// `project_id` moves the target with its frames, exposure plans and
@@ -585,7 +586,7 @@ pub struct ExposurePlanChangeArgs {
 pub struct NewExposurePlanArgs {
     /// Database id (slug) or name.
     pub database: String,
-    pub target_id: psf_stacking::ids::TargetId,
+    pub target_id: TargetId,
     /// `exposure`, `desired`, `enabled`, and either `exposure_template_id`
     /// or a new template's `filter_name`, `template_name`, `gain`, `offset`,
     /// `bin`, `readout_mode`.
@@ -666,7 +667,7 @@ pub struct ValidityArgs {
 pub struct RejectUncalibratedArgs {
     /// Database id (slug) or name.
     pub database: String,
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
     /// The `digest` from `check_uncalibrated_lights`; refuses if the list
     /// changed since.
     pub digest: String,
@@ -803,7 +804,7 @@ impl PsfGuardMcp {
         &self,
         ctx: &RequestContext<RoleServer>,
         db: &str,
-        project_id: psf_stacking::ids::ProjectId,
+        project_id: ProjectId,
         job_id: &str,
     ) -> Result<StackPreviewJob, CallToolResult> {
         let path = format!(
@@ -2294,20 +2295,14 @@ fn text_result(value: &Value) -> CallToolResult {
 fn capture_times(
     ctx: &DbContext,
     group: &StackGroupStatus,
-) -> Result<
-    (
-        std::collections::HashMap<psf_stacking::ids::ImageId, stacks::Capture>,
-        i64,
-    ),
-    AppError,
-> {
+) -> Result<(std::collections::HashMap<ImageId, stacks::Capture>, i64), AppError> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
     let db = psf_stacking::db::Database::new(&conn);
-    let ids: Vec<psf_stacking::ids::ImageId> = group
+    let ids: Vec<ImageId> = group
         .frames
         .iter()
-        .map(|frame| psf_stacking::ids::ImageId::from(frame.image_id))
+        .map(|frame| ImageId::from(frame.image_id))
         .collect();
     let mut captures = std::collections::HashMap::new();
     for chunk in ids.chunks(500) {

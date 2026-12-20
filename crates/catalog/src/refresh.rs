@@ -6,6 +6,7 @@
 //! functions here are generic over [`CatalogRefresh`]: the catalog, its
 //! file caches, and the server's refresh runner.
 
+use psf_stacking::ids::{ProjectId, TargetId};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -361,7 +362,7 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
         }
 
         // target_id -> (files found, files missing)
-        let mut per_target: std::collections::HashMap<psf_stacking::ids::TargetId, (usize, usize)> =
+        let mut per_target: std::collections::HashMap<TargetId, (usize, usize)> =
             std::collections::HashMap::new();
         for (image, _project_name, _target_name) in &images {
             let entry = per_target.entry(image.target_id).or_insert((0, 0));
@@ -693,7 +694,7 @@ impl CatalogFiles {
         }
         let tx = conn.unchecked_transaction()?;
         let mut projects = HashMap::new();
-        let mut dates = HashMap::<psf_stacking::ids::ProjectId, i64>::new();
+        let mut dates = HashMap::<ProjectId, i64>::new();
         let mut targets = HashMap::new();
         let mut stmt = tx.prepare(
             "SELECT ai.projectId, ai.targetId, ai.acquireddate, ai.metadata
@@ -702,8 +703,8 @@ impl CatalogFiles {
         )?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            let project_id: psf_stacking::ids::ProjectId = row.get(0)?;
-            let target_id: psf_stacking::ids::TargetId = row.get(1)?;
+            let project_id: ProjectId = row.get(0)?;
+            let target_id: TargetId = row.get(1)?;
             let acquired_date: Option<i64> = row.get(2)?;
             let metadata: String = row.get(3)?;
             let found = tree.as_ref().is_some_and(|tree| {

@@ -3,6 +3,7 @@ use crate::test_host::TestCatalog;
 use crate::test_host::TestHost;
 use psf_guard_core::host::PreviewQueue;
 use psf_stacking::calibration::CalibrationSessionDetail;
+use psf_stacking::ids::ProjectId;
 
 fn label(kind: CalibrationKind, marker: char) -> String {
     format!("{}-{}.fits", kind.as_str(), marker.to_string().repeat(64))
@@ -198,7 +199,7 @@ impl Fixture {
             schema_version: 2,
             job_id: "a".repeat(64),
             database_id: self.ctx.id.clone(),
-            project_id: psf_stacking::ids::ProjectId(7),
+            project_id: ProjectId(7),
             state: StackJobState::Completed,
             accepted_only: false,
             created_unix_seconds: 100,

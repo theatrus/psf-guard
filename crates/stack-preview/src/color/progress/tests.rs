@@ -5,6 +5,7 @@ use crate::color::tests::*;
 use crate::color::*;
 use crate::test_host::TestHost;
 use crate::StackPreviewManager;
+use psf_stacking::ids::ProjectId;
 use seiza_background::{BackgroundConfig, CorrectionMode};
 
 #[test]
@@ -46,7 +47,7 @@ fn active_reports_running_color_jobs_by_phase_units() {
     assert_eq!(entry.kind, crate::StackActivityKind::Color);
     assert_eq!(entry.job_id, "color-running");
     assert_eq!(entry.database_id, "db-test");
-    assert_eq!(entry.project_id, psf_stacking::ids::ProjectId(7));
+    assert_eq!(entry.project_id, ProjectId(7));
     assert_eq!(entry.label, "Color target · SHO");
     assert_eq!(entry.detail, "Registering source channels");
     // In hundredths of a unit, so a tool's own progress can move it.

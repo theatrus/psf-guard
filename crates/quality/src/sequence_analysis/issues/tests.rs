@@ -1,6 +1,7 @@
 use super::*;
 use crate::sequence_analysis::tests::*;
 use crate::sequence_analysis::*;
+use psf_stacking::ids::{ImageId, TargetId};
 
 #[test]
 fn zero_satellite_scale_suppresses_the_reject_recommendation() {
@@ -19,16 +20,14 @@ fn zero_satellite_scale_suppresses_the_reject_recommendation() {
         ..Default::default()
     });
 
-    let default_run =
-        &analyzer_for(1.0).analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[3];
+    let default_run = &analyzer_for(1.0).analyze(&images, TargetId(1), "t", "L")[0].images[3];
     assert!(
         default_run.regrade_reason.is_some(),
         "default scale keeps the recommendation"
     );
     assert!(default_run.quality_score <= 0.35);
 
-    let ignored =
-        &analyzer_for(0.0).analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[3];
+    let ignored = &analyzer_for(0.0).analyze(&images, TargetId(1), "t", "L")[0].images[3];
     assert!(
         ignored.regrade_reason.is_none(),
         "scale 0 must not recommend rejecting on ignored evidence"
@@ -42,8 +41,7 @@ fn zero_satellite_scale_suppresses_the_reject_recommendation() {
     // An out-of-range scale is brought into range once, up front, so the
     // score arithmetic and the ignore gate agree. A raw -1 used to leave
     // the score untouched while still writing the reject reason.
-    let negative =
-        &analyzer_for(-1.0).analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[3];
+    let negative = &analyzer_for(-1.0).analyze(&images, TargetId(1), "t", "L")[0].images[3];
     assert!(
         negative.regrade_reason.is_none(),
         "a negative scale is scale 0 everywhere, gate included"
@@ -66,7 +64,7 @@ fn a_frame_without_stars_anywhere_is_not_called_a_localized_occlusion() {
         .collect();
     images[3].dead_cell_fraction = Some(1.0);
 
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let details = sequence.images[3].details.clone().unwrap_or_default();
 
     assert!(!details.contains("Localized occlusion"), "{details}");
@@ -99,7 +97,7 @@ fn test_small_cloud_classified_from_localized_extinction() {
         ..Default::default()
     });
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "R");
     let seq = &results[0];
     assert_eq!(
         seq.images[5].category,
@@ -132,7 +130,7 @@ fn test_dark_patch_corroborates_weak_extinction_as_cloud() {
     dark.bg_cell_fall_fraction = Some(0.10);
     images[5] = dark;
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "R");
     let seq = &results[0];
     assert_eq!(
         seq.images[5].category,
@@ -145,7 +143,7 @@ fn test_dark_patch_corroborates_weak_extinction_as_cloud() {
         .map(|i| make_photometric_image(i, i as i64 * 300, 1.0, 0.0, 0.0, 0.0))
         .collect();
     images2[5] = make_photometric_image(5, 5 * 300, 0.97, 0.04, 0.0, 0.0);
-    let results2 = analyzer.analyze(&images2, psf_stacking::ids::TargetId(1), "test", "R");
+    let results2 = analyzer.analyze(&images2, TargetId(1), "test", "R");
     assert_eq!(results2[0].images[5].category, None);
 }
 
@@ -170,7 +168,7 @@ fn test_thin_veil_classified_from_transparency() {
         ..Default::default()
     });
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "R");
     let seq = &results[0];
     assert_eq!(
         seq.images[6].category,
@@ -205,7 +203,7 @@ fn test_errant_light_classified_from_bg_cell_rise() {
         ..Default::default()
     });
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "R");
     let seq = &results[0];
     assert_eq!(
         seq.images[4].category,
@@ -247,7 +245,7 @@ fn test_static_glow_classified_even_when_present_all_session() {
         })
         .collect();
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "NGC 6820", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "NGC 6820", "R");
     for r in &results[0].images {
         assert_eq!(
             r.category,
@@ -312,12 +310,7 @@ fn solved_extended_emission_explains_static_glow_and_background_rank() {
         })
         .collect();
 
-    let sequence = &analyzer.analyze(
-        &images,
-        psf_stacking::ids::TargetId(1),
-        "California Nebula",
-        "HA",
-    )[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "California Nebula", "HA")[0];
     for result in &sequence.images {
         assert_eq!(result.category, None, "unexpected: {:?}", result.details);
         assert!(result.normalized_metrics.background.is_none());
@@ -329,12 +322,7 @@ fn solved_extended_emission_explains_static_glow_and_background_rank() {
     // matched-star dimming still identifies the real loss of signal.
     images[3].background = Some(350.0);
     images[3].transparency = Some(0.70);
-    let sequence = &analyzer.analyze(
-        &images,
-        psf_stacking::ids::TargetId(1),
-        "California Nebula",
-        "HA",
-    )[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "California Nebula", "HA")[0];
     assert_eq!(
         sequence.images[3].category,
         Some(IssueCategory::LikelyClouds)
@@ -377,7 +365,7 @@ fn solved_emission_does_not_hide_glow_elsewhere_in_frame() {
         })
         .collect();
 
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "HA")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "test", "HA")[0];
     for result in &sequence.images {
         assert_eq!(result.category, Some(IssueCategory::SkyBrightening));
         let overlay = result
@@ -409,7 +397,7 @@ fn test_clean_photometric_sequence_has_no_classifications() {
         })
         .collect();
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "R");
     for r in &results[0].images {
         assert_eq!(
             r.category, None,
@@ -434,7 +422,7 @@ fn test_classify_likely_clouds() {
     // Frame 6: star drop + background rise = likely clouds
     images[6] = make_full_image(6, 6 * 300, 100.0, 3.5, 1800.0, 15.0, 0.35);
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "L");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "L");
     let seq = &results[0];
 
     let cloud_frame = &seq.images[6];
@@ -461,7 +449,7 @@ fn test_classify_possible_obstruction() {
     // Frame 6: star drop but stable background = obstruction
     images[6] = make_full_image(6, 6 * 300, 100.0, 2.6, 1200.0, 40.0, 0.35);
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "L");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "L");
     let seq = &results[0];
 
     let obst_frame = &seq.images[6];
@@ -494,14 +482,14 @@ fn pixel_aligned_high_satellite_risk_recommends_reviewed_rejection() {
 
     let result = SequenceAnalyzer::new(SequenceAnalyzerConfig::default()).analyze(
         &images,
-        psf_stacking::ids::TargetId(1),
+        TargetId(1),
         "target",
         "L",
     );
     let affected = result
         .iter()
         .flat_map(|sequence| &sequence.images)
-        .find(|image| image.image_id == psf_stacking::ids::ImageId(2))
+        .find(|image| image.image_id == ImageId(2))
         .unwrap();
     assert!(affected
         .flags
@@ -549,14 +537,14 @@ fn prediction_without_pixel_match_does_not_warn_or_change_score() {
 
     let result = SequenceAnalyzer::new(SequenceAnalyzerConfig::default()).analyze(
         &images,
-        psf_stacking::ids::TargetId(1),
+        TargetId(1),
         "target",
         "L",
     );
     let affected = result[0]
         .images
         .iter()
-        .find(|image| image.image_id == psf_stacking::ids::ImageId(2))
+        .find(|image| image.image_id == ImageId(2))
         .unwrap();
     assert!(!affected
         .flags
@@ -588,14 +576,14 @@ fn high_satellite_prediction_without_pixel_alignment_does_not_regrade() {
 
     let result = SequenceAnalyzer::new(SequenceAnalyzerConfig::default()).analyze(
         &images,
-        psf_stacking::ids::TargetId(1),
+        TargetId(1),
         "target",
         "L",
     );
     let affected = result[0]
         .images
         .iter()
-        .find(|image| image.image_id == psf_stacking::ids::ImageId(2))
+        .find(|image| image.image_id == ImageId(2))
         .unwrap();
     assert!(!affected
         .flags
@@ -631,7 +619,7 @@ fn test_subtle_occlusion_flagged_despite_stable_global_metrics() {
         ..Default::default()
     });
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "NGC 6820", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "NGC 6820", "R");
     let seq = &results[0];
 
     assert_eq!(
@@ -689,7 +677,7 @@ fn test_progressive_occlusion_does_not_normalize_into_baseline() {
         ));
     }
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "NGC 6820", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "NGC 6820", "R");
     let seq = &results[0];
 
     // Every frame from onset (dead >= 0.15) must be classified.
@@ -728,7 +716,7 @@ fn test_single_frame_dead_cell_blip_is_not_obstruction() {
     // Single-frame blip: 0.02 -> 0.12 -> 0.02.
     images[5] = make_spatial_image(5, 5 * 300, 4650.0, 2.56, 0.12, 0.06);
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "NGC 6820", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "NGC 6820", "R");
     let seq = &results[0];
     assert_ne!(
         seq.images[5].category,
@@ -758,7 +746,7 @@ fn test_permanent_condition_change_does_not_flag_rest_of_session() {
         images.push(make_image(5 + j, (5 + j as i64) * 300, 2400.0, 2.5));
     }
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "L");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "L");
     let seq = &results[0];
 
     for r in seq.images.iter().skip(25) {
@@ -794,7 +782,7 @@ fn test_stray_light_gradient_classified_as_sky_brightening() {
         .collect();
     images[7] = make_spatial_image(7, 7 * 300, 3550.0, 2.56, 0.00, 0.42);
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "NGC 6820", "G");
+    let results = analyzer.analyze(&images, TargetId(1), "NGC 6820", "G");
     let seq = &results[0];
 
     assert_eq!(
@@ -828,7 +816,7 @@ fn test_clean_sequence_with_spatial_metrics_has_no_false_positives() {
         })
         .collect();
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "NGC 6820", "R");
+    let results = analyzer.analyze(&images, TargetId(1), "NGC 6820", "R");
     let seq = &results[0];
 
     for r in &seq.images {
@@ -867,7 +855,7 @@ fn test_uniform_cloud_event_still_classified_as_clouds() {
     cloud.bg_cell_spread = Some(0.08);
     images[6] = cloud;
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "L");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "L");
     let seq = &results[0];
 
     assert_eq!(

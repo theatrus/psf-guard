@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand, ValueEnum};
+use psf_stacking::ids::ImageId;
 
 mod analysis;
 mod catalog;
@@ -245,7 +246,7 @@ pub enum Commands {
     /// Manually update the grading status of an image
     UpdateGrade {
         /// Image ID to update
-        id: psf_stacking::ids::ImageId,
+        id: ImageId,
 
         /// New grading status (pending, accepted, rejected)
         status: String,

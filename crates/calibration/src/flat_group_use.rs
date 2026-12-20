@@ -36,6 +36,7 @@ use psf_stacking::calibration::{CalibrationKind, LibrarySnapshot};
 use psf_stacking::concurrency::Stop;
 use psf_stacking::concurrency::{ComputePool, Priority};
 use psf_stacking::frame_headers::FrameMeta;
+use psf_stacking::ids::{ImageId, ProjectId};
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -85,19 +86,19 @@ impl LightCounts {
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "FlatGroupProjectLights")]
 pub struct ProjectLights {
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
     pub name: Option<String>,
     pub lights: LightCounts,
     /// The lights, by id: sent only when one group is asked for, for the
     /// Images filter.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
-    pub image_ids: Vec<psf_stacking::ids::ImageId>,
+    pub image_ids: Vec<ImageId>,
     /// Of them, those flagged for their flats (undetermined, or every flat
     /// from the other side of a change). Sent as `image_ids` is.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<_>")]
-    pub flagged_ids: Vec<psf_stacking::ids::ImageId>,
+    pub flagged_ids: Vec<ImageId>,
 }
 
 /// A recorded flat master with sources in a group.
@@ -159,8 +160,8 @@ pub struct FlatGroupUseView {
 
 /// One light, matched against the library.
 pub struct MatchedLight {
-    pub project: psf_stacking::ids::ProjectId,
-    pub image_id: psf_stacking::ids::ImageId,
+    pub project: ProjectId,
+    pub image_id: ImageId,
     /// What its flat master is made from.
     pub flats: MasterFrames,
     pub basis: FlatBasis,
@@ -169,8 +170,8 @@ pub struct MatchedLight {
 /// Match one light the way a stack does.
 pub fn match_light(
     snapshot: &LibrarySnapshot,
-    project: psf_stacking::ids::ProjectId,
-    image_id: psf_stacking::ids::ImageId,
+    project: ProjectId,
+    image_id: ImageId,
     meta: &FrameMeta,
 ) -> MatchedLight {
     let selected = snapshot.select(meta);
@@ -188,7 +189,7 @@ pub fn match_light(
 pub fn tally(
     frame_groups: &FrameGroups,
     masters: &[RecordedLibraryMaster],
-    names: &HashMap<psf_stacking::ids::ProjectId, String>,
+    names: &HashMap<ProjectId, String>,
     lights: impl IntoIterator<Item = MatchedLight>,
 ) -> (Vec<GroupUse>, usize) {
     let groups_of = |uuids: &mut dyn Iterator<Item = &String>| -> BTreeMap<&str, usize> {
@@ -205,7 +206,7 @@ pub fn tally(
     struct Use {
         masters: Vec<GroupMaster>,
         lights: LightCounts,
-        projects: BTreeMap<psf_stacking::ids::ProjectId, ProjectLights>,
+        projects: BTreeMap<ProjectId, ProjectLights>,
     }
     let mut uses: BTreeMap<String, Use> = BTreeMap::new();
     for master in masters
@@ -277,12 +278,12 @@ fn read_only(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Conne
 }
 
 /// The catalog's projects, by id; none when it has no project table.
-fn project_ids(conn: &Connection) -> Vec<psf_stacking::ids::ProjectId> {
+fn project_ids(conn: &Connection) -> Vec<ProjectId> {
     conn.prepare("SELECT Id FROM project ORDER BY Id")
         .and_then(|mut statement| {
             statement
                 .query_map([], |row| row.get(0))?
-                .collect::<rusqlite::Result<Vec<psf_stacking::ids::ProjectId>>>()
+                .collect::<rusqlite::Result<Vec<ProjectId>>>()
         })
         .unwrap_or_default()
 }
@@ -331,11 +332,7 @@ fn work_out<H: CalibrationHost>(
     let nights = psf_stacking::calibration::LightNights::load(&conn, None);
     let mut pending = 0;
     let mut unread = 0;
-    let mut kept: Vec<(
-        psf_stacking::ids::ProjectId,
-        psf_stacking::ids::ImageId,
-        FrameMeta,
-    )> = Vec::new();
+    let mut kept: Vec<(ProjectId, ImageId, FrameMeta)> = Vec::new();
     for project in project_ids(&conn) {
         let (lights, missing) =
             psf_stacking::calibration::project_lights(&conn, project, &tree, &nights)?;
@@ -717,17 +714,10 @@ mod tests {
             statistics: serde_json::Value::Null,
             source_uuids: sources,
         };
-        let names = HashMap::from([(psf_stacking::ids::ProjectId(7), "M 44".to_string())]);
+        let names = HashMap::from([(ProjectId(7), "M 44".to_string())]);
         let mut lights: Vec<MatchedLight> = [(1, &before), (2, &after), (3, &during)]
             .into_iter()
-            .map(|(id, meta)| {
-                match_light(
-                    &snapshot,
-                    psf_stacking::ids::ProjectId(7),
-                    psf_stacking::ids::ImageId(id),
-                    meta,
-                )
-            })
+            .map(|(id, meta)| match_light(&snapshot, ProjectId(7), ImageId(id), meta))
             .collect();
         // A master that takes both nights' flats counts in both groups; one
         // from other software counts in none.
@@ -736,14 +726,14 @@ mod tests {
             .chain(night("2026-09-14"))
             .collect();
         lights.push(MatchedLight {
-            project: psf_stacking::ids::ProjectId(8),
-            image_id: psf_stacking::ids::ImageId(4),
+            project: ProjectId(8),
+            image_id: ImageId(4),
             flats: MasterFrames::Raw(both),
             basis: FlatBasis::Nearest,
         });
         lights.push(MatchedLight {
-            project: psf_stacking::ids::ProjectId(8),
-            image_id: psf_stacking::ids::ImageId(5),
+            project: ProjectId(8),
+            image_id: ImageId(5),
             flats: MasterFrames::External("ext".into()),
             basis: FlatBasis::Nearest,
         });
@@ -767,15 +757,11 @@ mod tests {
         assert_eq!(older.projects.len(), 2);
         let project = &older.projects[0];
         assert_eq!(project.name.as_deref(), Some("M 44"));
-        assert_eq!(project.image_ids, [1, 3].map(psf_stacking::ids::ImageId));
-        assert_eq!(
-            project.flagged_ids,
-            [psf_stacking::ids::ImageId(3)],
-            "the undetermined light"
-        );
+        assert_eq!(project.image_ids, [1, 3].map(ImageId));
+        assert_eq!(project.flagged_ids, [ImageId(3)], "the undetermined light");
         let newer = of(&newer);
         assert_eq!((newer.lights.total, newer.lights.own), (2, 2));
-        assert_eq!(newer.projects[1].image_ids, [psf_stacking::ids::ImageId(4)]);
+        assert_eq!(newer.projects[1].image_ids, [ImageId(4)]);
         assert!(newer.masters.is_empty());
     }
 
@@ -976,21 +962,11 @@ mod tests {
             modified_ns: 2,
             meta: FrameMeta::default(),
         };
-        let pass = |headers: BTreeMap<
-            psf_stacking::ids::ImageId,
-            psf_stacking::calibration::KeptHeader,
-        >| {
-            crate::health::write_headers(
-                &ctx.catalog().cache_dir_path,
-                psf_stacking::ids::ProjectId(1),
-                headers,
-            )
-            .unwrap();
+        let pass = |headers: BTreeMap<ImageId, psf_stacking::calibration::KeptHeader>| {
+            crate::health::write_headers(&ctx.catalog().cache_dir_path, ProjectId(1), headers)
+                .unwrap();
         };
-        pass(BTreeMap::from([(
-            psf_stacking::ids::ImageId(1),
-            header("l.fits"),
-        )]));
+        pass(BTreeMap::from([(ImageId(1), header("l.fits"))]));
         let keys = psf_stacking::calibration::health_keys(&conn).unwrap();
         let before = revision(&conn, &ctx).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -1000,15 +976,12 @@ mod tests {
             keys,
             "the health pass judges the project again"
         );
-        pass(BTreeMap::from([(
-            psf_stacking::ids::ImageId(1),
-            header("l.fits"),
-        )]));
+        pass(BTreeMap::from([(ImageId(1), header("l.fits"))]));
         assert_eq!(revision(&conn, &ctx).unwrap(), before);
         // A light it reads anew does move it.
         pass(BTreeMap::from([
-            (psf_stacking::ids::ImageId(1), header("l.fits")),
-            (psf_stacking::ids::ImageId(2), header("m.fits")),
+            (ImageId(1), header("l.fits")),
+            (ImageId(2), header("m.fits")),
         ]));
         assert_ne!(revision(&conn, &ctx).unwrap(), before);
     }
@@ -1019,11 +992,11 @@ mod tests {
     #[test]
     fn an_unknown_group_key_is_told_apart_from_a_group_with_no_lights() {
         let project = ProjectLights {
-            project_id: psf_stacking::ids::ProjectId(1),
+            project_id: ProjectId(1),
             name: None,
             lights: LightCounts::default(),
-            image_ids: vec![psf_stacking::ids::ImageId(7), psf_stacking::ids::ImageId(8)],
-            flagged_ids: vec![psf_stacking::ids::ImageId(8)],
+            image_ids: vec![ImageId(7), ImageId(8)],
+            flagged_ids: vec![ImageId(8)],
         };
         let view = || FlatGroupUseView {
             computed: true,
@@ -1075,10 +1048,7 @@ mod tests {
         keep_ids_of(&mut merged, Some("s-merged"));
         assert_eq!(merged.group_found, Some(true));
         assert_eq!(merged.group_key.as_deref(), Some("s-new"));
-        assert_eq!(
-            merged.groups[0].projects[0].image_ids,
-            [7, 8].map(psf_stacking::ids::ImageId)
-        );
+        assert_eq!(merged.groups[0].projects[0].image_ids, [7, 8].map(ImageId));
         assert!(merged.groups[1].projects[0].image_ids.is_empty());
 
         // No group asked for: every id goes, and nothing is said.

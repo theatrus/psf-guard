@@ -3,6 +3,7 @@
 //! the scan of one target that the quality scan runner runs.
 
 use psf_guard_quality::quality_merge::*;
+use psf_stacking::ids::ImageId;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -263,8 +264,7 @@ pub fn scan_target<H: CatalogHost>(
     // once the scan has measurements, they are written back to the DB —
     // unless the caller opted out of metadata writes.
     let fill_metadata = req.fill_metadata.unwrap_or(true);
-    let mut star_fill: Vec<(psf_stacking::ids::ImageId, String, String, Option<String>)> =
-        Vec::new();
+    let mut star_fill: Vec<(ImageId, String, String, Option<String>)> = Vec::new();
     let mut skipped_cached = 0usize;
     let force_spatial = req.force || req.force_spatial;
     let force_astrometry = req.force || req.force_astrometry;
@@ -273,7 +273,7 @@ pub fn scan_target<H: CatalogHost>(
     // arriving when it was scanned, a frame replaced — does not describe the
     // pixels there now, so it is measured again. Each check reads the file's
     // metadata, which can wait on a network mount.
-    let changed_sources: std::collections::HashSet<psf_stacking::ids::ImageId> = if force_spatial {
+    let changed_sources: std::collections::HashSet<ImageId> = if force_spatial {
         Default::default()
     } else {
         let checks: Vec<_> = candidates
@@ -738,11 +738,11 @@ pub fn scan_target<H: CatalogHost>(
 /// read is left alone.
 pub fn fill_missing_star_metadata(
     ctx: &dyn QualityCatalog,
-    pending: &[(psf_stacking::ids::ImageId, String, String, Option<String>)],
+    pending: &[(ImageId, String, String, Option<String>)],
 ) -> usize {
     use psf_guard_quality::spatial_scan as scan;
 
-    let patches: Vec<(psf_stacking::ids::ImageId, &String, String, Option<String>)> = pending
+    let patches: Vec<(ImageId, &String, String, Option<String>)> = pending
         .iter()
         .filter_map(|(image_id, filename, metadata, mapped_source_revision)| {
             let entry = scan::valid_quality_entry_for_source(

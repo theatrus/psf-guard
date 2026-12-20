@@ -3,6 +3,7 @@
 use super::*;
 use crate::color::tests::*;
 use crate::color::*;
+use psf_stacking::ids::ProjectId;
 
 /// A color preview made with another release of Seiza's color
 /// composition, or before PSF Guard recorded it, is not current.
@@ -16,7 +17,7 @@ fn a_preview_from_another_compose_version_is_not_current() {
     let latest = current_latest_colors(LatestStackColorPreviews {
         schema_version: 1,
         database_id: "db".into(),
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         updated_unix_seconds: 0,
         jobs: vec![current, older, unrecorded],
     });
@@ -53,7 +54,7 @@ fn color_artifact_paths_are_separate_from_mono_groups() {
         PathBuf::from("/cache/db/stack-previews/color/abc/color.fits")
     );
     assert_eq!(
-        latest_color_path(root, psf_stacking::ids::ProjectId(7)),
+        latest_color_path(root, ProjectId(7)),
         PathBuf::from("/cache/db/stack-previews/color/latest-project-7.json")
     );
 }

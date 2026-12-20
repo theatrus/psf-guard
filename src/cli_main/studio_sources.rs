@@ -1,4 +1,5 @@
 use anyhow::{anyhow, bail, Context, Result};
+use psf_stacking::ids::{ProjectId, TargetId};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -11,8 +12,8 @@ pub struct StudioSourcesOptions {
     pub server: String,
     pub database: String,
     pub token: Option<String>,
-    pub project_id: psf_stacking::ids::ProjectId,
-    pub target_id: psf_stacking::ids::TargetId,
+    pub project_id: ProjectId,
+    pub target_id: TargetId,
     /// The channels to take, by PSF Guard's role names, reference first.
     /// Empty takes every channel the target has.
     pub channels: Vec<String>,
@@ -466,8 +467,8 @@ pub enum StudioFrom {
         server: String,
         database: String,
         token: Option<String>,
-        project_id: psf_stacking::ids::ProjectId,
-        target_id: psf_stacking::ids::TargetId,
+        project_id: ProjectId,
+        target_id: TargetId,
         channels: Vec<String>,
     },
     /// Stack files on this computer, as `channel=file`.

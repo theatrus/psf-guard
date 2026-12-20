@@ -1,3 +1,4 @@
+use crate::ids::{ImageId, ProjectId, TargetId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -8,7 +9,7 @@ pub struct Profile {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Project {
-    pub id: crate::ids::ProjectId,
+    pub id: ProjectId,
     pub profile_id: String,
     pub name: String,
     pub description: Option<String>,
@@ -30,12 +31,12 @@ pub struct ProjectNavigationMetadata {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Target {
-    pub id: crate::ids::TargetId,
+    pub id: TargetId,
     pub name: String,
     pub active: bool,
     pub ra: Option<f64>,
     pub dec: Option<f64>,
-    pub project_id: crate::ids::ProjectId,
+    pub project_id: ProjectId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guid: Option<String>,
 }
@@ -46,17 +47,17 @@ pub struct Target {
 /// reading coordinates, GUIDs, or the much larger acquisition table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TargetNavigation {
-    pub id: crate::ids::TargetId,
-    pub project_id: crate::ids::ProjectId,
+    pub id: TargetId,
+    pub project_id: ProjectId,
     pub name: String,
     pub active: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AcquiredImage {
-    pub id: crate::ids::ImageId,
-    pub project_id: crate::ids::ProjectId,
-    pub target_id: crate::ids::TargetId,
+    pub id: ImageId,
+    pub project_id: ProjectId,
+    pub target_id: TargetId,
     pub acquired_date: Option<i64>,
     pub filter_name: String,
     pub grading_status: i32,
@@ -92,8 +93,8 @@ pub struct ProjectOverviewStats {
 #[cfg_attr(feature = "ts", ts(rename = "ProjectRecentImage"))]
 pub struct RecentImageSummary {
     pub id: i32,
-    pub project_id: crate::ids::ProjectId,
-    pub target_id: crate::ids::TargetId,
+    pub project_id: ProjectId,
+    pub target_id: TargetId,
     pub target_name: String,
     pub acquired_date: Option<i64>,
     pub filter_name: String,
@@ -194,7 +195,7 @@ mod tests {
     #[test]
     fn test_project_serialization() {
         let project = Project {
-            id: crate::ids::ProjectId(1),
+            id: ProjectId(1),
             profile_id: "test-profile".to_string(),
             name: "Test Project".to_string(),
             description: Some("A test project".to_string()),
@@ -225,7 +226,7 @@ mod tests {
     #[test]
     fn test_project_guid_not_serialized_when_none() {
         let project = Project {
-            id: crate::ids::ProjectId(1),
+            id: ProjectId(1),
             profile_id: "test".to_string(),
             name: "Test".to_string(),
             description: None,
@@ -239,9 +240,9 @@ mod tests {
     #[test]
     fn test_acquired_image_complete() {
         let image = AcquiredImage {
-            id: crate::ids::ImageId(123),
-            project_id: crate::ids::ProjectId(1),
-            target_id: crate::ids::TargetId(2),
+            id: ImageId(123),
+            project_id: ProjectId(1),
+            target_id: TargetId(2),
             acquired_date: Some(1693526400),
             filter_name: "Ha".to_string(),
             grading_status: 1,
@@ -269,9 +270,9 @@ mod tests {
     #[test]
     fn test_acquired_image_without_guid() {
         let image = AcquiredImage {
-            id: crate::ids::ImageId(123),
-            project_id: crate::ids::ProjectId(1),
-            target_id: crate::ids::TargetId(2),
+            id: ImageId(123),
+            project_id: ProjectId(1),
+            target_id: TargetId(2),
             acquired_date: Some(1693526400),
             filter_name: "Ha".to_string(),
             grading_status: 1,
@@ -288,12 +289,12 @@ mod tests {
     #[test]
     fn test_target_with_guid() {
         let target = Target {
-            id: crate::ids::TargetId(1),
+            id: TargetId(1),
             name: "M42".to_string(),
             active: true,
             ra: Some(83.8221),
             dec: Some(-5.3911),
-            project_id: crate::ids::ProjectId(1),
+            project_id: ProjectId(1),
             guid: Some("target-guid-789".to_string()),
         };
 

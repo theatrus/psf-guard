@@ -1,13 +1,13 @@
 use anyhow::Result;
 use psf_stacking::db::Database;
+use psf_stacking::ids::ProjectId;
 use psf_stacking::utils::truncate_string;
 use rusqlite::Connection;
 
 pub fn list_targets(conn: &Connection, project_identifier: &str) -> Result<()> {
     let db = Database::new(conn);
 
-    let project_id: psf_stacking::ids::ProjectId = if let Ok(id) = project_identifier.parse::<psf_stacking::ids::ProjectId>()
-    {
+    let project_id: ProjectId = if let Ok(id) = project_identifier.parse::<ProjectId>() {
         id
     } else {
         db.find_project_id_by_name(project_identifier)?

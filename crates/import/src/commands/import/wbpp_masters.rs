@@ -14,6 +14,7 @@
 use super::{load_existing_targets, match_existing_target, ImportOptions};
 use anyhow::Result;
 use psf_stacking::frame_headers::FrameMeta;
+use psf_stacking::ids::{ProjectId, TargetId};
 use rusqlite::Connection;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -33,8 +34,8 @@ pub struct WbppMasterPlan {
     pub log: Option<String>,
     /// How many lights the log says the master integrated.
     pub frames: Option<usize>,
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
     pub project: Option<String>,
     pub target: Option<String>,
     /// `log`, `name` or `coordinates`: how the target was found.
@@ -51,17 +52,15 @@ pub struct WbppMasterPlan {
 
 /// Lights in the catalog by the base name of their file, lowercased, with
 /// their project and target.
-fn catalog_lights_by_stem(
-    conn: &Connection,
-) -> Result<HashMap<String, (psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId)>> {
+fn catalog_lights_by_stem(conn: &Connection) -> Result<HashMap<String, (ProjectId, TargetId)>> {
     let mut statement = conn.prepare(
         "SELECT projectId, targetId, json_extract(metadata, '$.FileName')
          FROM acquiredimage WHERE json_valid(metadata)",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
-            row.get::<_, psf_stacking::ids::ProjectId>(0)?,
-            row.get::<_, psf_stacking::ids::TargetId>(1)?,
+            row.get::<_, ProjectId>(0)?,
+            row.get::<_, TargetId>(1)?,
             row.get::<_, Option<String>>(2)?,
         ))
     })?;
@@ -161,11 +160,10 @@ pub fn plan(
             if !logged.is_empty() {
                 plan.frames = Some(logged.len());
             }
-            let mut found: Vec<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId)> =
-                logged
-                    .iter()
-                    .filter_map(|stem| lights.get(&stem.to_lowercase()).copied())
-                    .collect();
+            let mut found: Vec<(ProjectId, TargetId)> = logged
+                .iter()
+                .filter_map(|stem| lights.get(&stem.to_lowercase()).copied())
+                .collect();
             found.sort_unstable();
             found.dedup();
             match found.as_slice() {
@@ -181,9 +179,8 @@ pub fn plan(
                 [] => match match_existing_target(frame, &targets, radius) {
                     Some((index, how)) => {
                         let target = &targets[index];
-                        plan.project_id =
-                            psf_stacking::ids::ProjectId::try_from(target.project_id).ok();
-                        plan.target_id = psf_stacking::ids::TargetId::try_from(target.id).ok();
+                        plan.project_id = ProjectId::try_from(target.project_id).ok();
+                        plan.target_id = TargetId::try_from(target.id).ok();
                         plan.project = Some(target.project_name.clone());
                         plan.target = Some(target.name.clone());
                         plan.matched_by = Some(how.into());

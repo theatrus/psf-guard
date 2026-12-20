@@ -4,6 +4,7 @@ use psf_guard_director::collaboration_auth::workflows::evidence::*;
 use psf_guard_director_interop::astrocollab::Source;
 use psf_guard_director_interop::collaboration;
 use psf_guard_quality::astrometry::AstrometrySolutionResponse;
+use psf_stacking::ids::ImageId;
 use serde_json::json;
 
 #[test]
@@ -267,7 +268,7 @@ fn catalog_evidence_uses_actual_headers_and_holds_duplicate_or_stale_sources() {
     )
     .unwrap();
     let mut duplicate_analysis = analysis.clone();
-    duplicate_analysis.image_id = psf_stacking::ids::ImageId(2);
+    duplicate_analysis.image_id = ImageId(2);
     psf_guard_quality::astrometry::persist_pixel_analysis(
         &catalog.cache_dir_path,
         &duplicate_analysis,

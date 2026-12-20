@@ -1,6 +1,7 @@
 //! Finding the file of a frame: on disk under the database's image folders,
 //! or from a remote upload, checked against the frame's headers.
 
+use psf_stacking::ids::ImageId;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -594,11 +595,7 @@ fn files_share_one_capture(files: &[PathBuf]) -> bool {
 /// copy still being written between image folders is shorter than its
 /// source, while finished copies are the same size. A tie goes to the copy
 /// listed first.
-fn most_complete_copy(
-    image_id: psf_stacking::ids::ImageId,
-    filename: &str,
-    copies: Vec<PathBuf>,
-) -> Option<PathBuf> {
+fn most_complete_copy(image_id: ImageId, filename: &str, copies: Vec<PathBuf>) -> Option<PathBuf> {
     let size = |path: &PathBuf| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
     let largest = copies.iter().map(size).max()?;
     let chosen = copies.iter().find(|path| size(path) == largest)?.clone();

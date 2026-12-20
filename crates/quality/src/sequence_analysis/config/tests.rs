@@ -1,6 +1,7 @@
 use super::*;
 use crate::sequence_analysis::tests::*;
 use crate::sequence_analysis::*;
+use psf_stacking::ids::TargetId;
 
 #[test]
 fn penalty_cap_scales_between_off_default_and_double() {
@@ -61,7 +62,7 @@ fn hfr_rise_and_star_loss_scales_set_how_hard_a_drop_scores() {
             ..Default::default()
         });
         analyzer
-            .analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")
+            .analyze(&images, TargetId(1), "target", "L")
             .remove(0)
     };
     let hfr_of = |sequence: &ScoredSequence, index: usize| {
@@ -159,7 +160,7 @@ fn test_custom_weights() {
         })
         .collect();
 
-    let results = analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "test", "L");
+    let results = analyzer.analyze(&images, TargetId(1), "test", "L");
     assert_eq!(results.len(), 1);
 
     // First frame should score better than last (more stars, lower HFR)

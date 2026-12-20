@@ -23,6 +23,7 @@ use super::{
     StackPreviewJob, SEIZA_STACKING_OUTPUT_VERSION, STACK_PREVIEW_CACHE_VERSION,
 };
 use crate::catalog::StackCatalog;
+use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -52,10 +53,7 @@ pub struct WbppStackSource {
 
 use psf_guard_import::wbpp_output::{choose_masters, parse_master_name, MasterName};
 
-pub(super) fn wbpp_index_path(
-    stack_root: &Path,
-    project_id: psf_stacking::ids::ProjectId,
-) -> PathBuf {
+pub(super) fn wbpp_index_path(stack_root: &Path, project_id: ProjectId) -> PathBuf {
     psf_stacking::hosted::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
 }
 
@@ -120,17 +118,11 @@ pub fn find_stack_root(
 }
 
 /// A project's WBPP stacks, empty when it has none.
-pub fn load_index(
-    ctx: &dyn StackCatalog,
-    project_id: psf_stacking::ids::ProjectId,
-) -> LatestStackPreviews {
+pub fn load_index(ctx: &dyn StackCatalog, project_id: ProjectId) -> LatestStackPreviews {
     load_store_index(StackStore::from(ctx), project_id)
 }
 
-fn load_store_index(
-    store: StackStore<'_>,
-    project_id: psf_stacking::ids::ProjectId,
-) -> LatestStackPreviews {
+fn load_store_index(store: StackStore<'_>, project_id: ProjectId) -> LatestStackPreviews {
     std::fs::read(wbpp_index_path(store.stack_root, project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
@@ -147,18 +139,15 @@ fn load_store_index(
 /// The target a run's masters belong to, or why there is none.
 pub fn run_target(
     conn: &rusqlite::Connection,
-    project_id: psf_stacking::ids::ProjectId,
-    target_id: Option<psf_stacking::ids::TargetId>,
-) -> Result<(psf_stacking::ids::TargetId, String), String> {
+    project_id: ProjectId,
+    target_id: Option<TargetId>,
+) -> Result<(TargetId, String), String> {
     let targets = conn
         .prepare("SELECT Id, name FROM target WHERE projectId = ?1 ORDER BY Id")
         .and_then(|mut statement| {
             statement
                 .query_map([project_id], |row| {
-                    Ok((
-                        row.get::<_, psf_stacking::ids::TargetId>(0)?,
-                        row.get::<_, String>(1)?,
-                    ))
+                    Ok((row.get::<_, TargetId>(0)?, row.get::<_, String>(1)?))
                 })?
                 .collect::<Result<Vec<_>, _>>()
         })
@@ -281,8 +270,8 @@ fn store_log(stack_root: &Path, job_id: &str, log: &[u8]) -> Result<(), String> 
 /// [`import_master_files`].
 pub fn import_masters(
     ctx: &dyn StackCatalog,
-    project_id: psf_stacking::ids::ProjectId,
-    target: (psf_stacking::ids::TargetId, String),
+    project_id: ProjectId,
+    target: (TargetId, String),
     output_dir: &Path,
 ) -> Result<WbppImport, String> {
     let files = psf_guard_import::pixinsight::list_outputs(output_dir)
@@ -309,15 +298,8 @@ pub fn import_planned(
     store: StackStore<'_>,
     plans: &mut [psf_guard_import::commands::import::wbpp_masters::WbppMasterPlan],
 ) {
-    let mut groups: std::collections::BTreeMap<
-        (
-            psf_stacking::ids::ProjectId,
-            psf_stacking::ids::TargetId,
-            String,
-            String,
-        ),
-        Vec<usize>,
-    > = std::collections::BTreeMap::new();
+    let mut groups: std::collections::BTreeMap<(ProjectId, TargetId, String, String), Vec<usize>> =
+        std::collections::BTreeMap::new();
     for (index, plan) in plans.iter().enumerate() {
         if let (Some(project_id), Some(target_id)) = (plan.project_id, plan.target_id) {
             groups
@@ -379,8 +361,8 @@ pub fn import_planned(
 /// folder's WBPP log, when it has one, is stored with them.
 pub fn import_master_files(
     store: StackStore<'_>,
-    project_id: psf_stacking::ids::ProjectId,
-    (target_id, target_name): (psf_stacking::ids::TargetId, String),
+    project_id: ProjectId,
+    (target_id, target_name): (TargetId, String),
     output_dir: &Path,
     masters: &[(PathBuf, MasterName)],
 ) -> Result<WbppImport, String> {
@@ -416,7 +398,7 @@ pub fn import_master_files(
         let job_id = job_id_for(path, &metadata);
         let already = known.groups.iter().any(|entry| {
             entry.job_id == job_id
-                && entry.group.target_id == psf_stacking::ids::StackTarget::from(target_id)
+                && entry.group.target_id == StackTarget::from(target_id)
                 && (log_text.is_none()
                     || entry
                         .wbpp
@@ -450,7 +432,7 @@ pub fn import_master_files(
         });
         let group = StackGroupStatus {
             index: 0,
-            target_id: psf_stacking::ids::StackTarget::from(target_id),
+            target_id: StackTarget::from(target_id),
             target_name: target_name.clone(),
             filter_name: name.filter.clone(),
             exposure_group: None,
@@ -598,27 +580,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            run_target(&conn, psf_stacking::ids::ProjectId(1), None).unwrap(),
-            (psf_stacking::ids::TargetId(10), "Sh2 86".into())
+            run_target(&conn, ProjectId(1), None).unwrap(),
+            (TargetId(10), "Sh2 86".into())
         );
         assert_eq!(
-            run_target(
-                &conn,
-                psf_stacking::ids::ProjectId(2),
-                Some(psf_stacking::ids::TargetId(21))
-            )
-            .unwrap(),
-            (psf_stacking::ids::TargetId(21), "Panel 2".into())
+            run_target(&conn, ProjectId(2), Some(TargetId(21))).unwrap(),
+            (TargetId(21), "Panel 2".into())
         );
-        assert!(run_target(&conn, psf_stacking::ids::ProjectId(2), None)
+        assert!(run_target(&conn, ProjectId(2), None)
             .unwrap_err()
             .contains("all 2 targets"));
-        assert!(run_target(
-            &conn,
-            psf_stacking::ids::ProjectId(1),
-            Some(psf_stacking::ids::TargetId(21))
-        )
-        .is_err());
+        assert!(run_target(&conn, ProjectId(1), Some(TargetId(21))).is_err());
     }
 
     #[test]
@@ -664,14 +636,13 @@ mod tests {
         )
         .unwrap();
 
-        let target = (psf_stacking::ids::TargetId(1), "Target".to_string());
-        let first =
-            import_masters(&ctx, psf_stacking::ids::ProjectId(1), target.clone(), &run).unwrap();
+        let target = (TargetId(1), "Target".to_string());
+        let first = import_masters(&ctx, ProjectId(1), target.clone(), &run).unwrap();
         assert_eq!(first.imported.len(), 1, "{first:?}");
         assert_eq!(first.skipped.len(), 1, "{first:?}");
         assert!(first.skipped[0].contains("FILTER-G"));
 
-        let index = load_index(&ctx, psf_stacking::ids::ProjectId(1));
+        let index = load_index(&ctx, ProjectId(1));
         assert_eq!(index.groups.len(), 1);
         let entry = &index.groups[0];
         assert_eq!(entry.group.filter_name, "R");
@@ -684,15 +655,10 @@ mod tests {
         // A preview lost after the FITS was written comes back on the next
         // import, and the master is not listed twice.
         std::fs::remove_file(super::super::preview_path(cache, &entry.job_id, 0)).unwrap();
-        let second = import_masters(&ctx, psf_stacking::ids::ProjectId(1), target, &run).unwrap();
+        let second = import_masters(&ctx, ProjectId(1), target, &run).unwrap();
         assert_eq!(second.imported.len(), 1);
         assert!(super::super::preview_path(cache, &entry.job_id, 0).is_file());
-        assert_eq!(
-            load_index(&ctx, psf_stacking::ids::ProjectId(1))
-                .groups
-                .len(),
-            1
-        );
+        assert_eq!(load_index(&ctx, ProjectId(1)).groups.len(), 1);
         let leftovers = std::fs::read_dir(super::super::stack_dir(cache, &entry.job_id))
             .unwrap()
             .flatten()
@@ -703,8 +669,8 @@ mod tests {
         // With every file in place, the next import leaves it alone.
         let third = import_masters(
             &ctx,
-            psf_stacking::ids::ProjectId(1),
-            (psf_stacking::ids::TargetId(1), "Target".to_string()),
+            ProjectId(1),
+            (TargetId(1), "Target".to_string()),
             &run,
         )
         .unwrap();
@@ -794,8 +760,8 @@ mod tests {
             filter: "R".into(),
             exposure_seconds: Some(60.0),
             output_dir: run.display().to_string(),
-            project_id: Some(psf_stacking::ids::ProjectId(3)),
-            target_id: Some(psf_stacking::ids::TargetId(7)),
+            project_id: Some(ProjectId(3)),
+            target_id: Some(TargetId(7)),
             target: Some("M31".into()),
             ..Default::default()
         };
@@ -814,10 +780,10 @@ mod tests {
         assert_eq!(plans[0].error, None);
         assert!(!plans[1].added, "a master with no target is not added");
 
-        let index = load_index(&ctx, psf_stacking::ids::ProjectId(3));
+        let index = load_index(&ctx, ProjectId(3));
         assert_eq!(index.groups.len(), 1);
         let entry = &index.groups[0];
-        assert_eq!(entry.group.target_id, psf_stacking::ids::StackTarget(7));
+        assert_eq!(entry.group.target_id, StackTarget(7));
         assert_eq!(entry.group.target_name, "M31");
         let source = entry.wbpp.as_ref().unwrap();
         assert!(source.autocrop);

@@ -1,5 +1,6 @@
 //! Previewed, atomic changes to catalog target and project membership.
 
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
@@ -22,17 +23,17 @@ const MAX_IMAGES: usize = 50_000;
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OrganizationOperation {
     MergeTargets {
-        source_target_id: psf_stacking::ids::TargetId,
-        destination_target_id: psf_stacking::ids::TargetId,
+        source_target_id: TargetId,
+        destination_target_id: TargetId,
     },
     MoveImages {
-        image_ids: Vec<psf_stacking::ids::ImageId>,
+        image_ids: Vec<ImageId>,
         destination: OrganizationDestination,
     },
     /// Move a whole target, with its frames, exposure plans and stack
     /// previews, to another project.
     MoveTarget {
-        target_id: psf_stacking::ids::TargetId,
+        target_id: TargetId,
         destination: TargetMoveDestination,
     },
 }
@@ -44,7 +45,7 @@ pub enum OrganizationOperation {
 #[serde(deny_unknown_fields)]
 pub struct TargetMoveDestination {
     #[serde(default)]
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
     #[serde(default)]
     pub new_project_name: Option<String>,
 }
@@ -53,8 +54,8 @@ pub struct TargetMoveDestination {
 #[ts(optional_fields)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizationDestination {
-    pub target_id: Option<psf_stacking::ids::TargetId>,
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub target_id: Option<TargetId>,
+    pub project_id: Option<ProjectId>,
     pub new_project_name: Option<String>,
     pub new_target_name: Option<String>,
 }
@@ -69,13 +70,13 @@ pub struct OrganizationApplyRequest {
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct OrganizationPreview {
     pub fingerprint: String,
-    pub source_project_id: psf_stacking::ids::ProjectId,
+    pub source_project_id: ProjectId,
     pub source_project_name: String,
-    pub source_target_id: psf_stacking::ids::TargetId,
+    pub source_target_id: TargetId,
     pub source_target_name: String,
-    pub destination_project_id: Option<psf_stacking::ids::ProjectId>,
+    pub destination_project_id: Option<ProjectId>,
     pub destination_project_name: String,
-    pub destination_target_id: Option<psf_stacking::ids::TargetId>,
+    pub destination_target_id: Option<TargetId>,
     pub destination_target_name: String,
     pub images_moved: usize,
     pub exposure_plans_moved: usize,
@@ -121,9 +122,9 @@ pub struct OrganizationTemplateChange {
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct OrganizationResult {
     /// The project the source target was in before the change.
-    pub source_project_id: psf_stacking::ids::ProjectId,
-    pub project_id: psf_stacking::ids::ProjectId,
-    pub target_id: psf_stacking::ids::TargetId,
+    pub source_project_id: ProjectId,
+    pub project_id: ProjectId,
+    pub target_id: TargetId,
     pub images_moved: usize,
 }
 
@@ -135,7 +136,7 @@ pub struct OrganizationDestinations {
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct OrganizationProject {
-    pub id: psf_stacking::ids::ProjectId,
+    pub id: ProjectId,
     pub name: String,
     pub profile_id: String,
     /// Target Scheduler state: 0 Draft, 1 Active, 2 Inactive, 3 Closed.
@@ -144,8 +145,8 @@ pub struct OrganizationProject {
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct OrganizationTarget {
-    pub id: psf_stacking::ids::TargetId,
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub id: TargetId,
+    pub project_id: ProjectId,
     pub name: String,
 }
 
@@ -260,8 +261,8 @@ pub async fn apply<H: CatalogHost>(
 /// nothing. The caller refreshes the automatic stacks.
 pub fn move_target_to_project(
     context: &dyn OrganizedCatalog,
-    target_id: psf_stacking::ids::TargetId,
-    project_id: psf_stacking::ids::ProjectId,
+    target_id: TargetId,
+    project_id: ProjectId,
     edit: impl FnOnce(&Connection) -> Result<(), AppError>,
 ) -> Result<OrganizationResult, AppError> {
     let _organization_guard = context.organization_lock().lock().map_err(AppError::db)?;
@@ -326,16 +327,16 @@ fn after_apply(
 
 #[derive(Debug)]
 struct TargetIdentity {
-    id: psf_stacking::ids::TargetId,
+    id: TargetId,
     name: String,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
     project_name: String,
     profile_id: String,
 }
 
 #[derive(Debug)]
 struct ImageMembership {
-    id: psf_stacking::ids::ImageId,
+    id: ImageId,
     exposure_id: Option<i64>,
 }
 
@@ -378,10 +379,7 @@ fn invalid(message: impl Into<String>) -> AppError {
     AppError::BadRequest(message.into())
 }
 
-fn target_identity(
-    conn: &Connection,
-    target_id: psf_stacking::ids::TargetId,
-) -> Result<TargetIdentity, AppError> {
+fn target_identity(conn: &Connection, target_id: TargetId) -> Result<TargetIdentity, AppError> {
     conn.query_row(
         "SELECT t.Id, t.name, p.Id, p.name, p.profileId
          FROM target t JOIN project p ON p.Id = t.projectid WHERE t.Id = ?",
@@ -403,7 +401,7 @@ fn target_identity(
 
 fn project_identity(
     conn: &Connection,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
 ) -> Result<(String, String), AppError> {
     conn.query_row(
         "SELECT name, profileId FROM project WHERE Id = ?",
@@ -472,9 +470,7 @@ fn plan_organization(
             if image_ids.is_empty() || image_ids.len() > MAX_IMAGES {
                 return Err(invalid(format!("select between 1 and {MAX_IMAGES} images")));
             }
-            if image_ids
-                .iter()
-                .any(|id| *id <= psf_stacking::ids::ImageId(0))
+            if image_ids.iter().any(|id| *id <= ImageId(0))
                 || image_ids.iter().collect::<HashSet<_>>().len() != image_ids.len()
             {
                 return Err(invalid("image IDs must be positive and unique"));
@@ -630,7 +626,7 @@ fn plan_organization(
     let mut stmt = conn.prepare(&format!(
         "SELECT Id, projectId, {exposure}, {profile} FROM acquiredimage WHERE targetId = ? ORDER BY Id"
     )).map_err(AppError::db)?;
-    let selected: Option<HashSet<psf_stacking::ids::ImageId>> = match operation {
+    let selected: Option<HashSet<ImageId>> = match operation {
         OrganizationOperation::MoveImages { image_ids, .. } => {
             Some(image_ids.iter().copied().collect())
         }
@@ -644,8 +640,8 @@ fn plan_organization(
     let rows = stmt
         .query_map([source.id], |row| {
             Ok((
-                row.get::<_, psf_stacking::ids::ImageId>(0)?,
-                row.get::<_, psf_stacking::ids::ProjectId>(1)?,
+                row.get::<_, ImageId>(0)?,
+                row.get::<_, ProjectId>(1)?,
                 row.get::<_, Option<i64>>(2)?,
                 row.get::<_, Option<String>>(3)?,
             ))
@@ -675,7 +671,7 @@ fn plan_organization(
         ));
     }
     for plan_id in source_plan_counts.keys() {
-        let owner: Option<(psf_stacking::ids::TargetId, String)> = conn
+        let owner: Option<(TargetId, String)> = conn
             .query_row(
                 "SELECT targetid, profileId FROM exposureplan WHERE Id = ?",
                 [plan_id],
@@ -930,10 +926,7 @@ fn plan_target_move(
 
 /// Removed rejects of a target that Restore can still bring back: their
 /// saved rows have not been purged.
-fn restorable_removed_rejects(
-    conn: &Connection,
-    target_id: psf_stacking::ids::TargetId,
-) -> Result<usize, AppError> {
+fn restorable_removed_rejects(conn: &Connection, target_id: TargetId) -> Result<usize, AppError> {
     if !has_column(conn, REMOVED_IMAGE_TABLE, "target_id")? {
         return Ok(0);
     }
@@ -965,7 +958,7 @@ fn restorable_removed_rejects(
 /// an exposure plan is added.
 fn plan_template_moves(
     conn: &Connection,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
     destination_profile_id: &str,
 ) -> Result<Vec<TemplateMove>, AppError> {
     if !has_column(conn, "exposureplan", "exposureTemplateId")? {
@@ -1346,7 +1339,7 @@ fn apply_plan(
                     ("inactivedate", Value::Integer(now)),
                 ],
             )?;
-            let new_project = psf_stacking::ids::ProjectId::try_from(id)
+            let new_project = ProjectId::try_from(id)
                 .map_err(|_| invalid("new project ID exceeds supported range"))?;
             psf_guard_core::exposure_groups::copy_project_settings(
                 tx,
@@ -1387,8 +1380,7 @@ fn apply_plan(
                     ("unusedOEO", Value::Null),
                 ],
             )?;
-            psf_stacking::ids::TargetId::try_from(id)
-                .map_err(|_| invalid("new target ID exceeds supported range"))?
+            TargetId::try_from(id).map_err(|_| invalid("new target ID exceeds supported range"))?
         }
     };
     match operation {
@@ -1541,7 +1533,7 @@ fn apply_plan(
 fn move_target(
     conn: &Connection,
     plan: &OrganizationPlan,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
 ) -> Result<(), AppError> {
     let target_id = plan.source.id;
     conn.execute(
@@ -1635,10 +1627,7 @@ fn move_target(
     Ok(())
 }
 
-fn exposure_plan_ids(
-    conn: &Connection,
-    target_id: psf_stacking::ids::TargetId,
-) -> Result<Vec<i64>, AppError> {
+fn exposure_plan_ids(conn: &Connection, target_id: TargetId) -> Result<Vec<i64>, AppError> {
     if !has_column(conn, "exposureplan", "targetid")? {
         return Ok(Vec::new());
     }
@@ -1653,7 +1642,7 @@ fn exposure_plan_ids(
 
 fn remap_exposure_order(
     conn: &Connection,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
     old_plans: &[i64],
 ) -> Result<(), AppError> {
     if !has_column(conn, "overrideexposureorderitem", "referenceIdx")? {
@@ -1719,7 +1708,7 @@ mod tests {
         conn
     }
 
-    fn destination(target_id: psf_stacking::ids::TargetId) -> OrganizationDestination {
+    fn destination(target_id: TargetId) -> OrganizationDestination {
         OrganizationDestination {
             target_id: Some(target_id),
             project_id: None,
@@ -1763,8 +1752,8 @@ mod tests {
     fn merge_preserves_plan_identity_and_destination_order() {
         let mut conn = catalog();
         let operation = OrganizationOperation::MergeTargets {
-            source_target_id: psf_stacking::ids::TargetId(1),
-            destination_target_id: psf_stacking::ids::TargetId(3),
+            source_target_id: TargetId(1),
+            destination_target_id: TargetId(3),
         };
         let plan = plan_organization(&conn, &operation).unwrap();
         assert_eq!(plan.preview.images_moved, 3);
@@ -1777,11 +1766,7 @@ mod tests {
         let result = preview_and_apply(&mut conn, operation);
         assert_eq!(
             (result.project_id, result.target_id, result.images_moved),
-            (
-                psf_stacking::ids::ProjectId(2),
-                psf_stacking::ids::TargetId(3),
-                3
-            )
+            (ProjectId(2), TargetId(3), 3)
         );
         assert_eq!(
             one::<i64>(&conn, "SELECT COUNT(*) FROM target WHERE Id = 1"),
@@ -1848,8 +1833,8 @@ mod tests {
         let result = preview_and_apply(
             &mut conn,
             OrganizationOperation::MoveImages {
-                image_ids: vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2)],
-                destination: destination(psf_stacking::ids::TargetId(3)),
+                image_ids: vec![ImageId(1), ImageId(2)],
+                destination: destination(TargetId(3)),
             },
         );
         assert_eq!(result.images_moved, 2);
@@ -1914,7 +1899,7 @@ mod tests {
         let result = preview_and_apply(
             &mut conn,
             OrganizationOperation::MoveImages {
-                image_ids: vec![psf_stacking::ids::ImageId(2)],
+                image_ids: vec![ImageId(2)],
                 destination: OrganizationDestination {
                     target_id: None,
                     project_id: None,
@@ -1997,16 +1982,16 @@ mod tests {
         let result = preview_and_apply(
             &mut conn,
             OrganizationOperation::MoveImages {
-                image_ids: vec![psf_stacking::ids::ImageId(1)],
+                image_ids: vec![ImageId(1)],
                 destination: OrganizationDestination {
                     target_id: None,
-                    project_id: Some(psf_stacking::ids::ProjectId(2)),
+                    project_id: Some(ProjectId(2)),
                     new_project_name: None,
                     new_target_name: Some("Separate frame".into()),
                 },
             },
         );
-        assert_eq!(result.project_id, psf_stacking::ids::ProjectId(2));
+        assert_eq!(result.project_id, ProjectId(2));
         assert_eq!(one::<i64>(&conn, "SELECT COUNT(*) FROM exposureplan"), 2);
         assert_eq!(
             one::<Option<i64>>(&conn, "SELECT exposureId FROM acquiredimage WHERE Id = 1"),
@@ -2019,8 +2004,8 @@ mod tests {
     fn stale_preview_and_invalid_selections_are_atomic() {
         let mut conn = catalog();
         let operation = OrganizationOperation::MoveImages {
-            image_ids: vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2)],
-            destination: destination(psf_stacking::ids::TargetId(3)),
+            image_ids: vec![ImageId(1), ImageId(2)],
+            destination: destination(TargetId(3)),
         };
         let fingerprint = plan_organization(&conn, &operation)
             .unwrap()
@@ -2050,16 +2035,13 @@ mod tests {
         );
         assert_eq!(one::<i64>(&conn, "SELECT COUNT(*) FROM exposureplan"), 2);
         for image_ids in [vec![], vec![1, 1], vec![1, 999], vec![1, 4]] {
-            let image_ids: Vec<psf_stacking::ids::ImageId> = image_ids
-                .into_iter()
-                .map(psf_stacking::ids::ImageId)
-                .collect();
+            let image_ids: Vec<ImageId> = image_ids.into_iter().map(ImageId).collect();
             assert!(matches!(
                 plan_organization(
                     &conn,
                     &OrganizationOperation::MoveImages {
                         image_ids,
-                        destination: destination(psf_stacking::ids::TargetId(3))
+                        destination: destination(TargetId(3))
                     }
                 ),
                 Err(AppError::BadRequest(_))
@@ -2069,8 +2051,8 @@ mod tests {
             plan_organization(
                 &conn,
                 &OrganizationOperation::MergeTargets {
-                    source_target_id: psf_stacking::ids::TargetId(1),
-                    destination_target_id: psf_stacking::ids::TargetId(1)
+                    source_target_id: TargetId(1),
+                    destination_target_id: TargetId(1)
                 }
             ),
             Err(AppError::BadRequest(_))
@@ -2079,8 +2061,8 @@ mod tests {
             plan_organization(
                 &conn,
                 &OrganizationOperation::MergeTargets {
-                    source_target_id: psf_stacking::ids::TargetId(1),
-                    destination_target_id: psf_stacking::ids::TargetId(4)
+                    source_target_id: TargetId(1),
+                    destination_target_id: TargetId(4)
                 }
             ),
             Err(AppError::BadRequest(_))
@@ -2092,8 +2074,8 @@ mod tests {
     fn destination_planning_changes_invalidate_preview_but_image_metadata_does_not() {
         let mut conn = catalog();
         let operation = OrganizationOperation::MergeTargets {
-            source_target_id: psf_stacking::ids::TargetId(1),
-            destination_target_id: psf_stacking::ids::TargetId(3),
+            source_target_id: TargetId(1),
+            destination_target_id: TargetId(3),
         };
         let before = plan_organization(&conn, &operation)
             .unwrap()
@@ -2130,20 +2112,20 @@ mod tests {
         let conn = catalog();
         for destination in [
             OrganizationDestination {
-                target_id: Some(psf_stacking::ids::TargetId(3)),
-                project_id: Some(psf_stacking::ids::ProjectId(2)),
+                target_id: Some(TargetId(3)),
+                project_id: Some(ProjectId(2)),
                 new_project_name: None,
                 new_target_name: None,
             },
             OrganizationDestination {
                 target_id: None,
-                project_id: Some(psf_stacking::ids::ProjectId(2)),
+                project_id: Some(ProjectId(2)),
                 new_project_name: None,
                 new_target_name: Some("M81".into()),
             },
             OrganizationDestination {
                 target_id: None,
-                project_id: Some(psf_stacking::ids::ProjectId(2)),
+                project_id: Some(ProjectId(2)),
                 new_project_name: None,
                 new_target_name: Some("  ".into()),
             },
@@ -2158,7 +2140,7 @@ mod tests {
                 plan_organization(
                     &conn,
                     &OrganizationOperation::MoveImages {
-                        image_ids: vec![psf_stacking::ids::ImageId(1)],
+                        image_ids: vec![ImageId(1)],
                         destination
                     }
                 ),
@@ -2171,8 +2153,8 @@ mod tests {
             plan_organization(
                 &conn,
                 &OrganizationOperation::MoveImages {
-                    image_ids: vec![psf_stacking::ids::ImageId(1)],
-                    destination: destination(psf_stacking::ids::TargetId(3))
+                    image_ids: vec![ImageId(1)],
+                    destination: destination(TargetId(3))
                 }
             ),
             Err(AppError::BadRequest(_))
@@ -2189,16 +2171,16 @@ mod tests {
         assert!(choices
             .projects
             .iter()
-            .any(|project| project.id == psf_stacking::ids::ProjectId(20)));
+            .any(|project| project.id == ProjectId(20)));
         assert!(choices
             .targets
             .iter()
-            .any(|target| target.id == psf_stacking::ids::TargetId(4)));
+            .any(|target| target.id == TargetId(4)));
     }
 
     fn move_target(
-        target_id: psf_stacking::ids::TargetId,
-        project_id: Option<psf_stacking::ids::ProjectId>,
+        target_id: TargetId,
+        project_id: Option<ProjectId>,
         new_project_name: Option<&str>,
     ) -> OrganizationOperation {
         OrganizationOperation::MoveTarget {
@@ -2242,18 +2224,11 @@ mod tests {
     #[test]
     fn moved_target_takes_its_frames_and_keeps_its_plans_within_the_profile() {
         let mut conn = catalog();
-        let operation = move_target(
-            psf_stacking::ids::TargetId(1),
-            Some(psf_stacking::ids::ProjectId(2)),
-            None,
-        );
+        let operation = move_target(TargetId(1), Some(ProjectId(2)), None);
         let plan = plan_organization(&conn, &operation).unwrap();
         assert_eq!(plan.preview.images_moved, 3);
         assert_eq!(plan.preview.exposure_plans_moved, 1);
-        assert_eq!(
-            plan.preview.destination_target_id,
-            Some(psf_stacking::ids::TargetId(1))
-        );
+        assert_eq!(plan.preview.destination_target_id, Some(TargetId(1)));
         assert!(plan.preview.profile_change.is_none());
         assert_eq!(
             one::<i64>(&conn, "SELECT projectid FROM target WHERE Id = 1"),
@@ -2268,12 +2243,7 @@ mod tests {
                 result.target_id,
                 result.images_moved
             ),
-            (
-                psf_stacking::ids::ProjectId(1),
-                psf_stacking::ids::ProjectId(2),
-                psf_stacking::ids::TargetId(1),
-                3
-            )
+            (ProjectId(1), ProjectId(2), TargetId(1), 3)
         );
         assert_eq!(
             one::<i64>(&conn, "SELECT projectid FROM target WHERE Id = 1"),
@@ -2318,11 +2288,7 @@ mod tests {
         let conn = catalog();
         let message = bad_request(plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(3)),
-                None,
-            ),
+            &move_target(TargetId(1), Some(ProjectId(3)), None),
         ));
         assert!(message.contains("has 3 exposures, captured"), "{message}");
         assert!(message.contains("its own profile"), "{message}");
@@ -2337,11 +2303,7 @@ mod tests {
     fn a_frameless_target_changes_profile_reusing_and_copying_templates() {
         let mut conn = catalog();
         add_frameless_target(&conn);
-        let operation = move_target(
-            psf_stacking::ids::TargetId(5),
-            Some(psf_stacking::ids::ProjectId(3)),
-            None,
-        );
+        let operation = move_target(TargetId(5), Some(ProjectId(3)), None);
         let preview = plan_organization(&conn, &operation).unwrap().preview;
         assert_eq!(preview.images_moved, 0);
         assert_eq!(preview.exposure_plans_moved, 3);
@@ -2366,10 +2328,7 @@ mod tests {
 
         assert_eq!(
             (result.source_project_id, result.project_id),
-            (
-                psf_stacking::ids::ProjectId(1),
-                psf_stacking::ids::ProjectId(3)
-            )
+            (ProjectId(1), ProjectId(3))
         );
         assert_eq!(
             one::<i64>(&conn, "SELECT projectid FROM target WHERE Id = 5"),
@@ -2437,20 +2396,12 @@ mod tests {
         let mut conn = catalog();
         let message = bad_request(plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                None,
-                Some(" destination project "),
-            ),
+            &move_target(TargetId(1), None, Some(" destination project ")),
         ));
         assert!(message.contains("already exists"), "{message}");
         let preview = plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                None,
-                Some("Spring campaign"),
-            ),
+            &move_target(TargetId(1), None, Some("Spring campaign")),
         )
         .unwrap()
         .preview;
@@ -2462,14 +2413,10 @@ mod tests {
 
         let result = preview_and_apply(
             &mut conn,
-            move_target(
-                psf_stacking::ids::TargetId(1),
-                None,
-                Some("Spring campaign"),
-            ),
+            move_target(TargetId(1), None, Some("Spring campaign")),
         );
 
-        assert!(result.project_id > psf_stacking::ids::ProjectId(3));
+        assert!(result.project_id > ProjectId(3));
         let project: (String, String, i64, String) = conn
             .query_row(
                 "SELECT name, profileId, state, guid FROM project WHERE Id = ?",
@@ -2495,7 +2442,7 @@ mod tests {
             1,
             "the source project keeps its rule weights"
         );
-        assert_eq!(result.target_id, psf_stacking::ids::TargetId(1));
+        assert_eq!(result.target_id, TargetId(1));
         let moved: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM acquiredimage WHERE targetId = 1 AND projectId = ?",
@@ -2519,72 +2466,40 @@ mod tests {
             .unwrap();
         let message = bad_request(plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(2)),
-                None,
-            ),
+            &move_target(TargetId(1), Some(ProjectId(2)), None),
         ));
         assert!(message.contains("Merge target"), "{message}");
         assert!(message.contains("Destination project"), "{message}");
         bad_request(plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(1)),
-                None,
-            ),
+            &move_target(TargetId(1), Some(ProjectId(1)), None),
         ));
         bad_request(plan_organization(
             &conn,
-            &move_target(psf_stacking::ids::TargetId(1), None, None),
+            &move_target(TargetId(1), None, None),
         ));
         bad_request(plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(2)),
-                Some("Both"),
-            ),
+            &move_target(TargetId(1), Some(ProjectId(2)), Some("Both")),
         ));
         bad_request(plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(99)),
-                None,
-            ),
+            &move_target(TargetId(1), Some(ProjectId(99)), None),
         ));
         bad_request(plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(99),
-                Some(psf_stacking::ids::ProjectId(2)),
-                None,
-            ),
+            &move_target(TargetId(99), Some(ProjectId(2)), None),
         ));
         // A target with another name moves; only names collide.
         conn.execute("UPDATE target SET name = 'M81 alias' WHERE Id = 1", [])
             .unwrap();
-        plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(2)),
-                None,
-            ),
-        )
-        .unwrap();
+        plan_organization(&conn, &move_target(TargetId(1), Some(ProjectId(2)), None)).unwrap();
     }
 
     #[test]
     fn a_stale_target_move_preview_is_refused() {
         let mut conn = catalog();
-        let operation = move_target(
-            psf_stacking::ids::TargetId(1),
-            Some(psf_stacking::ids::ProjectId(2)),
-            None,
-        );
+        let operation = move_target(TargetId(1), Some(ProjectId(2)), None);
         let fingerprint = plan_organization(&conn, &operation)
             .unwrap()
             .preview
@@ -2609,11 +2524,7 @@ mod tests {
         // A new matching template in the destination profile changes what
         // the move would do, so it needs a new preview too.
         add_frameless_target(&conn);
-        let operation = move_target(
-            psf_stacking::ids::TargetId(5),
-            Some(psf_stacking::ids::ProjectId(3)),
-            None,
-        );
+        let operation = move_target(TargetId(5), Some(ProjectId(3)), None);
         let fingerprint = plan_organization(&conn, &operation)
             .unwrap()
             .preview
@@ -2664,16 +2575,9 @@ mod tests {
                 ('destination-plan', 'destination-target', 'c', 'o', 'L', 'light', 50, 1);",
         )
         .unwrap();
-        let preview = plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(2)),
-                None,
-            ),
-        )
-        .unwrap()
-        .preview;
+        let preview = plan_organization(&conn, &move_target(TargetId(1), Some(ProjectId(2)), None))
+            .unwrap()
+            .preview;
         assert_eq!(preview.planning_panel_id.as_deref(), Some("r1c1"));
         assert!(preview
             .warnings
@@ -2682,11 +2586,7 @@ mod tests {
 
         preview_and_apply(
             &mut conn,
-            move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(2)),
-                None,
-            ),
+            move_target(TargetId(1), Some(ProjectId(2)), None),
         );
 
         assert_eq!(
@@ -2704,38 +2604,19 @@ mod tests {
             "destination-plan"
         );
         // A move reports a panel only while Planning has a record of one.
-        let preview = plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(3),
-                Some(psf_stacking::ids::ProjectId(1)),
-                None,
-            ),
-        )
-        .unwrap()
-        .preview;
+        let preview = plan_organization(&conn, &move_target(TargetId(3), Some(ProjectId(1)), None))
+            .unwrap()
+            .preview;
         assert_eq!(preview.planning_panel_id.as_deref(), Some("r1c1"));
         conn.execute("DELETE FROM psf_guard_director_target", [])
             .unwrap();
-        let preview = plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(3),
-                Some(psf_stacking::ids::ProjectId(1)),
-                None,
-            ),
-        )
-        .unwrap()
-        .preview;
+        let preview = plan_organization(&conn, &move_target(TargetId(3), Some(ProjectId(1)), None))
+            .unwrap()
+            .preview;
         assert_eq!(preview.planning_panel_id, None);
     }
 
-    fn removed_reject(
-        conn: &Connection,
-        guid: &str,
-        target_id: psf_stacking::ids::TargetId,
-        project_id: psf_stacking::ids::ProjectId,
-    ) {
+    fn removed_reject(conn: &Connection, guid: &str, target_id: TargetId, project_id: ProjectId) {
         psf_guard_frames::commands::reject_removal::ensure_schema(conn).unwrap();
         conn.execute(
             "INSERT INTO psf_guard_removed_image (acquired_image_guid, acquired_image_id, project_id, target_id,
@@ -2750,19 +2631,10 @@ mod tests {
     fn removed_rejects_count_as_exposures_and_follow_the_target() {
         let mut conn = catalog();
         add_frameless_target(&conn);
-        removed_reject(
-            &conn,
-            "removed-5",
-            psf_stacking::ids::TargetId(5),
-            psf_stacking::ids::ProjectId(1),
-        );
+        removed_reject(&conn, "removed-5", TargetId(5), ProjectId(1));
         let message = bad_request(plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(5),
-                Some(psf_stacking::ids::ProjectId(3)),
-                None,
-            ),
+            &move_target(TargetId(5), Some(ProjectId(3)), None),
         ));
         assert!(
             message.contains("has 1 exposure, including 1 removed reject you can still restore"),
@@ -2777,11 +2649,7 @@ mod tests {
         .unwrap();
         bad_request(plan_organization(
             &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(5),
-                Some(psf_stacking::ids::ProjectId(3)),
-                None,
-            ),
+            &move_target(TargetId(5), Some(ProjectId(3)), None),
         ));
         // Once its files are deleted from the trash, it cannot come back.
         conn.execute(
@@ -2789,58 +2657,26 @@ mod tests {
             [],
         )
         .unwrap();
-        plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(5),
-                Some(psf_stacking::ids::ProjectId(3)),
-                None,
-            ),
-        )
-        .unwrap();
+        plan_organization(&conn, &move_target(TargetId(5), Some(ProjectId(3)), None)).unwrap();
         // Nor once its saved rows are purged.
         conn.execute(
             "UPDATE psf_guard_removed_image SET files_deleted_at = NULL, purged_at = 3",
             [],
         )
         .unwrap();
-        plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(5),
-                Some(psf_stacking::ids::ProjectId(3)),
-                None,
-            ),
-        )
-        .unwrap();
+        plan_organization(&conn, &move_target(TargetId(5), Some(ProjectId(3)), None)).unwrap();
 
-        removed_reject(
-            &conn,
-            "removed-1",
-            psf_stacking::ids::TargetId(1),
-            psf_stacking::ids::ProjectId(1),
-        );
-        let preview = plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(2)),
-                None,
-            ),
-        )
-        .unwrap()
-        .preview;
+        removed_reject(&conn, "removed-1", TargetId(1), ProjectId(1));
+        let preview = plan_organization(&conn, &move_target(TargetId(1), Some(ProjectId(2)), None))
+            .unwrap()
+            .preview;
         assert!(preview
             .warnings
             .iter()
             .any(|warning| warning.contains("Restoring it returns it to Destination project")));
         preview_and_apply(
             &mut conn,
-            move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(2)),
-                None,
-            ),
+            move_target(TargetId(1), Some(ProjectId(2)), None),
         );
         assert_eq!(
             one::<i64>(
@@ -2873,30 +2709,16 @@ mod tests {
                 ('destination-plan', 'destination-target', 'open', 'd', 0, 'L', 60000, 1, NULL, 10);",
         )
         .unwrap();
-        let preview = plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(2)),
-                None,
-            ),
-        )
-        .unwrap()
-        .preview;
+        let preview = plan_organization(&conn, &move_target(TargetId(1), Some(ProjectId(2)), None))
+            .unwrap()
+            .preview;
         assert!(preview
             .warnings
             .iter()
             .any(|warning| warning.contains("open collaboration assignment")));
-        let other = plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(3),
-                Some(psf_stacking::ids::ProjectId(1)),
-                None,
-            ),
-        )
-        .unwrap()
-        .preview;
+        let other = plan_organization(&conn, &move_target(TargetId(3), Some(ProjectId(1)), None))
+            .unwrap()
+            .preview;
         assert!(other
             .warnings
             .iter()
@@ -2904,11 +2726,7 @@ mod tests {
 
         preview_and_apply(
             &mut conn,
-            move_target(
-                psf_stacking::ids::TargetId(1),
-                Some(psf_stacking::ids::ProjectId(2)),
-                None,
-            ),
+            move_target(TargetId(1), Some(ProjectId(2)), None),
         );
 
         assert!(
@@ -2943,16 +2761,9 @@ mod tests {
              UPDATE exposureplan SET exposure = -1 WHERE Id = 20;",
         )
         .unwrap();
-        let preview = plan_organization(
-            &conn,
-            &move_target(
-                psf_stacking::ids::TargetId(5),
-                Some(psf_stacking::ids::ProjectId(3)),
-                None,
-            ),
-        )
-        .unwrap()
-        .preview;
+        let preview = plan_organization(&conn, &move_target(TargetId(5), Some(ProjectId(3)), None))
+            .unwrap()
+            .preview;
         let changes: Vec<(&str, &str, bool)> = preview
             .exposure_template_changes
             .iter()
@@ -2983,11 +2794,7 @@ mod tests {
 
         preview_and_apply(
             &mut conn,
-            move_target(
-                psf_stacking::ids::TargetId(5),
-                Some(psf_stacking::ids::ProjectId(3)),
-                None,
-            ),
+            move_target(TargetId(5), Some(ProjectId(3)), None),
         );
 
         assert_eq!(
@@ -3003,12 +2810,9 @@ mod tests {
     #[test]
     fn a_target_with_exposures_does_not_warn_of_an_empty_destination() {
         let conn = catalog();
-        let preview = plan_organization(
-            &conn,
-            &move_target(psf_stacking::ids::TargetId(1), None, Some("Spring")),
-        )
-        .unwrap()
-        .preview;
+        let preview = plan_organization(&conn, &move_target(TargetId(1), None, Some("Spring")))
+            .unwrap()
+            .preview;
         assert!(!preview
             .warnings
             .iter()
@@ -3026,11 +2830,7 @@ mod tests {
         .unwrap();
         let result = preview_and_apply(
             &mut conn,
-            move_target(
-                psf_stacking::ids::TargetId(1),
-                None,
-                Some("Spring campaign"),
-            ),
+            move_target(TargetId(1), None, Some("Spring campaign")),
         );
         let settings =
             psf_guard_core::exposure_groups::load_settings(&conn, result.project_id).unwrap();
@@ -3045,11 +2845,7 @@ mod tests {
     #[test]
     fn a_grade_change_after_a_target_move_preview_does_not_require_a_new_preview() {
         let mut conn = catalog();
-        let operation = move_target(
-            psf_stacking::ids::TargetId(1),
-            Some(psf_stacking::ids::ProjectId(2)),
-            None,
-        );
+        let operation = move_target(TargetId(1), Some(ProjectId(2)), None);
         let expected_fingerprint = plan_organization(&conn, &operation)
             .unwrap()
             .preview
@@ -3084,11 +2880,7 @@ mod tests {
         .unwrap();
         preview_and_apply(
             &mut conn,
-            move_target(
-                psf_stacking::ids::TargetId(5),
-                Some(psf_stacking::ids::ProjectId(3)),
-                None,
-            ),
+            move_target(TargetId(5), Some(ProjectId(3)), None),
         );
         assert_eq!(
             one::<f64>(&conn, "SELECT exposure FROM exposureplan WHERE Id = 20"),
@@ -3099,17 +2891,12 @@ mod tests {
     #[test]
     fn a_target_merge_points_removed_rejects_at_the_destination() {
         let mut conn = catalog();
-        removed_reject(
-            &conn,
-            "removed-1",
-            psf_stacking::ids::TargetId(1),
-            psf_stacking::ids::ProjectId(1),
-        );
+        removed_reject(&conn, "removed-1", TargetId(1), ProjectId(1));
         preview_and_apply(
             &mut conn,
             OrganizationOperation::MergeTargets {
-                source_target_id: psf_stacking::ids::TargetId(1),
-                destination_target_id: psf_stacking::ids::TargetId(3),
+                source_target_id: TargetId(1),
+                destination_target_id: TargetId(3),
             },
         );
         assert_eq!(

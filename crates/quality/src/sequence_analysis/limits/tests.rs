@@ -1,6 +1,7 @@
 use super::*;
 use crate::sequence_analysis::tests::*;
 use crate::sequence_analysis::*;
+use psf_stacking::ids::{ImageId, TargetId};
 
 #[test]
 fn a_night_far_softer_than_the_targets_best_scores_low_however_its_own_night_looked() {
@@ -10,17 +11,13 @@ fn a_night_far_softer_than_the_targets_best_scores_low_however_its_own_night_loo
     let mut images = night(0..10, 1, 2.0);
     images.extend(night(10..15, 2, 4.4));
     images.extend(night(15..20, 3, 3.2));
-    let (sessions, rollup) = analyzer.analyze_with_target_filter_rollup(
-        &images,
-        psf_stacking::ids::TargetId(1),
-        "target",
-        "L",
-    );
+    let (sessions, rollup) =
+        analyzer.analyze_with_target_filter_rollup(&images, TargetId(1), "target", "L");
     let session_score = |id: i32| {
         sessions
             .iter()
             .flat_map(|session| &session.images)
-            .find(|result| result.image_id == psf_stacking::ids::ImageId(id))
+            .find(|result| result.image_id == ImageId(id))
             .unwrap()
             .clone()
     };
@@ -30,7 +27,7 @@ fn a_night_far_softer_than_the_targets_best_scores_low_however_its_own_night_loo
             .sequence
             .images
             .iter()
-            .find(|result| result.image_id == psf_stacking::ids::ImageId(id))
+            .find(|result| result.image_id == ImageId(id))
             .unwrap()
             .clone()
     };
@@ -71,7 +68,7 @@ fn soft_stars_need_enough_frames_to_trust_the_best() {
     let mut images = night(0..4, 1, 2.0);
     images.extend(night(4..8, 2, 4.4));
     assert!(analyzer
-        .analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")
+        .analyze(&images, TargetId(1), "target", "L")
         .iter()
         .flat_map(|session| &session.images)
         .all(|result| !result.flags.contains(&IssueCategory::SoftStars)));
@@ -87,7 +84,7 @@ fn zero_star_frame_is_capped_even_alone() {
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
     let mut image = make_image(1, 0, 0.0, 0.0);
     image.hfr = None; // no stars → no HFR measurement
-    let sequence = &analyzer.analyze(&[image], psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&[image], TargetId(1), "target", "L")[0];
     let result = &sequence.images[0];
     assert!(
         result.quality_score <= ZERO_STAR_SCORE_CAP,
@@ -109,7 +106,7 @@ fn limits_judge_each_frame_on_its_own_measurement_whatever_its_peers() {
         ..Default::default()
     });
     let over = |images: &[ImageMetrics]| -> Vec<bool> {
-        analyzer.analyze(images, psf_stacking::ids::TargetId(1), "target", "Ha")[0]
+        analyzer.analyze(images, TargetId(1), "target", "Ha")[0]
             .images
             .iter()
             .map(|result| result.flags.contains(&IssueCategory::HfrAboveLimit))
@@ -138,16 +135,11 @@ fn limits_judge_the_preferred_source_and_say_which_it_was() {
             star_source: prefer,
             ..Default::default()
         });
-        analyzer.analyze(
-            &two_detector_frames(),
-            psf_stacking::ids::TargetId(1),
-            "target",
-            "O",
-        )[0]
-        .images
-        .iter()
-        .map(|result| result.regrade_reason.clone())
-        .collect()
+        analyzer.analyze(&two_detector_frames(), TargetId(1), "target", "O")[0]
+            .images
+            .iter()
+            .map(|result| result.regrade_reason.clone())
+            .collect()
     };
     for reason in reasons(StarSource::Scan) {
         let reason = reason.unwrap();
@@ -186,7 +178,7 @@ fn a_scan_zero_still_caps_a_frame_nothing_else_measured() {
         hfr: None,
     });
 
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
 
     assert!(sequence.images[2].quality_score <= ZERO_STAR_SCORE_CAP);
     assert!(sequence.images[0].quality_score > 0.5);
@@ -199,7 +191,7 @@ fn missing_star_measurement_is_not_capped() {
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
     let mut image = make_image(1, 0, 0.0, 2.5);
     image.star_count = None;
-    let sequence = &analyzer.analyze(&[image], psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&[image], TargetId(1), "target", "L")[0];
     let result = &sequence.images[0];
     assert!(result.quality_score > 0.9, "got {}", result.quality_score);
     assert!(!result.flags.contains(&IssueCategory::NoStarsDetected));
@@ -214,7 +206,7 @@ fn zero_star_frame_capped_among_good_frames_without_touching_them() {
     images[3].star_count = Some(0.0);
     images[3].hfr = None;
 
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let ruined = &sequence.images[3];
     assert!(ruined.quality_score <= ZERO_STAR_SCORE_CAP);
     assert!(ruined.flags.contains(&IssueCategory::NoStarsDetected));
@@ -244,7 +236,7 @@ fn hfr_over_limit_is_rejected_and_capped() {
         .collect();
     images[3].hfr = Some(4.2);
 
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let soft = &sequence.images[3];
     assert!(
         soft.quality_score <= ABSOLUTE_LIMIT_SCORE_CAP,
@@ -278,7 +270,7 @@ fn star_count_under_limit_is_rejected_and_capped() {
         .collect();
     images[2].star_count = Some(20.0);
 
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let sparse = &sequence.images[2];
     assert!(sparse.quality_score <= ABSOLUTE_LIMIT_SCORE_CAP);
     assert!(sparse.flags.contains(&IssueCategory::StarCountBelowLimit));
@@ -309,7 +301,7 @@ fn absolute_limits_exempt_missing_measurements() {
     images[3].hfr = None;
     images[3].star_count = None;
 
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let unmeasured = &sequence.images[3];
     assert!(!unmeasured.flags.contains(&IssueCategory::HfrAboveLimit));
     assert!(!unmeasured
@@ -327,7 +319,7 @@ fn absolute_limits_are_off_by_default() {
     images[3].hfr = Some(9.0);
     images[3].star_count = Some(5.0);
 
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let soft = &sequence.images[3];
     assert!(!soft.flags.contains(&IssueCategory::HfrAboveLimit));
     assert!(!soft.flags.contains(&IssueCategory::StarCountBelowLimit));
@@ -345,7 +337,7 @@ fn non_positive_limits_mean_off() {
     let images: Vec<_> = (0..6)
         .map(|i| make_image(i, i as i64 * 300, 500.0, 2.5))
         .collect();
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     for result in &sequence.images {
         assert!(result.regrade_reason.is_none());
         assert!(!result.flags.contains(&IssueCategory::HfrAboveLimit));
@@ -388,7 +380,7 @@ fn a_cooler_dropout_inside_a_session_condemns_only_the_warm_frames() {
         -6.3, -6.1, -6.1, -5.9, -6.0, -6.2, -6.3, -6.1, 26.6, 30.1, 31.1, 31.1,
     ];
     let images = warm_and_cold(&temps, Some(-10.0));
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "G")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "G")[0];
     for (index, result) in sequence.images.iter().enumerate() {
         let warm = temps[index] > 0.0;
         assert_eq!(
@@ -417,7 +409,7 @@ fn a_cooler_dropout_inside_a_session_condemns_only_the_warm_frames() {
 fn a_session_shot_with_the_cooler_off_fails_against_its_set_point() {
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
     let images = warm_and_cold(&[30.9, 31.0, 31.1, 31.1, 30.8, 31.0], Some(-10.0));
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "G")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "G")[0];
     for result in &sequence.images {
         assert!(result.flags.contains(&IssueCategory::SensorTemperature));
         assert!(result.quality_score <= ABSOLUTE_LIMIT_SCORE_CAP);
@@ -429,7 +421,7 @@ fn a_session_shot_with_the_cooler_off_fails_against_its_set_point() {
     // Without a recorded set point the session is its own reference,
     // and a uniformly warm night cannot be told from a warm camera.
     let unknown = warm_and_cold(&[30.9, 31.0, 31.1, 31.1, 30.8, 31.0], None);
-    let sequence = &analyzer.analyze(&unknown, psf_stacking::ids::TargetId(1), "target", "G")[0];
+    let sequence = &analyzer.analyze(&unknown, TargetId(1), "target", "G")[0];
     assert!(sequence
         .images
         .iter()
@@ -444,7 +436,7 @@ fn a_healthy_cooler_a_cold_frame_and_a_missing_reading_never_flag() {
     // One frame colder than the rest, one with no reading at all.
     images[2].camera_temp = Some(-12.0);
     images[4].camera_temp = None;
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "R")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "R")[0];
     for result in &sequence.images {
         assert!(!result.flags.contains(&IssueCategory::SensorTemperature));
         assert!(result.regrade_reason.is_none());
@@ -458,7 +450,7 @@ fn sensor_temperature_tolerance_is_configurable_and_sanitized() {
         ..Default::default()
     });
     let images = warm_and_cold(&[-6.0, -6.0, -6.0, -6.0, -6.0, -1.0], Some(-10.0));
-    let sequence = &strict.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &strict.analyze(&images, TargetId(1), "target", "L")[0];
     assert!(sequence.images[5]
         .flags
         .contains(&IssueCategory::SensorTemperature));
@@ -504,7 +496,7 @@ fn lone_frame_still_trips_absolute_limits() {
     });
     let image = make_image(1, 0, 400.0, 5.0);
 
-    let sequence = &analyzer.analyze(&[image], psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(&[image], TargetId(1), "target", "L")[0];
     let result = &sequence.images[0];
     assert!(result.quality_score <= ABSOLUTE_LIMIT_SCORE_CAP);
     assert!(result.flags.contains(&IssueCategory::HfrAboveLimit));
@@ -529,12 +521,7 @@ fn target_filter_rollup_preserves_absolute_limit_cap() {
     }
     images[7].hfr = Some(4.2);
 
-    let (_, rollup) = analyzer.analyze_with_target_filter_rollup(
-        &images,
-        psf_stacking::ids::TargetId(1),
-        "M42",
-        "Ha",
-    );
+    let (_, rollup) = analyzer.analyze_with_target_filter_rollup(&images, TargetId(1), "M42", "Ha");
     let rollup = rollup.expect("two comparable sessions should produce a rollup");
     let capped = &rollup.sequence.images[7];
     assert!(

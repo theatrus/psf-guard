@@ -1,11 +1,12 @@
 use anyhow::Result;
 use psf_stacking::db::Database;
+use psf_stacking::ids::ImageId;
 use psf_stacking::models::GradingStatus;
 use rusqlite::Connection;
 
 pub fn update_grade(
     conn: &Connection,
-    image_id: psf_stacking::ids::ImageId,
+    image_id: ImageId,
     status_str: &str,
     reason: Option<String>,
 ) -> Result<()> {

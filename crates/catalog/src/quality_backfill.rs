@@ -4,6 +4,7 @@
 //! scan. It walks targets one at a time, reuses the normal quality cache, and
 //! yields between frames whenever interactive work is active.
 
+use psf_stacking::ids::TargetId;
 use serde::Serialize;
 use std::sync::{Arc, RwLock};
 
@@ -13,7 +14,7 @@ pub struct QualityBackfillProgress {
     pub force: bool,
     pub total_targets: usize,
     pub processed_targets: usize,
-    pub current_target_id: Option<psf_stacking::ids::TargetId>,
+    pub current_target_id: Option<TargetId>,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
 }
@@ -43,7 +44,7 @@ pub fn try_begin(store: &RwLock<QualityBackfillStore>, force: bool, total_target
     true
 }
 
-pub fn begin_target(store: &RwLock<QualityBackfillStore>, target_id: psf_stacking::ids::TargetId) {
+pub fn begin_target(store: &RwLock<QualityBackfillStore>, target_id: TargetId) {
     store.write().unwrap().progress.current_target_id = Some(target_id);
 }
 
@@ -73,7 +74,7 @@ mod tests {
         let store = RwLock::new(QualityBackfillStore::default());
         assert!(try_begin(&store, true, 2));
         assert!(!try_begin(&store, false, 1));
-        begin_target(&store, psf_stacking::ids::TargetId(12));
+        begin_target(&store, TargetId(12));
         finish_target(&store);
         finish(&store);
 

@@ -2,6 +2,7 @@
 //! merging copies, listing grades and regrading.
 
 use super::*;
+use psf_stacking::ids::{ProjectId, TargetId};
 
 /// CLI spelling of [`psf_stacking::hosted::ExportLayout`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -194,11 +195,11 @@ pub struct AstrobinCsvArgs {
 
     /// Export one target by id.
     #[arg(long, conflicts_with = "project_id")]
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub target_id: Option<TargetId>,
 
     /// Export a whole project by id.
     #[arg(long)]
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
 
     /// Count ungraded (Pending) lights too. Rejects never count.
     #[arg(long)]

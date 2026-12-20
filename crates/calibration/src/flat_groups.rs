@@ -18,6 +18,7 @@ use psf_guard_core::storage::CALIBRATION_PREVIEWS;
 use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::flat_groups::{self, job, metric, model, overrides, store};
 use psf_stacking::calibration::SettingKey;
+use psf_stacking::ids::ProjectId;
 use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -929,7 +930,7 @@ fn scoped(view: FlatGroupsView, sessions: &BTreeSet<String>) -> FlatGroupsView {
 #[derive(Debug, Default, Deserialize)]
 pub struct FlatGroupsQuery {
     /// Keep only the families this project's lights touch.
-    pub project: Option<psf_stacking::ids::ProjectId>,
+    pub project: Option<ProjectId>,
 }
 
 /// Each group's own key, and each of its sessions and response keys, to
@@ -1090,14 +1091,9 @@ pub async fn get_flat_groups<H: CalibrationHost>(
     Query(query): Query<FlatGroupsQuery>,
 ) -> Result<Json<ApiResponse<FlatGroupsView>>, AppError> {
     let scope = match query.project {
-        Some(project) => Some(
-            crate::scope::scope_for(
-                &state,
-                &ctx.stack_catalog(),
-                project,
-            )
-            .await?,
-        ),
+        Some(project) => {
+            Some(crate::scope::scope_for(&state, &ctx.stack_catalog(), project).await?)
+        }
         None => None,
     };
     let path = ctx.catalog().database_path.clone();

@@ -978,6 +978,7 @@ pub(super) fn balance<S: StackHost>(
 #[cfg(test)]
 mod tests {
     use super::super::identity::{color_job_id, ColorJobIdentity};
+    use psf_stacking::ids::ProjectId;
     // Only the tests that run the stand-in rc-astro use the gated imports.
     #[cfg(unix)]
     use super::super::storage::{persist_color_manifest, persist_latest_color};
@@ -1093,7 +1094,7 @@ mod tests {
             ids.insert(
                 color_job_id(&ColorJobIdentity {
                     database_id: "db",
-                    project_id: psf_stacking::ids::ProjectId(1),
+                    project_id: ProjectId(1),
                     request: &request,
                     label: "SHO",
                     channel_tools_input_id: None,
@@ -1138,7 +1139,7 @@ mod tests {
             request.stars = choice;
             color_job_id(&ColorJobIdentity {
                 database_id: "db",
-                project_id: psf_stacking::ids::ProjectId(1),
+                project_id: ProjectId(1),
                 request: &request,
                 label: "SHO",
                 channel_tools_input_id: None,

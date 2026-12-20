@@ -1,6 +1,7 @@
 use super::activation::activated;
 use super::*;
 use psf_guard_director_meta::plan::Goal;
+use psf_stacking::ids::ImageId;
 
 /// Register a schema-23 database with the given projects, returning its path.
 fn register(
@@ -1815,13 +1816,13 @@ async fn locking_a_solved_panel_in_the_editor_keeps_an_import_following() {
         .as_path()
         .to_path_buf();
     let shot = (38.2 + 0.002, 61.45 + 0.001);
-    let solve = |id: psf_stacking::ids::ImageId, n: u32, angle: f64| {
+    let solve = |id: ImageId, n: u32, angle: f64| {
         let file = dir.join(format!("frame-{n}.fits"));
         write_solved_header(&file, (200, 150), 36.0, shot, angle);
         persist_solve(&cache, id, &file, (200, 150), 36.0, shot, angle);
     };
-    solve(psf_stacking::ids::ImageId(101), 1, 0.2);
-    solve(psf_stacking::ids::ImageId(102), 2, 0.3);
+    solve(ImageId(101), 1, 0.2);
+    solve(ImageId(102), 2, 0.3);
     let list = || {
         let app = f.app.clone();
         async move {
@@ -1873,7 +1874,7 @@ async fn locking_a_solved_panel_in_the_editor_keeps_an_import_following() {
 
     // Another night: a new solve nudges the median, and the editor saves
     // again. The reading is the new one; the layout is the same.
-    solve(psf_stacking::ids::ImageId(102), 2, 0.32);
+    solve(ImageId(102), 2, 0.32);
     let (status, put) = call(&f.app, "PUT", &framing, locked.clone(), None).await;
     assert_eq!(status, StatusCode::OK, "{put}");
     let resaved = put["data"]["draft"].clone();

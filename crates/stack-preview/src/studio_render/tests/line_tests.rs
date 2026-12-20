@@ -2,6 +2,7 @@
 //! leave alone, and what an export kept in the project answers.
 
 use super::*;
+use psf_stacking::ids::{ProjectId, StackTarget};
 
 /// A draft of `saved` with its first layer at `opacity`, kept by the
 /// server as a posted draft is.
@@ -196,8 +197,8 @@ async fn a_readers_request_is_never_a_persons_work() {
             .line
             .hold_key(super::super::super::channel_key(
                 &server.ctx.id,
-                psf_stacking::ids::ProjectId(1),
-                psf_stacking::ids::StackTarget(7),
+                ProjectId(1),
+                StackTarget(7),
             ));
     let ask = |studio_writes: bool| {
         routes::render_route(
@@ -274,8 +275,8 @@ fn a_newer_prepared_request_takes_the_turn_of_one_being_prepared() {
             .line
             .hold_key(super::super::super::channel_key(
                 &server.ctx.id,
-                psf_stacking::ids::ProjectId(1),
-                psf_stacking::ids::StackTarget(7),
+                ProjectId(1),
+                StackTarget(7),
             ));
 
     server.ask(viewed(&server, &id, &needs_a_tool)).unwrap();
@@ -838,8 +839,8 @@ async fn a_batch_of_statuses_is_answered_in_order_and_queues_nothing() {
             .line
             .hold_key(super::super::super::channel_key(
                 &server.ctx.id,
-                psf_stacking::ids::ProjectId(1),
-                psf_stacking::ids::StackTarget(7),
+                ProjectId(1),
+                StackTarget(7),
             ));
     server
         .ask(server.request(&never, PREVIEW, Priority::Viewed))

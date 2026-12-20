@@ -8,6 +8,7 @@
 //! database's summary, is announced at most once in [`AT_MOST_EVERY`], so a
 //! night that pauses for clouds sends one message.
 
+use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -32,7 +33,7 @@ const GROWTH: f64 = 0.5;
 pub(crate) struct StackWork {
     /// A refresh of every project of the database is scheduled.
     whole_database: bool,
-    projects: BTreeSet<psf_stacking::ids::ProjectId>,
+    projects: BTreeSet<ProjectId>,
 }
 
 impl StackWork {
@@ -58,16 +59,14 @@ impl StackWork {
     }
 
     #[cfg(test)]
-    pub(super) fn for_projects(
-        projects: impl IntoIterator<Item = psf_stacking::ids::ProjectId>,
-    ) -> Self {
+    pub(super) fn for_projects(projects: impl IntoIterator<Item = ProjectId>) -> Self {
         Self {
             whole_database: false,
             projects: projects.into_iter().collect(),
         }
     }
 
-    fn busy(&self, project_id: psf_stacking::ids::ProjectId) -> bool {
+    fn busy(&self, project_id: ProjectId) -> bool {
         self.whole_database || self.projects.contains(&project_id)
     }
 
@@ -87,12 +86,12 @@ pub(crate) struct StacksMemory {
     #[serde(default)]
     summary_at: Option<i64>,
     #[serde(default)]
-    targets: BTreeMap<psf_stacking::ids::StackTarget, TargetMark>,
+    targets: BTreeMap<StackTarget, TargetMark>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct TargetMark {
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
     target_name: String,
     /// Each filter's integration when last announced, or when first seen.
     announced: BTreeMap<String, Integration>,
@@ -161,11 +160,7 @@ impl TargetMark {
 impl StacksMemory {
     /// Put the announcement of `targets` back as it was `before`, keeping
     /// what this check read.
-    pub(super) fn forget(
-        &mut self,
-        targets: &[psf_stacking::ids::StackTarget],
-        before: &StacksMemory,
-    ) {
+    pub(super) fn forget(&mut self, targets: &[StackTarget], before: &StacksMemory) {
         self.summary_at = before.summary_at;
         for target in targets {
             let Some(mark) = self.targets.get_mut(target) else {
@@ -218,7 +213,7 @@ struct Capture {
 fn recent_captures(
     conn: &rusqlite::Connection,
     since: i64,
-) -> rusqlite::Result<BTreeMap<psf_stacking::ids::StackTarget, Capture>> {
+) -> rusqlite::Result<BTreeMap<StackTarget, Capture>> {
     let mut statement = conn.prepare(
         "SELECT ai.targetId, MAX(ai.acquireddate), p.name, p.profileId
          FROM acquiredimage ai JOIN project p ON p.Id = ai.projectId
@@ -227,7 +222,7 @@ fn recent_captures(
     )?;
     let rows = statement.query_map([since], |row| {
         Ok((
-            psf_stacking::ids::StackTarget::from(row.get::<_, psf_stacking::ids::TargetId>(0)?),
+            StackTarget::from(row.get::<_, TargetId>(0)?),
             Capture {
                 newest: row.get(1)?,
                 project_name: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
@@ -377,8 +372,8 @@ fn filters(mark: &TargetMark) -> String {
 fn stacks_link(
     settings: &AlertSettings,
     ctx: &dyn StackedCatalog,
-    project_id: psf_stacking::ids::ProjectId,
-    target_id: psf_stacking::ids::StackTarget,
+    project_id: ProjectId,
+    target_id: StackTarget,
 ) -> Option<String> {
     link(
         settings,
@@ -391,8 +386,8 @@ fn stacks_link(
 fn picture(
     ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
-    project_id: psf_stacking::ids::ProjectId,
-    target_id: psf_stacking::ids::StackTarget,
+    project_id: ProjectId,
+    target_id: StackTarget,
 ) -> Option<std::path::PathBuf> {
     settings
         .sends_to(DestinationKind::Chatstronomy)
@@ -409,7 +404,7 @@ fn picture(
 fn target_alert(
     ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
-    target_id: psf_stacking::ids::StackTarget,
+    target_id: StackTarget,
     mark: &TargetMark,
     capture: &Capture,
     now: i64,
@@ -439,12 +434,12 @@ fn target_alert(
 fn summary_alert(
     ctx: &dyn StackedCatalog,
     settings: &AlertSettings,
-    grown: &[psf_stacking::ids::StackTarget],
+    grown: &[StackTarget],
     memory: &StacksMemory,
-    captures: &BTreeMap<psf_stacking::ids::StackTarget, Capture>,
+    captures: &BTreeMap<StackTarget, Capture>,
     now: i64,
 ) -> Alert {
-    let mut marks: Vec<(psf_stacking::ids::StackTarget, &TargetMark)> = grown
+    let mut marks: Vec<(StackTarget, &TargetMark)> = grown
         .iter()
         .filter_map(|target_id| Some((*target_id, memory.targets.get(target_id)?)))
         .collect();

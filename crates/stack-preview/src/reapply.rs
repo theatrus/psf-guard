@@ -18,6 +18,7 @@
 
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::ids::{ProjectId, StackTarget};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -61,10 +62,10 @@ pub(super) struct Looks(tokio::sync::Mutex<()>);
 #[derive(Debug, Clone)]
 pub(super) struct Reapply {
     pub database_id: String,
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
     /// The channel's target, and the channel as people read it, for the
     /// header while the re-apply waits.
-    pub target_id: Option<psf_stacking::ids::StackTarget>,
+    pub target_id: Option<StackTarget>,
     pub label: String,
     pub job_id: String,
     pub group_index: usize,
@@ -90,11 +91,7 @@ pub(super) enum RunOutcome {
 }
 
 /// One channel of one project, whatever revision its stack is at.
-fn channel_key(
-    database_id: &str,
-    project_id: psf_stacking::ids::ProjectId,
-    group: &StackGroupStatus,
-) -> String {
+fn channel_key(database_id: &str, project_id: ProjectId, group: &StackGroupStatus) -> String {
     channel_of(
         database_id,
         project_id,
@@ -119,8 +116,8 @@ fn scope_channel(scope: &super::processing_queue::ProcessingScope) -> String {
 
 fn channel_of(
     database_id: &str,
-    project_id: psf_stacking::ids::ProjectId,
-    target_id: psf_stacking::ids::StackTarget,
+    project_id: ProjectId,
+    target_id: StackTarget,
     filter: &str,
     exposure: Option<&str>,
 ) -> String {
@@ -285,7 +282,7 @@ impl<S: StackHost> StackPreviewManager<S> {
 /// Whether a stack is still the newest its channel has: what the card shows.
 pub(super) fn is_latest(
     ctx: &dyn StackCatalog,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
     source: &StretchSource,
 ) -> bool {
     std::fs::read(latest_path(ctx.catalog().stack_root.as_path(), project_id))
@@ -307,7 +304,7 @@ pub(super) fn is_latest(
 pub(super) fn after_build<S: StackHost>(
     state: &Arc<S>,
     ctx: &dyn StackCatalog,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
     replaced: Vec<(LatestStackPreviewGroup, LatestStackPreviewGroup)>,
     personal: bool,
 ) {
@@ -845,7 +842,7 @@ pub fn turned_off<S: StackHost>(state: &Arc<S>) {
 pub(super) fn restored<S: StackHost>(
     state: &Arc<S>,
     database_id: &str,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
     source: &StretchSource,
     request: StackViewProcessingRequest,
     personal: bool,
@@ -949,8 +946,8 @@ mod tests {
     fn theirs(channel: &str, run_id: Option<&str>) -> Reapply {
         Reapply {
             database_id: "db-test".into(),
-            project_id: psf_stacking::ids::ProjectId(7),
-            target_id: Some(psf_stacking::ids::StackTarget(42)),
+            project_id: ProjectId(7),
+            target_id: Some(StackTarget(42)),
             label: format!("M44 · {channel}"),
             job_id: "e".repeat(64),
             group_index: 0,
@@ -967,8 +964,8 @@ mod tests {
     fn scope(channel: &str) -> ProcessingScope {
         ProcessingScope {
             database_id: "db-test".into(),
-            project_id: psf_stacking::ids::ProjectId(7),
-            target_id: psf_stacking::ids::StackTarget(42),
+            project_id: ProjectId(7),
+            target_id: StackTarget(42),
             target_name: "M44".into(),
             channel: channel.into(),
             exposure: None,

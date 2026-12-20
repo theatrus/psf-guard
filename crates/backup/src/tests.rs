@@ -1,6 +1,7 @@
 use super::*;
 use chrono::TimeZone;
 use psf_guard_core::db_registry::{DbRegistry, PeerEntry};
+use psf_stacking::ids::{ProjectId, TargetId};
 use rusqlite::Connection;
 use std::io::Read;
 
@@ -842,8 +843,8 @@ mod studio_data {
                     NewDocument {
                         id: None,
                         name: name.to_string(),
-                        project_id: psf_stacking::ids::ProjectId(1),
-                        target_id: Some(psf_stacking::ids::TargetId(1)),
+                        project_id: ProjectId(1),
+                        target_id: Some(TargetId(1)),
                         stacks: Vec::new(),
                         card: None,
                         document: document(name),

@@ -6,6 +6,7 @@ use crate::color::prepare::{required_roles, select_sources, validate_request};
 use crate::color::tests::*;
 use crate::color::*;
 use crate::LatestStackPreviewGroup;
+use psf_stacking::ids::{ProjectId, StackTarget};
 
 /// A database with one project and target 7, and the project's cards:
 /// `groups` written as its latest index.
@@ -35,15 +36,12 @@ fn project_with_cards(
     let latest = LatestStackPreviews {
         schema_version: 2,
         database_id: "test".into(),
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         updated_unix_seconds: 1,
         groups,
     };
-    crate::stretch::write_json_atomic(
-        &crate::latest_path(&ctx.stack_root, psf_stacking::ids::ProjectId(1)),
-        &latest,
-    )
-    .unwrap();
+    crate::stretch::write_json_atomic(&crate::latest_path(&ctx.stack_root, ProjectId(1)), &latest)
+        .unwrap();
     ctx
 }
 
@@ -108,15 +106,11 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
     // color catalog reads them.
     let catalog = |ctx: &crate::test_host::TestCatalog, cards: &[LatestStackPreviewGroup]| {
         let mut groups = cards.to_vec();
-        groups.extend(osc_bands::current_groups(
-            ctx,
-            psf_stacking::ids::ProjectId(1),
-            cards,
-        ));
+        groups.extend(osc_bands::current_groups(ctx, ProjectId(1), cards));
         LatestStackPreviews {
             schema_version: 2,
             database_id: "test".into(),
-            project_id: psf_stacking::ids::ProjectId(1),
+            project_id: ProjectId(1),
             updated_unix_seconds: 1,
             groups,
         }
@@ -126,7 +120,7 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
     let before = availability(&collect_sources(&ctx.stack_root, &catalog(&ctx, &cards)));
     assert!(before[0].narrowband_palettes.is_empty());
 
-    let published = osc_bands::publish(&ctx, psf_stacking::ids::ProjectId(1));
+    let published = osc_bands::publish(&ctx, ProjectId(1));
     assert_eq!(
         (
             published.written,
@@ -138,7 +132,7 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
     );
     let latest = catalog(&ctx, &cards);
     let sources = collect_sources(&ctx.stack_root, &latest);
-    let target = &sources[&psf_stacking::ids::StackTarget(7)];
+    let target = &sources[&StackTarget(7)];
     let label = |role| target.by_role[&role][0].label.clone();
     assert_eq!(label(StackColorRole::Ha), "Ha (from L-eXtreme)");
     assert_eq!(label(StackColorRole::Oiii), "OIII (from L-eXtreme)");
@@ -172,7 +166,7 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
         .narrowband_palettes
         .contains(&StackNarrowbandPalette::Sho));
     assert!(!offered[0].rgb_available);
-    let view = osc_bands::view(&ctx, psf_stacking::ids::ProjectId(1), &cards);
+    let view = osc_bands::view(&ctx, ProjectId(1), &cards);
     assert_eq!(view.filters.len(), 1);
     assert_eq!(
         (view.filters[0].mode, view.filters[0].suggested_mode),
@@ -181,41 +175,33 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
     assert_eq!(view.channels.len(), 2);
 
     // Nothing changed: nothing is written again.
-    let again = osc_bands::publish(&ctx, psf_stacking::ids::ProjectId(1));
+    let again = osc_bands::publish(&ctx, ProjectId(1));
     assert_eq!((again.written, again.channels), (0, 2));
 
     // Another mode: the old channels stop being sources at once, and
     // the split replaces them.
-    osc_bands::save_mode(
-        &ctx,
-        psf_stacking::ids::ProjectId(1),
-        "L-eXtreme",
-        OscSplit::of(OscMode::Rgb),
-    )
-    .unwrap();
-    assert!(osc_bands::current_groups(&ctx, psf_stacking::ids::ProjectId(1), &cards).is_empty());
-    let rgb = osc_bands::publish(&ctx, psf_stacking::ids::ProjectId(1));
+    osc_bands::save_mode(&ctx, ProjectId(1), "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
+    assert!(osc_bands::current_groups(&ctx, ProjectId(1), &cards).is_empty());
+    let rgb = osc_bands::publish(&ctx, ProjectId(1));
     assert_eq!((rgb.written, rgb.channels), (3, 3), "{rgb:?}");
     let sources = collect_sources(&ctx.stack_root, &catalog(&ctx, &cards));
     let offered = availability(&sources);
     assert!(offered[0].rgb_available);
     assert!(offered[0].narrowband_palettes.is_empty());
     assert_eq!(
-        sources[&psf_stacking::ids::StackTarget(7)].by_role[&StackColorRole::Green][0].label,
+        sources[&StackTarget(7)].by_role[&StackColorRole::Green][0].label,
         "G (from L-eXtreme)"
     );
     // The mode its name suggests is stored as no choice.
     osc_bands::save_mode(
         &ctx,
-        psf_stacking::ids::ProjectId(1),
+        ProjectId(1),
         "L-eXtreme",
         OscSplit::of(OscMode::HaOiii),
     )
     .unwrap();
-    assert!(osc_bands::load_modes(&ctx, psf_stacking::ids::ProjectId(1))
-        .filters
-        .is_empty());
-    let back = osc_bands::publish(&ctx, psf_stacking::ids::ProjectId(1));
+    assert!(osc_bands::load_modes(&ctx, ProjectId(1)).filters.is_empty());
+    let back = osc_bands::publish(&ctx, ProjectId(1));
     // The H-alpha and OIII files are in the store from before.
     assert_eq!((back.written, back.channels), (0, 2), "{back:?}");
 
@@ -223,19 +209,12 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
     let mut rebuilt = stack.clone();
     rebuilt.artifact_revision = "rev-rebuilt".into();
     let ctx = project_with_cards(temp.path(), vec![rebuilt.clone()]);
-    assert!(osc_bands::current_groups(
-        &ctx,
-        psf_stacking::ids::ProjectId(1),
-        std::slice::from_ref(&rebuilt)
-    )
-    .is_empty());
-    let after = osc_bands::publish(&ctx, psf_stacking::ids::ProjectId(1));
-    assert_eq!((after.written, after.channels), (2, 2), "{after:?}");
-    let current = osc_bands::current_groups(
-        &ctx,
-        psf_stacking::ids::ProjectId(1),
-        std::slice::from_ref(&rebuilt),
+    assert!(
+        osc_bands::current_groups(&ctx, ProjectId(1), std::slice::from_ref(&rebuilt)).is_empty()
     );
+    let after = osc_bands::publish(&ctx, ProjectId(1));
+    assert_eq!((after.written, after.channels), (2, 2), "{after:?}");
+    let current = osc_bands::current_groups(&ctx, ProjectId(1), std::slice::from_ref(&rebuilt));
     assert_eq!(current.len(), 2);
     assert_ne!(current[0].job_id, ha.job_id);
     // Bad responses are refused before anything is stored.
@@ -243,9 +222,7 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
         mode: OscMode::HaOiii,
         responses: Some(vec![seiza_compose::LineResponse::IMX571_HA]),
     };
-    assert!(
-        osc_bands::save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", short).is_err()
-    );
+    assert!(osc_bands::save_mode(&ctx, ProjectId(1), "L-eXtreme", short).is_err());
 }
 
 #[test]
@@ -312,7 +289,7 @@ fn duplicate_role_is_ambiguous_instead_of_picking_silently() {
     let latest = LatestStackPreviews {
         schema_version: 1,
         database_id: "db".into(),
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         updated_unix_seconds: 1,
         groups,
     };
@@ -362,7 +339,7 @@ fn comet_stacks_are_listed_apart_from_the_star_stacks() {
     let latest = LatestStackPreviews {
         schema_version: 1,
         database_id: "db".into(),
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         updated_unix_seconds: 1,
         groups,
     };
@@ -397,7 +374,7 @@ fn mosaic_channels_offer_rgb_lrgb_and_every_supported_narrowband_palette() {
         .enumerate()
         .map(|(index, filter)| {
             let mut source = source_group(filter, index);
-            source.group.target_id = psf_stacking::ids::StackTarget(-21);
+            source.group.target_id = StackTarget(-21);
             source.group.target_name = "Heart and Soul mosaic".into();
             source.group.reference_image_id = None;
             let path = crate::fits_path(cache.path(), &source.job_id, source.group.index);
@@ -409,14 +386,14 @@ fn mosaic_channels_offer_rgb_lrgb_and_every_supported_narrowband_palette() {
     let latest = LatestStackPreviews {
         schema_version: 1,
         database_id: "db".into(),
-        project_id: psf_stacking::ids::ProjectId(21),
+        project_id: ProjectId(21),
         updated_unix_seconds: 1,
         groups,
     };
     let targets = collect_sources(cache.path(), &latest);
     let available = availability(&targets);
     assert_eq!(available.len(), 1);
-    assert_eq!(available[0].target_id, psf_stacking::ids::StackTarget(-21));
+    assert_eq!(available[0].target_id, StackTarget(-21));
     assert!(available[0].rgb_available && available[0].lrgb_available);
     assert_eq!(
         available[0].narrowband_palettes,
@@ -440,7 +417,7 @@ fn rgb_is_available_without_a_luminance_stack() {
     let latest = LatestStackPreviews {
         schema_version: 1,
         database_id: "db".into(),
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         updated_unix_seconds: 1,
         groups,
     };
@@ -486,12 +463,12 @@ fn wbpp_masters_of_one_filter_are_told_apart_by_their_sub_exposure() {
     let latest = LatestStackPreviews {
         schema_version: 1,
         database_id: "db".into(),
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         updated_unix_seconds: 1,
         groups,
     };
     let targets = collect_sources(cache.path(), &latest);
-    let target = targets.get(&psf_stacking::ids::StackTarget(7)).unwrap();
+    let target = targets.get(&StackTarget(7)).unwrap();
     let mut reds = target.by_role[&StackColorRole::Red]
         .iter()
         .map(|source| source.label.as_str())
@@ -525,12 +502,12 @@ fn exposure_candidates_require_an_explicit_current_source() {
     let latest = LatestStackPreviews {
         schema_version: 1,
         database_id: "db".into(),
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         updated_unix_seconds: 1,
         groups,
     };
     let targets = collect_sources(cache.path(), &latest);
-    let target = targets.get(&psf_stacking::ids::StackTarget(7)).unwrap();
+    let target = targets.get(&StackTarget(7)).unwrap();
     let catalog = availability(&targets);
     assert!(catalog[0].rgb_available);
     assert_eq!(catalog[0].source_candidates.len(), 4);
@@ -637,7 +614,7 @@ fn single_sources_remain_automatic_and_non_mono_artifacts_are_excluded() {
     let latest = LatestStackPreviews {
         schema_version: 1,
         database_id: "db".into(),
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         updated_unix_seconds: 1,
         groups,
     };
@@ -646,7 +623,7 @@ fn single_sources_remain_automatic_and_non_mono_artifacts_are_excluded() {
         "target_id": 7, "kind": "rgb"
     }))
     .unwrap();
-    let sources = select_sources(&targets[&psf_stacking::ids::StackTarget(7)], &request).unwrap();
+    let sources = select_sources(&targets[&StackTarget(7)], &request).unwrap();
     assert_eq!(sources.len(), 3);
     assert_eq!(source_family_key(&sources), "");
 

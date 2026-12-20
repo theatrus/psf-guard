@@ -1,6 +1,7 @@
 //! Exposure template edits through the server's HTTP API.
 use crate::server::state::AppState;
 use axum::{body::Body, http::Request, Router};
+use psf_stacking::ids::ProjectId;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tower::ServiceExt;
@@ -105,10 +106,7 @@ async fn a_project_saves_smart_exposure_order_and_refuses_unknown_settings() {
     let flags = psf_guard_catalog::routes::scheduler::project_scheduling_flags(
         &rusqlite::Connection::open(&path).unwrap(),
     );
-    assert_eq!(
-        flags.unwrap().get(&psf_stacking::ids::ProjectId(1)),
-        Some(&(0, true))
-    );
+    assert_eq!(flags.unwrap().get(&ProjectId(1)), Some(&(0, true)));
 
     let request = Request::builder()
         .method("PUT")

@@ -13,6 +13,7 @@ use psf_guard_director_core::{
     },
     visibility::IcrsPosition,
 };
+use psf_stacking::ids::ImageId;
 use rusqlite::{Connection, OptionalExtension};
 use std::{
     collections::HashMap,
@@ -29,7 +30,7 @@ const MAX_HEADER_FRAMES: usize = 8;
 
 /// A light of the target, newest first.
 struct Frame {
-    id: psf_stacking::ids::ImageId,
+    id: ImageId,
     metadata: String,
 }
 

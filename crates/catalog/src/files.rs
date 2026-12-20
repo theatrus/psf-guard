@@ -5,7 +5,7 @@
 
 use psf_guard_core::catalog::lock_recover;
 use psf_stacking::directory_tree::DirectoryTree;
-use psf_stacking::ids::ImageId;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -55,8 +55,8 @@ impl<T: StackedCatalog + ?Sized> StackedCatalog for Arc<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteArrival {
     pub id: ImageId,
-    pub project_id: psf_stacking::ids::ProjectId,
-    pub target_id: psf_stacking::ids::TargetId,
+    pub project_id: ProjectId,
+    pub target_id: TargetId,
     pub acquired_date: Option<i64>,
 }
 
@@ -250,12 +250,10 @@ pub fn publish_directory_tree_cache(
 
 pub fn publish_file_check_cache(
     cache: &RwLock<FileCheckCache>,
-    additions: &RwLock<
-        HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), FileCheckAddition>,
-    >,
-    projects_with_files: HashMap<psf_stacking::ids::ProjectId, bool>,
-    project_latest_image_dates: HashMap<psf_stacking::ids::ProjectId, i64>,
-    targets_with_files: HashMap<psf_stacking::ids::TargetId, bool>,
+    additions: &RwLock<HashMap<(ProjectId, TargetId), FileCheckAddition>>,
+    projects_with_files: HashMap<ProjectId, bool>,
+    project_latest_image_dates: HashMap<ProjectId, i64>,
+    targets_with_files: HashMap<TargetId, bool>,
     organization_revision: u64,
 ) {
     // Lock order matches record_resolved_image_file. A request that proves a
@@ -303,9 +301,9 @@ pub enum RefreshStatus {
 
 #[derive(Clone)]
 pub struct FileCheckCache {
-    pub projects_with_files: HashMap<psf_stacking::ids::ProjectId, bool>,
-    pub project_latest_image_dates: HashMap<psf_stacking::ids::ProjectId, i64>,
-    pub targets_with_files: HashMap<psf_stacking::ids::TargetId, bool>,
+    pub projects_with_files: HashMap<ProjectId, bool>,
+    pub project_latest_image_dates: HashMap<ProjectId, i64>,
+    pub targets_with_files: HashMap<TargetId, bool>,
     pub last_updated: Instant,
     pub cache_duration: Duration,
     pub refresh_in_progress: bool,
@@ -532,8 +530,8 @@ impl FileCheckCache {
     /// cache without turning the discovery into a full refresh.
     pub fn record_resolved_image(
         &mut self,
-        project_id: psf_stacking::ids::ProjectId,
-        target_id: psf_stacking::ids::TargetId,
+        project_id: ProjectId,
+        target_id: TargetId,
         acquired_date: Option<i64>,
     ) {
         // A partial map must not masquerade as the initial full scan. The
@@ -584,11 +582,7 @@ pub struct CatalogFiles {
     /// merges these just before publishing so it cannot overwrite a late hit.
     pub directory_tree_additions: Arc<RwLock<HashSet<PathBuf>>>,
     /// Navigation facts proven since the current file-cache refresh began.
-    pub file_check_additions: Arc<
-        RwLock<
-            HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), FileCheckAddition>,
-        >,
-    >,
+    pub file_check_additions: Arc<RwLock<HashMap<(ProjectId, TargetId), FileCheckAddition>>>,
     /// Images changed by a scheduler pull whose source files may arrive
     /// shortly afterwards. Status polling advances each entry through a
     /// bounded, nonblocking probe schedule; expired entries remain as strict
@@ -683,7 +677,7 @@ impl CatalogFiles {
 
     pub fn remote_image_verification_is_current(
         &self,
-        image_id: psf_stacking::ids::ImageId,
+        image_id: ImageId,
         identity: &RemoteImageFileIdentity,
         expected_sha256: &str,
     ) -> bool {
@@ -728,7 +722,7 @@ impl CatalogFiles {
 
     pub fn record_remote_image_verification(
         &self,
-        image_id: psf_stacking::ids::ImageId,
+        image_id: ImageId,
         identity: RemoteImageFileIdentity,
         expected_sha256: &str,
     ) {
@@ -858,10 +852,7 @@ impl CatalogFiles {
         if changed_images.is_empty() {
             return;
         }
-        let mut navigation: HashMap<
-            (psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId),
-            Option<i64>,
-        > = HashMap::new();
+        let mut navigation: HashMap<(ProjectId, TargetId), Option<i64>> = HashMap::new();
         let mut candidate_dates: HashMap<ImageId, i64> = HashMap::new();
         let mut newest = BinaryHeap::with_capacity(MAX_DELAYED_REMOTE_IMAGES + 1);
         for image in changed_images {
@@ -993,7 +984,7 @@ impl CatalogFiles {
     /// previous batch's probes become due again.
     pub fn delayed_file_probes_for_batch(
         &self,
-        image_ids: &[psf_stacking::ids::ImageId],
+        image_ids: &[ImageId],
         limit: usize,
     ) -> HashMap<ImageId, DelayedFileProbe> {
         let now = Instant::now();

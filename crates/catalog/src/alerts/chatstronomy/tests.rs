@@ -8,6 +8,7 @@ use axum::{
     Json, Router,
 };
 use psf_guard_core::alert_settings::DestinationKind;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use std::sync::{Arc, Mutex};
 
 const PROFILE: &str = "6f3a2b1c-0d4e-4f5a-8b9c-1d2e3f4a5b6c";
@@ -244,9 +245,9 @@ fn a_cached_preview_is_found_and_shrunk_to_a_jpeg_for_the_hub() {
         .named("obs", "Observatory")
         .with_images(vec![temp.path().to_path_buf()]);
     let image = AcquiredImage {
-        id: psf_stacking::ids::ImageId(9),
-        project_id: psf_stacking::ids::ProjectId(1),
-        target_id: psf_stacking::ids::TargetId(2),
+        id: ImageId(9),
+        project_id: ProjectId(1),
+        target_id: TargetId(2),
         acquired_date: Some(1_800_000_000),
         filter_name: "Ha".into(),
         grading_status: 0,

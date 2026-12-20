@@ -32,6 +32,7 @@ use super::{
     CheckMode, ExternalMasterPolicy, LibrarySnapshot, Rules, MIN_MASTER_FRAMES, THIN_MASTER_FRAMES,
 };
 use crate::frame_headers::FrameMeta;
+use crate::ids::{ImageId, ProjectId};
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 use seiza_calibration::{FlatMeasurement, Grade, FLAT_QUALITY_ALGORITHM_VERSION};
@@ -146,7 +147,7 @@ pub struct HealthFinding {
     pub nights: Vec<NightFilterLights>,
     /// The lights themselves, so the image views can mark and filter them.
     #[serde(default)]
-    pub image_ids: Vec<crate::ids::ImageId>,
+    pub image_ids: Vec<ImageId>,
 }
 
 /// How well the library calibrates one project.
@@ -154,7 +155,7 @@ pub struct HealthFinding {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(rename = "ProjectCalibrationHealth"))]
 pub struct ProjectHealth {
-    pub project_id: crate::ids::ProjectId,
+    pub project_id: ProjectId,
     /// The worst finding's level; absent when nothing was found.
     pub level: Option<HealthLevel>,
     /// Lights read and matched.
@@ -173,7 +174,7 @@ pub struct ProjectHealth {
 /// counted under.
 #[derive(Debug, Clone)]
 pub struct ProjectLight {
-    pub image_id: crate::ids::ImageId,
+    pub image_id: ImageId,
     pub path: PathBuf,
     pub night: String,
     pub filter: String,
@@ -182,7 +183,7 @@ pub struct ProjectLight {
 /// What judging one light found.
 #[derive(Debug, Clone)]
 pub struct LightResult {
-    pub image_id: crate::ids::ImageId,
+    pub image_id: ImageId,
     pub night: String,
     pub filter: String,
     /// `None` when the file could not be read.
@@ -822,7 +823,7 @@ impl HealthLibrary {
 /// in the image folders, and how many were not found.
 pub fn project_lights(
     conn: &Connection,
-    project_id: crate::ids::ProjectId,
+    project_id: ProjectId,
     directory_tree: &crate::directory_tree::DirectoryTree,
     nights: &super::LightNights,
 ) -> Result<(Vec<ProjectLight>, usize)> {
@@ -856,14 +857,11 @@ pub fn project_lights(
 
 /// Gather judged lights into a project's health.
 pub fn summarize(
-    project_id: crate::ids::ProjectId,
+    project_id: ProjectId,
     results: Vec<LightResult>,
     missing: usize,
 ) -> ProjectHealth {
-    type Group = (
-        BTreeSet<crate::ids::ImageId>,
-        BTreeMap<(String, String), usize>,
-    );
+    type Group = (BTreeSet<ImageId>, BTreeMap<(String, String), usize>);
     let mut groups: BTreeMap<(std::cmp::Reverse<HealthLevel>, HealthCode, String), Group> =
         BTreeMap::new();
     let (mut checked, mut unreadable, mut poor_lights, mut check_lights) = (0, 0, 0, 0);
@@ -945,7 +943,7 @@ pub fn summarize(
 /// Judge one project's lights one after another.
 pub fn project_health(
     conn: &Connection,
-    project_id: crate::ids::ProjectId,
+    project_id: ProjectId,
     directory_tree: &crate::directory_tree::DirectoryTree,
 ) -> Result<ProjectHealth> {
     let library = HealthLibrary::load(conn)?;
@@ -1055,7 +1053,7 @@ pub fn settings_digest(nights: &super::Nights) -> String {
 /// when, with what filter and file. One query for the whole catalog.
 /// Accepting a light, or setting it back to pending, leaves the key alone:
 /// only a rejected light leaves the lights judged.
-pub fn project_light_digests(conn: &Connection) -> Result<BTreeMap<crate::ids::ProjectId, String>> {
+pub fn project_light_digests(conn: &Connection) -> Result<BTreeMap<ProjectId, String>> {
     let mut statement = conn.prepare(
         "SELECT ai.projectId, ai.Id, ai.gradingStatus = 2, ai.acquireddate, ai.filtername,
                 CASE WHEN json_valid(ai.metadata) THEN json_extract(ai.metadata, '$.FileName') END
@@ -1065,9 +1063,9 @@ pub fn project_light_digests(conn: &Connection) -> Result<BTreeMap<crate::ids::P
          ORDER BY ai.projectId, ai.Id",
     )?;
     let mut rows = statement.query([])?;
-    let mut hashers: BTreeMap<crate::ids::ProjectId, Sha256> = BTreeMap::new();
+    let mut hashers: BTreeMap<ProjectId, Sha256> = BTreeMap::new();
     while let Some(row) = rows.next()? {
-        let project: crate::ids::ProjectId = row.get(0)?;
+        let project: ProjectId = row.get(0)?;
         let hasher = hashers.entry(project).or_default();
         for index in 1..6 {
             feed(hasher, row.get_ref(index)?);
@@ -1089,7 +1087,7 @@ pub fn project_file_digests(
     conn: &Connection,
     folders: &[String],
     tree: &crate::directory_tree::DirectoryTree,
-) -> Result<BTreeMap<crate::ids::ProjectId, String>> {
+) -> Result<BTreeMap<ProjectId, String>> {
     let mut statement = conn.prepare(
         "SELECT ai.projectId, ai.Id,
                 CASE WHEN json_valid(ai.metadata) THEN json_extract(ai.metadata, '$.FileName') END
@@ -1100,9 +1098,9 @@ pub fn project_file_digests(
          ORDER BY ai.projectId, ai.Id",
     )?;
     let mut rows = statement.query([])?;
-    let mut hashers: BTreeMap<crate::ids::ProjectId, Sha256> = BTreeMap::new();
+    let mut hashers: BTreeMap<ProjectId, Sha256> = BTreeMap::new();
     while let Some(row) = rows.next()? {
-        let project: crate::ids::ProjectId = row.get(0)?;
+        let project: ProjectId = row.get(0)?;
         let hasher = hashers.entry(project).or_insert_with(|| {
             let mut hasher = Sha256::new();
             for folder in folders {
@@ -1141,7 +1139,7 @@ pub fn project_key(library: &str, settings: &str, lights: &str) -> String {
 }
 
 /// The current key of every project in the catalog.
-pub fn current_keys(conn: &Connection) -> Result<BTreeMap<crate::ids::ProjectId, String>> {
+pub fn current_keys(conn: &Connection) -> Result<BTreeMap<ProjectId, String>> {
     let library = library_digest(conn)?;
     let settings = settings_digest(&super::Nights::load(conn));
     Ok(project_light_digests(conn)?
@@ -1318,7 +1316,7 @@ mod tests {
 
         fn health(&self, project: i32) -> ProjectHealth {
             let tree = crate::directory_tree::DirectoryTree::build(self.temp.path()).unwrap();
-            project_health(&self.conn, crate::ids::ProjectId(project), &tree).unwrap()
+            project_health(&self.conn, ProjectId(project), &tree).unwrap()
         }
 
         /// What a view of one light is told about its calibration.
@@ -1758,8 +1756,7 @@ mod tests {
         let before = build(&fixture);
         assert_eq!(before.flat_frames, 4, "a suspect flat stays in");
         let scope =
-            super::super::project_scope::scope_revision(&fixture.conn, crate::ids::ProjectId(1))
-                .unwrap();
+            super::super::project_scope::scope_revision(&fixture.conn, ProjectId(1)).unwrap();
         let keys = current_keys(&fixture.conn).unwrap();
 
         assert_eq!(
@@ -1781,8 +1778,7 @@ mod tests {
         // reads has moved.
         assert_ne!(current_keys(&fixture.conn).unwrap(), keys);
         assert_eq!(
-            super::super::project_scope::scope_revision(&fixture.conn, crate::ids::ProjectId(1))
-                .unwrap(),
+            super::super::project_scope::scope_revision(&fixture.conn, ProjectId(1)).unwrap(),
             scope
         );
         let after = build(&fixture);
@@ -1837,7 +1833,7 @@ mod tests {
         assert_eq!((health.checked, health.missing_files), (2, 1));
         let finding = &health.findings[0];
         assert_eq!(finding.lights, 2);
-        assert_eq!(finding.image_ids, [1, 2].map(crate::ids::ImageId));
+        assert_eq!(finding.image_ids, [1, 2].map(ImageId));
         assert_eq!(
             finding.nights,
             [NightFilterLights {
@@ -1880,44 +1876,26 @@ mod tests {
             )
             .unwrap();
         let after = current_keys(&fixture.conn).unwrap();
-        assert_ne!(
-            after[&crate::ids::ProjectId(1)],
-            keys[&crate::ids::ProjectId(1)]
-        );
-        assert_eq!(
-            after[&crate::ids::ProjectId(2)],
-            keys[&crate::ids::ProjectId(2)]
-        );
+        assert_ne!(after[&ProjectId(1)], keys[&ProjectId(1)]);
+        assert_eq!(after[&ProjectId(2)], keys[&ProjectId(2)]);
 
         // A frame kept out by hand changes every key.
         let uuid = fixture.uuid(&darks[0]);
         set_overrides(&fixture.conn, &[uuid], Some(QualityOverride::Exclude)).unwrap();
         let kept_out = current_keys(&fixture.conn).unwrap();
-        assert_ne!(
-            kept_out[&crate::ids::ProjectId(2)],
-            after[&crate::ids::ProjectId(2)]
-        );
+        assert_ne!(kept_out[&ProjectId(2)], after[&ProjectId(2)]);
 
         // So do a new frame, a grade and a setting.
         fixture.frames("BIAS", 1, "2026-09-09T12:00:00", 500.0);
         let more = current_keys(&fixture.conn).unwrap();
-        assert_ne!(
-            more[&crate::ids::ProjectId(2)],
-            kept_out[&crate::ids::ProjectId(2)]
-        );
+        assert_ne!(more[&ProjectId(2)], kept_out[&ProjectId(2)]);
         measure_and_grade(&fixture.conn).unwrap();
         let graded = current_keys(&fixture.conn).unwrap();
-        assert_ne!(
-            graded[&crate::ids::ProjectId(2)],
-            more[&crate::ids::ProjectId(2)]
-        );
+        assert_ne!(graded[&ProjectId(2)], more[&ProjectId(2)]);
         configure_flat_max_age(Some(90.0));
         let settings = current_keys(&fixture.conn).unwrap();
         configure_flat_max_age(None);
-        assert_ne!(
-            settings[&crate::ids::ProjectId(2)],
-            graded[&crate::ids::ProjectId(2)]
-        );
+        assert_ne!(settings[&ProjectId(2)], graded[&ProjectId(2)]);
         assert_eq!(current_keys(&fixture.conn).unwrap(), graded);
     }
 
@@ -1942,27 +1920,15 @@ mod tests {
         let aside = fixture.temp.path().join("light-1.aside");
         std::fs::rename(fixture.path("light-1.fits"), &aside).unwrap();
         let missing = digests(&folders);
-        assert_ne!(
-            missing[&crate::ids::ProjectId(1)],
-            found[&crate::ids::ProjectId(1)]
-        );
-        assert_eq!(
-            missing[&crate::ids::ProjectId(2)],
-            found[&crate::ids::ProjectId(2)]
-        );
+        assert_ne!(missing[&ProjectId(1)], found[&ProjectId(1)]);
+        assert_eq!(missing[&ProjectId(2)], found[&ProjectId(2)]);
         std::fs::rename(&aside, fixture.path("light-1.fits")).unwrap();
         assert_eq!(digests(&folders), found);
 
         // Other image folders change every project's digest.
         let other = digests(&[folders[0].clone(), "/elsewhere".into()]);
-        assert_ne!(
-            other[&crate::ids::ProjectId(1)],
-            found[&crate::ids::ProjectId(1)]
-        );
-        assert_ne!(
-            other[&crate::ids::ProjectId(2)],
-            found[&crate::ids::ProjectId(2)]
-        );
+        assert_ne!(other[&ProjectId(1)], found[&ProjectId(1)]);
+        assert_ne!(other[&ProjectId(2)], found[&ProjectId(2)]);
 
         // A rejected light is not judged, so where it is does not count.
         fixture
@@ -1972,7 +1938,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        assert!(!digests(&folders).contains_key(&crate::ids::ProjectId(2)));
+        assert!(!digests(&folders).contains_key(&ProjectId(2)));
     }
 
     #[test]
@@ -1983,7 +1949,7 @@ mod tests {
         fixture.frames("BIAS", 10, "2026-09-09T12:00:00", 500.0);
         let library = HealthLibrary::load(&fixture.conn).unwrap();
         let light = ProjectLight {
-            image_id: crate::ids::ImageId(1),
+            image_id: ImageId(1),
             path: fixture.path("light-1.fits"),
             night: "2026-09-09".into(),
             filter: "Ha".into(),
@@ -2237,7 +2203,7 @@ mod tests {
         let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
         let report = super::super::project_calibration_report(
             &fixture.conn,
-            crate::ids::ProjectId(1),
+            ProjectId(1),
             &tree,
             false,
             None,
@@ -2275,7 +2241,7 @@ mod tests {
         let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
         let report = super::super::project_calibration_report(
             &fixture.conn,
-            crate::ids::ProjectId(1),
+            ProjectId(1),
             &tree,
             false,
             None,
@@ -2317,7 +2283,7 @@ mod tests {
         let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
         let report = super::super::project_calibration_report(
             &fixture.conn,
-            crate::ids::ProjectId(1),
+            ProjectId(1),
             &tree,
             false,
             None,
@@ -2359,7 +2325,7 @@ mod tests {
             let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
             let report = super::super::project_calibration_report(
                 &fixture.conn,
-                crate::ids::ProjectId(1),
+                ProjectId(1),
                 &tree,
                 false,
                 None,
@@ -2398,7 +2364,7 @@ mod tests {
         let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
         let report = super::super::project_calibration_report(
             &fixture.conn,
-            crate::ids::ProjectId(1),
+            ProjectId(1),
             &tree,
             false,
             None,

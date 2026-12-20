@@ -24,6 +24,7 @@ use psf_guard_quality::sequence_analysis::{
 use psf_guard_quality::spatial_analysis::{
     compute_spatial_metrics, PixelCalibration, SpatialAnalysisConfig,
 };
+use psf_stacking::ids::{ImageId, TargetId};
 use seiza_stars::hocus_focus_star_detection::{detect_stars_hocus_focus, HocusFocusParams};
 use seiza_stars::nina_star_detection::{
     detect_stars_with_original, NoiseReduction, StarDetectionParams, StarSensitivity,
@@ -38,12 +39,7 @@ use std::sync::Mutex;
 const MATCH_TOLERANCE_SECS: i64 = 600;
 /// A catalog light a frame may match: its id, capture time, expected
 /// target, and the rotation planned for its target.
-type RegradeAstrometryMatch = (
-    psf_stacking::ids::ImageId,
-    Option<i64>,
-    Option<(f64, f64)>,
-    Option<f64>,
-);
+type RegradeAstrometryMatch = (ImageId, Option<i64>, Option<(f64, f64)>, Option<f64>);
 
 #[derive(Debug, Clone)]
 pub struct ScreenOptions {
@@ -388,12 +384,7 @@ fn enrich_astrometry_for_regrade(
     let prediction_cache = Path::new(&options.cache_dir).join(database_slug);
     // Match first so the progress denominator reflects real solve work, then
     // solve the unambiguous matches serially (solving is memory-heavy).
-    type MatchedRecord = (
-        usize,
-        psf_stacking::ids::ImageId,
-        Option<(f64, f64)>,
-        Option<f64>,
-    );
+    type MatchedRecord = (usize, ImageId, Option<(f64, f64)>, Option<f64>);
     let matched: Vec<MatchedRecord> = records
         .iter()
         .enumerate()
@@ -494,7 +485,7 @@ fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions
     // Basename -> (image id, grading status, acquireddate), for every image
     // in the DB. N.I.N.A. filenames embed a timestamp, so basenames are
     // unique per capture; ambiguous matches are skipped defensively.
-    let mut by_basename: HashMap<String, Vec<(psf_stacking::ids::ImageId, i32, Option<i64>)>> = HashMap::new();
+    let mut by_basename: HashMap<String, Vec<(ImageId, i32, Option<i64>)>> = HashMap::new();
     {
         let mut stmt = conn.prepare(
             "SELECT Id, gradingStatus, acquireddate, json_extract(metadata, '$.FileName') \
@@ -502,7 +493,7 @@ fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
-                row.get::<_, psf_stacking::ids::ImageId>(0)?,
+                row.get::<_, ImageId>(0)?,
                 row.get::<_, i32>(1)?,
                 row.get::<_, Option<i64>>(2)?,
                 row.get::<_, Option<String>>(3)?,
@@ -525,7 +516,7 @@ fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions
     // seconds written by N.I.N.A. for the same capture (observed skew ~1s);
     // 10 minutes absorbs exposure-length/save-time differences while
     // rejecting same-basename rows from other sessions.
-    let mut updates: Vec<(psf_stacking::ids::ImageId, GradingStatus, Option<String>)> = Vec::new();
+    let mut updates: Vec<(ImageId, GradingStatus, Option<String>)> = Vec::new();
     let mut unmatched = 0usize;
     let mut ambiguous = 0usize;
     let mut already_rejected = 0usize;
@@ -579,11 +570,7 @@ fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions
                     .unwrap_or_default(),
             )
         });
-        updates.push((
-            id,
-            GradingStatus::Rejected,
-            Some(reason),
-        ));
+        updates.push((id, GradingStatus::Rejected, Some(reason)));
     }
 
     println!(
@@ -947,7 +934,7 @@ fn score_records(
                     )
                 });
                 ImageMetrics {
-                    image_id: psf_stacking::ids::ImageId(idx as i32),
+                    image_id: ImageId(idx as i32),
                     pixel_domain: psf_guard_quality::sequence_analysis::PixelDomain::Raw,
                     timestamp: r.timestamp,
                     session_id: None,
@@ -994,7 +981,7 @@ fn score_records(
             }
         }
 
-        for seq in analyzer.analyze(&metrics, psf_stacking::ids::TargetId(0), "screen", filter) {
+        for seq in analyzer.analyze(&metrics, TargetId(0), "screen", filter) {
             for img in seq.images {
                 let idx = img.image_id.get() as usize;
                 if let Some(res) = results[idx].as_mut() {

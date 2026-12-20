@@ -10,6 +10,7 @@
 //! spot's outline, and lists in pages.
 
 use axum::http::Method;
+use psf_stacking::ids::ProjectId;
 use rmcp::{
     handler::server::wrapper::Parameters, model::CallToolResult, service::RequestContext, tool,
     tool_router, RoleServer,
@@ -32,7 +33,7 @@ pub struct FlatGroupsArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// Only the families this project's lights touch.
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
     /// Only this rig: its `rig_uuid`, or part of its name.
     pub rig: Option<String>,
     /// Return the route's whole answer: the outlines of each change's
@@ -56,7 +57,7 @@ pub struct CalibrationListArgs {
     /// Database id (slug) or name.
     pub database: String,
     /// Only what this project's lights use.
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
     /// Only this rig, by `rig_uuid`.
     pub rig: Option<String>,
     /// `bias`, `dark`, `dark_flat` or `flat`.

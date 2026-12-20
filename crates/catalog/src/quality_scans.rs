@@ -17,6 +17,7 @@
 //! [`crate::quality_scan_work::scan_target`]), so a request only checks that
 //! its target exists, and returns at once.
 
+use psf_stacking::ids::TargetId;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
@@ -36,7 +37,7 @@ use psf_stacking::concurrency::{Priority, Stop};
 #[derive(Debug, Deserialize, ts_rs::TS)]
 #[ts(optional_fields)]
 pub struct SpatialScanRequest {
-    pub target_id: psf_stacking::ids::TargetId,
+    pub target_id: TargetId,
     pub filter_name: Option<String>,
     /// Recompute all cached quality evidence, including satellite predictions.
     #[serde(default)]
@@ -73,7 +74,7 @@ pub struct PersonScan {
 /// The database-wide analysis: the targets it has left to scan.
 pub struct Analysis {
     ctx: Arc<dyn QualityCatalog>,
-    targets: VecDeque<psf_stacking::ids::TargetId>,
+    targets: VecDeque<TargetId>,
     force: bool,
     fill_metadata: bool,
     runtime: tokio::runtime::Handle,
@@ -98,7 +99,7 @@ pub struct Queue {
 /// whether to fill missing frame metadata.
 pub struct AnalysisTarget {
     ctx: Arc<dyn QualityCatalog>,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
     force: bool,
     fill_metadata: bool,
     runtime: tokio::runtime::Handle,
@@ -309,7 +310,7 @@ fn merge(queued: &mut SpatialScanRequest, request: &SpatialScanRequest) {
 pub fn queue_analysis<H: CatalogHost>(
     state: &Arc<H>,
     ctx: Arc<dyn QualityCatalog>,
-    target_ids: Vec<psf_stacking::ids::TargetId>,
+    target_ids: Vec<TargetId>,
     force: bool,
     fill_metadata: bool,
 ) -> bool {
@@ -355,7 +356,7 @@ pub fn queue_analysis<H: CatalogHost>(
 fn hold_shutdown<H: CatalogHost>(
     state: &H,
     ctx: &dyn QualityCatalog,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
 ) -> psf_guard_core::shutdown::WorkGuard {
     state.shutdown().hold(format!(
         "quality scan for target {target_id} (db={})",

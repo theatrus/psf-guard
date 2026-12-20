@@ -3,6 +3,7 @@
 use super::*;
 use crate::color::tests::*;
 use crate::color::*;
+use psf_stacking::ids::StackTarget;
 use psf_stacking::stacking::StackSkyOrientation;
 use seiza_background::{BackgroundConfig, CorrectionMode};
 
@@ -294,7 +295,7 @@ fn rejects_palette_shape_mismatches_before_preparing_a_job() {
         combination: None,
         automatic_palette: false,
         stars: None,
-        target_id: psf_stacking::ids::StackTarget(1),
+        target_id: StackTarget(1),
         kind: StackColorKind::Rgb,
         palette: Some(StackNarrowbandPalette::Sho),
         force: false,
@@ -308,7 +309,7 @@ fn rejects_palette_shape_mismatches_before_preparing_a_job() {
         combination: None,
         automatic_palette: false,
         stars: None,
-        target_id: psf_stacking::ids::StackTarget(1),
+        target_id: StackTarget(1),
         kind: StackColorKind::Lrgb,
         palette: Some(StackNarrowbandPalette::Sho),
         force: false,
@@ -322,7 +323,7 @@ fn rejects_palette_shape_mismatches_before_preparing_a_job() {
         combination: None,
         automatic_palette: false,
         stars: None,
-        target_id: psf_stacking::ids::StackTarget(1),
+        target_id: StackTarget(1),
         kind: StackColorKind::Narrowband,
         palette: None,
         force: false,
@@ -340,7 +341,7 @@ fn rejects_client_background_regions_and_invalid_strength() {
         combination: None,
         automatic_palette: false,
         stars: None,
-        target_id: psf_stacking::ids::StackTarget(1),
+        target_id: StackTarget(1),
         kind: StackColorKind::Rgb,
         palette: None,
         force: false,

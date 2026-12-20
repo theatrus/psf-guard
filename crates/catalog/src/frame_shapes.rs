@@ -238,12 +238,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_stacking::ids::ImageId;
+    use psf_stacking::ids::ProjectId;
+    use psf_stacking::ids::TargetId;
 
     fn image(profile: &str) -> AcquiredImage {
         AcquiredImage {
-            id: psf_stacking::ids::ImageId(1),
-            project_id: psf_stacking::ids::ProjectId(1),
-            target_id: psf_stacking::ids::TargetId(1),
+            id: ImageId(1),
+            project_id: ProjectId(1),
+            target_id: TargetId(1),
             acquired_date: None,
             filter_name: "L".into(),
             grading_status: 0,

@@ -1,6 +1,7 @@
 //! Target Scheduler project, target, and exposure-plan views and edits.
 
 use axum::{extract::Path, Json};
+use psf_stacking::ids::{ProjectId, TargetId};
 use psf_stacking::ts_schema::has_column;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -179,7 +180,7 @@ fn default_true() -> bool {
 /// reads as off.
 pub fn project_scheduling_flags(
     conn: &Connection,
-) -> rusqlite::Result<std::collections::HashMap<psf_stacking::ids::ProjectId, (i32, bool)>> {
+) -> rusqlite::Result<std::collections::HashMap<ProjectId, (i32, bool)>> {
     let column = |name: &str| {
         if has_column(conn, "project", name) {
             format!("COALESCE({name}, 0)")
@@ -200,7 +201,7 @@ pub fn project_scheduling_flags(
 
 fn project_details(
     conn: &Connection,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
 ) -> rusqlite::Result<Option<ProjectSchedulerResponse>> {
     let maximum_altitude = if has_column(conn, "project", "maximumAltitude") {
         "COALESCE(maximumAltitude, 0)"
@@ -266,7 +267,7 @@ fn project_details(
 fn templates_for_project(
     conn: &Connection,
     profile_id: &str,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
 ) -> rusqlite::Result<Vec<ExposureTemplateResponse>> {
     read_templates(
         conn,
@@ -385,7 +386,7 @@ fn read_templates(
 
 fn targets_for_project(
     conn: &Connection,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
 ) -> rusqlite::Result<Vec<SchedulerTargetResponse>> {
     let mut stmt = conn.prepare(
         "SELECT Id, name, active, COALESCE(ra, 0), COALESCE(dec, 0),
@@ -416,7 +417,7 @@ fn targets_for_project(
 
 fn plans_for_project(
     conn: &Connection,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
 ) -> rusqlite::Result<HashMap<i32, Vec<ExposurePlanResponse>>> {
     let enabled = if has_column(conn, "exposureplan", "enabled") {
         "COALESCE(ep.enabled, 1)"
@@ -464,7 +465,7 @@ fn plans_for_project(
 
 fn plans_for_target(
     conn: &Connection,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
 ) -> rusqlite::Result<Vec<ExposurePlanResponse>> {
     let enabled = if has_column(conn, "exposureplan", "enabled") {
         "COALESCE(ep.enabled, 1)"
@@ -503,7 +504,7 @@ fn plans_for_target(
 
 pub async fn get_project_scheduler(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
+    Path((_db_id, project_id)): Path<(String, ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectSchedulerResponse>>, AppError> {
     let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
@@ -518,7 +519,7 @@ pub async fn get_project_scheduler(
 
 pub fn update_project(
     ctx: RouteCatalog,
-    project_id: psf_stacking::ids::ProjectId,
+    project_id: ProjectId,
     req: UpdateProjectRequest,
 ) -> Result<(), AppError> {
     if let Some(name) = &req.name
@@ -666,7 +667,7 @@ pub fn update_project(
 
 pub fn update_target_fields(
     db: &Database<'_>,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
     req: &UpdateTargetRequest,
 ) -> Result<(), AppError> {
     if req
@@ -717,7 +718,7 @@ pub fn update_target_fields(
 
 pub async fn create_exposure_plan(
     ctx: RouteCatalog,
-    Path((_db_id, target_id)): Path<(String, psf_stacking::ids::TargetId)>,
+    Path((_db_id, target_id)): Path<(String, TargetId)>,
     Json(req): Json<CreateExposurePlanRequest>,
 ) -> Result<Json<ApiResponse<ExposurePlanResponse>>, AppError> {
     let filter_name = req.filter_name.as_deref().unwrap_or_default().trim();
@@ -1116,9 +1117,7 @@ mod tests {
                  30, 0, 0, 0, 0, 0, 0, 1, 100);",
         )
         .unwrap();
-        let details = project_details(&conn, psf_stacking::ids::ProjectId(1))
-            .unwrap()
-            .unwrap();
+        let details = project_details(&conn, ProjectId(1)).unwrap().unwrap();
         assert_eq!(details.flats_handling, 100);
 
         // A pre-v11 schema has no flatsHandling column: read as Off.
@@ -1138,22 +1137,16 @@ mod tests {
                  30, 0, 0, 0, 0, 0, 0, 1);",
         )
         .unwrap();
-        let details = project_details(&old, psf_stacking::ids::ProjectId(1))
-            .unwrap()
-            .unwrap();
+        let details = project_details(&old, ProjectId(1)).unwrap().unwrap();
         assert_eq!(details.flats_handling, 0);
         assert!(!details.smart_exposure_order);
         // The overview's flags read the same columns, and off when absent.
         assert_eq!(
-            project_scheduling_flags(&conn)
-                .unwrap()
-                .get(&psf_stacking::ids::ProjectId(1)),
+            project_scheduling_flags(&conn).unwrap().get(&ProjectId(1)),
             Some(&(100, false))
         );
         assert_eq!(
-            project_scheduling_flags(&old)
-                .unwrap()
-                .get(&psf_stacking::ids::ProjectId(1)),
+            project_scheduling_flags(&old).unwrap().get(&ProjectId(1)),
             Some(&(0, false))
         );
     }

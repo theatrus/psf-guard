@@ -2,6 +2,7 @@ use super::*;
 use crate::target_position::separation_arcsec;
 use crate::test_host::TestHost;
 use psf_guard_stack_preview::test_host::TestCatalog;
+use psf_stacking::ids::{ImageId, TargetId};
 use rusqlite::params;
 use std::path::{Path, PathBuf};
 
@@ -35,12 +36,7 @@ struct Fixture {
     context: Arc<TestCatalog>,
 }
 
-fn persist_solve(
-    cache: &Path,
-    image_id: psf_stacking::ids::ImageId,
-    file: &Path,
-    center: SkyPosition,
-) {
+fn persist_solve(cache: &Path, image_id: ImageId, file: &Path, center: SkyPosition) {
     use psf_guard_quality::astrometry::*;
     let analysis = AstrometryAnalysis {
         camera: None,
@@ -144,7 +140,7 @@ impl Fixture {
             )
             .unwrap();
             if let Some(center) = solve {
-                persist_solve(&cache, psf_stacking::ids::ImageId(id), &path, center);
+                persist_solve(&cache, ImageId(id), &path, center);
             }
         }
         let state = Arc::new(TestHost::new_for_test(
@@ -190,7 +186,7 @@ impl Fixture {
         Connection::open(&self.context.database_path).unwrap()
     }
 
-    fn stored(&self, target_id: psf_stacking::ids::TargetId) -> SkyPosition {
+    fn stored(&self, target_id: TargetId) -> SkyPosition {
         self.reader()
             .query_row(
                 "SELECT ra, dec FROM target WHERE Id = ?1",
@@ -205,7 +201,7 @@ impl Fixture {
             .unwrap()
     }
 
-    fn grade(&self, image_id: psf_stacking::ids::ImageId) -> i32 {
+    fn grade(&self, image_id: ImageId) -> i32 {
         self.reader()
             .query_row(
                 "SELECT gradingStatus FROM acquiredimage WHERE Id = ?1",
@@ -288,7 +284,7 @@ async fn a_check_lists_the_targets_stored_away_from_their_frames() {
     assert_eq!(report.misplaced[0].off_target_rejects, 1);
     assert!(status.checked_at.is_some());
     // A check changes nothing.
-    assert!(separation_arcsec(fixture.stored(psf_stacking::ids::TargetId(7)), STORED) < 0.01);
+    assert!(separation_arcsec(fixture.stored(TargetId(7)), STORED) < 0.01);
 }
 
 /// A check started through a path that is not normalized runs under the
@@ -311,10 +307,10 @@ async fn a_move_corrects_the_listed_targets_and_returns_their_off_target_rejects
     let moved = status.moved.unwrap();
     assert_eq!((moved.moved, moved.returned_to_pending), (1, 1));
     assert!(moved.changed.is_empty());
-    assert!(separation_arcsec(fixture.stored(psf_stacking::ids::TargetId(7)), FRAMES) < 1.0);
-    assert!(separation_arcsec(fixture.stored(psf_stacking::ids::TargetId(8)), IN_PLACE) < 0.01);
+    assert!(separation_arcsec(fixture.stored(TargetId(7)), FRAMES) < 1.0);
+    assert!(separation_arcsec(fixture.stored(TargetId(8)), IN_PLACE) < 0.01);
     assert_eq!(
-        fixture.grade(psf_stacking::ids::ImageId(1)),
+        fixture.grade(ImageId(1)),
         0,
         "the off-target reject returns to Pending"
     );
@@ -344,12 +340,8 @@ async fn a_target_edited_after_the_check_stays_where_it_is() {
     let moved = status.moved.unwrap();
     assert_eq!(moved.moved, 0);
     assert_eq!(moved.changed, ["Misplaced Nebula"]);
-    assert!(separation_arcsec(fixture.stored(psf_stacking::ids::TargetId(7)), edited) < 0.01);
-    assert_eq!(
-        fixture.grade(psf_stacking::ids::ImageId(1)),
-        2,
-        "the reject stays"
-    );
+    assert!(separation_arcsec(fixture.stored(TargetId(7)), edited) < 0.01);
+    assert_eq!(fixture.grade(ImageId(1)), 2, "the reject stays");
     assert_eq!(
         status.report.unwrap().misplaced.len(),
         1,

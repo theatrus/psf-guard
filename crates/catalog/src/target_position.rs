@@ -19,6 +19,7 @@ use psf_guard_quality::astrometry::AstrometryEvidenceCache;
 use psf_guard_quality::quality_merge::matching_pixel_analysis;
 use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::db::Database;
+use psf_stacking::ids::{ImageId, TargetId};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -52,7 +53,7 @@ pub struct SkyPosition {
 /// side.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameSolve {
-    pub image_id: psf_stacking::ids::ImageId,
+    pub image_id: ImageId,
     pub center: SkyPosition,
     pub short_side_arcsec: f64,
 }
@@ -62,7 +63,7 @@ pub struct FrameSolve {
 pub struct Agreement {
     pub center: SkyPosition,
     /// The solved frames within the agreement radius of the median center.
-    pub agreeing: Vec<psf_stacking::ids::ImageId>,
+    pub agreeing: Vec<ImageId>,
     /// The farthest agreeing frame's distance from the center.
     pub spread_arcsec: f64,
     /// The median short side of the solved frames' fields.
@@ -85,7 +86,7 @@ pub enum RepairStatus {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct TargetPositionPreview {
-    pub target_id: psf_stacking::ids::TargetId,
+    pub target_id: TargetId,
     pub target_name: String,
     pub status: RepairStatus,
     /// The target's stored position in ICRS degrees. None when the row has
@@ -111,7 +112,7 @@ pub struct TargetPositionPreview {
     pub off_target_kept: usize,
     /// The frames counted in `off_target_rejects`.
     #[serde(skip)]
-    pub returning: Vec<psf_stacking::ids::ImageId>,
+    pub returning: Vec<ImageId>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -223,12 +224,12 @@ pub fn agreement(solves: &[FrameSolve]) -> Option<Agreement> {
 /// What a move would do, from the stored position, the lights' solves and
 /// the lights rejected as off target.
 pub fn assess(
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
     target_name: String,
     stored: Option<SkyPosition>,
     frames: usize,
     solves: &[FrameSolve],
-    off_target: &[psf_stacking::ids::ImageId],
+    off_target: &[ImageId],
 ) -> TargetPositionPreview {
     let found = agreement(solves);
     let move_arcsec = found
@@ -249,7 +250,7 @@ pub fn assess(
         Some(_) => RepairStatus::Ready,
     };
     // Only a frame that points where the target moves stops being off target.
-    let returning: Vec<psf_stacking::ids::ImageId> = off_target
+    let returning: Vec<ImageId> = off_target
         .iter()
         .copied()
         .filter(|id| {
@@ -283,7 +284,7 @@ fn is_off_target_reject(grading_status: i32, reason: Option<&str>) -> bool {
 /// The target's name and stored position. None when there is no such target.
 fn stored_target(
     conn: &Connection,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
 ) -> rusqlite::Result<Option<(String, Option<SkyPosition>)>> {
     conn.query_row(
         "SELECT name, ra, dec FROM target WHERE Id = ?1",
@@ -313,7 +314,7 @@ fn stored_target(
 /// What the catalog records for one target: its name, stored position and
 /// lights. Read under the database lock; the solves are read after it.
 pub struct TargetRows {
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
     name: String,
     stored: Option<SkyPosition>,
     images: Vec<psf_stacking::models::AcquiredImage>,
@@ -324,7 +325,7 @@ pub struct TargetRows {
 pub fn read_rows(
     conn: &Connection,
     image_roots: &[PathBuf],
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
 ) -> Result<Option<TargetRows>, AppError> {
     let Some((name, stored)) = stored_target(conn, target_id).map_err(AppError::db)? else {
         return Ok(None);
@@ -411,7 +412,7 @@ pub fn preview(
     cache_dir: &Path,
     image_roots: &[PathBuf],
     evidence: &AstrometryEvidenceCache,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
 ) -> Result<Option<TargetPositionPreview>, AppError> {
     Ok(read_rows(conn, image_roots, target_id)?.map(|rows| measure(rows, cache_dir, evidence)))
 }
@@ -499,7 +500,7 @@ pub fn apply(
 /// it.
 fn current_preview(
     context: &dyn StackCatalog,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
 ) -> Result<TargetPositionPreview, AppError> {
     let rows = {
         let conn = context.catalog().db();
@@ -518,7 +519,7 @@ fn current_preview(
 /// target's solved frames place it, and what a move would change.
 pub async fn get_preview(
     ctx: RouteCatalog,
-    AxumPath((_db, target_id)): AxumPath<(String, psf_stacking::ids::TargetId)>,
+    AxumPath((_db, target_id)): AxumPath<(String, TargetId)>,
 ) -> Result<Json<ApiResponse<TargetPositionPreview>>, AppError> {
     let context = ctx.0.clone();
     let preview = tokio::task::spawn_blocking(move || current_preview(&*context, target_id))
@@ -531,7 +532,7 @@ pub async fn get_preview(
 /// stored and measured positions the preview showed.
 pub async fn move_target(
     ctx: RouteCatalog,
-    AxumPath((_db, target_id)): AxumPath<(String, psf_stacking::ids::TargetId)>,
+    AxumPath((_db, target_id)): AxumPath<(String, TargetId)>,
     Json(request): Json<MoveRequest>,
 ) -> Result<Json<ApiResponse<MoveOutcome>>, AppError> {
     let context = ctx.0.clone();

@@ -4,6 +4,7 @@
 use super::*;
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::ids::ProjectId;
 
 /// Cross-database view of stack builds still in flight. The manager is
 /// process-global, so this stays outside the per-database routes and lets the
@@ -255,7 +256,7 @@ pub(super) fn name_scheduled<S: StackHost>(
 pub struct ScheduledRefreshRequest {
     pub database_id: String,
     #[serde(default)]
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
 }
 
 impl ScheduledRefreshRequest {

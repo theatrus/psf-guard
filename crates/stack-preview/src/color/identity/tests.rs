@@ -5,6 +5,7 @@ use crate::color::prepare::resolve_color_calibration;
 use crate::color::tests::*;
 use crate::color::*;
 use crate::color_calibration;
+use psf_stacking::ids::{ImageId, ProjectId, StackTarget};
 
 fn rc_astro_schema(tool: &str) -> seiza_stacking::ExternalToolSchema {
     serde_json::from_value(serde_json::json!({
@@ -130,8 +131,8 @@ fn prepared_inputs_key_on_the_processed_channels_only_when_there_are_tools() {
     let id = |processed: &BTreeMap<StackColorRole, String>| {
         color_input_cache_id(
             "db",
-            psf_stacking::ids::ProjectId(2),
-            psf_stacking::ids::StackTarget(3),
+            ProjectId(2),
+            StackTarget(3),
             &processing,
             &sources,
             &protection,
@@ -183,7 +184,7 @@ fn a_color_build_with_its_own_steps_keeps_the_job_id_it_had_before_providers() {
     assert!(written.contains(r#""provider":"bxt""#), "{written}");
     let id = color_job_id(&ColorJobIdentity {
         database_id: "db",
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         request: &request,
         label: "RGB",
         channel_tools_input_id: None,
@@ -245,7 +246,7 @@ fn rc_astro_on_the_color_channels_changes_the_job_id_only_when_set() {
     let id = |color_rc_astro_id| {
         color_job_id(&ColorJobIdentity {
             database_id: "db",
-            project_id: psf_stacking::ids::ProjectId(1),
+            project_id: ProjectId(1),
             request: &request,
             label: "RGB",
             channel_tools_input_id: None,
@@ -275,7 +276,7 @@ fn the_job_id_follows_the_tools_and_whether_they_come_from_the_cards() {
             combination: None,
             automatic_palette: false,
             stars: None,
-            target_id: psf_stacking::ids::StackTarget(7),
+            target_id: StackTarget(7),
             kind: StackColorKind::Rgb,
             palette: None,
             force: false,
@@ -285,7 +286,7 @@ fn the_job_id_follows_the_tools_and_whether_they_come_from_the_cards() {
         };
         color_job_id(&ColorJobIdentity {
             database_id: "db",
-            project_id: psf_stacking::ids::ProjectId(3),
+            project_id: ProjectId(3),
             request: &request,
             label: "RGB",
             channel_tools_input_id: None,
@@ -376,7 +377,7 @@ fn the_cache_key_follows_color_calibration_settings_and_basis() {
         combination: None,
         automatic_palette: false,
         stars: None,
-        target_id: psf_stacking::ids::StackTarget(7),
+        target_id: StackTarget(7),
         kind: StackColorKind::Rgb,
         palette: None,
         force: false,
@@ -388,7 +389,7 @@ fn the_cache_key_follows_color_calibration_settings_and_basis() {
     let id = |request: &StackColorRequest, basis: Option<&StackColorCalibrationBasis>| {
         color_job_id(&ColorJobIdentity {
             database_id: "db",
-            project_id: psf_stacking::ids::ProjectId(3),
+            project_id: ProjectId(3),
             request,
             label: "RGB",
             channel_tools_input_id: None,
@@ -447,7 +448,7 @@ fn color_input_cache_identity_ignores_stretch_edits() {
         accepted_frames: 4,
         wbpp: false,
         total_exposure_seconds: Some(1200.0),
-        reference_image_id: Some(psf_stacking::ids::ImageId(index as i32 + 1)),
+        reference_image_id: Some(ImageId(index as i32 + 1)),
         sky_orientation: Some(stack_orientation(
             100,
             80,
@@ -481,8 +482,8 @@ fn color_input_cache_identity_ignores_stretch_edits() {
     let protection = BTreeMap::new();
     let first_id = color_input_cache_id(
         "db",
-        psf_stacking::ids::ProjectId(2),
-        psf_stacking::ids::StackTarget(3),
+        ProjectId(2),
+        StackTarget(3),
         &first,
         &sources,
         &protection,
@@ -491,8 +492,8 @@ fn color_input_cache_identity_ignores_stretch_edits() {
     .unwrap();
     let changed_stretch_id = color_input_cache_id(
         "db",
-        psf_stacking::ids::ProjectId(2),
-        psf_stacking::ids::StackTarget(3),
+        ProjectId(2),
+        StackTarget(3),
         &changed_stretch,
         &sources,
         &protection,
@@ -509,8 +510,8 @@ fn color_input_cache_identity_ignores_stretch_edits() {
         first_id,
         color_input_cache_id(
             "db",
-            psf_stacking::ids::ProjectId(2),
-            psf_stacking::ids::StackTarget(3),
+            ProjectId(2),
+            StackTarget(3),
             &reduced,
             &sources,
             &protection,
@@ -526,8 +527,8 @@ fn color_input_cache_identity_ignores_stretch_edits() {
         .amount = 0.5;
     let changed_linear_id = color_input_cache_id(
         "db",
-        psf_stacking::ids::ProjectId(2),
-        psf_stacking::ids::StackTarget(3),
+        ProjectId(2),
+        StackTarget(3),
         &changed_linear,
         &sources,
         &protection,
@@ -537,7 +538,7 @@ fn color_input_cache_identity_ignores_stretch_edits() {
     let changed_protection = BTreeMap::from([(
         StackColorRole::Red,
         StackBackgroundProtection {
-            reference_image_id: psf_stacking::ids::ImageId(1),
+            reference_image_id: ImageId(1),
             catalog_version: Some("catalog-v2".into()),
             object_names: vec!["California Nebula".into()],
             region_count: 1,
@@ -546,8 +547,8 @@ fn color_input_cache_identity_ignores_stretch_edits() {
     )]);
     let changed_protection_id = color_input_cache_id(
         "db",
-        psf_stacking::ids::ProjectId(2),
-        psf_stacking::ids::StackTarget(3),
+        ProjectId(2),
+        StackTarget(3),
         &changed_stretch,
         &sources,
         &changed_protection,

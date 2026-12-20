@@ -257,8 +257,9 @@ impl<H: StackHost> Task<H> for StartQueuedRun {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_stacking::ids::ProjectId;
 
-    fn request(project_id: psf_stacking::ids::ProjectId) -> StartWbppRunRequest {
+    fn request(project_id: ProjectId) -> StartWbppRunRequest {
         StartWbppRunRequest {
             project_id: Some(project_id),
             ..Default::default()
@@ -277,25 +278,13 @@ mod tests {
         // PixInsight is busy, so nothing starts.
         let _pixinsight = state.wbpp_queue().try_reserve_pixinsight().unwrap();
         let queue = &state.wbpp_queue();
-        let (a, first) = queue.push(
-            &state,
-            "alpha",
-            "Sh2 86".into(),
-            request(psf_stacking::ids::ProjectId(1)),
-            10,
-        );
-        let (b, second) = queue.push(
-            &state,
-            "beta",
-            "M31".into(),
-            request(psf_stacking::ids::ProjectId(7)),
-            11,
-        );
+        let (a, first) = queue.push(&state, "alpha", "Sh2 86".into(), request(ProjectId(1)), 10);
+        let (b, second) = queue.push(&state, "beta", "M31".into(), request(ProjectId(7)), 11);
         let (_c, third) = queue.push(
             &state,
             "alpha",
             "NGC 6820".into(),
-            request(psf_stacking::ids::ProjectId(2)),
+            request(ProjectId(2)),
             12,
         );
         assert_eq!((first, second, third), (1, 2, 3));
@@ -303,13 +292,9 @@ mod tests {
         assert_eq!(alpha.len(), 2);
         assert_eq!((alpha[0].position, alpha[1].position), (1, 3));
         assert_eq!(alpha[1].scope, "NGC 6820");
-        assert!(queue
-            .find_same("alpha", &request(psf_stacking::ids::ProjectId(2)))
-            .is_some());
+        assert!(queue.find_same("alpha", &request(ProjectId(2))).is_some());
         assert!(
-            queue
-                .find_same("alpha", &request(psf_stacking::ids::ProjectId(7)))
-                .is_none(),
+            queue.find_same("alpha", &request(ProjectId(7))).is_none(),
             "beta's run"
         );
 
@@ -335,27 +320,9 @@ mod tests {
         let state = test_state();
         let _pixinsight = state.wbpp_queue().try_reserve_pixinsight().unwrap();
         let queue = &state.wbpp_queue();
-        let (first, _) = queue.push(
-            &state,
-            "a",
-            "project 1".into(),
-            request(psf_stacking::ids::ProjectId(1)),
-            1,
-        );
-        let (second, _) = queue.push(
-            &state,
-            "b",
-            "project 2".into(),
-            request(psf_stacking::ids::ProjectId(2)),
-            2,
-        );
-        let (third, _) = queue.push(
-            &state,
-            "a",
-            "project 3".into(),
-            request(psf_stacking::ids::ProjectId(3)),
-            3,
-        );
+        let (first, _) = queue.push(&state, "a", "project 1".into(), request(ProjectId(1)), 1);
+        let (second, _) = queue.push(&state, "b", "project 2".into(), request(ProjectId(2)), 2);
+        let (third, _) = queue.push(&state, "a", "project 3".into(), request(ProjectId(3)), 3);
         assert!(queue.move_to(&third, 0));
         let order = queue
             .all()
@@ -383,20 +350,8 @@ mod tests {
         drop(pixinsight);
         let _pixinsight = queue.try_reserve_pixinsight().unwrap();
 
-        let (first, _) = queue.push(
-            &state,
-            "a",
-            "project 1".into(),
-            request(psf_stacking::ids::ProjectId(1)),
-            1,
-        );
-        let (second, _) = queue.push(
-            &state,
-            "a",
-            "project 2".into(),
-            request(psf_stacking::ids::ProjectId(2)),
-            2,
-        );
+        let (first, _) = queue.push(&state, "a", "project 1".into(), request(ProjectId(1)), 1);
+        let (second, _) = queue.push(&state, "a", "project 2".into(), request(ProjectId(2)), 2);
         let taken = queue.take(&first).unwrap();
         queue.line.remove(&first);
         queue.push_front(taken);
@@ -414,20 +369,8 @@ mod tests {
         let queue = &state.wbpp_queue();
         let copying = queue.hold_database("a");
         let pixinsight = queue.try_reserve_pixinsight().unwrap();
-        let (blocked, _) = queue.push(
-            &state,
-            "a",
-            "project 1".into(),
-            request(psf_stacking::ids::ProjectId(1)),
-            1,
-        );
-        let (other, _) = queue.push(
-            &state,
-            "b",
-            "project 2".into(),
-            request(psf_stacking::ids::ProjectId(2)),
-            2,
-        );
+        let (blocked, _) = queue.push(&state, "a", "project 1".into(), request(ProjectId(1)), 1);
+        let (other, _) = queue.push(&state, "b", "project 2".into(), request(ProjectId(2)), 2);
         drop(pixinsight);
         // The dispatcher passes over a's run and starts b's, which fails at
         // once: the test server has no PixInsight.

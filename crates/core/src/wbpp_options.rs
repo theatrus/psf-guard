@@ -2,6 +2,7 @@
 //! and the server queues: how the run treats its frames and what it
 //! integrates. The export module writes the run's scripts from them.
 
+use psf_stacking::ids::{ProjectId, TargetId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -156,9 +157,9 @@ pub struct WbppOptions {
 #[ts(optional_fields)]
 pub struct StartWbppRunRequest {
     #[serde(default)]
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
     #[serde(default)]
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub target_id: Option<TargetId>,
     /// Count ungraded lights too. Rejects never go in.
     #[serde(default)]
     #[ts(optional, as = "Option<_>")]
@@ -194,8 +195,8 @@ pub struct QueuedRun {
     pub db_id: String,
     /// Display label ("project Bubble"), as the run will show it.
     pub scope: String,
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
     pub queued_at: i64,
     pub request: StartWbppRunRequest,
 }
@@ -207,8 +208,8 @@ pub struct QueuedRun {
 pub struct QueuedRunSummary {
     pub id: String,
     pub scope: String,
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
     /// 1 is next.
     pub position: usize,
     pub queued_at: i64,

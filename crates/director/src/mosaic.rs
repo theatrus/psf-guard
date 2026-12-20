@@ -10,6 +10,7 @@ use crate::Host;
 use psf_guard_core::sky_preview::SkyPreview;
 use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelSize};
 use psf_guard_director_meta::framing::FramingDraft;
+use psf_stacking::ids::{StackTarget, TargetId};
 use rusqlite::{OpenFlags, OptionalExtension};
 use std::{collections::BTreeMap, time::Duration};
 
@@ -283,10 +284,8 @@ pub fn collect_for(
         layout_revision.is_some_and(|revision| revision > activation.framing_revision)
     });
     // One stack index read per rig database, however many panels it owns.
-    let mut stacks: BTreeMap<
-        String,
-        std::collections::HashMap<psf_stacking::ids::StackTarget, Vec<SkyPreview>>,
-    > = BTreeMap::new();
+    let mut stacks: BTreeMap<String, std::collections::HashMap<StackTarget, Vec<SkyPreview>>> =
+        BTreeMap::new();
     let mut panels = Vec::new();
     let mut warnings = Vec::new();
     // The best measurement so far of each framing panel.
@@ -331,12 +330,8 @@ pub fn collect_for(
             None => (None, None),
         };
         let list = target_id
-            .and_then(|target_id| psf_stacking::ids::TargetId::try_from(target_id).ok())
-            .and_then(|target| {
-                found
-                    .get(&psf_stacking::ids::StackTarget::from(target))
-                    .cloned()
-            })
+            .and_then(|target_id| TargetId::try_from(target_id).ok())
+            .and_then(|target| found.get(&StackTarget::from(target)).cloned())
             .unwrap_or_default();
         let preview = list.first().cloned();
         MosaicPanel {

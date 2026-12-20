@@ -14,6 +14,7 @@ use super::{
     MIN_MASTER_FRAMES,
 };
 use crate::frame_headers::FrameMeta;
+use crate::ids::{ImageId, ProjectId};
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 use seiza_calibration::library::matching::{
@@ -113,7 +114,7 @@ pub struct CalibrationNightFilter {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct UncalibratedLight {
-    pub image_id: crate::ids::ImageId,
+    pub image_id: ImageId,
     pub filter: String,
     pub night: String,
     pub reason: String,
@@ -141,7 +142,7 @@ pub struct ProjectCalibrationGaps {
 /// out. One header read and one selection per light.
 pub fn project_calibration_gaps(
     conn: &Connection,
-    project_id: crate::ids::ProjectId,
+    project_id: ProjectId,
     directory_tree: &crate::directory_tree::DirectoryTree,
     nights_view: Option<LightNightSplit>,
 ) -> Result<ProjectCalibrationGaps> {
@@ -754,7 +755,7 @@ pub fn catalog_night_boundary(conn: &Connection) -> i64 {
 /// unless `include_rejected` is set.
 pub fn project_calibration_report(
     conn: &Connection,
-    project_id: crate::ids::ProjectId,
+    project_id: ProjectId,
     directory_tree: &crate::directory_tree::DirectoryTree,
     include_rejected: bool,
     nights_view: Option<LightNightSplit>,

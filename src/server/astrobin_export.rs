@@ -15,6 +15,7 @@ use axum::{
     Json,
 };
 use psf_guard_core::host::require_registry_path;
+use psf_stacking::ids::{ProjectId, TargetId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -150,8 +151,8 @@ pub async fn update_astrobin_filters(
 
 #[derive(Debug, Deserialize)]
 pub struct AstroBinExportQuery {
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
-    pub target_id: Option<psf_stacking::ids::TargetId>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
     /// Count ungraded lights too. Rejects never count.
     #[serde(default)]
     pub include_pending: bool,

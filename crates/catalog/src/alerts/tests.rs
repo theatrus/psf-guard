@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_host::TestFileCatalog;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 
 fn destination(kind: DestinationKind, url: &str) -> Destination {
     Destination {
@@ -140,7 +141,7 @@ fn frame(captured: i64, reason: Option<&str>) -> Frame {
     Frame {
         captured,
         reason: reason.map(str::to_owned),
-        image_id: psf_stacking::ids::ImageId(captured as i32),
+        image_id: ImageId(captured as i32),
     }
 }
 
@@ -158,7 +159,7 @@ fn a_streak_is_the_run_of_bad_frames_at_the_head() {
         Some(Streak {
             count: 3,
             newest: 500,
-            newest_image_id: psf_stacking::ids::ImageId(500),
+            newest_image_id: ImageId(500),
             oldest: 300,
             reason: "Likely clouds".into(),
         })
@@ -374,11 +375,11 @@ fn an_old_night_sends_nothing() {
     assert!(catalog.check(&mut memory, now).is_empty());
 }
 
-fn goal(target_id: psf_stacking::ids::TargetId, plans: &[(i32, i32)]) -> TargetGoal {
+fn goal(target_id: TargetId, plans: &[(i32, i32)]) -> TargetGoal {
     TargetGoal {
         target_id,
         target_name: format!("T{target_id}"),
-        project_id: psf_stacking::ids::ProjectId(1),
+        project_id: ProjectId(1),
         project_name: "Autumn".into(),
         profile_id: Some("p".into()),
         plans: plans
@@ -394,8 +395,8 @@ fn a_goal_alerts_when_reached_after_a_silent_baseline() {
     let settings = settings().checked().unwrap();
     let now = 1_800_000_000;
     let mut memory = Memory::default();
-    let done_long_ago = goal(psf_stacking::ids::TargetId(1), &[(10, 10)]);
-    let underway = goal(psf_stacking::ids::TargetId(2), &[(10, 9)]);
+    let done_long_ago = goal(TargetId(1), &[(10, 10)]);
+    let underway = goal(TargetId(2), &[(10, 9)]);
 
     let alerts = check_goals(
         &catalog.ctx,
@@ -406,7 +407,7 @@ fn a_goal_alerts_when_reached_after_a_silent_baseline() {
     );
     assert!(alerts.is_empty(), "the first check records a baseline");
 
-    let reached = goal(psf_stacking::ids::TargetId(2), &[(10, 10)]);
+    let reached = goal(TargetId(2), &[(10, 10)]);
     let alerts = check_goals(
         &catalog.ctx,
         &settings,
@@ -467,9 +468,9 @@ fn a_goal_alerts_when_reached_after_a_silent_baseline() {
 
 #[test]
 fn a_target_without_plans_has_no_goal() {
-    assert!(!goal(psf_stacking::ids::TargetId(1), &[]).complete());
-    assert!(goal(psf_stacking::ids::TargetId(1), &[(5, 6), (3, 3)]).complete());
-    assert!(!goal(psf_stacking::ids::TargetId(1), &[(5, 6), (3, 2)]).complete());
+    assert!(!goal(TargetId(1), &[]).complete());
+    assert!(goal(TargetId(1), &[(5, 6), (3, 3)]).complete());
+    assert!(!goal(TargetId(1), &[(5, 6), (3, 2)]).complete());
 }
 
 #[test]
@@ -499,9 +500,9 @@ fn goals_are_read_from_the_exposure_plans() {
     assert_eq!(
         goals,
         vec![TargetGoal {
-            target_id: psf_stacking::ids::TargetId(2),
+            target_id: TargetId(2),
             target_name: "M31".into(),
-            project_id: psf_stacking::ids::ProjectId(1),
+            project_id: ProjectId(1),
             project_name: "Autumn".into(),
             profile_id: Some("p".into()),
             plans: vec![("Ha".into(), 20, 20)],
@@ -517,7 +518,7 @@ fn memory_survives_a_restart() {
     assert_eq!(Memory::load(&path), Memory::default());
     let memory = Memory {
         goals_checked_at: Some(7),
-        complete: [psf_stacking::ids::TargetId(3)].into_iter().collect(),
+        complete: [TargetId(3)].into_iter().collect(),
         bad: [(
             "2:Ha".to_owned(),
             BadAlert {
@@ -552,12 +553,9 @@ fn an_alert_no_destination_took_is_tried_again() {
     // A goal forgotten is announced again.
     let mut goals = Memory {
         goals_checked_at: Some(now),
-        complete: [psf_stacking::ids::TargetId(2)].into_iter().collect(),
+        complete: [TargetId(2)].into_iter().collect(),
         ..Memory::default()
     };
-    goals.forget(
-        &AlertKey::Goal(psf_stacking::ids::TargetId(2)),
-        &Memory::default(),
-    );
+    goals.forget(&AlertKey::Goal(TargetId(2)), &Memory::default());
     assert!(goals.complete.is_empty());
 }

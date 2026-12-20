@@ -10,6 +10,7 @@
 //! `docs/design/reject-archive.md`.
 
 use anyhow::{Context, Result};
+use psf_stacking::ids::ImageId;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 
@@ -908,7 +909,7 @@ pub fn parse_filename_from_metadata(metadata_json: &str) -> Option<String> {
 /// too-many-arguments threshold and the call sites can't get fields mixed up.
 struct MoveContext<'a> {
     guid: &'a str,
-    image_id: psf_stacking::ids::ImageId,
+    image_id: ImageId,
     source_path: &'a Path,
     archive_path: &'a Path,
     /// Directory up to and including the inserted segment (e.g.
@@ -1449,7 +1450,7 @@ fn manifest_version_default() -> u32 {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct ManifestEntry {
     guid: String,
-    image_id: psf_stacking::ids::ImageId,
+    image_id: ImageId,
     moved_at: i64,
     original_path: String,
     archive_path: String,
@@ -1462,7 +1463,7 @@ struct ManifestEntry {
 
 struct ManifestEntryInput<'a> {
     guid: &'a str,
-    image_id: psf_stacking::ids::ImageId,
+    image_id: ImageId,
     moved_at: i64,
     original_path: &'a Path,
     archive_path: &'a Path,

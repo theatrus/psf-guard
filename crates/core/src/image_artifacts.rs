@@ -10,6 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use psf_guard_api::error::AppError;
+use psf_stacking::ids::ImageId;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path as FsPath, PathBuf};
@@ -20,7 +21,7 @@ use psf_stacking::db::Database;
 /// basename (from `metadata.FileName`), and the target name.
 pub fn resolve_image_meta(
     catalog: &crate::catalog::Catalog,
-    image_id: psf_stacking::ids::ImageId,
+    image_id: ImageId,
 ) -> Result<(psf_stacking::models::AcquiredImage, String, String), AppError> {
     let conn = catalog.db();
     let conn = conn.lock().map_err(AppError::db)?;

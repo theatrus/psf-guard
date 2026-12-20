@@ -13,6 +13,7 @@ use axum::{
     Json,
 };
 use psf_guard_frames::remote_mappings::*;
+use psf_stacking::ids::ImageId;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -385,8 +386,8 @@ async fn receive_image<S: RemoteUploadHost>(
         && let Some(resolution) = published.response.resolution.as_ref()
         && let Ok(image_id) = i32::try_from(resolution.image_id)
     {
-        ctx.clear_remote_image_verification(psf_stacking::ids::ImageId(image_id));
-        if ctx.invalidate_pixel_evidence(psf_stacking::ids::ImageId(image_id)) {
+        ctx.clear_remote_image_verification(ImageId(image_id));
+        if ctx.invalidate_pixel_evidence(ImageId(image_id)) {
             tracing::info!(
                 db = %ctx.catalog().id,
                 image_id,

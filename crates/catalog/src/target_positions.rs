@@ -10,6 +10,7 @@
 //! one runner thread, which the header's job line lists.
 
 use axum::{extract::State, http::StatusCode, Json};
+use psf_stacking::ids::TargetId;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::marker::PhantomData;
@@ -100,7 +101,7 @@ pub struct MovedTargets {
 #[derive(Debug, Clone, Copy, Deserialize, ts_rs::TS)]
 #[ts(rename = "TargetPositionsMoveTarget")]
 pub struct TargetMove {
-    pub target_id: psf_stacking::ids::TargetId,
+    pub target_id: TargetId,
     /// The stored position the check showed.
     pub from: Option<SkyPosition>,
     /// The position the check measured.
@@ -348,7 +349,7 @@ fn open_read_only(path: &psf_guard_core::catalog::CatalogKey) -> rusqlite::Resul
 }
 
 /// The targets that have lights, in id order.
-fn targets_with_lights(conn: &Connection) -> rusqlite::Result<Vec<psf_stacking::ids::TargetId>> {
+fn targets_with_lights(conn: &Connection) -> rusqlite::Result<Vec<TargetId>> {
     let mut query = conn.prepare(
         "SELECT t.Id FROM target t
          WHERE EXISTS (SELECT 1 FROM acquiredimage a WHERE a.targetId = t.Id)
@@ -364,7 +365,7 @@ fn targets_with_lights(conn: &Connection) -> rusqlite::Result<Vec<psf_stacking::
 fn measure_one(
     conn: &Connection,
     ctx: &dyn StackCatalog,
-    target_id: psf_stacking::ids::TargetId,
+    target_id: TargetId,
 ) -> Result<Option<TargetPositionPreview>, AppError> {
     Ok(
         crate::target_position::read_rows(conn, &ctx.catalog().image_dir_paths, target_id)?.map(

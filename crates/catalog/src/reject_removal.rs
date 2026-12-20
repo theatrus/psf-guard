@@ -14,6 +14,7 @@
 //! between an image folder and its own trash, so the database-management
 //! gate, which guards client-named paths, does not apply.
 
+use psf_stacking::ids::ImageId;
 use std::{collections::BTreeSet, marker::PhantomData, sync::Arc, time::Instant};
 
 use axum::{
@@ -564,7 +565,7 @@ pub fn after_change<C: OrganizedCatalog + ?Sized>(
     }
     reject_removal::forget_image_caches(&context.catalog().cache_dir_path, frames);
     for frame in frames {
-        if let Ok(id) = psf_stacking::ids::ImageId::try_from(frame.image_id) {
+        if let Ok(id) = ImageId::try_from(frame.image_id) {
             psf_guard_quality::spatial_scan::invalidate_image_source(
                 context.spatial_metrics(),
                 &context.catalog().cache_dir_path,

@@ -17,6 +17,7 @@
 //! note of a quality scan's frame errors once the scan ends.
 
 use psf_guard_core::job_text::{grouped, joined, percent, plural};
+use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -176,7 +177,7 @@ pub struct RowLink {
     pub db: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub project: Option<psf_stacking::ids::ProjectId>,
+    pub project: Option<ProjectId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub target: Option<i32>,
@@ -339,8 +340,8 @@ impl JobRow {
 pub struct ScanResult {
     pub errors: usize,
     pub last_error: Option<String>,
-    pub target_id: Option<psf_stacking::ids::TargetId>,
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub target_id: Option<TargetId>,
+    pub project_id: Option<ProjectId>,
 }
 
 /// One database's state, for the header's effects.
@@ -499,8 +500,7 @@ impl Default for Snapshot {
 }
 
 /// The project of a target in a database, or `None` when it is unknown.
-pub type ProjectOf<'a> =
-    &'a dyn Fn(&str, psf_stacking::ids::TargetId) -> Option<psf_stacking::ids::ProjectId>;
+pub type ProjectOf<'a> = &'a dyn Fn(&str, TargetId) -> Option<ProjectId>;
 
 // ---------------------------------------------------------------------------
 // Text helpers, shared by several rows.
@@ -527,8 +527,8 @@ fn last_part(path: &str) -> &str {
 fn target_link(
     view: LinkView,
     db: &str,
-    target: Option<psf_stacking::ids::TargetId>,
-    project: Option<psf_stacking::ids::ProjectId>,
+    target: Option<TargetId>,
+    project: Option<ProjectId>,
     project_of: ProjectOf,
 ) -> RowLink {
     let project = project.or_else(|| target.and_then(|target| project_of(db, target)));
@@ -542,11 +542,7 @@ fn target_link(
     }
 }
 
-fn stacks_link(
-    db: &str,
-    project: psf_stacking::ids::ProjectId,
-    target: Option<psf_stacking::ids::StackTarget>,
-) -> RowLink {
+fn stacks_link(db: &str, project: ProjectId, target: Option<StackTarget>) -> RowLink {
     RowLink {
         project: Some(project),
         target: target.map(|target| target.get()),
@@ -2279,9 +2275,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
 pub struct JobsCache {
     /// Projects of targets read before, by database id and target id. A
     /// target's project never changes.
-    target_projects: std::sync::Mutex<
-        HashMap<(String, psf_stacking::ids::TargetId), psf_stacking::ids::ProjectId>,
-    >,
+    target_projects: std::sync::Mutex<HashMap<(String, TargetId), ProjectId>>,
     /// The transfer list of the last poll that read it in time.
     transfers: std::sync::Mutex<Vec<Value>>,
 }
@@ -2294,11 +2288,8 @@ const TRANSFERS_WAIT: std::time::Duration = std::time::Duration::from_millis(500
 /// read from the database's `target` table only when the shared connection
 /// is free: the header's poll never waits for other work. A row whose
 /// project is not known links to the database's images instead.
-fn project_lookup(
-    state: &AppState,
-    snapshot: &Snapshot,
-) -> HashMap<(String, psf_stacking::ids::TargetId), psf_stacking::ids::ProjectId> {
-    let mut wanted: Vec<(String, psf_stacking::ids::TargetId)> = Vec::new();
+fn project_lookup(state: &AppState, snapshot: &Snapshot) -> HashMap<(String, TargetId), ProjectId> {
+    let mut wanted: Vec<(String, TargetId)> = Vec::new();
     for db in &snapshot.databases {
         for target in [db.scan.target_id, db.backfill.current_target_id]
             .into_iter()
@@ -2344,7 +2335,7 @@ fn project_lookup(
             .query_row(
                 "SELECT projectid FROM target WHERE id = ?1",
                 [target],
-                |row| row.get::<_, psf_stacking::ids::ProjectId>(0),
+                |row| row.get::<_, ProjectId>(0),
             )
             .ok();
         if let Some(project) = project {
@@ -2361,9 +2352,7 @@ fn project_lookup(
 fn build(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> JobsResponse {
     let snapshot = snapshot(state, transfers, manages);
     let projects = project_lookup(state, &snapshot);
-    let project_of = |db: &str, target: psf_stacking::ids::TargetId| {
-        projects.get(&(db.to_string(), target)).copied()
-    };
+    let project_of = |db: &str, target: TargetId| projects.get(&(db.to_string(), target)).copied();
     JobsResponse {
         jobs: rows(&snapshot, &project_of),
         databases: databases(&snapshot, &project_of),

@@ -21,6 +21,7 @@ use psf_guard_core::image_artifacts::*;
 use psf_guard_core::preview_generation::GenerationStatusBatch;
 use psf_guard_quality::nina_metadata::filename_from_metadata;
 use psf_stacking::db::Database;
+use psf_stacking::ids::{ImageId, TargetId};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -33,7 +34,7 @@ use tokio::io::AsyncReadExt;
 pub async fn get_annotated_image<H: PreviewHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
     Query(options): Query<PreviewOptions>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
@@ -134,7 +135,7 @@ pub async fn get_annotated_image<H: PreviewHost>(
 /// a grid of generating images produces a single poll instead of one per image.
 #[derive(Debug, Deserialize)]
 pub struct GenStatusItem {
-    pub image_id: psf_stacking::ids::ImageId,
+    pub image_id: ImageId,
     /// A calibrated or registered copy's uuid, to render it instead of the
     /// light's own file.
     #[serde(default)]
@@ -166,15 +167,15 @@ pub struct GenerationStatusRequest {
 pub(super) const MAX_DELAYED_FILE_PROBES_PER_STATUS_BATCH: usize = 8;
 
 pub(super) struct GenerationStatusLookup<'a> {
-    images: &'a HashMap<psf_stacking::ids::ImageId, psf_stacking::models::AcquiredImage>,
-    target_names: &'a HashMap<psf_stacking::ids::TargetId, String>,
+    images: &'a HashMap<ImageId, psf_stacking::models::AcquiredImage>,
+    target_names: &'a HashMap<TargetId, String>,
     mapped_sources: &'a psf_guard_frames::remote_mappings::MappedLightSources,
 }
 
 pub(super) fn consume_delayed_batch_probe(
-    probes: &HashMap<psf_stacking::ids::ImageId, crate::files::DelayedFileProbe>,
-    image_id: psf_stacking::ids::ImageId,
-    consumed_probe_ids: &mut std::collections::HashSet<psf_stacking::ids::ImageId>,
+    probes: &HashMap<ImageId, crate::files::DelayedFileProbe>,
+    image_id: ImageId,
+    consumed_probe_ids: &mut std::collections::HashSet<ImageId>,
 ) -> crate::files::DelayedFileProbe {
     let probe = probes
         .get(&image_id)
@@ -204,18 +205,17 @@ pub async fn post_generation_status<H: PreviewHost>(
     // next poll tick — so a transient lock never collapses into a permanent
     // per-tile "error"; only an id genuinely absent from the results is
     // terminal.
-    let ids: Vec<psf_stacking::ids::ImageId> = req.requests.iter().map(|r| r.image_id).collect();
+    let ids: Vec<ImageId> = req.requests.iter().map(|r| r.image_id).collect();
     let (images_by_id, target_names, mapped_sources): (
-        HashMap<psf_stacking::ids::ImageId, psf_stacking::models::AcquiredImage>,
-        HashMap<psf_stacking::ids::TargetId, String>,
+        HashMap<ImageId, psf_stacking::models::AcquiredImage>,
+        HashMap<TargetId, String>,
         psf_guard_frames::remote_mappings::MappedLightSources,
     ) = {
         let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
         let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
-        let target_ids: Vec<psf_stacking::ids::TargetId> =
-            images.iter().map(|i| i.target_id).collect();
+        let target_ids: Vec<TargetId> = images.iter().map(|i| i.target_id).collect();
         let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
         let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
@@ -490,7 +490,7 @@ pub struct PsfMultiOptions {
 
 pub async fn get_psf_visualization(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
     Query(options): Query<PsfMultiOptions>,
 ) -> Result<impl IntoResponse, AppError> {
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};

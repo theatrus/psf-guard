@@ -1,3 +1,4 @@
+use crate::ids::{ImageId, ProjectId, TargetId};
 use crate::models::{
     AcquiredImage, GradingStatus, OverallDesiredStats, OverallStats, Profile, Project,
     ProjectDesiredStats, ProjectNavigationMetadata, ProjectOverviewStats, ProjectWithProfile,
@@ -457,7 +458,7 @@ impl<'a> Database<'a> {
     /// column. Treat those projects as active instead of hiding them.
     pub fn get_project_navigation_metadata(
         &self,
-    ) -> Result<HashMap<crate::ids::ProjectId, ProjectNavigationMetadata>> {
+    ) -> Result<HashMap<ProjectId, ProjectNavigationMetadata>> {
         let state = if self.schema.has_project_state {
             "COALESCE(p.state, 1)"
         } else {
@@ -472,7 +473,7 @@ impl<'a> Database<'a> {
         let mut stmt = self.conn.prepare(&query)?;
         let rows = stmt.query_map([], |row| {
             Ok((
-                row.get::<_, crate::ids::ProjectId>(0)?,
+                row.get::<_, ProjectId>(0)?,
                 ProjectNavigationMetadata {
                     state: row.get(1)?,
                     latest_image_date: row.get(2)?,
@@ -483,7 +484,7 @@ impl<'a> Database<'a> {
         Ok(rows.collect::<Result<HashMap<_, _>, _>>()?)
     }
 
-    pub fn find_project_id_by_name(&self, name: &str) -> Result<crate::ids::ProjectId> {
+    pub fn find_project_id_by_name(&self, name: &str) -> Result<ProjectId> {
         let mut stmt = self.conn.prepare("SELECT Id FROM project WHERE name = ?")?;
         stmt.query_row([name], |row| row.get(0))
             .with_context(|| format!("Project '{}' not found", name))
@@ -516,7 +517,7 @@ impl<'a> Database<'a> {
 
     pub fn get_targets_with_stats(
         &self,
-        project_id: crate::ids::ProjectId,
+        project_id: ProjectId,
     ) -> Result<Vec<(Target, i32, i32, i32)>> {
         let query = if self.schema.has_target_guid {
             "SELECT t.Id, t.name, t.active, t.ra, t.dec, t.guid,
@@ -571,7 +572,7 @@ impl<'a> Database<'a> {
 
     pub fn get_targets_with_images(
         &self,
-        project_id: crate::ids::ProjectId,
+        project_id: ProjectId,
     ) -> Result<Vec<(Target, i32, i32, i32)>> {
         let query = if self.schema.has_target_guid {
             "SELECT t.Id, t.name, t.active, t.ra, t.dec, t.guid,
@@ -629,7 +630,7 @@ impl<'a> Database<'a> {
     // Image queries
     pub fn get_images_by_project_id(
         &self,
-        project_id: crate::ids::ProjectId,
+        project_id: ProjectId,
     ) -> Result<Vec<(AcquiredImage, String, String)>> {
         let query = if self.schema.has_acquiredimage_guid {
             "SELECT ai.Id, ai.projectId, ai.targetId, ai.acquireddate, ai.filtername,
@@ -685,8 +686,8 @@ impl<'a> Database<'a> {
     pub fn query_images_scoped(
         &self,
         status_filter: Option<GradingStatus>,
-        project_id: Option<crate::ids::ProjectId>,
-        target_id: Option<crate::ids::TargetId>,
+        project_id: Option<ProjectId>,
+        target_id: Option<TargetId>,
         limit: Option<usize>,
         offset: usize,
     ) -> Result<Vec<(AcquiredImage, String, String)>> {
@@ -892,7 +893,7 @@ impl<'a> Database<'a> {
         Ok(images)
     }
 
-    pub fn get_images_by_ids(&self, ids: &[crate::ids::ImageId]) -> Result<Vec<AcquiredImage>> {
+    pub fn get_images_by_ids(&self, ids: &[ImageId]) -> Result<Vec<AcquiredImage>> {
         if ids.is_empty() {
             return Ok(vec![]);
         }
@@ -941,7 +942,7 @@ impl<'a> Database<'a> {
         Ok(images)
     }
 
-    pub fn get_targets_by_ids(&self, ids: &[crate::ids::TargetId]) -> Result<Vec<Target>> {
+    pub fn get_targets_by_ids(&self, ids: &[TargetId]) -> Result<Vec<Target>> {
         if ids.is_empty() {
             return Ok(vec![]);
         }
@@ -988,7 +989,7 @@ impl<'a> Database<'a> {
     // Update queries
     pub fn update_grading_status(
         &self,
-        image_id: crate::ids::ImageId,
+        image_id: ImageId,
         status: GradingStatus,
         reject_reason: Option<&str>,
     ) -> Result<()> {
@@ -1007,7 +1008,7 @@ impl<'a> Database<'a> {
 
     pub fn batch_update_grading_status(
         &self,
-        updates: &[(crate::ids::ImageId, GradingStatus, Option<String>)],
+        updates: &[(ImageId, GradingStatus, Option<String>)],
     ) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
 
@@ -1032,7 +1033,7 @@ impl<'a> Database<'a> {
     /// Returns true when the row was updated.
     pub fn update_image_metadata_if_unchanged(
         &self,
-        image_id: crate::ids::ImageId,
+        image_id: ImageId,
         expected_metadata: &str,
         new_metadata: &str,
     ) -> Result<bool> {
@@ -1046,7 +1047,7 @@ impl<'a> Database<'a> {
     // ── Organize: correct imported project/target groupings ────────────────
 
     /// Rename a project. Returns false when no such project exists.
-    pub fn rename_project(&self, project_id: crate::ids::ProjectId, name: &str) -> Result<bool> {
+    pub fn rename_project(&self, project_id: ProjectId, name: &str) -> Result<bool> {
         let changed = self.conn.execute(
             "UPDATE project SET name = ? WHERE Id = ?",
             params![name, project_id],
@@ -1055,7 +1056,7 @@ impl<'a> Database<'a> {
     }
 
     /// Rename a target. Returns false when no such target exists.
-    pub fn rename_target(&self, target_id: crate::ids::TargetId, name: &str) -> Result<bool> {
+    pub fn rename_target(&self, target_id: TargetId, name: &str) -> Result<bool> {
         let changed = self.conn.execute(
             "UPDATE target SET name = ? WHERE Id = ?",
             params![name, target_id],
@@ -1067,7 +1068,7 @@ impl<'a> Database<'a> {
     /// project or the image rows which refer to it.
     pub fn update_target_scheduler_fields(
         &self,
-        target_id: crate::ids::TargetId,
+        target_id: TargetId,
         fields: &TargetSchedulerFields,
     ) -> Result<bool> {
         let TargetSchedulerFields {
@@ -1096,7 +1097,7 @@ impl<'a> Database<'a> {
         Ok(changed > 0)
     }
 
-    fn project_profile(&self, project_id: crate::ids::ProjectId) -> Result<Option<String>> {
+    fn project_profile(&self, project_id: ProjectId) -> Result<Option<String>> {
         use rusqlite::OptionalExtension;
         Ok(self
             .conn
@@ -1115,8 +1116,8 @@ impl<'a> Database<'a> {
     /// Returns (targets moved, images moved).
     pub fn merge_projects(
         &self,
-        source_project_id: crate::ids::ProjectId,
-        into_project_id: crate::ids::ProjectId,
+        source_project_id: ProjectId,
+        into_project_id: ProjectId,
     ) -> Result<(usize, usize)> {
         if source_project_id == into_project_id {
             anyhow::bail!("cannot merge a project into itself");
@@ -1244,7 +1245,7 @@ impl<'a> Database<'a> {
     // Overview and statistics methods
     pub fn get_project_overview_stats(
         &self,
-        project_id: crate::ids::ProjectId,
+        project_id: ProjectId,
     ) -> Result<ProjectOverviewStats> {
         let mut stmt = self.conn.prepare(
             "SELECT 
@@ -1289,7 +1290,7 @@ impl<'a> Database<'a> {
         })
     }
 
-    pub fn get_target_count_for_project(&self, project_id: crate::ids::ProjectId) -> Result<i32> {
+    pub fn get_target_count_for_project(&self, project_id: ProjectId) -> Result<i32> {
         let mut stmt = self
             .conn
             .prepare("SELECT COUNT(*) FROM target WHERE projectId = ?")?;
@@ -1425,10 +1426,7 @@ impl<'a> Database<'a> {
     }
 
     // Desired values queries from exposureplan table
-    pub fn get_project_desired_stats(
-        &self,
-        project_id: crate::ids::ProjectId,
-    ) -> Result<ProjectDesiredStats> {
+    pub fn get_project_desired_stats(&self, project_id: ProjectId) -> Result<ProjectDesiredStats> {
         let mut stmt = self.conn.prepare(
             "SELECT 
                 SUM(ep.desired) as total_desired,
@@ -1470,7 +1468,7 @@ impl<'a> Database<'a> {
 
     pub fn get_target_desired_stats(
         &self,
-        target_id: crate::ids::TargetId,
+        target_id: TargetId,
     ) -> Result<Vec<(String, i32, i32, i32)>> {
         let mut stmt = self.conn.prepare(
             "SELECT 
@@ -1506,17 +1504,14 @@ impl<'a> Database<'a> {
     /// nineteen targets and ten thousand images that was thirteen seconds of
     /// scanning per page load, with the shared connection held throughout.
     /// Grouping asks for the same answer in a single scan.
-    pub fn get_acquisition_spans(&self) -> Result<HashMap<crate::ids::TargetId, AcquisitionSpan>> {
+    pub fn get_acquisition_spans(&self) -> Result<HashMap<TargetId, AcquisitionSpan>> {
         let mut stmt = self.conn.prepare(
             "SELECT targetId, MIN(acquireddate), MAX(acquireddate)
              FROM acquiredimage
              GROUP BY targetId",
         )?;
         let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, crate::ids::TargetId>(0)?,
-                (row.get(1)?, row.get(2)?),
-            ))
+            Ok((row.get::<_, TargetId>(0)?, (row.get(1)?, row.get(2)?)))
         })?;
         rows.collect::<rusqlite::Result<HashMap<_, _>>>()
             .map_err(Into::into)
@@ -1524,7 +1519,7 @@ impl<'a> Database<'a> {
 
     /// The filters each target was shot through, in one pass. See
     /// [`Self::get_acquisition_spans`] for why this is not asked per target.
-    pub fn get_filters_by_target(&self) -> Result<HashMap<crate::ids::TargetId, Vec<String>>> {
+    pub fn get_filters_by_target(&self) -> Result<HashMap<TargetId, Vec<String>>> {
         let mut stmt = self.conn.prepare(
             "SELECT targetId, filtername
              FROM acquiredimage
@@ -1533,12 +1528,9 @@ impl<'a> Database<'a> {
              ORDER BY targetId, filtername",
         )?;
         let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, crate::ids::TargetId>(0)?,
-                row.get::<_, String>(1)?,
-            ))
+            Ok((row.get::<_, TargetId>(0)?, row.get::<_, String>(1)?))
         })?;
-        let mut by_target: HashMap<crate::ids::TargetId, Vec<String>> = HashMap::new();
+        let mut by_target: HashMap<TargetId, Vec<String>> = HashMap::new();
         for row in rows {
             let (target_id, filter) = row?;
             by_target.entry(target_id).or_default().push(filter);
@@ -1737,7 +1729,7 @@ mod tests {
         .unwrap();
         let db = Database::new(&conn);
         db.batch_update_grading_status(&[(
-            crate::ids::ImageId(1),
+            ImageId(1),
             GradingStatus::Rejected,
             Some("Clouds".into()),
         )])
@@ -1745,7 +1737,7 @@ mod tests {
         let dated = rejection_dates(&conn);
         assert_eq!(dated.len(), 1);
         assert_eq!(dated[0].0, "g1");
-        db.update_grading_status(crate::ids::ImageId(1), GradingStatus::Accepted, None)
+        db.update_grading_status(ImageId(1), GradingStatus::Accepted, None)
             .unwrap();
         assert!(rejection_dates(&conn).is_empty());
     }
@@ -1788,7 +1780,7 @@ mod tests {
         .unwrap();
         let db = Database::new(&conn);
 
-        for project_id in [2, 999].map(crate::ids::ProjectId) {
+        for project_id in [2, 999].map(ProjectId) {
             let stats = db.get_project_overview_stats(project_id).unwrap();
             assert_eq!(stats.total_images, 0);
             assert_eq!(stats.accepted_images, 0);
@@ -1799,9 +1791,7 @@ mod tests {
             assert_eq!(stats.latest_date, None);
         }
 
-        let project = db
-            .get_project_overview_stats(crate::ids::ProjectId(1))
-            .unwrap();
+        let project = db.get_project_overview_stats(ProjectId(1)).unwrap();
         let overall = db.get_overall_statistics().unwrap();
         assert_eq!(project.total_images, 3);
         assert_eq!(overall.total_images, 3);
@@ -1881,32 +1871,32 @@ mod tests {
 
         let db = Database::new(&conn);
         let target_rows = db
-            .query_images_scoped(None, None, Some(crate::ids::TargetId(10)), None, 0)
+            .query_images_scoped(None, None, Some(TargetId(10)), None, 0)
             .unwrap();
         assert_eq!(
             target_rows
                 .iter()
                 .map(|(image, _, _)| image.id)
                 .collect::<Vec<_>>(),
-            [2, 1].map(crate::ids::ImageId)
+            [2, 1].map(ImageId)
         );
 
         let accepted = db
             .query_images_scoped(
                 Some(GradingStatus::Accepted),
-                Some(crate::ids::ProjectId(1)),
+                Some(ProjectId(1)),
                 None,
                 Some(1),
                 0,
             )
             .unwrap();
         assert_eq!(accepted.len(), 1);
-        assert_eq!(accepted[0].0.id, crate::ids::ImageId(2));
+        assert_eq!(accepted[0].0.id, ImageId(2));
 
         let second_project_row = db
-            .query_images_scoped(None, Some(crate::ids::ProjectId(1)), None, Some(1), 1)
+            .query_images_scoped(None, Some(ProjectId(1)), None, Some(1), 1)
             .unwrap();
-        assert_eq!(second_project_row[0].0.id, crate::ids::ImageId(2));
+        assert_eq!(second_project_row[0].0.id, ImageId(2));
 
         // Lights captured at the same time come newest id first, so a page
         // at a time reads each once.
@@ -1916,14 +1906,14 @@ mod tests {
                 (5, 1, 10, 200, 'B', 0, '{}', NULL, 'profile');",
         )
         .unwrap();
-        let paged: Vec<crate::ids::ImageId> = (0..5)
+        let paged: Vec<ImageId> = (0..5)
             .flat_map(|offset| {
-                db.query_images_scoped(None, None, Some(crate::ids::TargetId(10)), Some(1), offset)
+                db.query_images_scoped(None, None, Some(TargetId(10)), Some(1), offset)
                     .unwrap()
             })
             .map(|(image, _, _)| image.id)
             .collect();
-        assert_eq!(paged, [5, 4, 2, 1].map(crate::ids::ImageId));
+        assert_eq!(paged, [5, 4, 2, 1].map(ImageId));
     }
 
     #[test]
@@ -1953,47 +1943,39 @@ mod tests {
         let db = Database::new(&conn);
         // The previous grades a batch handler returns for undo state.
         let before = db
-            .get_images_by_ids(&[
-                crate::ids::ImageId(1),
-                crate::ids::ImageId(2),
-                crate::ids::ImageId(3),
-            ])
+            .get_images_by_ids(&[ImageId(1), ImageId(2), ImageId(3)])
             .unwrap();
         assert_eq!(before.len(), 3);
 
         // Mixed statuses in one call — the shape an undo restore sends.
         db.batch_update_grading_status(&[
             (
-                crate::ids::ImageId(1),
+                ImageId(1),
                 GradingStatus::Rejected,
                 Some("Poor stars".to_string()),
             ),
             (
-                crate::ids::ImageId(2),
+                ImageId(2),
                 GradingStatus::Rejected,
                 Some("Poor stars".to_string()),
             ),
-            (crate::ids::ImageId(3), GradingStatus::Accepted, None),
+            (ImageId(3), GradingStatus::Accepted, None),
         ])
         .unwrap();
 
         let after = db
-            .get_images_by_ids(&[
-                crate::ids::ImageId(1),
-                crate::ids::ImageId(2),
-                crate::ids::ImageId(3),
-            ])
+            .get_images_by_ids(&[ImageId(1), ImageId(2), ImageId(3)])
             .unwrap();
-        let by_id: std::collections::HashMap<crate::ids::ImageId, _> =
+        let by_id: std::collections::HashMap<ImageId, _> =
             after.into_iter().map(|image| (image.id, image)).collect();
-        assert_eq!(by_id[&crate::ids::ImageId(1)].grading_status, 2);
+        assert_eq!(by_id[&ImageId(1)].grading_status, 2);
         assert_eq!(
-            by_id[&crate::ids::ImageId(1)].reject_reason.as_deref(),
+            by_id[&ImageId(1)].reject_reason.as_deref(),
             Some("Poor stars")
         );
-        assert_eq!(by_id[&crate::ids::ImageId(2)].grading_status, 2);
-        assert_eq!(by_id[&crate::ids::ImageId(3)].grading_status, 1);
-        assert_eq!(by_id[&crate::ids::ImageId(3)].reject_reason, None);
+        assert_eq!(by_id[&ImageId(2)].grading_status, 2);
+        assert_eq!(by_id[&ImageId(3)].grading_status, 1);
+        assert_eq!(by_id[&ImageId(3)].reject_reason, None);
 
         // Target Scheduler plans against exposureplan.accepted, so grading
         // must reconcile it: exactly one image (id 3) is now accepted.
@@ -2005,7 +1987,7 @@ mod tests {
         assert_eq!(accepted, 1);
 
         // Single-image grading reconciles too.
-        db.update_grading_status(crate::ids::ImageId(2), GradingStatus::Accepted, None)
+        db.update_grading_status(ImageId(2), GradingStatus::Accepted, None)
             .unwrap();
         let accepted: i64 = conn
             .query_row("SELECT accepted FROM exposureplan WHERE Id = 7", [], |r| {
@@ -2160,33 +2142,24 @@ mod tests {
         let db = Database::new(&conn);
 
         let spans = db.get_acquisition_spans().unwrap();
-        assert_eq!(
-            spans.get(&crate::ids::TargetId(10)),
-            Some(&(Some(100), Some(300)))
-        );
-        assert_eq!(
-            spans.get(&crate::ids::TargetId(20)),
-            Some(&(Some(150), Some(250)))
-        );
+        assert_eq!(spans.get(&TargetId(10)), Some(&(Some(100), Some(300))));
+        assert_eq!(spans.get(&TargetId(20)), Some(&(Some(150), Some(250))));
         // A target whose only image carries no date still appears, with no span.
-        assert_eq!(spans.get(&crate::ids::TargetId(30)), Some(&(None, None)));
+        assert_eq!(spans.get(&TargetId(30)), Some(&(None, None)));
         assert_eq!(spans.len(), 3);
 
         let filters = db.get_filters_by_target().unwrap();
         // Sorted and de-duplicated per target, as the per-target query was.
         assert_eq!(
-            filters.get(&crate::ids::TargetId(10)).unwrap(),
+            filters.get(&TargetId(10)).unwrap(),
             &vec!["Ha".to_string(), "R".to_string()]
         );
         // A NULL filter is left out rather than becoming an empty name.
         assert_eq!(
-            filters.get(&crate::ids::TargetId(20)).unwrap(),
+            filters.get(&TargetId(20)).unwrap(),
             &vec!["OIII".to_string()]
         );
-        assert_eq!(
-            filters.get(&crate::ids::TargetId(30)).unwrap(),
-            &vec!["B".to_string()]
-        );
+        assert_eq!(filters.get(&TargetId(30)).unwrap(), &vec!["B".to_string()]);
     }
 
     #[test]
@@ -2275,16 +2248,10 @@ mod tests {
 
         let db = Database::new(&conn);
         let metadata = db.get_project_navigation_metadata().unwrap();
-        assert_eq!(metadata[&crate::ids::ProjectId(1)].state, 1);
-        assert_eq!(
-            metadata[&crate::ids::ProjectId(1)].latest_image_date,
-            Some(300)
-        );
-        assert_eq!(metadata[&crate::ids::ProjectId(2)].state, 3);
-        assert_eq!(
-            metadata[&crate::ids::ProjectId(2)].latest_image_date,
-            Some(200)
-        );
+        assert_eq!(metadata[&ProjectId(1)].state, 1);
+        assert_eq!(metadata[&ProjectId(1)].latest_image_date, Some(300));
+        assert_eq!(metadata[&ProjectId(2)].state, 3);
+        assert_eq!(metadata[&ProjectId(2)].latest_image_date, Some(200));
     }
 
     #[test]
@@ -2302,11 +2269,8 @@ mod tests {
 
         let db = Database::new(&conn);
         let metadata = db.get_project_navigation_metadata().unwrap();
-        assert_eq!(metadata[&crate::ids::ProjectId(1)].state, 1);
-        assert_eq!(
-            metadata[&crate::ids::ProjectId(1)].latest_image_date,
-            Some(100)
-        );
+        assert_eq!(metadata[&ProjectId(1)].state, 1);
+        assert_eq!(metadata[&ProjectId(1)].latest_image_date, Some(100));
     }
 
     #[test]
@@ -2356,14 +2320,14 @@ mod tests {
             targets,
             vec![
                 TargetNavigation {
-                    id: crate::ids::TargetId(10),
-                    project_id: crate::ids::ProjectId(1),
+                    id: TargetId(10),
+                    project_id: ProjectId(1),
                     name: "Alpha Field".into(),
                     active: true,
                 },
                 TargetNavigation {
-                    id: crate::ids::TargetId(20),
-                    project_id: crate::ids::ProjectId(2),
+                    id: TargetId(20),
+                    project_id: ProjectId(2),
                     name: "Zeta Field".into(),
                     active: false,
                 },

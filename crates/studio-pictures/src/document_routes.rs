@@ -7,6 +7,7 @@
 //! A Studio token may make these writes when its user is an editor; the
 //! server's auth middleware checks that before a handler runs.
 
+use psf_stacking::ids::{ProjectId, TargetId};
 use std::sync::Arc;
 
 use axum::{
@@ -111,9 +112,9 @@ pub async fn with_store<S: StudioHost, T: Send + 'static>(
 #[derive(Debug, Default, Deserialize)]
 pub struct ListQuery {
     #[serde(default)]
-    pub project: Option<psf_stacking::ids::ProjectId>,
+    pub project: Option<ProjectId>,
     #[serde(default)]
-    pub target: Option<psf_stacking::ids::TargetId>,
+    pub target: Option<TargetId>,
 }
 
 /// `GET /studio-documents?project=&target=`

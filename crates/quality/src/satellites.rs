@@ -5,6 +5,7 @@
 //! explicitly populated the orbital-element cache (or configured a local
 //! OMM/TLE file).
 
+use psf_stacking::ids::ImageId;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -286,7 +287,7 @@ pub struct SatelliteRiskSummary {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SatelliteAnalysis {
-    pub image_id: psf_stacking::ids::ImageId,
+    pub image_id: ImageId,
     #[ts(
         type = "'predicted_not_pixel_detected' | 'predicted_pixel_checked' | 'predicted_with_pixel_alignment'"
     )]
@@ -323,7 +324,7 @@ pub struct SatelliteAnalysisStatus {
 }
 
 pub fn predict_tracks(
-    image_id: psf_stacking::ids::ImageId,
+    image_id: ImageId,
     path: &Path,
     astrometry: &AstrometryAnalysis,
     snapshot: &SatelliteCatalogSnapshot,
@@ -573,7 +574,7 @@ fn single_exposure(
     Ok((exposure, context))
 }
 
-fn cache_path(cache_dir: &Path, image_id: psf_stacking::ids::ImageId) -> PathBuf {
+fn cache_path(cache_dir: &Path, image_id: ImageId) -> PathBuf {
     cache_dir
         .join("satellites")
         .join(format!("{image_id}.json"))
@@ -606,7 +607,7 @@ pub fn persist_analysis(cache_dir: &Path, analysis: &SatelliteAnalysis) -> Resul
 
 pub fn persisted_analysis(
     cache_dir: &Path,
-    image_id: psf_stacking::ids::ImageId,
+    image_id: ImageId,
     astrometry: &AstrometryAnalysis,
 ) -> Option<SatelliteAnalysis> {
     let bytes = std::fs::read(cache_path(cache_dir, image_id)).ok()?;

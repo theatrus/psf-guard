@@ -29,6 +29,7 @@ use psf_stacking::calibration::{
     HealthCode, HealthLevel, HealthLibrary, JudgedLight, KeptHeader, ProjectHealth, ProjectLight,
 };
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
+use psf_stacking::ids::{ImageId, ProjectId};
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -60,7 +61,7 @@ const VIEW_ASK_AFTER_FAILURE: Duration = Duration::from_secs(15 * 60);
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct HealthCache {
     version: u32,
-    projects: BTreeMap<psf_stacking::ids::ProjectId, CachedHealth>,
+    projects: BTreeMap<ProjectId, CachedHealth>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,23 +80,20 @@ struct CachedHealth {
 struct KeptHeaders {
     /// The build that read them; another may read a header differently.
     version: String,
-    lights: BTreeMap<psf_stacking::ids::ImageId, KeptHeader>,
+    lights: BTreeMap<ImageId, KeptHeader>,
 }
 
 fn cache_path(cache_dir: &FsPath) -> PathBuf {
     cache_dir.join(CACHE_FILE)
 }
 
-fn headers_path(cache_dir: &FsPath, project: psf_stacking::ids::ProjectId) -> PathBuf {
+fn headers_path(cache_dir: &FsPath, project: ProjectId) -> PathBuf {
     cache_dir.join(HEADERS_DIR).join(format!("{project}.json"))
 }
 
 /// One project's kept headers, or none when the file is missing, unreadable
 /// or from another build.
-fn read_headers(
-    cache_dir: &FsPath,
-    project: psf_stacking::ids::ProjectId,
-) -> BTreeMap<psf_stacking::ids::ImageId, KeptHeader> {
+fn read_headers(cache_dir: &FsPath, project: ProjectId) -> BTreeMap<ImageId, KeptHeader> {
     std::fs::read(headers_path(cache_dir, project))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<KeptHeaders>(&bytes).ok())
@@ -105,22 +103,19 @@ fn read_headers(
 }
 
 /// One project's kept headers, for the Calibration page's project scope.
-pub fn kept_headers(
-    cache_dir: &FsPath,
-    project: psf_stacking::ids::ProjectId,
-) -> BTreeMap<psf_stacking::ids::ImageId, KeptHeader> {
+pub fn kept_headers(cache_dir: &FsPath, project: ProjectId) -> BTreeMap<ImageId, KeptHeader> {
     read_headers(cache_dir, project)
 }
 
 /// When a project's kept headers were last written, so a scope worked out
 /// from them is worked out again once a pass reads more.
-pub fn headers_stamp(cache_dir: &FsPath, project: psf_stacking::ids::ProjectId) -> u128 {
+pub fn headers_stamp(cache_dir: &FsPath, project: ProjectId) -> u128 {
     crate::scope::file_stamp(&headers_path(cache_dir, project))
 }
 
 /// Remove the kept headers of projects the catalog no longer holds,
 /// whether or not the results file still lists them.
-fn remove_gone_headers(cache_dir: &FsPath, keys: &BTreeMap<psf_stacking::ids::ProjectId, String>) {
+fn remove_gone_headers(cache_dir: &FsPath, keys: &BTreeMap<ProjectId, String>) {
     let Ok(entries) = std::fs::read_dir(cache_dir.join(HEADERS_DIR)) else {
         return;
     };
@@ -129,9 +124,8 @@ fn remove_gone_headers(cache_dir: &FsPath, keys: &BTreeMap<psf_stacking::ids::Pr
         let project = name
             .to_str()
             .and_then(|name| name.strip_suffix(".json"))
-            .and_then(|stem| stem.parse::<psf_stacking::ids::ProjectId>().ok());
-        if project.is_some_and(|project| !keys.contains_key(&project))
-        {
+            .and_then(|stem| stem.parse::<ProjectId>().ok());
+        if project.is_some_and(|project| !keys.contains_key(&project)) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -139,8 +133,8 @@ fn remove_gone_headers(cache_dir: &FsPath, keys: &BTreeMap<psf_stacking::ids::Pr
 
 pub fn write_headers(
     cache_dir: &FsPath,
-    project: psf_stacking::ids::ProjectId,
-    lights: BTreeMap<psf_stacking::ids::ImageId, KeptHeader>,
+    project: ProjectId,
+    lights: BTreeMap<ImageId, KeptHeader>,
 ) -> anyhow::Result<()> {
     let path = headers_path(cache_dir, project);
     let bytes = serde_json::to_vec(&KeptHeaders {
@@ -403,7 +397,7 @@ fn run_pass<H: CalibrationHost>(
         .projects
         .retain(|project, _| keys.contains_key(project));
     remove_gone_headers(&ctx.catalog().cache_dir_path, &keys);
-    let stale: Vec<(psf_stacking::ids::ProjectId, String, String)> = keys
+    let stale: Vec<(ProjectId, String, String)> = keys
         .into_iter()
         .filter_map(|(project, key)| {
             let files = files.remove(&project).unwrap_or_default();
@@ -504,7 +498,7 @@ fn judge_project(
     pool: &ComputePool,
     library: &HealthLibrary,
     lights: &[ProjectLight],
-    kept: &BTreeMap<psf_stacking::ids::ImageId, KeptHeader>,
+    kept: &BTreeMap<ImageId, KeptHeader>,
     stopping: &(dyn Fn() -> bool + Sync),
     busy: &(dyn Fn() -> bool + Sync),
 ) -> anyhow::Result<Vec<JudgedLight>> {
@@ -530,7 +524,7 @@ fn judge_project(
 fn fresh(
     path: &psf_guard_core::catalog::CatalogKey,
     cache_dir: &FsPath,
-) -> anyhow::Result<(BTreeMap<psf_stacking::ids::ProjectId, CachedHealth>, bool)> {
+) -> anyhow::Result<(BTreeMap<ProjectId, CachedHealth>, bool)> {
     let conn = read_only(path)?;
     let keys = psf_stacking::calibration::health_keys(&conn)?;
     let projects = read_cache(cache_dir).projects;
@@ -569,7 +563,7 @@ fn catch_up<H: CalibrationHost>(state: &Arc<H>, ctx: &RouteCatalog, behind: bool
 async fn fresh_for<H: CalibrationHost>(
     state: &Arc<H>,
     ctx: &RouteCatalog,
-) -> Result<BTreeMap<psf_stacking::ids::ProjectId, CachedHealth>, AppError> {
+) -> Result<BTreeMap<ProjectId, CachedHealth>, AppError> {
     let path = ctx.catalog().key();
     let cache_dir = ctx.catalog().cache_dir_path.clone();
     let (fresh, behind) = tokio::task::spawn_blocking(move || fresh(&path, &cache_dir))
@@ -586,7 +580,7 @@ async fn fresh_for<H: CalibrationHost>(
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "ProjectCalibrationHealthSummary")]
 pub struct ProjectHealthSummary {
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub project_id: ProjectId,
     pub level: Option<HealthLevel>,
     pub poor_lights: usize,
     pub check_lights: usize,
@@ -641,11 +635,9 @@ pub struct ProjectHealthResponse {
 pub async fn get_project_health<H: CalibrationHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
+    Path((_db_id, project_id)): Path<(String, ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectHealthResponse>>, AppError> {
-    let kept = fresh_for(&state, &ctx)
-        .await?
-        .remove(&project_id);
+    let kept = fresh_for(&state, &ctx).await?.remove(&project_id);
     Ok(Json(ApiResponse::success(ProjectHealthResponse {
         computed_at: kept.as_ref().map(|kept| kept.computed_at),
         health: kept.map(|kept| kept.health),
@@ -657,7 +649,7 @@ pub async fn get_project_health<H: CalibrationHost>(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(rename = "CalibrationLightMark")]
 pub struct LightMark {
-    pub image_id: psf_stacking::ids::ImageId,
+    pub image_id: ImageId,
     /// Its worst finding's level.
     pub level: HealthLevel,
     /// Every rule that found something in it.
@@ -666,8 +658,7 @@ pub struct LightMark {
 
 /// Each light of a project's result that has a finding, by id.
 fn marks_of(health: &ProjectHealth) -> Vec<LightMark> {
-    let mut lights: BTreeMap<psf_stacking::ids::ImageId, (HealthLevel, BTreeSet<HealthCode>)> =
-        BTreeMap::new();
+    let mut lights: BTreeMap<ImageId, (HealthLevel, BTreeSet<HealthCode>)> = BTreeMap::new();
     for finding in &health.findings {
         for &image_id in &finding.image_ids {
             let entry = lights
@@ -690,7 +681,7 @@ fn marks_of(health: &ProjectHealth) -> Vec<LightMark> {
 #[derive(Debug, Deserialize)]
 pub struct LightMarksQuery {
     /// One project's lights; every project's when absent.
-    pub project_id: Option<psf_stacking::ids::ProjectId>,
+    pub project_id: Option<ProjectId>,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -701,7 +692,7 @@ pub struct LightMarksResponse {
     pub lights: Vec<LightMark>,
     /// Projects whose result came before a change: a light rejected or
     /// imported, or the library changed. The next pass replaces it.
-    pub stale_projects: Vec<psf_stacking::ids::ProjectId>,
+    pub stale_projects: Vec<ProjectId>,
     /// A pass is working out results now.
     pub running: bool,
 }
@@ -759,7 +750,7 @@ mod tests {
     #[test]
     fn a_light_takes_its_worst_level_and_every_code() {
         use psf_stacking::calibration::HealthFinding;
-        let finding = |code, level, image_ids: Vec<psf_stacking::ids::ImageId>| HealthFinding {
+        let finding = |code, level, image_ids: Vec<ImageId>| HealthFinding {
             code,
             level,
             reason: String::new(),
@@ -768,7 +759,7 @@ mod tests {
             image_ids,
         };
         let health = ProjectHealth {
-            project_id: psf_stacking::ids::ProjectId(1),
+            project_id: ProjectId(1),
             level: Some(HealthLevel::Poor),
             checked: 3,
             missing_files: 0,
@@ -778,12 +769,12 @@ mod tests {
                 finding(
                     HealthCode::CannotCalibrate,
                     HealthLevel::Poor,
-                    vec![psf_stacking::ids::ImageId(4)],
+                    vec![ImageId(4)],
                 ),
                 finding(
                     HealthCode::OldFlats,
                     HealthLevel::Check,
-                    vec![psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(4)],
+                    vec![ImageId(2), ImageId(4)],
                 ),
             ],
         };
@@ -791,12 +782,12 @@ mod tests {
             marks_of(&health),
             vec![
                 LightMark {
-                    image_id: psf_stacking::ids::ImageId(2),
+                    image_id: ImageId(2),
                     level: HealthLevel::Check,
                     codes: vec![HealthCode::OldFlats],
                 },
                 LightMark {
-                    image_id: psf_stacking::ids::ImageId(4),
+                    image_id: ImageId(4),
                     level: HealthLevel::Poor,
                     codes: vec![HealthCode::CannotCalibrate, HealthCode::OldFlats],
                 },
@@ -811,7 +802,7 @@ mod tests {
         let library = HealthLibrary::load(&conn).unwrap();
         let lights: Vec<ProjectLight> = (0..200)
             .map(|image_id| ProjectLight {
-                image_id: psf_stacking::ids::ImageId(image_id),
+                image_id: ImageId(image_id),
                 path: PathBuf::from(format!("light-{image_id}.fits")),
                 night: "2026-09-09".into(),
                 filter: "Ha".into(),
@@ -837,24 +828,11 @@ mod tests {
     #[test]
     fn rewriting_unchanged_headers_keeps_their_stamp() {
         let temp = tempfile::tempdir().unwrap();
-        write_headers(
-            temp.path(),
-            psf_stacking::ids::ProjectId(1),
-            BTreeMap::new(),
-        )
-        .unwrap();
-        let before = headers_stamp(temp.path(), psf_stacking::ids::ProjectId(1));
+        write_headers(temp.path(), ProjectId(1), BTreeMap::new()).unwrap();
+        let before = headers_stamp(temp.path(), ProjectId(1));
         std::thread::sleep(Duration::from_millis(20));
-        write_headers(
-            temp.path(),
-            psf_stacking::ids::ProjectId(1),
-            BTreeMap::new(),
-        )
-        .unwrap();
-        assert_eq!(
-            headers_stamp(temp.path(), psf_stacking::ids::ProjectId(1)),
-            before
-        );
+        write_headers(temp.path(), ProjectId(1), BTreeMap::new()).unwrap();
+        assert_eq!(headers_stamp(temp.path(), ProjectId(1)), before);
 
         let light = KeptHeader {
             path: PathBuf::from("light.fits"),
@@ -865,28 +843,25 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         write_headers(
             temp.path(),
-            psf_stacking::ids::ProjectId(1),
-            BTreeMap::from([(psf_stacking::ids::ImageId(7), light)]),
+            ProjectId(1),
+            BTreeMap::from([(ImageId(7), light)]),
         )
         .unwrap();
-        assert_ne!(
-            headers_stamp(temp.path(), psf_stacking::ids::ProjectId(1)),
-            before
-        );
+        assert_ne!(headers_stamp(temp.path(), ProjectId(1)), before);
     }
 
     #[test]
     fn headers_of_projects_gone_from_the_catalog_are_removed() {
         let temp = tempfile::tempdir().unwrap();
-        for project in [1, 2].map(psf_stacking::ids::ProjectId) {
+        for project in [1, 2].map(ProjectId) {
             write_headers(temp.path(), project, BTreeMap::new()).unwrap();
         }
         // Results from other rules are not even read; the headers of the
         // project that went still go.
-        let keys = BTreeMap::from([(psf_stacking::ids::ProjectId(1), "k".to_string())]);
+        let keys = BTreeMap::from([(ProjectId(1), "k".to_string())]);
         remove_gone_headers(temp.path(), &keys);
-        assert!(headers_path(temp.path(), psf_stacking::ids::ProjectId(1)).is_file());
-        assert!(!headers_path(temp.path(), psf_stacking::ids::ProjectId(2)).exists());
+        assert!(headers_path(temp.path(), ProjectId(1)).is_file());
+        assert!(!headers_path(temp.path(), ProjectId(2)).exists());
     }
 
     #[test]
@@ -928,17 +903,13 @@ mod tests {
     fn the_cache_is_written_whole_and_read_back_by_its_rules() {
         let temp = tempfile::tempdir().unwrap();
         assert!(read_cache(temp.path()).projects.is_empty(), "no file yet");
-        let health = psf_stacking::calibration::summarize_health(
-            psf_stacking::ids::ProjectId(3),
-            Vec::new(),
-            2,
-        );
+        let health = psf_stacking::calibration::summarize_health(ProjectId(3), Vec::new(), 2);
         let mut cache = HealthCache {
             version: psf_stacking::calibration::HEALTH_ALGORITHM_VERSION,
             projects: BTreeMap::new(),
         };
         cache.projects.insert(
-            psf_stacking::ids::ProjectId(3),
+            ProjectId(3),
             CachedHealth {
                 key: "k".into(),
                 files: String::new(),
@@ -953,7 +924,7 @@ mod tests {
             .collect();
         assert_eq!(entries, [CACHE_FILE], "no temporary file is left");
         assert_eq!(
-            read_cache(temp.path()).projects[&psf_stacking::ids::ProjectId(3)].health,
+            read_cache(temp.path()).projects[&ProjectId(3)].health,
             health
         );
 

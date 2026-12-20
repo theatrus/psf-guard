@@ -400,6 +400,7 @@ pub(super) fn join_channel<S: StackHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_stacking::ids::ImageId;
 
     fn source(role: StackColorRole, filter: &str, key: &str, reference: i32) -> StackColorSource {
         StackColorSource {
@@ -418,7 +419,7 @@ mod tests {
             accepted_frames: 30,
             wbpp: false,
             total_exposure_seconds: Some(900.0),
-            reference_image_id: Some(psf_stacking::ids::ImageId(reference)),
+            reference_image_id: Some(ImageId(reference)),
             sky_orientation: None,
             registration_transform: None,
         }

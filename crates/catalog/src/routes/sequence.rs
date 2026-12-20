@@ -10,6 +10,7 @@ use psf_guard_quality::quality_merge::{
     SolvedLight,
 };
 use psf_stacking::db::Database;
+use psf_stacking::ids::{ImageId, TargetId};
 
 // Sequence analysis handlers
 
@@ -164,16 +165,12 @@ pub async fn analyze_sequence(
 
         // Group by target and filter so project analysis preserves the same
         // comparison boundaries as one-target Sequence analysis.
-        let mut by_group: std::collections::HashMap<
-            (psf_stacking::ids::TargetId, String, String),
-            Vec<_>,
-        > = std::collections::HashMap::new();
-        let mut entries_by_group: std::collections::HashMap<
-            (psf_stacking::ids::TargetId, String, String),
-            Vec<_>,
-        > = std::collections::HashMap::new();
+        let mut by_group: std::collections::HashMap<(TargetId, String, String), Vec<_>> =
+            std::collections::HashMap::new();
+        let mut entries_by_group: std::collections::HashMap<(TargetId, String, String), Vec<_>> =
+            std::collections::HashMap::new();
         let mut display_filter_names: std::collections::HashMap<
-            (psf_stacking::ids::TargetId, String, String),
+            (TargetId, String, String),
             String,
         > = std::collections::HashMap::new();
         for (img, _project_name, target_name) in &images_data {
@@ -281,7 +278,7 @@ pub async fn analyze_sequence(
 
 pub async fn get_image_quality(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
     Query(overrides): Query<psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery>,
 ) -> Result<Json<ApiResponse<crate::api::ImageQualityContextResponse>>, AppError> {
     use psf_guard_quality::sequence_analysis::{

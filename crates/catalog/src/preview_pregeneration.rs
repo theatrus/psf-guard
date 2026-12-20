@@ -19,6 +19,7 @@
 //! skips the previews already written. A preview someone opens is still
 //! made at once by the preview queue (`preview_queue.rs`).
 
+use psf_stacking::ids::ImageId;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -58,7 +59,7 @@ pub struct Queue {
     pending: bool,
     /// The frames whose file a pass did not find, by image id, with the
     /// file name the folder index must list before a pass tries again.
-    missing: std::collections::HashMap<psf_stacking::ids::ImageId, String>,
+    missing: std::collections::HashMap<ImageId, String>,
     /// How many frames had no file when the server last logged it.
     missing_logged: usize,
 }
@@ -364,7 +365,7 @@ fn may_continue<H: PregenerationHost>(
 /// An image with previews to write. Its database row is read again for its
 /// batch, so a long pass does not keep every row and its metadata.
 struct Pending {
-    image_id: psf_stacking::ids::ImageId,
+    image_id: ImageId,
     file_only: String,
     target_name: String,
 }
@@ -373,7 +374,7 @@ struct Pending {
 /// earlier pass found no file for that are still not in the folder index.
 struct Listed {
     pending: Vec<Pending>,
-    still_missing: std::collections::HashMap<psf_stacking::ids::ImageId, String>,
+    still_missing: std::collections::HashMap<ImageId, String>,
 }
 
 /// The catalog's images whose enabled previews are missing or older than
@@ -383,7 +384,7 @@ struct Listed {
 fn pending_images<H: PregenerationHost>(
     state: &H,
     ctx: &dyn QualityCatalog,
-    missing: &std::collections::HashMap<psf_stacking::ids::ImageId, String>,
+    missing: &std::collections::HashMap<ImageId, String>,
 ) -> anyhow::Result<Listed> {
     // `with_db` reopens the connection when the scheduler database was
     // replaced under it, so a pass after a replacement still runs.
@@ -575,8 +576,8 @@ struct Rendered {
 fn image_rows(
     ctx: &dyn QualityCatalog,
     batch: &[Pending],
-) -> anyhow::Result<std::collections::HashMap<psf_stacking::ids::ImageId, AcquiredImage>> {
-    let ids: Vec<psf_stacking::ids::ImageId> = batch.iter().map(|image| image.image_id).collect();
+) -> anyhow::Result<std::collections::HashMap<ImageId, AcquiredImage>> {
+    let ids: Vec<ImageId> = batch.iter().map(|image| image.image_id).collect();
     let rows = ctx.catalog().with_db(|db| {
         db.get_images_by_ids(&ids)
             .context("reading images for preview pre-generation")

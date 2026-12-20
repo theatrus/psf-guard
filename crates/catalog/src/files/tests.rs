@@ -1,16 +1,16 @@
 //! The file caches on their own, with no server.
 
 use super::*;
-use psf_stacking::ids::ImageId;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 
 #[test]
 fn delayed_arrival_probe_backs_off_expires_and_requires_stability() {
     let tmp = tempfile::tempdir().unwrap();
     let files = CatalogFiles::new();
     files.register_remote_image_arrivals(&[RemoteArrival {
-        id: psf_stacking::ids::ImageId(500),
-        project_id: psf_stacking::ids::ProjectId(42),
-        target_id: psf_stacking::ids::TargetId(84),
+        id: ImageId(500),
+        project_id: ProjectId(42),
+        target_id: TargetId(84),
         acquired_date: Some(12_345),
     }]);
 
@@ -60,8 +60,8 @@ fn delayed_batch_claim_is_bounded_fair_and_does_not_advance_deferred_ids() {
     let changed: Vec<_> = (1..=10)
         .map(|id| RemoteArrival {
             id: ImageId(id),
-            project_id: psf_stacking::ids::ProjectId(42),
-            target_id: psf_stacking::ids::TargetId(84),
+            project_id: ProjectId(42),
+            target_id: TargetId(84),
             acquired_date: Some(12_345 + i64::from(id)),
         })
         .collect();
@@ -89,9 +89,9 @@ fn delayed_completion_does_not_remove_a_concurrently_reregistered_arrival() {
     let tmp = tempfile::tempdir().unwrap();
     let files = CatalogFiles::new();
     let changed = [RemoteArrival {
-        id: psf_stacking::ids::ImageId(500),
-        project_id: psf_stacking::ids::ProjectId(42),
-        target_id: psf_stacking::ids::TargetId(84),
+        id: ImageId(500),
+        project_id: ProjectId(42),
+        target_id: TargetId(84),
         acquired_date: Some(12_345),
     }];
     let source = tmp.path().join("arriving.fits");
@@ -113,9 +113,9 @@ fn delayed_completion_stops_polling_but_retains_identity_marker() {
     let tmp = tempfile::tempdir().unwrap();
     let files = CatalogFiles::new();
     let changed = [RemoteArrival {
-        id: psf_stacking::ids::ImageId(500),
-        project_id: psf_stacking::ids::ProjectId(42),
-        target_id: psf_stacking::ids::TargetId(84),
+        id: ImageId(500),
+        project_id: ProjectId(42),
+        target_id: TargetId(84),
         acquired_date: Some(12_345),
     }];
     let source = tmp.path().join("arriving.fits");
@@ -142,9 +142,9 @@ fn old_refresh_cannot_publish_after_organization() {
     publish_file_check_cache(
         &cache,
         &additions,
-        HashMap::from([(psf_stacking::ids::ProjectId(1), true)]),
-        HashMap::from([(psf_stacking::ids::ProjectId(1), 99)]),
-        HashMap::from([(psf_stacking::ids::TargetId(1), true)]),
+        HashMap::from([(ProjectId(1), true)]),
+        HashMap::from([(ProjectId(1), 99)]),
+        HashMap::from([(TargetId(1), true)]),
         0,
     );
     let mut cache = cache.write().unwrap();
@@ -175,10 +175,7 @@ fn cache_publication_keeps_live_late_additions_only() {
 
     let file_cache = RwLock::new(FileCheckCache::new());
     let file_additions = RwLock::new(HashMap::from([(
-        (
-            psf_stacking::ids::ProjectId(7),
-            psf_stacking::ids::TargetId(3),
-        ),
+        (ProjectId(7), TargetId(3)),
         FileCheckAddition {
             has_files: true,
             latest_image_date: Some(99),
@@ -187,28 +184,19 @@ fn cache_publication_keeps_live_late_additions_only() {
     publish_file_check_cache(
         &file_cache,
         &file_additions,
-        HashMap::from([(psf_stacking::ids::ProjectId(7), false)]),
+        HashMap::from([(ProjectId(7), false)]),
         HashMap::new(),
-        HashMap::from([(psf_stacking::ids::TargetId(3), false)]),
+        HashMap::from([(TargetId(3), false)]),
         0,
     );
     let file_cache = file_cache.read().unwrap();
     assert_eq!(
-        file_cache
-            .projects_with_files
-            .get(&psf_stacking::ids::ProjectId(7)),
+        file_cache.projects_with_files.get(&ProjectId(7)),
         Some(&true)
     );
+    assert_eq!(file_cache.targets_with_files.get(&TargetId(3)), Some(&true));
     assert_eq!(
-        file_cache
-            .targets_with_files
-            .get(&psf_stacking::ids::TargetId(3)),
-        Some(&true)
-    );
-    assert_eq!(
-        file_cache
-            .project_latest_image_dates
-            .get(&psf_stacking::ids::ProjectId(7)),
+        file_cache.project_latest_image_dates.get(&ProjectId(7)),
         Some(&99)
     );
 }

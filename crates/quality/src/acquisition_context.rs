@@ -5,6 +5,7 @@
 //! databases can still be inspected and graded.
 
 use crate::astrometry::target_scheduler_coordinates;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use psf_stacking::models::AcquiredImage;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -28,9 +29,9 @@ pub struct ExpectedFraming {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AcquisitionContext {
-    pub image_id: psf_stacking::ids::ImageId,
-    pub target_id: psf_stacking::ids::TargetId,
-    pub project_id: psf_stacking::ids::ProjectId,
+    pub image_id: ImageId,
+    pub target_id: TargetId,
+    pub project_id: ProjectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exposure_id: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,7 +70,7 @@ impl AcquisitionContext {
 /// mounted) scheduler databases.
 pub struct FramingResolver {
     target_query: String,
-    by_target: std::collections::HashMap<psf_stacking::ids::TargetId, Option<ExpectedFraming>>,
+    by_target: std::collections::HashMap<TargetId, Option<ExpectedFraming>>,
 }
 
 impl FramingResolver {
@@ -99,7 +100,7 @@ impl FramingResolver {
     fn target_framing(
         &mut self,
         conn: &Connection,
-        target_id: psf_stacking::ids::TargetId,
+        target_id: TargetId,
     ) -> rusqlite::Result<Option<ExpectedFraming>> {
         if let Some(cached) = self.by_target.get(&target_id) {
             return Ok(cached.clone());
@@ -339,9 +340,9 @@ mod tests {
 
     fn image(metadata: &str) -> AcquiredImage {
         AcquiredImage {
-            id: psf_stacking::ids::ImageId(7),
-            project_id: psf_stacking::ids::ProjectId(2),
-            target_id: psf_stacking::ids::TargetId(3),
+            id: ImageId(7),
+            project_id: ProjectId(2),
+            target_id: TargetId(3),
             acquired_date: Some(100),
             filter_name: "L".to_string(),
             grading_status: 0,

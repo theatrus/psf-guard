@@ -29,6 +29,7 @@ use super::{
     MIN_MASTER_FRAMES,
 };
 use crate::frame_headers::FrameMeta;
+use crate::ids::ProjectId;
 use anyhow::Result;
 use rusqlite::types::ValueRef;
 use rusqlite::Connection;
@@ -173,7 +174,7 @@ pub struct ScopeRig {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(rename = "CalibrationProjectScope"))]
 pub struct ProjectScope {
-    pub project_id: crate::ids::ProjectId,
+    pub project_id: ProjectId,
     /// Lights matched against the library.
     pub lights: usize,
     /// Lights left out: rejected lights never count; these are the ones
@@ -200,7 +201,7 @@ pub struct ProjectScope {
 impl ProjectScope {
     /// Name what the lights use in the browser's terms.
     pub fn of(
-        project_id: crate::ids::ProjectId,
+        project_id: ProjectId,
         used: &LightUse,
         unread: usize,
         library: &LibraryFrames,
@@ -251,7 +252,7 @@ impl ProjectScope {
 /// one catalog connection.
 pub fn project_scope(
     conn: &Connection,
-    project_id: crate::ids::ProjectId,
+    project_id: ProjectId,
     lights: &[FrameMeta],
     unread: usize,
 ) -> Result<ProjectScope> {
@@ -302,7 +303,7 @@ fn digest_query(
 /// - the recorded masters, by count and newest;
 /// - the settings and rules that match a light, with the night boundary;
 /// - this project's lights, and no other project's.
-pub fn scope_revision(conn: &Connection, project_id: crate::ids::ProjectId) -> Result<String> {
+pub fn scope_revision(conn: &Connection, project_id: ProjectId) -> Result<String> {
     let mut hasher = Sha256::new();
     library_revision(conn, &mut hasher)?;
     // One project's lights, as health reads them: rejected or not, when,
@@ -571,7 +572,7 @@ mod tests {
         let mixed = [a_darks[0].clone(), c_darks[0].clone()];
         library.master("m-mixed", "dark", &rig_a, &mixed);
 
-        let scope = project_scope(&library.conn, crate::ids::ProjectId(7), &lights, 1).unwrap();
+        let scope = project_scope(&library.conn, ProjectId(7), &lights, 1).unwrap();
         let expected: BTreeSet<String> = ["a-flat-ha", "a-dark", "b-flat-ha", "b-dark"]
             .iter()
             .flat_map(|name| library.of(name).1)
@@ -589,7 +590,7 @@ mod tests {
         assert_eq!(rigs, both, "both rigs, and not the third");
         assert_eq!(
             (scope.project_id, scope.lights, scope.unread),
-            (crate::ids::ProjectId(7), 2, 1)
+            (ProjectId(7), 2, 1)
         );
 
         // The scope narrows the browser's lists to exactly its sessions.
@@ -624,7 +625,7 @@ mod tests {
         library.master("m-old", "flat", &rig, &old);
         library.master("m-new", "flat", &rig, &new);
 
-        let scope = project_scope(&library.conn, crate::ids::ProjectId(1), &[light], 0).unwrap();
+        let scope = project_scope(&library.conn, ProjectId(1), &[light], 0).unwrap();
         let expected: BTreeSet<String> = ["new-flat", "dark"]
             .iter()
             .flat_map(|name| library.of(name).1)
@@ -648,7 +649,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        let revision = || scope_revision(&library.conn, crate::ids::ProjectId(1)).unwrap();
+        let revision = || scope_revision(&library.conn, ProjectId(1)).unwrap();
         let start = revision();
         let (darks, _) = library.of("dark");
         let grade = |uuid: &str, grade: &str| {
@@ -695,7 +696,7 @@ mod tests {
         let library = Library::new();
         crate::ts_schema::apply_schema(&library.conn).unwrap();
         library.frames("flat", "FLAT", RIG_A, "2026-09-10T15:00", "Ha");
-        let scope = || scope_revision(&library.conn, crate::ids::ProjectId(1)).unwrap();
+        let scope = || scope_revision(&library.conn, ProjectId(1)).unwrap();
         let catalog = || catalog_revision(&library.conn).unwrap();
         family_store::add_table(&library.conn).unwrap();
         let start = (scope(), catalog());
@@ -749,7 +750,7 @@ mod tests {
     fn a_project_without_lights_uses_nothing() {
         let library = Library::new();
         library.frames("a-dark", "DARK", RIG_A, "2026-09-10T15:00", "Ha");
-        let scope = project_scope(&library.conn, crate::ids::ProjectId(1), &[], 0).unwrap();
+        let scope = project_scope(&library.conn, ProjectId(1), &[], 0).unwrap();
         assert!(scope.sessions.is_empty() && scope.masters.is_empty() && scope.rigs.is_empty());
     }
 }

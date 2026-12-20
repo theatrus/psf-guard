@@ -918,12 +918,13 @@ pub fn js_runner(plan: &ExportPlan, spec: &WbppScriptSpec) -> String {
 mod tests {
     use super::*;
     use crate::commands::export::{ExportItem, FrameKind};
+    use psf_stacking::ids::ImageId;
 
     fn plan_with(roots: &[&str]) -> ExportPlan {
         let mut plan = ExportPlan::default();
         for root in roots {
             plan.items.push(ExportItem {
-                image_id: psf_stacking::ids::ImageId(0),
+                image_id: ImageId(0),
                 calibration_frame_id: None,
                 kind: FrameKind::Light,
                 source: PathBuf::from("/tmp/x.fits"),
@@ -1063,7 +1064,7 @@ mod tests {
         let mut plan = ExportPlan::default();
         for (index, source) in sources.iter().enumerate() {
             plan.items.push(ExportItem {
-                image_id: psf_stacking::ids::ImageId(index as i32),
+                image_id: ImageId(index as i32),
                 calibration_frame_id: None,
                 kind: FrameKind::Light,
                 source: PathBuf::from(source),
@@ -1406,16 +1407,8 @@ mod tests {
         ];
         plan.without_darks = vec!["Scope · Camera".into()];
         plan.uncalibrated = vec![
-            (
-                psf_stacking::ids::ImageId(4),
-                "a.fits".into(),
-                "No matching flat".into(),
-            ),
-            (
-                psf_stacking::ids::ImageId(5),
-                "b.fits".into(),
-                "No matching flat".into(),
-            ),
+            (ImageId(4), "a.fits".into(), "No matching flat".into()),
+            (ImageId(5), "b.fits".into(), "No matching flat".into()),
         ];
         let spec = WbppScriptSpec {
             stale_frames: vec!["lights/a/old-1.fits".into(), "lights/a/old-2.fits".into()],
@@ -1465,7 +1458,7 @@ mod tests {
         plan.calibration_settings = vec!["Use darks: off (for Esprit 100 /* f5.5)".into()];
         plan.without_darks = vec!["Esprit 100 /* f5.5".into()];
         plan.uncalibrated = vec![(
-            psf_stacking::ids::ImageId(4),
+            ImageId(4),
             "a.fits".into(),
             "No matching bias, and darks are not used (set for RC /* 8 */)".into(),
         )];

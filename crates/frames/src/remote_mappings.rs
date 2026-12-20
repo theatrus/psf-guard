@@ -3,6 +3,7 @@
 //! from an earlier upload are not reused.
 
 use crate::error::Error;
+use psf_stacking::ids::ImageId;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -131,20 +132,20 @@ pub struct MappedLightSource {
 
 #[derive(Clone, Debug, Default)]
 pub struct MappedLightSources {
-    sources: std::collections::HashMap<psf_stacking::ids::ImageId, MappedLightSource>,
-    invalid: std::collections::HashSet<psf_stacking::ids::ImageId>,
+    sources: std::collections::HashMap<ImageId, MappedLightSource>,
+    invalid: std::collections::HashSet<ImageId>,
 }
 
 impl MappedLightSources {
-    pub fn get(&self, image_id: &psf_stacking::ids::ImageId) -> Option<&MappedLightSource> {
+    pub fn get(&self, image_id: &ImageId) -> Option<&MappedLightSource> {
         self.sources.get(image_id)
     }
 
-    pub fn is_invalid(&self, image_id: psf_stacking::ids::ImageId) -> bool {
+    pub fn is_invalid(&self, image_id: ImageId) -> bool {
         self.invalid.contains(&image_id)
     }
 
-    pub fn quality_revision(&self, image_id: psf_stacking::ids::ImageId) -> Option<&str> {
+    pub fn quality_revision(&self, image_id: ImageId) -> Option<&str> {
         if self.is_invalid(image_id) {
             Some("mapping:invalid")
         } else {
@@ -179,7 +180,7 @@ pub fn mapped_light_sources<'a>(
     )?;
     let mappings = statement.query_map([], |row| {
         Ok((
-            row.get::<_, psf_stacking::ids::ImageId>(0)?,
+            row.get::<_, ImageId>(0)?,
             RemoteImageFileMapping {
                 acquiredimage_guid: row.get(1)?,
                 acquiredimage_identity: row.get(2)?,
