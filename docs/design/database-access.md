@@ -59,15 +59,18 @@ Measured on 2026-12-20:
 `psf_guard_core::catalog` gains a `CatalogStore`, which replaces
 `CatalogConnection`. It holds:
 
-- one writer connection, opened read-write, as now;
-- a few read-only connections, on a catalog that uses write-ahead logging;
+- one writer connection, opened read-write, behind a mutex. A catalog
+  never has a second writer: SQLite allows one writer at a time, so more
+  writer connections would only wait on each other at commit;
+- a few read-only connections, which reads share;
 - the file fingerprint and reopen hooks that `CatalogConnection` holds now.
 
-Code reaches the catalog through four functions:
+Code reaches the catalog through five functions:
 
 | Function | Runs on | Use |
 |---|---|---|
 | `read(f)` | a blocking thread; returns a future | a request handler's reads |
+| `read_now(f)` | the async thread when a reader is free, else a blocking thread | a handler's lookup of one small row |
 | `write(f)` | a blocking thread; returns a future | a request handler's writes |
 | `read_blocking(f)` | the caller's thread | a job's reads, already off the async threads |
 | `write_blocking(f)` | the caller's thread | a job's writes |
@@ -80,7 +83,8 @@ Code reaches the catalog through four functions:
   instead of something each caller must remember.
 - `read` and `write` move the work to a blocking thread, so a handler never
   holds a catalog lock on an async thread. A handler cannot get a bare
-  connection.
+  connection. See [Locks in async code](#locks-in-async-code) for the one
+  exception.
 - Each function reopens the connection after a corruption-class error and
   runs `f` again, as `with_db` does now. `f` must therefore be safe to run
   twice. A write runs in one transaction, so a failed attempt leaves nothing
@@ -90,22 +94,43 @@ Code reaches the catalog through four functions:
 
 ### Readers
 
-On a catalog with write-ahead logging, the store keeps up to 4 read-only
-connections, fewer on a machine with fewer cores, opened when first needed.
-A read takes a free one. When none is free, the read waits for one rather
-than opening another. Reads then run alongside each other and alongside the
-writer.
+Reads run together and the one writer runs alone. How readers and the
+writer share the file depends on the catalog's journal:
 
-On a catalog with the rollback journal, the store keeps no readers, and
-reads use the writer connection, as they do today. There, more readers would
-hold shared locks that make each commit wait. The 60-second busy timeout
-already exists for the wait that the file-refresh connection causes.
+- **Write-ahead logging (a local disk).** The store keeps up to 4 read-only
+  connections, fewer on a machine with fewer cores, opened when first
+  needed. A read takes a free one, and waits for one when none is free
+  rather than opening another. Readers do not wait for the writer, and the
+  writer does not wait for readers, so reads and the write run at once.
+- **Rollback journal (a network share).** A read-write lock guards the file:
+  reads hold it shared and run together on the read-only connections, and a
+  write holds it exclusive. This matches SQLite's own locking on that
+  journal, where a commit must wait for every reader to finish. The lock
+  makes the write wait in PSF Guard, in order, instead of retrying on
+  "database is locked" until the 60-second busy timeout runs out.
 
 A long read that needs one consistent view, such as an export or a refresh
-pass, holds one reader for its whole run. On write-ahead logging that costs a
-writer nothing. On the rollback journal it holds the writer connection, so
-such a job breaks its run into transactions that end between steps, as file
-refresh does now.
+pass, holds one reader for its whole run. On write-ahead logging that costs
+the writer nothing. On the rollback journal it holds the shared lock and
+makes a write wait, so such a job breaks its run into short reads that end
+between steps, as file refresh does now.
+
+### Locks in async code
+
+No catalog lock is held across an `.await`, and no connection is used on an
+async thread, unless the work is fast or can be stopped:
+
+- **Fast:** a lookup by primary key or of one small row may use
+  `read_now(f)`. It runs `f` on the calling thread when a reader is free at
+  once, and otherwise moves to a blocking thread as `read` does, so it never
+  waits on the async thread.
+- **Can be stopped:** work that checks a `Stop` between steps, such as a
+  sync apply, may hold the writer across its steps, so that a person's stop
+  ends it at the next step.
+
+Everything else runs on a blocking thread through `read` or `write`. Step 1
+removes the handlers that now lock the connection on an async thread, and a
+test fails when a handler reaches a bare connection.
 
 ### Jobs
 
@@ -134,10 +159,11 @@ behind the same handles.
 
 Each step is one pull request, and each leaves the server working.
 
-1. Add `CatalogStore` with the writer only, and the four functions. Move
+1. Add `CatalogStore` with the writer only, and its functions. Move
    `Catalog::db()` callers to them, one crate at a time, until no handler
    locks a connection on an async thread. Concurrency does not change yet.
-2. Add the readers for catalogs with write-ahead logging.
+2. Add the readers: a pool on catalogs with write-ahead logging, and the
+   read-write lock on catalogs with the rollback journal.
 3. Move each job's own connection to `read_blocking` and `write_blocking`.
 4. Split `psf_stacking::db::Database` by subject, then move each domain's SQL
    behind the handles.
