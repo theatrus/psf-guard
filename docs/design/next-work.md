@@ -945,13 +945,12 @@ Started on 2026-12-19:
   reject removal carry typed ids. Stored tombstones keep `i64`, since a
   damaged catalog can hold an id beyond `i32`;
   `RestoredFrame::as_removed` converts one for cache cleanup.
+- Flat-group light angles and `PixelSolves` take `ImageId`.
 - Next:
   - The stacking engine (`psf_stacking::stacking`, `workspace`) still
     takes `i32`: `PreparedFrame.target_id` holds a panel number in
     Studio workspaces and `CheckpointIdentity.target_id` a group
     number. Its callers convert at that boundary.
-  - Flat-group lights (`calibration::flat_groups`, `PixelSolves`) use
-    `i32` image ids.
   - Director's night plans, schedule views and Target Scheduler levers
     keep `i64` ids, because `director-core`'s scheduler, which does not
     depend on psf-stacking, works in `i64`.

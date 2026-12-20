@@ -16,6 +16,7 @@
 
 use super::family_store::LightAngle;
 use super::lights::{half, AngleEpochs};
+use crate::ids::ImageId;
 use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::Path;
@@ -29,7 +30,7 @@ const MAX_CONVENTION_SCATTER_DEG: f64 = 1.0;
 /// One light's recorded angles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LightAngles {
-    pub id: i64,
+    pub id: ImageId,
     pub rig: String,
     pub at: i64,
     pub sky: Option<f64>,
@@ -61,7 +62,7 @@ pub fn light_angles(
     };
     let Ok(rows) = statement.query_map([], |row| {
         Ok((
-            row.get::<_, i64>(0)?,
+            row.get::<_, ImageId>(0)?,
             row.get::<_, Option<String>>(1)?,
             row.get::<_, i64>(2)?,
             row.get::<_, String>(3)?,
@@ -111,21 +112,21 @@ fn stamp(path: &Path) -> Option<String> {
 /// passes [`NoPixelSolves`].
 pub trait PixelSolves: Sync {
     /// The file a light's solve is kept in.
-    fn path(&self, cache: &Path, light: i32) -> std::path::PathBuf;
+    fn path(&self, cache: &Path, light: ImageId) -> std::path::PathBuf;
     /// The CD matrix of a light's solve, while the file it solved is
     /// unchanged. `None` when the light has no solve, or its file changed
     /// since.
-    fn cd(&self, cache: &Path, light: i32) -> Option<[[f64; 2]; 2]>;
+    fn cd(&self, cache: &Path, light: ImageId) -> Option<[[f64; 2]; 2]>;
 }
 
 /// No solves: every light's offset comes from its header alone.
 pub struct NoPixelSolves;
 
 impl PixelSolves for NoPixelSolves {
-    fn path(&self, cache: &Path, light: i32) -> std::path::PathBuf {
+    fn path(&self, cache: &Path, light: ImageId) -> std::path::PathBuf {
         cache.join("astrometry").join(format!("{light}.json"))
     }
-    fn cd(&self, _: &Path, _: i32) -> Option<[[f64; 2]; 2]> {
+    fn cd(&self, _: &Path, _: ImageId) -> Option<[[f64; 2]; 2]> {
         None
     }
 }
@@ -138,17 +139,14 @@ pub fn solved_angles(
     cache: Option<&Path>,
     solves: &dyn PixelSolves,
     lights: &[LightAngles],
-    known: &HashMap<i64, LightAngle>,
-) -> HashMap<i64, (f64, String)> {
+    known: &HashMap<ImageId, LightAngle>,
+) -> HashMap<ImageId, (f64, String)> {
     let mut out = HashMap::new();
     let Some(cache) = cache.filter(|cache| cache.join("astrometry").is_dir()) else {
         return out;
     };
     for light in lights {
-        let Ok(id) = i32::try_from(light.id) else {
-            continue;
-        };
-        let Some(stamp) = stamp(&solves.path(cache, id)) else {
+        let Some(stamp) = stamp(&solves.path(cache, light.id)) else {
             continue;
         };
         if let Some(row) = known.get(&light.id)
@@ -159,7 +157,7 @@ pub fn solved_angles(
             }
             continue;
         }
-        if let Some(cd) = solves.cd(cache, id) {
+        if let Some(cd) = solves.cd(cache, light.id) {
             out.insert(light.id, (position_angle(&cd), stamp));
         }
     }
@@ -177,7 +175,10 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 /// Each light's sky − mechanical offset, modulo a half turn, by rig: from
 /// PSF Guard's solve where the rig's solves agree with N.I.N.A. on a
 /// convention, else from N.I.N.A.'s sky angle.
-pub fn offsets(lights: &[LightAngles], solved: &HashMap<i64, (f64, String)>) -> Vec<LightAngle> {
+pub fn offsets(
+    lights: &[LightAngles],
+    solved: &HashMap<ImageId, (f64, String)>,
+) -> Vec<LightAngle> {
     // Per rig, how a solve's angle reads in N.I.N.A.'s terms: a constant
     // turn, with the solve's sense of rotation either way.
     let mut conventions: HashMap<&str, (f64, f64)> = HashMap::new();
@@ -245,7 +246,7 @@ pub fn gather(
 ) -> anyhow::Result<usize> {
     super::family_store::add_table(conn)?;
     let lights = light_angles(conn, rig_of);
-    let known: HashMap<i64, LightAngle> = super::family_store::load_angles(conn)?
+    let known: HashMap<ImageId, LightAngle> = super::family_store::load_angles(conn)?
         .into_iter()
         .map(|angle| (angle.light_id, angle))
         .collect();
@@ -267,9 +268,9 @@ pub fn epochs(angles: &[LightAngle]) -> AngleEpochs {
 mod tests {
     use super::*;
 
-    fn light(id: i64, at: i64, sky: f64, mechanical: f64) -> LightAngles {
+    fn light(id: i32, at: i64, sky: f64, mechanical: f64) -> LightAngles {
         LightAngles {
-            id,
+            id: ImageId(id),
             rig: "rig".into(),
             at,
             sky: Some(sky),
@@ -296,18 +297,31 @@ mod tests {
         // turned by 90°. The seventh has only a solve, and it says the
         // rotator re-homed though N.I.N.A. did not notice.
         let mut lights: Vec<LightAngles> = (0..6)
-            .map(|i| light(i, i * 10, 100.0 + i as f64, 20.0 + i as f64))
+            .map(|i| {
+                light(
+                    i,
+                    i64::from(i) * 10,
+                    100.0 + f64::from(i),
+                    20.0 + f64::from(i),
+                )
+            })
             .collect();
-        let mut solved: HashMap<i64, (f64, String)> = (0..6)
+        let mut solved: HashMap<ImageId, (f64, String)> = (0..6)
             .map(|i| {
                 (
-                    i,
-                    ((90.0 - (100.0 + i as f64)).rem_euclid(360.0), "s".into()),
+                    ImageId(i),
+                    (
+                        (90.0 - (100.0 + f64::from(i))).rem_euclid(360.0),
+                        "s".into(),
+                    ),
                 )
             })
             .collect();
         lights.push(light(6, 1000, 100.0, 20.0));
-        solved.insert(6, ((90.0 - 115.0f64).rem_euclid(360.0), "s".into()));
+        solved.insert(
+            ImageId(6),
+            ((90.0 - 115.0f64).rem_euclid(360.0), "s".into()),
+        );
         let offsets = offsets(&lights, &solved);
         assert!(offsets.iter().all(|angle| angle.solved));
         let epochs = epochs(&offsets);
@@ -321,17 +335,17 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(temp.path().join("astrometry")).unwrap();
         // A file that is not a solve: read, it counts for nothing.
-        let path = NoPixelSolves.path(temp.path(), 7);
+        let path = NoPixelSolves.path(temp.path(), ImageId(7));
         std::fs::write(&path, "{}").unwrap();
         let lights = vec![light(7, 0, 100.0, 20.0)];
         assert!(
             solved_angles(Some(temp.path()), &NoPixelSolves, &lights, &HashMap::new()).is_empty()
         );
         // Known under its stamp: the stored angle stands, nothing is read.
-        let known: HashMap<i64, LightAngle> = [(
-            7,
+        let known: HashMap<ImageId, LightAngle> = [(
+            ImageId(7),
             LightAngle {
-                light_id: 7,
+                light_id: ImageId(7),
                 rig: "rig".into(),
                 at: 0,
                 offset: 80.0,
@@ -342,7 +356,7 @@ mod tests {
         )]
         .into();
         let solved = solved_angles(Some(temp.path()), &NoPixelSolves, &lights, &known);
-        assert_eq!(solved[&7].0, 12.5);
+        assert_eq!(solved[&ImageId(7)].0, 12.5);
         // No cache folder: nothing at all.
         assert!(solved_angles(None, &NoPixelSolves, &lights, &known).is_empty());
     }

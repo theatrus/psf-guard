@@ -2085,12 +2085,12 @@ pub fn persisted_analysis_path(cache_dir: &Path, image_id: ImageId) -> PathBuf {
 pub struct CachedPixelSolves;
 
 impl psf_stacking::calibration::flat_groups::epochs::PixelSolves for CachedPixelSolves {
-    fn path(&self, cache: &Path, light: i32) -> PathBuf {
-        persisted_analysis_path(cache, ImageId(light))
+    fn path(&self, cache: &Path, light: ImageId) -> PathBuf {
+        persisted_analysis_path(cache, light)
     }
 
-    fn cd(&self, cache: &Path, light: i32) -> Option<[[f64; 2]; 2]> {
-        persisted_current_pixel_analysis(cache, ImageId(light))?
+    fn cd(&self, cache: &Path, light: ImageId) -> Option<[[f64; 2]; 2]> {
+        persisted_current_pixel_analysis(cache, light)?
             .solution
             .map(|solution| solution.wcs.cd)
     }
