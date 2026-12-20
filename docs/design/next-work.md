@@ -42,7 +42,7 @@ measured on `main` that day.
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
 | 13 | [One function for each command](#one-function-for-each-command) | Done (2026-12-16) |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Done (2026-12-16) |
-| 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Design proposed (2026-12-20) in [database-access.md](database-access.md); waits for review before building |
+| 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Steps 1 and 2 built (2026-12-20): handlers read and write off the async threads, and reads share read-only connections; see [database-access.md](database-access.md). Steps 3 and 4 remain |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; texts from Seiza and SQLite are still read |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Done (2026-12-16) |
 | 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Done (2026-12-15), except dividing the `settings` and `stacks` folders further |

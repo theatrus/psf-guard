@@ -138,6 +138,11 @@
   [Choose a smaller or a bigger set of Gaia DR4 catalogs](../../studio/README.md#choose-a-smaller-or-a-bigger-set-of-gaia-dr4-catalogs).
 - Images and Sequence scroll more smoothly in Safari and the macOS app,
   most of all with simplified cards.
+- Pages that read the same catalog no longer wait for each other, and a
+  page no longer waits while a grade or another change is saved to a
+  catalog on a local disk. On a catalog on a network share, a grade waits
+  only for the reads already running, and pages opened after it wait for
+  the grade.
 - PSF Studio can make a mask of a dust cloud or a nebula that is nearer or
   farther than a picture's main nebula, so you can process each one
   separately. Click **From depth** in the **Masks** section. Each depth
