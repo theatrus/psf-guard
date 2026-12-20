@@ -80,8 +80,7 @@ fn setup() -> (
     ));
     state.add_file_catalog(Arc::clone(&ctx));
     let image = {
-        let connection = ctx.catalog.db();
-        let connection = connection.lock().unwrap();
+        let connection = ctx.catalog.writer();
         Database::new(&connection)
             .get_images_by_ids(&[IMAGE_ID])
             .unwrap()

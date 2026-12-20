@@ -550,16 +550,16 @@ fn prepare_search(
             .iter()
             .map(|frame| ImageId::from(frame.image_id))
             .collect::<Vec<_>>();
-        let images = {
-            let conn = ctx.catalog().db();
-            let conn = conn.lock().map_err(AppError::db)?;
-            Database::new(&conn)
-                .get_images_by_ids(&ids)
-                .map_err(AppError::db)?
-                .into_iter()
-                .map(|image| (image.id, image))
-                .collect::<HashMap<_, _>>()
-        };
+        let images = ctx.catalog().read_blocking(|conn| {
+            Ok::<_, AppError>(
+                Database::new(conn)
+                    .get_images_by_ids(&ids)
+                    .map_err(AppError::db)?
+                    .into_iter()
+                    .map(|image| (image.id, image))
+                    .collect::<HashMap<_, _>>(),
+            )
+        })?;
         if images.len() != ids.len() {
             return Err(AppError::Conflict(
                 "One or more stack inputs are no longer in the database".into(),

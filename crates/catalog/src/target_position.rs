@@ -536,11 +536,9 @@ pub async fn move_target(
     let context = ctx.0.clone();
     let outcome = tokio::task::spawn_blocking(move || {
         let current = current_preview(&*context, target_id)?;
-        let applied = {
-            let conn = context.catalog().db();
-            let conn = conn.lock().map_err(AppError::db)?;
-            apply(&conn, current, &request)?
-        };
+        let applied = context
+            .catalog()
+            .write_blocking(|conn| apply(conn, current, &request))?;
         match applied {
             Some(outcome) => Ok::<_, AppError>(outcome),
             // The target moved while its solves were read.

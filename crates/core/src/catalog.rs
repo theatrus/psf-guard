@@ -56,16 +56,6 @@ impl Catalog {
         }
     }
 
-    /// Hand out the shared connection, first reopening it if the database
-    /// file has been replaced on disk since it was opened.
-    ///
-    /// Prefer [`Catalog::read`] and [`Catalog::write`], which run the work
-    /// off the async threads, or their blocking forms on a job's thread.
-    pub fn db(&self) -> Arc<Mutex<Connection>> {
-        self.store.ensure_fresh(&self.id, &self.database_path);
-        Arc::clone(&self.store.conn)
-    }
-
     /// Open the database file again whatever its identity, and clear what
     /// the reopen hooks clear.
     pub fn reopen(&self) {
@@ -123,6 +113,23 @@ impl Catalog {
     pub fn reader(&self) -> CatalogReader<'_> {
         self.store.ensure_fresh(&self.id, &self.database_path);
         self.store.reader(&self.database_path)
+    }
+
+    /// The writer held on this thread until dropped, for a few quick
+    /// statements where a closure does not fit, such as a test's setup.
+    /// Prefer [`Catalog::write_blocking`]. Every other write waits while it
+    /// is held, so hold it for no slow work.
+    pub fn writer(&self) -> CatalogWriter<'_> {
+        self.store.ensure_fresh(&self.id, &self.database_path);
+        self.store.writer()
+    }
+
+    /// A read connection when one is free at once, or `None`. For work that
+    /// skips a catalog rather than wait, such as a status line built on an
+    /// async thread. Use it only for a quick query.
+    pub fn try_reader(&self) -> Option<CatalogReader<'_>> {
+        self.store.ensure_fresh(&self.id, &self.database_path);
+        self.store.try_reader(&self.database_path)
     }
 
     /// Whether the catalog cannot be written, as on read-only storage.
@@ -311,6 +318,24 @@ impl Readers {
         }
     }
 
+    /// A free reader without waiting: an idle one, or a new one while fewer
+    /// than `limit` are open. `None` when every reader is in use.
+    fn try_take(&self, database_path: &str, nested: bool) -> Option<Reader<'_>> {
+        let mut state = lock_recover(&self.state);
+        if let Some(conn) = state.idle.pop() {
+            return Some(Reader {
+                readers: self,
+                conn: Some(conn),
+                generation: state.generation,
+            });
+        }
+        if state.open >= self.limit && !nested {
+            return None;
+        }
+        drop(state);
+        self.take(database_path, nested)
+    }
+
     /// Close the idle readers on the old file; the ones in use close when
     /// they come back.
     fn forget(&self) {
@@ -397,6 +422,27 @@ impl Drop for CatalogReader<'_> {
         {
             tracing::error!("could not end a catalog read's query-only setting: {error}");
         }
+    }
+}
+
+/// The catalog's writer, held by [`Catalog::writer`]. The connection is
+/// given back before the gate, as the fields drop in order.
+pub struct CatalogWriter<'a> {
+    conn: std::sync::MutexGuard<'a, Connection>,
+    _gate: Option<parking_lot::RwLockWriteGuard<'a, ()>>,
+    _held: HeldMark,
+}
+
+impl std::ops::Deref for CatalogWriter<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+impl std::ops::DerefMut for CatalogWriter<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.conn
     }
 }
 
@@ -582,23 +628,7 @@ impl CatalogStore {
         f: impl FnOnce(&mut Connection) -> Result<T, E>,
     ) -> Result<T, E> {
         self.ensure_fresh(id, database_path);
-        let result = {
-            let held = Held::of(self);
-            assert!(
-                held.writes == 0,
-                "a write inside a write on the same catalog would wait for itself"
-            );
-            let rollback = self.rollback_journal.load(Ordering::Acquire);
-            if rollback && held.reads > 0 {
-                tracing::warn!(
-                    "a write inside a read on a rollback-journal catalog; SQLite's busy timeout orders it"
-                );
-            }
-            let _gate = (rollback && held.reads == 0).then(|| self.gate.write());
-            let mut conn = lock_recover(&self.conn);
-            let _held = HeldMark::write(self);
-            f(&mut conn)
-        };
+        let result = f(&mut self.writer());
         if let Err(error) = &result
             && error.is_corruption()
         {
@@ -606,6 +636,29 @@ impl CatalogStore {
             self.reopen(id, database_path);
         }
         result
+    }
+
+    /// The writer on this thread, held until dropped. On the rollback
+    /// journal it holds the gate exclusively, unless this thread already
+    /// reads, when SQLite's busy timeout orders the write instead.
+    fn writer(&self) -> CatalogWriter<'_> {
+        let held = Held::of(self);
+        assert!(
+            held.writes == 0,
+            "a write inside a write on the same catalog would wait for itself"
+        );
+        let rollback = self.rollback_journal.load(Ordering::Acquire);
+        if rollback && held.reads > 0 {
+            tracing::warn!(
+                "a write inside a read on a rollback-journal catalog; SQLite's busy timeout orders it"
+            );
+        }
+        let gate = (rollback && held.reads == 0).then(|| self.gate.write());
+        CatalogWriter {
+            conn: lock_recover(&self.conn),
+            _gate: gate,
+            _held: HeldMark::write(self),
+        }
     }
 
     /// A reader on this thread, held until dropped: a pooled read-only
@@ -646,6 +699,42 @@ impl CatalogStore {
             _gate: None,
             _held: HeldMark::read(self),
         }
+    }
+
+    /// [`Self::reader`] when one is free at once; `None` when the read would
+    /// wait for a reader, the gate or the writer.
+    fn try_reader(&self, database_path: &str) -> Option<CatalogReader<'_>> {
+        let held = Held::of(self);
+        let nested = held.reads > 0;
+        if self.readers.limit > 0 {
+            let reader = self.readers.try_take(database_path, nested)?;
+            let gate = if self.rollback_journal.load(Ordering::Acquire) && held.writes == 0 {
+                Some(if nested {
+                    self.gate.try_read_recursive()?
+                } else {
+                    self.gate.try_read()?
+                })
+            } else {
+                None
+            };
+            return Some(CatalogReader {
+                conn: ReadConnection::Pooled(reader),
+                _gate: gate,
+                _held: HeldMark::read(self),
+            });
+        }
+        if held.writes > 0 {
+            return None;
+        }
+        let conn = self.conn.try_lock().ok()?;
+        if let Err(error) = conn.pragma_update(None, "query_only", true) {
+            tracing::warn!("could not make a catalog read query-only: {error}");
+        }
+        Some(CatalogReader {
+            conn: ReadConnection::Writer(conn),
+            _gate: None,
+            _held: HeldMark::read(self),
+        })
     }
 
     /// Swap in `new_conn` and run the reopen hooks while it is locked. The
@@ -1205,6 +1294,30 @@ mod tests {
         assert_eq!(inner, 0);
         // The extra reader closed when it came back.
         assert_eq!(lock_recover(&catalog.store.readers.state).open, 1);
+    }
+
+    #[test]
+    fn a_try_read_skips_a_busy_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "WAL", 1);
+        let held = std::thread::scope(|scope| {
+            let (taken, take) = std::sync::mpsc::channel();
+            let (release, wait) = std::sync::mpsc::channel::<()>();
+            let catalog = &catalog;
+            let holder = scope.spawn(move || {
+                let reader = catalog.reader();
+                taken.send(()).unwrap();
+                wait.recv().unwrap();
+                drop(reader);
+            });
+            take.recv().unwrap();
+            let busy = catalog.try_reader().is_none();
+            release.send(()).unwrap();
+            holder.join().unwrap();
+            busy
+        });
+        assert!(held, "the only reader was in use");
+        assert!(catalog.try_reader().is_some(), "the reader came back");
     }
 
     #[test]

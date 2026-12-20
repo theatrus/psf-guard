@@ -248,8 +248,8 @@ async fn http_routes_enforce_token_scope_sync_grant_management_and_echo_origin()
     .await;
     assert_eq!(status, StatusCode::OK, "{result}");
     assert_eq!(result["data"]["acknowledged"], 1);
-    let conn = state.get_database(&DatabaseId::from("test")).unwrap().db();
-    let conn = conn.lock().unwrap();
+    let test = state.get_database(&DatabaseId::from("test")).unwrap();
+    let conn = test.reader();
     assert_eq!(
         conn.query_row("SELECT COUNT(*) FROM flathistory", [], |row| row
             .get::<_, i64>(0))
@@ -257,6 +257,6 @@ async fn http_routes_enforce_token_scope_sync_grant_management_and_echo_origin()
         1,
         "server must not delete native history"
     );
-    let other = state.get_database(&DatabaseId::from("other")).unwrap().db();
-    assert!(!history_table_exists(&other.lock().unwrap()));
+    let other = state.get_database(&DatabaseId::from("other")).unwrap();
+    assert!(!history_table_exists(&other.writer()));
 }

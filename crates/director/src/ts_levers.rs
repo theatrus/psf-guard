@@ -355,90 +355,90 @@ fn write(context: &dyn Catalog, changes: &TsChanges) -> Result<Saved, Error> {
     };
     // Immediate: each reads before it writes, and such a transaction cannot
     // wait for another connection's write lock. Target Scheduler's first,
-    // so a wait for N.I.N.A. does not hold the catalog's connection.
+    // so a wait for N.I.N.A. does not hold the catalog's writer.
     let source_tx = source
         .as_mut()
         .map(|connection| connection.transaction_with_behavior(TransactionBehavior::Immediate))
         .transpose()
         .map_err(source_error)?;
-    let connection = context.catalog().db();
-    let mut catalog = connection.lock().map_err(|_| Error::Internal)?;
-    let catalog_tx = catalog
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(store_error)?;
     let reported = psf_guard_sync::sync_plugin::reported_profile(&context.catalog().id);
-    let profile = super::activation::resolve_profile(&catalog_tx, reported.as_deref())
-        .map_err(store_error)?
-        .ok_or_else(|| Error::Changed("The rig's database has no N.I.N.A. profile.".into()))?;
-    for change in &changes.projects {
-        let (guid, name): (Option<String>, String) = catalog_tx
-            .query_row(
-                &format!("SELECT guid, name FROM project WHERE Id = ?1 AND profileId IN (?2,'{WAITING}')"),
-                params![change.project_id, profile],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
+    context.catalog().write_blocking(|catalog| -> Result<(), Error> {
+        let catalog_tx = catalog
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(store_error)?;
+        let profile = super::activation::resolve_profile(&catalog_tx, reported.as_deref())
             .map_err(store_error)?
-            .ok_or_else(|| {
-                Error::Changed(format!(
-                    "Project {} is no longer in the rig's database.",
-                    change.project_id
-                ))
-            })?;
-        let was = change.was.ok_or(Error::Invalid)?;
-        update_project(
-            &catalog_tx,
-            Row::Id(change.project_id),
-            &profile,
-            change,
-            was,
-        )
-        .map_err(store_error)?
-        .ok_or_else(|| changed(&name, Where::Catalog))?;
-        if let Some(tx) = &source_tx {
-            let guid = named(guid, &name)?;
-            update_project(tx, Row::Guid(&guid), &profile, change, was)
-                .map_err(source_error)?
-                .ok_or_else(|| changed(&name, Where::Source))?;
-        }
-    }
-    for change in &changes.targets {
-        let (guid, name): (Option<String>, String) = catalog_tx
-            .query_row(
-                &format!(
-                    "SELECT t.guid, t.name FROM target t JOIN project p ON p.Id = t.projectid
-                 WHERE t.Id = ?1 AND p.profileId IN (?2,'{WAITING}')"
-                ),
-                params![change.target_id, profile],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+            .ok_or_else(|| Error::Changed("The rig's database has no N.I.N.A. profile.".into()))?;
+        for change in &changes.projects {
+            let (guid, name): (Option<String>, String) = catalog_tx
+                .query_row(
+                    &format!("SELECT guid, name FROM project WHERE Id = ?1 AND profileId IN (?2,'{WAITING}')"),
+                    params![change.project_id, profile],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(store_error)?
+                .ok_or_else(|| {
+                    Error::Changed(format!(
+                        "Project {} is no longer in the rig's database.",
+                        change.project_id
+                    ))
+                })?;
+            let was = change.was.ok_or(Error::Invalid)?;
+            update_project(
+                &catalog_tx,
+                Row::Id(change.project_id),
+                &profile,
+                change,
+                was,
             )
-            .optional()
             .map_err(store_error)?
-            .ok_or_else(|| {
-                Error::Changed(format!(
-                    "Target {} is no longer in the rig's database.",
-                    change.target_id
-                ))
-            })?;
-        let was = change.was_active.ok_or(Error::Invalid)?;
-        update_target(
-            &catalog_tx,
-            Row::Id(change.target_id),
-            &profile,
-            change.active,
-            was,
-        )
-        .map_err(store_error)?
-        .ok_or_else(|| changed(&name, Where::Catalog))?;
-        if let Some(tx) = &source_tx {
-            let guid = named(guid, &name)?;
-            update_target(tx, Row::Guid(&guid), &profile, change.active, was)
-                .map_err(source_error)?
-                .ok_or_else(|| changed(&name, Where::Source))?;
+            .ok_or_else(|| changed(&name, Where::Catalog))?;
+            if let Some(tx) = &source_tx {
+                let guid = named(guid, &name)?;
+                update_project(tx, Row::Guid(&guid), &profile, change, was)
+                    .map_err(source_error)?
+                    .ok_or_else(|| changed(&name, Where::Source))?;
+            }
         }
-    }
-    catalog_tx.commit().map_err(store_error)?;
-    drop(catalog);
+        for change in &changes.targets {
+            let (guid, name): (Option<String>, String) = catalog_tx
+                .query_row(
+                    &format!(
+                        "SELECT t.guid, t.name FROM target t JOIN project p ON p.Id = t.projectid
+                     WHERE t.Id = ?1 AND p.profileId IN (?2,'{WAITING}')"
+                    ),
+                    params![change.target_id, profile],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(store_error)?
+                .ok_or_else(|| {
+                    Error::Changed(format!(
+                        "Target {} is no longer in the rig's database.",
+                        change.target_id
+                    ))
+                })?;
+            let was = change.was_active.ok_or(Error::Invalid)?;
+            update_target(
+                &catalog_tx,
+                Row::Id(change.target_id),
+                &profile,
+                change.active,
+                was,
+            )
+            .map_err(store_error)?
+            .ok_or_else(|| changed(&name, Where::Catalog))?;
+            if let Some(tx) = &source_tx {
+                let guid = named(guid, &name)?;
+                update_target(tx, Row::Guid(&guid), &profile, change.active, was)
+                    .map_err(source_error)?
+                    .ok_or_else(|| changed(&name, Where::Source))?;
+            }
+        }
+        catalog_tx.commit().map_err(store_error)?;
+        Ok(())
+    })?;
     let mut files = vec![context.catalog().database_path.clone()];
     if let (Some(tx), Some(sync)) = (source_tx, &context.ts_sync()) {
         tx.commit().map_err(|error| {

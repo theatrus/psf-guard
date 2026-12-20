@@ -161,11 +161,10 @@ pub fn own_file_is_calibrated(
     let Some(guid) = image.guid.as_deref() else {
         return false;
     };
-    let connection = ctx.catalog().db();
-    let Ok(connection) = connection.lock() else {
-        return false;
-    };
-    psf_guard_frames::frame_derivatives::derivatives_for_light(&connection, guid)
+    ctx.catalog()
+        .read_blocking(|connection| {
+            psf_guard_frames::frame_derivatives::derivatives_for_light(connection, guid)
+        })
         .is_ok_and(|records| records.iter().any(|record| record.primary_source))
 }
 
@@ -175,11 +174,12 @@ pub fn calibrated_copy_for_scan(
     image: &psf_stacking::models::AcquiredImage,
 ) -> Option<ResolvedCopy> {
     let guid = image.guid.as_deref()?;
-    let mut records = {
-        let connection = ctx.catalog().db();
-        let connection = connection.lock().ok()?;
-        psf_guard_frames::frame_derivatives::derivatives_for_light(&connection, guid).ok()?
-    };
+    let mut records = ctx
+        .catalog()
+        .read_blocking(|connection| {
+            psf_guard_frames::frame_derivatives::derivatives_for_light(connection, guid)
+        })
+        .ok()?;
     records.retain(|record| {
         record.kind == psf_studio_core::image_io::FrameKind::Calibrated && !record.primary_source
     });
@@ -218,10 +218,8 @@ pub fn scan_target<H: CatalogHost>(
     // One target's rows, read on the runner thread; the request that queued
     // the scan does not wait for them.
     let (candidates, mapped_sources) =
-        {
-            let conn = ctx.catalog().db();
-            let conn = conn.lock().map_err(AppError::db)?;
-            let db = Database::new(&conn);
+        ctx.catalog().read_blocking(|conn| {
+            let db = Database::new(conn);
 
             let targets = db
                 .get_targets_by_ids(&[req.target_id])
@@ -235,7 +233,7 @@ pub fn scan_target<H: CatalogHost>(
                 .query_images_scoped(None, None, Some(req.target_id), None, 0)
                 .map_err(AppError::db)?;
 
-            let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
+            let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(conn)
                 .map_err(AppError::db)?;
             let mut candidates = Vec::new();
             for (img, _, _) in all_images.into_iter().filter(|(img, _, _)| {
@@ -245,17 +243,17 @@ pub fn scan_target<H: CatalogHost>(
                     })
             }) {
                 let expected = resolver
-                    .expected_for_grading(&conn, &img)
+                    .expected_for_grading(conn, &img)
                     .map_err(AppError::db)?;
                 candidates.push((img, target_name.clone(), expected));
             }
             let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
-                &conn,
+                conn,
                 &ctx.catalog().image_dir_paths,
                 candidates.iter().map(|(image, _, _)| image),
             )?;
-            (candidates, mapped_sources)
-        };
+            Ok::<_, AppError>((candidates, mapped_sources))
+        })?;
 
     // Keep the union of spatial, astrometry, and satellite work. One side may
     // already be cached while another still needs computation.

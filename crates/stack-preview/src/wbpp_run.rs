@@ -618,12 +618,9 @@ fn publish_and_record(
         && let Some(project_id) = project_id
         && let Ok(name) = publish_folder_name(folder)
     {
-        let conn = ctx.catalog().db();
-        if let Ok(mut conn) = conn.lock()
-            && let Err(error) = psf_guard_core::exposure_groups::remember_process_folder(
-                &mut conn, project_id, &name,
-            )
-        {
+        if let Err(error) = ctx.catalog().write_blocking(|conn| {
+            psf_guard_core::exposure_groups::remember_process_folder(conn, project_id, &name)
+        }) {
             tracing::warn!("remembering the process folder for project {project_id}: {error:?}");
         }
     }
@@ -1149,8 +1146,7 @@ async fn prepare<H: StackHost>(
             let import_ctx = job_ctx.clone();
             let taken = tokio::task::spawn_blocking(move || {
                 let target = {
-                    let conn = import_ctx.catalog().db();
-                    let conn = conn.lock().map_err(|error| error.to_string())?;
+                    let conn = import_ctx.catalog().reader();
                     crate::wbpp_stacks::run_target(&conn, project_id, target_id)?
                 };
                 crate::wbpp_stacks::import_masters(&import_ctx, project_id, target, &import_output)
@@ -1879,8 +1875,7 @@ pub async fn import_wbpp_stacks<H: StackHost>(
     tokio::task::spawn_blocking(move || {
         let _protected = protected;
         let target = {
-            let conn = ctx.catalog().db();
-            let conn = conn.lock().map_err(|error| error.to_string())?;
+            let conn = ctx.catalog().reader();
             crate::wbpp_stacks::run_target(&conn, project_id, target_id)?
         };
         crate::wbpp_stacks::import_masters(&ctx, project_id, target, &output_dir)

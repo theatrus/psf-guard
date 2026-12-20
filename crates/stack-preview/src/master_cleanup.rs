@@ -446,8 +446,7 @@ mod tests {
         let frame = images.join("dark-001.fits");
         std::fs::write(&frame, "frame").unwrap();
         {
-            let connection = ctx.db();
-            let connection = connection.lock().unwrap();
+            let connection = ctx.writer();
             calibration::ensure_schema(&connection).unwrap();
             connection
                 .execute(

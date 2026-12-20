@@ -448,9 +448,7 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
         assert_eq!(whole_group.total_candidates, 2);
     }
     {
-        let db = ctx.db();
-        db.lock()
-            .unwrap()
+        ctx.writer()
             .execute(
                 "UPDATE psf_guard_project_processing SET split_exposure_groups=0, split_chosen=1",
                 [],
@@ -2531,8 +2529,7 @@ async fn a_color_build_following_the_cards_records_them_and_goes_out_of_date_whe
     let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     // The latest stacks are read against the project's exposure groups.
     {
-        let db = ctx.db();
-        let conn = db.lock().unwrap();
+        let conn = ctx.writer();
         psf_stacking::ts_schema::apply_schema(&conn).unwrap();
         conn.execute_batch(
             "INSERT INTO project(Id,name,profileId,guid) VALUES(7,'Project','profile','project-7');
@@ -3646,8 +3643,7 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     let (state, ctx) = state_with_frames(directory.path());
     // The catalog is busy, so preparing cannot read it yet: queueing
     // still answers at once.
-    let db = ctx.db();
-    let busy = db.lock().unwrap();
+    let busy = ctx.writer();
     let job = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
@@ -3756,9 +3752,7 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
         StackJobState::Queued
     );
     // A frame is rejected while the build waits.
-    ctx.db()
-        .lock()
-        .unwrap()
+    ctx.writer()
         .execute(
             "UPDATE acquiredimage SET gradingStatus = 2 WHERE Id = 2",
             [],
@@ -3791,8 +3785,7 @@ async fn a_build_that_cannot_be_prepared_fails_with_why() {
     let (state, ctx) = state_with_frames(directory.path());
     // Holding the database keeps the runner from failing the build before
     // its first state is read (it did on macOS CI).
-    let db = ctx.db();
-    let busy = db.lock().unwrap();
+    let busy = ctx.writer();
     let job = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
@@ -3817,8 +3810,7 @@ async fn a_build_that_cannot_be_prepared_fails_with_why() {
 async fn a_build_stopped_while_it_is_prepared_queues_nothing() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = state_with_frames(directory.path());
-    let db = ctx.db();
-    let busy = db.lock().unwrap();
+    let busy = ctx.writer();
     let job = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
@@ -3895,8 +3887,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let registry = registry_dir.path().join("reg.json");
     let (before, ctx) = state_with_frames(directory.path());
     // The catalog is busy, so both clicks are still being prepared.
-    let db = ctx.db();
-    let busy = db.lock().unwrap();
+    let busy = ctx.writer();
     let channels_request = build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]);
     let single_request = build_request(vec![ImageId(1), ImageId(2)]);
     let split = build_set::queue_preparation(
@@ -3963,11 +3954,11 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     // The restart reads nothing: it puts each build back in its place,
     // under the id a page left open follows, while the catalog is busy.
     *after.registry.path.write().unwrap() = Some(registry.clone());
-    let after_db = after_ctx.db();
+    let after_catalog = after_ctx.catalog.clone();
     let (held, holding) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let holder = std::thread::spawn(move || {
-        let _busy = after_db.lock().unwrap();
+        let _busy = after_catalog.writer();
         held.send(()).unwrap();
         let _ = released.recv();
     });
@@ -4126,8 +4117,7 @@ fn a_stopped_build_is_queued_again_with_its_stopped_channels_waiting() {
 async fn a_persons_request_goes_ahead_of_an_automatic_one_still_being_prepared() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = state_with_frames(directory.path());
-    let db = ctx.db();
-    let busy = db.lock().unwrap();
+    let busy = ctx.writer();
     let asked = |automatic| build_set::Asked {
         project_id: ProjectId(1),
         what: build_set::What::Mono {
@@ -4305,8 +4295,7 @@ async fn a_composition_put_back_by_the_journal_keeps_its_id() {
 async fn a_stop_keeps_a_build_being_prepared_and_a_cancel_drops_it() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = state_with_frames(directory.path());
-    let db = ctx.db();
-    let busy = db.lock().unwrap();
+    let busy = ctx.writer();
     let request = build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]);
     let cancelled = build_set::queue_preparation(
         &state,

@@ -1614,18 +1614,14 @@ impl<S: StackHost> StackPreviewManager<S> {
         ctx: &dyn StackCatalog,
         job: &StackPreviewJob,
     ) -> Result<Vec<(LatestStackPreviewGroup, LatestStackPreviewGroup)>, String> {
-        let current = {
-            let db = ctx.catalog().db();
-            let conn = db.lock().map_err(|error| error.to_string())?;
-            ctx.exposure_groups(
-                &conn,
-                job.project_id,
-                job.groups
-                    .iter()
-                    .any(|group| group.target_id == StackTarget::mosaic(job.project_id)),
-            )
-            .map_err(|error| format!("Failed to load project exposure groups: {error:?}"))?
-        };
+        let mosaic = job
+            .groups
+            .iter()
+            .any(|group| group.target_id == StackTarget::mosaic(job.project_id));
+        let current = ctx
+            .catalog()
+            .read_blocking(|conn| ctx.exposure_groups(conn, job.project_id, mosaic))
+            .map_err(|error| format!("Failed to load project exposure groups: {error:?}"))?;
         let _guard = self.latest_write.lock().unwrap();
         persist_latest_groups_with_exposures(
             ctx.catalog().stack_root.as_path(),
@@ -3006,15 +3002,7 @@ fn targets_by_id(conn: &rusqlite::Connection) -> rusqlite::Result<TargetsById> {
 }
 
 fn sweep_database<S: StackHost>(state: &S, ctx: &dyn StackCatalog) {
-    // The shared request connection is only borrowed when it is free.
-    let (live_projects, projects_of_targets): (
-        Option<std::collections::HashSet<i32>>,
-        Option<TargetsById>,
-    ) = {
-        let connection = ctx.catalog().db();
-        let Ok(connection) = connection.try_lock() else {
-            return;
-        };
+    let read = ctx.catalog().read_blocking(|connection| {
         let live = connection
             .prepare("SELECT Id FROM project")
             .and_then(|mut statement| {
@@ -3023,13 +3011,20 @@ fn sweep_database<S: StackHost>(state: &S, ctx: &dyn StackCatalog) {
                     .collect::<rusqlite::Result<_>>()
             })
             .ok();
-        let targets = targets_by_id(&connection)
+        let targets = targets_by_id(connection)
             .inspect_err(|error| {
                 tracing::warn!(db = %ctx.catalog().id.as_str(), "Could not read targets for the stack sweep: {error}")
             })
             .ok();
-        (live, targets)
+        Ok::<_, anyhow::Error>((live, targets))
+    });
+    let Ok((live_projects, projects_of_targets)) = read else {
+        return;
     };
+    let (live_projects, projects_of_targets): (
+        Option<std::collections::HashSet<i32>>,
+        Option<TargetsById>,
+    ) = (live_projects, projects_of_targets);
     // A build that finished while its target moved wrote to the old
     // project's index.
     let rehomed = projects_of_targets

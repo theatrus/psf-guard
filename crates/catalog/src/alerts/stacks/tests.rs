@@ -23,9 +23,7 @@ fn catalog() -> Catalog {
         .named("obs", "Observatory")
         .with_images(vec![temp.path().to_path_buf()]);
     ctx.catalog
-        .db()
-        .lock()
-        .unwrap()
+        .writer()
         .execute_batch(
             "INSERT INTO project (Id, profileId, name, isMosaic, flatsHandling)
                  VALUES (1, 'p', 'Autumn', 0, 0), (4, 'q', 'Spring', 0, 0);
@@ -40,9 +38,7 @@ impl Catalog {
     fn add_frame(&self, id: i32, project: i32, target: i32, captured: i64) {
         self.ctx
             .catalog
-            .db()
-            .lock()
-            .unwrap()
+            .writer()
             .execute(
                 "INSERT INTO acquiredimage
                     (Id, projectId, targetId, acquireddate, filtername, gradingStatus,

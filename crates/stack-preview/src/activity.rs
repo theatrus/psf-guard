@@ -218,18 +218,16 @@ pub(super) fn name_scheduled<S: StackHost>(
         .map(|(refresh, channels)| {
             let ctx = state.catalog(&refresh.database_id);
             let project_name = match (&ctx, refresh.project_id) {
-                // Not waiting for the shared connection: a busy one leaves
-                // the name out, and the row shows the project's number.
-                (Some(ctx), Some(project_id)) => {
-                    ctx.catalog().db().try_lock().ok().and_then(|conn| {
-                        conn.query_row(
-                            "SELECT name FROM project WHERE Id = ?1",
-                            [project_id],
-                            |row| row.get::<_, String>(0),
-                        )
-                        .ok()
-                    })
-                }
+                // Not waiting for a busy catalog: it leaves the name out,
+                // and the row shows the project's number.
+                (Some(ctx), Some(project_id)) => ctx.catalog().try_reader().and_then(|conn| {
+                    conn.query_row(
+                        "SELECT name FROM project WHERE Id = ?1",
+                        [project_id],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .ok()
+                }),
                 _ => None,
             };
             let waiting_for = refresh

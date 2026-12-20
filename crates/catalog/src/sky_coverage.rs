@@ -553,8 +553,7 @@ mod tests {
         };
         psf_stacking::calibration::note_light_rig(&conn, Some("home"), &light).unwrap();
         let ctx = psf_guard_stack_preview::test_host::TestCatalog::new_for_test(conn);
-        let shared = ctx.db();
-        let conn = shared.lock().unwrap();
+        let conn = ctx.writer();
 
         let first = cached_light_nights(&ctx.exposure_groups_cache, &conn, None).unwrap();
         assert_eq!(first.of_profile(Some("home")).source, NightSource::Site);
@@ -714,8 +713,7 @@ mod tests {
         let ctx = psf_guard_stack_preview::test_host::TestCatalog::new_for_test(
             rusqlite::Connection::open(&path).unwrap(),
         );
-        let db = ctx.db();
-        let conn = db.lock().unwrap();
+        let conn = ctx.writer();
         let first = cached_night_boundary(&ctx.exposure_groups_cache, &conn).unwrap();
         assert_eq!(first, catalog_night_boundary(&conn).unwrap());
         assert_eq!(

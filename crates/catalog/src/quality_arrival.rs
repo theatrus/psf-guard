@@ -279,8 +279,7 @@ mod tests {
         psf_stacking::ts_schema::create_fresh_db(&database).unwrap();
         let ctx = crate::test_host::TestFileCatalog::open(&database, &temp.path().join("cache"));
         {
-            let connection = ctx.catalog.db();
-            let connection = connection.lock().unwrap();
+            let connection = ctx.catalog.writer();
             connection
                 .execute_batch(
                     "INSERT INTO project (Id, profileId, name, isMosaic, flatsHandling)

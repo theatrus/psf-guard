@@ -733,10 +733,7 @@ fn stacked_projects(ctx: &dyn StackCatalog) -> Vec<ProjectId> {
 /// start stacking from nothing.
 fn projects_with_recent_frames(ctx: &dyn StackCatalog) -> Vec<ProjectId> {
     let since = new_channel_since();
-    let conn = ctx.catalog().db();
-    let Ok(conn) = conn.lock() else {
-        return Vec::new();
-    };
+    let conn = ctx.catalog().reader();
     // Any age takes frames with no capture date too, as the plan does.
     let query = match since {
         Some(_) => "SELECT DISTINCT projectId FROM acquiredimage WHERE acquireddate >= ?1",
@@ -1137,15 +1134,13 @@ fn plan_refresh_mode(
     if latest.groups.is_empty() && !build_new {
         return Ok(None);
     }
-    let (images, exposure_groups) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let images = Database::new(&conn)
+    let (images, exposure_groups) = ctx.catalog().read_blocking(|conn| {
+        let images = Database::new(conn)
             .get_images_by_project_id(project_id)
             .map_err(AppError::db)?;
-        let groups = ctx.exposure_groups(&conn, project_id, mosaic)?;
-        (images, groups)
-    };
+        let groups = ctx.exposure_groups(conn, project_id, mosaic)?;
+        Ok::<_, AppError>((images, groups))
+    })?;
     let key_of = |image: &AcquiredImage| StackChannelKey {
         target_id: StackTarget::new(project_id, image.target_id, mosaic),
         filter_name: image.filter_name.clone(),
@@ -1873,9 +1868,7 @@ mod tests {
 
         // A new R frame, and R is due to restack.
         {
-            let db = ctx.db();
-            db.lock()
-                .unwrap()
+            ctx.writer()
                 .execute("INSERT INTO acquiredimage(Id,projectId,targetId,gradingStatus,metadata,acquireddate,filtername)
                     VALUES(7,1,1,1,'{}',?1,'R')", [now])
                 .unwrap();

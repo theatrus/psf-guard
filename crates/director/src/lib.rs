@@ -578,6 +578,21 @@ impl From<StoreError> for Error {
     }
 }
 
+impl From<psf_guard_core::catalog::StoreFailure> for Error {
+    fn from(failure: psf_guard_core::catalog::StoreFailure) -> Self {
+        tracing::error!(%failure, "A catalog step failed");
+        Self::Internal
+    }
+}
+
+/// Director errors keep no SQLite error, so none reads as corruption; a
+/// replaced file is still found by its fingerprint.
+impl psf_guard_core::catalog::StoreError for Error {
+    fn is_corruption(&self) -> bool {
+        false
+    }
+}
+
 impl From<psf_guard_core::catalog_identity::Error> for Error {
     fn from(error: psf_guard_core::catalog_identity::Error) -> Self {
         use psf_guard_core::catalog_identity::Error as IdentityError;
