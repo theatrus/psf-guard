@@ -17,11 +17,9 @@ pub async fn get_project_mosaic(
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectMosaicResponse>>, AppError> {
-    let mosaic = {
-        let conn = ctx.db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        project_mosaic(&conn, project_id)?
-    };
+    let mosaic = ctx
+        .read(move |conn| project_mosaic(conn, project_id))
+        .await?;
     let Some(mut mosaic) = mosaic else {
         return Ok(Json(ApiResponse::success(ProjectMosaicResponse {
             mosaic: None,

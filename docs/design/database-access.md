@@ -1,9 +1,9 @@
-# How the server reaches a catalog (proposed)
+# How the server reaches a catalog
 
-This record proposes how the server, its jobs and the CLI open and use a
+This record describes how the server, its jobs and the CLI open and use a
 catalog's SQLite file. It is item 15 of the
-[next work](next-work.md#how-the-server-reaches-a-database). Nothing here is
-built yet.
+[next work](next-work.md#how-the-server-reaches-a-database). Steps 1 and 2
+of the [order of work](#order-of-work) are built; steps 3 and 4 are not.
 
 ## Who opens a catalog
 
@@ -159,6 +159,10 @@ behind the same handles.
 
 Each step is one pull request, and each leaves the server working.
 
+Steps 1 and 2 are built. A rollback-journal catalog's read-write lock is
+`parking_lot::RwLock`, so a read that arrives while a write waits goes
+after the write on every platform.
+
 1. Add `CatalogStore` with the writer only, and its functions. Move
    `Catalog::db()` callers to them, one crate at a time, until no handler
    locks a connection on an async thread. Concurrency does not change yet.
@@ -168,7 +172,17 @@ Each step is one pull request, and each leaves the server working.
 4. Split `psf_stacking::db::Database` by subject, then move each domain's SQL
    behind the handles.
 
-Remove `Catalog::db()` and `with_db` after step 3.
+Remove `Catalog::db()` after step 3. `with_db` is gone.
+
+The exposure groups cache compares revisions from SQLite's `data_version`
+and `total_changes`, which SQLite counts on each connection. With readers,
+the cache reads them on a read-only connection of its own, which sees every
+commit.
+
+A file renamed over a catalog that keeps write-ahead logging is read
+through the old file's `-wal` and `-shm`, which stay beside it. This
+happened with the single writer too, and needs its own fix: close every
+connection to the old file before opening the new one.
 
 ## How to check it
 

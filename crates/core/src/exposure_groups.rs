@@ -161,7 +161,8 @@ pub struct ProjectExposureGroups {
 }
 
 /// A catalog's state as SQLite counts writes: any commit, on this connection
-/// or another, changes it.
+/// or another, changes it. SQLite counts per connection, so two revisions
+/// compare only when read on one connection.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CatalogRevision {
     data_version: i64,
@@ -179,8 +180,33 @@ impl CatalogRevision {
     }
 }
 
+/// A read-only connection that only reads the catalog's revision, so
+/// reads on different connections compare revisions on one counter. It
+/// never writes, so every commit, from PSF Guard or another program,
+/// changes its count.
+struct Watch {
+    path: String,
+    conn: Option<Connection>,
+}
+
+impl Watch {
+    fn open(path: &str) -> Option<Connection> {
+        crate::scheduler_connection::open_scheduler_connection_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        )
+        .inspect_err(|error| {
+            tracing::warn!("could not open {path} to follow its changes: {error}");
+        })
+        .ok()
+    }
+}
+
 #[derive(Default)]
 pub struct ProjectExposureGroupsCache {
+    /// The connection revisions are read on, when the catalog reads on
+    /// more than one connection.
+    watch: Option<Watch>,
     entries: HashMap<(ProjectId, bool), (CatalogRevision, Arc<ProjectExposureGroups>)>,
     /// Where the catalog's nights split
     /// ([`cached_night_boundary`]), as of a revision.
@@ -199,12 +225,41 @@ pub struct ProjectExposureGroupsCache {
 }
 
 impl ProjectExposureGroupsCache {
-    /// A connection reopen starts a new data-version namespace. The caller
-    /// holds the connection mutex while clearing, before another read can run.
+    /// A cache for the catalog at `path` that reads revisions on a
+    /// connection of its own, for a catalog whose reads run on several
+    /// connections.
+    pub fn watching(path: &str) -> Self {
+        Self {
+            watch: Some(Watch {
+                path: path.to_owned(),
+                conn: Watch::open(path),
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// The catalog's revision: on the watch connection when there is one,
+    /// otherwise on `conn`, the one connection the catalog reads on.
+    fn revision(&self, conn: &Connection) -> Result<CatalogRevision, AppError> {
+        match &self.watch {
+            Some(Watch {
+                conn: Some(watch), ..
+            }) => CatalogRevision::read(watch),
+            _ => CatalogRevision::read(conn),
+        }
+    }
+
+    /// Forget what the old file held after the catalog opens its file
+    /// again, and open the watch connection on the new file. The caller
+    /// holds the connection mutex while clearing, before another read can
+    /// run.
     pub fn clear(&mut self) {
         self.entries.clear();
         self.night_boundary = None;
         self.light_nights.clear();
+        if let Some(watch) = &mut self.watch {
+            watch.conn = Watch::open(&watch.path);
+        }
     }
 }
 
@@ -225,10 +280,10 @@ pub fn cached_groups(
     mosaic: bool,
 ) -> Result<Arc<ProjectExposureGroups>, AppError> {
     let key = (project_id, mosaic);
-    let revision = CatalogRevision::read(conn)?;
     let mut cache = cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let revision = cache.revision(conn)?;
     if let Some((cached_revision, groups)) = cache.entries.get(&key)
         && *cached_revision == revision
     {
@@ -237,7 +292,7 @@ pub fn cached_groups(
     let groups = Arc::new(load_groups(conn, project_id, mosaic)?);
     // A second connection may commit while the two read queries run. Do not
     // retain that raced result under a revision which never described it.
-    if CatalogRevision::read(conn)? == revision {
+    if cache.revision(conn)? == revision {
         cache.entries.insert(key, (revision, Arc::clone(&groups)));
     } else {
         cache.entries.remove(&key);
@@ -549,18 +604,17 @@ pub fn cached_night_boundary(
     cache: &Mutex<ProjectExposureGroupsCache>,
     conn: &rusqlite::Connection,
 ) -> Result<i64, psf_guard_api::error::AppError> {
-    let revision = CatalogRevision::read(conn)?;
     let mut cache = cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let revision = cache.revision(conn)?;
     if let Some((cached, boundary)) = cache.night_boundary
         && cached == revision
     {
         return Ok(boundary);
     }
     let boundary = psf_stacking::hosted::catalog_night_boundary(conn).unwrap_or(12 * 3_600);
-    cache.night_boundary =
-        (CatalogRevision::read(conn)? == revision).then_some((revision, boundary));
+    cache.night_boundary = (cache.revision(conn)? == revision).then_some((revision, boundary));
     Ok(boundary)
 }
 
@@ -575,27 +629,29 @@ pub fn cached_light_nights(
     view: Option<psf_stacking::calibration::LightNightSplit>,
 ) -> Result<std::sync::Arc<psf_stacking::calibration::LightNights>, psf_guard_api::error::AppError>
 {
-    let revision = CatalogRevision::read(conn)?;
     let rules = psf_stacking::calibration::rule_book().digest();
-    {
+    let revision = {
         let entries = cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let revision = entries.revision(conn)?;
         if let Some((cached, cached_rules, nights)) = entries.light_nights.get(&view)
             && *cached == revision
             && *cached_rules == rules
         {
             return Ok(std::sync::Arc::clone(nights));
         }
-    }
+        revision
+    };
     let catalog = cached_night_boundary(cache, conn)?;
     let nights = std::sync::Arc::new(psf_stacking::calibration::LightNights::load_with_catalog(
         conn, catalog, view,
     ));
-    if CatalogRevision::read(conn)? == revision {
-        cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    let mut entries = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if entries.revision(conn)? == revision {
+        entries
             .light_nights
             .insert(view, (revision, rules, std::sync::Arc::clone(&nights)));
     }

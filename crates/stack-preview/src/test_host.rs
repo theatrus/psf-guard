@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use psf_guard_api::error::AppError;
-use psf_guard_core::catalog::{Catalog, CatalogConnection, StudioHome};
+use psf_guard_core::catalog::{Catalog, CatalogStore, StudioHome};
 use psf_guard_core::compute::{Compute, InteractiveJobGuard};
 use psf_guard_core::exposure_groups::ProjectExposureGroupsCache;
 use psf_guard_core::host::{
@@ -399,7 +399,7 @@ impl TestCatalog {
             stack_root: root.clone(),
             calibration_root: root,
             studio_home: Default::default(),
-            connection: CatalogConnection::new(conn, ":memory:"),
+            store: CatalogStore::new(conn, ":memory:"),
         })
     }
 
@@ -421,7 +421,6 @@ impl TestCatalog {
             root.join(psf_stacking::calibration::flat_groups::CACHE_CATEGORY),
         );
         Ok(Self::with_catalog(Catalog {
-            id,
             name,
             image_dir_paths: image_dirs.iter().map(PathBuf::from).collect(),
             image_dirs,
@@ -429,7 +428,8 @@ impl TestCatalog {
             stack_root: root.clone(),
             calibration_root: root,
             studio_home: Default::default(),
-            connection: CatalogConnection::new(conn, &database_path),
+            store: CatalogStore::new(conn, &database_path),
+            id,
             database_path,
         }))
     }

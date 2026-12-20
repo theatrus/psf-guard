@@ -310,11 +310,9 @@ pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
 ) -> Result<Option<PathBuf>, AppError> {
     use psf_guard_sync::remote_upload::{resolve_mapped_light_file, MappedLightFile};
 
-    let mapping = {
-        let connection = ctx.catalog().db();
-        let connection = connection.lock().map_err(AppError::db)?;
-        resolve_mapped_light_file(&connection, canonical_roots, image)?
-    };
+    let mapping = ctx
+        .catalog()
+        .read_blocking(|conn| resolve_mapped_light_file(conn, canonical_roots, image))?;
     let MappedLightFile::Ready {
         path,
         sha256: expected_sha256,

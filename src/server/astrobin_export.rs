@@ -102,9 +102,11 @@ pub struct AstroBinFilterMapResponse {
     pub seen: Vec<SeenFilter>,
 }
 
-fn seen_filters(ctx: &DbContext, conn: &rusqlite::Connection) -> Result<Vec<SeenFilter>, AppError> {
-    let boundary =
-        psf_guard_core::exposure_groups::cached_night_boundary(&ctx.exposure_groups_cache, conn)?;
+fn seen_filters(
+    cache: &std::sync::Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>,
+    conn: &rusqlite::Connection,
+) -> Result<Vec<SeenFilter>, AppError> {
+    let boundary = psf_guard_core::exposure_groups::cached_night_boundary(cache, conn)?;
     psf_guard_import::astrobin::seen_filters(conn, boundary)
         .map_err(|error| AppError::InternalError(format!("reading filter names: {error:#}")))
 }
@@ -120,15 +122,18 @@ pub struct UpdateAstroBinFilterMapRequest {
 pub async fn get_astrobin_filters(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<AstroBinFilterMapResponse>>, AppError> {
-    let conn = ctx.db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let entries = psf_guard_import::astrobin::load_filter_entries(&conn)
-        .map_err(|error| AppError::InternalError(format!("reading the filter map: {error:#}")))?;
-    let seen = seen_filters(&ctx, &conn)?;
-    Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
-        entries,
-        seen,
-    })))
+    let cache = Arc::clone(&ctx.exposure_groups_cache);
+    ctx.read(move |conn| {
+        let entries = psf_guard_import::astrobin::load_filter_entries(conn).map_err(|error| {
+            AppError::InternalError(format!("reading the filter map: {error:#}"))
+        })?;
+        let seen = seen_filters(&cache, conn)?;
+        Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
+            entries,
+            seen,
+        })))
+    })
+    .await
 }
 
 /// `PUT /api/db/{db_id}/astrobin/filters` — replace the catalog's filter
@@ -138,15 +143,17 @@ pub async fn update_astrobin_filters(
     ctx: DbContext,
     Json(request): Json<UpdateAstroBinFilterMapRequest>,
 ) -> Result<Json<ApiResponse<AstroBinFilterMapResponse>>, AppError> {
-    let conn = ctx.db();
-    let mut conn = conn.lock().map_err(AppError::db)?;
-    let entries = psf_guard_import::astrobin::save_filter_entries(&mut conn, &request.entries)
-        .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
-    let seen = seen_filters(&ctx, &conn)?;
-    Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
-        entries,
-        seen,
-    })))
+    let cache = Arc::clone(&ctx.exposure_groups_cache);
+    ctx.write(move |conn| {
+        let entries = psf_guard_import::astrobin::save_filter_entries(conn, &request.entries)
+            .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
+        let seen = seen_filters(&cache, conn)?;
+        Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
+            entries,
+            seen,
+        })))
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]

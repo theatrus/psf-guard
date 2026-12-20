@@ -64,7 +64,8 @@ pub fn choose(conn: &Connection, path: &Path) -> Journal {
     }
 }
 
-fn current(conn: &Connection) -> Journal {
+/// The journal the catalog open on `conn` keeps.
+pub fn current(conn: &Connection) -> Journal {
     conn.query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0))
         .map(|mode| journal_of(&mode))
         .unwrap_or(Journal::Rollback)

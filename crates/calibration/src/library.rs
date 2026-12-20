@@ -15,20 +15,20 @@ use std::sync::Arc;
 pub async fn get_calibration_library(
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationLibrarySummary>>, AppError> {
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let summary = psf_stacking::calibration::library_summary(&conn).map_err(AppError::db)?;
+    let summary = ctx
+        .catalog()
+        .read(|conn| psf_stacking::calibration::library_summary(conn).map_err(AppError::db))
+        .await?;
     Ok(Json(ApiResponse::success(summary)))
 }
 
 pub async fn get_calibration_library_details(
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationLibraryDetails>>, AppError> {
-    let details = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        psf_stacking::calibration::library_details(&conn).map_err(AppError::db)?
-    };
+    let details = ctx
+        .catalog()
+        .read(|conn| psf_stacking::calibration::library_details(conn).map_err(AppError::db))
+        .await?;
     // A frame outside the database's folders reads as missing; see
     // `ReadableRoots`.
     let roots = crate::browser::ReadableRoots::of(&ctx);
@@ -51,13 +51,17 @@ pub async fn forget_calibration_frame<H: CalibrationHost>(
     ctx: RouteCatalog,
     Path((_db_id, frame_uuid)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationMutationOutcome>>, AppError> {
-    let conn = ctx.catalog().db();
-    let mut conn = conn.lock().map_err(AppError::db)?;
-    // Its rig, read before the row goes: its flat session is measured
-    // again, from the flats left.
-    let rigs = crate::flat_measure::rigs_of_frames(&conn, std::slice::from_ref(&frame_uuid));
-    let outcome =
-        psf_stacking::calibration::forget_frame(&mut conn, &frame_uuid).map_err(AppError::db)?;
+    let (rigs, outcome) = ctx
+        .catalog()
+        .write(move |conn| {
+            // Its rig, read before the row goes: its flat session is
+            // measured again, from the flats left.
+            let rigs = crate::flat_measure::rigs_of_frames(conn, std::slice::from_ref(&frame_uuid));
+            let outcome =
+                psf_stacking::calibration::forget_frame(conn, &frame_uuid).map_err(AppError::db)?;
+            Ok::<_, AppError>((rigs, outcome))
+        })
+        .await?;
     // A forgotten frame may have been a peer the others were judged by.
     crate::quality::request(&state, &ctx.catalog().key());
     crate::flat_measure::queue(
@@ -86,13 +90,17 @@ pub async fn forget_calibration_frames<H: CalibrationHost>(
     if request.frame_uuids.is_empty() {
         return Err(AppError::BadRequest("no frames given".into()));
     }
-    let conn = ctx.catalog().db();
-    let mut conn = conn.lock().map_err(AppError::db)?;
-    // Their rigs, read before the rows go: their flat sessions are
-    // measured again, from the flats left.
-    let rigs = crate::flat_measure::rigs_of_frames(&conn, &request.frame_uuids);
-    let outcome = psf_stacking::calibration::forget_frames(&mut conn, &request.frame_uuids)
-        .map_err(AppError::db)?;
+    let (rigs, outcome) = ctx
+        .catalog()
+        .write(move |conn| {
+            // Their rigs, read before the rows go: their flat sessions are
+            // measured again, from the flats left.
+            let rigs = crate::flat_measure::rigs_of_frames(conn, &request.frame_uuids);
+            let outcome = psf_stacking::calibration::forget_frames(conn, &request.frame_uuids)
+                .map_err(AppError::db)?;
+            Ok::<_, AppError>((rigs, outcome))
+        })
+        .await?;
     // A forgotten frame may have been a peer the others were judged by.
     crate::quality::request(&state, &ctx.catalog().key());
     crate::flat_measure::queue(
@@ -138,11 +146,13 @@ pub async fn set_calibration_validity<H: CalibrationHost>(
     if request.frame_uuids.is_empty() {
         return Err(AppError::BadRequest("no frames given".into()));
     }
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let updated =
-        psf_stacking::calibration::set_frames_validity(&conn, &request.frame_uuids, direction)
-            .map_err(|error| AppError::BadRequest(error.to_string()))?;
+    let updated = ctx
+        .catalog()
+        .write(move |conn| {
+            psf_stacking::calibration::set_frames_validity(conn, &request.frame_uuids, direction)
+                .map_err(|error| AppError::BadRequest(error.to_string()))
+        })
+        .await?;
     if updated == 0 {
         return Err(AppError::NotFound);
     }
@@ -172,7 +182,7 @@ pub async fn set_calibration_quality_override<H: CalibrationHost>(
     if request.frame_uuids.is_empty() {
         return Err(AppError::BadRequest("no frames named".into()));
     }
-    let updated = apply_quality_choice(&state, &ctx, &request.frame_uuids, choice)?;
+    let updated = apply_quality_choice(&state, &ctx, request.frame_uuids, choice).await?;
     Ok(Json(ApiResponse::success(SetCalibrationValidityResponse {
         updated,
     })))
@@ -195,16 +205,23 @@ pub fn quality_choice(
 /// Record one choice for `frame_uuids`, then queue what it changes: each
 /// project's calibration health, and the flat measurements of their rigs.
 /// Returns how many frames were updated.
-pub fn apply_quality_choice<H: CalibrationHost>(
+pub async fn apply_quality_choice<H: CalibrationHost>(
     state: &Arc<H>,
     ctx: &RouteCatalog,
-    frame_uuids: &[String],
+    frame_uuids: Vec<String>,
     choice: Option<psf_stacking::calibration::QualityOverride>,
 ) -> Result<usize, AppError> {
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let updated = psf_stacking::calibration::set_overrides(&conn, frame_uuids, choice)
-        .map_err(|error| AppError::BadRequest(error.to_string()))?;
+    let (updated, rigs) = ctx
+        .catalog()
+        .write(move |conn| {
+            let updated = psf_stacking::calibration::set_overrides(conn, &frame_uuids, choice)
+                .map_err(|error| AppError::BadRequest(error.to_string()))?;
+            Ok::<_, AppError>((
+                updated,
+                crate::flat_measure::rigs_of_frames(conn, &frame_uuids),
+            ))
+        })
+        .await?;
     if updated == 0 {
         return Err(AppError::NotFound);
     }
@@ -214,9 +231,7 @@ pub fn apply_quality_choice<H: CalibrationHost>(
     crate::flat_measure::queue(
         state,
         &ctx.catalog().key(),
-        psf_stacking::calibration::flat_groups::job::Scope::flats(
-            crate::flat_measure::rigs_of_frames(&conn, frame_uuids),
-        ),
+        psf_stacking::calibration::flat_groups::job::Scope::flats(rigs),
     );
     Ok(updated)
 }

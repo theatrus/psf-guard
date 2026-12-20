@@ -2062,26 +2062,32 @@ pub async fn get_latest_stack_previews<S: StackHost>(
     if latest.database_id != ctx.catalog().id.as_str() || latest.project_id != project_id {
         return Err(AppError::NotFound);
     }
-    let latest = current_project_latest_stacks(&ctx, project_id, latest)?;
-    let mut latest = latest.for_client();
-    // A one-shot-color stack's calibrated preview goes out of date with a
-    // new solve or Gaia catalog; a mono stack's never does.
-    for entry in &mut latest.groups {
-        let group = &mut entry.group;
-        group.color_calibration_outdated = preview_calibration_outdated(group, || {
-            osc_calibration_source(
-                state.as_ref(),
-                &ctx,
-                group.reference_image_id,
-                group.sky_orientation.clone(),
-                &fits_path(
-                    ctx.catalog().stack_root.as_path(),
-                    &entry.job_id,
-                    group.index,
-                ),
-            )
-        });
-    }
+    let catalog = ctx.stack_catalog();
+    let latest = tokio::task::spawn_blocking(move || {
+        let latest = current_project_latest_stacks(&*catalog, project_id, latest)?;
+        let mut latest = latest.for_client();
+        // A one-shot-color stack's calibrated preview goes out of date with a
+        // new solve or Gaia catalog; a mono stack's never does.
+        for entry in &mut latest.groups {
+            let group = &mut entry.group;
+            group.color_calibration_outdated = preview_calibration_outdated(group, || {
+                osc_calibration_source(
+                    state.as_ref(),
+                    &*catalog,
+                    group.reference_image_id,
+                    group.sky_orientation.clone(),
+                    &fits_path(
+                        catalog.catalog().stack_root.as_path(),
+                        &entry.job_id,
+                        group.index,
+                    ),
+                )
+            });
+        }
+        Ok::<_, AppError>(latest)
+    })
+    .await
+    .map_err(|error| AppError::InternalError(error.to_string()))??;
     Ok(Json(ApiResponse::success(latest)))
 }
 
@@ -2862,10 +2868,12 @@ pub(crate) fn current_project_latest_stacks(
     latest: LatestStackPreviews,
 ) -> Result<LatestStackPreviews, AppError> {
     let mut latest = current_latest_stacks(latest);
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let current = ctx.project_exposure_groups(&conn, project_id)?;
-    let mosaic_groups = ctx.exposure_groups(&conn, project_id, true)?;
+    let (current, mosaic_groups) = ctx.catalog().read_blocking(|conn| {
+        Ok::<_, AppError>((
+            ctx.project_exposure_groups(conn, project_id)?,
+            ctx.exposure_groups(conn, project_id, true)?,
+        ))
+    })?;
     latest.groups.retain(|entry| {
         group_matches_project_exposures(
             &entry.group,

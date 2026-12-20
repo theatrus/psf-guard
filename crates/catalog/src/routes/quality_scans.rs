@@ -43,11 +43,15 @@ pub async fn start_spatial_scan<H: CatalogHost>(
     // One indexed lookup, so a request for a target that is not there fails
     // at once; the runner reads the target's frames later.
     {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let found = Database::new(&conn)
-            .get_targets_by_ids(&[req.target_id])
-            .map_err(AppError::db)?;
+        let target_id = req.target_id;
+        let found = ctx
+            .catalog()
+            .read(move |conn| {
+                Database::new(conn)
+                    .get_targets_by_ids(&[target_id])
+                    .map_err(AppError::db)
+            })
+            .await?;
         if found.is_empty() {
             return Err(AppError::BadRequest(format!(
                 "Target {} not found",
@@ -77,13 +81,14 @@ pub async fn get_spatial_scan_progress<H: CatalogHost>(
 
     scan::ensure_loaded(ctx.spatial_metrics(), &ctx.catalog().cache_dir_path);
     let scope = if let Some(target_id) = query.target_id {
-        let images = {
-            let conn = ctx.catalog().db();
-            let conn = conn.lock().map_err(AppError::db)?;
-            Database::new(&conn)
-                .query_images_scoped(None, None, Some(target_id), None, 0)
-                .map_err(AppError::db)?
-        };
+        let images = ctx
+            .catalog()
+            .read(move |conn| {
+                Database::new(conn)
+                    .query_images_scoped(None, None, Some(target_id), None, 0)
+                    .map_err(AppError::db)
+            })
+            .await?;
         let mut total_frames = 0usize;
         let mut new_frames = 0usize;
         let mut outdated_frames = 0usize;

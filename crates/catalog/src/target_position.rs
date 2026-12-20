@@ -497,18 +497,15 @@ pub fn apply(
     }))
 }
 
-/// The current preview: the rows under the database lock, the solves after
-/// it.
+/// The current preview: the rows from the catalog, then the solves.
 fn current_preview(
     context: &dyn StackCatalog,
     target_id: TargetId,
 ) -> Result<TargetPositionPreview, AppError> {
-    let rows = {
-        let conn = context.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        read_rows(&conn, &context.catalog().image_dir_paths, target_id)?
-    }
-    .ok_or(AppError::NotFound)?;
+    let rows = context
+        .catalog()
+        .read_blocking(|conn| read_rows(conn, &context.catalog().image_dir_paths, target_id))?
+        .ok_or(AppError::NotFound)?;
     Ok(measure(
         rows,
         &context.catalog().cache_dir_path,

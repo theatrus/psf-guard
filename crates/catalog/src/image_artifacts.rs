@@ -233,14 +233,30 @@ pub fn rendered_artifact_mapping_revision<C: FileCatalog + ?Sized>(
     ctx: &C,
     image: &psf_stacking::models::AcquiredImage,
 ) -> Result<Option<String>, AppError> {
+    let catalog = ctx.catalog();
+    catalog.read_blocking(|conn| mapping_revision(conn, &catalog.image_dir_paths, image))
+}
+
+/// [`rendered_artifact_mapping_revision`], read on a blocking thread.
+pub async fn read_mapping_revision(
+    catalog: &psf_guard_core::catalog::Catalog,
+    image: &psf_stacking::models::AcquiredImage,
+) -> Result<Option<String>, AppError> {
+    let roots = catalog.image_dir_paths.clone();
+    let image = image.clone();
+    catalog
+        .read(move |conn| mapping_revision(conn, &roots, &image))
+        .await
+}
+
+fn mapping_revision(
+    conn: &rusqlite::Connection,
+    image_dirs: &[PathBuf],
+    image: &psf_stacking::models::AcquiredImage,
+) -> Result<Option<String>, AppError> {
     use psf_guard_sync::remote_upload::{resolve_mapped_light_file, MappedLightFile};
 
-    let mapping = {
-        let connection = ctx.catalog().db();
-        let connection = connection.lock().map_err(AppError::db)?;
-        resolve_mapped_light_file(&connection, &ctx.catalog().image_dir_paths, image)?
-    };
-    match mapping {
+    match resolve_mapped_light_file(conn, image_dirs, image)? {
         MappedLightFile::Absent => Ok(None),
         MappedLightFile::Invalid => Err(AppError::Conflict(
             "remote image provenance no longer matches this scheduler row".into(),

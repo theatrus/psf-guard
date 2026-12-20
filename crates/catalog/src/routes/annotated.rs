@@ -42,8 +42,8 @@ pub async fn get_annotated_image<H: PreviewHost>(
     let size = options.size.as_deref().unwrap_or("screen");
     let max_stars = options.max_stars.unwrap_or(1000) as usize;
 
-    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
-    let mapping_revision = rendered_artifact_mapping_revision(&*ctx.0, &image)?;
+    let (image, file_only, target_name) = read_image_meta(ctx.catalog(), image_id).await?;
+    let mapping_revision = read_mapping_revision(ctx.catalog(), &image).await?;
     let copy = resolve_copy_async(&ctx.0, &image, options.copy.as_deref()).await?;
     let cache_key = with_copy(
         annotated_cache_key(
@@ -212,22 +212,26 @@ pub async fn post_generation_status<H: PreviewHost>(
         HashMap<TargetId, String>,
         psf_guard_frames::remote_mappings::MappedLightSources,
     ) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
-        let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
-        let target_ids: Vec<TargetId> = images.iter().map(|i| i.target_id).collect();
-        let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
-        let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
-            &conn,
-            &ctx.catalog().image_dir_paths,
-            images.iter(),
-        )?;
-        (
-            images.into_iter().map(|i| (i.id, i)).collect(),
-            targets.into_iter().map(|t| (t.id, t.name)).collect(),
-            mapped_sources,
-        )
+        let ids = ids.clone();
+        let image_dirs = ctx.catalog().image_dir_paths.clone();
+        ctx.catalog()
+            .read(move |conn| {
+                let db = Database::new(conn);
+                let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
+                let target_ids: Vec<TargetId> = images.iter().map(|i| i.target_id).collect();
+                let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
+                let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
+                    conn,
+                    &image_dirs,
+                    images.iter(),
+                )?;
+                Ok::<_, AppError>((
+                    images.into_iter().map(|i| (i.id, i)).collect(),
+                    targets.into_iter().map(|t| (t.id, t.name)).collect(),
+                    mapped_sources,
+                ))
+            })
+            .await?
     };
 
     let delayed_probes = ctx
@@ -501,38 +505,7 @@ pub async fn get_psf_visualization(
     use seiza_stars::psf_fitting::PSFType;
 
     // Get image metadata from database
-    let (image, file_only, target_name) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
-
-        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
-
-        let image = images.into_iter().next().ok_or(AppError::NotFound)?;
-
-        // Get target name
-        let targets = db
-            .get_targets_by_ids(&[image.target_id])
-            .map_err(AppError::db)?;
-
-        let target = targets.into_iter().next().ok_or(AppError::NotFound)?;
-        let target_name = target.name.clone();
-
-        let metadata: serde_json::Value = serde_json::from_str(&image.metadata)
-            .map_err(|_| AppError::BadRequest("Invalid metadata".to_string()))?;
-
-        let filename = metadata["FileName"]
-            .as_str()
-            .ok_or_else(|| AppError::BadRequest("No filename in metadata".to_string()))?;
-
-        let file_only = filename
-            .split(&['\\', '/'][..])
-            .next_back()
-            .ok_or_else(|| AppError::BadRequest("Invalid filename format".to_string()))?
-            .to_string();
-
-        (image, file_only, target_name)
-    };
+    let (image, file_only, target_name) = read_image_meta(ctx.catalog(), image_id).await?;
 
     // Parse parameters
     let num_stars = options.num_stars.unwrap_or(9);

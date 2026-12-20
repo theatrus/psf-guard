@@ -507,18 +507,19 @@ pub async fn get_project_scheduler(
     ctx: RouteCatalog,
     Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectSchedulerResponse>>, AppError> {
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let mut project = project_details(&conn, project_id)
-        .map_err(AppError::db)?
-        .ok_or_else(|| AppError::BadRequest(format!("project {project_id} not found")))?;
-    project.exposure_templates =
-        templates_for_project(&conn, &project.profile_id, project_id).map_err(AppError::db)?;
-    project.targets = targets_for_project(&conn, project_id).map_err(AppError::db)?;
-    Ok(Json(ApiResponse::success(project)))
+    ctx.read(move |_, conn| {
+        let mut project = project_details(conn, project_id)
+            .map_err(AppError::db)?
+            .ok_or_else(|| AppError::BadRequest(format!("project {project_id} not found")))?;
+        project.exposure_templates =
+            templates_for_project(conn, &project.profile_id, project_id).map_err(AppError::db)?;
+        project.targets = targets_for_project(conn, project_id).map_err(AppError::db)?;
+        Ok(Json(ApiResponse::success(project)))
+    })
+    .await
 }
 
-pub fn update_project(
+pub async fn update_project(
     ctx: RouteCatalog,
     project_id: ProjectId,
     req: UpdateProjectRequest,
@@ -556,114 +557,115 @@ pub fn update_project(
             "time, window, filter switch, and dither values must not be negative".into(),
         ));
     }
-    let conn = ctx.catalog().db();
-    let mut conn = conn.lock().map_err(AppError::db)?;
-    if req.maximum_altitude.is_some() && !has_column(&conn, "project", "maximumAltitude") {
-        return Err(AppError::BadRequest(
-            "maximum altitude requires a newer Target Scheduler schema".into(),
-        ));
-    }
-    if req.is_mosaic.is_some() && !has_column(&conn, "project", "isMosaic") {
-        return Err(AppError::BadRequest(
-            "mosaic projects require a newer Target Scheduler schema".into(),
-        ));
-    }
-    if req.smart_exposure_order.is_some() && !has_column(&conn, "project", "smartexposureorder") {
-        return Err(AppError::BadRequest(
-            "smart exposure order requires a newer Target Scheduler schema".into(),
-        ));
-    }
-    if let Some(flats_handling) = req.flats_handling {
-        if !has_column(&conn, "project", "flatsHandling") {
+    ctx.write(move |_, conn| {
+        if req.maximum_altitude.is_some() && !has_column(conn, "project", "maximumAltitude") {
             return Err(AppError::BadRequest(
-                "flats handling requires a newer Target Scheduler schema".into(),
+                "maximum altitude requires a newer Target Scheduler schema".into(),
             ));
         }
-        // Valid values per Target Scheduler: 0 = off, 1..=7 = session
-        // cadence, 100 = target completion, 200 = immediate.
-        if !psf_guard_director_meta::preferences::FLATS_HANDLING_VALUES.contains(&flats_handling) {
+        if req.is_mosaic.is_some() && !has_column(conn, "project", "isMosaic") {
             return Err(AppError::BadRequest(
-                "flats handling must be 0 (off), 1, 2, 3, 5, 7, 10 or 14 days, 100 (target completion) or 200 (immediate flats only)".into(),
+                "mosaic projects require a newer Target Scheduler schema".into(),
             ));
         }
-    }
-    // Immediate: this reads before it writes, and such a transaction cannot
-    // wait for another connection's write lock (see SCHEDULER_BUSY_TIMEOUT).
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(AppError::db)?;
-    let exists = tx
-        .query_row("SELECT 1 FROM project WHERE Id = ?", [project_id], |_| {
-            Ok(())
-        })
-        .optional()
-        .map_err(AppError::db)?
-        .is_some();
-    if !exists {
-        return Err(AppError::BadRequest(format!(
-            "project {project_id} not found"
-        )));
-    }
-    tx.execute(
-        "UPDATE project SET
-            name = COALESCE(?1, name), description = COALESCE(?2, description),
-            state = COALESCE(?3, state), priority = COALESCE(?4, priority),
-            minimumtime = COALESCE(?5, minimumtime),
-            minimumaltitude = COALESCE(?6, minimumaltitude),
-            usecustomhorizon = COALESCE(?7, usecustomhorizon),
-            horizonoffset = COALESCE(?8, horizonoffset),
-            meridianwindow = COALESCE(?9, meridianwindow),
-            filterswitchfrequency = COALESCE(?10, filterswitchfrequency),
-            ditherevery = COALESCE(?11, ditherevery),
-            enablegrader = COALESCE(?12, enablegrader)
-         WHERE Id = ?13",
-        params![
-            req.name.as_deref().map(str::trim),
-            req.description,
-            req.state,
-            req.priority,
-            req.minimum_time,
-            req.minimum_altitude,
-            req.use_custom_horizon.map(i32::from),
-            req.horizon_offset,
-            req.meridian_window,
-            req.filter_switch_frequency,
-            req.dither_every,
-            req.enable_grader.map(i32::from),
-            project_id,
-        ],
-    )
-    .map_err(AppError::db)?;
-    if let Some(maximum_altitude) = req.maximum_altitude {
+        if req.smart_exposure_order.is_some() && !has_column(conn, "project", "smartexposureorder") {
+            return Err(AppError::BadRequest(
+                "smart exposure order requires a newer Target Scheduler schema".into(),
+            ));
+        }
+        if let Some(flats_handling) = req.flats_handling {
+            if !has_column(conn, "project", "flatsHandling") {
+                return Err(AppError::BadRequest(
+                    "flats handling requires a newer Target Scheduler schema".into(),
+                ));
+            }
+            // Valid values per Target Scheduler: 0 = off, 1..=7 = session
+            // cadence, 100 = target completion, 200 = immediate.
+            if !psf_guard_director_meta::preferences::FLATS_HANDLING_VALUES.contains(&flats_handling) {
+                return Err(AppError::BadRequest(
+                    "flats handling must be 0 (off), 1, 2, 3, 5, 7, 10 or 14 days, 100 (target completion) or 200 (immediate flats only)".into(),
+                ));
+            }
+        }
+        // Immediate: this reads before it writes, and such a transaction cannot
+        // wait for another connection's write lock (see SCHEDULER_BUSY_TIMEOUT).
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(AppError::db)?;
+        let exists = tx
+            .query_row("SELECT 1 FROM project WHERE Id = ?", [project_id], |_| {
+                Ok(())
+            })
+            .optional()
+            .map_err(AppError::db)?
+            .is_some();
+        if !exists {
+            return Err(AppError::BadRequest(format!(
+                "project {project_id} not found"
+            )));
+        }
         tx.execute(
-            "UPDATE project SET maximumAltitude = ? WHERE Id = ?",
-            params![maximum_altitude, project_id],
+            "UPDATE project SET
+                name = COALESCE(?1, name), description = COALESCE(?2, description),
+                state = COALESCE(?3, state), priority = COALESCE(?4, priority),
+                minimumtime = COALESCE(?5, minimumtime),
+                minimumaltitude = COALESCE(?6, minimumaltitude),
+                usecustomhorizon = COALESCE(?7, usecustomhorizon),
+                horizonoffset = COALESCE(?8, horizonoffset),
+                meridianwindow = COALESCE(?9, meridianwindow),
+                filterswitchfrequency = COALESCE(?10, filterswitchfrequency),
+                ditherevery = COALESCE(?11, ditherevery),
+                enablegrader = COALESCE(?12, enablegrader)
+             WHERE Id = ?13",
+            params![
+                req.name.as_deref().map(str::trim),
+                req.description,
+                req.state,
+                req.priority,
+                req.minimum_time,
+                req.minimum_altitude,
+                req.use_custom_horizon.map(i32::from),
+                req.horizon_offset,
+                req.meridian_window,
+                req.filter_switch_frequency,
+                req.dither_every,
+                req.enable_grader.map(i32::from),
+                project_id,
+            ],
         )
         .map_err(AppError::db)?;
-    }
-    if let Some(is_mosaic) = req.is_mosaic {
-        tx.execute(
-            "UPDATE project SET isMosaic = ? WHERE Id = ?",
-            params![i32::from(is_mosaic), project_id],
-        )
-        .map_err(AppError::db)?;
-    }
-    if let Some(flats_handling) = req.flats_handling {
-        tx.execute(
-            "UPDATE project SET flatsHandling = ? WHERE Id = ?",
-            params![flats_handling, project_id],
-        )
-        .map_err(AppError::db)?;
-    }
-    if let Some(smart_exposure_order) = req.smart_exposure_order {
-        tx.execute(
-            "UPDATE project SET smartexposureorder = ? WHERE Id = ?",
-            params![i32::from(smart_exposure_order), project_id],
-        )
-        .map_err(AppError::db)?;
-    }
-    tx.commit().map_err(AppError::db)?;
-    Ok(())
+        if let Some(maximum_altitude) = req.maximum_altitude {
+            tx.execute(
+                "UPDATE project SET maximumAltitude = ? WHERE Id = ?",
+                params![maximum_altitude, project_id],
+            )
+            .map_err(AppError::db)?;
+        }
+        if let Some(is_mosaic) = req.is_mosaic {
+            tx.execute(
+                "UPDATE project SET isMosaic = ? WHERE Id = ?",
+                params![i32::from(is_mosaic), project_id],
+            )
+            .map_err(AppError::db)?;
+        }
+        if let Some(flats_handling) = req.flats_handling {
+            tx.execute(
+                "UPDATE project SET flatsHandling = ? WHERE Id = ?",
+                params![flats_handling, project_id],
+            )
+            .map_err(AppError::db)?;
+        }
+        if let Some(smart_exposure_order) = req.smart_exposure_order {
+            tx.execute(
+                "UPDATE project SET smartexposureorder = ? WHERE Id = ?",
+                params![i32::from(smart_exposure_order), project_id],
+            )
+            .map_err(AppError::db)?;
+        }
+        tx.commit().map_err(AppError::db)?;
+        Ok(())
+    })
+    .await
 }
 
 pub fn update_target_fields(
@@ -722,7 +724,12 @@ pub async fn create_exposure_plan(
     Path((_db_id, target_id)): Path<(DatabaseId, TargetId)>,
     Json(req): Json<CreateExposurePlanRequest>,
 ) -> Result<Json<ApiResponse<ExposurePlanResponse>>, AppError> {
-    let filter_name = req.filter_name.as_deref().unwrap_or_default().trim();
+    let filter_name = req
+        .filter_name
+        .as_deref()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
     if req.exposure_template_id.is_none() && filter_name.is_empty() {
         return Err(AppError::BadRequest("filter name must not be empty".into()));
     }
@@ -735,124 +742,125 @@ pub async fn create_exposure_plan(
     let offset = req.offset.unwrap_or(-1);
     let readout_mode = req.readout_mode.unwrap_or(-1);
 
-    let conn = ctx.catalog().db();
-    let mut conn = conn.lock().map_err(AppError::db)?;
-    if !has_column(&conn, "exposureplan", "guid")
-        || !has_column(&conn, "exposuretemplate", "guid")
-        || !has_column(&conn, "exposureplan", "enabled")
-    {
-        return Err(AppError::BadRequest(
-            "creating exposure plans requires Target Scheduler schema 22 or newer".into(),
-        ));
-    }
-    // Immediate, as in `update_project`: a background pass may be writing.
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(AppError::db)?;
-    let (profile_id, project_id): (String, i32) = tx
-        .query_row(
-            "SELECT p.profileId, p.Id
-             FROM target t JOIN project p ON p.Id = t.projectid WHERE t.Id = ?",
-            [target_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(AppError::db)?
-        .ok_or_else(|| AppError::BadRequest(format!("target {target_id} not found")))?;
-    let template_id: Option<i32> = if let Some(template_id) = req.exposure_template_id {
-        let id = tx
+    ctx.write(move |_, conn| {
+        if !has_column(conn, "exposureplan", "guid")
+            || !has_column(conn, "exposuretemplate", "guid")
+            || !has_column(conn, "exposureplan", "enabled")
+        {
+            return Err(AppError::BadRequest(
+                "creating exposure plans requires Target Scheduler schema 22 or newer".into(),
+            ));
+        }
+        // Immediate, as in `update_project`: a background pass may be writing.
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(AppError::db)?;
+        let (profile_id, project_id): (String, i32) = tx
             .query_row(
-                "SELECT et.Id FROM exposuretemplate et
-                 WHERE et.Id = ?1 AND (
-                    et.profileId = ?2 OR EXISTS (
-                        SELECT 1 FROM exposureplan linked_ep
-                        JOIN target linked_target ON linked_target.Id = linked_ep.targetid
-                        WHERE linked_ep.exposureTemplateId = et.Id
-                          AND linked_target.projectid = ?3
-                    )
-                 )",
-                params![template_id, profile_id, project_id],
+                "SELECT p.profileId, p.Id
+                 FROM target t JOIN project p ON p.Id = t.projectid WHERE t.Id = ?",
+                [target_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(AppError::db)?
+            .ok_or_else(|| AppError::BadRequest(format!("target {target_id} not found")))?;
+        let template_id: Option<i32> = if let Some(template_id) = req.exposure_template_id {
+            let id = tx
+                .query_row(
+                    "SELECT et.Id FROM exposuretemplate et
+                     WHERE et.Id = ?1 AND (
+                        et.profileId = ?2 OR EXISTS (
+                            SELECT 1 FROM exposureplan linked_ep
+                            JOIN target linked_target ON linked_target.Id = linked_ep.targetid
+                            WHERE linked_ep.exposureTemplateId = et.Id
+                              AND linked_target.projectid = ?3
+                        )
+                     )",
+                    params![template_id, profile_id, project_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(AppError::db)?
+                .ok_or_else(|| {
+                    AppError::BadRequest(format!(
+                        "exposure template {template_id} is not available to the target project"
+                    ))
+                })?;
+            Some(id)
+        } else {
+            tx.query_row(
+                "SELECT Id FROM exposuretemplate
+                 WHERE profileId = ?1 AND filtername = ?2 AND gain IS ?3
+                   AND offset IS ?4 AND IFNULL(bin, 1) = ?5 AND readoutmode IS ?6
+                 ORDER BY Id LIMIT 1",
+                params![profile_id, filter_name, gain, offset, bin, readout_mode],
                 |row| row.get(0),
             )
             .optional()
             .map_err(AppError::db)?
-            .ok_or_else(|| {
-                AppError::BadRequest(format!(
-                    "exposure template {template_id} is not available to the target project"
-                ))
-            })?;
-        Some(id)
-    } else {
-        tx.query_row(
-            "SELECT Id FROM exposuretemplate
-             WHERE profileId = ?1 AND filtername = ?2 AND gain IS ?3
-               AND offset IS ?4 AND IFNULL(bin, 1) = ?5 AND readoutmode IS ?6
-             ORDER BY Id LIMIT 1",
-            params![profile_id, filter_name, gain, offset, bin, readout_mode],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(AppError::db)?
-    };
-    let template_id = if let Some(id) = template_id {
-        id
-    } else {
-        let template_name = req
-            .template_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .unwrap_or(filter_name);
+        };
+        let template_id = if let Some(id) = template_id {
+            id
+        } else {
+            let template_name = req
+                .template_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(&filter_name);
+            tx.execute(
+                "INSERT INTO exposuretemplate (
+                    profileId, name, filtername, gain, offset, bin, readoutmode,
+                    twilightlevel, moonavoidanceenabled, moonavoidanceseparation,
+                    moonavoidancewidth, maximumhumidity, defaultexposure,
+                    moonrelaxscale, moonrelaxmaxaltitude, moonrelaxminaltitude,
+                    moondownenabled, ditherevery, minutesOffset, guid
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, 60, 7, 0, ?8, 0, 5, -15, 0, -1, 0, ?9)",
+                params![
+                    profile_id,
+                    template_name,
+                    filter_name,
+                    gain,
+                    offset,
+                    bin,
+                    readout_mode,
+                    60.0,
+                    psf_stacking::ts_schema::new_guid()
+                ],
+            )
+            .map_err(AppError::db)?;
+            tx.last_insert_rowid() as i32
+        };
         tx.execute(
-            "INSERT INTO exposuretemplate (
-                profileId, name, filtername, gain, offset, bin, readoutmode,
-                twilightlevel, moonavoidanceenabled, moonavoidanceseparation,
-                moonavoidancewidth, maximumhumidity, defaultexposure,
-                moonrelaxscale, moonrelaxmaxaltitude, moonrelaxminaltitude,
-                moondownenabled, ditherevery, minutesOffset, guid
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, 60, 7, 0, ?8, 0, 5, -15, 0, -1, 0, ?9)",
+            "INSERT INTO exposureplan (
+                profileId, exposure, desired, acquired, accepted, targetid,
+                exposureTemplateId, enabled, guid
+             ) VALUES (?1, ?2, ?3, 0, 0, ?4, ?5, ?6, ?7)",
             params![
                 profile_id,
-                template_name,
-                filter_name,
-                gain,
-                offset,
-                bin,
-                readout_mode,
-                60.0,
+                req.exposure,
+                req.desired,
+                target_id,
+                template_id,
+                i32::from(req.enabled),
                 psf_stacking::ts_schema::new_guid()
             ],
         )
         .map_err(AppError::db)?;
-        tx.last_insert_rowid() as i32
-    };
-    tx.execute(
-        "INSERT INTO exposureplan (
-            profileId, exposure, desired, acquired, accepted, targetid,
-            exposureTemplateId, enabled, guid
-         ) VALUES (?1, ?2, ?3, 0, 0, ?4, ?5, ?6, ?7)",
-        params![
-            profile_id,
-            req.exposure,
-            req.desired,
-            target_id,
-            template_id,
-            i32::from(req.enabled),
-            psf_stacking::ts_schema::new_guid()
-        ],
-    )
-    .map_err(AppError::db)?;
-    let plan_id = tx.last_insert_rowid() as i32;
-    tx.commit().map_err(AppError::db)?;
+        let plan_id = tx.last_insert_rowid() as i32;
+        tx.commit().map_err(AppError::db)?;
 
-    let plan = plans_for_target(&conn, target_id)
-        .map_err(AppError::db)?
-        .into_iter()
-        .find(|plan| plan.id == plan_id)
-        .ok_or_else(|| {
-            AppError::InternalError("created exposure plan could not be reloaded".into())
-        })?;
-    Ok(Json(ApiResponse::success(plan)))
+        let plan = plans_for_target(conn, target_id)
+            .map_err(AppError::db)?
+            .into_iter()
+            .find(|plan| plan.id == plan_id)
+            .ok_or_else(|| {
+                AppError::InternalError("created exposure plan could not be reloaded".into())
+            })?;
+        Ok(Json(ApiResponse::success(plan)))
+    })
+    .await
 }
 
 pub async fn update_exposure_plan(
@@ -861,27 +869,28 @@ pub async fn update_exposure_plan(
     Json(req): Json<UpdateExposurePlanRequest>,
 ) -> Result<Json<ApiResponse<psf_guard_api::response::Updated>>, AppError> {
     validate_plan_values(req.exposure, req.desired)?;
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    if !has_column(&conn, "exposureplan", "enabled") {
-        return Err(AppError::BadRequest(
-            "enabling exposure plans requires a newer Target Scheduler schema".into(),
-        ));
-    }
-    let changed = conn
-        .execute(
-            "UPDATE exposureplan SET exposure = ?, desired = ?, enabled = ? WHERE Id = ?",
-            params![req.exposure, req.desired, i32::from(req.enabled), plan_id],
-        )
-        .map_err(AppError::db)?;
-    if changed == 0 {
-        return Err(AppError::BadRequest(format!(
-            "exposure plan {plan_id} not found"
-        )));
-    }
-    Ok(Json(ApiResponse::success(
-        psf_guard_api::response::Updated::YES,
-    )))
+    ctx.write(move |_, conn| {
+        if !has_column(conn, "exposureplan", "enabled") {
+            return Err(AppError::BadRequest(
+                "enabling exposure plans requires a newer Target Scheduler schema".into(),
+            ));
+        }
+        let changed = conn
+            .execute(
+                "UPDATE exposureplan SET exposure = ?, desired = ?, enabled = ? WHERE Id = ?",
+                params![req.exposure, req.desired, i32::from(req.enabled), plan_id],
+            )
+            .map_err(AppError::db)?;
+        if changed == 0 {
+            return Err(AppError::BadRequest(format!(
+                "exposure plan {plan_id} not found"
+            )));
+        }
+        Ok(Json(ApiResponse::success(
+            psf_guard_api::response::Updated::YES,
+        )))
+    })
+    .await
 }
 
 /// `GET /api/db/{db_id}/exposure-templates`: every exposure template in
@@ -889,10 +898,11 @@ pub async fn update_exposure_plan(
 pub async fn list_exposure_templates(
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<Vec<ExposureTemplateResponse>>>, AppError> {
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let templates = read_templates(&conn, "", []).map_err(AppError::db)?;
-    Ok(Json(ApiResponse::success(templates)))
+    ctx.read(move |_, conn| {
+        let templates = read_templates(conn, "", []).map_err(AppError::db)?;
+        Ok(Json(ApiResponse::success(templates)))
+    })
+    .await
 }
 
 /// `PUT /api/db/{db_id}/exposure-templates/{template_id}`: change a
@@ -903,72 +913,73 @@ pub async fn update_exposure_template(
     Json(req): Json<UpdateExposureTemplateRequest>,
 ) -> Result<Json<ApiResponse<ExposureTemplateResponse>>, AppError> {
     let name = validate_template(&req)?;
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let columns = template_columns(&conn).map_err(AppError::db)?;
-    // The optional settings, in OPTIONAL_TEMPLATE_COLUMNS order.
-    let optional: [rusqlite::types::Value; 12] = [
-        i64::from(req.twilight_level).into(),
-        i64::from(req.moon_avoidance_enabled).into(),
-        req.moon_avoidance_separation.into(),
-        i64::from(req.moon_avoidance_width).into(),
-        req.maximum_humidity.into(),
-        req.default_exposure.into(),
-        req.moon_relax_scale.into(),
-        req.moon_relax_max_altitude.into(),
-        req.moon_relax_min_altitude.into(),
-        i64::from(req.moon_down_enabled).into(),
-        i64::from(req.dither_every).into(),
-        i64::from(req.minutes_offset).into(),
-    ];
-    let mut assignments = vec![
-        "name = ?".to_owned(),
-        "gain = ?".to_owned(),
-        "offset = ?".to_owned(),
-        "bin = ?".to_owned(),
-        "readoutmode = ?".to_owned(),
-    ];
-    let mut values: Vec<rusqlite::types::Value> = vec![
-        name.into(),
-        i64::from(req.gain.unwrap_or(-1)).into(),
-        i64::from(req.offset.unwrap_or(-1)).into(),
-        i64::from(req.bin).into(),
-        i64::from(req.readout_mode.unwrap_or(-1)).into(),
-    ];
-    for ((column, default, label), value) in OPTIONAL_TEMPLATE_COLUMNS.iter().zip(optional) {
-        if columns.contains(&column.to_ascii_lowercase()) {
-            assignments.push(format!("{column} = ?"));
-            values.push(value);
-        } else if !same_value(&value, default) {
-            // An older Target Scheduler has no such setting; storing
-            // nothing would look like a save that did not happen.
+    ctx.write(move |_, conn| {
+        let columns = template_columns(conn).map_err(AppError::db)?;
+        // The optional settings, in OPTIONAL_TEMPLATE_COLUMNS order.
+        let optional: [rusqlite::types::Value; 12] = [
+            i64::from(req.twilight_level).into(),
+            i64::from(req.moon_avoidance_enabled).into(),
+            req.moon_avoidance_separation.into(),
+            i64::from(req.moon_avoidance_width).into(),
+            req.maximum_humidity.into(),
+            req.default_exposure.into(),
+            req.moon_relax_scale.into(),
+            req.moon_relax_max_altitude.into(),
+            req.moon_relax_min_altitude.into(),
+            i64::from(req.moon_down_enabled).into(),
+            i64::from(req.dither_every).into(),
+            i64::from(req.minutes_offset).into(),
+        ];
+        let mut assignments = vec![
+            "name = ?".to_owned(),
+            "gain = ?".to_owned(),
+            "offset = ?".to_owned(),
+            "bin = ?".to_owned(),
+            "readoutmode = ?".to_owned(),
+        ];
+        let mut values: Vec<rusqlite::types::Value> = vec![
+            name.into(),
+            i64::from(req.gain.unwrap_or(-1)).into(),
+            i64::from(req.offset.unwrap_or(-1)).into(),
+            i64::from(req.bin).into(),
+            i64::from(req.readout_mode.unwrap_or(-1)).into(),
+        ];
+        for ((column, default, label), value) in OPTIONAL_TEMPLATE_COLUMNS.iter().zip(optional) {
+            if columns.contains(&column.to_ascii_lowercase()) {
+                assignments.push(format!("{column} = ?"));
+                values.push(value);
+            } else if !same_value(&value, default) {
+                // An older Target Scheduler has no such setting; storing
+                // nothing would look like a save that did not happen.
+                return Err(AppError::BadRequest(format!(
+                    "this Target Scheduler database has no {label} setting; update Target Scheduler in N.I.N.A. to change it"
+                )));
+            }
+        }
+        values.push(i64::from(template_id).into());
+        let changed = conn
+            .execute(
+                &format!(
+                    "UPDATE exposuretemplate SET {} WHERE Id = ?",
+                    assignments.join(", ")
+                ),
+                rusqlite::params_from_iter(values),
+            )
+            .map_err(AppError::db)?;
+        if changed == 0 {
             return Err(AppError::BadRequest(format!(
-                "this Target Scheduler database has no {label} setting; update Target Scheduler in N.I.N.A. to change it"
+                "exposure template {template_id} not found"
             )));
         }
-    }
-    values.push(i64::from(template_id).into());
-    let changed = conn
-        .execute(
-            &format!(
-                "UPDATE exposuretemplate SET {} WHERE Id = ?",
-                assignments.join(", ")
-            ),
-            rusqlite::params_from_iter(values),
-        )
-        .map_err(AppError::db)?;
-    if changed == 0 {
-        return Err(AppError::BadRequest(format!(
-            "exposure template {template_id} not found"
-        )));
-    }
-    let template = read_templates(&conn, "WHERE et.Id = ?1", [template_id])
-        .map_err(AppError::db)?
-        .pop()
-        .ok_or_else(|| {
-            AppError::BadRequest(format!("exposure template {template_id} not found"))
-        })?;
-    Ok(Json(ApiResponse::success(template)))
+        let template = read_templates(conn, "WHERE et.Id = ?1", [template_id])
+            .map_err(AppError::db)?
+            .pop()
+            .ok_or_else(|| {
+                AppError::BadRequest(format!("exposure template {template_id} not found"))
+            })?;
+        Ok(Json(ApiResponse::success(template)))
+    })
+    .await
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -989,27 +1000,28 @@ pub async fn delete_exposure_template(
     Path((_db_id, template_id)): Path<(DatabaseId, i64)>,
 ) -> Result<Json<ApiResponse<DeleteExposureTemplateResponse>>, AppError> {
     use psf_guard_frames::commands::template_removal::{remove, Refusal};
-    let conn = ctx.catalog().db();
-    let mut conn = conn.lock().map_err(AppError::db)?;
-    match remove(&mut conn, template_id).map_err(|error| AppError::db(format!("{error:#}")))? {
-        Ok(removed) => Ok(Json(ApiResponse::success(DeleteExposureTemplateResponse {
-            id: removed.id,
-            name: removed.name,
-            synced: removed.synced,
-        }))),
-        Err(Refusal::Missing) => Err(AppError::NotFoundMessage(format!(
-            "exposure template {template_id} not found"
-        ))),
-        Err(Refusal::InUse { name, plans }) => Err(AppError::Conflict(format!(
-            "{name} is used by {plans} exposure {}; change or delete {} first",
-            if plans == 1 { "plan" } else { "plans" },
-            if plans == 1 {
-                "that plan"
-            } else {
-                "those plans"
-            },
-        ))),
-    }
+    ctx.write(move |_, conn| {
+        match remove(conn, template_id).map_err(|error| AppError::db(format!("{error:#}")))? {
+            Ok(removed) => Ok(Json(ApiResponse::success(DeleteExposureTemplateResponse {
+                id: removed.id,
+                name: removed.name,
+                synced: removed.synced,
+            }))),
+            Err(Refusal::Missing) => Err(AppError::NotFoundMessage(format!(
+                "exposure template {template_id} not found"
+            ))),
+            Err(Refusal::InUse { name, plans }) => Err(AppError::Conflict(format!(
+                "{name} is used by {plans} exposure {}; change or delete {} first",
+                if plans == 1 { "plan" } else { "plans" },
+                if plans == 1 {
+                    "that plan"
+                } else {
+                    "those plans"
+                },
+            ))),
+        }
+    })
+    .await
 }
 
 /// Whether `value` is the setting an absent column reads as.

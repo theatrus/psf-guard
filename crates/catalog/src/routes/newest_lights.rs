@@ -88,10 +88,11 @@ pub struct NewestLights {
 pub async fn get_newest_lights(
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<NewestLights>>, AppError> {
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let lights = newest_lights(&conn).map_err(AppError::db)?;
-    Ok(Json(ApiResponse::success(lights)))
+    ctx.read(move |_, conn| {
+        let lights = newest_lights(conn).map_err(AppError::db)?;
+        Ok(Json(ApiResponse::success(lights)))
+    })
+    .await
 }
 
 fn grade_name(status: i32) -> &'static str {

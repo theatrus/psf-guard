@@ -139,14 +139,15 @@ struct TargetRow {
 pub async fn get_sky_coverage(
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<SkyCoverageResponse>>, AppError> {
-    let (targets, lights) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        (
-            load_targets(&conn).map_err(AppError::db)?,
-            load_lights(&conn).map_err(AppError::db)?,
-        )
-    };
+    let (targets, lights) = ctx
+        .catalog()
+        .read(move |conn| {
+            Ok::<_, AppError>((
+                load_targets(conn).map_err(AppError::db)?,
+                load_lights(conn).map_err(AppError::db)?,
+            ))
+        })
+        .await?;
     let context = ctx.0.clone();
     let response = tokio::task::spawn_blocking(move || {
         let footprints = footprints_for(&*context, &targets, &lights);

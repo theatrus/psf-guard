@@ -37,155 +37,163 @@ pub async fn get_images(
 ) -> Result<Json<ApiResponse<Vec<ImageResponse>>>, AppError> {
     use crate::frame_shapes::{Candidate, SetupKey};
 
-    // Read the catalog under the connection's lock, then let it go before
-    // any file is touched for the frames' sizes.
-    let (mut response, setups, candidates) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
+    // Read the catalog first, then read the files for the frames' sizes
+    // once the read has finished.
+    let (mut response, setups, candidates) = ctx
+        .read(move |ctx, conn| {
+            let db = Database::new(conn);
 
-        let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
+            let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
 
-        // Convert status string to GradingStatus enum
-        let status_filter = params.status.as_ref().and_then(|s| match s.as_str() {
-            "pending" => Some(GradingStatus::Pending),
-            "accepted" => Some(GradingStatus::Accepted),
-            "rejected" => Some(GradingStatus::Rejected),
-            _ => None,
-        });
+            // Convert status string to GradingStatus enum
+            let status_filter = params.status.as_ref().and_then(|s| match s.as_str() {
+                "pending" => Some(GradingStatus::Pending),
+                "accepted" => Some(GradingStatus::Accepted),
+                "rejected" => Some(GradingStatus::Rejected),
+                _ => None,
+            });
 
-        let offset = params.offset.unwrap_or(0).max(0) as usize;
-        let limit = params.limit.unwrap_or(100).max(0) as usize;
-        let filter_name = params
-            .filter_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|name| !name.is_empty());
-        let images = match filter_name {
-            // The scoped query cannot filter by filter name, so page after it.
-            Some(wanted) => db
-                .query_images_scoped(status_filter, params.project_id, params.target_id, None, 0)
-                .map_err(AppError::db)?
-                .into_iter()
-                .filter(|(image, _, _)| image.filter_name.eq_ignore_ascii_case(wanted))
-                .skip(offset)
-                .take(limit)
-                .collect(),
-            None => db
-                .query_images_scoped(
-                    status_filter,
-                    params.project_id,
-                    params.target_id,
-                    Some(limit),
-                    offset,
-                )
-                .map_err(AppError::db)?,
-        };
+            let offset = params.offset.unwrap_or(0).max(0) as usize;
+            let limit = params.limit.unwrap_or(100).max(0) as usize;
+            let filter_name = params
+                .filter_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            let images = match filter_name {
+                // The scoped query cannot filter by filter name, so page after it.
+                Some(wanted) => db
+                    .query_images_scoped(
+                        status_filter,
+                        params.project_id,
+                        params.target_id,
+                        None,
+                        0,
+                    )
+                    .map_err(AppError::db)?
+                    .into_iter()
+                    .filter(|(image, _, _)| image.filter_name.eq_ignore_ascii_case(wanted))
+                    .skip(offset)
+                    .take(limit)
+                    .collect(),
+                None => db
+                    .query_images_scoped(
+                        status_filter,
+                        params.project_id,
+                        params.target_id,
+                        Some(limit),
+                        offset,
+                    )
+                    .map_err(AppError::db)?,
+            };
 
-        let mut exposure_groups = std::collections::HashMap::new();
-        let projects: std::collections::HashSet<_> = images
-            .iter()
-            .map(|(image, _, _)| image.project_id)
-            .collect();
-        for project_id in projects {
-            exposure_groups.insert(
-                project_id,
-                psf_guard_core::exposure_groups::cached_groups(
-                    ctx.stack_catalog().exposure_groups_cache(),
-                    &conn,
+            let mut exposure_groups = std::collections::HashMap::new();
+            let projects: std::collections::HashSet<_> = images
+                .iter()
+                .map(|(image, _, _)| image.project_id)
+                .collect();
+            for project_id in projects {
+                exposure_groups.insert(
                     project_id,
-                    params.mosaic,
-                )?,
-            );
-        }
+                    psf_guard_core::exposure_groups::cached_groups(
+                        ctx.stack_catalog().exposure_groups_cache(),
+                        conn,
+                        project_id,
+                        params.mosaic,
+                    )?,
+                );
+            }
 
-        let guids: Vec<&str> = images
-            .iter()
-            .filter_map(|(image, _, _)| image.guid.as_deref())
-            .collect();
-        let mut copies = psf_guard_frames::frame_derivatives::derivatives_for_lights(&conn, &guids)
+            let guids: Vec<&str> = images
+                .iter()
+                .filter_map(|(image, _, _)| image.guid.as_deref())
+                .collect();
+            let mut copies = psf_guard_frames::frame_derivatives::derivatives_for_lights(
+                conn, &guids,
+            )
             .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?;
-        // Each light's observing night, split at its rig's local noon, so every
-        // view groups and marks nights from this one answer.
-        let light_nights = psf_guard_core::exposure_groups::cached_light_nights(
-            ctx.stack_catalog().exposure_groups_cache(),
-            &conn,
-            nights_view(params.nights.as_deref()),
-        )?;
+            // Each light's observing night, split at its rig's local noon, so every
+            // view groups and marks nights from this one answer.
+            let light_nights = psf_guard_core::exposure_groups::cached_light_nights(
+                ctx.stack_catalog().exposure_groups_cache(),
+                conn,
+                nights_view(params.nights.as_deref()),
+            )?;
 
-        // Each frame's camera setup, and a few frames of each to read the size
-        // from. A delayed remote upload may still be arriving: not one of them.
-        let mut setups = Vec::with_capacity(images.len());
-        let mut candidates: std::collections::HashMap<SetupKey, Vec<Candidate>> =
-            std::collections::HashMap::new();
+            // Each frame's camera setup, and a few frames of each to read the size
+            // from. A delayed remote upload may still be arriving: not one of them.
+            let mut setups = Vec::with_capacity(images.len());
+            let mut candidates: std::collections::HashMap<SetupKey, Vec<Candidate>> =
+                std::collections::HashMap::new();
 
-        let response: Vec<ImageResponse> = images
-            .into_iter()
-            .map(|(img, proj_name, target_name)| {
-                let copies = img
-                    .guid
-                    .as_deref()
-                    .and_then(|guid| copies.remove(guid))
-                    .unwrap_or_default()
-                    .iter()
-                    .map(ImageCopy::from)
-                    .collect();
-                let metadata: serde_json::Value = serde_json::from_str(&img.metadata)
-                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
+            let response: Vec<ImageResponse> = images
+                .into_iter()
+                .map(|(img, proj_name, target_name)| {
+                    let copies = img
+                        .guid
+                        .as_deref()
+                        .and_then(|guid| copies.remove(guid))
+                        .unwrap_or_default()
+                        .iter()
+                        .map(ImageCopy::from)
+                        .collect();
+                    let metadata: serde_json::Value = serde_json::from_str(&img.metadata)
+                        .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
 
-                let setup = SetupKey::of(&img, &metadata);
-                let file_name = metadata["FileName"]
-                    .as_str()
-                    .and_then(|name| name.split(&['\\', '/'][..]).next_back())
-                    .filter(|name| !name.is_empty());
-                if let Some(file_name) = file_name
-                    && !ctx.files().requires_delayed_file_identity(img.id)
-                {
-                    let frames = candidates.entry(setup.clone()).or_default();
-                    if frames.len() < 3 {
-                        frames.push(Candidate {
-                            image: img.clone(),
-                            target_name: target_name.clone(),
-                            file_name: file_name.to_string(),
-                        });
+                    let setup = SetupKey::of(&img, &metadata);
+                    let file_name = metadata["FileName"]
+                        .as_str()
+                        .and_then(|name| name.split(&['\\', '/'][..]).next_back())
+                        .filter(|name| !name.is_empty());
+                    if let Some(file_name) = file_name
+                        && !ctx.files().requires_delayed_file_identity(img.id)
+                    {
+                        let frames = candidates.entry(setup.clone()).or_default();
+                        if frames.len() < 3 {
+                            frames.push(Candidate {
+                                image: img.clone(),
+                                target_name: target_name.clone(),
+                                file_name: file_name.to_string(),
+                            });
+                        }
                     }
-                }
-                setups.push(setup);
+                    setups.push(setup);
 
-                let project_display_name = match img.profile_id.as_ref() {
-                    Some(profile_id) => {
-                        display_project_name(&proj_name, profile_id, &ambiguous_names)
+                    let project_display_name = match img.profile_id.as_ref() {
+                        Some(profile_id) => {
+                            display_project_name(&proj_name, profile_id, &ambiguous_names)
+                        }
+                        None => proj_name.clone(),
+                    };
+
+                    ImageResponse {
+                        id: img.id,
+                        exposure_group: exposure_groups
+                            .get(&img.project_id)
+                            .and_then(|groups| groups.by_image.get(&img.id))
+                            .cloned(),
+                        project_id: img.project_id,
+                        project_name: proj_name,
+                        project_display_name,
+                        target_id: img.target_id,
+                        target_name,
+                        night: img
+                            .acquired_date
+                            .map(|at| light_nights.night_of(img.profile_id.as_deref(), at)),
+                        acquired_date: img.acquired_date,
+                        filter_name: img.filter_name,
+                        grading_status: img.grading_status,
+                        reject_reason: img.reject_reason,
+                        metadata,
+                        filesystem_path: None, // Not calculated for bulk operations for performance
+                        copies,
+                        frame_size: None,
                     }
-                    None => proj_name.clone(),
-                };
-
-                ImageResponse {
-                    id: img.id,
-                    exposure_group: exposure_groups
-                        .get(&img.project_id)
-                        .and_then(|groups| groups.by_image.get(&img.id))
-                        .cloned(),
-                    project_id: img.project_id,
-                    project_name: proj_name,
-                    project_display_name,
-                    target_id: img.target_id,
-                    target_name,
-                    night: img
-                        .acquired_date
-                        .map(|at| light_nights.night_of(img.profile_id.as_deref(), at)),
-                    acquired_date: img.acquired_date,
-                    filter_name: img.filter_name,
-                    grading_status: img.grading_status,
-                    reject_reason: img.reject_reason,
-                    metadata,
-                    filesystem_path: None, // Not calculated for bulk operations for performance
-                    copies,
-                    frame_size: None,
-                }
-            })
-            .collect();
-        (response, setups, candidates)
-    };
+                })
+                .collect();
+            Ok::<_, AppError>((response, setups, candidates))
+        })
+        .await?;
 
     // One header per camera setup, kept for the life of the server.
     let resolver_ctx = std::sync::Arc::clone(&ctx.0);
@@ -238,47 +246,47 @@ pub async fn get_image(
     use psf_guard_quality::image_analysis::FitsImage;
 
     // Get image data from database first (before any async operations)
-    let (image, proj_name, target_name, mut metadata, ambiguous_names, exposure_group) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
+    let (image, proj_name, target_name, mut metadata, ambiguous_names, exposure_group) = ctx
+        .read(move |ctx, conn| {
+            let db = Database::new(conn);
 
-        let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
+            let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
 
-        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
+            let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
 
-        let image = images.into_iter().next().ok_or(AppError::NotFound)?;
+            let image = images.into_iter().next().ok_or(AppError::NotFound)?;
 
-        // Get project and target names
-        let scoped_images = db
-            .query_images_scoped(None, Some(image.project_id), Some(image.target_id), None, 0)
-            .map_err(AppError::db)?;
+            // Get project and target names
+            let scoped_images = db
+                .query_images_scoped(None, Some(image.project_id), Some(image.target_id), None, 0)
+                .map_err(AppError::db)?;
 
-        let (_, proj_name, target_name) = scoped_images
-            .into_iter()
-            .find(|(img, _, _)| img.id == image_id)
-            .ok_or(AppError::NotFound)?;
+            let (_, proj_name, target_name) = scoped_images
+                .into_iter()
+                .find(|(img, _, _)| img.id == image_id)
+                .ok_or(AppError::NotFound)?;
 
-        let metadata: serde_json::Value = serde_json::from_str(&image.metadata)
-            .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
+            let metadata: serde_json::Value = serde_json::from_str(&image.metadata)
+                .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
 
-        let exposure_group = psf_guard_core::exposure_groups::cached_project_groups(
-            ctx.stack_catalog().exposure_groups_cache(),
-            &conn,
-            image.project_id,
-        )?
-        .by_image
-        .get(&image.id)
-        .cloned();
-        (
-            image,
-            proj_name,
-            target_name,
-            metadata,
-            ambiguous_names,
-            exposure_group,
-        )
-    }; // Database connection is dropped here
+            let exposure_group = psf_guard_core::exposure_groups::cached_project_groups(
+                ctx.stack_catalog().exposure_groups_cache(),
+                conn,
+                image.project_id,
+            )?
+            .by_image
+            .get(&image.id)
+            .cloned();
+            Ok::<_, AppError>((
+                image,
+                proj_name,
+                target_name,
+                metadata,
+                ambiguous_names,
+                exposure_group,
+            ))
+        })
+        .await?;
 
     // Try to resolve the filesystem path for the FITS file
     let delayed_probe = ctx.files().delayed_file_probe(image.id);
@@ -450,12 +458,10 @@ pub(super) async fn image_copies_on_disk(
     };
     let ctx = Arc::clone(ctx);
     tokio::task::spawn_blocking(move || {
-        let records = {
-            let connection = ctx.catalog().db();
-            let connection = connection.lock().map_err(AppError::db)?;
-            psf_guard_frames::frame_derivatives::derivatives_for_light(&connection, &guid)
-                .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?
-        };
+        let records = ctx.catalog().read_blocking(|conn| {
+            psf_guard_frames::frame_derivatives::derivatives_for_light(conn, &guid)
+                .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))
+        })?;
         if records.is_empty() {
             return Ok(Vec::new());
         }
@@ -488,22 +494,23 @@ pub async fn update_image_grade<H: GradingHost>(
     Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Json(request): Json<UpdateGradeRequest>,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let db = Database::new(&conn);
+    ctx.write(move |ctx, conn| {
+        let db = Database::new(conn);
 
-    let status = match request.status.as_str() {
-        "pending" => GradingStatus::Pending,
-        "accepted" => GradingStatus::Accepted,
-        "rejected" => GradingStatus::Rejected,
-        _ => return Err(AppError::BadRequest("Invalid status".to_string())),
-    };
+        let status = match request.status.as_str() {
+            "pending" => GradingStatus::Pending,
+            "accepted" => GradingStatus::Accepted,
+            "rejected" => GradingStatus::Rejected,
+            _ => return Err(AppError::BadRequest("Invalid status".to_string())),
+        };
 
-    db.update_grading_status(image_id, status, request.reason.as_deref())
-        .map_err(AppError::db)?;
-    note_grade_changes(&state, &*ctx, &db, &[image_id]);
+        db.update_grading_status(image_id, status, request.reason.as_deref())
+            .map_err(AppError::db)?;
+        note_grade_changes(&state, ctx, &db, &[image_id]);
 
-    Ok(Json(ApiResponse::success(())))
+        Ok(Json(ApiResponse::success(())))
+    })
+    .await
 }
 
 /// A grade change queues a refresh of the project's remembered stack
@@ -577,17 +584,17 @@ pub async fn batch_update_image_grades<H: GradingHost>(
         ));
     }
 
-    Ok(Json(ApiResponse::success(apply_grades(
-        &state, &*ctx, &updates,
-    )?)))
+    Ok(Json(ApiResponse::success(
+        apply_grades(&state, &ctx, updates).await?,
+    )))
 }
 
 /// Write grades and return what they replaced, for undo; then refresh what
 /// depends on grades.
-pub fn apply_grades<H: GradingHost>(
+pub async fn apply_grades<H: GradingHost>(
     state: &Arc<H>,
-    ctx: &dyn OrganizedCatalog,
-    updates: &[(ImageId, GradingStatus, Option<String>)],
+    ctx: &RouteCatalog,
+    updates: Vec<(ImageId, GradingStatus, Option<String>)>,
 ) -> Result<BatchGradeResponse, AppError> {
     if updates.is_empty() {
         return Ok(BatchGradeResponse {
@@ -595,9 +602,19 @@ pub fn apply_grades<H: GradingHost>(
             previous: Vec::new(),
         });
     }
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let db = Database::new(&conn);
+    let state = Arc::clone(state);
+    ctx.write(move |ctx, conn| write_grades(&state, ctx, conn, &updates))
+        .await
+}
+
+/// [`apply_grades`] on the writer connection.
+fn write_grades<H: GradingHost>(
+    state: &Arc<H>,
+    ctx: &dyn OrganizedCatalog,
+    conn: &rusqlite::Connection,
+    updates: &[(ImageId, GradingStatus, Option<String>)],
+) -> Result<BatchGradeResponse, AppError> {
+    let db = Database::new(conn);
 
     // Record what the batch replaces before writing. Chunk the reads to
     // stay far below SQLite's bound-variable limit.

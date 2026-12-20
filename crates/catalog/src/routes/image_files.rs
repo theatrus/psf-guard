@@ -15,7 +15,6 @@ use axum::{
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::*;
-use psf_stacking::db::Database;
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ImageId;
 use std::sync::Arc;
@@ -37,8 +36,8 @@ pub async fn get_image_preview<H: PreviewHost>(
         .color
         .unwrap_or_else(|| state.image_previews().color_default());
 
-    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
-    let mapping_revision = rendered_artifact_mapping_revision(&*ctx.0, &image)?;
+    let (image, file_only, target_name) = read_image_meta(ctx.catalog(), image_id).await?;
+    let mapping_revision = read_mapping_revision(ctx.catalog(), &image).await?;
     let copy = resolve_copy_async(&ctx.0, &image, options.copy.as_deref()).await?;
     let cache_key = with_copy(
         preview_cache_key(
@@ -148,7 +147,7 @@ pub async fn get_image_window(
     Query(copy_query): Query<CopyQuery>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
-    let (image, file_only, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
+    let (image, file_only, target_name) = read_image_meta(ctx.catalog(), image_id).await?;
     let path = match resolve_copy_async(&ctx.0, &image, copy_query.copy.as_deref()).await? {
         Some(copy) => copy.path,
         None => find_fits_file_async(&ctx.0, &image, &target_name, &file_only).await?,
@@ -166,38 +165,7 @@ pub async fn get_image_stars(
     use seiza_stars::psf_fitting::PSFType;
 
     // Get image metadata from database
-    let (image, file_only, target_name) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
-
-        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
-
-        let image = images.into_iter().next().ok_or(AppError::NotFound)?;
-
-        // Get target name
-        let targets = db
-            .get_targets_by_ids(&[image.target_id])
-            .map_err(AppError::db)?;
-
-        let target = targets.into_iter().next().ok_or(AppError::NotFound)?;
-        let target_name = target.name.clone();
-
-        let metadata: serde_json::Value = serde_json::from_str(&image.metadata)
-            .map_err(|_| AppError::BadRequest("Invalid metadata".to_string()))?;
-
-        let filename = metadata["FileName"]
-            .as_str()
-            .ok_or_else(|| AppError::BadRequest("No filename in metadata".to_string()))?;
-
-        let file_only = filename
-            .split(&['\\', '/'][..])
-            .next_back()
-            .ok_or_else(|| AppError::BadRequest("Invalid filename format".to_string()))?
-            .to_string();
-
-        (image, file_only, target_name)
-    };
+    let (image, file_only, target_name) = read_image_meta(ctx.catalog(), image_id).await?;
 
     let (fits_path, source_token) =
         match resolve_copy_async(&ctx.0, &image, copy_query.copy.as_deref()).await? {
