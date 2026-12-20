@@ -170,7 +170,7 @@ types against a schema in CI. `schemars` is already a dependency, for the MCP
 server. Start with one area, such as the mosaic and stack responses, and
 decide from that whether to convert the rest.
 
-Started on 2026-12-15. The mosaic types and `SkyPreview` are generated from
+Started on 2026-12-15 and done on 2026-12-16 for every type in `src/api/types/`. The mosaic types and `SkyPreview` are generated from
 the Rust types with `ts-rs` into `static/src/generated/api/mosaic.ts`, and a
 test fails when the file differs from the Rust types.
 [Generated API types](../../static/README.md#generated-api-types) explains
@@ -502,7 +502,7 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       `scheduler_sync_run`, and `run_server_export` in `export_job`.
       Other modules now reach `handlers` only to mount its routes and for
       a few response types.
-   5. Started on 2026-12-18: the route handlers become generic and
+   5. Started on 2026-12-18 and done on 2026-12-19: the route handlers become generic and
       `stack_preview` (61,600 lines) moves to its own crate. Done: server
       timers run through `crate::schedule::every`, and the scoring
       defaults in force and the scoring overrides a request sends are in
@@ -988,7 +988,7 @@ functions, with variants a caller can act on, and the API maps it to an
 `AppError` in one place. Functions inside a crate may keep `String` or
 `anyhow` errors where no caller chooses by them.
 
-Started on 2026-12-19:
+Started and done on 2026-12-19:
 
 - `psf_guard_frames::error::Error` replaces the HTTP `AppError` in the
   comet target and remote mapping functions, and the `Stopped` and
@@ -1343,7 +1343,7 @@ A `code` would serve them too when those answers change.
 together, such as the registry, the caches and the jobs, into types with
 their own methods.
 
-Started on 2026-12-16. `AppState` has 34 fields, 5 of them locks. The
+Started and done on 2026-12-16. `AppState` had 34 fields, 5 of them locks. The
 groups are in `src/server/state/groups.rs`:
 
 | Field | Has |
