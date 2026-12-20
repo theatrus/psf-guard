@@ -10,6 +10,7 @@ use psf_guard_quality::quality_merge::{
     SolvedLight,
 };
 use psf_stacking::db::Database;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, TargetId};
 
 // Sequence analysis handlers
@@ -278,7 +279,7 @@ pub async fn analyze_sequence(
 
 pub async fn get_image_quality(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Query(overrides): Query<psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery>,
 ) -> Result<Json<ApiResponse<crate::api::ImageQualityContextResponse>>, AppError> {
     use psf_guard_quality::sequence_analysis::{

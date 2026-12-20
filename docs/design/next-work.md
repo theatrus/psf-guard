@@ -94,7 +94,7 @@ this order after item 10's last step.
 | # | Item | Status |
 |---|---|---|
 | 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Done (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
-| 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Started (2026-12-19): row ids in `psf_stacking::ids`, carried through models, routes, caches and MCP; `StackTarget` for stack groups |
+| 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Done (2026-12-19): row ids and `DatabaseId` in `psf_stacking::ids`, carried through models, routes, caches, jobs and MCP; `StackTarget` for stack groups; the stacking engine and director-core keep plain numbers |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
 | 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Done (2026-12-19): the server's Studio state and routes are in `crates/studio-pictures`; `CLAUDE.md` lists the crates PSF Studio builds |
@@ -919,7 +919,7 @@ struct where a function takes several of them. Start with the domain
 crates' public functions, since those are what item 35 exposes. Keep
 the wire format unchanged: the newtypes serialize as the plain value.
 
-Started on 2026-12-19:
+Done on 2026-12-19:
 
 - `psf_stacking::ids` holds `ProjectId`, `TargetId` and `ImageId`. They
   live in psf-stacking rather than core because the quality crate, which
@@ -940,16 +940,43 @@ Started on 2026-12-19:
   stack indexes, sky previews and stack alerts key on it;
   `StackTarget::from(target)` names a target's own group, and
   `target()` gives the real target back, `None` for a mosaic.
-- Next:
-  - The stacking engine (`psf_stacking::stacking`, `workspace`) still
-    takes `i32`: `PreparedFrame.target_id` holds a panel number in
-    Studio workspaces and `CheckpointIdentity.target_id` a group
-    number. Its callers convert at that boundary.
-  - Flat-group lights (`calibration::flat_groups`, `PixelSolves`) use
-    `i32` image ids.
-  - Director reads target ids as `i64` throughout
-    (`measured::planned_angle`, `mosaic_scope` inferred panels).
-  - A `DatabaseId` for the `&str` database ids.
+- Director's reads of the rig database (mosaic panels, measured frames,
+  imported drafts, plan removal and the plans list) and project and
+  reject removal carry typed ids. Stored tombstones keep `i64`, since a
+  damaged catalog can hold an id beyond `i32`;
+  `RestoredFrame::as_removed` converts one for cache cleanup.
+- Flat-group light angles and `PixelSolves` take `ImageId`.
+- `psf_stacking::ids::DatabaseId` is a catalog's id in the registry. It
+  serializes and binds in SQL as its text, and the browser's types read
+  `string`. The registry entries, catalog contexts, `AppState`'s open
+  databases, URL path extractors, host traits, wire structs and caches
+  carry it. `DbRegistry::find` and `AppState::get_database` also accept
+  text, such as a command's argument or a sync endpoint.
+- The job line's `CatalogWork` names its own `Key`: a `CatalogKey` for
+  work on one catalog file, a `DatabaseId` for work on one registered
+  database, and a `String` for the fixed job names. Lookups borrow the
+  key.
+- Some ids stay text on purpose:
+  - A sync endpoint is a catalog id or `ts:<slug>`, so the sync
+    requests, peer ids and flat-history scopes keep `String`.
+  - A bundle's sender label may be a file name, and the remote audit log
+    records `-` for an unknown catalog.
+  - The star-detection pairing and Director plugin snapshots receive a
+    Director catalog's UUID as well as a registry id.
+  - `validate_slug` checks text before it becomes an id.
+  - The stacking engine, psf-studio-core, director-core and the backup
+    crate take `&str`; their callers pass `as_str()`.
+- Two places keep plain numbers by design:
+  - The stacking engine (`psf_stacking::stacking`, `workspace`) takes
+    `i32`, because PSF Studio's workspaces fill `PreparedFrame.target_id`
+    with a panel number and `image_id` with a file number, and
+    `CheckpointIdentity.target_id` holds a group number. PSF Guard
+    converts its typed ids where it builds the engine's frames, in the
+    stack-preview build set and remote channel.
+  - Director's night plans, schedule views and Target Scheduler levers
+    keep `i64` ids, because `director-core`'s scheduler, which the N.I.N.A.
+    plugin also runs and which does not depend on psf-stacking, works in
+    `i64`.
 
 ### An error type for each domain crate
 

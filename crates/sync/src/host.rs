@@ -6,6 +6,7 @@ use std::sync::Arc;
 use psf_guard_api::error::AppError;
 use psf_guard_core::db_registry::DbEntry;
 use psf_guard_core::host::ServerSettings;
+use psf_stacking::ids::DatabaseId;
 
 /// The server's remote-client records and open catalogs, as pairing and
 /// remote sync use them. The registry file and its lock come from core's
@@ -19,7 +20,7 @@ pub trait SyncHost: ServerSettings {
     /// The record of what remote clients did.
     fn remote_audit(&self) -> &crate::remote_audit::RemoteAuditLog;
     /// Whether a catalog with this slug is open.
-    fn database_is_open(&self, id: &str) -> bool;
+    fn database_is_open(&self, id: &DatabaseId) -> bool;
     /// Opens a catalog from its registry entry without putting it in use,
     /// so a caller can save the registry only once the catalog opened.
     fn open_database(&self, entry: &DbEntry) -> Result<Self::Opened, AppError>;
@@ -71,14 +72,14 @@ pub trait SchedulerSyncHost: ServerSettings {
     type RigState: Send + 'static;
 
     /// The open catalog with slug `id`.
-    fn sync_catalog(&self, id: &str) -> Option<Arc<Self::Catalog>>;
+    fn sync_catalog(&self, id: &DatabaseId) -> Option<Arc<Self::Catalog>>;
     /// Held while a sync writes a catalog, so transfers do not overlap.
     fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()>;
     /// What keeps a sync from deleting a project its source deleted.
     /// `planning_slug` is the catalog whose Planning projects are protected.
     fn deletion_rules(
         &self,
-        planning_slug: Option<&str>,
+        planning_slug: Option<&DatabaseId>,
     ) -> impl std::future::Future<
         Output = Result<crate::commands::sync::SourceDeletionRules, AppError>,
     > + Send;
@@ -86,14 +87,14 @@ pub trait SchedulerSyncHost: ServerSettings {
     /// from catalog `database`.
     fn forget_synced_deletions(
         self: &Arc<Self>,
-        database: &str,
+        database: &DatabaseId,
         guids: &[String],
     ) -> impl std::future::Future<Output = ()> + Send;
     /// Marks catalog `database`'s automatic stacks for a refresh.
-    fn refresh_stacks_after_sync(&self, database: &str);
+    fn refresh_stacks_after_sync(&self, database: &DatabaseId);
     /// Starts quality analysis and alerts for the frames that arrived in
     /// catalog `database`.
-    fn note_synced_arrival(self: &Arc<Self>, database: &str);
+    fn note_synced_arrival(self: &Arc<Self>, database: &DatabaseId);
     /// Grades the catalog's calibration frames, then judges every
     /// project's calibration health again.
     fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey);
@@ -136,7 +137,7 @@ pub trait TsSyncHost:
     /// file.
     fn retry_ts_planning(
         self: &Arc<Self>,
-        slug: &str,
+        slug: &DatabaseId,
     ) -> impl std::future::Future<Output = anyhow::Result<()>> + Send;
 }
 
@@ -176,7 +177,7 @@ pub trait RemoteSyncHost: SchedulerSyncHost + SyncHost {
 pub trait RemoteUploadHost: RemoteSyncHost {
     /// Marks catalog `database`'s automatic stacks for a refresh after a
     /// frame arrived.
-    fn refresh_stacks_after_arrival(&self, database: &str);
+    fn refresh_stacks_after_arrival(&self, database: &DatabaseId);
     /// Grades an uploaded calibration frame once the batch stops arriving,
     /// then judges every project's calibration health again.
     fn note_calibration_upload(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey);

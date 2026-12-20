@@ -211,6 +211,7 @@ pub struct Queue {
 
 impl<H: ImportHost> CatalogWork for Imports<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = ();
     type Item = ImportRun;
@@ -219,7 +220,12 @@ impl<H: ImportHost> CatalogWork for Imports<H> {
     /// one still reading headers stops at the next file.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("import");
 
-    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<ImportRun> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<ImportRun> {
         match queue.pending.take() {
             Some(run) => {
                 queue.current = Some((Arc::clone(run.ctx.import_job()), run.claim));
@@ -232,7 +238,13 @@ impl<H: ImportHost> CatalogWork for Imports<H> {
         }
     }
 
-    fn run(state: &Arc<H>, _: &str, _: &CatalogJob<Self>, run: ImportRun, stop: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        _: &psf_guard_core::catalog::CatalogKey,
+        _: &CatalogJob<Self>,
+        run: ImportRun,
+        stop: &Stop,
+    ) {
         crate::import_run::run_import(state, run, stop);
     }
 
@@ -265,7 +277,7 @@ pub fn stop<H: ImportHost>(state: &H, ctx: &dyn ImportCatalog) -> bool {
         return false;
     }
     if progress.preview {
-        return state.import_previews().stop(&ctx.catalog().id);
+        return state.import_previews().stop(ctx.catalog().id.as_str());
     }
     match state.import_jobs().imports.existing(&ctx.catalog().key()) {
         Some(job) => {

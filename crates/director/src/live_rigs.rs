@@ -19,34 +19,35 @@
 
 use super::*;
 use psf_guard_director_meta::inbox::{Contact, RigStatus};
+use psf_stacking::ids::DatabaseId;
 use std::sync::atomic::Ordering;
 
 /// One rig with its newest status and contacts.
 #[derive(Clone)]
 pub struct LiveRig {
     pub rig: NamedIdentity,
-    pub catalog_slug: Option<String>,
+    pub catalog_slug: Option<DatabaseId>,
     pub catalog_name: Option<String>,
     pub status: Option<RigStatus>,
     pub contacts: Vec<Contact>,
 }
 
 /// The registered databases: slug, name and path, sorted.
-type CatalogsKey = Vec<(String, String, String)>;
+type CatalogsKey = Vec<(DatabaseId, String, String)>;
 
 /// Each registered database's identity, with its slug and name.
 #[derive(Clone)]
 struct Identities {
     catalogs: CatalogsKey,
     adoptions: u64,
-    list: Arc<Vec<(Uuid, String, String)>>,
+    list: Arc<Vec<(Uuid, DatabaseId, String)>>,
 }
 
 /// A listed rig and the database it is bound to, if any.
 #[derive(Clone)]
 struct Listed {
     rig: NamedIdentity,
-    catalog_slug: Option<String>,
+    catalog_slug: Option<DatabaseId>,
     catalog_name: Option<String>,
 }
 
@@ -193,7 +194,8 @@ impl Service {
         let rigs = self
             .clone()
             .query(move |store| {
-                let mut rigs: BTreeMap<Uuid, (Option<String>, Option<String>)> = BTreeMap::new();
+                let mut rigs: BTreeMap<Uuid, (Option<DatabaseId>, Option<String>)> =
+                    BTreeMap::new();
                 for (identity, slug, name) in list.iter() {
                     if let Some(binding) = store.catalog_rig(*identity)? {
                         rigs.insert(binding.rig.id, (Some(slug.clone()), Some(name.clone())));

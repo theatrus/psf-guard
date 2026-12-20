@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use psf_guard_core::scheduler_connection::{
     open_scheduler_connection_with_flags, SCHEDULER_BUSY_TIMEOUT,
 };
+use psf_stacking::ids::DatabaseId;
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -56,7 +57,7 @@ pub struct SyncPreviewRecord {
     /// Activation owns these records; ordinary Sync cannot refresh or apply them.
     #[serde(default)]
     pub activation: bool,
-    pub local_db_id: String,
+    pub local_db_id: DatabaseId,
     pub request: SchedulerSyncRequest,
     pub source_snapshot_file: String,
     pub destination_fingerprint: String,
@@ -82,7 +83,7 @@ impl SyncPreviewManager {
 
     pub fn store(
         &self,
-        local_db_id: String,
+        local_db_id: DatabaseId,
         request: SchedulerSyncRequest,
         source_snapshot_file: String,
         destination_fingerprint: String,
@@ -100,7 +101,7 @@ impl SyncPreviewManager {
 
     pub fn store_activation(
         &self,
-        local_db_id: String,
+        local_db_id: DatabaseId,
         request: SchedulerSyncRequest,
         source_snapshot_file: String,
         destination_fingerprint: String,
@@ -118,7 +119,7 @@ impl SyncPreviewManager {
 
     fn store_owned(
         &self,
-        local_db_id: String,
+        local_db_id: DatabaseId,
         request: SchedulerSyncRequest,
         source_snapshot_file: String,
         destination_fingerprint: String,
@@ -233,7 +234,7 @@ impl SyncPreviewManager {
     /// including previews a remote client created, which the UI could not
     /// otherwise discover. Expired records and records whose snapshot file
     /// vanished are dropped on the way, like `get` does.
-    pub fn list(&self, local_db_id: &str) -> Result<Vec<SyncPreviewRecord>> {
+    pub fn list(&self, local_db_id: &DatabaseId) -> Result<Vec<SyncPreviewRecord>> {
         let mut records = self
             .records
             .lock()
@@ -242,7 +243,7 @@ impl SyncPreviewManager {
         let mut dead = Vec::new();
         let mut alive = Vec::new();
         for (id, record) in records.iter() {
-            if record.local_db_id != local_db_id {
+            if record.local_db_id != *local_db_id {
                 continue;
             }
             let snapshot_exists = self
@@ -266,7 +267,7 @@ impl SyncPreviewManager {
 
     /// Atomically take a preview for one Apply attempt. A stale or failed
     /// Apply must be previewed again; two callers can never apply the same ID.
-    pub fn claim(&self, id: &str, local_db_id: &str) -> Result<Option<SyncPreviewRecord>> {
+    pub fn claim(&self, id: &str, local_db_id: &DatabaseId) -> Result<Option<SyncPreviewRecord>> {
         let mut records = self
             .records
             .lock()
@@ -274,7 +275,7 @@ impl SyncPreviewManager {
         let Some(record) = records.get(id).cloned() else {
             return Ok(None);
         };
-        if record.local_db_id != local_db_id || record.activation {
+        if record.local_db_id != *local_db_id || record.activation {
             return Ok(None);
         }
         if record.expires_at <= unix_seconds() {
@@ -339,7 +340,7 @@ impl SyncPreviewManager {
         Ok(refreshed)
     }
 
-    pub fn discard(&self, id: &str, local_db_id: &str) -> Result<bool> {
+    pub fn discard(&self, id: &str, local_db_id: &DatabaseId) -> Result<bool> {
         let mut records = self
             .records
             .lock()
@@ -347,7 +348,7 @@ impl SyncPreviewManager {
         let Some(record) = records.get(id).cloned() else {
             return Ok(false);
         };
-        if record.local_db_id != local_db_id {
+        if record.local_db_id != *local_db_id {
             return Ok(false);
         }
         records.remove(id);
@@ -603,11 +604,17 @@ mod tests {
         let manager = SyncPreviewManager::new(directory.path());
         assert!(manager.get(&record.id).unwrap().is_some());
         assert!(manager
-            .claim(&record.id, "wrong-database")
+            .claim(&record.id, &DatabaseId::from("wrong-database"))
             .unwrap()
             .is_none());
-        assert!(manager.claim(&record.id, "source").unwrap().is_some());
-        assert!(manager.claim(&record.id, "source").unwrap().is_none());
+        assert!(manager
+            .claim(&record.id, &DatabaseId::from("source"))
+            .unwrap()
+            .is_some());
+        assert!(manager
+            .claim(&record.id, &DatabaseId::from("source"))
+            .unwrap()
+            .is_none());
         assert!(manager.get(&record.id).unwrap().is_none());
     }
 
@@ -630,8 +637,11 @@ mod tests {
         let manager = SyncPreviewManager::new(directory.path());
         let restored = manager.get(&record.id).unwrap().unwrap();
         assert!(restored.activation);
-        assert!(manager.list("rig").unwrap().is_empty());
-        assert!(manager.claim(&record.id, "rig").unwrap().is_none());
+        assert!(manager.list(&DatabaseId::from("rig")).unwrap().is_empty());
+        assert!(manager
+            .claim(&record.id, &DatabaseId::from("rig"))
+            .unwrap()
+            .is_none());
         assert!(manager
             .refresh(&restored, "new-approval".into(), response())
             .is_err());
@@ -744,7 +754,10 @@ mod tests {
         let directory = tempdir().unwrap();
         let (manager, record) = stored_preview(directory.path());
 
-        let claimed = manager.claim(&record.id, "catalog").unwrap().unwrap();
+        let claimed = manager
+            .claim(&record.id, &DatabaseId::from("catalog"))
+            .unwrap()
+            .unwrap();
         assert!(manager.get(&record.id).unwrap().is_none());
         manager.restore(&claimed).unwrap();
 
@@ -752,7 +765,10 @@ mod tests {
         // Restoring survives a restart, so the record went back to disk too.
         let reloaded = SyncPreviewManager::new(directory.path().join("cache"));
         assert!(reloaded.get(&record.id).unwrap().is_some());
-        assert!(manager.claim(&record.id, "catalog").unwrap().is_some());
+        assert!(manager
+            .claim(&record.id, &DatabaseId::from("catalog"))
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -762,7 +778,10 @@ mod tests {
         let snapshot = manager.source_snapshot_path(&record).unwrap();
         let expired = SyncPreviewRecord {
             expires_at: unix_seconds() - 1,
-            ..manager.claim(&record.id, "catalog").unwrap().unwrap()
+            ..manager
+                .claim(&record.id, &DatabaseId::from("catalog"))
+                .unwrap()
+                .unwrap()
         };
 
         manager.restore(&expired).unwrap();

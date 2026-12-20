@@ -21,6 +21,7 @@ use psf_guard_workers::workers::rc_astro::RcAstroRunner;
 use psf_guard_workers::workers::Workers;
 #[cfg(unix)]
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 
 #[test]
 fn a_color_build_runs_channel_tools_before_registration_and_shares_them() {
@@ -44,7 +45,7 @@ fn a_color_build_runs_channel_tools_before_registration_and_shares_them() {
     ];
     let card_id = |source: &StackColorSource| {
         crate::stretch::deconvolution_cache_id(
-            "db",
+            &DatabaseId::from("db"),
             &crate::stretch::mono_source_key(&source.job_id, source.group_index),
             &source.artifact_revision,
             &deconvolution,
@@ -220,7 +221,7 @@ fn one_rc_astro_run_serves_a_color_build_and_the_channel_card() {
     let red_stack =
         psf_studio_core::image_io::open_linear_frame(crate::fits_path(root, &red, 0)).unwrap();
     let card_chain = crate::rc_astro::rc_astro_chain_ids(
-        "db",
+        &DatabaseId::from("db"),
         &crate::stretch::mono_source_key(&red, 0),
         &sources[0].artifact_revision,
         &bxt,
@@ -447,7 +448,7 @@ fn a_palette_without_sii_sends_oiii_twice_and_keeps_one() {
     let schemas = crate::rc_astro::schemas_for(&Workers::default(), &nxt).unwrap();
     let plan = ColorRcAstroPlan {
         chain: color_rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             &"e".repeat(64),
             color_channel_roles(job.kind, job.palette),
             &nxt,
@@ -502,7 +503,14 @@ fn a_palette_without_sii_sends_oiii_twice_and_keeps_one() {
     assert!(state.jobs.stack_previews.insert_color(rgb_job.clone()));
     let schemas = crate::rc_astro::schemas_for(&Workers::default(), &nxt).unwrap();
     let plan = ColorRcAstroPlan {
-        chain: color_rc_astro_chain_ids("db", &"0".repeat(64), RGB_ROLES, &nxt, &schemas).unwrap(),
+        chain: color_rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            &"0".repeat(64),
+            RGB_ROLES,
+            &nxt,
+            &schemas,
+        )
+        .unwrap(),
         schemas,
     };
     let mut images = BTreeMap::from([(Red, plane(0.1)), (Green, plane(0.4)), (Blue, plane(0.7))]);
@@ -563,7 +571,7 @@ fn a_color_build_reads_the_rc_astro_result_its_channel_card_stored() {
     let green_stack =
         psf_studio_core::image_io::open_linear_frame(crate::fits_path(root, &green, 0)).unwrap();
     let card_chain = crate::rc_astro::rc_astro_chain_ids(
-        "db",
+        &DatabaseId::from("db"),
         &crate::stretch::mono_source_key(&green, 0),
         &sources[1].artifact_revision,
         &bxt,
@@ -644,7 +652,7 @@ fn a_composition_whose_rc_astro_chain_a_card_finished_runs_quickly_and_deconvolv
     let mut processing = extracted(1.0);
     processing.input_deconvolutions.insert(Red, deconvolution);
     processing.input_rc_astro.insert(Red, bxt.clone());
-    let tools = channel_tools("db", &processing, &sources, &schemas).unwrap();
+    let tools = channel_tools(&DatabaseId::from("db"), &processing, &sources, &schemas).unwrap();
     let chain = tools.rc_astro_chains[&Red].clone();
     let deconvolution_id = tools.deconvolution_ids[&Red].clone();
     let prepared = || {

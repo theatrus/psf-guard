@@ -7,6 +7,7 @@ use super::*;
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
 // The continuum settings are shared with PSF Studio.
+use psf_stacking::ids::DatabaseId;
 pub(crate) use psf_studio_core::color::{ContinuumMode, EmissionLineSettings, EmissionProcessing};
 use seiza_stacking::{
     ContinuumDiagnostics, ContinuumFitOutcome, ContinuumOrigin, ContinuumPlan, ContinuumSource,
@@ -735,7 +736,7 @@ pub(super) fn artifacts_exist(root: &FsPath, job: &StackColorJob) -> bool {
 fn artifact_job<S: StackHost>(
     state: &Arc<S>,
     root: &FsPath,
-    database: &str,
+    database: &DatabaseId,
     id: &str,
 ) -> Result<StackColorJob, AppError> {
     let job = state
@@ -747,7 +748,7 @@ fn artifact_job<S: StackHost>(
                 .and_then(|bytes| serde_json::from_slice::<StackColorJob>(&bytes).ok())
         })
         .ok_or(AppError::NotFound)?;
-    if job.database_id != database {
+    if job.database_id != *database {
         return Err(AppError::NotFound);
     }
     Ok(job)
@@ -770,7 +771,7 @@ pub(super) async fn artifact<S: StackHost>(
     let job = artifact_job(
         state,
         ctx.catalog().stack_root.as_path(),
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &job_id,
     )?;
     let result = job
@@ -1162,7 +1163,13 @@ mod tests {
         let failed = artifact_job(&state, root.path(), &job.database_id, &job.job_id).unwrap();
         assert_eq!(failed.state, StackJobState::Failed);
         assert!(failed.continuum[0].report_url.is_some());
-        assert!(artifact_job(&state, root.path(), "another-db", &job.job_id).is_err());
+        assert!(artifact_job(
+            &state,
+            root.path(),
+            &DatabaseId::from("another-db"),
+            &job.job_id
+        )
+        .is_err());
     }
 
     #[test]

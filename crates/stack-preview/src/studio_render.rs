@@ -97,6 +97,7 @@ use picture::{Artifact, Draft, Output, Picture, Source, Wanted};
 use psf_guard_api::error::AppError;
 use psf_guard_core::job_line::catalog::CatalogJobs;
 use psf_stacking::concurrency::{Priority, Stop};
+use psf_stacking::ids::DatabaseId;
 use psf_studio_core::studio::Place;
 
 /// What background jobs and server shutdown show while they wait for a
@@ -207,7 +208,7 @@ pub struct StudioRow {
     /// The job's id, which Stop takes
     /// (`POST /api/stack-activity/{id}/cancel`).
     pub job_id: String,
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     pub document_id: String,
     /// The picture's name.
@@ -578,7 +579,7 @@ impl<S: StackHost> StudioRenderLine<S> {
     /// oldest of a picture's drafts is forgotten past [`DRAFTS_KEPT`].
     pub(crate) fn keep_draft(
         &self,
-        database_id: &str,
+        database_id: &DatabaseId,
         document_id: &str,
         draft: Draft,
     ) -> Arc<Draft> {
@@ -604,7 +605,7 @@ impl<S: StackHost> StudioRenderLine<S> {
     /// has it.
     pub(crate) fn draft(
         &self,
-        database_id: &str,
+        database_id: &DatabaseId,
         document_id: &str,
         sha: &str,
     ) -> Option<Arc<Draft>> {
@@ -751,7 +752,7 @@ impl<S: StackHost> StudioRenderLine<S> {
             return Ok(status);
         }
         let key = picture::ask_key(&looked.picture.id, &looked.picture.source, output, place);
-        if let Some(row) = self.row_of_ask(ctx.catalog().id.as_str(), &key) {
+        if let Some(row) = self.row_of_ask(&ctx.catalog().id, &key) {
             status.stage = Some(row.stage.word());
             status.detail = Some(row.detail).filter(|detail| !detail.is_empty());
             status.percent = row.percent;
@@ -790,7 +791,7 @@ impl<S: StackHost> StudioRenderLine<S> {
     }
 
     /// The row of the job that holds the request `key`, when one does.
-    fn row_of_ask(&self, database_id: &str, key: &str) -> Option<StudioRow> {
+    fn row_of_ask(&self, database_id: &DatabaseId, key: &str) -> Option<StudioRow> {
         let job_id = prepare::job_of_ask(self, database_id, key)
             .or_else(|| render::job_of_ask(self, database_id, key))?;
         self.rows().into_iter().find(|row| row.job_id == job_id)
@@ -806,7 +807,7 @@ impl<S: StackHost> StudioRenderLine<S> {
 
     /// Whether a database has no picture waiting or running.
     #[cfg(test)]
-    pub(crate) fn is_idle(&self, database_id: &str) -> bool {
+    pub(crate) fn is_idle(&self, database_id: &DatabaseId) -> bool {
         prepare::is_idle(self, database_id) && render::is_idle(self, database_id)
     }
 }

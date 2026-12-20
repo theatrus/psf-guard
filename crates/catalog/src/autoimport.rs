@@ -20,6 +20,7 @@ use psf_guard_core::db_registry::AutoImportSettings;
 use psf_guard_core::host::InteractiveWork;
 use psf_guard_core::scan_rules::{LeftOutReason, LightFilter};
 use psf_guard_import::commands::import::ImportOptions;
+use psf_stacking::ids::DatabaseId;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -51,7 +52,7 @@ pub enum Reason {
 
 #[derive(Default)]
 pub struct AutoImportScheduler {
-    records: Mutex<HashMap<String, Record>>,
+    records: Mutex<HashMap<DatabaseId, Record>>,
     /// Lights the light filters left out of runs that import only new
     /// files, by catalog path. A light the filters leave out stays out of
     /// the catalog, so every run would read its header again; an unchanged
@@ -97,9 +98,9 @@ pub fn due(settings: &AutoImportSettings, record: Option<&Record>, now: Instant)
 }
 
 impl AutoImportScheduler {
-    fn note_seen(&self, database_id: &str, now: Instant) {
+    fn note_seen(&self, database_id: &DatabaseId, now: Instant) {
         let mut records = self.records.lock().unwrap();
-        records.entry(database_id.to_string()).or_insert(Record {
+        records.entry(database_id.clone()).or_insert(Record {
             anchor: now,
             anchor_unix: chrono::Utc::now().timestamp(),
             opened: true,
@@ -107,10 +108,10 @@ impl AutoImportScheduler {
         });
     }
 
-    fn note_started(&self, database_id: &str, now: Instant) {
+    fn note_started(&self, database_id: &DatabaseId, now: Instant) {
         let unix = chrono::Utc::now().timestamp();
         let mut records = self.records.lock().unwrap();
-        let record = records.entry(database_id.to_string()).or_insert(Record {
+        let record = records.entry(database_id.clone()).or_insert(Record {
             anchor: now,
             anchor_unix: unix,
             opened: true,
@@ -123,7 +124,7 @@ impl AutoImportScheduler {
     }
 
     /// Forget databases that are no longer open.
-    fn retain(&self, ids: &[String]) {
+    fn retain(&self, ids: &[DatabaseId]) {
         self.records
             .lock()
             .unwrap()
@@ -442,14 +443,14 @@ mod tests {
     fn scheduler_records_starts_and_forgets_closed_databases() {
         let scheduler = AutoImportScheduler::default();
         let now = Instant::now();
-        scheduler.note_seen("a", now);
-        scheduler.note_started("b", now);
+        scheduler.note_seen(&DatabaseId::from("a"), now);
+        scheduler.note_started(&DatabaseId::from("b"), now);
         {
             let records = scheduler.records.lock().unwrap();
             assert!(records["a"].last_started_unix.is_none());
             assert!(records["b"].last_started_unix.is_some());
         }
-        scheduler.retain(&["b".to_string()]);
+        scheduler.retain(&[DatabaseId::from("b")]);
         assert!(!scheduler.records.lock().unwrap().contains_key("a"));
     }
 }

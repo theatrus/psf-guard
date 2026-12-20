@@ -35,6 +35,7 @@ use crate::catalog::RouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_stacking::db::Database;
+use psf_stacking::ids::DatabaseId;
 
 const ARTIFACT_SEARCH_CACHE_VERSION: u32 = 4;
 const MIN_REGION_EDGE: usize = 8;
@@ -97,7 +98,7 @@ pub struct ArtifactSearchResult {
 pub struct ArtifactSearchJob {
     pub schema_version: u32,
     pub search_id: String,
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub source_job_id: String,
     #[ts(type = "'mono' | 'color'")]
     pub source_kind: String,
@@ -207,7 +208,7 @@ impl<S: StackHost> StackPreviewManager<S> {
 pub async fn start_mono_artifact_search<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Json(request): Json<ArtifactSearchRequest>,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
     super::validate_job_id(&job_id)?;
@@ -256,7 +257,7 @@ pub async fn start_mono_artifact_search<S: StackHost>(
 pub async fn start_color_artifact_search<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, job_id)): Path<(String, String)>,
+    Path((_db_id, job_id)): Path<(DatabaseId, String)>,
     Json(request): Json<ArtifactSearchRequest>,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
     super::validate_job_id(&job_id)?;
@@ -285,7 +286,7 @@ pub async fn start_color_artifact_search<S: StackHost>(
 pub async fn get_artifact_search<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, search_id)): Path<(String, String)>,
+    Path((_db_id, search_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
     validate_search_id(&search_id)?;
     let mut job = load_artifact_job(&state, &ctx, &search_id)?;
@@ -299,7 +300,7 @@ pub async fn get_artifact_search<S: StackHost>(
 pub async fn get_artifact_crop<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, search_id, image_id)): Path<(String, String, ImageId)>,
+    Path((_db_id, search_id, image_id)): Path<(DatabaseId, String, ImageId)>,
 ) -> Result<Response, AppError> {
     validate_search_id(&search_id)?;
     let job = load_artifact_job(&state, &ctx, &search_id)?;
@@ -509,7 +510,7 @@ fn prepare_search(
     let mut groups = Vec::new();
     let mut notes = Vec::new();
     let mut hasher = Sha256::new();
-    hasher.update(ctx.catalog().id.as_bytes());
+    hasher.update(ctx.catalog().id.as_str().as_bytes());
     hasher.update(source_job_id.as_bytes());
     hasher.update(source_kind.as_bytes());
     hasher.update(request.artifact_revision.as_bytes());
@@ -1052,7 +1053,7 @@ fn sampled_luminance(image: &seiza_stacking::LinearImage, max_samples: usize) ->
 }
 
 fn score_group(
-    database_id: &str,
+    database_id: &DatabaseId,
     search_id: &str,
     mut crops: Vec<LoadedCrop>,
 ) -> Result<Vec<ArtifactSearchResult>, String> {
@@ -1724,7 +1725,7 @@ mod tests {
         let mut artifact = normal.clone();
         artifact[40..50].fill(10.0);
         let results = score_group(
-            "db",
+            &DatabaseId::from("db"),
             &"a".repeat(64),
             vec![
                 crop(ImageId(1), normal.clone()),
@@ -1743,7 +1744,7 @@ mod tests {
     fn artifact_score_is_honest_when_frames_agree() {
         let values = (0..100).map(|value| value as f32).collect::<Vec<_>>();
         let results = score_group(
-            "db",
+            &DatabaseId::from("db"),
             &"a".repeat(64),
             vec![
                 crop(ImageId(1), values.clone()),
@@ -1776,7 +1777,7 @@ mod tests {
             }
         }
         let results = score_group(
-            "db",
+            &DatabaseId::from("db"),
             &"a".repeat(64),
             vec![
                 crop_grid(ImageId(1), width, height, normal.clone()),
@@ -1832,7 +1833,7 @@ mod tests {
             }
         }
         let results = score_group(
-            "db",
+            &DatabaseId::from("db"),
             &"a".repeat(64),
             vec![
                 crop_grid(ImageId(1), width, height, normal.clone()),
@@ -1856,7 +1857,7 @@ mod tests {
             artifact[position * width + position] = 10.0;
         }
         let results = score_group(
-            "db",
+            &DatabaseId::from("db"),
             &"a".repeat(64),
             vec![
                 crop_grid(ImageId(1), width, height, normal.clone()),
@@ -1882,7 +1883,7 @@ mod tests {
             }
         }
         let results = score_group(
-            "db",
+            &DatabaseId::from("db"),
             &"a".repeat(64),
             vec![
                 crop_grid(ImageId(1), width, height, normal.clone()),
@@ -1904,7 +1905,7 @@ mod tests {
         let mut artifact = normal.clone();
         artifact[4 * width + 4] = 10.0;
         let results = score_group(
-            "db",
+            &DatabaseId::from("db"),
             &"a".repeat(64),
             vec![
                 crop_grid(ImageId(1), width, height, normal.clone()),
@@ -1928,7 +1929,7 @@ mod tests {
         third[200..203].fill(10.0);
 
         let results = score_group(
-            "db",
+            &DatabaseId::from("db"),
             &"a".repeat(64),
             vec![
                 crop(ImageId(1), first),

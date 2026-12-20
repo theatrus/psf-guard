@@ -11,6 +11,7 @@ use crate::{
 };
 use psf_guard_workers::workers::Workers;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId, StackTarget};
 use psf_stacking::stacking::StackSkyOrientation;
 use psf_studio_core::color::classify_filter;
@@ -158,7 +159,13 @@ pub(super) fn compose_rgb(
     (job_id, input_id): (&str, &str),
     rc_astro_schemas: &BTreeMap<StackColorRole, Vec<(String, seiza_stacking::ExternalToolSchema)>>,
 ) -> StackColorJob {
-    let tools = channel_tools("db", &processing, sources, rc_astro_schemas).unwrap();
+    let tools = channel_tools(
+        &DatabaseId::from("db"),
+        &processing,
+        sources,
+        rc_astro_schemas,
+    )
+    .unwrap();
     let mut job = running_color_job(job_id, StackJobState::Running);
     job.kind = StackColorKind::Rgb;
     job.combination = processing
@@ -184,8 +191,14 @@ pub(super) fn compose_rgb(
         .map(|config| {
             let schemas = crate::rc_astro::schemas_for(&Workers::default(), config).unwrap();
             ColorRcAstroPlan {
-                chain: color_rc_astro_chain_ids("db", input_id, RGB_ROLES, config, &schemas)
-                    .unwrap(),
+                chain: color_rc_astro_chain_ids(
+                    &DatabaseId::from("db"),
+                    input_id,
+                    RGB_ROLES,
+                    config,
+                    &schemas,
+                )
+                .unwrap(),
                 schemas,
             }
         })

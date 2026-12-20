@@ -5,6 +5,7 @@ use super::activation::activated;
 use super::*;
 use axum::body::to_bytes;
 use psf_guard_director::host::Catalog;
+use psf_stacking::ids::DatabaseId;
 
 /// POST an image as the plugin would, with its pairing headers.
 async fn upload(
@@ -101,7 +102,7 @@ async fn a_paired_rig_uploads_through_the_databases_image_upload_setting() {
 
     // Turn uploads on for the database.
     // The rig's own database, which its pairing names.
-    let current = a.f.state.get_database("rig").unwrap();
+    let current = a.f.state.get_database(&DatabaseId::from("rig")).unwrap();
     let images = a.f._dir.path().join("received");
     std::fs::create_dir_all(&images).unwrap();
     let config = psf_guard_core::db_registry::RemoteImageUploadConfig {

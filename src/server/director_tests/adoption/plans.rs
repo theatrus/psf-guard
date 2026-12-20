@@ -1,6 +1,7 @@
 use super::activation::activated;
 use super::*;
 use psf_guard_director_meta::plan::Goal;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ImageId;
 
 /// Register a schema-23 database with the given projects, returning its path.
@@ -1809,7 +1810,7 @@ async fn locking_a_solved_panel_in_the_editor_keeps_an_import_following() {
     let dir = f._dir.path().to_path_buf();
     let cache = f
         .state
-        .get_database("heart")
+        .get_database(&DatabaseId::from("heart"))
         .unwrap()
         .catalog()
         .cache_dir_path

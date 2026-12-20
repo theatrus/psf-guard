@@ -251,7 +251,10 @@ fn merge_folds_the_twin_into_the_first_light() {
     let report = plan(&catalog.conn, &finder, &protected).unwrap();
     assert_eq!(report.pairs.len(), 1, "{report:?}");
     assert_eq!(
-        (report.pairs[0].kept.id, report.pairs[0].twin.id),
+        (
+            i64::from(report.pairs[0].kept.id),
+            i64::from(report.pairs[0].twin.id)
+        ),
         (first.0, twin.0)
     );
     assert!(report.pairs[0].takes_grade);
@@ -328,9 +331,15 @@ fn copies_of_the_first_light_fold_into_one_light_with_the_twin() {
     };
     // The first light stays, in the target the renamed file was
     // imported into, and takes the copy's grade.
-    assert_eq!((pair.kept.id, pair.twin.id), (first.0, twin.0));
     assert_eq!(
-        pair.copies.iter().map(|light| light.id).collect::<Vec<_>>(),
+        (i64::from(pair.kept.id), i64::from(pair.twin.id)),
+        (first.0, twin.0)
+    );
+    assert_eq!(
+        pair.copies
+            .iter()
+            .map(|light| i64::from(light.id))
+            .collect::<Vec<_>>(),
         vec![copy]
     );
     assert!(pair.takes_grade);
@@ -364,8 +373,16 @@ fn a_renamed_file_catalogued_twice_folds_in_too() {
     let [pair] = report.pairs.as_slice() else {
         panic!("{report:?}");
     };
-    assert_eq!((pair.kept.id, pair.twin.id), (first.0, twin.0));
-    let ids = |lights: &[Light]| lights.iter().map(|light| light.id).collect::<Vec<_>>();
+    assert_eq!(
+        (i64::from(pair.kept.id), i64::from(pair.twin.id)),
+        (first.0, twin.0)
+    );
+    let ids = |lights: &[Light]| {
+        lights
+            .iter()
+            .map(|light| i64::from(light.id))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
         (ids(&pair.copies), ids(&pair.twin_copies)),
         (vec![copy], vec![twin_copy])
@@ -516,9 +533,15 @@ fn target_schedulers_record_of_a_light_stays_over_an_import_of_it() {
     };
     // Target Scheduler's row stays, though the import's is in the
     // renamed file's target and is older.
-    assert_eq!((pair.kept.id, pair.twin.id), (ts_id, twin.0));
     assert_eq!(
-        pair.copies.iter().map(|light| light.id).collect::<Vec<_>>(),
+        (i64::from(pair.kept.id), i64::from(pair.twin.id)),
+        (ts_id, twin.0)
+    );
+    assert_eq!(
+        pair.copies
+            .iter()
+            .map(|light| i64::from(light.id))
+            .collect::<Vec<_>>(),
         vec![first.0]
     );
     assert!(!pair.takes_grade);
@@ -673,7 +696,10 @@ fn target_schedulers_record_matches_an_import_in_a_target_renamed_since() {
     let [pair] = report.pairs.as_slice() else {
         panic!("{report:?}");
     };
-    assert_eq!((pair.kept.id, pair.twin.id), (ts_id, twin.0));
+    assert_eq!(
+        (i64::from(pair.kept.id), i64::from(pair.twin.id)),
+        (ts_id, twin.0)
+    );
     assert!(pair.copies.is_empty());
 
     merge(&mut catalog.conn, &finder, &protected).unwrap();
@@ -744,7 +770,7 @@ fn a_copy_that_must_stay_is_the_light_kept() {
         panic!("{report:?}");
     };
     assert_eq!(
-        (pair.kept.id, pair.copies[0].id),
+        (i64::from(pair.kept.id), i64::from(pair.copies[0].id)),
         (copy, first.0),
         "{report:?}"
     );

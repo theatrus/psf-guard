@@ -21,6 +21,7 @@
 //! different file names, with one file found and the other not. Anything
 //! less certain is left alone, and [`plan`] reports why.
 
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use psf_stacking::ts_schema::has_column;
 use psf_stacking::ts_schema::table_exists;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -233,7 +234,7 @@ pub fn base_name(file_name: &str) -> &str {
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "RenamedLight")]
 pub struct Light {
-    pub id: i64,
+    pub id: ImageId,
     pub guid: String,
     pub file_name: String,
     pub target: Option<String>,
@@ -242,9 +243,9 @@ pub struct Light {
     pub reject_reason: Option<String>,
     /// What the light's cache files are keyed by, beside its id.
     #[serde(skip)]
-    pub project_id: Option<i64>,
+    pub project_id: Option<ProjectId>,
     #[serde(skip)]
-    pub target_id: Option<i64>,
+    pub target_id: Option<TargetId>,
     #[serde(skip)]
     pub exposure_id: Option<i64>,
     /// Whether N.I.N.A. recorded the light, as Target Scheduler does,
@@ -609,7 +610,7 @@ pub fn relink_renamed(
         return Ok(Vec::new());
     }
     let records = Records::read(conn)?;
-    let mut taken: HashSet<i64> = HashSet::new();
+    let mut taken: HashSet<ImageId> = HashSet::new();
     let mut relinked = Vec::new();
     for (index, identity) in candidates {
         let frame = &frames[index];
@@ -668,7 +669,7 @@ pub fn plan(
         }
     }
     let records = Records::read(conn)?;
-    let mut found: HashMap<i64, bool> = HashMap::new();
+    let mut found: HashMap<ImageId, bool> = HashMap::new();
     let mut is_found = |light: &Light| {
         *found
             .entry(light.id)
@@ -915,10 +916,10 @@ impl LightRemoval {
         record_merged(
             tx,
             &removed.guid,
-            removed.id,
+            removed.id.into(),
             &kept.guid,
             &removed.file_name,
-            removed.target_id,
+            removed.target_id.map(i64::from),
             now,
         )
     }

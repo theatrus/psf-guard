@@ -126,7 +126,11 @@ impl<K: Clone + Eq + Hash> LatestRequests<K> {
     }
 
     /// Ask the run for `key` to stop. False when none runs.
-    pub fn stop(&self, key: &K) -> bool {
+    pub fn stop<Q>(&self, key: &Q) -> bool
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
         match self.runs().get(key) {
             Some(running) => {
                 running.stop.request();
@@ -254,9 +258,9 @@ mod tests {
     fn stop_reaches_the_running_preview() {
         let state = state();
         let previews = LatestRequests::<String>::default();
-        assert!(!previews.stop(&"rig".into()));
+        assert!(!previews.stop("rig"));
         let run = previews.start(&state, "rig".into(), "Previewing sync into Rig");
-        assert!(previews.stop(&"rig".into()));
+        assert!(previews.stop("rig"));
         assert!(run.stop().requested());
         // Stopped, but still the latest request: the person sees it end.
         assert!(run.is_latest());

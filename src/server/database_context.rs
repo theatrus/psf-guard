@@ -19,6 +19,7 @@ use tokio::sync::Mutex as TokioMutex;
 use psf_guard_core::scheduler_connection::open_scheduler_connection;
 
 use psf_guard_core::catalog::lock_recover;
+use psf_stacking::ids::DatabaseId;
 
 /// A weak link from a database context to the server that serves it, so
 /// work the context finishes on its own, such as a directory refresh, can
@@ -202,7 +203,7 @@ impl DatabaseContext {
     /// `roots` are the server's shared folders; this constructor appends the
     /// slug to each and creates the per-database folders on disk.
     pub fn new(
-        id: String,
+        id: DatabaseId,
         name: String,
         db_path: String,
         folders: DatabaseFolders,
@@ -383,7 +384,7 @@ impl DatabaseContext {
     pub fn new_for_test(conn: Connection) -> Self {
         Self {
             catalog: psf_guard_core::catalog::Catalog {
-                id: "test".to_string(),
+                id: DatabaseId::from("test"),
                 name: "Test".to_string(),
                 database_path: ":memory:".to_string(),
                 image_dirs: vec![],
@@ -768,7 +769,9 @@ mod tests {
             psf_guard_catalog::image_previews::PregenerationConfig::default(),
         )
         .expect("the server starts");
-        let ctx = state.get_database("moved").expect("the database is open");
+        let ctx = state
+            .get_database(&DatabaseId::from("moved"))
+            .expect("the database is open");
 
         assert_eq!(ctx.image_dirs, dirs);
         assert_eq!(

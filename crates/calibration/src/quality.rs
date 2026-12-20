@@ -83,6 +83,7 @@ pub struct Queue {
 
 impl<H: CalibrationHost> CatalogWork for CalibrationQuality<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = CalibrationQualityProgress;
     type Item = ();
@@ -93,7 +94,12 @@ impl<H: CalibrationHost> CatalogWork for CalibrationQuality<H> {
     /// A pass measures only the frames that existed when it started, so a
     /// request during a pass starts one more pass after it ends. Uploads
     /// start a pass once they pause for [`UPLOAD_SETTLE`].
-    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<()> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        now: Instant,
+    ) -> Step<()> {
         if std::mem::take(&mut queue.pass_requested) {
             // The pass reads every frame the uploads brought as well.
             queue.uploads = Settling::default();
@@ -102,7 +108,13 @@ impl<H: CalibrationHost> CatalogWork for CalibrationQuality<H> {
         queue.uploads.step(now, UPLOAD_SETTLE, None)
     }
 
-    fn run(state: &Arc<H>, path: &str, job: &Job<H>, (): (), _: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        path: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        (): (),
+        _: &Stop,
+    ) {
         run_logged(
             &**state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
@@ -112,7 +124,7 @@ impl<H: CalibrationHost> CatalogWork for CalibrationQuality<H> {
 
     /// Grades decide which calibration frames each project's lights use, so
     /// health is judged again after the last pass of a batch.
-    fn after_queue_empty(state: &Arc<H>, path: &str) {
+    fn after_queue_empty(state: &Arc<H>, path: &psf_guard_core::catalog::CatalogKey) {
         crate::health::request(
             state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
@@ -475,7 +487,12 @@ mod tests {
             ..Queue::default()
         };
         let next = |queue: &mut Queue| {
-            CalibrationQuality::<TestHost>::next(&state, "c", queue, Instant::now())
+            CalibrationQuality::<TestHost>::next(
+                &state,
+                &psf_guard_core::catalog::CatalogKey::of("c"),
+                queue,
+                Instant::now(),
+            )
         };
         assert_eq!(next(&mut queue), Step::Run(()));
         // Two requests arrive during the pass.
@@ -491,8 +508,14 @@ mod tests {
         let start = Instant::now();
         let mut queue = Queue::default();
         queue.uploads.touch(start);
-        let next =
-            |queue: &mut Queue, now| CalibrationQuality::<TestHost>::next(&state, "a", queue, now);
+        let next = |queue: &mut Queue, now| {
+            CalibrationQuality::<TestHost>::next(
+                &state,
+                &psf_guard_core::catalog::CatalogKey::of("a"),
+                queue,
+                now,
+            )
+        };
         assert_eq!(next(&mut queue, start), Step::Sleep(UPLOAD_SETTLE));
         // A frame a minute later pushes the pass back.
         let later = start + Duration::from_secs(60);

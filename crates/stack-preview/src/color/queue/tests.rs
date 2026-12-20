@@ -2,17 +2,19 @@
 
 use super::*;
 use crate::test_host::TestHost;
-// Only the tests that run the stand-in rc-astro use these two.
+// Only the tests that run the stand-in rc-astro use the imports marked
+// `cfg(unix)`.
 #[cfg(unix)]
 use crate::color::identity::color_rc_astro_chain_ids;
 use crate::color::storage::{color_input_manifest_path, write_json_atomic};
 use crate::color::tests::*;
 use crate::color::*;
 #[cfg(unix)]
-use psf_guard_workers::workers::Workers;
-// Only the tests that run the stand-in rc-astro use it.
-#[cfg(unix)]
 use psf_guard_workers::workers::rc_astro::RcAstroRunner;
+#[cfg(unix)]
+use psf_guard_workers::workers::Workers;
+#[cfg(unix)]
+use psf_stacking::ids::DatabaseId;
 
 #[test]
 fn a_stopped_color_composition_stops_at_its_next_check() {
@@ -121,7 +123,9 @@ fn a_composition_whose_color_channel_tools_are_cached_runs_quickly() {
     let nxt: crate::rc_astro::RcAstroProcessing =
         serde_json::from_value(serde_json::json!({"steps": [{"tool": "nxt"}]})).unwrap();
     let schemas = crate::rc_astro::schemas_for(&Workers::default(), &nxt).unwrap();
-    let chain = color_rc_astro_chain_ids("db", "inputs", RGB_ROLES, &nxt, &schemas).unwrap();
+    let chain =
+        color_rc_astro_chain_ids(&DatabaseId::from("db"), "inputs", RGB_ROLES, &nxt, &schemas)
+            .unwrap();
     write_cached_inputs(root, "inputs");
     let mut prepared = prepared_color(root, "color", false, false, Some("inputs"));
     prepared.public.processing = Some(StackColorProcessing {

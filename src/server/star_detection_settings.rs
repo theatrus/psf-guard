@@ -40,6 +40,7 @@ use psf_guard_quality::star_detection::{
     profile_key, HocusFocusKnobs, HocusFocusVersion, ProfileRecord, ProfileStarDetection,
     RecordSource, RigStarDetection, RigStarDetectionEntry, StarDetectionSettings,
 };
+use psf_stacking::ids::DatabaseId;
 
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(rename = "StarDetectionSettings")]
@@ -210,7 +211,11 @@ fn load_settings(state: &AppState) -> Result<StarDetectionSettings, AppError> {
 /// Every rig the open catalogs record, merged by UUID, with every rig that
 /// has a row of its own; rigs with rows first, then by name.
 fn merge_rig_views(
-    listed: Vec<(String, String, Vec<psf_stacking::calibration::RigListing>)>,
+    listed: Vec<(
+        DatabaseId,
+        String,
+        Vec<psf_stacking::calibration::RigListing>,
+    )>,
     settings: &StarDetectionSettings,
 ) -> Vec<StarDetectionRigView> {
     let mut views: BTreeMap<String, StarDetectionRigView> = BTreeMap::new();
@@ -790,7 +795,7 @@ pub async fn plugin_profile(
         store_plugin_snapshot(
             &state,
             RecordSource::SyncPlugin,
-            catalog_id.clone(),
+            catalog_id.to_string(),
             request,
         )
         .await
@@ -803,7 +808,7 @@ pub async fn plugin_profile(
         Err(_) => (AuditOutcome::Failed, "failed"),
     };
     state.remote.audit.record(
-        &catalog_id,
+        catalog_id.as_str(),
         AuditAction::StarDetectionProfile,
         outcome,
         AuditRecord {

@@ -21,6 +21,7 @@ use psf_guard_core::image_artifacts::*;
 use psf_guard_core::preview_generation::GenerationStatusBatch;
 use psf_guard_quality::nina_metadata::filename_from_metadata;
 use psf_stacking::db::Database;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, TargetId};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -34,7 +35,7 @@ use tokio::io::AsyncReadExt;
 pub async fn get_annotated_image<H: PreviewHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Query(options): Query<PreviewOptions>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
@@ -490,7 +491,7 @@ pub struct PsfMultiOptions {
 
 pub async fn get_psf_visualization(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Query(options): Query<PsfMultiOptions>,
 ) -> Result<impl IntoResponse, AppError> {
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};

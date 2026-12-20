@@ -1,3 +1,4 @@
+use psf_stacking::ids::ProjectId;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use psf_guard::server::state::AppState;
 use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::{DbEntry, RemoteImageUploadConfig, RemoteImageUploadPlacement};
 use psf_guard_sync::remote_upload;
+use psf_stacking::ids::DatabaseId;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tempfile::{tempdir, TempDir};
@@ -631,7 +633,10 @@ async fn upload_attaches_bytes_to_a_light_created_by_scheduler_sync() {
     drop(connection);
     let image = fits_bytes("M 31", "2026-07-24T05:00:00");
     let checksum = sha256(&image);
-    let context = fixture.state.get_database("catalog-a").unwrap();
+    let context = fixture
+        .state
+        .get_database(&DatabaseId::from("catalog-a"))
+        .unwrap();
     let previews = context.cache_dir_path.join("previews");
     let annotated = context.cache_dir_path.join("annotated");
     std::fs::create_dir_all(&previews).unwrap();
@@ -917,7 +922,10 @@ async fn synced_light_upload_supports_a_legacy_schema_without_image_guids() {
         )
         .unwrap();
     drop(connection);
-    let context = fixture.state.get_database("catalog-a").unwrap();
+    let context = fixture
+        .state
+        .get_database(&DatabaseId::from("catalog-a"))
+        .unwrap();
     let preview = context.cache_dir_path.join("previews/1_legacy-quality.png");
     let annotated = context
         .cache_dir_path
@@ -1541,7 +1549,10 @@ async fn database_echo_token_and_checksum_are_required_before_publish() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    let catalog = fixture.state.get_database("catalog-a").unwrap();
+    let catalog = fixture
+        .state
+        .get_database(&DatabaseId::from("catalog-a"))
+        .unwrap();
     let _import_guard = catalog.jobs.image_import_mutex.lock().await;
     let (status, _) = upload(
         fixture.state,
@@ -1714,7 +1725,8 @@ async fn a_light_of_a_deleted_project_is_refused_as_gone() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let project_id = body["data"]["resolution"]["project_id"].as_i64().unwrap();
+    let project_id: ProjectId =
+        serde_json::from_value(body["data"]["resolution"]["project_id"].clone()).unwrap();
 
     let connection = rusqlite::Connection::open(&fixture.database_a).unwrap();
     let plan = psf_guard_frames::commands::project_removal::plan(
@@ -1876,7 +1888,8 @@ async fn a_frame_that_only_shares_a_deleted_frames_name_imports() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let project_id = body["data"]["resolution"]["project_id"].as_i64().unwrap();
+    let project_id: ProjectId =
+        serde_json::from_value(body["data"]["resolution"]["project_id"].clone()).unwrap();
     let connection = rusqlite::Connection::open(&fixture.database_a).unwrap();
     let plan = psf_guard_frames::commands::project_removal::plan(
         &connection,

@@ -12,10 +12,11 @@ use crate::scheduler_sync::*;
 use psf_guard_api::error::AppError;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 
 pub async fn execute_scheduler_sync<S: SchedulerSyncHost>(
     state: &Arc<S>,
-    db_id: &str,
+    db_id: &DatabaseId,
     req: SchedulerSyncRequest,
 ) -> Result<SchedulerSyncResponse, AppError> {
     execute_scheduler_sync_guarded(state, db_id, req, None, SyncGuardMode::None)
@@ -77,12 +78,12 @@ impl std::error::Error for StaleSyncPreview {}
 
 pub async fn execute_scheduler_sync_guarded<S: SchedulerSyncHost>(
     state: &Arc<S>,
-    db_id: &str,
+    db_id: &DatabaseId,
     req: SchedulerSyncRequest,
     source_override: Option<PathBuf>,
     guard_mode: SyncGuardMode,
 ) -> Result<(SchedulerSyncResponse, Option<String>), AppError> {
-    if db_id == req.peer_db_id {
+    if *db_id == req.peer_db_id {
         return Err(AppError::BadRequest(
             "Choose two different databases to sync.".into(),
         ));
@@ -90,7 +91,8 @@ pub async fn execute_scheduler_sync_guarded<S: SchedulerSyncHost>(
 
     let local = state.sync_catalog(db_id).ok_or(AppError::NotFound)?;
     let (source_path, destination_path) = sync_endpoint_paths(&**state, db_id, &req)?;
-    let local_id = local.catalog().id.clone();
+    // A sync endpoint is a catalog id or a `ts:<slug>` rig file.
+    let local_id = local.catalog().id.to_string();
     let (source_id, destination_id) = match req.kind {
         SchedulerSyncKind::Pull => (req.peer_db_id.clone(), local_id),
         _ => (local_id, req.peer_db_id.clone()),
@@ -242,7 +244,8 @@ pub async fn execute_scheduler_sync_paths<S: SchedulerSyncHost>(
     // which records a project it deletes as a tombstone. A push into a
     // Target Scheduler file (a `ts:` connection, Director file delivery)
     // writes no PSF Guard table there.
-    let destination_is_catalog = state.sync_catalog(&destination_id).is_some();
+    let destination_catalog = DatabaseId::from(destination_id.as_str());
+    let destination_is_catalog = state.sync_catalog(&destination_catalog).is_some();
     let planning_destination = if destination_is_catalog && !scoped_planning {
         crate::commands::sync::SyncDestination::Catalog
     } else {
@@ -256,11 +259,11 @@ pub async fn execute_scheduler_sync_paths<S: SchedulerSyncHost>(
         // A `ts:<slug>` connection is the rig file of catalog `<slug>`,
         // whose projects Planning links: its collaborations protect them.
         let planning_slug = if destination_is_catalog {
-            Some(destination_id.as_str())
+            Some(destination_catalog.clone())
         } else {
-            destination_id.strip_prefix("ts:")
+            destination_id.strip_prefix("ts:").map(DatabaseId::from)
         };
-        state.deletion_rules(planning_slug).await?
+        state.deletion_rules(planning_slug.as_ref()).await?
     };
     let kind = req.kind;
     let dry_run = req.dry_run;
@@ -277,7 +280,7 @@ pub async fn execute_scheduler_sync_paths<S: SchedulerSyncHost>(
     };
     let reviewed_only = req.reviewed_only;
     let with_image_data = req.with_image_data.unwrap_or(true);
-    let destination_id_for_cache = destination_id.clone();
+    let destination_id_for_cache = destination_catalog.clone();
     let source_path_for_error = source_path.display().to_string();
     let destination_path_for_error = destination_path.display().to_string();
     // The calibration frames before a pull, so flat measuring is asked only
@@ -617,10 +620,10 @@ pub async fn execute_scheduler_sync_paths<S: SchedulerSyncHost>(
 
 pub fn sync_endpoint_paths<S: SchedulerSyncHost>(
     state: &S,
-    local_db_id: &str,
+    local_db_id: &DatabaseId,
     request: &SchedulerSyncRequest,
 ) -> Result<(PathBuf, PathBuf), AppError> {
-    if local_db_id == request.peer_db_id {
+    if *local_db_id == request.peer_db_id {
         return Err(AppError::BadRequest(
             "Choose two different databases to sync.".into(),
         ));
@@ -638,7 +641,7 @@ pub fn sync_endpoint_paths<S: SchedulerSyncHost>(
     } else {
         PathBuf::from(
             &state
-                .sync_catalog(&request.peer_db_id)
+                .sync_catalog(&DatabaseId::from(request.peer_db_id.as_str()))
                 .ok_or(AppError::NotFound)?
                 .catalog()
                 .database_path,

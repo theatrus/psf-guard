@@ -13,7 +13,7 @@ use psf_guard_director_core::{
     },
     visibility::IcrsPosition,
 };
-use psf_stacking::ids::ImageId;
+use psf_stacking::ids::{ImageId, TargetId};
 use rusqlite::{Connection, OptionalExtension};
 use std::{
     collections::HashMap,
@@ -156,13 +156,16 @@ fn header_sample(path: &Path) -> Option<HeaderSample> {
 /// A target kept in JNow coordinates has no ICRS center to give.
 /// The angle a target is planned at in the rig database, which Sequence
 /// grades its frames against; `None` when the database records none.
-pub fn planned_angle(connection: &Connection, target_id: i64) -> rusqlite::Result<Option<f64>> {
+pub fn planned_angle(
+    connection: &Connection,
+    target_id: TargetId,
+) -> rusqlite::Result<Option<f64>> {
     Ok(planned(connection, target_id)?.and_then(|(_, rotation)| rotation))
 }
 
 fn planned(
     connection: &Connection,
-    target_id: i64,
+    target_id: TargetId,
 ) -> rusqlite::Result<Option<(Option<IcrsPosition>, Option<f64>)>> {
     let column = |name: &'static str| {
         if psf_stacking::ts_schema::has_column(connection, "target", name) {
@@ -196,7 +199,7 @@ fn planned(
         .optional()
 }
 
-fn frames(connection: &Connection, target_id: i64) -> rusqlite::Result<Vec<Frame>> {
+fn frames(connection: &Connection, target_id: TargetId) -> rusqlite::Result<Vec<Frame>> {
     // Rejected frames are not where the panel was shot well enough to keep.
     let mut statement = connection.prepare(
         "SELECT Id, IFNULL(metadata, '') FROM acquiredimage
@@ -219,7 +222,7 @@ fn frames(connection: &Connection, target_id: i64) -> rusqlite::Result<Vec<Frame
 pub fn measure_target(
     context: &dyn Catalog,
     connection: &Connection,
-    target_id: i64,
+    target_id: TargetId,
     size: Option<PanelSize>,
 ) -> rusqlite::Result<Option<MeasuredGeometry>> {
     let frames = frames(connection, target_id)?;

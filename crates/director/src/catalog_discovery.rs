@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::Host;
+use psf_stacking::ids::DatabaseId;
+use psf_stacking::ids::ProjectId;
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 use std::{
@@ -29,7 +31,7 @@ enum Issue {
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "DirectorDiscoveredProject")]
 struct Project {
-    source_row_id: i64,
+    source_row_id: ProjectId,
     source_project_guid: Option<Uuid>,
     source_profile_id: Option<String>,
     name: Option<String>,
@@ -53,7 +55,9 @@ pub struct Evidence {
 impl Evidence {
     /// Source rows that carry a usable GUID and profile: `(guid, row id,
     /// name, profile)`. A row with an issue is not identified.
-    pub fn identified_projects(&self) -> impl Iterator<Item = (Uuid, i64, Option<&str>, &str)> {
+    pub fn identified_projects(
+        &self,
+    ) -> impl Iterator<Item = (Uuid, ProjectId, Option<&str>, &str)> {
         self.projects.iter().filter_map(|project| {
             let guid = project.source_project_guid?;
             let profile = project.source_profile_id.as_deref()?;
@@ -95,7 +99,7 @@ impl Evidence {
 #[derive(Serialize, ts_rs::TS)]
 #[ts(rename = "DirectorDiscovery")]
 pub struct Discovery {
-    catalog_slug: String,
+    catalog_slug: DatabaseId,
     catalog_name: String,
     catalog_identity: Option<psf_guard_director_meta::CatalogIdentity>,
     // An optimistic-preview token, not a catalog identity or execution authority.
@@ -141,7 +145,7 @@ impl IntoResponse for DiscoveryError {
 
 pub async fn discover<S: Host>(
     State(state): State<Arc<S>>,
-    axum::extract::Path(slug): axum::extract::Path<String>,
+    axum::extract::Path(slug): axum::extract::Path<DatabaseId>,
 ) -> Result<Json<ApiResponse<Discovery>>, DiscoveryError> {
     let service = enabled(&state)?;
     let catalog = state

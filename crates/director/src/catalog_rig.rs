@@ -4,6 +4,7 @@ use super::*;
 use crate::Host;
 use psf_guard_core::catalog_identity;
 use psf_guard_director_meta::catalog_rig::CatalogRig;
+use psf_stacking::ids::DatabaseId;
 use rusqlite::{OpenFlags, TransactionBehavior};
 use std::time::Duration;
 
@@ -34,14 +35,14 @@ pub struct Report {
 
 pub async fn preview<S: Host>(
     State(state): State<Arc<S>>,
-    Path(slug): Path<String>,
+    Path(slug): Path<DatabaseId>,
     Json(plan): Json<Plan>,
 ) -> Result<Json<ApiResponse<Report>>, AdoptionError> {
     execute(state, slug, plan, None).await
 }
 pub async fn apply<S: Host>(
     State(state): State<Arc<S>>,
-    Path(slug): Path<String>,
+    Path(slug): Path<DatabaseId>,
     Json(request): Json<Apply>,
 ) -> Result<Json<ApiResponse<Report>>, AdoptionError> {
     if request.preview_digest.len() != 64
@@ -57,7 +58,7 @@ pub async fn apply<S: Host>(
 
 async fn execute<S: Host>(
     state: Arc<S>,
-    slug: String,
+    slug: DatabaseId,
     plan: Plan,
     expected: Option<String>,
 ) -> Result<Json<ApiResponse<Report>>, AdoptionError> {

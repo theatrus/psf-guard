@@ -447,17 +447,29 @@ pub struct Refresh<H> {
 
 impl<H: CalibrationHost> CatalogWork for FlatGroupUse<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue<H>;
     type Status = ();
     type Item = Refresh<H>;
     const RUNNER: &'static str = "flat-group-use";
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("flat group use");
 
-    fn next(_: &H, _: &str, queue: &mut Queue<H>, _: Instant) -> Step<Refresh<H>> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue<H>,
+        _: Instant,
+    ) -> Step<Refresh<H>> {
         queue.pending.take().map_or(Step::Exit, Step::Run)
     }
 
-    fn run(state: &Arc<H>, path: &str, job: &Job<H>, refresh: Refresh<H>, _: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        path: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        refresh: Refresh<H>,
+        _: &Stop,
+    ) {
         let outcome = (refresh.work)(state, &refresh.ctx);
         let mut queue = job.queue();
         settle(

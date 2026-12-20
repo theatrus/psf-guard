@@ -6,6 +6,7 @@ use axum::extract::{Path as UrlPath, State};
 use psf_guard_core::db_registry::DbRegistry;
 use psf_guard_core::ts_sync_settings::Settings;
 use psf_guard_sync::ts_sync_run::{current_settings, status_route, stop_route};
+use psf_stacking::ids::DatabaseId;
 use std::sync::Arc;
 
 #[tokio::test]
@@ -45,7 +46,7 @@ async fn phase_boundary_refuses_stopped_removed_or_replaced_connections() {
     let path = temporary.path().join("registry.json");
     registry.save(&path).unwrap();
     *state.registry.path.write().unwrap() = Some(path.clone());
-    assert!(current_settings(&*state, "rig", &catalog, &settings).is_ok());
+    assert!(current_settings(&*state, &DatabaseId::from("rig"), &catalog, &settings).is_ok());
     state
         .jobs
         .ts_sync
@@ -54,9 +55,11 @@ async fn phase_boundary_refuses_stopped_removed_or_replaced_connections() {
     let _ = stop_route(State(state.clone()), UrlPath("rig".into()))
         .await
         .unwrap();
-    assert!(current_settings(&*state, "rig", &catalog, &settings)
-        .unwrap_err()
-        .is::<psf_guard_backup::sqlite_copy::Cancelled>());
+    assert!(
+        current_settings(&*state, &DatabaseId::from("rig"), &catalog, &settings)
+            .unwrap_err()
+            .is::<psf_guard_backup::sqlite_copy::Cancelled>()
+    );
     state
         .jobs
         .ts_sync
@@ -68,20 +71,22 @@ async fn phase_boundary_refuses_stopped_removed_or_replaced_connections() {
         .unwrap();
     registry.databases[0].ts_sync = None;
     registry.save(&path).unwrap();
-    assert!(current_settings(&*state, "rig", &catalog, &settings).is_err());
+    assert!(current_settings(&*state, &DatabaseId::from("rig"), &catalog, &settings).is_err());
     let mut changed = settings.clone();
     changed.source_path.push_str(".replacement");
     registry.databases[0].ts_sync = Some(changed);
     registry.save(&path).unwrap();
-    assert!(current_settings(&*state, "rig", &catalog, &settings).is_err());
+    assert!(current_settings(&*state, &DatabaseId::from("rig"), &catalog, &settings).is_err());
     registry.databases[0].ts_sync = Some(settings.clone());
     registry.databases[0].db_path.push_str(".replacement");
     registry.save(&path).unwrap();
-    assert!(current_settings(&*state, "rig", &catalog, &settings).is_err());
+    assert!(current_settings(&*state, &DatabaseId::from("rig"), &catalog, &settings).is_err());
     state.shutdown.begin();
-    assert!(current_settings(&*state, "rig", &catalog, &settings)
-        .unwrap_err()
-        .is::<psf_guard_backup::sqlite_copy::Cancelled>());
+    assert!(
+        current_settings(&*state, &DatabaseId::from("rig"), &catalog, &settings)
+            .unwrap_err()
+            .is::<psf_guard_backup::sqlite_copy::Cancelled>()
+    );
 }
 
 #[tokio::test]

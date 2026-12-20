@@ -10,7 +10,8 @@ use crate::Host;
 use psf_guard_core::sky_preview::SkyPreview;
 use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelSize};
 use psf_guard_director_meta::framing::FramingDraft;
-use psf_stacking::ids::{StackTarget, TargetId};
+use psf_stacking::ids::DatabaseId;
+use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use rusqlite::{OpenFlags, OptionalExtension};
 use std::{collections::BTreeMap, time::Duration};
 
@@ -26,12 +27,12 @@ struct PanelProgress {
 struct MosaicPanel {
     panel_id: String,
     rig: NamedIdentity,
-    catalog_slug: Option<String>,
+    catalog_slug: Option<DatabaseId>,
     catalog_name: String,
     /// The target's GUID; a row made by hand in an old schema may have none.
     target_guid: Option<Uuid>,
     /// The target's row and name in the rig database, when it still exists.
-    target_id: Option<i64>,
+    target_id: Option<TargetId>,
     target_name: Option<String>,
     /// Frames the panel's exposure plans ask for, have, and have accepted.
     progress: Option<PanelProgress>,
@@ -83,7 +84,7 @@ pub struct Mosaic {
 fn target_row(
     connection: &rusqlite::Connection,
     guid: Uuid,
-) -> rusqlite::Result<Option<(i64, String)>> {
+) -> rusqlite::Result<Option<(TargetId, String)>> {
     connection
         .query_row(
             "SELECT Id, name FROM target WHERE guid = ?1",
@@ -97,7 +98,7 @@ fn target_row(
 /// on: not the target's other plans, ones turned off, or twins.
 fn progress(
     connection: &rusqlite::Connection,
-    target_id: i64,
+    target_id: TargetId,
     plans: &[String],
 ) -> rusqlite::Result<PanelProgress> {
     let mut total = PanelProgress {
@@ -131,12 +132,12 @@ fn progress(
 pub fn linked_panel_ids(
     connection: &rusqlite::Connection,
     project: Uuid,
-    targets: &[(i64, String, Option<Uuid>)],
+    targets: &[(TargetId, String, Option<Uuid>)],
 ) -> Result<Vec<String>, Error> {
     if targets.len() == 1 {
         return Ok(vec!["r1c1".into()]);
     }
-    let row: Option<i64> = connection
+    let row: Option<ProjectId> = connection
         .query_row(
             "SELECT Id FROM project WHERE lower(guid) = lower(?1)",
             [project.to_string()],
@@ -166,14 +167,14 @@ pub fn linked_panel_ids(
 pub fn project_targets(
     connection: &rusqlite::Connection,
     project: Uuid,
-) -> rusqlite::Result<Vec<(i64, String, Option<Uuid>)>> {
+) -> rusqlite::Result<Vec<(TargetId, String, Option<Uuid>)>> {
     let mut statement = connection.prepare(
         "SELECT t.Id, IFNULL(t.name, ''), t.guid FROM target t JOIN project p ON p.Id = t.projectid
          WHERE lower(p.guid) = lower(?1) ORDER BY t.Id",
     )?;
     let rows = statement.query_map([project.to_string()], |row| {
         Ok((
-            row.get::<_, i64>(0)?,
+            row.get::<_, TargetId>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, Option<String>>(2)?
                 .and_then(|guid| Uuid::parse_str(guid.trim()).ok()),
@@ -185,7 +186,7 @@ pub fn project_targets(
 /// A target's progress over every exposure plan of it that is on.
 fn target_progress(
     connection: &rusqlite::Connection,
-    target_id: i64,
+    target_id: TargetId,
 ) -> rusqlite::Result<PanelProgress> {
     connection.query_row(
         "SELECT IFNULL(SUM(desired), 0), IFNULL(SUM(acquired), 0), IFNULL(SUM(accepted), 0)
@@ -202,7 +203,7 @@ fn target_progress(
 }
 
 /// Where a panel's default stack stands.
-fn status_of(target_id: Option<i64>, preview: Option<&SkyPreview>) -> &'static str {
+fn status_of(target_id: Option<TargetId>, preview: Option<&SkyPreview>) -> &'static str {
     match (target_id, preview) {
         (None, _) => "missing_target",
         (Some(_), None) => "no_stack",
@@ -284,7 +285,7 @@ pub fn collect_for(
         layout_revision.is_some_and(|revision| revision > activation.framing_revision)
     });
     // One stack index read per rig database, however many panels it owns.
-    let mut stacks: BTreeMap<String, std::collections::HashMap<StackTarget, Vec<SkyPreview>>> =
+    let mut stacks: BTreeMap<DatabaseId, std::collections::HashMap<StackTarget, Vec<SkyPreview>>> =
         BTreeMap::new();
     let mut panels = Vec::new();
     let mut warnings = Vec::new();
@@ -297,7 +298,7 @@ pub fn collect_for(
                        context: &dyn Catalog,
                        connection: &rusqlite::Connection,
                        panel_id: &str,
-                       target_id: i64| {
+                       target_id: TargetId| {
         let Some(draft) = framing else {
             return Ok::<_, Error>(());
         };
@@ -320,7 +321,7 @@ pub fn collect_for(
                      context: &dyn Catalog,
                      panel_id: String,
                      target_guid: Option<Uuid>,
-                     row: Option<(i64, String)>,
+                     row: Option<(TargetId, String)>,
                      progress: Option<PanelProgress>| {
         let found = stacks
             .entry(context.catalog().id.clone())
@@ -330,7 +331,6 @@ pub fn collect_for(
             None => (None, None),
         };
         let list = target_id
-            .and_then(|target_id| TargetId::try_from(target_id).ok())
             .and_then(|target| found.get(&StackTarget::from(target)).cloned())
             .unwrap_or_default();
         let preview = list.first().cloned();

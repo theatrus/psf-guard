@@ -27,6 +27,7 @@ use psf_guard_workers::remote_work::steps;
 // The chain's types, its identities and the cache of its results are
 // shared with PSF Studio, which runs the same chains on its own computer.
 // Only a test that runs a stand-in tool, which is a Unix script, uses it.
+use psf_stacking::ids::DatabaseId;
 #[cfg(all(test, unix))]
 pub(super) use psf_studio_core::tools::chain::rc_astro_dir;
 pub(crate) use psf_studio_core::tools::chain::{keep_linear_stars, normalize_against_schemas};
@@ -42,7 +43,7 @@ pub use psf_studio_core::tools::chain::{
 /// The cache identities of one processing chain over one source, as
 /// [`psf_studio_core::tools::chain::rc_astro_chain_ids`] makes them.
 pub(crate) fn rc_astro_chain_ids(
-    database_id: &str,
+    database_id: &DatabaseId,
     source_key: &str,
     source_revision: &str,
     config: &RcAstroProcessing,
@@ -51,7 +52,7 @@ pub(crate) fn rc_astro_chain_ids(
 ) -> Result<Vec<String>, AppError> {
     use psf_studio_core::tools::chain::ChainIdError;
     psf_studio_core::tools::chain::rc_astro_chain_ids(
-        database_id,
+        database_id.as_str(),
         source_key,
         source_revision,
         config,
@@ -190,7 +191,7 @@ pub struct RcAstroDownloadQuery {
 
 pub async fn download_rc_astro_fits(
     ctx: crate::catalog::RouteCatalog,
-    axum::extract::Path((_db_id, id)): axum::extract::Path<(String, String)>,
+    axum::extract::Path((_db_id, id)): axum::extract::Path<(DatabaseId, String)>,
     axum::extract::Query(query): axum::extract::Query<RcAstroDownloadQuery>,
 ) -> Result<axum::response::Response, AppError> {
     super::validate_job_id(&id)?;
@@ -387,8 +388,15 @@ mod tests {
             steps: vec![step("sxt")],
         };
         let schemas = vec![("sxt".into(), schema("sxt", "2.6.6", 11))];
-        let ids = rc_astro_chain_ids("db", "color-input:red", "revision", &config, &schemas, None)
-            .unwrap();
+        let ids = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "color-input:red",
+            "revision",
+            &config,
+            &schemas,
+            None,
+        )
+        .unwrap();
         let source =
             LinearImage::new(3, 2, 1, vec![f32::NAN, 10.0, 20.0, 10.0, 20.0, f32::NAN]).unwrap();
         let mut runs = 0;
@@ -481,7 +489,7 @@ mod tests {
             )],
         ] {
             let ids = rc_astro_chain_ids(
-                "db",
+                &DatabaseId::from("db"),
                 &format!("mono:{}", reference.len()),
                 "revision",
                 &config,
@@ -708,7 +716,15 @@ mod tests {
         // A step that leaves its settings out stores none: the run takes
         // the card's, and the card's hash is in every id.
         assert!(config.ordered()[0].parameters.is_empty());
-        let ids = rc_astro_chain_ids("db", "mono:1", "revision", &config, &schemas, None).unwrap();
+        let ids = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "mono:1",
+            "revision",
+            &config,
+            &schemas,
+            None,
+        )
+        .unwrap();
         let image = LinearImage::new(2, 2, 1, vec![8.0, f32::NAN, 2.0, 4.0]).unwrap();
         let apply = |config: &RcAstroProcessing, ids: &[String]| {
             apply_rc_astro(
@@ -771,8 +787,15 @@ mod tests {
             &schemas,
         )
         .unwrap();
-        let sharper_ids =
-            rc_astro_chain_ids("db", "mono:1", "revision", &sharper, &schemas, None).unwrap();
+        let sharper_ids = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "mono:1",
+            "revision",
+            &sharper,
+            &schemas,
+            None,
+        )
+        .unwrap();
         assert_ne!(sharper_ids[0], ids[0]);
         assert_eq!(apply(&sharper, &sharper_ids).image.data[0], 1.0);
         assert_eq!(engine.runs.load(Ordering::SeqCst), 4);
@@ -790,8 +813,15 @@ mod tests {
             ),
             schemas[1].clone(),
         ];
-        let other_ids =
-            rc_astro_chain_ids("db", "mono:1", "revision", &config, &other, None).unwrap();
+        let other_ids = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "mono:1",
+            "revision",
+            &config,
+            &other,
+            None,
+        )
+        .unwrap();
         assert_ne!(other_ids[0], ids[0]);
         assert_ne!(other_ids[1], ids[1]);
 
@@ -908,7 +938,15 @@ mod tests {
         config.validate().unwrap();
         let schemas = schemas_for(&workers, &config).unwrap();
         let config = normalize_against_schemas(&config, &schemas).unwrap();
-        let ids = rc_astro_chain_ids("db", "mono:1", "revision", &config, &schemas, None).unwrap();
+        let ids = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "mono:1",
+            "revision",
+            &config,
+            &schemas,
+            None,
+        )
+        .unwrap();
         let image = LinearImage::new(2, 2, 1, vec![8.0, f32::NAN, 2.0, 4.0]).unwrap();
         let apply = |config: &RcAstroProcessing, ids: &[String]| {
             apply_rc_astro(
@@ -958,8 +996,15 @@ mod tests {
                 &schemas,
             )
             .unwrap();
-            let held_ids =
-                rc_astro_chain_ids("db", "mono:1", "revision", &held, &schemas, None).unwrap();
+            let held_ids = rc_astro_chain_ids(
+                &DatabaseId::from("db"),
+                "mono:1",
+                "revision",
+                &held,
+                &schemas,
+                None,
+            )
+            .unwrap();
             if inside_pool {
                 let pool = psf_stacking::concurrency::ComputePool::take("test-held", 3).unwrap();
                 pool.install(|| apply(&held, &held_ids));
@@ -992,8 +1037,15 @@ mod tests {
             &schemas,
         )
         .unwrap();
-        let stronger_ids =
-            rc_astro_chain_ids("db", "mono:1", "revision", &stronger, &schemas, None).unwrap();
+        let stronger_ids = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "mono:1",
+            "revision",
+            &stronger,
+            &schemas,
+            None,
+        )
+        .unwrap();
         assert_ne!(stronger_ids, ids);
         assert_eq!(apply(&stronger, &stronger_ids).image.data[0], 2.0);
         assert_eq!(engine.runs.load(Ordering::SeqCst), 4);
@@ -1011,7 +1063,15 @@ mod tests {
                 psf_guard_workers::remote_work::noise_model::TOOL.to_string(),
                 identity.schema(),
             )];
-            rc_astro_chain_ids("db", "mono:1", "revision", &config, &schemas, None).unwrap()
+            rc_astro_chain_ids(
+                &DatabaseId::from("db"),
+                "mono:1",
+                "revision",
+                &config,
+                &schemas,
+                None,
+            )
+            .unwrap()
         };
         let base = identity("noise-v1");
         for changed in [
@@ -1141,7 +1201,15 @@ mod tests {
             ("bxt".to_string(), schema("bxt", "2.6.6", 5)),
             ("sxt".to_string(), schema("sxt", "2.6.6", 11)),
         ];
-        let ids = rc_astro_chain_ids("db", "mono:1", "revision", &config, &schemas, None).unwrap();
+        let ids = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "mono:1",
+            "revision",
+            &config,
+            &schemas,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             ids,
             [
@@ -1203,10 +1271,17 @@ mod tests {
         let config = RcAstroProcessing {
             steps: vec![step("bxt"), step("sxt")],
         };
-        let forward =
-            rc_astro_chain_ids("db", "mono:job:0", "rev", &config, &schemas, None).unwrap();
+        let forward = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "mono:job:0",
+            "rev",
+            &config,
+            &schemas,
+            None,
+        )
+        .unwrap();
         let reversed = rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             "mono:job:0",
             "rev",
             &RcAstroProcessing {
@@ -1220,7 +1295,7 @@ mod tests {
         assert_eq!(forward.len(), 2);
 
         let upgraded = rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             "mono:job:0",
             "rev",
             &config,
@@ -1236,9 +1311,15 @@ mod tests {
         // The chain processes the deconvolved image, so the deconvolution
         // identity is part of this identity: without it, "BXT after 3px
         // deconvolution" and "BXT alone" would serve each other's pixels.
-        let deconvolved =
-            rc_astro_chain_ids("db", "mono:job:0", "rev", &config, &schemas, Some("abc123"))
-                .unwrap();
+        let deconvolved = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "mono:job:0",
+            "rev",
+            &config,
+            &schemas,
+            Some("abc123"),
+        )
+        .unwrap();
         assert_ne!(forward, deconvolved);
     }
 
@@ -1250,7 +1331,7 @@ mod tests {
             ("sxt".to_string(), schema("sxt", "2.6.6", 11)),
         ];
         let bxt_only = rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             "mono:job:0",
             "rev",
             &RcAstroProcessing {
@@ -1261,7 +1342,7 @@ mod tests {
         )
         .unwrap();
         let with_nxt = rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             "mono:job:0",
             "rev",
             &RcAstroProcessing {
@@ -1278,7 +1359,7 @@ mod tests {
 
         // Changing a NoiseX parameter changes only the NoiseX identity.
         let with_tuned_nxt = rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             "mono:job:0",
             "rev",
             &RcAstroProcessing {
@@ -1303,7 +1384,7 @@ mod tests {
         // An sxt-only chain shares nothing with a bxt-led one: its first
         // step is a different tool, so its first identity differs.
         let sxt_only = rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             "mono:job:0",
             "rev",
             &RcAstroProcessing {
@@ -1355,9 +1436,24 @@ mod tests {
         let normalized_int = normalize_against_schemas(&with_int, &schemas).unwrap();
         let normalized_float = normalize_against_schemas(&with_float, &schemas).unwrap();
         assert_eq!(normalized_int, normalized_float);
-        let id_int = rc_astro_chain_ids("db", "s", "r", &normalized_int, &schemas, None).unwrap();
-        let id_float =
-            rc_astro_chain_ids("db", "s", "r", &normalized_float, &schemas, None).unwrap();
+        let id_int = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "s",
+            "r",
+            &normalized_int,
+            &schemas,
+            None,
+        )
+        .unwrap();
+        let id_float = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "s",
+            "r",
+            &normalized_float,
+            &schemas,
+            None,
+        )
+        .unwrap();
         assert_eq!(id_int, id_float);
 
         // Unknown, GUI-only, and out-of-range parameters fail before any

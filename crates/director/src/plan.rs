@@ -7,6 +7,7 @@ use crate::Host;
 use psf_guard_director_core::bandpass::{bandpass_for_filter, Bandpass};
 use psf_guard_director_meta::plan::PlanDraft;
 use psf_guard_director_meta::SYNC_PLACED_PROFILE;
+use psf_stacking::ids::DatabaseId;
 use rusqlite::{Connection, OpenFlags};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -35,7 +36,7 @@ pub struct Template {
 #[derive(Serialize, ts_rs::TS)]
 #[ts(rename = "DirectorTemplateList")]
 pub struct TemplateList {
-    catalog_slug: String,
+    catalog_slug: DatabaseId,
     catalog_name: String,
     rig: Option<NamedIdentity>,
     templates: Vec<Template>,
@@ -72,7 +73,7 @@ impl Unusable {
 /// bandpass each filter name resolves to. Read-only; no template is created.
 pub async fn templates<S: Host>(
     State(state): State<Arc<S>>,
-    Path(slug): Path<String>,
+    Path(slug): Path<DatabaseId>,
 ) -> Result<Json<ApiResponse<TemplateList>>, Error> {
     let service = enabled(&state)?;
     let catalog = state.get_database(&slug).ok_or(Error::Missing)?;
@@ -99,7 +100,7 @@ pub async fn templates<S: Host>(
                 });
             let rig = store.catalog_rig(identity.id)?.map(|binding| binding.rig);
             let (templates, other_profile_templates) =
-                rig_templates(&connection, catalog.catalog().id.as_str())?;
+                rig_templates(&connection, &catalog.catalog().id)?;
             Ok::<_, Error>(TemplateList {
                 catalog_slug: catalog.catalog().id.clone(),
                 catalog_name: catalog.catalog().name.clone(),
@@ -118,7 +119,7 @@ pub async fn templates<S: Host>(
 /// one most of the database's projects use. `None` when the database cannot
 /// tell, as one without a projects table, or when that is PSF Guard's own
 /// waiting profile, which holds only what PSF Guard wrote.
-pub fn rig_profile(connection: &Connection, catalog_id: &str) -> Option<String> {
+pub fn rig_profile(connection: &Connection, catalog_id: &DatabaseId) -> Option<String> {
     let reported = psf_guard_sync::sync_plugin::reported_profile(catalog_id);
     match super::activation::resolve_profile(connection, reported.as_deref()) {
         Ok(Some(profile)) if !profile.eq_ignore_ascii_case(SYNC_PLACED_PROFILE) => Some(profile),
@@ -137,7 +138,7 @@ pub fn rig_profile(connection: &Connection, catalog_id: &str) -> Option<String> 
 /// its waiting profile; without a known profile, every template.
 pub fn rig_templates(
     connection: &Connection,
-    catalog_id: &str,
+    catalog_id: &DatabaseId,
 ) -> Result<(Templates, usize), Error> {
     let profile = rig_profile(connection, catalog_id);
     let templates = read_templates_of(connection, profile.as_deref())?;

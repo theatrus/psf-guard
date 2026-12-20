@@ -5,6 +5,7 @@
 
 use psf_guard_core::catalog::lock_recover;
 use psf_stacking::directory_tree::DirectoryTree;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -669,7 +670,7 @@ impl CatalogFiles {
 
     /// Drop the directory tree, so the next request scans the folders.
     /// `catalog_id` is for the log.
-    pub fn clear_directory_tree_cache(&self, catalog_id: &str) {
+    pub fn clear_directory_tree_cache(&self, catalog_id: &DatabaseId) {
         let mut cache = self.directory_tree_cache.write().unwrap();
         *cache = None;
         tracing::info!("Directory tree cache cleared for db={}", catalog_id);
@@ -779,7 +780,7 @@ impl CatalogFiles {
     /// does not reset either cache's age or scan the configured roots.
     pub fn record_resolved_image_file(
         &self,
-        catalog_id: &str,
+        catalog_id: &DatabaseId,
         image: &psf_stacking::models::AcquiredImage,
         path: &std::path::Path,
     ) {

@@ -17,6 +17,7 @@ use super::{
 };
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
+use psf_stacking::ids::DatabaseId;
 
 /// How often a job that waits for a person's work, or for channel builds,
 /// looks again.
@@ -147,7 +148,7 @@ pub(super) struct StudioPrepares<S>(std::marker::PhantomData<fn() -> S>);
 /// Whether builds of the picture's channels are queued, running or being
 /// prepared, so the picture waits for their stacks.
 fn waits_for_channels<S: StackHost>(state: &S, preparation: &Preparation) -> bool {
-    let database_id = preparation.ctx.catalog().id.as_str();
+    let database_id = &preparation.ctx.catalog().id;
     let mut keys = vec![super::super::project_channels_key(
         database_id,
         preparation.project_id,
@@ -164,6 +165,7 @@ fn waits_for_channels<S: StackHost>(state: &S, preparation: &Preparation) -> boo
 
 impl<S: StackHost> CatalogWork for StudioPrepares<S> {
     type Host = S;
+    type Key = DatabaseId;
     type Queue = PrepareQueue;
     type Status = Rows;
     type Item = Turn;
@@ -172,7 +174,7 @@ impl<S: StackHost> CatalogWork for StudioPrepares<S> {
     /// the tool in hand.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("a PSF Studio picture being prepared");
 
-    fn next(state: &S, catalog: &str, queue: &mut PrepareQueue, _: Instant) -> Step<Turn> {
+    fn next(state: &S, catalog: &DatabaseId, queue: &mut PrepareQueue, _: Instant) -> Step<Turn> {
         if queue.pending.is_empty() {
             return Step::Exit;
         }
@@ -219,7 +221,7 @@ impl<S: StackHost> CatalogWork for StudioPrepares<S> {
         Step::Sleep(CHANNELS_LOOK_EVERY)
     }
 
-    fn run(state: &Arc<S>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
+    fn run(state: &Arc<S>, _: &DatabaseId, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
         let line = &state.stack_previews().studio_renders;
         let halt = Halt {
             stop: stop.clone(),
@@ -341,7 +343,7 @@ impl<S: StackHost> Halt<S> {
 fn job_id_of(ask: &Ask) -> String {
     picture::job_id(
         "prepare",
-        ask.ctx.catalog().id.as_str(),
+        &ask.ctx.catalog().id,
         &format!("{}\0{}", ask.document_id, ask.source.key()),
     )
 }
@@ -483,7 +485,7 @@ pub(super) fn request<S: StackHost>(line: &StudioRenderLine<S>, state: &Arc<S>, 
 /// Takes out of the line of pictures to prepare the requests `ask`
 /// replaces, when `ask` itself joins the render job.
 pub(super) fn give_way<S: StackHost>(line: &StudioRenderLine<S>, ask: &Ask) {
-    let Some(job) = line.prepares.existing(ask.ctx.catalog().id.as_str()) else {
+    let Some(job) = line.prepares.existing(&ask.ctx.catalog().id) else {
         return;
     };
     let mut replaced = Vec::new();
@@ -551,7 +553,7 @@ pub(super) fn stores(queue: &PrepareQueue, stores: &mut HashSet<PathBuf>) {
 /// The preparation that holds the request `key`, by its job id.
 pub(super) fn job_of_ask<S: StackHost>(
     line: &StudioRenderLine<S>,
-    database_id: &str,
+    database_id: &DatabaseId,
     key: &str,
 ) -> Option<String> {
     let job = line.prepares.existing(database_id)?;
@@ -566,7 +568,7 @@ pub(super) fn job_of_ask<S: StackHost>(
 }
 
 #[cfg(test)]
-pub(super) fn is_idle<S: StackHost>(line: &StudioRenderLine<S>, database_id: &str) -> bool {
+pub(super) fn is_idle<S: StackHost>(line: &StudioRenderLine<S>, database_id: &DatabaseId) -> bool {
     line.prepares.existing(database_id).is_none_or(|job| {
         let queue = job.queue();
         !queue.has_runner() && queue.pending.is_empty() && queue.running.is_none()

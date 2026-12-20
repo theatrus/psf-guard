@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::host::StackHost;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, StackTarget};
 
 /// Queue a previewed build: at the back of the line, or in the place
@@ -162,7 +163,7 @@ pub(super) fn requeue_stopped_build<S: StackHost>(state: &S, job_id: &str) -> bo
 /// What a build holds in the line, waiting or running, for each target it
 /// stacks: a color composition of that target waits until nothing does.
 pub(super) fn channel_key(
-    database_id: &str,
+    database_id: &DatabaseId,
     project_id: ProjectId,
     target_id: StackTarget,
 ) -> String {
@@ -171,7 +172,7 @@ pub(super) fn channel_key(
 
 /// What a build still being prepared holds: its targets are not known
 /// yet, so it holds every target of its project.
-pub(super) fn project_channels_key(database_id: &str, project_id: ProjectId) -> String {
+pub(super) fn project_channels_key(database_id: &DatabaseId, project_id: ProjectId) -> String {
     format!("channels:{database_id}:{project_id}:*")
 }
 
@@ -258,7 +259,7 @@ impl<S: StackHost> LineWork for BuildWork<S> {
 pub(super) struct BuildRequest {
     /// The id the build was listed under when it was previewed.
     job_id: String,
-    database_id: String,
+    database_id: DatabaseId,
     project_id: ProjectId,
     request: StackPreviewRequest,
     /// Which channels the preview was prepared with.
@@ -363,6 +364,6 @@ pub(super) fn prepare_at_turn<S: StackHost>(
 /// Where a finished build's outputs are, for publishing.
 pub(super) struct BuildOutput {
     pub(super) job_id: String,
-    pub(super) database_id: String,
+    pub(super) database_id: DatabaseId,
     pub(super) stack_root: PathBuf,
 }

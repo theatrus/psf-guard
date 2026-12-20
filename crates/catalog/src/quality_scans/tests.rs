@@ -124,7 +124,14 @@ async fn a_persons_scans_run_before_the_analysis_targets() {
         ..Queue::default()
     };
     let now = Instant::now();
-    let next = |queue: &mut Queue| Work::next(&state, "c", queue, now);
+    let next = |queue: &mut Queue| {
+        Work::next(
+            &state,
+            &psf_guard_core::catalog::CatalogKey::of("c"),
+            queue,
+            now,
+        )
+    };
     assert!(matches!(
         next(&mut queue),
         Step::Run(Item::Target(AnalysisTarget {

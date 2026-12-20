@@ -16,11 +16,12 @@ use super::{
     channel_label, mono_activity, StackActivityEntry, StackActivityKind, StackJobState,
     StackPreviewManager,
 };
+use psf_stacking::ids::DatabaseId;
 
 /// What a processing run works on, for the header and the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProcessingScope {
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     pub target_id: StackTarget,
     pub target_name: String,
@@ -248,7 +249,7 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// The server's re-applies, queued or running, in one project.
     pub(super) fn automatic_processing_ids(
         &self,
-        database_id: &str,
+        database_id: &DatabaseId,
         project_id: ProjectId,
     ) -> Vec<String> {
         self.processing
@@ -257,7 +258,7 @@ impl<S: StackHost> StackPreviewManager<S> {
             .iter()
             .filter(|(_, run)| {
                 run.automatic
-                    && run.scope.database_id == database_id
+                    && run.scope.database_id == *database_id
                     && run.scope.project_id == project_id
             })
             .map(|(run_id, _)| run_id.clone())

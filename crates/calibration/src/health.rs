@@ -29,6 +29,7 @@ use psf_stacking::calibration::{
     HealthCode, HealthLevel, HealthLibrary, JudgedLight, KeptHeader, ProjectHealth, ProjectLight,
 };
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId};
 use rayon::prelude::*;
 use rusqlite::{Connection, OpenFlags};
@@ -213,6 +214,7 @@ pub struct HealthStatus {
 
 impl<H: CalibrationHost> CatalogWork for CalibrationHealth<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = HealthStatus;
     type Item = ();
@@ -222,7 +224,12 @@ impl<H: CalibrationHost> CatalogWork for CalibrationHealth<H> {
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("calibration health");
 
     /// A request during a pass starts one more pass after it ends.
-    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<()> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<()> {
         if std::mem::take(&mut queue.pass_requested) {
             Step::Run(())
         } else {
@@ -230,7 +237,13 @@ impl<H: CalibrationHost> CatalogWork for CalibrationHealth<H> {
         }
     }
 
-    fn run(state: &Arc<H>, path: &str, job: &Job<H>, (): (), _: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        path: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        (): (),
+        _: &Stop,
+    ) {
         // The count is the new pass's from its start: a pass with nothing
         // to judge shows no progress from an earlier one.
         job.update(|status| status.progress = (0, 0));
@@ -635,7 +648,7 @@ pub struct ProjectHealthResponse {
 pub async fn get_project_health<H: CalibrationHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectHealthResponse>>, AppError> {
     let kept = fresh_for(&state, &ctx).await?.remove(&project_id);
     Ok(Json(ApiResponse::success(ProjectHealthResponse {
@@ -891,7 +904,12 @@ mod tests {
             ..Queue::default()
         };
         let next = |queue: &mut Queue| {
-            CalibrationHealth::<TestHost>::next(&state, "c", queue, Instant::now())
+            CalibrationHealth::<TestHost>::next(
+                &state,
+                &psf_guard_core::catalog::CatalogKey::of("c"),
+                queue,
+                Instant::now(),
+            )
         };
         assert_eq!(next(&mut queue), Step::Run(()));
         queue.pass_requested = true;

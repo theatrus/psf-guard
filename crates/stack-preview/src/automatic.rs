@@ -33,6 +33,7 @@ use crate::host::StackHost;
 use psf_guard_api::error::AppError;
 use psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery;
 use psf_stacking::db::Database;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId, StackTarget};
 use psf_stacking::models::AcquiredImage;
 use serde::{Deserialize, Serialize};
@@ -259,7 +260,7 @@ impl RefreshReason {
 /// for the stacking worker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ScheduledRefresh {
-    pub database_id: String,
+    pub database_id: DatabaseId,
     /// `None` refreshes every followed project of the database.
     pub project_id: Option<ProjectId>,
     pub reason: RefreshReason,
@@ -276,7 +277,7 @@ pub struct ScheduledRefresh {
 /// One project, or every followed project of one database.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RefreshKey {
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: Option<ProjectId>,
 }
 
@@ -310,10 +311,10 @@ pub struct AutomaticStackRefresh {
 
 impl AutomaticStackRefresh {
     /// Every followed project of the database is due after the reason's delay.
-    pub fn touch_database(&self, database_id: &str, reason: RefreshReason) {
+    pub fn touch_database(&self, database_id: &DatabaseId, reason: RefreshReason) {
         self.touch(
             RefreshKey {
-                database_id: database_id.to_string(),
+                database_id: database_id.clone(),
                 project_id: None,
             },
             reason,
@@ -324,7 +325,7 @@ impl AutomaticStackRefresh {
     /// The named projects are due after the reason's delay.
     pub fn touch_projects(
         &self,
-        database_id: &str,
+        database_id: &DatabaseId,
         projects: impl IntoIterator<Item = ProjectId>,
         reason: RefreshReason,
     ) {
@@ -332,7 +333,7 @@ impl AutomaticStackRefresh {
         for project_id in projects {
             self.touch(
                 RefreshKey {
-                    database_id: database_id.to_string(),
+                    database_id: database_id.clone(),
                     project_id: Some(project_id),
                 },
                 reason,
@@ -884,7 +885,7 @@ async fn refresh_project<S: StackHost>(
             reason.label(),
         );
         let origin = super::journal::JournaledStackJob::mono(
-            ctx.catalog().id.as_str(),
+            &ctx.catalog().id,
             project_id,
             &request,
             &prepared.public,
@@ -993,7 +994,7 @@ const EXPECTED_MAX_PROJECTS: usize = 25;
 /// touches: frames can change without one, such as a quality scan.
 const EXPECTED_TTL: Duration = Duration::from_secs(60);
 
-type ExpectedKey = (String, Option<ProjectId>, u64, bool, u32);
+type ExpectedKey = (DatabaseId, Option<ProjectId>, u64, bool, u32);
 type ExpectedCache = HashMap<ExpectedKey, (Instant, Vec<(String, String)>)>;
 
 /// The cache key of a refresh's expected channels. A whole-database refresh
@@ -1516,7 +1517,7 @@ fn enqueue_color_after<S: StackHost>(
         prepared.public.label
     );
     let origin = super::journal::JournaledStackJob::color(
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         project_id,
         request,
         Some(&prepared.public.job_id),
@@ -1571,8 +1572,16 @@ mod tests {
             ..AutomationPolicy::default()
         });
         let refresh = AutomaticStackRefresh::default();
-        refresh.touch_projects("db-a", [7, 8].map(ProjectId), RefreshReason::Arrival);
-        refresh.touch_projects("db-a", [9].map(ProjectId), RefreshReason::Grade);
+        refresh.touch_projects(
+            &DatabaseId::from("db-a"),
+            [7, 8].map(ProjectId),
+            RefreshReason::Arrival,
+        );
+        refresh.touch_projects(
+            &DatabaseId::from("db-a"),
+            [9].map(ProjectId),
+            RefreshReason::Grade,
+        );
         let scheduled = refresh.scheduled();
         assert_eq!(scheduled.len(), 3);
         // Arrivals settle sooner than grades, so they lead.
@@ -2177,7 +2186,11 @@ mod tests {
     fn a_refresh_being_started_is_still_listed_and_listed_once() {
         let _policy = enabled(5, 15);
         let refresh = AutomaticStackRefresh::default();
-        refresh.touch_projects("db-a", [7].map(ProjectId), RefreshReason::Arrival);
+        refresh.touch_projects(
+            &DatabaseId::from("db-a"),
+            [7].map(ProjectId),
+            RefreshReason::Arrival,
+        );
         let key = RefreshKey {
             database_id: "db-a".into(),
             project_id: Some(ProjectId(7)),
@@ -2208,7 +2221,11 @@ mod tests {
     fn a_settling_refresh_is_not_waiting() {
         let _policy = enabled(5, 15);
         let refresh = AutomaticStackRefresh::default();
-        refresh.touch_projects("db-a", [7].map(ProjectId), RefreshReason::Arrival);
+        refresh.touch_projects(
+            &DatabaseId::from("db-a"),
+            [7].map(ProjectId),
+            RefreshReason::Arrival,
+        );
         let scheduled = refresh.scheduled();
         assert!(!scheduled[0].waiting, "still settling");
         assert!(scheduled[0].due_in_seconds > 0);

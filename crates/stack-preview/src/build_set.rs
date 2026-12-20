@@ -12,6 +12,7 @@ use std::time::Instant;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 
 use super::*;
+use psf_stacking::ids::DatabaseId;
 
 /// `POST /api/db/{db}/projects/{project}/stack-previews` — one build of
 /// the request's images, or of the one `channel` it names. It joins the
@@ -20,7 +21,7 @@ use super::*;
 pub async fn start_stack_previews<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<StackPreviewJob>>), AppError> {
     validate_request(&request)?;
@@ -45,7 +46,7 @@ pub async fn start_stack_previews<S: StackHost>(
 pub async fn start_stack_preview_channels<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<Vec<StackPreviewJob>>>), AppError> {
     validate_request(&request)?;
@@ -72,6 +73,7 @@ pub(super) struct PreparationQueue {
 
 impl<S: StackHost> CatalogWork for Preparations<S> {
     type Host = S;
+    type Key = DatabaseId;
     type Queue = PreparationQueue;
     type Status = ();
     type Item = Preparation;
@@ -79,7 +81,12 @@ impl<S: StackHost> CatalogWork for Preparations<S> {
     /// Each preparation registers its own shutdown hold.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &S, _: &str, queue: &mut PreparationQueue, now: Instant) -> Step<Preparation> {
+    fn next(
+        _: &S,
+        _: &DatabaseId,
+        queue: &mut PreparationQueue,
+        now: Instant,
+    ) -> Step<Preparation> {
         let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.retries)
             .into_iter()
             .partition(|(at, _)| *at <= now);
@@ -96,7 +103,13 @@ impl<S: StackHost> CatalogWork for Preparations<S> {
         }
     }
 
-    fn run(state: &Arc<S>, _: &str, _: &CatalogJob<Self>, preparation: Preparation, _: &Stop) {
+    fn run(
+        state: &Arc<S>,
+        _: &DatabaseId,
+        _: &CatalogJob<Self>,
+        preparation: Preparation,
+        _: &Stop,
+    ) {
         // Queueing what it prepares starts work on the async runtime.
         let _runtime = preparation.runtime.enter();
         prepare_one(state, preparation);
@@ -132,7 +145,7 @@ impl<S: StackHost> PreparationLine<S> {
 
     /// Whether a catalog's runner has nothing in hand or waiting.
     #[cfg(test)]
-    pub(super) fn is_idle(&self, database_id: &str) -> bool {
+    pub(super) fn is_idle(&self, database_id: &DatabaseId) -> bool {
         self.catalogs.existing(database_id).is_none_or(|job| {
             let queue = job.queue();
             !queue.has_runner() && queue.pending.is_empty() && queue.retries.is_empty()
@@ -153,9 +166,9 @@ pub(super) enum What {
 
 impl What {
     /// What identifies a request: the same click twice is one build.
-    fn key(&self, database_id: &str, project_id: ProjectId) -> String {
+    fn key(&self, database_id: &DatabaseId, project_id: ProjectId) -> String {
         let mut hasher = Sha256::new();
-        hasher.update(database_id.as_bytes());
+        hasher.update(database_id.as_str().as_bytes());
         hasher.update(project_id.to_le_bytes());
         match self {
             Self::Mono { request, split } => {
@@ -175,7 +188,7 @@ impl What {
     /// Its journal entry, under the id the browser follows.
     fn origin(
         &self,
-        database_id: &str,
+        database_id: &DatabaseId,
         project_id: ProjectId,
         job_id: &str,
         automatic: bool,
@@ -303,7 +316,7 @@ pub(super) fn queue<S: StackHost>(
     let manager = state.stack_previews();
     let runtime = tokio::runtime::Handle::try_current()
         .map_err(|_| AppError::InternalError("No runtime to prepare the stack build on".into()))?;
-    let request_key = asked.what.key(ctx.catalog().id.as_str(), asked.project_id);
+    let request_key = asked.what.key(&ctx.catalog().id, asked.project_id);
     let mut line = manager.preparing.by_request();
     if let Some(job_id) = line
         .get(&request_key)
@@ -317,18 +330,14 @@ pub(super) fn queue<S: StackHost>(
         .unwrap_or_else(|| slot_id(&request_key));
     let inserted = match &asked.what {
         What::Mono { request, .. } => {
-            let mut job = preparing_job(
-                ctx.catalog().id.as_str(),
-                asked.project_id,
-                request,
-                job_id.clone(),
-            );
+            let mut job =
+                preparing_job(&ctx.catalog().id, asked.project_id, request, job_id.clone());
             job.automatic = asked.automatic;
             manager.insert(job)
         }
         What::Color(request) => {
             let mut job = color::preparing_color_job(
-                ctx.catalog().id.as_str(),
+                &ctx.catalog().id,
                 asked.project_id,
                 request,
                 job_id.clone(),
@@ -347,7 +356,7 @@ pub(super) fn queue<S: StackHost>(
     manager.remember_origin(
         &job_id,
         asked.what.origin(
-            ctx.catalog().id.as_str(),
+            &ctx.catalog().id,
             asked.project_id,
             &job_id,
             asked.automatic,
@@ -356,10 +365,7 @@ pub(super) fn queue<S: StackHost>(
     // A build being prepared holds every target of its project: which
     // channels it stacks is not known yet.
     let holds = match &asked.what {
-        What::Mono { .. } => vec![project_channels_key(
-            ctx.catalog().id.as_str(),
-            asked.project_id,
-        )],
+        What::Mono { .. } => vec![project_channels_key(&ctx.catalog().id, asked.project_id)],
         What::Color(_) => Vec::new(),
     };
     manager.hold_place(&job_id, holds, asked.automatic);
@@ -408,7 +414,7 @@ fn slot_id(request_key: &str) -> String {
 
 /// The build a request is while it is prepared, under `job_id`.
 fn preparing_job(
-    database_id: &str,
+    database_id: &DatabaseId,
     project_id: ProjectId,
     request: &StackPreviewRequest,
     job_id: String,
@@ -423,7 +429,7 @@ fn preparing_job(
     StackPreviewJob {
         schema_version: 2,
         job_id,
-        database_id: database_id.to_string(),
+        database_id: database_id.clone(),
         project_id,
         state: StackJobState::Preparing,
         accepted_only: request.accepted_only,
@@ -900,7 +906,7 @@ pub(super) fn start_prepared<S: StackHost>(
         )));
     }
     let origin = journal::JournaledStackJob::mono(
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         project_id,
         request,
         &response,
@@ -1310,7 +1316,7 @@ pub(super) fn prepare_whole(
     if exposure_groups.settings.split_exposure_groups {
         hasher.update(b"exposure-groups-v1\0");
     }
-    hasher.update(ctx.catalog().id.as_bytes());
+    hasher.update(ctx.catalog().id.as_str().as_bytes());
     hasher.update(project_id.to_le_bytes());
     hasher.update([request.accepted_only as u8]);
     hasher.update([request.north_up as u8]);

@@ -22,6 +22,7 @@ use super::{extract::DbContext, state::AppState};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_frames::comet_targets::*;
+use psf_stacking::ids::DatabaseId;
 
 /// The minor-body catalog, or why it could not be read.
 fn catalog(state: &AppState) -> Result<Arc<seiza::minor_bodies::MinorBodyCatalog>, String> {
@@ -32,7 +33,7 @@ fn catalog(state: &AppState) -> Result<Arc<seiza::minor_bodies::MinorBodyCatalog
 pub async fn get_target_comet(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-    Path((_db, target_id)): Path<(String, TargetId)>,
+    Path((_db, target_id)): Path<(DatabaseId, TargetId)>,
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
         let catalog = catalog(&state);
@@ -64,7 +65,7 @@ pub struct CometMark {
 pub async fn set_target_comet(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-    Path((_db, target_id)): Path<(String, TargetId)>,
+    Path((_db, target_id)): Path<(DatabaseId, TargetId)>,
     Json(mark): Json<CometMark>,
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
@@ -109,7 +110,7 @@ pub async fn set_target_comet(
 pub async fn forget_target_comet(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-    Path((_db, target_id)): Path<(String, TargetId)>,
+    Path((_db, target_id)): Path<(DatabaseId, TargetId)>,
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
         let catalog = catalog(&state);

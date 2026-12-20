@@ -7,6 +7,7 @@ use super::*;
 use crate::host::Catalog;
 use crate::Host;
 use psf_guard_director_meta::inbox::{Contact, ContactKind, Receipt, RigStatus, Stored, MAX_PAGE};
+use psf_stacking::ids::DatabaseId;
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -321,7 +322,7 @@ struct AssignmentView {
 pub struct RigStatusView {
     weather: psf_guard_director_meta::weather::RigWeather,
     rig: NamedIdentity,
-    catalog_slug: Option<String>,
+    catalog_slug: Option<DatabaseId>,
     catalog_name: Option<String>,
     /// The newest coalesced report, or `None` before the first.
     status: Option<RigStatus>,
@@ -366,8 +367,8 @@ type ActiveCounts = HashMap<String, (u64, u32)>;
 /// has no count, and is tried again on the next poll.
 async fn active_projects(
     kept: &Mutex<ActiveCounts>,
-    paths: Vec<(String, String)>,
-) -> HashMap<String, u32> {
+    paths: Vec<(DatabaseId, String)>,
+) -> HashMap<DatabaseId, u32> {
     let now = now_ms();
     let mut counts = HashMap::new();
     let mut stale = Vec::new();
@@ -483,14 +484,14 @@ fn plugin_contacts<S: Host>(
     catalogs: &[Arc<dyn Catalog>],
     now: u64,
 ) -> (
-    HashMap<String, psf_guard_sync::sync_sequence::SyncLive>,
-    HashMap<String, u64>,
+    HashMap<DatabaseId, psf_guard_sync::sync_sequence::SyncLive>,
+    HashMap<DatabaseId, u64>,
 ) {
     let sync = catalogs
         .iter()
         .filter_map(|catalog| {
             state
-                .sync_live(catalog.catalog().id.as_str(), now)
+                .sync_live(&catalog.catalog().id, now)
                 .map(|view| (catalog.catalog().id.clone(), view))
         })
         .collect();
@@ -561,7 +562,7 @@ fn rig_now(
 fn rig_connectivity(
     entry: &super::live_rigs::LiveRig,
     sync: Option<&psf_guard_sync::sync_sequence::SyncLive>,
-    uploads: &HashMap<String, u64>,
+    uploads: &HashMap<DatabaseId, u64>,
     now: u64,
 ) -> (Contacts, Connectivity) {
     let contacts = contacts(entry.contacts.clone());
@@ -780,7 +781,7 @@ fn rig_reach<S: Host>(
     extra: &RigExtras,
     contacts: &Contacts,
     sync: Option<&psf_guard_sync::sync_sequence::SyncLive>,
-    uploads: &HashMap<String, u64>,
+    uploads: &HashMap<DatabaseId, u64>,
     now: u64,
 ) -> super::rig_reach::RigReach {
     use super::rig_reach::{reach, ReachInputs, SyncPulls};
@@ -790,7 +791,7 @@ fn rig_reach<S: Host>(
             .find(|catalog| catalog.catalog().id.as_str() == slug)
     });
     let sync_contacts = catalog
-        .map(|catalog| state.sync_contacts_for(catalog.catalog().id.as_str()))
+        .map(|catalog| state.sync_contacts_for(&catalog.catalog().id))
         .unwrap_or_default();
     let pulls = catalog
         .map(|catalog| SyncPulls::read(state.remote_audit(), catalog.catalog().id.as_str()))
@@ -830,7 +831,7 @@ fn rig_reach<S: Host>(
 #[ts(rename = "DirectorRigSummary")]
 pub struct RigSummaryView {
     rig: NamedIdentity,
-    catalog_slug: Option<String>,
+    catalog_slug: Option<DatabaseId>,
     catalog_name: Option<String>,
     status: Option<RigStatus>,
     status_age_ms: Option<u64>,

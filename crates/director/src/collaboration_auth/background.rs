@@ -5,6 +5,7 @@ use crate::Host;
 use psf_guard_director_meta::{
     collaboration::ImportAction, collaboration_connection::BackgroundPolicy,
 };
+use psf_stacking::ids::DatabaseId;
 
 pub struct Record {
     policy: BackgroundPolicy,
@@ -229,7 +230,7 @@ struct BackgroundStatus<'a> {
 #[ts(rename = "CollaborationBackgroundCatalog")]
 struct BackgroundCatalog {
     id: Uuid,
-    slug: String,
+    slug: DatabaseId,
     name: String,
 }
 

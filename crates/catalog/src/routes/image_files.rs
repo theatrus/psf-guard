@@ -16,6 +16,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::*;
 use psf_stacking::db::Database;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ImageId;
 use std::sync::Arc;
 
@@ -24,7 +25,7 @@ use std::sync::Arc;
 pub async fn get_image_preview<H: PreviewHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Query(options): Query<PreviewOptions>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
@@ -143,7 +144,7 @@ pub async fn get_image_preview<H: PreviewHost>(
 /// its copies, for the image reviewer's pointer readout.
 pub async fn get_image_window(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Query(copy_query): Query<CopyQuery>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
@@ -157,7 +158,7 @@ pub async fn get_image_window(
 
 pub async fn get_image_stars(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Query(copy_query): Query<CopyQuery>,
 ) -> Result<Json<ApiResponse<StarDetectionResponse>>, AppError> {
     use psf_guard_quality::image_analysis::FitsImage;

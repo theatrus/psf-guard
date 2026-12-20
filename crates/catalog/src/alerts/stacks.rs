@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::{link, rfc3339, Alert, AlertKey, AlertSettings, DestinationKind, StacksMessages};
 use crate::files::StackedCatalog;
 use psf_guard_stack_preview::{self, Integration, TargetStacks};
+use psf_stacking::ids::DatabaseId;
 
 /// How long after a target's newest frame its stacks count as finished.
 pub(super) const QUIET: i64 = 90 * 60;
@@ -37,10 +38,10 @@ pub(crate) struct StackWork {
 }
 
 impl StackWork {
-    pub(super) fn of<H: super::AlertHost>(state: &H, database_id: &str) -> Self {
+    pub(super) fn of<H: super::AlertHost>(state: &H, database_id: &DatabaseId) -> Self {
         let mut work = Self::default();
         for refresh in state.auto_stacks().scheduled() {
-            if refresh.database_id != database_id {
+            if refresh.database_id != *database_id {
                 continue;
             }
             match refresh.project_id {
@@ -51,7 +52,7 @@ impl StackWork {
             }
         }
         for active in state.stack_previews().active() {
-            if active.database_id == database_id {
+            if active.database_id == *database_id {
                 work.projects.insert(active.project_id);
             }
         }

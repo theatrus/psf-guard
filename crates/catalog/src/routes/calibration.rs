@@ -11,6 +11,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::resolve_image_meta;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId};
 use psf_stacking::models::GradingStatus;
 use serde::Deserialize;
@@ -48,7 +49,7 @@ pub async fn clear_calibration_masters<H: psf_guard_stack_preview::host::StackHo
 /// it is, and whether each night has its own flats.
 pub async fn get_project_calibration_report(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Query(query): Query<CalibrationReportQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::ProjectCalibrationReport>>, AppError> {
     let directory_tree = crate::refresh::directory_tree(&*ctx)
@@ -107,7 +108,7 @@ async fn project_calibration_gaps(
 /// library cannot calibrate it properly, with a digest naming the list.
 pub async fn get_project_calibration_gaps(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Query(query): Query<NightsQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::ProjectCalibrationGaps>>, AppError> {
     Ok(Json(ApiResponse::success(
@@ -132,7 +133,7 @@ pub struct RejectUncalibratedRequest {
 pub async fn reject_uncalibrated_lights<H: crate::routes::images::GradingHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(request): Json<RejectUncalibratedRequest>,
 ) -> Result<Json<ApiResponse<BatchGradeResponse>>, AppError> {
     // The digest is the same whichever split names the nights.
@@ -163,7 +164,7 @@ pub async fn reject_uncalibrated_lights<H: crate::routes::images::GradingHost>(
 /// matching but unused, or refused with the readings that disagree.
 pub async fn get_image_calibration(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Query(query): Query<NightsQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationExplanation>>, AppError> {
     let (image, filename, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;

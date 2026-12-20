@@ -51,8 +51,8 @@ pub fn sync_live(
         .filter(|(holder, contact)| from_plugin(holder, contact))
         .map(|(_, contact)| contact)
         .max_by_key(|contact| contact.at);
-    let latest_action = state.remote.audit.latest(&catalog.id);
-    let problems = state.remote.audit.problems(&catalog.id);
+    let latest_action = state.remote.audit.latest(catalog.id.as_str());
+    let problems = state.remote.audit.problems(catalog.id.as_str());
     let sequence = state.remote.sync_sequences.get(&catalog.id);
     let accepts = catalog
         .settings
@@ -99,9 +99,10 @@ pub async fn history(
 ) -> Result<Json<ApiResponse<Vec<psf_guard_sync::remote_audit::LatestAction>>>, AppError> {
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let catalog = ctx.0.id.clone();
-    let entries = tokio::task::spawn_blocking(move || state.remote.audit.history(&catalog, limit))
-        .await
-        .map_err(|error| AppError::InternalError(format!("reading plugin history: {error}")))?;
+    let entries =
+        tokio::task::spawn_blocking(move || state.remote.audit.history(catalog.as_str(), limit))
+            .await
+            .map_err(|error| AppError::InternalError(format!("reading plugin history: {error}")))?;
     Ok(Json(ApiResponse::success(entries)))
 }
 
@@ -134,6 +135,7 @@ pub async fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_stacking::ids::DatabaseId;
     use uuid::Uuid;
 
     const TOKEN: &str = "observatory-key-long-enough-to-pass";
@@ -251,7 +253,11 @@ mod tests {
         )
         .await;
         assert!(status == 401 || status == 403, "{status}");
-        assert!(state.remote.sync_sequences.get("observatory").is_none());
+        assert!(state
+            .remote
+            .sync_sequences
+            .get(&DatabaseId::from("observatory"))
+            .is_none());
 
         let (status, answer) = send(
             &router,
@@ -273,7 +279,9 @@ mod tests {
                 ..Default::default()
             },
         );
-        let catalog = state.get_database("observatory").unwrap();
+        let catalog = state
+            .get_database(&DatabaseId::from("observatory"))
+            .unwrap();
         let live = sync_live(&state, &catalog, now_ms()).unwrap();
         assert!(live.last_contact_ms.is_some());
         assert_eq!(live.plugin_version.as_deref(), Some("1.5.0.0"));

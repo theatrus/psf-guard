@@ -21,6 +21,7 @@ use psf_guard_quality::star_detection::RecordSource;
 use psf_guard_stack_preview::automatic::RefreshReason;
 use psf_guard_sync::scheduler_sync::{SchedulerSyncKind, SchedulerSyncResponse};
 use psf_guard_sync::scheduler_sync_run::{execute_scheduler_sync_paths, SyncGuardMode};
+use psf_stacking::ids::DatabaseId;
 
 impl Catalog for DatabaseContext {
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
@@ -82,7 +83,7 @@ impl Catalog for DatabaseContext {
     fn after_project_removal(
         &self,
         connection: &rusqlite::Connection,
-        project_id: i64,
+        project_id: ProjectId,
         frames: &[psf_guard_frames::commands::project_removal::RemovedFrame],
     ) {
         psf_guard_catalog::project_removal::after_removal(self, connection, project_id, frames)
@@ -95,7 +96,7 @@ impl Host for AppState {
     fn director(&self) -> Option<&Arc<Service>> {
         self.director.as_ref()
     }
-    fn get_database(&self, slug: &str) -> Option<Arc<dyn Catalog>> {
+    fn get_database(&self, slug: &DatabaseId) -> Option<Arc<dyn Catalog>> {
         AppState::get_database(self, slug).map(|catalog| catalog as Arc<dyn Catalog>)
     }
     fn all_databases(&self) -> Vec<Arc<dyn Catalog>> {
@@ -129,27 +130,27 @@ impl Host for AppState {
     }
     fn sync_contacts_for(
         &self,
-        catalog_id: &str,
+        catalog_id: &DatabaseId,
     ) -> std::collections::BTreeMap<String, psf_guard_sync::sync_plugin::SyncContact> {
         self.remote.sync_contacts.for_catalog(catalog_id)
     }
     fn sync_live(
         &self,
-        slug: &str,
+        slug: &DatabaseId,
         now_ms: u64,
     ) -> Option<psf_guard_sync::sync_sequence::SyncLive> {
         let catalog = AppState::get_database(self, slug)?;
         crate::server::sync_sequence::sync_live(self, &catalog, now_ms)
     }
-    fn ts_sync_stopped(&self, slug: &str) -> bool {
-        self.jobs.ts_sync.stopped(slug)
+    fn ts_sync_stopped(&self, slug: &DatabaseId) -> bool {
+        self.jobs.ts_sync.stopped(slug.as_str())
     }
     fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient {
         AppState::forecast_client(self)
     }
     async fn flat_history_exchange(
         &self,
-        slug: &str,
+        slug: &DatabaseId,
         snapshot: psf_guard_core::flat_history::SnapshotRequest,
         results: Vec<psf_guard_core::flat_history::AcknowledgeResult>,
     ) -> Result<FlatExchange, AppError> {
@@ -158,7 +159,7 @@ impl Host for AppState {
     }
     async fn receive_director_image(
         self: &Arc<Self>,
-        slug: &str,
+        slug: &DatabaseId,
         headers: axum::http::HeaderMap,
         multipart: axum::extract::Multipart,
     ) -> Result<UploadAnswer, AppError> {
@@ -171,7 +172,7 @@ impl Host for AppState {
         )
         .await
     }
-    fn refresh_stacks_after_sync(&self, slug: &str) {
+    fn refresh_stacks_after_sync(&self, slug: &DatabaseId) {
         self.jobs
             .auto_stacks
             .touch_database(slug, RefreshReason::Sync)
@@ -233,7 +234,7 @@ impl Host for AppState {
     }
     fn stage_ts_planning(
         &self,
-        slug: &str,
+        slug: &DatabaseId,
         copy: &rusqlite::Connection,
         fingerprint: String,
         result: SchedulerSyncResponse,
@@ -244,8 +245,8 @@ impl Host for AppState {
             let path = previews.source_snapshot_path_for_file(&snapshot)?;
             copy.backup("main", &path, None::<fn(rusqlite::backup::Progress)>)?;
             let record = previews.store_activation(
-                slug.into(),
-                psf_guard_sync::scheduler_sync::ts_planning_request(slug),
+                slug.clone(),
+                psf_guard_sync::scheduler_sync::ts_planning_request(slug.as_str()),
                 snapshot.clone(),
                 fingerprint,
                 result,
@@ -254,12 +255,12 @@ impl Host for AppState {
         };
         store().inspect_err(|_| previews.remove_source_snapshot(&snapshot))
     }
-    fn discard_ts_planning(&self, slug: &str, transfer: &str) {
+    fn discard_ts_planning(&self, slug: &DatabaseId, transfer: &str) {
         let _ = self.transfers.previews.discard(transfer, slug);
     }
     async fn send_ts_planning(
         self: &Arc<Self>,
-        slug: &str,
+        slug: &DatabaseId,
         peer_id: &str,
         transfer: &str,
         destination: PathBuf,
@@ -270,7 +271,7 @@ impl Host for AppState {
             .map_err(|e| e.to_string())?
             .filter(|r| {
                 r.activation
-                    && r.local_db_id == slug
+                    && r.local_db_id == *slug
                     && r.request.peer_db_id == peer_id
                     && matches!(r.request.kind, SchedulerSyncKind::PushPlanning)
             })

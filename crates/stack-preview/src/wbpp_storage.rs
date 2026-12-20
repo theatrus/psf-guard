@@ -523,12 +523,13 @@ fn remove_file(manager: &Manager, revision: u64, run: &Path, file: &File) -> std
 pub struct Cleanup<H>(PhantomData<fn() -> H>);
 impl<H: StackHost> CatalogWork for Cleanup<H> {
     type Host = H;
+    type Key = String;
     type Queue = bool;
     type Status = Status;
     type Item = ();
     const RUNNER: &'static str = "wbpp-cleanup";
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("WBPP cleanup");
-    fn next(_: &H, _: &str, queue: &mut bool, _: Instant) -> Step<()> {
+    fn next(_: &H, _: &String, queue: &mut bool, _: Instant) -> Step<()> {
         if std::mem::take(queue) {
             Step::Run(())
         } else {
@@ -538,7 +539,7 @@ impl<H: StackHost> CatalogWork for Cleanup<H> {
     fn has_work(queue: &bool) -> bool {
         *queue
     }
-    fn run(state: &Arc<H>, _: &str, job: &CatalogJob<Self>, _: (), stop: &Stop) {
+    fn run(state: &Arc<H>, _: &String, job: &CatalogJob<Self>, _: (), stop: &Stop) {
         let result = cleanup(state, job, stop);
         if let Err(error) = result {
             state.wbpp_storage().report.lock().unwrap().errors = vec![error.to_string()];

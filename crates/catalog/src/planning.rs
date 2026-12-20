@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::future::Future;
 
 use psf_guard_director_meta::merge::SourcePlan;
+use psf_stacking::ids::DatabaseId;
 use uuid::Uuid;
 
 /// Planning, as the catalog work sees it. A server without Director
@@ -20,7 +21,7 @@ pub trait PlanningLinks: Send + Sync + 'static {
     /// The plan that links project `project` of catalog `catalog_id`.
     fn linked_plan(
         &self,
-        catalog_id: &str,
+        catalog_id: &DatabaseId,
         project: Uuid,
     ) -> impl Future<Output = Result<Option<SourcePlan>, String>> + Send;
 
@@ -28,7 +29,7 @@ pub trait PlanningLinks: Send + Sync + 'static {
     /// which was deleted. Returns whether a plan linked it.
     fn forget_project(
         &self,
-        catalog_id: &str,
+        catalog_id: &DatabaseId,
         project: Uuid,
     ) -> impl Future<Output = Result<bool, String>> + Send;
 }

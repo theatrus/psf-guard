@@ -1,6 +1,7 @@
 //! Arguments of the commands that move, remove, restore and filter rejected frames.
 
 use super::*;
+use psf_stacking::ids::{ProjectId, TargetId};
 
 /// The options of `psf-guard move-rejects`.
 #[derive(clap::Args)]
@@ -108,11 +109,11 @@ pub struct RemoveRejectsArgs {
 
     /// Only this project (by Id).
     #[arg(long)]
-    pub project_id: Option<i64>,
+    pub project_id: Option<ProjectId>,
 
     /// Only this target (by Id).
     #[arg(long)]
-    pub target_id: Option<i64>,
+    pub target_id: Option<TargetId>,
 
     /// Remove the frames shown; without it nothing changes.
     #[arg(long)]

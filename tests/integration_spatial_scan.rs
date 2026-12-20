@@ -13,6 +13,7 @@ use tower::ServiceExt;
 
 use psf_guard::server::state::AppState;
 use psf_guard_quality::spatial_scan::StoredSpatialMetrics;
+use psf_stacking::ids::DatabaseId;
 
 // ---- Test harness (mirrors integration_sequence_analysis.rs) ----
 
@@ -89,7 +90,7 @@ fn create_test_app(conn: Connection, cache_dir: &std::path::Path) -> (Router, Ar
         let ctx = dbs.get("test").unwrap();
         let mut isolated: DatabaseContext = (**ctx).clone();
         isolated.use_storage_for_test(cache_dir);
-        dbs.insert("test".to_string(), Arc::new(isolated));
+        dbs.insert(DatabaseId::from("test"), Arc::new(isolated));
     }
 
     let db_routes: Router<Arc<AppState>> = Router::new()
@@ -227,7 +228,7 @@ async fn scoped_status_reports_new_and_outdated_quality_work() {
     assert_eq!(json["data"]["scope"]["needs_analysis"], true);
 
     {
-        let ctx = state.get_database("test").unwrap();
+        let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
         let mut store = ctx.spatial_metrics.write().unwrap();
         for i in 0..3i32 {
             store.metrics.insert(
@@ -242,7 +243,7 @@ async fn scoped_status_reports_new_and_outdated_quality_work() {
     assert_eq!(json["data"]["scope"]["needs_analysis"], false);
 
     {
-        let ctx = state.get_database("test").unwrap();
+        let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
         let mut store = ctx.spatial_metrics.write().unwrap();
         store.metrics.get_mut(&ImageId(2)).unwrap().detector_version =
             psf_guard_quality::spatial_scan::QUALITY_DETECTOR_VERSION.saturating_sub(1);
@@ -285,7 +286,7 @@ async fn spatial_scan_runs_and_reports_missing_files_as_errors() {
 
     // The test context has no image dirs, so every file resolution fails and
     // the scan finishes quickly. Poll until done.
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     for _ in 0..100 {
         {
             let s = ctx.spatial_metrics.read().unwrap();
@@ -325,7 +326,7 @@ async fn database_quality_backfill_says_it_waits_for_a_persons_work() {
         let mut ctx = (**dbs.get("test").unwrap()).clone();
         ctx.image_dirs = vec![images.to_string_lossy().into_owned()];
         ctx.image_dir_paths = vec![images.clone()];
-        dbs.insert("test".to_string(), Arc::new(ctx));
+        dbs.insert(DatabaseId::from("test"), Arc::new(ctx));
     }
 
     let person = state.begin_named_interactive_job("a stack build");
@@ -354,7 +355,7 @@ async fn database_quality_backfill_says_it_waits_for_a_persons_work() {
     assert_eq!(backfill["data"]["progress"]["running"], true);
 
     drop(person);
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     for _ in 0..250 {
         if !ctx.jobs.quality_backfill.read().unwrap().progress.running {
             break;
@@ -388,7 +389,7 @@ async fn database_quality_backfill_runs_as_a_separate_job() {
     assert_eq!(json["data"]["progress"]["total_targets"], 1);
     assert_eq!(json["data"]["progress"]["force"], true);
 
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     for _ in 0..100 {
         if !ctx.jobs.quality_backfill.read().unwrap().progress.running {
             break;
@@ -433,7 +434,7 @@ async fn scanned_metrics_merge_into_sequence_analysis() {
     // frames are required: single-frame blips are deliberately not
     // classified (neighbor-corroboration rule).
     {
-        let ctx = state.get_database("test").unwrap();
+        let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
         let mut store = ctx.spatial_metrics.write().unwrap();
         for i in 0..10i32 {
             let dead = match i {
@@ -505,7 +506,7 @@ async fn legacy_detector_cache_keeps_scheduler_star_metrics() {
     let (app, state) = create_test_app(conn, tmp.path());
 
     {
-        let ctx = state.get_database("test").unwrap();
+        let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
         let mut store = ctx.spatial_metrics.write().unwrap();
         for i in 0..10i32 {
             let dead = if matches!(i, 7 | 8) { 0.40 } else { 0.02 };
@@ -638,7 +639,7 @@ async fn stale_filename_entries_are_ignored() {
 
     // Entry recorded under a filename that no longer matches the metadata.
     {
-        let ctx = state.get_database("test").unwrap();
+        let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
         let mut store = ctx.spatial_metrics.write().unwrap();
         store.metrics.insert(
             ImageId(1),
@@ -691,7 +692,7 @@ async fn the_image_list_carries_each_frames_size_from_one_header() {
         let mut ctx = (**dbs.get("test").unwrap()).clone();
         ctx.image_dirs = vec![images.to_string_lossy().into_owned()];
         ctx.image_dir_paths = vec![images.clone()];
-        dbs.insert("test".to_string(), Arc::new(ctx));
+        dbs.insert(DatabaseId::from("test"), Arc::new(ctx));
     }
 
     let (status, json) =

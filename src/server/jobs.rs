@@ -46,6 +46,7 @@ use psf_guard_stack_preview::{
     ScheduledRefreshView, StackActivity, StackActivityEntry, StackActivityKind, StackJobState,
     WaitingReapplyView,
 };
+use psf_stacking::ids::DatabaseId;
 
 /// Where a job stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -130,21 +131,21 @@ impl RowQueue {
 #[ts(rename = "JobControl")]
 pub enum RowControl {
     Stack { job_id: String },
-    Duplicates { db_id: String },
-    Rejects { db_id: String },
-    TargetPositions { db_id: String },
+    Duplicates { db_id: DatabaseId },
+    Rejects { db_id: DatabaseId },
+    TargetPositions { db_id: DatabaseId },
     Backup,
     TsSync { job_id: String },
-    WbppRunning { db_id: String },
-    WbppQueued { db_id: String, queue_id: String },
+    WbppRunning { db_id: DatabaseId },
+    WbppQueued { db_id: DatabaseId, queue_id: String },
     Preview { preview: PreviewKind, key: String },
-    Import { db_id: String },
-    Export { db_id: String },
+    Import { db_id: DatabaseId },
+    Export { db_id: DatabaseId },
     CatalogInstall,
     NoiseModelDownload,
     SkyMapInstall,
     LicenseCheck { key: String },
-    StudioHome { db_id: String },
+    StudioHome { db_id: DatabaseId },
 }
 
 /// The job a row's Pause or Resume button calls
@@ -152,7 +153,7 @@ pub enum RowControl {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(rename = "JobPause")]
 pub struct RowPause {
-    pub db_id: String,
+    pub db_id: DatabaseId,
     pub job: PausableJob,
     /// Whether a person paused the job: the row offers Resume.
     pub paused: bool,
@@ -188,7 +189,7 @@ pub struct RowLink {
 }
 
 impl RowLink {
-    fn view(view: LinkView, db: &str) -> Self {
+    fn view(view: LinkView, db: &DatabaseId) -> Self {
         Self {
             view,
             db: db.to_string(),
@@ -347,7 +348,7 @@ pub struct ScanResult {
 /// One database's state, for the header's effects.
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 pub struct DatabaseJobs {
-    pub id: String,
+    pub id: DatabaseId,
     pub name: String,
     /// Whether work that changes the database's images, metrics or grades
     /// runs. When it turns false, the header refreshes the database's views.
@@ -366,7 +367,7 @@ pub struct JobsResponse {
 /// One database's job state, read from memory.
 #[derive(Debug, Clone, Default)]
 pub struct DatabaseState {
-    pub id: String,
+    pub id: DatabaseId,
     pub name: String,
     /// The catalog refresh under way, if one is.
     pub refresh: Option<RefreshProgress>,
@@ -458,7 +459,7 @@ pub struct Snapshot {
     /// Moves of a database's PSF Studio files to another folder, with the
     /// database's id and name.
     pub studio_moves: Vec<(
-        String,
+        DatabaseId,
         String,
         psf_guard_studio_pictures::home_moves::RunningMove,
     )>,
@@ -500,7 +501,7 @@ impl Default for Snapshot {
 }
 
 /// The project of a target in a database, or `None` when it is unknown.
-pub type ProjectOf<'a> = &'a dyn Fn(&str, TargetId) -> Option<ProjectId>;
+pub type ProjectOf<'a> = &'a dyn Fn(&DatabaseId, TargetId) -> Option<ProjectId>;
 
 // ---------------------------------------------------------------------------
 // Text helpers, shared by several rows.
@@ -526,7 +527,7 @@ fn last_part(path: &str) -> &str {
 /// opens the database's images instead.
 fn target_link(
     view: LinkView,
-    db: &str,
+    db: &DatabaseId,
     target: Option<TargetId>,
     project: Option<ProjectId>,
     project_of: ProjectOf,
@@ -542,7 +543,7 @@ fn target_link(
     }
 }
 
-fn stacks_link(db: &str, project: ProjectId, target: Option<StackTarget>) -> RowLink {
+fn stacks_link(db: &DatabaseId, project: ProjectId, target: Option<StackTarget>) -> RowLink {
     RowLink {
         project: Some(project),
         target: target.map(|target| target.get()),
@@ -1649,7 +1650,7 @@ fn artifact_search_row(
             names
                 .get(search.database_id.as_str())
                 .copied()
-                .unwrap_or(&search.database_id),
+                .unwrap_or(search.database_id.as_str()),
         )
     }
 }
@@ -1665,7 +1666,7 @@ fn osc_split_row(
     let database = names
         .get(split.database_id.as_str())
         .copied()
-        .unwrap_or(&split.database_id);
+        .unwrap_or(split.database_id.as_str());
     Some(JobRow {
         detail: format!(
             "{} of {} {} split",
@@ -1701,7 +1702,7 @@ fn studio_picture_row(
     let database = names
         .get(picture.database_id.as_str())
         .copied()
-        .unwrap_or(&picture.database_id);
+        .unwrap_or(picture.database_id.as_str());
     let name = &picture.name;
     let title = match &picture.stage {
         Stage::Tool(tool) => format!("Running {tool} on {name}"),
@@ -1893,7 +1894,7 @@ fn sky_map_install_row(progress: &crate::server::sky_map_admin::InstallProgress)
 /// Stop ends it after the file being copied; Settings › Databases can then
 /// finish or undo it.
 fn studio_move_row(
-    db_id: &str,
+    db_id: &DatabaseId,
     db_name: &str,
     running: &psf_guard_studio_pictures::home_moves::RunningMove,
 ) -> JobRow {
@@ -1929,7 +1930,7 @@ fn studio_move_row(
         )),
         stoppable: copying,
         control: Some(RowControl::StudioHome {
-            db_id: db_id.to_string(),
+            db_id: db_id.clone(),
         }),
         ..JobRow::new(
             format!("studio-home:{db_id}"),
@@ -2258,7 +2259,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
                 .map(|(id, running)| {
                     let name = state
                         .get_database(&id)
-                        .map_or_else(|| id.clone(), |ctx| ctx.name.clone());
+                        .map_or_else(|| id.to_string(), |ctx| ctx.name.clone());
                     (id, name, running)
                 })
                 .collect()
@@ -2275,7 +2276,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
 pub struct JobsCache {
     /// Projects of targets read before, by database id and target id. A
     /// target's project never changes.
-    target_projects: std::sync::Mutex<HashMap<(String, TargetId), ProjectId>>,
+    target_projects: std::sync::Mutex<HashMap<(DatabaseId, TargetId), ProjectId>>,
     /// The transfer list of the last poll that read it in time.
     transfers: std::sync::Mutex<Vec<Value>>,
 }
@@ -2288,8 +2289,11 @@ const TRANSFERS_WAIT: std::time::Duration = std::time::Duration::from_millis(500
 /// read from the database's `target` table only when the shared connection
 /// is free: the header's poll never waits for other work. A row whose
 /// project is not known links to the database's images instead.
-fn project_lookup(state: &AppState, snapshot: &Snapshot) -> HashMap<(String, TargetId), ProjectId> {
-    let mut wanted: Vec<(String, TargetId)> = Vec::new();
+fn project_lookup(
+    state: &AppState,
+    snapshot: &Snapshot,
+) -> HashMap<(DatabaseId, TargetId), ProjectId> {
+    let mut wanted: Vec<(DatabaseId, TargetId)> = Vec::new();
     for db in &snapshot.databases {
         for target in [db.scan.target_id, db.backfill.current_target_id]
             .into_iter()
@@ -2352,7 +2356,8 @@ fn project_lookup(state: &AppState, snapshot: &Snapshot) -> HashMap<(String, Tar
 fn build(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> JobsResponse {
     let snapshot = snapshot(state, transfers, manages);
     let projects = project_lookup(state, &snapshot);
-    let project_of = |db: &str, target: TargetId| projects.get(&(db.to_string(), target)).copied();
+    let project_of =
+        |db: &DatabaseId, target: TargetId| projects.get(&(db.clone(), target)).copied();
     JobsResponse {
         jobs: rows(&snapshot, &project_of),
         databases: databases(&snapshot, &project_of),

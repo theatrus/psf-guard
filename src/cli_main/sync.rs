@@ -59,7 +59,7 @@ fn run_sync_remote(args: SyncRemoteArgs) -> Result<()> {
     let local_id = reg
         .as_ref()
         .and_then(|registry| registry.find(&local))
-        .map(|entry| entry.id.clone())
+        .map(|entry| entry.id.to_string())
         .unwrap_or_else(|| {
             local_path
                 .file_stem()

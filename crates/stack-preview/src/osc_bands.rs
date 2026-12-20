@@ -25,6 +25,7 @@ use crate::catalog::StackCatalog;
 use crate::host::StackHost;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::osc::{self, OscMode, OscSplit};
@@ -58,7 +59,7 @@ pub struct OscModes {
     #[serde(default)]
     pub schema_version: u32,
     #[serde(default)]
-    pub database_id: String,
+    pub database_id: DatabaseId,
     #[serde(default)]
     pub project_id: ProjectId,
     /// By filter name, as the frames' FILTER header spells it.
@@ -203,7 +204,7 @@ pub fn current_groups(
 /// another mode or other responses give another id, and the same ones give
 /// the same id and the files already written.
 fn band_job_id(
-    database_id: &str,
+    database_id: &DatabaseId,
     parent: &LatestStackPreviewGroup,
     split_key: &str,
     role: StackColorRole,
@@ -211,7 +212,7 @@ fn band_job_id(
     let mut hasher = Sha256::new();
     hasher.update(b"osc-band-v1\0");
     for part in [
-        database_id,
+        database_id.as_str(),
         &parent.job_id,
         &parent.group.index.to_string(),
         &parent.artifact_revision,
@@ -296,7 +297,7 @@ fn band_entry(
     role: StackColorRole,
 ) -> LatestStackPreviewGroup {
     let split_key = split.key();
-    let job_id = band_job_id(ctx.catalog().id.as_str(), parent, &split_key, role);
+    let job_id = band_job_id(&ctx.catalog().id, parent, &split_key, role);
     let revision = format!("osc-{}", &job_id[..12]);
     let mut group = parent.group.clone();
     group.index = 0;
@@ -621,8 +622,8 @@ pub(super) fn view_with<S: StackHost>(
     for entry in &mut channels {
         entry.group.strip_for_client();
     }
-    let jobs = line.of_project(ctx.catalog().id.as_str(), project_id);
-    let publishing = line.is_publishing(ctx.catalog().id.as_str(), project_id);
+    let jobs = line.of_project(&ctx.catalog().id, project_id);
+    let publishing = line.is_publishing(&ctx.catalog().id, project_id);
     let filters = names
         .into_iter()
         .map(|name| {
@@ -674,7 +675,7 @@ pub struct OscSplitStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub job_id: Option<String>,
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     pub filter_name: String,
     pub state: OscSplitState,
@@ -717,10 +718,10 @@ impl OscSplitStatus {
 
 /// The id of the split of one filter's stacks in a project. The same
 /// filter chosen twice is one job, so the second request joins the first.
-fn split_job_id(database_id: &str, project_id: ProjectId, filter_name: &str) -> String {
+fn split_job_id(database_id: &DatabaseId, project_id: ProjectId, filter_name: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"osc-split-v1\0");
-    hasher.update(database_id.as_bytes());
+    hasher.update(database_id.as_str().as_bytes());
     hasher.update([0]);
     hasher.update(project_id.to_le_bytes());
     hasher.update(filter_name.as_bytes());
@@ -777,6 +778,7 @@ pub(super) struct OscSplits<S>(std::marker::PhantomData<fn() -> S>);
 
 impl<S: StackHost> CatalogWork for OscSplits<S> {
     type Host = S;
+    type Key = DatabaseId;
     type Queue = SplitQueue;
     type Status = SplitStatuses;
     type Item = SplitRequest;
@@ -784,7 +786,7 @@ impl<S: StackHost> CatalogWork for OscSplits<S> {
     /// A stop ends the split before its next stack.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some(WAITED_FOR);
 
-    fn next(_: &S, _: &str, queue: &mut SplitQueue, _: Instant) -> Step<SplitRequest> {
+    fn next(_: &S, _: &DatabaseId, queue: &mut SplitQueue, _: Instant) -> Step<SplitRequest> {
         match queue.pending.pop_front() {
             Some(request) => {
                 queue.running = Some(request.job_id.clone());
@@ -797,7 +799,13 @@ impl<S: StackHost> CatalogWork for OscSplits<S> {
         }
     }
 
-    fn run(state: &Arc<S>, _: &str, job: &CatalogJob<Self>, request: SplitRequest, stop: &Stop) {
+    fn run(
+        state: &Arc<S>,
+        _: &DatabaseId,
+        job: &CatalogJob<Self>,
+        request: SplitRequest,
+        stop: &Stop,
+    ) {
         run_split(state, job, &request, stop);
     }
 
@@ -979,7 +987,7 @@ impl<S: StackHost> OscSplitLine<S> {
     /// result lives.
     pub(super) fn begin_publishing(
         &self,
-        database_id: &str,
+        database_id: &DatabaseId,
         project_id: ProjectId,
     ) -> Publishing<'_, S> {
         let key = (database_id.to_string(), project_id);
@@ -987,7 +995,7 @@ impl<S: StackHost> OscSplitLine<S> {
         Publishing { line: self, key }
     }
 
-    fn is_publishing(&self, database_id: &str, project_id: ProjectId) -> bool {
+    fn is_publishing(&self, database_id: &DatabaseId, project_id: ProjectId) -> bool {
         self.publishing()
             .contains_key(&(database_id.to_string(), project_id))
     }
@@ -1004,29 +1012,28 @@ impl<S: StackHost> OscSplitLine<S> {
         project_id: ProjectId,
         filter_name: &str,
     ) -> String {
-        let job_id = split_job_id(ctx.catalog().id.as_str(), project_id, filter_name);
-        let job = self.catalogs.job(ctx.catalog().id.as_str());
-        self.catalogs
-            .request(state, ctx.catalog().id.as_str(), |queue| {
-                if queue.pending.iter().any(|pending| pending.job_id == job_id) {
-                    return;
+        let job_id = split_job_id(&ctx.catalog().id, project_id, filter_name);
+        let job = self.catalogs.job(&ctx.catalog().id);
+        self.catalogs.request(state, &ctx.catalog().id, |queue| {
+            if queue.pending.iter().any(|pending| pending.job_id == job_id) {
+                return;
+            }
+            let request = SplitRequest {
+                job_id: job_id.clone(),
+                ctx: Arc::clone(ctx),
+                project_id,
+                filter_name: filter_name.to_string(),
+            };
+            let running = queue.running.as_deref() == Some(job_id.as_str());
+            job.update(|status| {
+                // A running split keeps its progress; a failure is replaced.
+                if !running {
+                    status.remove(&job_id);
+                    status.splits.push(OscSplitStatus::queued(&request));
                 }
-                let request = SplitRequest {
-                    job_id: job_id.clone(),
-                    ctx: Arc::clone(ctx),
-                    project_id,
-                    filter_name: filter_name.to_string(),
-                };
-                let running = queue.running.as_deref() == Some(job_id.as_str());
-                job.update(|status| {
-                    // A running split keeps its progress; a failure is replaced.
-                    if !running {
-                        status.remove(&job_id);
-                        status.splits.push(OscSplitStatus::queued(&request));
-                    }
-                });
-                queue.pending.push_back(request);
             });
+            queue.pending.push_back(request);
+        });
         job_id
     }
 
@@ -1058,7 +1065,7 @@ impl<S: StackHost> OscSplitLine<S> {
     }
 
     /// The splits of one project that wait, run or failed.
-    fn of_project(&self, database_id: &str, project_id: ProjectId) -> Vec<OscSplitStatus> {
+    fn of_project(&self, database_id: &DatabaseId, project_id: ProjectId) -> Vec<OscSplitStatus> {
         self.catalogs
             .existing(database_id)
             .map(|job| job.status().splits)
@@ -1086,7 +1093,7 @@ impl<S: StackHost> OscSplitLine<S> {
 
     /// Whether a database has no split waiting or running.
     #[cfg(test)]
-    fn is_idle(&self, database_id: &str) -> bool {
+    fn is_idle(&self, database_id: &DatabaseId) -> bool {
         self.catalogs.existing(database_id).is_none_or(|job| {
             let queue = job.queue();
             !queue.has_runner() && queue.pending.is_empty()
@@ -1478,7 +1485,7 @@ mod tests {
         let (code, Json(answer)) = super::super::set_osc_mode(
             State(Arc::clone(&state)),
             RouteCatalog(Arc::clone(&ctx) as Arc<dyn crate::catalog::StackCatalog>),
-            RoutePath(("test".to_string(), ProjectId(1))),
+            RoutePath((DatabaseId::from("test"), ProjectId(1))),
             request("L-eXtreme"),
         )
         .await
@@ -1503,7 +1510,7 @@ mod tests {
         let refused = super::super::set_osc_mode(
             State(Arc::clone(&state)),
             RouteCatalog(Arc::clone(&ctx) as Arc<dyn crate::catalog::StackCatalog>),
-            RoutePath(("test".to_string(), ProjectId(1))),
+            RoutePath((DatabaseId::from("test"), ProjectId(1))),
             request("L-Ultimate"),
         )
         .await;

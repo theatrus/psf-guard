@@ -4,6 +4,7 @@ use crate::collaboration_activation::{associations, matching};
 use crate::Host;
 use collaboration::{FrameEvidence, MeasuredFootprint, PreparedImport};
 use psf_guard_quality::astrometry::{wcs_from_response, AstrometrySolutionResponse};
+use psf_stacking::ids::DatabaseId;
 use std::collections::{BTreeMap, BTreeSet};
 pub mod automatic;
 pub mod measurements;
@@ -64,7 +65,7 @@ impl DirectorCapture {
 #[derive(Serialize, ts_rs::TS)]
 #[ts(rename = "CollaborationReportCatalog")]
 struct ReportCatalog {
-    id: String,
+    id: DatabaseId,
     name: String,
 }
 
@@ -162,7 +163,7 @@ pub(in crate::collaboration_auth) fn saved_path(
 #[serde(deny_unknown_fields)]
 pub struct Selection {
     pub import_id: Uuid,
-    pub catalog: String,
+    pub catalog: DatabaseId,
     pub panel: u32,
     pub image_guids: Vec<Uuid>,
     #[serde(default)]
@@ -234,7 +235,7 @@ pub async fn candidates<S: Host>(
     service: Arc<Service>,
     b: &ConnectionBinding,
     import_id: Uuid,
-    slug: &str,
+    slug: &DatabaseId,
     observing_night: Option<&str>,
 ) -> Result<Value, Failure> {
     let catalog = state.get_database(slug).ok_or(Error::Missing)?;

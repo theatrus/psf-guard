@@ -5,12 +5,14 @@ use super::{
 use crate::server::database_context::DatabaseContext;
 use psf_guard_core::{db_registry::DbRegistry, ts_sync_settings::Settings};
 use psf_guard_sync::previews::SyncPreviewManager;
+use psf_stacking::ids::DatabaseId;
 
 fn connect(a: &Activated) -> Connection {
     let source = a.f._dir.path().join("TargetScheduler.sqlite");
     a.db.backup("main", &source, None::<fn(rusqlite::backup::Progress)>)
         .unwrap();
-    let context = crate::server::state::AppState::get_database(&a.f.state, "rig").unwrap();
+    let context =
+        crate::server::state::AppState::get_database(&a.f.state, &DatabaseId::from("rig")).unwrap();
     let mut registry = DbRegistry::default();
     registry
         .add(
@@ -96,7 +98,12 @@ async fn activation_delivers_through_the_saved_ts_connection_with_automatic_grad
     assert_eq!(p["rigs"][0]["push"]["summary"]["project_inserted"], 1);
     assert_eq!(number(&ts, "SELECT count(*) FROM project"), 0);
     assert!(
-        a.f.state.transfers.previews.list("rig").unwrap().is_empty(),
+        a.f.state
+            .transfers
+            .previews
+            .list(&DatabaseId::from("rig"))
+            .unwrap()
+            .is_empty(),
         "previews do not stage transfers"
     );
     let (status, applied) = apply(&a, &p).await;
@@ -124,7 +131,14 @@ async fn activation_delivers_through_the_saved_ts_connection_with_automatic_grad
         0
     );
     assert_eq!(last(&a).await["pushes"][0]["applied"], true);
-    assert!(a.f.state.transfers.previews.list("rig").unwrap().is_empty());
+    assert!(a
+        .f
+        .state
+        .transfers
+        .previews
+        .list(&DatabaseId::from("rig"))
+        .unwrap()
+        .is_empty());
 
     // A planning delivery never copies the owned catalog's progress counts.
     ts.execute_batch("UPDATE exposureplan SET acquired=7,accepted=6")
@@ -148,7 +162,14 @@ async fn ts_planning_changed_after_preview_refuses_activation_without_local_writ
     assert_eq!(status, StatusCode::CONFLICT, "{response}");
     assert_eq!(number(&a.db, "SELECT count(*) FROM project"), 0);
     assert_eq!(number(&ts, "SELECT gain FROM exposuretemplate"), 123);
-    assert!(a.f.state.transfers.previews.list("rig").unwrap().is_empty());
+    assert!(a
+        .f
+        .state
+        .transfers
+        .previews
+        .list(&DatabaseId::from("rig"))
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]
@@ -174,7 +195,7 @@ async fn a_failed_ts_delivery_keeps_a_durable_frozen_preview_for_retry() {
     a.db.execute("UPDATE project SET name='Unreviewed edit'", [])
         .unwrap();
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
-    psf_guard_director::retry_ts_planning(&a.f.state, "rig")
+    psf_guard_director::retry_ts_planning(&a.f.state, &DatabaseId::from("rig"))
         .await
         .unwrap();
     assert_eq!(last(&a).await["pushes"][0]["applied"], true);
@@ -377,7 +398,7 @@ async fn retry_recovers_a_committed_ts_transfer_whose_receipt_was_interrupted() 
     .unwrap();
     // TS committed, but the activation still reads as pending after a crash.
     assert_eq!(last(&a).await["pushes"][0]["applied"], false);
-    psf_guard_director::retry_ts_planning(&a.f.state, "rig")
+    psf_guard_director::retry_ts_planning(&a.f.state, &DatabaseId::from("rig"))
         .await
         .unwrap();
     assert_eq!(last(&a).await["pushes"][0]["applied"], true);
@@ -505,11 +526,17 @@ async fn an_expired_delivery_does_not_block_other_approved_projects() {
         .preview_id
         .as_ref()
         .unwrap();
-    a.f.state.transfers.previews.discard(id, "rig").unwrap();
+    a.f.state
+        .transfers
+        .previews
+        .discard(id, &DatabaseId::from("rig"))
+        .unwrap();
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
-    assert!(psf_guard_director::retry_ts_planning(&a.f.state, "rig")
-        .await
-        .is_err());
+    assert!(
+        psf_guard_director::retry_ts_planning(&a.f.state, &DatabaseId::from("rig"))
+            .await
+            .is_err()
+    );
     a.project = stale.project_id;
     assert_eq!(last(&a).await["pushes"][0]["applied"], false);
     a.project = pending[1].project_id;
@@ -557,7 +584,7 @@ async fn independent_approved_projects_both_retry_after_outage() {
             .unwrap();
     assert_eq!(pending.len(), 2);
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
-    let result = psf_guard_director::retry_ts_planning(&a.f.state, "rig").await;
+    let result = psf_guard_director::retry_ts_planning(&a.f.state, &DatabaseId::from("rig")).await;
     assert_eq!(
         number(&ts, "SELECT count(*) FROM project"),
         2,
@@ -582,20 +609,27 @@ async fn refreshing_a_preview_must_not_reapprove_changed_ts_fields() {
         .unwrap();
     let refreshed = crate::server::handlers::refresh_sync_database_preview_route(
         axum::extract::State(a.f.state.clone()),
-        axum::extract::Path(("rig".to_string(), id.clone())),
+        axum::extract::Path((DatabaseId::from("rig"), id.clone())),
     )
     .await;
     assert!(
         matches!(refreshed, Err(psf_guard_api::error::AppError::NotFound)),
         "Activation approvals cannot be refreshed by Sync"
     );
-    assert!(a.f.state.transfers.previews.list("rig").unwrap().is_empty());
     assert!(a
         .f
         .state
         .transfers
         .previews
-        .claim(&id, "rig")
+        .list(&DatabaseId::from("rig"))
+        .unwrap()
+        .is_empty());
+    assert!(a
+        .f
+        .state
+        .transfers
+        .previews
+        .claim(&id, &DatabaseId::from("rig"))
         .unwrap()
         .is_none());
     assert_eq!(
@@ -603,7 +637,7 @@ async fn refreshing_a_preview_must_not_reapprove_changed_ts_fields() {
         321,
         "Preview itself must not write TS"
     );
-    let result = psf_guard_director::retry_ts_planning(&a.f.state, "rig").await;
+    let result = psf_guard_director::retry_ts_planning(&a.f.state, &DatabaseId::from("rig")).await;
     assert_eq!(
         number(&ts, "SELECT gain FROM exposuretemplate"),
         321,
@@ -858,8 +892,9 @@ async fn automatic_delivery_waiting_for_sync_lock_respects_shutdown() {
     assert_eq!(status, StatusCode::OK, "{response}");
     assert_eq!(response["data"]["rigs"][0]["push"]["applied"], false);
     ts.execute_batch("DROP TRIGGER refuse_planning").unwrap();
+    let rig = DatabaseId::from("rig");
     let lock = a.f.state.transfers.apply_lock.lock().await;
-    let mut retry = Box::pin(psf_guard_director::retry_ts_planning(&a.f.state, "rig"));
+    let mut retry = Box::pin(psf_guard_director::retry_ts_planning(&a.f.state, &rig));
     assert!(
         tokio::time::timeout(std::time::Duration::from_millis(30), &mut retry)
             .await

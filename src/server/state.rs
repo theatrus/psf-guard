@@ -24,7 +24,7 @@ pub struct AppState {
     /// start async work such as a quality scan.
     runtime: std::sync::OnceLock<tokio::runtime::Handle>,
     /// Canonical multi-DB state, keyed by slug.
-    pub databases: RwLock<HashMap<String, Arc<DatabaseContext>>>,
+    pub databases: RwLock<HashMap<DatabaseId, Arc<DatabaseContext>>>,
     /// The server's cache, stack and calibration folders; each database
     /// keeps a slug folder below every one.
     pub storage_roots: psf_guard_core::config::StorageRoots,
@@ -71,6 +71,7 @@ pub struct AppState {
 }
 
 use psf_guard_core::compute::InteractiveJobGuard;
+use psf_stacking::ids::DatabaseId;
 
 /// What Settings needs to explain the storage folders in use.
 #[derive(Debug, Clone)]
@@ -303,7 +304,7 @@ impl AppState {
         Self::from_databases(
             vec![DbEntry {
                 ts_sync: None,
-                id: slug,
+                id: slug.into(),
                 name,
                 db_path,
                 image_dirs,
@@ -325,7 +326,13 @@ impl AppState {
     }
 
     /// Look up a database by slug.
-    pub fn get_database(&self, slug: &str) -> Option<Arc<DatabaseContext>> {
+    /// The open database with id `slug`: a [`DatabaseId`],
+    /// or text such as a sync endpoint that names a catalog.
+    pub fn get_database<Q>(&self, slug: &Q) -> Option<Arc<DatabaseContext>>
+    where
+        DatabaseId: std::borrow::Borrow<Q>,
+        Q: std::hash::Hash + Eq + ?Sized,
+    {
         self.databases.read().unwrap().get(slug).cloned()
     }
 

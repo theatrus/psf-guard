@@ -120,6 +120,7 @@ pub fn cover_warnings(framing: &FramingDraft, shooting: &[ShootingRig]) -> Vec<S
 use crate::host::Catalog;
 use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelPlacement};
 use psf_guard_director_meta::{framing::FramingDraft, profile::RigProfile, site_profile::RigSite};
+use psf_stacking::ids::DatabaseId;
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -324,7 +325,7 @@ fn locked_refusal(store: &MetaStore, moved: &[String]) -> Result<String, Error> 
 #[ts(rename = "DirectorRigProfileSummary")]
 pub struct RigProfileSummary {
     rig: NamedIdentity,
-    catalog_slug: String,
+    catalog_slug: DatabaseId,
     catalog_name: String,
     profile: Option<RigProfile>,
     field_of_view: Option<FieldOfView>,

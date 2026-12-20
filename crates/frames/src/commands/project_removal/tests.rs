@@ -1,4 +1,5 @@
 use super::*;
+use psf_stacking::ids::ProjectId;
 
 pub const NOW: i64 = 1_790_000_000;
 
@@ -81,7 +82,7 @@ pub fn count(conn: &Connection, sql: &str) -> i64 {
     conn.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
-pub fn delete(conn: &Connection, project: i64) -> Outcome {
+pub fn delete(conn: &Connection, project: ProjectId) -> Outcome {
     let digest = plan(conn, project, &BTreeSet::new())
         .unwrap()
         .unwrap()
@@ -92,7 +93,9 @@ pub fn delete(conn: &Connection, project: i64) -> Outcome {
 #[test]
 fn the_plan_counts_what_goes() {
     let conn = catalog();
-    let plan = plan(&conn, 1, &BTreeSet::new()).unwrap().unwrap();
+    let plan = plan(&conn, ProjectId(1), &BTreeSet::new())
+        .unwrap()
+        .unwrap();
     assert_eq!(plan.name, "M31");
     assert_eq!(plan.guid.as_deref(), Some("pg-m31"));
     assert!(plan.unique_guid);
@@ -108,13 +111,15 @@ fn the_plan_counts_what_goes() {
         }
     );
     assert_eq!(plan.protected_frames, 0);
-    assert!(super::plan(&conn, 99, &BTreeSet::new()).unwrap().is_none());
+    assert!(super::plan(&conn, ProjectId(99), &BTreeSet::new())
+        .unwrap()
+        .is_none());
 }
 
 #[test]
 fn deleting_a_project_deletes_its_rows_and_leaves_the_others() {
     let conn = catalog();
-    let Outcome::Removed { frames, .. } = delete(&conn, 1) else {
+    let Outcome::Removed { frames, .. } = delete(&conn, ProjectId(1)) else {
         panic!("not deleted");
     };
     assert_eq!(
@@ -122,7 +127,7 @@ fn deleting_a_project_deletes_its_rows_and_leaves_the_others() {
             .iter()
             .map(|frame| frame.image_id)
             .collect::<Vec<_>>(),
-        [1, 2, 3]
+        [ImageId(1), ImageId(2), ImageId(3)]
     );
     for (table, column, gone, kept) in [
         ("project", "Id", 1, 2),
@@ -271,23 +276,23 @@ fn frames_on_the_projects_targets_go_with_it() {
     )
     .unwrap();
     assert_eq!(
-        plan(&conn, 1, &BTreeSet::new())
+        plan(&conn, ProjectId(1), &BTreeSet::new())
             .unwrap()
             .unwrap()
             .frames
             .total,
         4
     );
-    let Outcome::Removed { frames, .. } = delete(&conn, 1) else {
+    let Outcome::Removed { frames, .. } = delete(&conn, ProjectId(1)) else {
         panic!("not deleted");
     };
     // Its cache files are keyed by the project it was recorded under.
     assert_eq!(
         frames
             .iter()
-            .find(|frame| frame.image_id == 5)
+            .find(|frame| frame.image_id == ImageId(5))
             .map(|frame| frame.project_id),
-        Some(2)
+        Some(ProjectId(2))
     );
     assert_eq!(
         count(
@@ -309,14 +314,19 @@ fn frames_on_the_projects_targets_go_with_it() {
 #[test]
 fn a_frame_captured_after_the_preview_stops_the_deletion() {
     let conn = catalog();
-    let digest = plan(&conn, 1, &BTreeSet::new()).unwrap().unwrap().digest;
+    let digest = plan(&conn, ProjectId(1), &BTreeSet::new())
+        .unwrap()
+        .unwrap()
+        .digest;
     conn.execute(
         "INSERT INTO acquiredimage (Id, projectId, targetId, acquireddate, filtername, gradingStatus, metadata, guid)
          VALUES (5, 1, 10, 1759301000, 'L', 0, '{}', 'g5')",
         [],
     )
     .unwrap();
-    let Outcome::Changed(fresh) = remove(&conn, 1, &digest, &BTreeSet::new(), NOW).unwrap() else {
+    let Outcome::Changed(fresh) =
+        remove(&conn, ProjectId(1), &digest, &BTreeSet::new(), NOW).unwrap()
+    else {
         panic!("deleted a changed project");
     };
     assert_eq!(fresh.frames.total, 4);
@@ -335,10 +345,10 @@ fn a_frame_captured_after_the_preview_stops_the_deletion() {
 fn frames_reported_to_a_collaboration_keep_their_project() {
     let conn = catalog();
     let protected = BTreeSet::from(["g2".to_string()]);
-    let plan = plan(&conn, 1, &protected).unwrap().unwrap();
+    let plan = plan(&conn, ProjectId(1), &protected).unwrap().unwrap();
     assert_eq!(plan.protected_frames, 1);
     assert!(matches!(
-        remove(&conn, 1, &plan.digest, &protected, NOW).unwrap(),
+        remove(&conn, ProjectId(1), &plan.digest, &protected, NOW).unwrap(),
         Outcome::Protected(_)
     ));
     assert_eq!(
@@ -354,7 +364,7 @@ fn frames_reported_to_a_collaboration_keep_their_project() {
 fn a_missing_project_deletes_nothing() {
     let conn = catalog();
     assert_eq!(
-        remove(&conn, 99, "digest", &BTreeSet::new(), NOW).unwrap(),
+        remove(&conn, ProjectId(99), "digest", &BTreeSet::new(), NOW).unwrap(),
         Outcome::Missing
     );
 }
@@ -370,12 +380,12 @@ fn a_duplicate_guid_is_not_tombstoned() {
     )
     .unwrap();
     assert!(
-        !plan(&conn, 1, &BTreeSet::new())
+        !plan(&conn, ProjectId(1), &BTreeSet::new())
             .unwrap()
             .unwrap()
             .unique_guid
     );
-    delete(&conn, 1);
+    delete(&conn, ProjectId(1));
     assert!(removed_project_guids(&conn).unwrap().is_empty());
     assert_eq!(
         count(
@@ -399,9 +409,9 @@ fn a_duplicate_guid_is_not_tombstoned() {
 #[test]
 fn a_deletion_counts_only_for_frames_removed_before_it() {
     let conn = catalog();
-    delete(&conn, 1);
+    delete(&conn, ProjectId(1));
     assert!(
-        project_removed_since(&conn, psf_stacking::ids::ProjectId(1), NOW - 10).unwrap(),
+        project_removed_since(&conn, ProjectId(1), NOW - 10).unwrap(),
         "the row is gone"
     );
     conn.execute(
@@ -409,10 +419,10 @@ fn a_deletion_counts_only_for_frames_removed_before_it() {
         [],
     )
     .unwrap();
-    assert!(project_removed_since(&conn, psf_stacking::ids::ProjectId(1), NOW - 10).unwrap());
-    assert!(project_removed_since(&conn, psf_stacking::ids::ProjectId(1), NOW).unwrap());
-    assert!(!project_removed_since(&conn, psf_stacking::ids::ProjectId(1), NOW + 10).unwrap());
-    assert!(!project_removed_since(&conn, psf_stacking::ids::ProjectId(2), NOW - 10).unwrap());
+    assert!(project_removed_since(&conn, ProjectId(1), NOW - 10).unwrap());
+    assert!(project_removed_since(&conn, ProjectId(1), NOW).unwrap());
+    assert!(!project_removed_since(&conn, ProjectId(1), NOW + 10).unwrap());
+    assert!(!project_removed_since(&conn, ProjectId(2), NOW - 10).unwrap());
 }
 
 /// A table from before syncs recorded leaving a project out gains the

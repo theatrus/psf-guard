@@ -24,6 +24,7 @@ use crate::route_catalog::SyncRouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
+use psf_stacking::ids::DatabaseId;
 
 fn bad(message: &str) -> AppError {
     AppError::BadRequest(message.into())
@@ -508,7 +509,7 @@ async fn database_task<T: Send + 'static>(
 
 fn audit<S: RemoteSyncHost + ?Sized, T>(
     state: &S,
-    catalog_id: &str,
+    catalog_id: &DatabaseId,
     scope: &Scope,
     action: AuditAction,
     operation: &str,
@@ -520,7 +521,7 @@ fn audit<S: RemoteSyncHost + ?Sized, T>(
         Err(_) => AuditOutcome::Refused,
     };
     state.remote_audit().record(
-        catalog_id,
+        catalog_id.as_str(),
         action,
         outcome,
         AuditRecord {
@@ -529,7 +530,7 @@ fn audit<S: RemoteSyncHost + ?Sized, T>(
             ..Default::default()
         },
     );
-    tracing::info!(catalog=catalog_id,origin=%scope.origin_id,operation,?outcome,"flat-history sync");
+    tracing::info!(catalog=%catalog_id,origin=%scope.origin_id,operation,?outcome,"flat-history sync");
 }
 
 pub async fn snapshot<S: RemoteSyncHost>(

@@ -46,11 +46,12 @@ use crate::scheduler_sync::{
 use crate::sync_plugin::PLUGIN_WAITING_PROFILE_CAPABILITY;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::{ApiRefreshStatus, ApiResponse};
+use psf_stacking::ids::DatabaseId;
 
 /// The key of an incoming sync: a newer push from the same source replaces
 /// the older preview, and pushes from other sources run beside it. No
 /// catalog id contains a colon.
-pub fn incoming_key(catalog_id: &str, source_id: &str) -> String {
+pub fn incoming_key(catalog_id: &DatabaseId, source_id: &str) -> String {
     format!("{catalog_id}:{source_id}")
 }
 
@@ -108,7 +109,7 @@ fn default_true() -> bool {
 
 #[derive(Debug, Serialize)]
 pub struct SyncCatalogCapability {
-    pub id: String,
+    pub id: DatabaseId,
     pub name: String,
     pub readable: bool,
     pub writable: bool,
@@ -145,7 +146,7 @@ pub struct PreviewJob {
 }
 
 struct StoredPreviewJob {
-    catalog_id: String,
+    catalog_id: DatabaseId,
     created_at: i64,
     sequence: u64,
     job: PreviewJob,
@@ -164,7 +165,7 @@ impl PreviewJobStore {
 
     fn start(
         &self,
-        catalog_id: String,
+        catalog_id: DatabaseId,
         requested_id: Option<String>,
     ) -> Result<(PreviewJob, bool), AppError> {
         let now = unix_seconds();
@@ -240,7 +241,7 @@ impl PreviewJobStore {
         }
     }
 
-    fn get(&self, id: &str, catalog_id: &str) -> Result<Option<PreviewJob>, AppError> {
+    fn get(&self, id: &str, catalog_id: &DatabaseId) -> Result<Option<PreviewJob>, AppError> {
         let now = unix_seconds();
         let mut entries = self.lock()?;
         let Some(stored) = entries.get(id) else {
@@ -250,7 +251,7 @@ impl PreviewJobStore {
             entries.remove(id);
             return Ok(None);
         }
-        if stored.catalog_id != catalog_id {
+        if stored.catalog_id != *catalog_id {
             return Ok(None);
         }
         Ok(Some(stored.job.clone()))
@@ -280,7 +281,7 @@ pub struct SyncExport {
 }
 
 struct StoredExport {
-    catalog_id: String,
+    catalog_id: DatabaseId,
     created_at: i64,
     /// Insertion order. `created_at` is whole seconds, so a burst of exports
     /// all carry the same one and cannot be ranked by it — ordering on the
@@ -303,7 +304,7 @@ impl ExportStore {
         Self::default()
     }
 
-    fn insert(&self, catalog_id: String, export: SyncExport) -> Result<(), AppError> {
+    fn insert(&self, catalog_id: DatabaseId, export: SyncExport) -> Result<(), AppError> {
         let now = unix_seconds();
         let sequence = self
             .next_sequence
@@ -332,7 +333,7 @@ impl ExportStore {
         Ok(())
     }
 
-    fn get(&self, id: &str, catalog_id: &str) -> Result<Option<SyncExport>, AppError> {
+    fn get(&self, id: &str, catalog_id: &DatabaseId) -> Result<Option<SyncExport>, AppError> {
         let now = unix_seconds();
         let mut entries = self.lock()?;
         let Some(stored) = entries.get(id) else {
@@ -342,7 +343,7 @@ impl ExportStore {
             entries.remove(id);
             return Ok(None);
         }
-        if stored.catalog_id != catalog_id {
+        if stored.catalog_id != *catalog_id {
             return Ok(None);
         }
         Ok(Some(stored.export.clone()))
@@ -491,7 +492,7 @@ async fn create_preview_inner<S: RemoteSyncHost>(
                  preview_id: Option<&str>,
                  summary: BTreeMap<String, i64>| {
         state.remote_audit().record(
-            &catalog.catalog().id,
+            catalog.catalog().id.as_str(),
             AuditAction::Preview,
             outcome,
             AuditRecord {
@@ -581,7 +582,7 @@ async fn create_preview_inner<S: RemoteSyncHost>(
         snapshot_path,
         destination_path,
         source_id.clone(),
-        catalog.catalog().id.clone(),
+        catalog.catalog().id.to_string(),
         sync_request.clone(),
         SyncGuardMode::Preview {
             stop: run.stop().clone(),
@@ -684,7 +685,7 @@ pub async fn apply_preview<S: RemoteSyncHost>(
     let catalog = authenticated_catalog(&*state, &headers, AuditAction::Apply)?;
     let audit = |outcome, operation, detail: Option<&str>, summary| {
         state.remote_audit().record(
-            &catalog.catalog().id,
+            catalog.catalog().id.as_str(),
             AuditAction::Apply,
             outcome,
             AuditRecord {
@@ -722,7 +723,7 @@ pub async fn apply_preview<S: RemoteSyncHost>(
         source_path,
         PathBuf::from(&catalog.catalog().database_path),
         request.peer_db_id.clone(),
-        catalog.catalog().id.clone(),
+        catalog.catalog().id.to_string(),
         request,
         SyncGuardMode::Apply {
             destination_fingerprint: record.destination_fingerprint.clone(),
@@ -775,7 +776,7 @@ pub async fn refresh_preview<S: RemoteSyncHost>(
     let catalog = authenticated_catalog(&*state, &headers, AuditAction::PreviewRefresh)?;
     let audit = |outcome, operation, detail: Option<&str>, summary| {
         state.remote_audit().record(
-            &catalog.catalog().id,
+            catalog.catalog().id.as_str(),
             AuditAction::PreviewRefresh,
             outcome,
             AuditRecord {
@@ -817,7 +818,7 @@ pub async fn refresh_preview<S: RemoteSyncHost>(
         source_path,
         PathBuf::from(&catalog.catalog().database_path),
         request.peer_db_id.clone(),
-        catalog.catalog().id.clone(),
+        catalog.catalog().id.to_string(),
         request,
         SyncGuardMode::Preview {
             stop: psf_stacking::concurrency::Stop::new(),
@@ -895,7 +896,7 @@ pub async fn create_export<S: RemoteSyncHost>(
     let waiting = WaitingRows::for_export(&headers, operation, &catalog.catalog().id);
     let audit = |outcome, detail: Option<&str>, summary| {
         state.remote_audit().record(
-            &catalog.catalog().id,
+            catalog.catalog().id.as_str(),
             AuditAction::Export,
             outcome,
             AuditRecord {
@@ -909,7 +910,7 @@ pub async fn create_export<S: RemoteSyncHost>(
     let bundle = match tokio::task::spawn_blocking(move || {
         let mut bundle = export_bundle(
             &database_path,
-            &catalog_id,
+            catalog_id.as_str(),
             operation,
             reviewed_only,
             include_thumbnails,
@@ -972,7 +973,7 @@ pub async fn get_export<S: RemoteSyncHost>(
 /// `catalog_id`.
 pub fn note_sync_contact<S: RemoteSyncHost + ?Sized>(
     state: &S,
-    catalog_id: &str,
+    catalog_id: &DatabaseId,
     holder: &str,
     headers: &HeaderMap,
 ) {
@@ -1039,7 +1040,7 @@ pub fn authenticated_catalog<S: RemoteSyncHost + ?Sized>(
         .ok_or_else(|| refuse(UNKNOWN_CATALOG, "Invalid API token"))?;
     if matches.next().is_some() {
         return Err(refuse(
-            &catalog.catalog().id,
+            catalog.catalog().id.as_str(),
             "API token is configured for more than one database",
         ));
     }
@@ -1053,7 +1054,7 @@ pub fn authenticated_catalog<S: RemoteSyncHost + ?Sized>(
         .is_some_and(|config| config.sync_allowed_for(&holder))
     {
         return Err(refuse(
-            &catalog.catalog().id,
+            catalog.catalog().id.as_str(),
             "remote scheduler sync is disabled for this database",
         ));
     }
@@ -1853,13 +1854,16 @@ mod tests {
     #[test]
     fn preview_jobs_report_phases_until_finished() {
         let store = PreviewJobStore::new();
-        let (job, started) = store.start("catalog".to_string(), None).unwrap();
+        let (job, started) = store.start(DatabaseId::from("catalog"), None).unwrap();
         assert!(started);
         assert_eq!(job.state, "running");
         assert_eq!(job.phase, Some("materializing"));
 
         store.set_phase(&job.job_id, "comparing");
-        let running = store.get(&job.job_id, "catalog").unwrap().unwrap();
+        let running = store
+            .get(&job.job_id, &DatabaseId::from("catalog"))
+            .unwrap()
+            .unwrap();
         assert_eq!(running.phase, Some("comparing"));
 
         store.finish(
@@ -1871,13 +1875,19 @@ mod tests {
                 summary: BTreeMap::new(),
             }),
         );
-        let finished = store.get(&job.job_id, "catalog").unwrap().unwrap();
+        let finished = store
+            .get(&job.job_id, &DatabaseId::from("catalog"))
+            .unwrap()
+            .unwrap();
         assert_eq!(finished.state, "ready");
         assert_eq!(finished.phase, None);
 
         // A phase set after completion must not resurrect a running look.
         store.set_phase(&job.job_id, "comparing");
-        let still = store.get(&job.job_id, "catalog").unwrap().unwrap();
+        let still = store
+            .get(&job.job_id, &DatabaseId::from("catalog"))
+            .unwrap()
+            .unwrap();
         assert_eq!(still.phase, None);
     }
 

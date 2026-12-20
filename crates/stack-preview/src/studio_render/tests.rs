@@ -28,6 +28,7 @@ use psf_guard_studio_pictures::studio_documents::{
     NewDocument, Saved, StackFingerprint, StudioDocuments,
 };
 use psf_stacking::concurrency::Priority;
+use psf_stacking::ids::DatabaseId;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::studio::{tool_step, Document, Place, StageKind};
 
@@ -563,7 +564,7 @@ impl Server {
             State(self.state.clone()),
             RouteCatalog(self.ctx.clone()),
             None,
-            RoutePath(("test".to_string(), id.to_string())),
+            RoutePath((DatabaseId::from("test"), id.to_string())),
             Query(query),
         )
         .await
@@ -578,7 +579,7 @@ impl Server {
             State(self.state.clone()),
             RouteCatalog(self.ctx.clone()),
             None,
-            RoutePath(("test".to_string(), id.to_string())),
+            RoutePath((DatabaseId::from("test"), id.to_string())),
             Query(query),
         )
         .await?;
@@ -667,7 +668,7 @@ async fn a_draft_is_rendered_and_named_by_its_hash() {
             State(server.state.clone()),
             RouteCatalog(server.ctx.clone()),
             None,
-            RoutePath(("test".to_string(), id.clone())),
+            RoutePath((DatabaseId::from("test"), id.clone())),
             Json(DraftRender {
                 document: serde_json::from_str(&document.to_json()).unwrap(),
                 size: None,
@@ -844,7 +845,7 @@ async fn requests_the_server_cannot_answer_are_refused() {
             State(server.state.clone()),
             RouteCatalog(server.ctx.clone()),
             None,
-            RoutePath(("test".to_string(), id.clone())),
+            RoutePath((DatabaseId::from("test"), id.clone())),
             Json(request),
         )
     };
@@ -868,7 +869,7 @@ async fn requests_the_server_cannot_answer_are_refused() {
     let file = routes::export_file_route(
         State(server.state.clone()),
         RouteCatalog(server.ctx.clone()),
-        RoutePath(("test".to_string(), id.clone())),
+        RoutePath((DatabaseId::from("test"), id.clone())),
         Query(ExportRequest {
             format: ExportFormat::Fits,
             save_to_project: false,
@@ -901,7 +902,7 @@ async fn an_export_is_kept_in_the_project_with_its_revision() {
             State(server.state.clone()),
             RouteCatalog(server.ctx.clone()),
             None,
-            RoutePath(("test".to_string(), id.clone())),
+            RoutePath((DatabaseId::from("test"), id.clone())),
             Json(request()),
         )
     };
@@ -932,7 +933,7 @@ async fn an_export_is_kept_in_the_project_with_its_revision() {
     let file = routes::export_file_route(
         State(server.state.clone()),
         RouteCatalog(server.ctx.clone()),
-        RoutePath(("test".to_string(), id.clone())),
+        RoutePath((DatabaseId::from("test"), id.clone())),
         Query(request()),
     )
     .await
@@ -947,7 +948,7 @@ async fn an_export_is_kept_in_the_project_with_its_revision() {
         State(server.state.clone()),
         RouteCatalog(server.ctx.clone()),
         None,
-        RoutePath(("test".to_string(), id.clone())),
+        RoutePath((DatabaseId::from("test"), id.clone())),
         Query(request()),
     )
     .await

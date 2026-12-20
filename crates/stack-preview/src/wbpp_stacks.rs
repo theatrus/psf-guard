@@ -52,6 +52,7 @@ pub struct WbppStackSource {
 }
 
 use psf_guard_import::wbpp_output::{choose_masters, parse_master_name, MasterName};
+use psf_stacking::ids::DatabaseId;
 
 pub(super) fn wbpp_index_path(stack_root: &Path, project_id: ProjectId) -> PathBuf {
     psf_stacking::hosted::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
@@ -64,14 +65,14 @@ pub struct StackStore<'a> {
     /// The database's stack folder (`Catalog::stack_root`).
     pub stack_root: &'a Path,
     /// The database's id, which stack URLs and indexes carry.
-    pub database_id: &'a str,
+    pub database_id: &'a DatabaseId,
 }
 
 impl<'a> From<&'a dyn StackCatalog> for StackStore<'a> {
     fn from(ctx: &'a dyn StackCatalog) -> Self {
         Self {
             stack_root: ctx.catalog().stack_root.as_path(),
-            database_id: ctx.catalog().id.as_str(),
+            database_id: &ctx.catalog().id,
         }
     }
 }
@@ -87,7 +88,7 @@ impl<'a> From<&'a dyn StackCatalog> for StackStore<'a> {
 /// opens.
 pub fn find_stack_root(
     storage: Option<&psf_guard_core::db_registry::StorageSettings>,
-    database_id: &str,
+    database_id: &DatabaseId,
     stack_dir: Option<&Path>,
     cache_dir: Option<&Path>,
     default_caches: &[PathBuf],
@@ -126,10 +127,10 @@ fn load_store_index(store: StackStore<'_>, project_id: ProjectId) -> LatestStack
     std::fs::read(wbpp_index_path(store.stack_root, project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
-        .filter(|index| index.database_id == store.database_id && index.project_id == project_id)
+        .filter(|index| index.database_id == *store.database_id && index.project_id == project_id)
         .unwrap_or_else(|| LatestStackPreviews {
             schema_version: 1,
-            database_id: store.database_id.to_string(),
+            database_id: store.database_id.clone(),
             project_id,
             updated_unix_seconds: 0,
             groups: Vec::new(),
@@ -480,7 +481,7 @@ pub fn import_master_files(
         let job = StackPreviewJob {
             schema_version: 2,
             job_id: job_id.clone(),
-            database_id: store.database_id.to_string(),
+            database_id: store.database_id.clone(),
             project_id,
             state: StackJobState::Completed,
             accepted_only: false,
@@ -685,11 +686,11 @@ mod tests {
         let app_cache = temp.path().join("app");
         let defaults = [server_cache.clone(), app_cache.clone()];
         // No server has opened the database: nothing to add the stacks to.
-        assert!(find_stack_root(None, "db-1", None, None, &defaults).is_err());
+        assert!(find_stack_root(None, &DatabaseId::from("db-1"), None, None, &defaults).is_err());
         // The desktop app's folder holds its stacks.
         std::fs::create_dir_all(app_cache.join("db-1")).unwrap();
         assert_eq!(
-            find_stack_root(None, "db-1", None, None, &defaults).unwrap(),
+            find_stack_root(None, &DatabaseId::from("db-1"), None, None, &defaults).unwrap(),
             app_cache.join("db-1")
         );
         // A stack folder chosen in Settings wins over the defaults.
@@ -700,17 +701,38 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            find_stack_root(Some(&settings), "db-1", None, None, &defaults).unwrap(),
+            find_stack_root(
+                Some(&settings),
+                &DatabaseId::from("db-1"),
+                None,
+                None,
+                &defaults
+            )
+            .unwrap(),
             chosen.join("db-1")
         );
         // The server's options decide, even before the folder exists.
         let fixed = temp.path().join("fixed");
         assert_eq!(
-            find_stack_root(Some(&settings), "db-1", Some(&fixed), None, &defaults).unwrap(),
+            find_stack_root(
+                Some(&settings),
+                &DatabaseId::from("db-1"),
+                Some(&fixed),
+                None,
+                &defaults
+            )
+            .unwrap(),
             fixed.join("db-1")
         );
         assert_eq!(
-            find_stack_root(None, "db-1", None, Some(&fixed), &defaults).unwrap(),
+            find_stack_root(
+                None,
+                &DatabaseId::from("db-1"),
+                None,
+                Some(&fixed),
+                &defaults
+            )
+            .unwrap(),
             fixed.join("db-1")
         );
     }

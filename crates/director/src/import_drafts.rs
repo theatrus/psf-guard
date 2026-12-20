@@ -16,6 +16,7 @@ use psf_guard_director_meta::{
     framing::FramingDraft,
     plan::{Contribution, Goal, Objective, PlanDraft, TemplateChoice},
 };
+use psf_stacking::ids::{ProjectId, TargetId};
 use psf_stacking::ts_schema::has_column;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
@@ -33,13 +34,13 @@ pub struct Imported {
 }
 
 struct SourceTarget {
-    id: i64,
+    id: TargetId,
     name: String,
     center: IcrsPosition,
     rotation_degrees: f64,
 }
 
-fn source_priority(connection: &Connection, project_row: i64) -> Result<u32, StoreError> {
+fn source_priority(connection: &Connection, project_row: ProjectId) -> Result<u32, StoreError> {
     // TS Low/Normal/High are 0/1/2, with higher values preferred. Do not
     // introduce a filter priority from alphabetical bandpass ordering.
     if !has_column(connection, "project", "priority") {
@@ -55,7 +56,7 @@ fn source_priority(connection: &Connection, project_row: i64) -> Result<u32, Sto
 
 fn source_targets(
     connection: &Connection,
-    project_row: i64,
+    project_row: ProjectId,
 ) -> Result<Vec<SourceTarget>, StoreError> {
     let rotation = if has_column(connection, "target", "rotation") {
         "rotation"
@@ -67,7 +68,7 @@ fn source_targets(
     ))?;
     let rows = statement.query_map([project_row], |row| {
         Ok((
-            row.get::<_, i64>(0)?,
+            row.get::<_, TargetId>(0)?,
             row.get::<_, Option<String>>(1)?,
             row.get::<_, Option<f64>>(2)?,
             row.get::<_, Option<f64>>(3)?,
@@ -365,7 +366,7 @@ fn pattern_after_refresh(stored: &Layout, read: &Layout) -> Option<String> {
 /// One panel of a mosaic a project's targets form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InferredPanel {
-    pub target_id: i64,
+    pub target_id: TargetId,
     /// One-based, row 1 at the top and column 1 at the left.
     pub row: u32,
     pub column: u32,
@@ -376,7 +377,7 @@ pub struct InferredPanel {
 /// imported. `None` when the targets are one or form no grid.
 pub fn inferred_mosaic(
     connection: &Connection,
-    project_row: i64,
+    project_row: ProjectId,
 ) -> Result<Option<Vec<InferredPanel>>, StoreError> {
     let targets = source_targets(connection, project_row)?;
     let Some(grid) = grid_layout(&targets, None) else {
@@ -494,7 +495,7 @@ pub struct Missing {
 pub struct DraftProject<'a> {
     pub rig: Uuid,
     pub project_id: Uuid,
-    pub project_row: i64,
+    pub project_row: ProjectId,
     pub project_name: &'a str,
 }
 
@@ -978,20 +979,20 @@ mod tests {
             "CREATE TABLE project(Id INTEGER PRIMARY KEY); INSERT INTO project VALUES(1)",
         )
         .unwrap();
-        assert_eq!(source_priority(&db, 1).unwrap(), 1);
+        assert_eq!(source_priority(&db, ProjectId(1)).unwrap(), 1);
         db.execute_batch("ALTER TABLE project ADD COLUMN priority INTEGER")
             .unwrap();
-        assert_eq!(source_priority(&db, 1).unwrap(), 1);
+        assert_eq!(source_priority(&db, ProjectId(1)).unwrap(), 1);
         for (priority, expected) in [(0, 0), (1, 1), (2, 2), (-1, 1), (999, 1)] {
             db.execute("UPDATE project SET priority=?1", [priority])
                 .unwrap();
-            assert_eq!(source_priority(&db, 1).unwrap(), expected);
+            assert_eq!(source_priority(&db, ProjectId(1)).unwrap(), expected);
         }
     }
 
     fn target(name: &str, ra: f64, dec: f64, rotation: f64) -> SourceTarget {
         SourceTarget {
-            id: 0,
+            id: TargetId(0),
             name: name.into(),
             center: IcrsPosition {
                 ra_degrees: ra,

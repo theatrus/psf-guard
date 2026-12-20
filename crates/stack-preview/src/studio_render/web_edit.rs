@@ -42,6 +42,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::auth_registry::unix_now;
 use psf_guard_studio_pictures::studio_documents::{DocumentRecord, Save, Saved, SAVED_FROM_WEB};
+use psf_stacking::ids::DatabaseId;
 use psf_studio_core::studio::{
     apply_edits, control_value, palettes_for, recipes_for, shown_controls, step_controls,
     tree_rows, Document, EditCommand, LayerRecord, LayerSource, MaskRecord, Place, Row, StageKind,
@@ -646,7 +647,7 @@ async fn off_the_runtime<T: Send + 'static>(
 /// A draft the server still has, or the 404 that asks for it again.
 fn kept_draft<S: StackHost>(
     state: &S,
-    database_id: &str,
+    database_id: &DatabaseId,
     document_id: &str,
     sha: &str,
 ) -> Result<Arc<Draft>, AppError> {
@@ -707,7 +708,7 @@ fn tree<S: StackHost>(
             ))
         }
         (None, Some(sha)) => (
-            Wanted::Draft(kept_draft(state, ctx.catalog().id.as_str(), id, sha)?),
+            Wanted::Draft(kept_draft(state, &ctx.catalog().id, id, sha)?),
             Base::Draft(sha.to_string()),
         ),
         (Some(revision), None) => (Wanted::Revision(revision), Base::Revision(revision)),
@@ -722,7 +723,7 @@ fn tree<S: StackHost>(
 pub async fn tree_route<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Query(query): Query<TreeQuery>,
 ) -> Result<Json<ApiResponse<TreeAnswer>>, AppError> {
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.stack_catalog()));
@@ -774,7 +775,7 @@ const MAX_COMMANDS: usize = 512;
 pub async fn edit_route<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Json(body): Json<EditRequest>,
 ) -> Result<Json<ApiResponse<EditAnswer>>, AppError> {
     if body.commands.len() > MAX_COMMANDS {
@@ -794,18 +795,15 @@ pub async fn edit_route<S: StackHost>(
         let record = record_of(state.as_ref(), ctx, &id)?;
         let wanted = match &body.base {
             Base::Revision(revision) => Wanted::Revision(*revision),
-            Base::Draft(sha) => Wanted::Draft(kept_draft(
-                state.as_ref(),
-                ctx.catalog().id.as_str(),
-                &id,
-                sha,
-            )?),
+            Base::Draft(sha) => {
+                Wanted::Draft(kept_draft(state.as_ref(), &ctx.catalog().id, &id, sha)?)
+            }
         };
         let base = picture::load(state.as_ref(), ctx, &id, &wanted)?;
         let (edited, commands) = apply_edits(&base.document, commands)
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
         let draft = state.stack_previews().studio_renders.keep_draft(
-            ctx.catalog().id.as_str(),
+            &ctx.catalog().id,
             &id,
             Draft::new(edited),
         );
@@ -869,11 +867,11 @@ pub async fn save_route<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Json(body): Json<SaveRequest>,
 ) -> Result<Response, AppError> {
     let by = saved_by(access);
-    let draft = kept_draft(state.as_ref(), ctx.catalog().id.as_str(), &id, &body.draft)?;
+    let draft = kept_draft(state.as_ref(), &ctx.catalog().id, &id, &body.draft)?;
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.stack_catalog()));
     let saved = off_the_runtime(move || {
         let (state, ctx) = (&job_state, &job_ctx);
@@ -883,7 +881,7 @@ pub async fn save_route<S: StackHost>(
             )));
         }
         let _one_at_a_time = state.lock_studio_documents();
-        state.refuse_studio_write_during_move(ctx.catalog().id.as_str())?;
+        state.refuse_studio_write_during_move(&ctx.catalog().id)?;
         let store = picture::documents(state.as_ref(), ctx)?;
         let record = store
             .record(&id)

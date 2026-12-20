@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use super::super::color::{self, StackColorSource};
 use psf_guard_api::error::AppError;
 use psf_guard_studio_pictures::studio_documents::{StackFingerprint, StudioDocuments};
+use psf_stacking::ids::DatabaseId;
 use psf_studio_core::studio::{Document, Place, StageKind, StepKind};
 
 /// The folder below a database's cache folder that holds what the server
@@ -241,7 +242,7 @@ pub(crate) fn documents<S: psf_guard_studio_pictures::host::StudioHost>(
     ctx: &dyn StackCatalog,
 ) -> Result<StudioDocuments, AppError> {
     Ok(StudioDocuments::at(state.studio_folder(
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &ctx.catalog().studio_home,
     )?))
 }
@@ -799,7 +800,7 @@ pub(crate) fn slot(
 }
 
 /// The id of a job in the job line, which Stop takes.
-pub(crate) fn job_id(kind: &str, database_id: &str, rest: &str) -> String {
+pub(crate) fn job_id(kind: &str, database_id: &DatabaseId, rest: &str) -> String {
     hex(Sha256::digest(
         format!("studio-{kind}-v1\0{database_id}\0{rest}").as_bytes(),
     ))

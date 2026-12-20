@@ -136,6 +136,7 @@ use psf_stacking::stacking::{
 /// output keeps every stack and master. Seiza moves it when its stacking
 /// output changes, and holds it there with a test.
 use psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION;
+use psf_stacking::ids::DatabaseId;
 
 /// The Seiza release whose color composition this build reproduces:
 /// palettes, LRGB, color calibration, narrowband balance and star layers.
@@ -474,7 +475,7 @@ pub struct StackGroupStatus {
 pub struct StackPreviewJob {
     pub schema_version: u32,
     pub job_id: String,
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     pub state: StackJobState,
     pub accepted_only: bool,
@@ -588,7 +589,7 @@ pub struct LatestStackPreviewGroup {
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct LatestStackPreviews {
     pub schema_version: u32,
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     pub updated_unix_seconds: i64,
     pub groups: Vec<LatestStackPreviewGroup>,
@@ -742,7 +743,7 @@ fn group_work(group: &StackGroupStatus, reintegrates: bool) -> (usize, usize) {
 pub struct StackActivityEntry {
     pub kind: StackActivityKind,
     pub job_id: String,
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     /// The target of the work in flight, when it has one target: the header
     /// links the row to its stacks.
@@ -794,7 +795,7 @@ pub struct StackActivity {
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "ScheduledRefresh")]
 pub struct ScheduledRefreshView {
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub database_name: String,
     pub project_id: Option<ProjectId>,
     /// `None` for a whole-database refresh, or a project that is gone.
@@ -820,7 +821,7 @@ pub struct ScheduledRefreshView {
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "WaitingReapply")]
 pub struct WaitingReapplyView {
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -1307,7 +1308,11 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// Stop the server's re-applies, queued or running, in one project, so
     /// a refresh's builds of that project get the worker. Each waits for its
     /// turn again rather than ending.
-    pub(crate) fn yield_automatic_processing(&self, database_id: &str, project_id: ProjectId) {
+    pub(crate) fn yield_automatic_processing(
+        &self,
+        database_id: &DatabaseId,
+        project_id: ProjectId,
+    ) {
         for run_id in self.automatic_processing_ids(database_id, project_id) {
             self.yielded.lock().unwrap().insert(run_id.clone());
             self.request_cancel(&run_id);
@@ -1540,14 +1545,14 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// target to stack, so color for it should wait for that build.
     fn target_still_building(
         &self,
-        database_id: &str,
+        database_id: &DatabaseId,
         project_id: ProjectId,
         target_id: StackTarget,
         finished_job: &str,
     ) -> bool {
         self.jobs.lock().unwrap().values().any(|job| {
             job.job_id != finished_job
-                && job.database_id == database_id
+                && job.database_id == *database_id
                 && job.project_id == project_id
                 && matches!(job.state, StackJobState::Queued | StackJobState::Running)
                 && job.groups.iter().any(|group| {
@@ -1835,7 +1840,7 @@ pub(crate) fn persist_latest_and_reapply<S: StackHost>(
     let publishing = state
         .stack_previews()
         .osc_splits
-        .begin_publishing(ctx.catalog().id.as_str(), job.project_id);
+        .begin_publishing(&ctx.catalog().id, job.project_id);
     let moved = state.stack_previews().persist_latest(ctx, job)?;
     // A one-shot-color stack's channels follow its cards: this splits a
     // stack the build just made, as the build's last step, and does nothing
@@ -1869,7 +1874,7 @@ pub(crate) fn interrupt_automatic<S: StackHost>(state: &S) {
 pub async fn cancel_stack_preview_job<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id, job_id)): Path<(String, ProjectId, String)>,
+    Path((_db_id, project_id, job_id)): Path<(DatabaseId, ProjectId, String)>,
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
     let job = state
@@ -1897,7 +1902,7 @@ pub async fn cancel_stack_preview_job<S: StackHost>(
 /// WBPP made for this project and PSF Guard took in.
 pub async fn get_wbpp_stacks(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Json<ApiResponse<LatestStackPreviews>> {
     Json(ApiResponse::success(wbpp_stacks::load_index(
         &ctx, project_id,
@@ -1908,7 +1913,7 @@ pub async fn get_wbpp_stacks(
 /// the WBPP log stored with one of this project's WBPP stacks.
 pub async fn download_wbpp_stack_log(
     ctx: RouteCatalog,
-    Path((_db_id, project_id, job_id)): Path<(String, ProjectId, String)>,
+    Path((_db_id, project_id, job_id)): Path<(DatabaseId, ProjectId, String)>,
 ) -> Result<Response, AppError> {
     let index = wbpp_stacks::load_index(&ctx, project_id);
     let source = index
@@ -1952,7 +1957,7 @@ pub async fn download_wbpp_stack_log(
 pub async fn get_osc_channels<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<osc_bands::OscChannels>>, AppError> {
     let stacks = project_cards(&ctx, project_id)?;
     Ok(Json(ApiResponse::success(osc_bands::view_with(
@@ -2005,7 +2010,7 @@ pub struct SetOscModeRequest {
 pub async fn set_osc_mode<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(request): Json<SetOscModeRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<osc_bands::OscChannels>>), AppError> {
     let filter_name = request.filter_name.trim().to_string();
@@ -2034,7 +2039,7 @@ pub async fn set_osc_mode<S: StackHost>(
 pub async fn get_latest_stack_previews<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<LatestStackPreviews>>, AppError> {
     let path = latest_path(ctx.catalog().stack_root.as_path(), project_id);
     let latest = match std::fs::read(path) {
@@ -2083,7 +2088,7 @@ pub async fn get_latest_stack_previews<S: StackHost>(
 pub async fn get_stack_preview_job<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id, job_id)): Path<(String, ProjectId, String)>,
+    Path((_db_id, project_id, job_id)): Path<(DatabaseId, ProjectId, String)>,
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
     if let Some(job) = state.stack_previews().get(&job_id) {
@@ -2105,7 +2110,7 @@ pub async fn get_stack_preview_job<S: StackHost>(
 
 pub async fn get_stack_preview_image(
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
@@ -2151,7 +2156,7 @@ pub async fn get_stack_preview_image(
 /// corrections for mosaics whose sidecars predate coverage-aware reporting.
 pub async fn get_stack_preview_snr(
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
     let path = snr_path(ctx.catalog().stack_root.as_path(), &job_id, group_index);
@@ -2187,7 +2192,7 @@ pub async fn get_stack_preview_snr(
 
 pub async fn download_stack_preview_fits(
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
     let path = fits_path(ctx.catalog().stack_root.as_path(), &job_id, group_index);
@@ -2220,7 +2225,7 @@ pub async fn download_stack_preview_fits(
 /// PSF-Studio. Not found when the stacker kept no map.
 pub async fn download_stack_preview_clipped(
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
     let path = clipped_path(ctx.catalog().stack_root.as_path(), &job_id, group_index);
@@ -2254,7 +2259,7 @@ pub struct StackMapsResponse {
 /// part of the stack, and how many samples the stack left out there.
 pub async fn get_stack_preview_maps(
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Json<ApiResponse<StackMapsResponse>>, AppError> {
     validate_job_id(&job_id)?;
     if !fits_path(ctx.catalog().stack_root.as_path(), &job_id, group_index).is_file() {
@@ -2272,7 +2277,7 @@ pub async fn get_stack_preview_maps(
 /// FITS, for the inspector's pointer readout.
 pub async fn read_stack_preview_window(
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     validate_job_id(&job_id)?;
@@ -2289,7 +2294,7 @@ pub async fn read_stack_preview_window(
 pub async fn get_stack_preview_solution<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Json<ApiResponse<Option<crate::sky::StackSolution>>>, AppError> {
     let context = Arc::clone(&ctx.stack_catalog());
     let solution = tokio::task::spawn_blocking(move || {
@@ -2309,7 +2314,7 @@ pub async fn get_stack_preview_solution<S: StackHost>(
 pub async fn apply_stack_preview_stretch<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<StackProcessingSelectionQuery>,
     Json(request): Json<stretch::StackViewProcessingRequest>,
 ) -> Result<axum::response::Response, AppError> {
@@ -2337,7 +2342,7 @@ pub struct StackProcessingSelectionQuery {
 pub async fn get_stack_preview_processing<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<StackProcessingSelectionQuery>,
 ) -> Result<Json<ApiResponse<Option<stretch::StackStretchPreview>>>, AppError> {
     let source = stack_processing_source(&state, &ctx, &job_id, group_index)?;
@@ -2364,7 +2369,7 @@ pub async fn get_stack_preview_processing<S: StackHost>(
 pub async fn clear_stack_preview_processing<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, job_id, group_index)): Path<(String, String, usize)>,
+    Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<StackProcessingSelectionQuery>,
 ) -> Result<StatusCode, AppError> {
     let source = stack_processing_source(&state, &ctx, &job_id, group_index)?;

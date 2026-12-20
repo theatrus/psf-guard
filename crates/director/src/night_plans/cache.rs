@@ -28,6 +28,7 @@
 use super::*;
 use crate::host::NightPlanRun;
 use crate::Host;
+use psf_stacking::ids::DatabaseId;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::watch;
@@ -70,7 +71,7 @@ struct Entry {
     kept: Kept,
     inputs: Inputs,
     /// The rig databases the view planned from.
-    catalogs: Vec<String>,
+    catalogs: Vec<DatabaseId>,
     /// When the view no longer stands, though nothing it was computed from
     /// changed.
     ages_at_ms: Option<u64>,
@@ -110,7 +111,7 @@ struct Inputs {
     /// [`MetaStore::planning_rows_written`] after the last write.
     meta: u64,
     /// Each rig database, by its registry id.
-    catalogs: BTreeMap<String, Catalog>,
+    catalogs: BTreeMap<DatabaseId, Catalog>,
     database_management: bool,
 }
 
@@ -167,7 +168,7 @@ impl Inputs {
     }
 
     /// These inputs with only the rig databases a view planned from.
-    fn of(&self, catalogs: &[String]) -> Self {
+    fn of(&self, catalogs: &[DatabaseId]) -> Self {
         Self {
             meta: self.meta,
             catalogs: self

@@ -414,6 +414,7 @@ mod tests {
     use crate::calibration::import_calibration_frames;
     use crate::calibration::test_frames::{noise, write_frame};
     use crate::frame_headers::read_frame_meta;
+    use crate::ids::ImageId;
     use std::path::{Path, PathBuf};
 
     /// Two sizes of one camera are two calibration rigs, as after a camera
@@ -731,7 +732,7 @@ mod tests {
         family_store::store_angles(
             &library.conn,
             &[family_store::LightAngle {
-                light_id: 1,
+                light_id: ImageId(1),
                 rig: "rig".into(),
                 at: 1_757_563_200,
                 offset: 76.0,

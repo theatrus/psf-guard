@@ -15,10 +15,11 @@ use psf_guard_stack_preview::test_host::TestCatalog;
 use rusqlite::Connection;
 
 use crate::host::{CatalogHost, CatalogJobs};
+use psf_stacking::ids::DatabaseId;
 
 /// A test server with catalogs by id.
 pub struct TestHost {
-    pub databases: RwLock<HashMap<String, Arc<TestCatalog>>>,
+    pub databases: RwLock<HashMap<DatabaseId, Arc<TestCatalog>>>,
     pub catalog_jobs: CatalogJobs<TestHost>,
     pub work: Compute,
     pub shutdown: Arc<Shutdown>,
@@ -31,7 +32,7 @@ pub struct TestHost {
     pub database_management: std::sync::atomic::AtomicBool,
     /// Catalogs with file caches, for the work that reorganizes rows or
     /// measures frames; see [`TestHost::add_file_catalog`].
-    pub file_catalogs: RwLock<HashMap<String, Arc<TestFileCatalog>>>,
+    pub file_catalogs: RwLock<HashMap<DatabaseId, Arc<TestFileCatalog>>>,
     /// The catalogs whose automatic stacks were asked to refresh, in order.
     pub stack_refreshes: Mutex<Vec<String>>,
     /// The catalogs whose alerts were asked to be checked, in order.
@@ -80,7 +81,7 @@ impl TestHost {
     }
 
     /// The catalog with file caches listed as `id`.
-    pub fn file_catalog(&self, id: &str) -> Option<Arc<TestFileCatalog>> {
+    pub fn file_catalog(&self, id: &DatabaseId) -> Option<Arc<TestFileCatalog>> {
         self.file_catalogs.read().unwrap().get(id).cloned()
     }
 }
@@ -271,7 +272,7 @@ impl StackCatalogs for TestHost {
             .collect()
     }
 
-    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
+    fn catalog(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>> {
         self.databases
             .read()
             .unwrap()
@@ -292,12 +293,12 @@ impl crate::planning::PlanningLinks for TestHost {
     }
     async fn linked_plan(
         &self,
-        _: &str,
+        _: &DatabaseId,
         _: uuid::Uuid,
     ) -> Result<Option<psf_guard_director_meta::merge::SourcePlan>, String> {
         Ok(None)
     }
-    async fn forget_project(&self, _: &str, _: uuid::Uuid) -> Result<bool, String> {
+    async fn forget_project(&self, _: &DatabaseId, _: uuid::Uuid) -> Result<bool, String> {
         Ok(false)
     }
 }
@@ -332,20 +333,26 @@ impl CatalogHost for TestHost {
         &self.catalog_jobs
     }
 
-    fn organized_catalog(&self, id: &str) -> Option<Arc<dyn crate::organized::OrganizedCatalog>> {
+    fn organized_catalog(
+        &self,
+        id: &DatabaseId,
+    ) -> Option<Arc<dyn crate::organized::OrganizedCatalog>> {
         self.file_catalog(id)
             .map(|catalog| catalog as Arc<dyn crate::organized::OrganizedCatalog>)
     }
 
     fn refresh_automatic_stacks(
         &self,
-        id: &str,
+        id: &DatabaseId,
         _: psf_guard_stack_preview::automatic::RefreshReason,
     ) {
         self.stack_refreshes.lock().unwrap().push(id.to_string());
     }
 
-    fn quality_catalog(&self, id: &str) -> Option<Arc<dyn crate::quality_catalog::QualityCatalog>> {
+    fn quality_catalog(
+        &self,
+        id: &DatabaseId,
+    ) -> Option<Arc<dyn crate::quality_catalog::QualityCatalog>> {
         self.file_catalog(id)
             .map(|catalog| catalog as Arc<dyn crate::quality_catalog::QualityCatalog>)
     }
@@ -363,7 +370,7 @@ impl CatalogHost for TestHost {
         &self.satellites
     }
 
-    fn note_catalog_change(self: &Arc<Self>, id: &str) {
+    fn note_catalog_change(self: &Arc<Self>, id: &DatabaseId) {
         self.changes.lock().unwrap().push(id.to_string());
     }
 }

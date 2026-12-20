@@ -41,6 +41,7 @@ pub(crate) enum Item {
 
 impl CatalogWork for CatalogRefresh {
     type Host = AppState;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = ();
     type Item = Item;
@@ -48,7 +49,12 @@ impl CatalogWork for CatalogRefresh {
     /// A refresh only reads storage and fills caches.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<Item> {
+    fn next(
+        _: &AppState,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<Item> {
         queue.running_files = None;
         if let Some(ctx) = queue.files.take() {
             queue.running_files = Some(ctx.clone());
@@ -60,7 +66,13 @@ impl CatalogWork for CatalogRefresh {
         }
     }
 
-    fn run(_: &Arc<AppState>, _: &str, _: &CatalogJob<Self>, item: Item, _: &Stop) {
+    fn run(
+        _: &Arc<AppState>,
+        _: &psf_guard_core::catalog::CatalogKey,
+        _: &CatalogJob<Self>,
+        item: Item,
+        _: &Stop,
+    ) {
         match item {
             Item::Files(ctx) => match tokio::runtime::Handle::try_current() {
                 Ok(runtime) => {
@@ -155,7 +167,14 @@ mod tests {
             tree: Some(old.clone()),
             running_files: None,
         };
-        let next = |queue: &mut Queue| CatalogRefresh::next(&state, "db", queue, Instant::now());
+        let next = |queue: &mut Queue| {
+            CatalogRefresh::next(
+                &state,
+                &psf_guard_core::catalog::CatalogKey::of("db"),
+                queue,
+                Instant::now(),
+            )
+        };
         match next(&mut queue) {
             Step::Run(Item::Files(ctx)) => {
                 assert!(Arc::ptr_eq(

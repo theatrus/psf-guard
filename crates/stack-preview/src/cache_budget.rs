@@ -295,10 +295,10 @@ fn folders<H: StackHost>(state: &H) -> Vec<Folder> {
 
 /// The folder a person chose for `path`: the one above it when `path` is
 /// the database's own folder inside it, else `path` itself.
-fn root_of(path: &Path, database_id: &str) -> PathBuf {
+fn root_of(path: &Path, database_id: &DatabaseId) -> PathBuf {
     match path.parent() {
         Some(parent)
-            if path.file_name() == Some(std::ffi::OsStr::new(database_id))
+            if path.file_name() == Some(std::ffi::OsStr::new(database_id.as_str()))
                 && !parent.as_os_str().is_empty() =>
         {
             parent.to_path_buf()
@@ -729,6 +729,7 @@ pub fn limit_on_path(budget: &CacheBudget, path: &Path) -> Option<u8> {
 use psf_guard_core::volumes::{device_of, HEADROOM_PERCENT};
 pub use psf_stacking::hosted::available_bytes;
 use psf_stacking::hosted::{volume_usage, Usage};
+use psf_stacking::ids::DatabaseId;
 
 #[cfg(test)]
 mod tests {
@@ -896,7 +897,7 @@ mod tests {
             std::fs::create_dir_all(&path).unwrap();
             Folder {
                 database: id.into(),
-                root: root_of(&path, id),
+                root: root_of(&path, &DatabaseId::from(id)),
                 path,
                 kinds: vec![StorageKind::Cache],
                 context: None,
@@ -918,11 +919,14 @@ mod tests {
         assert_eq!(shown(&[own]), temp.path().join("rig-cache"));
         // A relative cache folder stays as it was written.
         assert_eq!(
-            root_of(Path::new("./cache/db-e075b4ec"), "db-e075b4ec"),
+            root_of(
+                Path::new("./cache/db-e075b4ec"),
+                &DatabaseId::from("db-e075b4ec")
+            ),
             Path::new("./cache")
         );
         assert_eq!(
-            root_of(Path::new("db-e075b4ec"), "db-e075b4ec"),
+            root_of(Path::new("db-e075b4ec"), &DatabaseId::from("db-e075b4ec")),
             Path::new("db-e075b4ec")
         );
     }

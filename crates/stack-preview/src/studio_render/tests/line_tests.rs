@@ -2,6 +2,7 @@
 //! leave alone, and what an export kept in the project answers.
 
 use super::*;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, StackTarget};
 
 /// A draft of `saved` with its first layer at `opacity`, kept by the
@@ -116,7 +117,7 @@ async fn post_export(server: &Server, id: &str, request: ExportRequest) -> Respo
         State(server.state.clone()),
         RouteCatalog(server.ctx.clone()),
         None,
-        RoutePath(("test".to_string(), id.to_string())),
+        RoutePath((DatabaseId::from("test"), id.to_string())),
         Json(request),
     )
     .await
@@ -211,7 +212,7 @@ async fn a_readers_request_is_never_a_persons_work() {
                 scope: Default::default(),
                 studio_writes,
             })),
-            RoutePath(("test".to_string(), id.clone())),
+            RoutePath((DatabaseId::from("test"), id.clone())),
             Query(RenderQuery {
                 priority: Some(routes::AskedPriority::Interactive),
                 ..Default::default()

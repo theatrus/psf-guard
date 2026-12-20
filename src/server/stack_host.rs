@@ -18,6 +18,7 @@ use psf_guard_stack_preview::catalog::StackCatalog;
 use psf_guard_stack_preview::host::{StackCatalogs, StackHost, StackUpkeep};
 use psf_guard_stack_preview::StackPreviewManager;
 use psf_guard_studio_pictures::host::{StudioFolders, StudioHost, StudioSignIn, StudioToken};
+use psf_stacking::ids::DatabaseId;
 
 impl InteractiveWork for AppState {
     type Guard = InteractiveJobGuard;
@@ -157,23 +158,23 @@ impl StudioHost for AppState {
 
     fn refuse_studio_write_during_move(
         &self,
-        database: &str,
+        database: &DatabaseId,
     ) -> Result<(), psf_guard_api::error::AppError> {
         psf_guard_studio_pictures::folder_routes::refuse_write_during_move(self, database)
     }
 
     fn studio_folder(
         &self,
-        database: &str,
+        database: &DatabaseId,
         home: &psf_guard_core::catalog::StudioHome,
     ) -> Result<std::path::PathBuf, psf_guard_api::error::AppError> {
         psf_guard_studio_pictures::folder_routes::usable_folder(self, database, home)
     }
-    fn studio_home(&self, database: &str) -> Option<psf_guard_core::catalog::StudioHome> {
+    fn studio_home(&self, database: &DatabaseId) -> Option<psf_guard_core::catalog::StudioHome> {
         self.get_database(database)
             .map(|ctx| ctx.studio_home.clone())
     }
-    fn forget_studio_renders(&self, database: &str, document_id: &str) {
+    fn forget_studio_renders(&self, database: &DatabaseId, document_id: &str) {
         if let Some(ctx) = self.get_database(database) {
             psf_guard_stack_preview::studio_render::sweep::forget(&ctx.cache_dir_path, document_id);
         }
@@ -189,7 +190,7 @@ impl psf_guard_sync::host::SyncHost for AppState {
     fn remote_audit(&self) -> &psf_guard_sync::remote_audit::RemoteAuditLog {
         &self.remote.audit
     }
-    fn database_is_open(&self, id: &str) -> bool {
+    fn database_is_open(&self, id: &DatabaseId) -> bool {
         self.databases.read().unwrap().contains_key(id)
     }
     fn open_database(
@@ -289,19 +290,18 @@ impl StackCatalogs for AppState {
             .collect()
     }
 
-    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
+    fn catalog(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>> {
         AppState::get_database(self, id).map(|ctx| ctx as Arc<dyn StackCatalog>)
     }
 }
 
 impl StackUpkeep for AppState {
     fn quality_paused(&self, catalog: &dyn StackCatalog) -> bool {
-        self.get_database(catalog.catalog().id.as_str())
-            .is_some_and(|ctx| {
-                self.jobs
-                    .catalogs
-                    .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
-            })
+        self.get_database(&catalog.catalog().id).is_some_and(|ctx| {
+            self.jobs
+                .catalogs
+                .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx)
+        })
     }
 
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
@@ -460,7 +460,7 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
     type Catalog = crate::server::database_context::DatabaseContext;
     type RigState = psf_guard_calibration::flat_measure::RigState;
 
-    fn sync_catalog(&self, id: &str) -> Option<Arc<Self::Catalog>> {
+    fn sync_catalog(&self, id: &DatabaseId) -> Option<Arc<Self::Catalog>> {
         self.get_database(id)
     }
     fn transfer_apply_lock(&self) -> &tokio::sync::Mutex<()> {
@@ -468,7 +468,7 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
     }
     fn deletion_rules(
         &self,
-        planning_slug: Option<&str>,
+        planning_slug: Option<&DatabaseId>,
     ) -> impl std::future::Future<
         Output = Result<
             psf_guard_sync::commands::sync::SourceDeletionRules,
@@ -479,18 +479,18 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
     }
     fn forget_synced_deletions(
         self: &Arc<Self>,
-        database: &str,
+        database: &DatabaseId,
         guids: &[String],
     ) -> impl std::future::Future<Output = ()> + Send {
         crate::server::sync_deletions::forget_synced_deletions(self, database, guids)
     }
-    fn refresh_stacks_after_sync(&self, database: &str) {
+    fn refresh_stacks_after_sync(&self, database: &DatabaseId) {
         self.jobs.auto_stacks.touch_database(
             database,
             psf_guard_stack_preview::automatic::RefreshReason::Sync,
         );
     }
-    fn note_synced_arrival(self: &Arc<Self>, database: &str) {
+    fn note_synced_arrival(self: &Arc<Self>, database: &DatabaseId) {
         psf_guard_catalog::quality_arrival::note_arrival(self, database);
     }
     fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey) {
@@ -529,7 +529,7 @@ impl psf_guard_sync::host::TsSyncHost for AppState {
     }
     fn retry_ts_planning(
         self: &Arc<Self>,
-        slug: &str,
+        slug: &DatabaseId,
     ) -> impl std::future::Future<Output = anyhow::Result<()>> + Send {
         psf_guard_director::retry_ts_planning(self, slug)
     }
@@ -566,7 +566,7 @@ impl psf_guard_sync::host::RemoteSyncHost for AppState {
 }
 
 impl psf_guard_sync::host::RemoteUploadHost for AppState {
-    fn refresh_stacks_after_arrival(&self, database: &str) {
+    fn refresh_stacks_after_arrival(&self, database: &DatabaseId) {
         self.jobs.auto_stacks.touch_database(
             database,
             psf_guard_stack_preview::automatic::RefreshReason::Arrival,
@@ -584,7 +584,7 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
 
     fn organized_catalog(
         &self,
-        id: &str,
+        id: &DatabaseId,
     ) -> Option<Arc<dyn psf_guard_catalog::organized::OrganizedCatalog>> {
         self.get_database(id)
             .map(|ctx| ctx as Arc<dyn psf_guard_catalog::organized::OrganizedCatalog>)
@@ -592,7 +592,7 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
 
     fn refresh_automatic_stacks(
         &self,
-        id: &str,
+        id: &DatabaseId,
         reason: psf_guard_stack_preview::automatic::RefreshReason,
     ) {
         self.jobs.auto_stacks.touch_database(id, reason);
@@ -600,7 +600,7 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
 
     fn quality_catalog(
         &self,
-        id: &str,
+        id: &DatabaseId,
     ) -> Option<Arc<dyn psf_guard_catalog::quality_catalog::QualityCatalog>> {
         self.get_database(id)
             .map(|ctx| ctx as Arc<dyn psf_guard_catalog::quality_catalog::QualityCatalog>)
@@ -617,7 +617,7 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
         &self.satellites
     }
 
-    fn note_catalog_change(self: &Arc<Self>, id: &str) {
+    fn note_catalog_change(self: &Arc<Self>, id: &DatabaseId) {
         psf_guard_catalog::alerts::note_change(self, id);
     }
 }
@@ -635,7 +635,7 @@ impl psf_guard_catalog::planning::PlanningLinks for AppState {
 
     async fn linked_plan(
         &self,
-        catalog_id: &str,
+        catalog_id: &DatabaseId,
         project: uuid::Uuid,
     ) -> Result<Option<psf_guard_director_meta::merge::SourcePlan>, String> {
         let Some(service) = self.director.clone() else {
@@ -651,7 +651,11 @@ impl psf_guard_catalog::planning::PlanningLinks for AppState {
             .map_err(|error| error.to_string())
     }
 
-    async fn forget_project(&self, catalog_id: &str, project: uuid::Uuid) -> Result<bool, String> {
+    async fn forget_project(
+        &self,
+        catalog_id: &DatabaseId,
+        project: uuid::Uuid,
+    ) -> Result<bool, String> {
         let Some(service) = self.director.clone() else {
             return Ok(false);
         };
@@ -772,7 +776,7 @@ impl psf_guard_catalog::preview_pregeneration::PregenerationHost for AppState {
 impl psf_guard_catalog::alerts::AlertHost for AppState {
     fn stacked_catalog(
         &self,
-        id: &str,
+        id: &DatabaseId,
     ) -> Option<Arc<dyn psf_guard_catalog::files::StackedCatalog>> {
         self.get_database(id)
             .map(|ctx| ctx as Arc<dyn psf_guard_catalog::files::StackedCatalog>)

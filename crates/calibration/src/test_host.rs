@@ -23,10 +23,11 @@ use rusqlite::Connection;
 use crate::host::{CalibrationHost, CalibrationJobs};
 use crate::preview::CalibrationPreview;
 use psf_guard_core::preview_generation::{GenerationState, GenerationStatus};
+use psf_stacking::ids::DatabaseId;
 
 /// A test server with catalogs by id.
 pub struct TestHost {
-    pub databases: RwLock<HashMap<String, Arc<TestCatalog>>>,
+    pub databases: RwLock<HashMap<DatabaseId, Arc<TestCatalog>>>,
     pub calibration: CalibrationJobs<TestHost>,
     pub work: Compute,
     pub shutdown: Arc<Shutdown>,
@@ -204,7 +205,7 @@ impl StackCatalogs for TestHost {
             .collect()
     }
 
-    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
+    fn catalog(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>> {
         self.databases
             .read()
             .unwrap()

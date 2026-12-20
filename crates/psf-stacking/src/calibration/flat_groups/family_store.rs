@@ -13,6 +13,7 @@
 
 use super::lights::FAMILY_EVIDENCE_VERSION;
 use super::measure::rows::{FamilyEvidenceRow, FamilyPairRow};
+use crate::ids::ImageId;
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -230,7 +231,7 @@ pub fn retain(
 /// One light's rotator offset, as the job stores it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LightAngle {
-    pub light_id: i64,
+    pub light_id: ImageId,
     pub rig: String,
     pub at: i64,
     pub offset: f64,
@@ -271,13 +272,13 @@ pub fn load_angles(conn: &Connection) -> Result<Vec<LightAngle>> {
 /// Replace the stored offsets with `angles`: rows that changed are
 /// written, rows of lights no longer there go. Returns how many changed.
 pub fn store_angles(conn: &Connection, angles: &[LightAngle]) -> Result<usize> {
-    let known: std::collections::HashMap<i64, LightAngle> = load_angles(conn)?
+    let known: std::collections::HashMap<ImageId, LightAngle> = load_angles(conn)?
         .into_iter()
         .map(|angle| (angle.light_id, angle))
         .collect();
     let tx = conn.unchecked_transaction()?;
     let mut changed = 0;
-    let wanted: HashSet<i64> = angles.iter().map(|angle| angle.light_id).collect();
+    let wanted: HashSet<ImageId> = angles.iter().map(|angle| angle.light_id).collect();
     for angle in angles {
         if known.get(&angle.light_id) == Some(angle) {
             continue;
@@ -426,10 +427,10 @@ mod tests {
     fn light_angles_are_written_only_when_they_change() {
         let conn = Connection::open_in_memory().unwrap();
         add_table(&conn).unwrap();
-        let angle = |id: i64, offset: f64| LightAngle {
-            light_id: id,
+        let angle = |id: i32, offset: f64| LightAngle {
+            light_id: ImageId(id),
             rig: "rig".into(),
-            at: 100 * id,
+            at: 100 * i64::from(id),
             offset,
             solved: false,
             solved_pa: None,

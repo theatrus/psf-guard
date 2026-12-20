@@ -36,11 +36,12 @@ use crate::home_moves::MoveStage;
 use crate::host::StudioFolders;
 use crate::studio_documents::{StudioDocuments, Usage};
 use crate::studio_home::{self, Copied, Journal, MovePreview};
+use psf_stacking::ids::DatabaseId;
 
 /// The folder a database's Studio files are in.
 pub fn folder_in_use<S: StudioFolders>(
     state: &S,
-    database: &str,
+    database: &DatabaseId,
     home: &StudioHome,
 ) -> Result<PathBuf, AppError> {
     let registry = require_registry_path(state)?;
@@ -72,7 +73,7 @@ pub fn unavailable_folder(home: &StudioHome) -> Option<String> {
 /// answered 503 with the message of `unavailable_folder`.
 pub fn usable_folder<S: StudioFolders>(
     state: &S,
-    database: &str,
+    database: &DatabaseId,
     home: &StudioHome,
 ) -> Result<PathBuf, AppError> {
     match unavailable_folder(home) {
@@ -84,7 +85,7 @@ pub fn usable_folder<S: StudioFolders>(
 /// The refusal a save gets while the database's files are being moved.
 pub fn refuse_write_during_move<S: StudioFolders>(
     state: &S,
-    database: &str,
+    database: &DatabaseId,
 ) -> Result<(), AppError> {
     match state.studio_state().home_moves.running_move(database) {
         Some(running) => Err(AppError::Busy(format!(
@@ -146,7 +147,7 @@ pub struct StudioHomeResponse {
     pub last_error: Option<String>,
 }
 
-fn load_journal(registry: &FsPath, database: &str) -> Result<Option<Journal>, AppError> {
+fn load_journal(registry: &FsPath, database: &DatabaseId) -> Result<Option<Journal>, AppError> {
     let path = studio_home::journal_path(registry, database)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
     Journal::load(&path).map_err(|error| AppError::InternalError(error.to_string()))
@@ -154,7 +155,7 @@ fn load_journal(registry: &FsPath, database: &str) -> Result<Option<Journal>, Ap
 
 pub fn response<S: StudioFolders>(
     state: &S,
-    database: &str,
+    database: &DatabaseId,
     home: &StudioHome,
 ) -> Result<StudioHomeResponse, AppError> {
     let registry = require_registry_path(state)?;
@@ -260,7 +261,7 @@ struct Target {
 fn target(
     registry_path: &FsPath,
     roots: &StorageRoots,
-    database: &str,
+    database: &DatabaseId,
     current: &FsPath,
     requested: &str,
 ) -> Result<Target, AppError> {
@@ -295,7 +296,7 @@ fn target(
     for other in registry
         .databases
         .iter()
-        .filter(|entry| entry.id != database)
+        .filter(|entry| entry.id != *database)
     {
         let Ok(theirs) = studio_home::folder_in_use(
             registry_path,
@@ -358,7 +359,7 @@ pub struct PreviewResponse {
 
 fn preview_of(
     registry_path: &FsPath,
-    database: &str,
+    database: &DatabaseId,
     current: &FsPath,
     target: &Target,
     keep_folder: bool,
@@ -506,7 +507,7 @@ pub async fn move_route<S: StudioFolders>(
 /// already uses the journal's new folder, so only old copies remain.
 fn start<S: StudioFolders>(
     state: &Arc<S>,
-    database: &str,
+    database: &DatabaseId,
     registry_path: PathBuf,
     journal: Journal,
     chosen: Option<PathBuf>,
@@ -545,7 +546,7 @@ fn start<S: StudioFolders>(
             .end(database, Ok(undone.clone()));
         return Err(AppError::Conflict(undone));
     }
-    let (state, database) = (Arc::clone(state), database.to_string());
+    let (state, database) = (Arc::clone(state), database.clone());
     let spawned = std::thread::Builder::new()
         .name("studio-home-move".to_string())
         .spawn({
@@ -574,7 +575,7 @@ fn start<S: StudioFolders>(
 /// The whole move, on its runner thread. Returns the note Settings shows.
 fn run<S: StudioFolders>(
     state: &Arc<S>,
-    database: &str,
+    database: &DatabaseId,
     registry_path: &FsPath,
     mut journal: Journal,
     chosen: Option<PathBuf>,
@@ -630,7 +631,7 @@ fn run<S: StudioFolders>(
 /// the live context, while no Studio document request runs.
 fn switch<S: StudioFolders>(
     state: &Arc<S>,
-    database: &str,
+    database: &DatabaseId,
     registry_path: &FsPath,
     chosen: Option<PathBuf>,
 ) -> anyhow::Result<()> {
@@ -640,7 +641,7 @@ fn switch<S: StudioFolders>(
     let entry = registry
         .databases
         .iter_mut()
-        .find(|entry| entry.id == database)
+        .find(|entry| entry.id == *database)
         .ok_or_else(|| anyhow::anyhow!("the database {database} is no longer in the registry"))?;
     entry.studio_dir = chosen
         .as_ref()
@@ -732,7 +733,7 @@ pub async fn undo_route<S: StudioFolders>(
 pub fn refuse_rename<S: StudioFolders>(
     state: &S,
     registry_path: &FsPath,
-    database: &str,
+    database: &DatabaseId,
 ) -> Result<(), AppError> {
     if state.studio_state().home_moves.is_running(database)
         || load_journal(registry_path, database)?.is_some()
@@ -749,7 +750,11 @@ pub fn refuse_rename<S: StudioFolders>(
 /// Renames a database's default Studio folder when the database gets a new
 /// id, so its pictures stay with it. A chosen folder does not depend on the
 /// id and is left. Returns what went wrong, if anything did.
-pub fn follow_rename(registry_path: &FsPath, old_id: &str, new_id: &str) -> Option<String> {
+pub fn follow_rename(
+    registry_path: &FsPath,
+    old_id: &DatabaseId,
+    new_id: &DatabaseId,
+) -> Option<String> {
     let old = studio_home::default_folder(registry_path, old_id).ok()?;
     let new = studio_home::default_folder(registry_path, new_id).ok()?;
     if !old.exists() {
@@ -808,32 +813,45 @@ mod tests {
             folder.path(),
             serde_json::json!([entry("main", None), entry("other", Some(&theirs))]),
         );
-        let current = studio_home::default_folder(&registry, "main").unwrap();
+        let current = studio_home::default_folder(&registry, &DatabaseId::from("main")).unwrap();
         let roots = StorageRoots::single(folder.path().join("cache"));
 
         // Blank is the default folder, kept as no choice.
         let elsewhere = folder.path().join("elsewhere");
-        let default = target(&registry, &roots, "main", &elsewhere, "  ").unwrap();
+        let default = target(
+            &registry,
+            &roots,
+            &DatabaseId::from("main"),
+            &elsewhere,
+            "  ",
+        )
+        .unwrap();
         assert_eq!(default.folder, current);
         assert_eq!(default.chosen, None);
         let chosen = folder.path().join("tank").join("main");
         let accepted = target(
             &registry,
             &roots,
-            "main",
+            &DatabaseId::from("main"),
             &current,
             chosen.to_str().unwrap(),
         )
         .unwrap();
         assert_eq!(accepted.chosen.as_deref(), Some(chosen.as_path()));
 
-        let message = refusal(target(&registry, &roots, "main", &current, "studio"));
+        let message = refusal(target(
+            &registry,
+            &roots,
+            &DatabaseId::from("main"),
+            &current,
+            "studio",
+        ));
         assert!(message.contains("studio") && message.contains("not an absolute path"));
         let inside = current.join("inner");
         let message = refusal(target(
             &registry,
             &roots,
-            "main",
+            &DatabaseId::from("main"),
             &current,
             inside.to_str().unwrap(),
         ));
@@ -843,7 +861,7 @@ mod tests {
         let message = refusal(target(
             &registry,
             &roots,
-            "main",
+            &DatabaseId::from("main"),
             &current,
             theirs.to_str().unwrap(),
         ));
@@ -853,7 +871,7 @@ mod tests {
         assert!(refusal(target(
             &registry,
             &roots,
-            "main",
+            &DatabaseId::from("main"),
             &current,
             below.to_str().unwrap()
         ))
@@ -861,7 +879,7 @@ mod tests {
         assert!(refusal(target(
             &registry,
             &roots,
-            "other",
+            &DatabaseId::from("other"),
             &theirs,
             current.to_str().unwrap()
         ))
@@ -878,7 +896,7 @@ mod tests {
         let mut other = entry("other", None);
         other["image_dirs"] = serde_json::json!([their_images]);
         let registry = registry_with(folder.path(), serde_json::json!([main, other]));
-        let current = studio_home::default_folder(&registry, "main").unwrap();
+        let current = studio_home::default_folder(&registry, &DatabaseId::from("main")).unwrap();
         let roots = StorageRoots {
             cache: folder.path().join("cache"),
             stacks: folder.path().join("stacks"),
@@ -888,7 +906,7 @@ mod tests {
             refusal(target(
                 &registry,
                 &roots,
-                "main",
+                &DatabaseId::from("main"),
                 &current,
                 requested.to_str().unwrap(),
             ))
@@ -934,13 +952,13 @@ mod tests {
         let accepted = target(
             &registry,
             &roots,
-            "main",
+            &DatabaseId::from("main"),
             &current,
             beside.to_str().unwrap(),
         );
         assert_eq!(accepted.unwrap().chosen.as_deref(), Some(beside.as_path()));
         let around = StorageRoots::single(folder.path());
-        let default = target(&registry, &around, "main", &beside, "").unwrap();
+        let default = target(&registry, &around, &DatabaseId::from("main"), &beside, "").unwrap();
         assert_eq!((default.folder, default.chosen), (current, None));
     }
 
@@ -949,12 +967,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let registry = folder.path().join("config.json");
         // A database with no Studio files has nothing to rename.
-        assert_eq!(follow_rename(&registry, "old", "new"), None);
-        let old = studio_home::default_folder(&registry, "old").unwrap();
+        assert_eq!(follow_rename(&registry, &"old".into(), &"new".into()), None);
+        let old = studio_home::default_folder(&registry, &DatabaseId::from("old")).unwrap();
         std::fs::create_dir_all(old.join("files")).unwrap();
         std::fs::write(old.join("files").join("aaaa"), b"pixels").unwrap();
-        assert_eq!(follow_rename(&registry, "old", "new"), None);
-        let new = studio_home::default_folder(&registry, "new").unwrap();
+        assert_eq!(follow_rename(&registry, &"old".into(), &"new".into()), None);
+        let new = studio_home::default_folder(&registry, &DatabaseId::from("new")).unwrap();
         assert_eq!(
             std::fs::read(new.join("files").join("aaaa")).unwrap(),
             b"pixels"
@@ -962,7 +980,7 @@ mod tests {
         assert!(!old.exists());
         // A folder already there is not merged or replaced.
         std::fs::create_dir_all(&old).unwrap();
-        let failure = follow_rename(&registry, "old", "new").unwrap();
+        let failure = follow_rename(&registry, &"old".into(), &"new".into()).unwrap();
         assert!(failure.contains("already exists"), "{failure}");
         assert!(old.is_dir());
     }

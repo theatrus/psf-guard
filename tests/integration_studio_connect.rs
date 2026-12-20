@@ -17,6 +17,7 @@ use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
 };
+use psf_stacking::ids::DatabaseId;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -1207,7 +1208,10 @@ async fn a_move_never_overwrites_a_file_and_a_stopped_move_is_undone_or_finished
     assert!(chosen.join(&id).join("revisions").join("2.json").is_file());
     assert!(!default_folder.exists());
     assert_eq!(file_bytes(&app, &layer_sha, &token).await.0, StatusCode::OK);
-    assert!(!state.studio.home_moves.is_running("test"));
+    assert!(!state
+        .studio
+        .home_moves
+        .is_running(&DatabaseId::from("test")));
 }
 
 #[tokio::test]
@@ -1220,7 +1224,7 @@ async fn a_save_is_refused_while_the_files_move_and_reads_go_on() {
     let chosen = directory.path().join("tank");
     // A move that is copying, as its runner marks it.
     assert!(state.studio.home_moves.begin(
-        "test",
+        &DatabaseId::from("test"),
         &default_folder,
         &chosen,
         psf_guard_studio_pictures::home_moves::MoveStage::Copying

@@ -18,6 +18,7 @@ use crate::commands::filter_rejected::get_possible_paths;
 use psf_guard_core::db_registry::RejectArchiveOverrides;
 use psf_stacking::db::{Database, SchemaCapabilities};
 use psf_stacking::directory_tree::DirectoryTree;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::models::GradingStatus;
 
 /// Compiled-in defaults for the reject-archive feature. Overridden by
@@ -558,7 +559,7 @@ pub struct MoveRejectsOptions {
     pub dry_run: bool,
     /// Registry slug for the DB being operated on. Stored in each archive
     /// row so cross-DB tooling can later identify which rig produced a move.
-    pub source_db_slug: String,
+    pub source_db_slug: DatabaseId,
     /// Verbose: print per-image "tried this path, then that path" trace.
     pub verbose: bool,
 }
@@ -919,7 +920,7 @@ struct MoveContext<'a> {
     sidecars: &'a [PathBuf],
     copies: &'a [PlannedCopy],
     config: &'a RejectArchiveConfig,
-    source_db_slug: &'a str,
+    source_db_slug: &'a DatabaseId,
 }
 
 /// Move one light, its sidecars and its paired copies, and record the move.

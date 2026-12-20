@@ -22,6 +22,7 @@ use super::prepare::{leased_pool, percent_of, show, Halt, Turns, REPLACED, STOPP
 use super::{rank, sooner, Ask, Ended, Rows, Stage, StudioRenderLine, StudioRow, Superseded};
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 
 /// The render that runs now.
 pub(super) struct RunningRender {
@@ -67,7 +68,7 @@ const NOT_KEPT: &str = "The export was rendered but not kept in the project. The
 /// The id of the job that renders one request. A request that repeats it
 /// is the same job.
 fn job_id_of(ask: &Ask) -> String {
-    picture::job_id("render", ask.ctx.catalog().id.as_str(), &ask.key)
+    picture::job_id("render", &ask.ctx.catalog().id, &ask.key)
 }
 
 fn row_of(ask: &Ask) -> StudioRow {
@@ -88,6 +89,7 @@ fn row_of(ask: &Ask) -> StudioRow {
 
 impl<S: StackHost> CatalogWork for StudioRenders<S> {
     type Host = S;
+    type Key = DatabaseId;
     type Queue = RenderQueue;
     type Status = Rows;
     type Item = Turn;
@@ -95,7 +97,7 @@ impl<S: StackHost> CatalogWork for StudioRenders<S> {
     /// A stop ends the render before its file is written.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("a PSF Studio picture being rendered");
 
-    fn next(_: &S, _: &str, queue: &mut RenderQueue, _: Instant) -> Step<Turn> {
+    fn next(_: &S, _: &DatabaseId, queue: &mut RenderQueue, _: Instant) -> Step<Turn> {
         // A person's pictures first, then the ones a page shows, each in
         // the order asked for.
         let Some(at) = (0..queue.pending.len())
@@ -117,7 +119,7 @@ impl<S: StackHost> CatalogWork for StudioRenders<S> {
         Step::Run(turn)
     }
 
-    fn run(state: &Arc<S>, _: &str, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
+    fn run(state: &Arc<S>, _: &DatabaseId, job: &CatalogJob<Self>, turn: Turn, stop: &Stop) {
         let line = &state.stack_previews().studio_renders;
         let halt = Halt {
             stop: stop.clone(),
@@ -306,7 +308,7 @@ pub(super) fn request<S: StackHost>(line: &StudioRenderLine<S>, state: &Arc<S>, 
 /// Takes out of the line of pictures to render the requests `ask`
 /// replaces, when `ask` itself joins the preparing job.
 pub(super) fn give_way<S: StackHost>(line: &StudioRenderLine<S>, ask: &Ask) {
-    let Some(job) = line.renders.existing(ask.ctx.catalog().id.as_str()) else {
+    let Some(job) = line.renders.existing(&ask.ctx.catalog().id) else {
         return;
     };
     let mut replaced = Vec::new();
@@ -361,7 +363,7 @@ pub(super) fn stop<S: StackHost>(line: &StudioRenderLine<S>, job_id: &str) -> bo
 /// The render that holds the request `key`, by its job id.
 pub(super) fn job_of_ask<S: StackHost>(
     line: &StudioRenderLine<S>,
-    database_id: &str,
+    database_id: &DatabaseId,
     key: &str,
 ) -> Option<String> {
     let job = line.renders.existing(database_id)?;
@@ -388,7 +390,7 @@ pub(super) fn stores(queue: &RenderQueue, stores: &mut std::collections::HashSet
 }
 
 #[cfg(test)]
-pub(super) fn is_idle<S: StackHost>(line: &StudioRenderLine<S>, database_id: &str) -> bool {
+pub(super) fn is_idle<S: StackHost>(line: &StudioRenderLine<S>, database_id: &DatabaseId) -> bool {
     line.renders.existing(database_id).is_none_or(|job| {
         let queue = job.queue();
         !queue.has_runner() && queue.pending.is_empty() && queue.running.is_none()
@@ -477,7 +479,7 @@ fn render<S: StackHost>(
             .stack_previews()
             .studio_renders
             .renders
-            .job(ask.ctx.catalog().id.as_str());
+            .job(&ask.ctx.catalog().id);
         let job_id = turn.job_id.clone();
         Progress::new(move |share| {
             let percent = percent_of(share);
@@ -665,7 +667,7 @@ fn save_to_project<S: StackHost>(
         // The lock every Studio document request takes.
         let _one_at_a_time = state.lock_studio_documents();
         state
-            .refuse_studio_write_during_move(ask.ctx.catalog().id.as_str())
+            .refuse_studio_write_during_move(&ask.ctx.catalog().id)
             .map_err(|error| anyhow::anyhow!(error.message()))?;
         let store = picture::documents(state, &ask.ctx)
             .map_err(|error| anyhow::anyhow!(error.message()))?;

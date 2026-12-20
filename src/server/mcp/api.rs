@@ -194,7 +194,8 @@ pub(super) fn text(value: &Value) -> String {
 }
 
 /// Percent-encode one query value or path segment.
-pub(super) fn encode(value: &str) -> String {
+pub(super) fn encode(value: impl AsRef<str>) -> String {
+    let value = value.as_ref();
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {

@@ -19,7 +19,8 @@ use psf_guard_core::scheduler_connection::{
 };
 use psf_guard_director_meta::merge::SourcePlan;
 use psf_guard_frames::commands::{project_removal, reject_removal};
-use psf_stacking::ids::{ImageId, ProjectId};
+use psf_stacking::ids::DatabaseId;
+use psf_stacking::ids::ProjectId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -135,7 +136,7 @@ fn planning_guid(plan: &project_removal::RemovalPlan) -> Option<Uuid> {
 /// Plan the deletion on a read-only connection.
 async fn read_plan(
     ctx: &RouteCatalog,
-    project_id: i64,
+    project_id: ProjectId,
     protected: BTreeSet<String>,
 ) -> Result<project_removal::RemovalPlan, AppError> {
     let context = ctx.0.clone();
@@ -170,7 +171,7 @@ async fn preview_of<H: CatalogHost>(
 pub async fn preview<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db, project_id)): Path<(String, i64)>,
+    Path((_db, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<RemovalPreview>>, AppError> {
     let protected = protected(&*state).await?;
     let plan = read_plan(&ctx, project_id, protected).await?;
@@ -183,7 +184,7 @@ pub async fn preview<H: CatalogHost>(
 pub async fn remove<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db, project_id)): Path<(String, i64)>,
+    Path((_db, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(request): Json<RemovalRequest>,
 ) -> Result<Json<ApiResponse<RemovalOutcome>>, AppError> {
     state.require_database_management()?;
@@ -230,7 +231,7 @@ pub async fn remove<H: CatalogHost>(
     };
     tracing::info!(
         db = %ctx.catalog().id,
-        project_id,
+        %project_id,
         name = %plan.name,
         targets = plan.targets,
         frames = frames.len(),
@@ -250,7 +251,7 @@ pub async fn remove<H: CatalogHost>(
             Ok(true) => (named, None),
             Ok(false) => (None, None),
             Err(error) => {
-                tracing::warn!(db = %ctx.catalog().id, project_id, "Deleted a project but its plan still links it: {error}");
+                tracing::warn!(db = %ctx.catalog().id, project_id = %project_id, "Deleted a project but its plan still links it: {error}");
                 (named, Some(error))
             }
         },
@@ -273,7 +274,7 @@ pub async fn remove<H: CatalogHost>(
 pub fn after_removal<C: OrganizedCatalog + ?Sized>(
     context: &C,
     conn: &rusqlite::Connection,
-    project_id: i64,
+    project_id: ProjectId,
     frames: &[project_removal::RemovedFrame],
 ) {
     let removed: Vec<reject_removal::RemovedFrame> = frames
@@ -287,17 +288,13 @@ pub fn after_removal<C: OrganizedCatalog + ?Sized>(
         .collect();
     reject_removal::forget_image_caches(&context.catalog().cache_dir_path, &removed);
     for frame in frames {
-        if let Ok(id) = ImageId::try_from(frame.image_id) {
-            psf_guard_quality::spatial_scan::invalidate_image_source(
-                context.spatial_metrics(),
-                &context.catalog().cache_dir_path,
-                id,
-            );
-        }
+        psf_guard_quality::spatial_scan::invalidate_image_source(
+            context.spatial_metrics(),
+            &context.catalog().cache_dir_path,
+            frame.image_id,
+        );
     }
-    if let Ok(id) = ProjectId::try_from(project_id) {
-        psf_guard_stack_preview::forget_project_stacks(context.catalog(), id);
-    }
+    psf_guard_stack_preview::forget_project_stacks(context.catalog(), project_id);
     context.files().file_check_cache.write().unwrap().clear();
     let _ = crate::refresh::force_directory_tree_refresh(context);
     if let Err(error) = context.files().refresh_organization_navigation(conn) {
@@ -329,7 +326,7 @@ pub async fn deleted(
 pub async fn allow_back<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db, id)): Path<(String, i64)>,
+    Path((_db, id)): Path<(DatabaseId, i64)>,
 ) -> Result<Json<ApiResponse<AllowedBack>>, AppError> {
     state.require_database_management()?;
     let context = ctx.0.clone();

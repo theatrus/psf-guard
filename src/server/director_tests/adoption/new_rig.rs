@@ -2,6 +2,7 @@ use super::activation::{activated, Activated};
 use super::*;
 use psf_guard_core::db_registry::{RemoteClient, RemoteImageUploadConfig};
 use psf_guard_director_meta::SYNC_PLACED_PROFILE;
+use psf_stacking::ids::DatabaseId;
 
 async fn preview_and_apply(a: &Activated) -> Value {
     let (status, preview) = call(
@@ -202,7 +203,7 @@ async fn removing_a_rig_previews_what_goes_then_deletes_it() {
     assert_eq!(review["data"]["removal"]["plans"], json!(["Heart Nebula"]));
     assert_eq!(review["data"]["removal"]["blocker"], Value::Null);
 
-    let catalog = a.f.state.get_database("rig").unwrap();
+    let catalog = a.f.state.get_database(&DatabaseId::from("rig")).unwrap();
     assert!(matches!(
         psf_guard_director::rig_removal::remove(&a.f.state, catalog.clone()).await,
         Ok(true)
@@ -501,7 +502,7 @@ async fn the_real_profiles_preferences_beat_the_waiting_profiles() {
 async fn removing_one_of_two_names_for_a_file_keeps_its_rig() {
     let a = activated().await;
     preview_and_apply(&a).await;
-    let original = a.f.state.get_database("rig").unwrap();
+    let original = a.f.state.get_database(&DatabaseId::from("rig")).unwrap();
     let path = a.f._dir.path();
     let twin = crate::server::database_context::DatabaseContext::new(
         "twin".into(),
@@ -518,7 +519,7 @@ async fn removing_one_of_two_names_for_a_file_keeps_its_rig() {
         .write()
         .unwrap()
         .insert("twin".into(), Arc::new(twin));
-    let twin = a.f.state.get_database("twin").unwrap();
+    let twin = a.f.state.get_database(&DatabaseId::from("twin")).unwrap();
 
     let (_, review) = call(
         &a.f.app,

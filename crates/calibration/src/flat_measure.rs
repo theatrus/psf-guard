@@ -270,6 +270,7 @@ type Job<H> = CatalogJob<FlatMeasure<H>>;
 
 impl<H: CalibrationHost> CatalogWork for FlatMeasure<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = FlatMeasureStatus;
     type Item = Scope;
@@ -278,7 +279,12 @@ impl<H: CalibrationHost> CatalogWork for FlatMeasure<H> {
 
     /// A pass waits while grading runs, because grades decide which flats
     /// are in use.
-    fn next(state: &H, path: &str, queue: &mut Queue, now: Instant) -> Step<Scope> {
+    fn next(
+        state: &H,
+        path: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        now: Instant,
+    ) -> Step<Scope> {
         let grading = crate::quality::busy(
             state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),
@@ -290,7 +296,13 @@ impl<H: CalibrationHost> CatalogWork for FlatMeasure<H> {
         step
     }
 
-    fn run(state: &Arc<H>, path: &str, job: &Job<H>, scope: Scope, stop: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        path: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        scope: Scope,
+        stop: &Stop,
+    ) {
         run_logged(
             state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),

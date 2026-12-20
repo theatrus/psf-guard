@@ -16,6 +16,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Component, Path, PathBuf};
 
 use super::reject_archive::{self, RejectArchiveConfig};
+use psf_stacking::ids::DatabaseId;
 
 const TABLE_SQL: &str = "
     CREATE TABLE IF NOT EXISTS psf_guard_calibration_archive (
@@ -40,7 +41,7 @@ pub struct MoveOptions {
     pub config: RejectArchiveConfig,
     pub dry_run: bool,
     /// The registry slug of the database, stored with each move.
-    pub source_db_slug: String,
+    pub source_db_slug: DatabaseId,
     pub verbose: bool,
 }
 
@@ -204,7 +205,7 @@ fn move_one(
     frame: &KeptOut,
     moves: &[(PathBuf, PathBuf)],
     segment: &str,
-    slug: &str,
+    slug: &DatabaseId,
 ) -> Result<()> {
     let (source, destination) = &moves[0];
     if let Some(folder) = destination.parent() {

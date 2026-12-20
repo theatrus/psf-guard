@@ -12,6 +12,7 @@ use crate::organized::RouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_stacking::db::Database;
+use psf_stacking::ids::DatabaseId;
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "ProjectSchedulerDetails")]
@@ -504,7 +505,7 @@ fn plans_for_target(
 
 pub async fn get_project_scheduler(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectSchedulerResponse>>, AppError> {
     let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
@@ -718,7 +719,7 @@ pub fn update_target_fields(
 
 pub async fn create_exposure_plan(
     ctx: RouteCatalog,
-    Path((_db_id, target_id)): Path<(String, TargetId)>,
+    Path((_db_id, target_id)): Path<(DatabaseId, TargetId)>,
     Json(req): Json<CreateExposurePlanRequest>,
 ) -> Result<Json<ApiResponse<ExposurePlanResponse>>, AppError> {
     let filter_name = req.filter_name.as_deref().unwrap_or_default().trim();
@@ -856,7 +857,7 @@ pub async fn create_exposure_plan(
 
 pub async fn update_exposure_plan(
     ctx: RouteCatalog,
-    Path((_db_id, plan_id)): Path<(String, i32)>,
+    Path((_db_id, plan_id)): Path<(DatabaseId, i32)>,
     Json(req): Json<UpdateExposurePlanRequest>,
 ) -> Result<Json<ApiResponse<psf_guard_api::response::Updated>>, AppError> {
     validate_plan_values(req.exposure, req.desired)?;
@@ -898,7 +899,7 @@ pub async fn list_exposure_templates(
 /// template's capture, twilight, humidity, dither and Moon settings.
 pub async fn update_exposure_template(
     ctx: RouteCatalog,
-    Path((_db_id, template_id)): Path<(String, i32)>,
+    Path((_db_id, template_id)): Path<(DatabaseId, i32)>,
     Json(req): Json<UpdateExposureTemplateRequest>,
 ) -> Result<Json<ApiResponse<ExposureTemplateResponse>>, AppError> {
     let name = validate_template(&req)?;
@@ -985,7 +986,7 @@ pub struct DeleteExposureTemplateResponse {
 /// no plan there uses it; see `psf_guard_frames::commands::template_removal`.
 pub async fn delete_exposure_template(
     ctx: RouteCatalog,
-    Path((_db_id, template_id)): Path<(String, i64)>,
+    Path((_db_id, template_id)): Path<(DatabaseId, i64)>,
 ) -> Result<Json<ApiResponse<DeleteExposureTemplateResponse>>, AppError> {
     use psf_guard_frames::commands::template_removal::{remove, Refusal};
     let conn = ctx.catalog().db();

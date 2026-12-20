@@ -11,6 +11,7 @@ use axum::{
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::{ApiResponse, Updated};
 use psf_stacking::db::Database;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, TargetId};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -19,7 +20,7 @@ use std::sync::Arc;
 /// `PUT /api/db/{db_id}/projects/{project_id}` — update scheduler fields.
 pub async fn update_project_route(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(req): Json<UpdateProjectRequest>,
 ) -> Result<Json<ApiResponse<Updated>>, AppError> {
     crate::routes::scheduler::update_project(ctx, project_id, req)?;
@@ -102,7 +103,7 @@ pub async fn fill_guids_route(
 pub async fn update_target_route<H: crate::host::CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, target_id)): Path<(String, TargetId)>,
+    Path((_db_id, target_id)): Path<(DatabaseId, TargetId)>,
     Json(req): Json<UpdateTargetRequest>,
 ) -> Result<Json<ApiResponse<TargetUpdated>>, AppError> {
     if req.name.is_none()
@@ -204,7 +205,7 @@ pub struct TargetUpdated {
 pub async fn merge_project_route<H: crate::host::CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(req): Json<MergeProjectRequest>,
 ) -> Result<Json<ApiResponse<MergeProjectResponse>>, AppError> {
     let (targets_moved, images_moved) = {
@@ -324,7 +325,7 @@ pub async fn list_projects(
 
 pub async fn list_targets(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<Vec<TargetResponse>>>, AppError> {
     tracing::debug!("Listing targets for project {}", project_id);
 

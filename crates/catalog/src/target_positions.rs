@@ -146,6 +146,7 @@ pub struct Queue {
 
 impl<H: CatalogHost> CatalogWork for TargetPositions<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = TargetPositionsStatus;
     type Item = (Action, Arc<dyn StackCatalog>);
@@ -154,11 +155,22 @@ impl<H: CatalogHost> CatalogWork for TargetPositions<H> {
     /// write.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<Self::Item> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<Self::Item> {
         queue.pending.take().map_or(Step::Exit, Step::Run)
     }
 
-    fn run(state: &Arc<H>, _: &str, job: &Job<H>, (action, ctx): Self::Item, stop: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        _: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        (action, ctx): Self::Item,
+        stop: &Stop,
+    ) {
         run(state, &ctx, job, stop, action);
     }
 

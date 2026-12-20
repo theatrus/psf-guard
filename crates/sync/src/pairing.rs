@@ -27,6 +27,7 @@ use crate::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::RemoteClientKind;
+use psf_stacking::ids::DatabaseId;
 
 /// Pairing codes die after an hour, matching chatstronomy's TTL: long
 /// enough to walk to the telescope machine, short enough that a leaked
@@ -61,7 +62,7 @@ fn unix_seconds() -> i64 {
 }
 
 struct PendingPairing {
-    db_id: String,
+    db_id: DatabaseId,
     kind: RemoteClientKind,
     expires_at: i64,
 }
@@ -85,18 +86,22 @@ impl PairingStore {
     /// unconsumed code for the same catalog and kind is revoked, so a stale
     /// sticky note cannot pair after the operator issued a fresh one. A
     /// plugin's code and a peer's code can wait side by side.
-    pub fn issue(&self, db_id: &str, kind: RemoteClientKind) -> Result<(String, i64), AppError> {
+    pub fn issue(
+        &self,
+        db_id: &DatabaseId,
+        kind: RemoteClientKind,
+    ) -> Result<(String, i64), AppError> {
         let token = format!("{PAIRING_TOKEN_PREFIX}{}", random_secret());
         let expires_at = unix_seconds() + PAIRING_TTL_SECONDS;
         let mut pending = self.lock()?;
         let now = unix_seconds();
         pending.retain(|_, entry| {
-            !(entry.db_id == db_id && entry.kind == kind) && entry.expires_at > now
+            !(entry.db_id == *db_id && entry.kind == kind) && entry.expires_at > now
         });
         pending.insert(
             hash_token(&token),
             PendingPairing {
-                db_id: db_id.to_string(),
+                db_id: db_id.clone(),
                 kind,
                 expires_at,
             },
@@ -116,7 +121,7 @@ impl PairingStore {
     /// Consume a code, returning the catalog it pairs and the kind of client
     /// it was issued for. Single-use: a second presentation of the same code
     /// finds nothing.
-    pub fn consume(&self, token: &str) -> Result<Option<(String, RemoteClientKind)>, AppError> {
+    pub fn consume(&self, token: &str) -> Result<Option<(DatabaseId, RemoteClientKind)>, AppError> {
         let mut pending = self.lock()?;
         let Some(entry) = pending.remove(&hash_token(token)) else {
             return Ok(None);
@@ -151,7 +156,7 @@ pub struct IssueQuery {
 /// an editor's. Without `kind` the code pairs a Sync plugin, as before.
 pub async fn issue_pairing_token_route<S: SyncHost>(
     State(state): State<Arc<S>>,
-    Path(db_id): Path<String>,
+    Path(db_id): Path<DatabaseId>,
     Query(query): Query<IssueQuery>,
 ) -> Result<Json<ApiResponse<PairingCode>>, AppError> {
     require_registry_path(&state)?;
@@ -181,7 +186,7 @@ pub struct PairRequest {
 
 #[derive(Debug, Serialize)]
 pub struct PairResult {
-    pub catalog_id: String,
+    pub catalog_id: DatabaseId,
     pub catalog_name: String,
     /// This client's credential id — the handle the operator revokes.
     pub client_uuid: String,
@@ -268,7 +273,11 @@ pub async fn pair_route<S: SyncHost>(
         .iter_mut()
         .find(|entry| entry.id == db_id)
     else {
-        audit(&db_id, AuditOutcome::Failed, Some("catalog vanished"));
+        audit(
+            db_id.as_str(),
+            AuditOutcome::Failed,
+            Some("catalog vanished"),
+        );
         return Err(AppError::NotFound);
     };
 
@@ -302,7 +311,7 @@ pub async fn pair_route<S: SyncHost>(
         .map_err(|error| AppError::InternalError(format!("persisting registry: {error}")))?;
     state.use_database(opened);
 
-    audit(&db_id, AuditOutcome::Ok, Some(client_name));
+    audit(db_id.as_str(), AuditOutcome::Ok, Some(client_name));
     tracing::info!("remote client \"{client_name}\" paired with catalog {db_id}");
     Ok(Json(ApiResponse::success(PairResult {
         catalog_id: entry.id,
@@ -319,7 +328,7 @@ pub async fn pair_route<S: SyncHost>(
 /// clients and the legacy manual key keep working.
 pub async fn revoke_client_route<S: SyncHost>(
     State(state): State<Arc<S>>,
-    Path((db_id, client_uuid)): Path<(String, String)>,
+    Path((db_id, client_uuid)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<bool>>, AppError> {
     use psf_guard_core::db_registry::DbRegistry;
 
@@ -356,14 +365,14 @@ mod tests {
     use super::*;
     use RemoteClientKind::{Peer, Plugin};
 
-    fn paired(catalog: &str, kind: RemoteClientKind) -> Option<(String, RemoteClientKind)> {
-        Some((catalog.to_string(), kind))
+    fn paired(catalog: &str, kind: RemoteClientKind) -> Option<(DatabaseId, RemoteClientKind)> {
+        Some((DatabaseId::from(catalog), kind))
     }
 
     #[test]
     fn pairing_codes_are_single_use() {
         let store = PairingStore::new();
-        let (token, _) = store.issue("catalog", Plugin).unwrap();
+        let (token, _) = store.issue(&DatabaseId::from("catalog"), Plugin).unwrap();
         assert!(token.starts_with(PAIRING_TOKEN_PREFIX));
         assert_eq!(store.consume(&token).unwrap(), paired("catalog", Plugin));
         assert_eq!(store.consume(&token).unwrap(), None);
@@ -372,8 +381,8 @@ mod tests {
     #[test]
     fn reissuing_revokes_the_previous_code_for_that_catalog() {
         let store = PairingStore::new();
-        let (first, _) = store.issue("catalog", Plugin).unwrap();
-        let (second, _) = store.issue("catalog", Plugin).unwrap();
+        let (first, _) = store.issue(&DatabaseId::from("catalog"), Plugin).unwrap();
+        let (second, _) = store.issue(&DatabaseId::from("catalog"), Plugin).unwrap();
         assert_eq!(store.consume(&first).unwrap(), None);
         assert_eq!(store.consume(&second).unwrap(), paired("catalog", Plugin));
     }
@@ -381,18 +390,18 @@ mod tests {
     #[test]
     fn codes_for_other_catalogs_survive_a_reissue() {
         let store = PairingStore::new();
-        let (other, _) = store.issue("other", Plugin).unwrap();
-        let (_, _) = store.issue("catalog", Plugin).unwrap();
+        let (other, _) = store.issue(&DatabaseId::from("other"), Plugin).unwrap();
+        let (_, _) = store.issue(&DatabaseId::from("catalog"), Plugin).unwrap();
         assert_eq!(store.consume(&other).unwrap(), paired("other", Plugin));
     }
 
     #[test]
     fn a_peers_code_and_a_plugins_code_wait_side_by_side() {
         let store = PairingStore::new();
-        let (plugin, _) = store.issue("catalog", Plugin).unwrap();
-        let (peer, _) = store.issue("catalog", Peer).unwrap();
+        let (plugin, _) = store.issue(&DatabaseId::from("catalog"), Plugin).unwrap();
+        let (peer, _) = store.issue(&DatabaseId::from("catalog"), Peer).unwrap();
         // A second peer code replaces only the first peer code.
-        let (second_peer, _) = store.issue("catalog", Peer).unwrap();
+        let (second_peer, _) = store.issue(&DatabaseId::from("catalog"), Peer).unwrap();
         assert_eq!(store.consume(&peer).unwrap(), None);
         assert_eq!(store.consume(&plugin).unwrap(), paired("catalog", Plugin));
         assert_eq!(

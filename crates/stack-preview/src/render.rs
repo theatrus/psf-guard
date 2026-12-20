@@ -4,6 +4,7 @@
 use super::*;
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::ids::DatabaseId;
 
 /// Whether a finished channel's card preview should be rendered again from
 /// its FITS: an older stretch release rendered it, or a one-shot-color
@@ -132,7 +133,7 @@ pub(super) struct RenderWork<S>(std::marker::PhantomData<fn() -> S>);
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct RenderSpec {
-    database_id: String,
+    database_id: DatabaseId,
     job_id: String,
     /// The channels whose previews are out of date.
     stale: Vec<usize>,

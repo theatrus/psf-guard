@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use crate::server::{database_context::DatabaseContext, state::AppState};
+use psf_stacking::ids::DatabaseId;
 
 const ORIGIN: &str = "11111111-1111-4111-8111-111111111111";
 const TARGET: &str = "33333333-3333-4333-8333-333333333333";
@@ -247,7 +248,7 @@ async fn http_routes_enforce_token_scope_sync_grant_management_and_echo_origin()
     .await;
     assert_eq!(status, StatusCode::OK, "{result}");
     assert_eq!(result["data"]["acknowledged"], 1);
-    let conn = state.get_database("test").unwrap().db();
+    let conn = state.get_database(&DatabaseId::from("test")).unwrap().db();
     let conn = conn.lock().unwrap();
     assert_eq!(
         conn.query_row("SELECT COUNT(*) FROM flathistory", [], |row| row
@@ -256,6 +257,6 @@ async fn http_routes_enforce_token_scope_sync_grant_management_and_echo_origin()
         1,
         "server must not delete native history"
     );
-    let other = state.get_database("other").unwrap().db();
+    let other = state.get_database(&DatabaseId::from("other")).unwrap().db();
     assert!(!history_table_exists(&other.lock().unwrap()));
 }

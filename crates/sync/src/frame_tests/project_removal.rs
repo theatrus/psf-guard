@@ -1,6 +1,7 @@
 use crate::commands::sync::{sync_arrivals, sync_pull, PullOptions};
 use psf_guard_frames::commands::project_removal::tests::{catalog, count, delete, NOW};
 use psf_guard_frames::commands::project_removal::*;
+use psf_stacking::ids::ProjectId;
 use psf_stacking::ts_schema::table_exists;
 use rusqlite::Connection;
 use rusqlite::{Transaction, TransactionBehavior};
@@ -58,7 +59,7 @@ fn a_sync_does_not_bring_a_deleted_project_back() {
     };
 
     let local = catalog();
-    delete(&local, 1);
+    delete(&local, ProjectId(1));
     let summary = sync_pull(&source, &local, &options).unwrap();
     left_out(&local);
     assert_eq!(
@@ -83,7 +84,7 @@ fn a_sync_does_not_bring_a_deleted_project_back() {
     );
 
     let local = catalog();
-    delete(&local, 1);
+    delete(&local, ProjectId(1));
     let tx = Transaction::new_unchecked(&local, TransactionBehavior::Immediate).unwrap();
     let arrivals = sync_arrivals(&source, &tx, &HashSet::new(), &Default::default()).unwrap();
     tx.commit().unwrap();
@@ -103,7 +104,7 @@ fn a_sync_does_not_bring_a_deleted_project_back() {
 fn a_deleted_project_can_be_allowed_back() {
     let source = catalog();
     let local = catalog();
-    delete(&local, 1);
+    delete(&local, ProjectId(1));
     let listed = deletions(&local).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!((listed[0].name.as_str(), listed[0].frames), ("M31", 3));
@@ -115,7 +116,7 @@ fn a_deleted_project_can_be_allowed_back() {
     assert!(deletions(&local).unwrap().is_empty());
     assert!(removed_project_guids(&local).unwrap().is_empty());
     assert!(removed_file_names(&local).unwrap().is_empty());
-    assert!(project_removed_since(&local, psf_stacking::ids::ProjectId(1), NOW - 10).unwrap());
+    assert!(project_removed_since(&local, ProjectId(1), NOW - 10).unwrap());
 
     let options = PullOptions {
         dry_run: false,
@@ -167,7 +168,10 @@ fn an_unshot_project_stays_deleted_and_is_listed_once_a_sync_leaves_it_out() {
     add_empty_project(&source);
     let local = catalog();
     add_empty_project(&local);
-    assert!(matches!(delete(&local, 3), Outcome::Removed { .. }));
+    assert!(matches!(
+        delete(&local, ProjectId(3)),
+        Outcome::Removed { .. }
+    ));
     assert_eq!(
         count(&local, "SELECT COUNT(*) FROM project WHERE Id = 3"),
         0
@@ -231,7 +235,7 @@ fn a_pull_records_the_files_of_frames_it_leaves_out() {
         )
         .unwrap();
     let local = catalog();
-    delete(&local, 1);
+    delete(&local, ProjectId(1));
     let frames = || {
         count(
             &local,
@@ -281,8 +285,8 @@ fn a_planning_push_deletes_a_project_the_source_deleted_when_the_rig_has_no_fram
 
     let source = catalog();
     add_empty_project(&source);
-    delete(&source, 3);
-    delete(&source, 1);
+    delete(&source, ProjectId(3));
+    delete(&source, ProjectId(1));
 
     let rig = Connection::open_in_memory().unwrap();
     psf_stacking::ts_schema::apply_schema(&rig).unwrap();
@@ -359,7 +363,7 @@ fn a_planning_push_deletes_a_project_the_source_deleted_when_the_rig_has_no_fram
 fn a_pull_deletes_a_project_the_source_catalog_deleted() {
     let source = catalog();
     add_empty_project(&source);
-    delete(&source, 3);
+    delete(&source, ProjectId(3));
 
     let local = catalog();
     add_empty_project(&local);
@@ -453,7 +457,7 @@ fn allow_again_survives_a_round_trip_between_catalogs() {
     let b = catalog();
     add_empty_project(&b);
 
-    delete(&a, 3);
+    delete(&a, ProjectId(3));
     assert_eq!(
         deletion_row(&a),
         (Some("pg-empty".into()), None, "local".into())
@@ -520,14 +524,17 @@ fn allow_again_survives_a_round_trip_between_catalogs() {
 fn a_later_deletion_here_outlasts_an_older_allow_again() {
     let source = catalog();
     add_empty_project(&source);
-    delete(&source, 3);
+    delete(&source, ProjectId(3));
     let id = count(&source, "SELECT id FROM psf_guard_removed_project");
     assert!(allow_back(&source, id, NOW + 10).unwrap());
 
     let local = catalog();
     add_empty_project(&local);
-    let digest = plan(&local, 3, &BTreeSet::new()).unwrap().unwrap().digest;
-    remove(&local, 3, &digest, &BTreeSet::new(), NOW + 20).unwrap();
+    let digest = plan(&local, ProjectId(3), &BTreeSet::new())
+        .unwrap()
+        .unwrap()
+        .digest;
+    remove(&local, ProjectId(3), &digest, &BTreeSet::new(), NOW + 20).unwrap();
     sync_pull(&source, &local, &pull_options(false)).unwrap();
     assert_eq!(deletion_row(&local).1, None);
 }
@@ -538,7 +545,7 @@ fn a_later_deletion_here_outlasts_an_older_allow_again() {
 fn a_collaboration_keeps_a_project_its_source_deleted() {
     let source = catalog();
     add_empty_project(&source);
-    delete(&source, 3);
+    delete(&source, ProjectId(3));
     let kept = "keep project \"Empty\": deleted in the source catalog, but it belongs to a collaboration here".to_string();
 
     let local = catalog();
@@ -581,7 +588,7 @@ fn a_collaboration_keeps_a_project_its_source_deleted() {
 fn an_apply_deletes_only_what_its_preview_listed() {
     let source = catalog();
     add_empty_project(&source);
-    delete(&source, 3);
+    delete(&source, ProjectId(3));
     let local = catalog();
     add_empty_project(&local);
 
@@ -614,7 +621,7 @@ fn an_apply_deletes_only_what_its_preview_listed() {
 fn left_out_frames_are_read_again_only_when_they_change() {
     let source = catalog();
     let local = catalog();
-    delete(&local, 1);
+    delete(&local, ProjectId(1));
     let frames = || {
         count(
             &local,
@@ -693,8 +700,11 @@ fn allow_again_holds_across_three_catalogs() {
         add_empty_project(catalog);
     }
 
-    let digest = plan(&a, 3, &BTreeSet::new()).unwrap().unwrap().digest;
-    remove(&a, 3, &digest, &BTreeSet::new(), t1).unwrap();
+    let digest = plan(&a, ProjectId(3), &BTreeSet::new())
+        .unwrap()
+        .unwrap()
+        .digest;
+    remove(&a, ProjectId(3), &digest, &BTreeSet::new(), t1).unwrap();
     sync_pull(&a, &c, &pull_options(false)).unwrap();
     assert_eq!(empty_in(&c), 0);
     let dated = |conn: &Connection| -> (i64, Option<i64>) {
@@ -729,14 +739,17 @@ fn allow_again_holds_across_three_catalogs() {
 fn a_deletion_made_here_waits_for_allow_again_here() {
     let source = catalog();
     add_empty_project(&source);
-    delete(&source, 3);
+    delete(&source, ProjectId(3));
     let id = count(&source, "SELECT id FROM psf_guard_removed_project");
     assert!(allow_back(&source, id, NOW + 500).unwrap());
 
     let local = catalog();
     add_empty_project(&local);
-    let digest = plan(&local, 3, &BTreeSet::new()).unwrap().unwrap().digest;
-    remove(&local, 3, &digest, &BTreeSet::new(), NOW + 10).unwrap();
+    let digest = plan(&local, ProjectId(3), &BTreeSet::new())
+        .unwrap()
+        .unwrap()
+        .digest;
+    remove(&local, ProjectId(3), &digest, &BTreeSet::new(), NOW + 10).unwrap();
     sync_pull(&source, &local, &pull_options(false)).unwrap();
     assert_eq!(
         deletion_row(&local),
@@ -773,9 +786,11 @@ fn a_target_moved_out_of_a_deleted_project_keeps_arriving() {
              UPDATE acquiredimage SET projectId = 2 WHERE targetId = 10;",
         )
         .unwrap();
-    let removal = plan(&local, 1, &BTreeSet::new()).unwrap().unwrap();
+    let removal = plan(&local, ProjectId(1), &BTreeSet::new())
+        .unwrap()
+        .unwrap();
     assert_eq!((removal.targets, removal.frames.total), (0, 0));
-    delete(&local, 1);
+    delete(&local, ProjectId(1));
 
     let summary = sync_pull(&source, &local, &pull_options(false)).unwrap();
     assert_eq!(
@@ -819,7 +834,7 @@ fn a_target_moved_out_of_a_deleted_project_keeps_arriving() {
 fn held_deletions_wait_for_a_later_sync() {
     let source = catalog();
     add_empty_project(&source);
-    delete(&source, 3);
+    delete(&source, ProjectId(3));
     let local = catalog();
     add_empty_project(&local);
     let mut options = pull_options(false);
@@ -907,7 +922,7 @@ fn a_target_moved_out_of_a_project_the_source_deleted_keeps_its_id_and_rows() {
     source
         .execute("UPDATE target SET projectid = 2 WHERE Id = 30", [])
         .unwrap();
-    delete(&source, 3);
+    delete(&source, ProjectId(3));
 
     let local = catalog();
     add_empty_project(&local);
@@ -943,7 +958,7 @@ fn a_project_stays_while_a_target_cannot_move_out_of_it() {
     source
         .execute("UPDATE target SET projectid = 2 WHERE Id = 30", [])
         .unwrap();
-    delete(&source, 3);
+    delete(&source, ProjectId(3));
     let local = catalog();
     add_empty_project(&local);
     // A filter that leaves out the target's new project.
@@ -978,7 +993,7 @@ fn frames_follow_their_target_out_of_a_deleted_project() {
              UPDATE acquiredimage SET projectId = 2 WHERE targetId = 10;",
         )
         .unwrap();
-    delete(&local, 1);
+    delete(&local, ProjectId(1));
 
     let summary = sync_pull(&rig, &local, &pull_options(false)).unwrap();
     assert_eq!(
@@ -1020,7 +1035,7 @@ fn a_project_stays_while_a_target_it_holds_still_arrives() {
                VALUES (9, 3, 30, 1759309000, 'L', 0, '{\"FileName\":\"Empty_L_001.fits\"}', 'g-empty', 300, 'p');",
         )
         .unwrap();
-    delete(&source, 4);
+    delete(&source, ProjectId(4));
     let local = catalog();
     add_empty_project(&local);
     local
@@ -1029,7 +1044,7 @@ fn a_project_stays_while_a_target_it_holds_still_arrives() {
              UPDATE target SET projectid = 4 WHERE Id = 30;",
         )
         .unwrap();
-    delete(&local, 3);
+    delete(&local, ProjectId(3));
 
     let summary = sync_pull(&source, &local, &pull_options(false)).unwrap();
     assert!(summary.changes.contains(

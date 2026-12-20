@@ -87,7 +87,7 @@ pub fn project_mosaic(
     let (source, cells) = match recorded {
         Some(cells) => (MosaicSource::Director, Some(cells)),
         None => {
-            let inferred = crate::inferred_mosaic(conn, i64::from(project_id))
+            let inferred = crate::inferred_mosaic(conn, project_id)
                 .map_err(|error| AppError::InternalError(error.to_string()))?;
             (
                 MosaicSource::Inferred,
@@ -95,7 +95,7 @@ pub fn project_mosaic(
                     panels
                         .into_iter()
                         .map(|panel| Cell {
-                            target_id: TargetId(panel.target_id as i32),
+                            target_id: panel.target_id,
                             panel_id: format!("r{}c{}", panel.row, panel.column),
                             row: panel.row,
                             column: panel.column,

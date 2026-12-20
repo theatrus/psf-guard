@@ -10,6 +10,7 @@ use std::{
 };
 
 use axum::http::HeaderMap;
+use psf_stacking::ids::DatabaseId;
 use serde::{Deserialize, Serialize};
 
 /// The Sync plugin's release version, sent with every request. The server
@@ -39,9 +40,9 @@ pub fn plugin_supports(headers: &HeaderMap, capability: &str) -> bool {
 
 /// The N.I.N.A. profile a plugin paired with `catalog_id` last reported,
 /// from its star-detection settings.
-pub fn reported_profile(catalog_id: &str) -> Option<String> {
+pub fn reported_profile(catalog_id: &DatabaseId) -> Option<String> {
     psf_guard_quality::star_detection::current()
-        .plugin_profile(catalog_id)
+        .plugin_profile(catalog_id.as_str())
         .map(str::to_owned)
 }
 
@@ -95,7 +96,7 @@ impl SyncContact {
 
 /// Catalog ID, then credential holder (a client ID or
 /// [`psf_guard_core::db_registry::LEGACY_KEY_HOLDER`]), to its last contact.
-type Contacts = BTreeMap<String, BTreeMap<String, SyncContact>>;
+type Contacts = BTreeMap<DatabaseId, BTreeMap<String, SyncContact>>;
 
 /// Rewrite the file at most this often when only the time changed.
 const CONTACT_WRITE_INTERVAL: Duration = Duration::from_secs(10 * 60);
@@ -157,10 +158,10 @@ impl SyncContacts {
     /// file is written off the request path.
     pub fn note(
         &self,
-        catalog_id: &str,
+        catalog_id: &DatabaseId,
         holder: &str,
         headers: &HeaderMap,
-        current: impl Fn(&str, &str) -> bool,
+        current: impl Fn(&DatabaseId, &str) -> bool,
     ) {
         let contact = SyncContact {
             at: chrono::Utc::now().timestamp(),
@@ -220,7 +221,7 @@ impl SyncContacts {
     }
 
     /// The last contact of each credential holder for `catalog_id`.
-    pub fn for_catalog(&self, catalog_id: &str) -> BTreeMap<String, SyncContact> {
+    pub fn for_catalog(&self, catalog_id: &DatabaseId) -> BTreeMap<String, SyncContact> {
         self.state
             .lock()
             .ok()
@@ -270,17 +271,25 @@ mod tests {
                 .parse()
                 .unwrap(),
         );
-        let all = |_: &str, _: &str| true;
-        contacts.note("rig", "client-a", &headers, all);
-        contacts.note("rig", "remote-api-key", &HeaderMap::new(), all);
-        contacts.note("gone", "client-b", &headers, all);
+        let all = |_: &DatabaseId, _: &str| true;
+        contacts.note(&DatabaseId::from("rig"), "client-a", &headers, all);
+        contacts.note(
+            &DatabaseId::from("rig"),
+            "remote-api-key",
+            &HeaderMap::new(),
+            all,
+        );
+        contacts.note(&DatabaseId::from("gone"), "client-b", &headers, all);
         // A write drops credentials and catalogs that no longer exist.
-        contacts.note("rig", "client-c", &headers, |catalog, holder| {
-            catalog == "rig" && holder != "client-c-revoked"
-        });
+        contacts.note(
+            &DatabaseId::from("rig"),
+            "client-c",
+            &headers,
+            |catalog, holder| catalog == "rig" && holder != "client-c-revoked",
+        );
 
         let reopened = SyncContacts::new(directory.path());
-        let seen = reopened.for_catalog("rig");
+        let seen = reopened.for_catalog(&DatabaseId::from("rig"));
         assert_eq!(seen["client-a"].version.as_deref(), Some("1.4.0.0"));
         assert_eq!(
             seen["client-a"].capabilities,
@@ -289,8 +298,8 @@ mod tests {
         assert!(seen["client-a"].places_new_projects());
         assert_eq!(seen["remote-api-key"].version, None);
         assert!(!seen["remote-api-key"].places_new_projects());
-        assert!(reopened.for_catalog("other").is_empty());
-        assert!(reopened.for_catalog("gone").is_empty());
+        assert!(reopened.for_catalog(&DatabaseId::from("other")).is_empty());
+        assert!(reopened.for_catalog(&DatabaseId::from("gone")).is_empty());
         assert!(seen.contains_key("client-c"));
     }
 }

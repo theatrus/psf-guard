@@ -20,6 +20,7 @@ use psf_guard_director_meta::{
     CatalogIdentity, SYNC_PLACED_PROFILE,
 };
 use psf_guard_sync::sync_plugin;
+use psf_stacking::ids::TargetId;
 use psf_stacking::ts_schema::new_guid;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{
@@ -96,7 +97,7 @@ struct Shot {
 #[ts(rename = "DirectorActivationRig")]
 struct RigReport {
     rig: NamedIdentity,
-    catalog_slug: Option<String>,
+    catalog_slug: Option<DatabaseId>,
     catalog_name: String,
     profile_id: Option<String>,
     changes: Vec<Change>,
@@ -384,6 +385,7 @@ struct RigCatalog {
     context: Arc<dyn Catalog>,
 }
 use crate::host::Catalog;
+use psf_stacking::ids::DatabaseId;
 
 async fn execute<S: Host>(
     state: Arc<S>,
@@ -895,7 +897,7 @@ async fn execute_guarded<S: Host>(
                         scheduling: &scheduling,
                         collaboration: assignment,
                         sync_plugin_paired: sync_plugin_paired(&catalog.context),
-                        reported_profile: sync_plugin::reported_profile(catalog.context.catalog().id.as_str()),
+                        reported_profile: sync_plugin::reported_profile(&catalog.context.catalog().id),
                     },
                 );
                 match outcome {
@@ -1298,7 +1300,7 @@ async fn execute_guarded<S: Host>(
         // row.
         let mut answered = std::collections::BTreeSet::new();
         for rig in report.rigs.iter_mut().filter(|rig| rig.applied) {
-            let (Some(push), Some(slug)) = (rig.push.as_mut(), rig.catalog_slug.as_deref()) else {
+            let (Some(push), Some(slug)) = (rig.push.as_mut(), rig.catalog_slug.as_ref()) else {
                 continue;
             };
             if let Some(delivery) = push.ts_sync.clone() {
@@ -1556,7 +1558,7 @@ pub async fn send_planning<S: Host>(state: &S, context: &dyn Catalog, peer: &Pee
     match state
         .push_planning(
             PathBuf::from(&context.catalog().database_path.as_str()),
-            context.catalog().id.clone(),
+            context.catalog().id.to_string(),
             peer,
         )
         .await
@@ -2161,7 +2163,7 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
     // targets on a grid are its cells): a panel drawn where its frames were
     // shot sits a little off its target's coordinates, so its target is
     // found by the panel it stands for, not by place.
-    let stands_for: BTreeMap<String, i64> = match Uuid::parse_str(&project_guid) {
+    let stands_for: BTreeMap<String, TargetId> = match Uuid::parse_str(&project_guid) {
         Ok(project) if inputs.collaboration.is_none() => {
             let found = super::mosaic::project_targets(tx, project)?;
             super::mosaic::linked_panel_ids(tx, project, &found)?
@@ -3617,7 +3619,7 @@ fn adoptable_target(
     tx: &Connection,
     project_row_id: i64,
     name: &str,
-    stands_for: Option<i64>,
+    stands_for: Option<TargetId>,
     place: PanelPlace,
     single_panel: bool,
 ) -> Result<Option<Adoptable>, RigError> {
@@ -3634,7 +3636,17 @@ fn adoptable_target(
            AND (guid IS NULL OR guid NOT IN (SELECT target_guid FROM psf_guard_director_target))
          ORDER BY Id",
     )?;
-    type Row = (i64, Option<String>, String, f64, f64, f64, i64, bool, i64);
+    type Row = (
+        TargetId,
+        Option<String>,
+        String,
+        f64,
+        f64,
+        f64,
+        i64,
+        bool,
+        i64,
+    );
     let rows: Vec<Row> = statement
         .query_map([project_row_id], |row| {
             Ok((

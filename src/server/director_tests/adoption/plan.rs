@@ -1,5 +1,6 @@
 use super::rig_profile::bound_fixture;
 use super::*;
+use psf_stacking::ids::DatabaseId;
 
 #[tokio::test]
 async fn templates_list_the_rigs_profile_with_a_bandpass_and_plans_use_compare_and_set() {
@@ -224,7 +225,7 @@ fn a_rig_lists_its_own_profiles_templates_and_counts_the_rest() {
     .unwrap();
     // The profile most projects use, whatever its case; PSF Guard's waiting
     // rows stay; WD20's two filtered templates are counted, its blank one not.
-    let (templates, others) = rig_templates(&conn, "no-plugin").unwrap();
+    let (templates, others) = rig_templates(&conn, &DatabaseId::from("no-plugin")).unwrap();
     let kept: Vec<(i64, f64)> = templates
         .usable
         .iter()
@@ -237,7 +238,7 @@ fn a_rig_lists_its_own_profiles_templates_and_counts_the_rest() {
     // every template, as before.
     conn.execute("UPDATE project SET profileId = ?1", [waiting])
         .unwrap();
-    let (templates, others) = rig_templates(&conn, "no-plugin").unwrap();
+    let (templates, others) = rig_templates(&conn, &DatabaseId::from("no-plugin")).unwrap();
     assert_eq!(templates.usable.len(), 4);
     assert_eq!(others, 0);
 }

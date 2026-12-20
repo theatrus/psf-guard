@@ -18,6 +18,7 @@
 
 use super::{StorageKind, StorageRoots};
 use psf_stacking::hosted::{normalized, overlaps, same_folder};
+use psf_stacking::ids::DatabaseId;
 use std::path::{Path, PathBuf};
 
 const PARTIAL_SUFFIX: &str = ".partial";
@@ -39,7 +40,7 @@ pub struct Relocated {
     pub notes: Vec<super::StorageNote>,
     /// Calibration master folders that moved, per database slug, so their
     /// catalog rows can follow.
-    pub calibration_moves: Vec<(String, PathBuf, PathBuf)>,
+    pub calibration_moves: Vec<(DatabaseId, PathBuf, PathBuf)>,
 }
 
 /// Carry out `moves`, stacks and calibration masters before the cache, so
@@ -139,7 +140,7 @@ pub struct Renamed {
 /// Rename one database's slug folder in every storage folder, when the
 /// database gets a new slug. Failures are returned, not raised: the worst
 /// case is that the files are generated again under the new slug.
-pub fn rename_database(roots: &StorageRoots, old_id: &str, new_id: &str) -> Renamed {
+pub fn rename_database(roots: &StorageRoots, old_id: &DatabaseId, new_id: &DatabaseId) -> Renamed {
     let mut renamed = Renamed::default();
     let mut seen: Vec<PathBuf> = Vec::new();
     for kind in StorageKind::ALL {
@@ -208,7 +209,7 @@ fn move_database_folders(
     step: &Move,
     protected: &[PathBuf],
     done: &mut Vec<(PathBuf, PathBuf)>,
-    calibration: &mut Vec<(String, PathBuf, PathBuf)>,
+    calibration: &mut Vec<(DatabaseId, PathBuf, PathBuf)>,
 ) -> Result<(), String> {
     for database in database_folders(&step.from)? {
         let Some(slug) = database.file_name().and_then(|name| name.to_str()) else {
@@ -228,7 +229,7 @@ fn move_database_folders(
             }
         }
         if moved_any && kind == StorageKind::Calibration {
-            calibration.push((slug.to_string(), database.clone(), step.to.join(slug)));
+            calibration.push((slug.into(), database.clone(), step.to.join(slug)));
         }
     }
     Ok(())
@@ -484,7 +485,7 @@ mod tests {
         assert!(!cache.join("db/stack-previews").exists());
         assert_eq!(
             moved.calibration_moves,
-            vec![("db".to_string(), cache.join("db"), masters.join("db"))]
+            vec![("db".into(), cache.join("db"), masters.join("db"))]
         );
     }
 
@@ -658,7 +659,7 @@ mod tests {
         write(&roots.cache.join("old/previews/1.png"), "preview");
         write(&roots.stacks.join("old/stack-previews/a"), "stack");
 
-        let renamed = rename_database(&roots, "old", "new");
+        let renamed = rename_database(&roots, &"old".into(), &"new".into());
 
         assert!(renamed.failures.is_empty(), "{:?}", renamed.failures);
         assert!(renamed.calibration_moved);

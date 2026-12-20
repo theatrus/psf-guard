@@ -105,6 +105,7 @@ pub trait PregenerationHost: PreviewHost {
 
 impl<H: PregenerationHost> CatalogWork for Pregeneration<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = PregenerationStatus;
     type Item = ();
@@ -113,7 +114,12 @@ impl<H: PregenerationHost> CatalogWork for Pregeneration<H> {
     /// left half written; no new batch starts.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("preview pre-generation");
 
-    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<()> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<()> {
         if std::mem::take(&mut queue.pending) {
             Step::Run(())
         } else {
@@ -121,7 +127,13 @@ impl<H: PregenerationHost> CatalogWork for Pregeneration<H> {
         }
     }
 
-    fn run(state: &Arc<H>, catalog: &str, job: &Job<H>, (): (), stop: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        catalog: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        (): (),
+        stop: &Stop,
+    ) {
         run_logged(state, catalog, job, stop);
     }
 

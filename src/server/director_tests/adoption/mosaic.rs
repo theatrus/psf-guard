@@ -7,6 +7,7 @@ use psf_guard_quality::astrometry::{
     AstrometrySolutionResponse, AstrometrySolveAttempt, AstrometrySolveMode,
     AstrometrySourceFingerprint, WcsResponse,
 };
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ImageId;
 
 /// A ready H-alpha stack of one target in the rig's cache, in the shape the
@@ -152,7 +153,7 @@ async fn mosaic_places_each_panels_stack_by_its_solve_and_names_the_rest() {
     // A stack without a solve exists but cannot be placed.
     let cache =
         a.f.state
-            .get_database("rig")
+            .get_database(&DatabaseId::from("rig"))
             .unwrap()
             .catalog()
             .cache_dir_path
@@ -251,7 +252,7 @@ async fn a_linked_project_shows_its_stacks_without_an_activation() {
     }
     let cache =
         a.f.state
-            .get_database("rig")
+            .get_database(&DatabaseId::from("rig"))
             .unwrap()
             .catalog()
             .cache_dir_path
@@ -517,7 +518,7 @@ async fn a_shot_panel_is_measured_from_its_frames_and_its_lock_holds_it() {
     // Fresh solves outrank the headers: the median of them.
     let cache =
         a.f.state
-            .get_database("rig")
+            .get_database(&DatabaseId::from("rig"))
             .unwrap()
             .catalog()
             .cache_dir_path

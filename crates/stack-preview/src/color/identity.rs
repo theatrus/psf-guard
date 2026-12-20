@@ -11,6 +11,7 @@ use super::{
     COLOR_INPUT_CACHE_VERSION, SEIZA_BACKGROUND_VERSION, STACK_COLOR_CACHE_VERSION,
 };
 use psf_guard_api::error::AppError;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, StackTarget};
 use psf_studio_core::color::StackColorRole;
 use sha2::{Digest, Sha256};
@@ -45,7 +46,7 @@ pub(super) fn comet_identity(
 
 /// Everything a color job's pixels depend on: its cache identity.
 pub(super) struct ColorJobIdentity<'a> {
-    pub(super) database_id: &'a str,
+    pub(super) database_id: &'a DatabaseId,
     pub(super) project_id: ProjectId,
     pub(super) request: &'a StackColorRequest,
     pub(super) label: &'a str,
@@ -62,7 +63,7 @@ pub(super) struct ColorJobIdentity<'a> {
 pub(super) fn color_job_id(identity: &ColorJobIdentity<'_>) -> Result<String, AppError> {
     let request = identity.request;
     let mut hasher = Sha256::new();
-    hasher.update(identity.database_id.as_bytes());
+    hasher.update(identity.database_id.as_str().as_bytes());
     hasher.update(identity.project_id.to_le_bytes());
     hasher.update(request.target_id.to_le_bytes());
     hasher.update(identity.label.as_bytes());
@@ -225,7 +226,7 @@ pub(super) struct ChannelTools {
 }
 
 pub(super) fn channel_tools(
-    database_id: &str,
+    database_id: &DatabaseId,
     processing: &StackColorProcessing,
     sources: &[StackColorSource],
     schemas: &BTreeMap<StackColorRole, Vec<(String, seiza_stacking::ExternalToolSchema)>>,
@@ -290,7 +291,7 @@ pub(super) fn processed_channel_ids(
 /// each channel stack's tool results; a build without tools hashes nothing
 /// for them, so it keeps its id.
 pub(super) fn color_input_cache_id(
-    database_id: &str,
+    database_id: &DatabaseId,
     project_id: ProjectId,
     target_id: StackTarget,
     processing: &StackColorProcessing,
@@ -299,7 +300,7 @@ pub(super) fn color_input_cache_id(
     processed_channels: &BTreeMap<StackColorRole, String>,
 ) -> Result<String, AppError> {
     let mut hasher = Sha256::new();
-    hasher.update(database_id.as_bytes());
+    hasher.update(database_id.as_str().as_bytes());
     hasher.update(project_id.to_le_bytes());
     hasher.update(target_id.to_le_bytes());
     hasher.update(COLOR_INPUT_CACHE_VERSION.to_le_bytes());
@@ -372,7 +373,7 @@ pub(super) fn color_channel_roles(
 /// step, keyed on the prepared inputs it reads, so a change to calibration,
 /// a stretch or the crop reuses the result.
 pub(super) fn color_rc_astro_chain_ids(
-    database_id: &str,
+    database_id: &DatabaseId,
     input_id: &str,
     roles: [StackColorRole; 3],
     config: &super::super::rc_astro::RcAstroProcessing,
