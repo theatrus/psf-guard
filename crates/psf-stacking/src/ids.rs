@@ -310,6 +310,7 @@ impl PartialEq<DatabaseId> for String {
     }
 }
 
+#[cfg(feature = "ts")]
 impl ts_rs::TS for DatabaseId {
     type WithoutGenerics = Self;
     type OptionInnerType = Self;
