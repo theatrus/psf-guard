@@ -774,91 +774,60 @@ pub fn fill_missing_star_metadata(
         return 0;
     }
 
-    // A dedicated connection: this runs on a blocking scan thread and must
-    // not tie up the shared request connection.
-    let mut conn = match psf_guard_core::scheduler_connection::open_scheduler_connection(
-        &ctx.catalog().database_path,
-    ) {
-        Ok(conn) => conn,
-        Err(e) => {
-            tracing::warn!(
-                "Star-metadata fill skipped for db={}: {}",
-                ctx.catalog().id,
-                e
-            );
-            return 0;
-        }
-    };
     // Reserve the writer before re-reading upload provenance. This makes the
     // source check and metadata CAS one serializable operation with a remote
     // upload's mapping update and stale-metadata cleanup.
-    let transaction = match conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-    {
-        Ok(transaction) => transaction,
-        Err(e) => {
-            tracing::warn!(
-                "Star-metadata fill skipped for db={}: {}",
-                ctx.catalog().id,
-                e
-            );
-            return 0;
-        }
-    };
-    let image_ids = patches
-        .iter()
-        .map(|(image_id, _, _, _)| *image_id)
-        .collect::<Vec<_>>();
-    let images = match Database::new(&transaction).get_images_by_ids(&image_ids) {
-        Ok(images) => images,
-        Err(e) => {
-            tracing::warn!(
-                "Star-metadata fill skipped for db={}: {}",
-                ctx.catalog().id,
-                e
-            );
-            return 0;
-        }
-    };
-    let mapped_sources = match psf_guard_frames::remote_mappings::mapped_light_sources(
-        &transaction,
-        &ctx.catalog().image_dir_paths,
-        images.iter(),
-    ) {
-        Ok(sources) => sources,
-        Err(e) => {
-            tracing::warn!(
-                "Star-metadata provenance check skipped for db={}: {:?}",
-                ctx.catalog().id,
-                e
-            );
-            return 0;
-        }
-    };
-    let filled = {
-        let db = Database::new(&transaction);
-        let mut filled = 0usize;
-        for (image_id, expected, updated, expected_mapped_source) in &patches {
-            if mapped_sources.quality_revision(*image_id) != expected_mapped_source.as_deref() {
-                continue;
-            }
-            match db.update_image_metadata_if_unchanged(*image_id, expected, updated) {
-                Ok(true) => filled += 1,
-                Ok(false) => {} // concurrent writer wins; skip quietly
-                Err(e) => {
-                    tracing::warn!("Star-metadata fill failed for image {}: {}", image_id, e)
+    let filled = ctx
+        .catalog()
+        .write_blocking(|conn| -> anyhow::Result<usize> {
+            let transaction =
+                conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let image_ids = patches
+                .iter()
+                .map(|(image_id, _, _, _)| *image_id)
+                .collect::<Vec<_>>();
+            let images = Database::new(&transaction).get_images_by_ids(&image_ids)?;
+            let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
+                &transaction,
+                &ctx.catalog().image_dir_paths,
+                images.iter(),
+            )?;
+            let filled = {
+                let db = Database::new(&transaction);
+                let mut filled = 0usize;
+                for (image_id, expected, updated, expected_mapped_source) in &patches {
+                    if mapped_sources.quality_revision(*image_id)
+                        != expected_mapped_source.as_deref()
+                    {
+                        continue;
+                    }
+                    match db.update_image_metadata_if_unchanged(*image_id, expected, updated) {
+                        Ok(true) => filled += 1,
+                        Ok(false) => {} // concurrent writer wins; skip quietly
+                        Err(e) => {
+                            tracing::warn!(
+                                "Star-metadata fill failed for image {}: {}",
+                                image_id,
+                                e
+                            )
+                        }
+                    }
                 }
-            }
+                filled
+            };
+            transaction.commit()?;
+            Ok(filled)
+        });
+    let filled = match filled {
+        Ok(filled) => filled,
+        Err(error) => {
+            tracing::warn!(
+                "Star-metadata fill skipped for db={}: {error:#}",
+                ctx.catalog().id
+            );
+            return 0;
         }
-        filled
     };
-    if let Err(e) = transaction.commit() {
-        tracing::warn!(
-            "Star-metadata fill commit failed for db={}: {}",
-            ctx.catalog().id,
-            e
-        );
-        return 0;
-    }
     if filled > 0 {
         tracing::info!(
             "Filled measured star metrics into {} imported image(s) (db={})",

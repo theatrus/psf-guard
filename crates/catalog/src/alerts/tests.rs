@@ -495,7 +495,7 @@ fn goals_are_read_from_the_exposure_plans() {
                         (10, 'p', 600, 30, 0, 0, 2, 5, 0);",
         )
         .unwrap();
-    let conn = open_read_only(&catalog.ctx).unwrap();
+    let conn = catalog.ctx.catalog.reader();
     let goals = target_goals(&conn).unwrap();
     assert_eq!(
         goals,

@@ -280,9 +280,12 @@ impl Readers {
     /// `None` when the store has no readers or one cannot be opened. A
     /// `nested` read, on a thread that already holds one, opens one more
     /// rather than wait, since the readers in use may all wait for it; the
-    /// extra one closes when it comes back.
+    /// extra one closes when it comes back. That holds for a store without
+    /// readers too.
     fn take(&self, database_path: &str, nested: bool) -> Option<Reader<'_>> {
-        if self.limit == 0 {
+        // A store without readers reads on its writer, which the outer read
+        // already holds: a nested read gets a connection of its own.
+        if self.limit == 0 && !nested {
             return None;
         }
         let mut state = lock_recover(&self.state);
@@ -1205,6 +1208,16 @@ mod tests {
         assert_eq!(inner, 0);
         // The extra reader closed when it came back.
         assert_eq!(lock_recover(&catalog.store.readers.state).open, 1);
+    }
+
+    #[test]
+    fn a_read_inside_a_read_on_a_store_without_readers_does_not_wait_for_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "DELETE", 0);
+        let outer = catalog.reader();
+        assert_eq!(count(&catalog), 0);
+        drop(outer);
+        assert_eq!(lock_recover(&catalog.store.readers.state).open, 0);
     }
 
     #[test]

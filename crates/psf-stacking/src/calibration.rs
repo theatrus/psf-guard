@@ -113,7 +113,8 @@ pub use report::{
 };
 pub use rigs::{known_rigs, note_light_rig, rig_label, rig_listing, KnownRig, RigListing};
 pub use schema::{
-    backfill_readout_mode_names, ensure_schema, migrate_existing, schema_exists,
+    backfill_readout_mode_names, backfill_readout_mode_names_in_steps, ensure_schema,
+    migrate_existing, pending_readout_modes, record_readout_modes, schema_exists,
     schema_supports_current_reads, HeaderBackfillOutcome,
 };
 

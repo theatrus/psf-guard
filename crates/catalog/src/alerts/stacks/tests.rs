@@ -75,7 +75,7 @@ impl Catalog {
             server_address: Some("https://guard.example.net".into()),
             ..AlertSettings::default()
         };
-        let conn = super::super::open_read_only(&self.ctx).unwrap();
+        let conn = self.ctx.catalog.reader();
         check_read(&self.ctx, &conn, &settings, memory, now, work, |_| stacks).unwrap()
     }
 }

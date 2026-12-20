@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use crate::import_host::{ImportCatalog, ImportHost};
 use psf_guard_core::host::{InteractiveWork, ServerRuntime};
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 
 /// Start an import into one database: a preview runs at once, and a run
 /// that writes queues on the database's import runner. Optional quality
@@ -312,14 +311,9 @@ pub fn run_import_blocking(
     // Lights the filters left out of an earlier run, unchanged since.
     let mut left_out = Vec::new();
     if options.only_new && !files.is_empty() {
-        let conn = open_scheduler_connection_with_flags(
-            &ctx.catalog().database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| {
-            anyhow::anyhow!("opening {} for import: {}", ctx.catalog().database_path, e)
-        })?;
-        let known = psf_guard_frames::known_files::known_files(&conn, &files)?;
+        let known = ctx
+            .catalog()
+            .read_blocking(|conn| psf_guard_frames::known_files::known_files(conn, &files))?;
         prefiltered = known.len();
         files.retain(|path| !known.contains(path));
         left_out = crate::autoimport::take_left_out(
@@ -366,12 +360,6 @@ pub fn run_import_blocking(
     }
 
     job::set_stage(ctx.import_job(), claim, "importing");
-    let mut conn = open_scheduler_connection_with_flags(
-        &ctx.catalog().database_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-    )
-    .map_err(|e| anyhow::anyhow!("opening {} for import: {}", ctx.catalog().database_path, e))?;
-    stop.interrupts(&mut conn);
     let mut options = options.clone();
     options.pair_derivatives &= ctx.pair_calibrated_copies().is_on();
     options.light_filter = light_filter;
@@ -383,7 +371,11 @@ pub fn run_import_blocking(
             Some(walked),
         )
     });
-    let mut outcome = imp::import_frames(&mut conn, frames, &options).map_err(|error| {
+    // One transaction on the catalog's writer, which a stop interrupts.
+    let imported = ctx.catalog().write_blocking(|conn| {
+        stop.interrupting(conn, |conn| imp::import_frames(conn, frames, &options))
+    });
+    let mut outcome = imported.map_err(|error| {
         if stop.requested() {
             anyhow::anyhow!("The import stopped; its transaction was rolled back.")
         } else {

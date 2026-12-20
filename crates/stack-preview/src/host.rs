@@ -52,6 +52,17 @@ pub trait StackCatalogs: Send + Sync + 'static {
     fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>>;
     /// The open catalog with slug `id`.
     fn catalog(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>>;
+    /// An open catalog on the file with key `key`. Contexts on one file
+    /// share their store, so any of them serves.
+    fn catalog_with_key(
+        &self,
+        key: &psf_guard_core::catalog::CatalogKey,
+    ) -> Option<psf_guard_core::catalog::Catalog> {
+        self.all_databases()
+            .into_iter()
+            .find(|ctx| ctx.catalog().key() == *key)
+            .map(|ctx| ctx.catalog().clone())
+    }
 }
 
 /// The server's other work that stack previews check or start.

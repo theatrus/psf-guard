@@ -18,24 +18,17 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use rusqlite::Connection;
 use serde::Serialize;
 use tokio::sync::Mutex as TokioMutex;
 
 use crate::host::CatalogHost;
+use psf_guard_core::catalog::Catalog;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
-use psf_guard_core::scheduler_connection::db_open_flags;
 use psf_guard_frames::frame_derivatives::FileStamp;
 use psf_stacking::concurrency::{LiveSetting, Stop};
 use psf_stacking::directory_tree::DirectoryTree;
-
-/// How long the index build waits for the catalog's write lock before giving
-/// up for now. Deliberately short: a Sync apply or an upload may be saving
-/// frames into this file, and a query that scans is far better than a
-/// capture that waits.
-const INDEX_BUILD_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// One catalog's upkeep as a job with one runner per catalog.
 pub struct CatalogUpkeep<H>(PhantomData<fn() -> H>);
@@ -148,18 +141,19 @@ impl<H: CatalogHost> CatalogWork for CatalogUpkeep<H> {
         stop: &Stop,
     ) {
         let keep_going = || !stop.requested() && !state.shutdown().is_stopping();
+        // A catalog removed since the work was queued needs none.
+        let Some(catalog) = state.catalog_with_key(path) else {
+            job.update(|status| *status = UpkeepStatus::default());
+            return;
+        };
         match item {
             Item::Indexes => {
                 job.update(|status| status.stage = UpkeepStage::BuildingIndexes);
-                build_indexes(&psf_guard_core::catalog::CatalogKey::from_registry(path));
+                build_indexes(&catalog);
             }
             Item::ReadoutModes => {
                 job.update(|status| status.stage = UpkeepStage::ReadingReadoutModes);
-                read_readout_modes(
-                    &psf_guard_core::catalog::CatalogKey::from_registry(path),
-                    job,
-                    keep_going,
-                );
+                read_readout_modes(&catalog, job, keep_going);
             }
             Item::Pairing(pairing) => {
                 job.update(|status| status.stage = UpkeepStage::PairingCopies);
@@ -167,12 +161,7 @@ impl<H: CatalogHost> CatalogWork for CatalogUpkeep<H> {
                 // the queue holds it between passes, and gets it back even
                 // when the pass panics.
                 let mut checked = CheckedFiles::take(job);
-                pair_copies(
-                    &psf_guard_core::catalog::CatalogKey::from_registry(path),
-                    &pairing,
-                    &mut checked.files,
-                    keep_going,
-                );
+                pair_copies(&catalog, &pairing, &mut checked.files, keep_going);
             }
         }
         job.update(|status| *status = UpkeepStatus::default());
@@ -242,21 +231,15 @@ pub fn status<H: CatalogHost>(
         .unwrap_or_default()
 }
 
-fn open(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Connection> {
-    let conn = Connection::open_with_flags(path, db_open_flags())?;
-    conn.busy_timeout(INDEX_BUILD_BUSY_TIMEOUT)?;
-    Ok(conn)
-}
-
 /// Build PSF Guard's query indexes on a catalog, off the open path.
 ///
 /// This is an optimization, not a correctness step, and the expensive half
-/// of opening a catalog: building an index takes the catalog's write lock,
-/// which blocks every other writer meanwhile. A
-/// catalog being written now is left alone; per-target lookups scan until
-/// the next start builds the indexes.
-fn build_indexes(path: &psf_guard_core::catalog::CatalogKey) {
-    match open(path).and_then(|conn| psf_stacking::db::ensure_query_indexes(&conn)) {
+/// of opening a catalog: building an index runs on the catalog's writer, so
+/// other writes wait for it. It runs once, on a catalog that lacks the
+/// indexes; until then per-target lookups scan.
+fn build_indexes(catalog: &Catalog) {
+    let path = &catalog.database_path;
+    match catalog.write_blocking(|conn| psf_stacking::db::ensure_query_indexes(conn)) {
         Ok(true) => tracing::info!("Added PSF Guard query indexes to {path}"),
         Ok(false) => {}
         Err(error) => tracing::info!(
@@ -271,29 +254,39 @@ fn build_indexes(path: &psf_guard_core::catalog::CatalogKey) {
 /// chunk, and a clean stop if the capture software holds the catalog. The
 /// next start picks up where it left off.
 fn read_readout_modes<H: CatalogHost>(
-    path: &psf_guard_core::catalog::CatalogKey,
+    catalog: &Catalog,
     job: &Job<H>,
     keep_going: impl Fn() -> bool,
 ) {
-    let outcome = open(path).and_then(|conn| {
+    let path = &catalog.database_path;
+    let outcome = {
         let mut announced = false;
-        psf_stacking::calibration::backfill_readout_mode_names(&conn, keep_going, |done, total| {
-            job.update(|status| {
-                status.done = done;
-                status.total = total;
-            });
-            if !announced {
-                tracing::info!(
-                    "Reading the headers of {total} calibration frame(s) in {path} to \
+        psf_stacking::calibration::backfill_readout_mode_names_in_steps(
+            || catalog.read_blocking(psf_stacking::calibration::pending_readout_modes),
+            |verdicts, outcome| {
+                catalog.write_blocking(|conn| {
+                    psf_stacking::calibration::record_readout_modes(conn, verdicts, outcome)
+                })
+            },
+            keep_going,
+            |done, total| {
+                job.update(|status| {
+                    status.done = done;
+                    status.total = total;
+                });
+                if !announced {
+                    tracing::info!(
+                        "Reading the headers of {total} calibration frame(s) in {path} to \
                      record their readout modes; the server is already up"
-                );
-                announced = true;
-            }
-            if done < total {
-                tracing::info!("Readout modes: {done} of {total} frames in {path}");
-            }
-        })
-    });
+                    );
+                    announced = true;
+                }
+                if done < total {
+                    tracing::info!("Readout modes: {done} of {total} frames in {path}");
+                }
+            },
+        )
+    };
     match outcome {
         Ok(outcome) if outcome.pending == 0 => {}
         Ok(outcome) => tracing::info!(
@@ -314,23 +307,22 @@ fn read_readout_modes<H: CatalogHost>(
 /// lights. Stands aside while an import holds the catalog; the next refresh
 /// runs it again.
 fn pair_copies(
-    path: &psf_guard_core::catalog::CatalogKey,
+    catalog: &Catalog,
     pairing: &Pairing,
     checked: &mut HashMap<PathBuf, FileStamp>,
     keep_going: impl Fn() -> bool,
 ) {
+    let path = &catalog.database_path;
     if !pairing.enabled.is_on() {
         return;
     }
     let files: Vec<PathBuf> = pairing.tree.get_fits_files().into_iter().cloned().collect();
     let outcome = match pairing.import_lock.try_lock() {
         Err(_) => Ok(None),
-        Ok(_guard) => open(path).and_then(|mut conn| {
-            psf_guard_frames::frame_derivatives::pair_files_on_disk(
-                &mut conn, &files, checked, keep_going,
-            )
-            .map(Some)
-        }),
+        Ok(_guard) => psf_guard_frames::frame_derivatives::pair_files_on_disk(
+            catalog, &files, checked, keep_going,
+        )
+        .map(Some),
     };
     match outcome {
         Ok(Some(report)) if report.paired > 0 || report.ambiguous > 0 => tracing::info!(
@@ -353,6 +345,7 @@ fn pair_copies(
 mod tests {
     use super::*;
     use crate::test_host::TestHost;
+    use rusqlite::Connection;
 
     fn test_state() -> Arc<TestHost> {
         Arc::new(TestHost::new_for_test(
