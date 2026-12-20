@@ -940,6 +940,11 @@ Started on 2026-12-19:
   stack indexes, sky previews and stack alerts key on it;
   `StackTarget::from(target)` names a target's own group, and
   `target()` gives the real target back, `None` for a mosaic.
+- Director's reads of the rig database (mosaic panels, measured frames,
+  imported drafts, plan removal and the plans list) and project and
+  reject removal carry typed ids. Stored tombstones keep `i64`, since a
+  damaged catalog can hold an id beyond `i32`;
+  `RestoredFrame::as_removed` converts one for cache cleanup.
 - Next:
   - The stacking engine (`psf_stacking::stacking`, `workspace`) still
     takes `i32`: `PreparedFrame.target_id` holds a panel number in
@@ -947,8 +952,9 @@ Started on 2026-12-19:
     number. Its callers convert at that boundary.
   - Flat-group lights (`calibration::flat_groups`, `PixelSolves`) use
     `i32` image ids.
-  - Director reads target ids as `i64` throughout
-    (`measured::planned_angle`, `mosaic_scope` inferred panels).
+  - Director's night plans, schedule views and Target Scheduler levers
+    keep `i64` ids, because `director-core`'s scheduler, which does not
+    depend on psf-stacking, works in `i64`.
   - A `DatabaseId` for the `&str` database ids.
 
 ### An error type for each domain crate
