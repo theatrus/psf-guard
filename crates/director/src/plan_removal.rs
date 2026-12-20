@@ -18,9 +18,7 @@ use super::*;
 use crate::Host;
 use axum::{http::HeaderMap, Extension};
 use psf_guard_api::access::RequestAccess;
-use psf_guard_core::scheduler_connection::{
-    open_scheduler_connection, open_scheduler_connection_with_flags,
-};
+use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_frames::commands::project_removal;
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
@@ -428,13 +426,14 @@ async fn delete_now<S: Host>(
                 .organization_mutex()
                 .lock()
                 .map_err(|error| error.to_string())?;
-            let conn = open_scheduler_connection(removing.catalog().database_path.as_str())
-                .map_err(|error| error.to_string())?;
-            let outcome =
-                project_removal::remove(&conn, row, &digest, &BTreeSet::new(), now_seconds())
-                    .map_err(|error| format!("{error:#}"))?;
+            let outcome = removing
+                .catalog()
+                .write_blocking(|conn| {
+                    project_removal::remove(conn, row, &digest, &BTreeSet::new(), now_seconds())
+                })
+                .map_err(|error| format!("{error:#}"))?;
             if let project_removal::Outcome::Removed { frames, .. } = &outcome {
-                removing.after_project_removal(&conn, row, frames);
+                removing.after_project_removal(row, frames);
             }
             Ok(outcome)
         })

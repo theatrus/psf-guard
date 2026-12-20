@@ -33,6 +33,22 @@ impl From<Error> for AppError {
     }
 }
 
+impl From<psf_guard_core::catalog::StoreFailure> for Error {
+    fn from(failure: psf_guard_core::catalog::StoreFailure) -> Self {
+        Self::Other(failure.into())
+    }
+}
+
+impl psf_guard_core::catalog::StoreError for Error {
+    fn is_corruption(&self) -> bool {
+        match self {
+            Self::Database(error) => psf_guard_core::catalog::is_corruption_error(error),
+            Self::Other(error) => psf_guard_core::catalog::error_is_corruption(error),
+            Self::TargetNotFound(_) | Self::Stopped | Self::StaleRemovalPlan => false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

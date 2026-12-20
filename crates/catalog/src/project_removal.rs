@@ -14,9 +14,6 @@ use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::host::ServerSettings;
-use psf_guard_core::scheduler_connection::{
-    open_scheduler_connection, open_scheduler_connection_with_flags,
-};
 use psf_guard_director_meta::merge::SourcePlan;
 use psf_guard_frames::commands::{project_removal, reject_removal};
 use psf_stacking::ids::DatabaseId;
@@ -139,18 +136,10 @@ async fn read_plan(
     project_id: ProjectId,
     protected: BTreeSet<String>,
 ) -> Result<project_removal::RemovalPlan, AppError> {
-    let context = ctx.0.clone();
-    tokio::task::spawn_blocking(move || {
-        let conn = open_scheduler_connection_with_flags(
-            &context.catalog().database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(AppError::db)?;
-        project_removal::plan(&conn, project_id, &protected).map_err(AppError::db)
-    })
-    .await
-    .map_err(|error| AppError::InternalError(error.to_string()))??
-    .ok_or(AppError::NotFound)
+    ctx.catalog()
+        .read(move |conn| project_removal::plan(conn, project_id, &protected).map_err(AppError::db))
+        .await?
+        .ok_or(AppError::NotFound)
 }
 
 async fn preview_of<H: CatalogHost>(
@@ -201,13 +190,12 @@ pub async fn remove<H: CatalogHost>(
     let context = ctx.0.clone();
     let outcome = tokio::task::spawn_blocking(move || {
         let _organization = context.organization_lock().lock().map_err(AppError::db)?;
-        let conn =
-            open_scheduler_connection(&context.catalog().database_path).map_err(AppError::db)?;
-        let outcome =
-            project_removal::remove(&conn, project_id, &request.digest, &protected, now())
-                .map_err(AppError::db)?;
+        let outcome = context.catalog().write_blocking(|conn| {
+            project_removal::remove(conn, project_id, &request.digest, &protected, now())
+                .map_err(AppError::db)
+        })?;
         if let project_removal::Outcome::Removed { frames, .. } = &outcome {
-            after_removal(&context, &conn, project_id, frames);
+            after_removal(&context, project_id, frames);
         }
         Ok::<_, AppError>(outcome)
     })
@@ -273,7 +261,6 @@ pub async fn remove<H: CatalogHost>(
 /// row, which must not inherit any of them.
 pub fn after_removal<C: OrganizedCatalog + ?Sized>(
     context: &C,
-    conn: &rusqlite::Connection,
     project_id: ProjectId,
     frames: &[project_removal::RemovedFrame],
 ) {
@@ -297,9 +284,7 @@ pub fn after_removal<C: OrganizedCatalog + ?Sized>(
     psf_guard_stack_preview::forget_project_stacks(context.catalog(), project_id);
     context.files().file_check_cache.write().unwrap().clear();
     let _ = crate::refresh::force_directory_tree_refresh(context);
-    if let Err(error) = context.files().refresh_organization_navigation(conn) {
-        tracing::warn!(db = %context.catalog().id, "Deleted a project but navigation refresh failed: {error}");
-    }
+    crate::refresh::refresh_navigation_after(context, "Project deletion");
 }
 
 /// `GET /api/db/{db}/deleted-projects`: deleted projects that syncs and
@@ -307,17 +292,10 @@ pub fn after_removal<C: OrganizedCatalog + ?Sized>(
 pub async fn deleted(
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<Vec<project_removal::Deletion>>>, AppError> {
-    let context = ctx.0.clone();
-    let deletions = tokio::task::spawn_blocking(move || {
-        let conn = open_scheduler_connection_with_flags(
-            &context.catalog().database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(AppError::db)?;
-        project_removal::deletions(&conn).map_err(AppError::db)
-    })
-    .await
-    .map_err(|error| AppError::InternalError(error.to_string()))??;
+    let deletions = ctx
+        .catalog()
+        .read(|conn| project_removal::deletions(conn).map_err(AppError::db))
+        .await?;
     Ok(Json(ApiResponse::success(deletions)))
 }
 
@@ -332,9 +310,9 @@ pub async fn allow_back<H: CatalogHost>(
     let context = ctx.0.clone();
     let allowed = tokio::task::spawn_blocking(move || {
         let _organization = context.organization_lock().lock().map_err(AppError::db)?;
-        let conn =
-            open_scheduler_connection(&context.catalog().database_path).map_err(AppError::db)?;
-        project_removal::allow_back(&conn, id, now()).map_err(AppError::db)
+        context.catalog().write_blocking(|conn| {
+            project_removal::allow_back(conn, id, now()).map_err(AppError::db)
+        })
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))??;

@@ -20,7 +20,6 @@ use crate::server::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::scheduler_connection::open_scheduler_connection;
 use psf_guard_frames::commands::reject_removal::RemovedFrame;
 use psf_guard_frames::imported_copies::{self, FoldOutcome, FoldPlan, Keepers};
 
@@ -89,9 +88,10 @@ pub async fn report(
     let ctx = Arc::clone(&ctx.0);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<ImportedCopiesReport> {
         let path = std::path::Path::new(&ctx.database_path);
-        let conn = psf_guard_frames::ts_guids::open_existing(path, false)?;
         Ok(ImportedCopiesReport {
-            plan: imported_copies::plan(&conn, &keepers)?,
+            plan: ctx
+                .catalog
+                .read_blocking(|conn| imported_copies::plan(conn, &keepers))?,
             writable: psf_guard_frames::ts_guids::is_writable(path),
         })
     })
@@ -120,7 +120,9 @@ pub async fn merge(
                 .organization_mutex
                 .lock()
                 .map_err(|_| anyhow::anyhow!("the catalog's organization lock is poisoned"))?;
-            imported_copies::repair_database(path, Some(&request.digest), &keepers)?
+            ctx.catalog.write_blocking(|conn| {
+                imported_copies::repair_on(conn, path, Some(&request.digest), &keepers)
+            })?
         };
         let plan = match repaired.outcome {
             FoldOutcome::Changed(plan) => {
@@ -134,7 +136,6 @@ pub async fn merge(
             FoldOutcome::Folded(plan) => plan,
         };
         if !plan.is_empty() {
-            let conn = open_scheduler_connection(&ctx.database_path)?;
             let removed: Vec<RemovedFrame> = plan
                 .removed()
                 .map(|light| RemovedFrame {
@@ -144,9 +145,9 @@ pub async fn merge(
                     target_id: light.target_id,
                 })
                 .collect();
-            psf_guard_catalog::reject_removal::after_change(&*ctx, &conn, &removed);
+            psf_guard_catalog::reject_removal::after_change(&*ctx, &removed);
             for project in &plan.projects {
-                psf_guard_catalog::project_removal::after_removal(&*ctx, &conn, project.id, &[]);
+                psf_guard_catalog::project_removal::after_removal(&*ctx, project.id, &[]);
             }
         }
         Ok(MergeOutcome::Merged {

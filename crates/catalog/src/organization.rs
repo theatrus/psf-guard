@@ -13,9 +13,6 @@ use crate::host::CatalogHost;
 use crate::organized::{OrganizedCatalog, RouteCatalog};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::scheduler_connection::{
-    open_scheduler_connection, open_scheduler_connection_with_flags,
-};
 
 const MAX_IMAGES: usize = 50_000;
 
@@ -153,20 +150,15 @@ pub struct OrganizationTarget {
 pub async fn destinations(
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<OrganizationDestinations>>, AppError> {
-    let path = ctx.catalog().database_path.clone();
-    let choices = tokio::task::spawn_blocking(move || {
-        let mut conn = open_scheduler_connection_with_flags(
-            &path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(AppError::db)?;
-        let tx = conn.transaction().map_err(AppError::db)?;
-        let choices = destination_choices(&tx)?;
-        tx.rollback().map_err(AppError::db)?;
-        Ok::<_, AppError>(choices)
-    })
-    .await
-    .map_err(|error| AppError::InternalError(format!("organization destinations: {error}")))??;
+    let choices = ctx
+        .catalog()
+        .read(|conn| {
+            let tx = conn.unchecked_transaction().map_err(AppError::db)?;
+            let choices = destination_choices(&tx)?;
+            tx.rollback().map_err(AppError::db)?;
+            Ok::<_, AppError>(choices)
+        })
+        .await?;
     Ok(Json(ApiResponse::success(choices)))
 }
 
@@ -212,20 +204,15 @@ pub async fn preview(
     ctx: RouteCatalog,
     Json(operation): Json<OrganizationOperation>,
 ) -> Result<Json<ApiResponse<OrganizationPreview>>, AppError> {
-    let path = ctx.catalog().database_path.clone();
-    let preview = tokio::task::spawn_blocking(move || {
-        let mut conn = open_scheduler_connection_with_flags(
-            &path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(AppError::db)?;
-        let tx = conn.transaction().map_err(AppError::db)?;
-        let plan = plan_organization(&tx, &operation)?;
-        tx.rollback().map_err(AppError::db)?;
-        Ok::<_, AppError>(plan.preview)
-    })
-    .await
-    .map_err(|error| AppError::InternalError(format!("organization preview: {error}")))??;
+    let preview = ctx
+        .catalog()
+        .read(move |conn| {
+            let tx = conn.unchecked_transaction().map_err(AppError::db)?;
+            let plan = plan_organization(&tx, &operation)?;
+            tx.rollback().map_err(AppError::db)?;
+            Ok::<_, AppError>(plan.preview)
+        })
+        .await?;
     Ok(Json(ApiResponse::success(preview)))
 }
 
@@ -237,10 +224,10 @@ pub async fn apply<H: CatalogHost>(
     let context = ctx.0.clone();
     let result = tokio::task::spawn_blocking(move || {
         let _organization_guard = context.organization_lock().lock().map_err(AppError::db)?;
-        let mut conn =
-            open_scheduler_connection(&context.catalog().database_path).map_err(AppError::db)?;
-        let result = apply_organization(&mut conn, &request)?;
-        after_apply(&*context, &conn, &request.operation, &result);
+        let result = context
+            .catalog()
+            .write_blocking(|conn| apply_organization(conn, &request))?;
+        after_apply(&*context, &request.operation, &result);
         Ok::<_, AppError>(result)
     })
     .await
@@ -266,8 +253,6 @@ pub fn move_target_to_project(
     edit: impl FnOnce(&Connection) -> Result<(), AppError>,
 ) -> Result<OrganizationResult, AppError> {
     let _organization_guard = context.organization_lock().lock().map_err(AppError::db)?;
-    let mut conn =
-        open_scheduler_connection(&context.catalog().database_path).map_err(AppError::db)?;
     let operation = OrganizationOperation::MoveTarget {
         target_id,
         destination: TargetMoveDestination {
@@ -275,28 +260,29 @@ pub fn move_target_to_project(
             new_project_name: None,
         },
     };
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(AppError::db)?;
-    edit(&tx)?;
-    let plan = plan_organization(&tx, &operation)?;
-    let result = apply_plan(&tx, &operation, &plan)?;
-    tx.commit().map_err(AppError::db)?;
-    after_apply(context, &conn, &operation, &result);
+    let result = context.catalog().write_blocking(|conn| {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(AppError::db)?;
+        edit(&tx)?;
+        let plan = plan_organization(&tx, &operation)?;
+        let result = apply_plan(&tx, &operation, &plan)?;
+        tx.commit().map_err(AppError::db)?;
+        Ok::<_, AppError>(result)
+    })?;
+    after_apply(context, &operation, &result);
     Ok(result)
 }
 
 /// Bring what lives outside the catalog up to date after a change: the
-/// Library navigation, and a moved target's stack previews.
+/// Library navigation, and a moved target's stack previews. Runs after the
+/// change is committed and the writer is free.
 fn after_apply(
     context: &dyn OrganizedCatalog,
-    conn: &Connection,
     operation: &OrganizationOperation,
     result: &OrganizationResult,
 ) {
-    if let Err(error) = context.files().refresh_organization_navigation(conn) {
-        tracing::warn!(db = %context.catalog().id, "Organization succeeded but navigation refresh failed: {error}");
-    }
+    crate::refresh::refresh_navigation_after(context, "Organization");
     if let OrganizationOperation::MergeTargets {
         source_target_id, ..
     } = operation

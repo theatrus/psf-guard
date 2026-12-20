@@ -48,10 +48,9 @@ pub trait Catalog: Send + Sync + 'static {
         &self,
     ) -> std::collections::HashMap<StackTarget, Vec<psf_guard_core::sky_preview::SkyPreview>>;
     /// Clean up after the planner removed a project: its frames' derived
-    /// files and the server's caches.
+    /// files and the server's caches. Called once the removal is committed.
     fn after_project_removal(
         &self,
-        connection: &rusqlite::Connection,
         project_id: ProjectId,
         frames: &[psf_guard_frames::commands::project_removal::RemovedFrame],
     );
@@ -122,11 +121,10 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     }
     fn after_project_removal(
         &self,
-        connection: &rusqlite::Connection,
         project_id: ProjectId,
         frames: &[psf_guard_frames::commands::project_removal::RemovedFrame],
     ) {
-        (**self).after_project_removal(connection, project_id, frames)
+        (**self).after_project_removal(project_id, frames)
     }
 }
 

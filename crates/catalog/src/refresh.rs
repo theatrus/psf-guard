@@ -680,6 +680,18 @@ async fn refresh_directory_tree_with_progress<C: CatalogRefresh + ?Sized>(
     Ok(tree_result)
 }
 
+/// Rebuild the Library navigation after `change`, which the log names, on a
+/// read of its own. Call it once the change is committed: inside a write it
+/// would wait for that write on a catalog with the rollback journal.
+pub fn refresh_navigation_after<C: FileCatalog + ?Sized>(context: &C, change: &str) {
+    let refreshed = context
+        .catalog()
+        .read_blocking(|conn| context.files().refresh_organization_navigation(conn));
+    if let Err(error) = refreshed {
+        tracing::warn!(db = %context.catalog().id, "{change} succeeded but navigation refresh failed: {error}");
+    }
+}
+
 impl CatalogFiles {
     /// Rebuild membership-dependent navigation from the catalog and the tree
     /// already in memory. Organizing rows never needs another storage scan.
