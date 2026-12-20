@@ -9,6 +9,7 @@ use crate::organized::RouteCatalog;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_stacking::ids::{ProjectId, TargetId};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
@@ -50,8 +51,8 @@ pub struct NewestLight {
     /// When the server received the file, for a frame a plugin uploaded.
     /// `None` for frames PSF Guard did not receive itself.
     pub received_at_ms: Option<i64>,
-    pub project_id: i32,
-    pub target_id: i32,
+    pub project_id: ProjectId,
+    pub target_id: TargetId,
     pub target_name: Option<String>,
     pub project_name: Option<String>,
     pub filter_name: String,
@@ -154,8 +155,8 @@ struct Row {
     filter_name: String,
     grading_status: i32,
     metadata: String,
-    project_id: i32,
-    target_id: i32,
+    project_id: ProjectId,
+    target_id: TargetId,
     target_name: Option<String>,
     project_name: Option<String>,
 }
@@ -196,8 +197,8 @@ pub(crate) fn newest_lights(conn: &Connection) -> rusqlite::Result<NewestLights>
                     filter_name: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                     grading_status: row.get::<_, Option<i32>>(3)?.unwrap_or(0),
                     metadata: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                    project_id: row.get::<_, Option<i32>>(5)?.unwrap_or_default(),
-                    target_id: row.get::<_, Option<i32>>(6)?.unwrap_or_default(),
+                    project_id: row.get::<_, Option<ProjectId>>(5)?.unwrap_or_default(),
+                    target_id: row.get::<_, Option<TargetId>>(6)?.unwrap_or_default(),
                     target_name: row.get(7)?,
                     project_name: row.get(8)?,
                 })

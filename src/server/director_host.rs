@@ -1,6 +1,7 @@
 //! The server as the planner's host: its state implements
 //! [`psf_guard_director::Host`] and each database [`Catalog`].
 
+use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -53,8 +54,8 @@ impl Catalog for DatabaseContext {
     ) -> Result<PathBuf, AppError> {
         psf_guard_catalog::frame_files::find_fits_file(self, image, target_name, filename)
     }
-    fn contribution_outputs(&self, project: i32, target: i32) -> Vec<StackOutput> {
-        psf_guard_stack_preview::contribution_outputs(self, project, target)
+    fn contribution_outputs(&self, project: ProjectId, target: TargetId) -> Vec<StackOutput> {
+        psf_guard_stack_preview::contribution_outputs(self, project, StackTarget::from(target))
             .into_iter()
             .map(|(output, path)| StackOutput {
                 group: serde_json::to_value(&output.group).unwrap_or_default(),
@@ -75,7 +76,7 @@ impl Catalog for DatabaseContext {
     }
     fn sky_stacks(
         &self,
-    ) -> std::collections::HashMap<i32, Vec<psf_guard_core::sky_preview::SkyPreview>> {
+    ) -> std::collections::HashMap<StackTarget, Vec<psf_guard_core::sky_preview::SkyPreview>> {
         psf_guard_stack_preview::sky::stacks_for(self)
     }
     fn after_project_removal(

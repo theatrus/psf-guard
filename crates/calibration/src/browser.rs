@@ -17,6 +17,7 @@ use axum::{
     response::Response,
     Json,
 };
+use psf_stacking::ids::ProjectId;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -72,7 +73,7 @@ pub struct ListQuery {
     pub session: Option<String>,
     /// Keep only what this project's lights use: the sessions holding the
     /// frames they match ([`psf_stacking::calibration::project_scope`]).
-    pub project: Option<i32>,
+    pub project: Option<ProjectId>,
     pub sort: Option<FrameSort>,
     pub page: Option<usize>,
     pub per_page: Option<usize>,
@@ -770,7 +771,7 @@ pub async fn post_generation_status<H: CalibrationHost>(
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "CalibrationMasterProjectUse")]
 pub struct ProjectUse {
-    pub project_id: i32,
+    pub project_id: ProjectId,
     pub name: Option<String>,
 }
 
@@ -900,13 +901,13 @@ fn library_master(
     }
 }
 
-pub fn project_names(conn: &Connection) -> HashMap<i32, String> {
+pub fn project_names(conn: &Connection) -> HashMap<ProjectId, String> {
     // A catalog with no project table names none.
     conn.prepare("SELECT Id, name FROM project")
         .and_then(|mut statement| {
             statement
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<rusqlite::Result<HashMap<i32, String>>>()
+                .collect::<rusqlite::Result<HashMap<ProjectId, String>>>()
         })
         .unwrap_or_default()
 }
@@ -915,7 +916,7 @@ pub fn project_names(conn: &Connection) -> HashMap<i32, String> {
 pub struct MastersQuery {
     /// Keep only the masters this project's lights calibrate with, or its
     /// latest stacks used.
-    pub project: Option<i32>,
+    pub project: Option<ProjectId>,
 }
 
 /// GET /api/db/{db}/calibrations/masters — every master the library

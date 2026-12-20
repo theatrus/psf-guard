@@ -1,6 +1,7 @@
 //! Finding the file of a frame: on disk under the database's image folders,
 //! or from a remote upload, checked against the frame's headers.
 
+use psf_stacking::ids::ImageId;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -144,7 +145,7 @@ pub fn find_fits_file_inner<C: FileCatalog + ?Sized>(
 
     if let Some(path) = resolve_mapped_remote_image(ctx, image, canonical_roots)? {
         tracing::debug!(
-            image_id = image.id,
+            image_id = %image.id,
             path = %path.display(),
             "Resolved image through durable remote-upload provenance"
         );
@@ -594,13 +595,13 @@ fn files_share_one_capture(files: &[PathBuf]) -> bool {
 /// copy still being written between image folders is shorter than its
 /// source, while finished copies are the same size. A tie goes to the copy
 /// listed first.
-fn most_complete_copy(image_id: i32, filename: &str, copies: Vec<PathBuf>) -> Option<PathBuf> {
+fn most_complete_copy(image_id: ImageId, filename: &str, copies: Vec<PathBuf>) -> Option<PathBuf> {
     let size = |path: &PathBuf| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
     let largest = copies.iter().map(size).max()?;
     let chosen = copies.iter().find(|path| size(path) == largest)?.clone();
     if copies.len() > 1 {
         tracing::info!(
-            image_id,
+            %image_id,
             copies = copies.len(),
             chosen = %chosen.display(),
             "{filename} has {} copies of one capture in the image directories; using the largest",
@@ -688,7 +689,7 @@ pub fn contained_frame_file(
         files
     } else {
         tracing::warn!(
-            image_id = image.id,
+            image_id = %image.id,
             "Refusing {} files named {} that hold different captures",
             files.len(),
             filename

@@ -1,6 +1,7 @@
 use super::*;
 use crate::organized::OrganizedCatalog;
 use crate::test_host::{TestFileCatalog, TestHost};
+use psf_stacking::ids::TargetId;
 
 type Work = QualityScans<TestHost>;
 use std::time::Duration;
@@ -28,7 +29,7 @@ fn catalog(directory: &std::path::Path) -> (Arc<TestHost>, Arc<TestFileCatalog>)
     (state, ctx)
 }
 
-fn request(target_id: i32) -> SpatialScanRequest {
+fn request(target_id: TargetId) -> SpatialScanRequest {
     SpatialScanRequest {
         target_id,
         filter_name: None,
@@ -60,7 +61,7 @@ async fn until(what: &str, done: impl Fn() -> bool) {
 async fn a_queued_scan_shows_as_preparing_and_finishes_when_nothing_needs_computing() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(directory.path());
-    assert!(queue_scan(&state, ctx.clone(), request(1)));
+    assert!(queue_scan(&state, ctx.clone(), request(TargetId(1))));
     // The route usually answers before the runner reads the catalog. This
     // catalog is empty, so on a fast machine the scan can finish first;
     // either is this scan.
@@ -70,7 +71,7 @@ async fn a_queued_scan_shows_as_preparing_and_finishes_when_nothing_needs_comput
         "{}",
         serde_json::to_string(&progress).unwrap()
     );
-    assert_eq!(progress.target_id, Some(1));
+    assert_eq!(progress.target_id, Some(TargetId(1)));
     let job = state.catalog_jobs().quality_scans.job(&scanner(&ctx));
     until("the runner never exited", || !job.queue().has_runner()).await;
     let (progress, _) = spatial_scan::progress_snapshot(ctx.spatial_metrics());
@@ -85,12 +86,12 @@ async fn the_analysis_scans_each_target_then_finishes_and_refuses_a_second_meanw
     assert!(queue_analysis(
         &state,
         ctx.clone(),
-        vec![1, 2],
+        vec![TargetId(1), TargetId(2)],
         false,
         false
     ));
     assert!(
-        !queue_analysis(&state, ctx.clone(), vec![1], false, false),
+        !queue_analysis(&state, ctx.clone(), vec![TargetId(1)], false, false),
         "an analysis is already queued"
     );
     let job = state.catalog_jobs().quality_scans.job(&scanner(&ctx));
@@ -102,7 +103,7 @@ async fn the_analysis_scans_each_target_then_finishes_and_refuses_a_second_meanw
     assert_eq!(progress.processed_targets, 2);
     assert!(progress.finished_at.is_some());
     assert!(
-        queue_analysis(&state, ctx.clone(), vec![1], false, false),
+        queue_analysis(&state, ctx.clone(), vec![TargetId(1)], false, false),
         "a new one may start"
     );
 }
@@ -115,7 +116,7 @@ async fn a_persons_scans_run_before_the_analysis_targets() {
     let mut queue = Queue {
         analysis: Some(Analysis {
             ctx: ctx.clone(),
-            targets: VecDeque::from([1, 2]),
+            targets: VecDeque::from([1, 2].map(TargetId)),
             force: false,
             fill_metadata: false,
             runtime: runtime.clone(),
@@ -126,22 +127,30 @@ async fn a_persons_scans_run_before_the_analysis_targets() {
     let next = |queue: &mut Queue| Work::next(&state, "c", queue, now);
     assert!(matches!(
         next(&mut queue),
-        Step::Run(Item::Target(AnalysisTarget { target_id: 1, .. }))
+        Step::Run(Item::Target(AnalysisTarget {
+            target_id: TargetId(1),
+            ..
+        }))
     ));
     assert!(queue.analysis_running);
     queue.scans.push_back(PersonScan {
         ctx: ctx.clone(),
-        request: request(7),
+        request: request(TargetId(7)),
         runtime,
     });
     match next(&mut queue) {
-        Step::Run(Item::Scan(scan)) => assert_eq!(scan.request.target_id, 7),
+        Step::Run(Item::Scan(scan)) => {
+            assert_eq!(scan.request.target_id, TargetId(7))
+        }
         _ => panic!("the person's scan runs next"),
     }
     assert!(!queue.analysis_running);
     assert!(matches!(
         next(&mut queue),
-        Step::Run(Item::Target(AnalysisTarget { target_id: 2, .. }))
+        Step::Run(Item::Target(AnalysisTarget {
+            target_id: TargetId(2),
+            ..
+        }))
     ));
     assert!(matches!(next(&mut queue), Step::Run(Item::AnalysisDone(_))));
     assert!(queue.analysis.is_none());
@@ -161,7 +170,7 @@ async fn an_analysis_target_stopped_for_a_persons_scan_goes_back_to_the_front() 
     let job = Job::<TestHost>::default();
     job.queue().analysis = Some(Analysis {
         ctx: ctx.clone(),
-        targets: VecDeque::from([2]),
+        targets: VecDeque::from([2].map(TargetId)),
         force: false,
         fill_metadata: false,
         runtime: runtime.clone(),
@@ -170,7 +179,7 @@ async fn an_analysis_target_stopped_for_a_persons_scan_goes_back_to_the_front() 
     stop.request();
     let target = || AnalysisTarget {
         ctx: ctx.clone(),
-        target_id: 1,
+        target_id: TargetId(1),
         force: false,
         fill_metadata: false,
         runtime: runtime.clone(),
@@ -178,7 +187,7 @@ async fn an_analysis_target_stopped_for_a_persons_scan_goes_back_to_the_front() 
     run_analysis_target(&state, &job, target(), &stop);
     assert_eq!(
         job.queue().analysis.as_ref().unwrap().targets,
-        VecDeque::from([1, 2]),
+        VecDeque::from([1, 2].map(TargetId)),
         "scanned again after the person's scan"
     );
     assert_eq!(
@@ -199,7 +208,7 @@ async fn a_failed_runner_finishes_the_progress_it_left_running() {
     let directory = tempfile::tempdir().unwrap();
     let (_state, ctx) = catalog(directory.path());
     let runtime = tokio::runtime::Handle::current();
-    spatial_scan::mark_preparing(ctx.spatial_metrics(), 1, None, false);
+    spatial_scan::mark_preparing(ctx.spatial_metrics(), TargetId(1), None, false);
     assert!(quality_backfill::try_begin(
         ctx.quality_backfill(),
         false,
@@ -208,12 +217,12 @@ async fn a_failed_runner_finishes_the_progress_it_left_running() {
     let mut queue = Queue {
         scans: VecDeque::from([PersonScan {
             ctx: ctx.clone(),
-            request: request(1),
+            request: request(TargetId(1)),
             runtime: runtime.clone(),
         }]),
         analysis: Some(Analysis {
             ctx: ctx.clone(),
-            targets: VecDeque::from([2]),
+            targets: VecDeque::from([2].map(TargetId)),
             force: false,
             fill_metadata: false,
             runtime,

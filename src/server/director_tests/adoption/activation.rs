@@ -7,6 +7,7 @@ use psf_guard_director_meta::{
     framing::FramingDraft,
     plan::{Contribution, Goal, Objective, PlanDraft, TemplateChoice},
 };
+use psf_stacking::ids::ProjectId;
 
 #[tokio::test]
 async fn collaboration_activation_uses_exact_panels_and_returns_guid_associations_without_a_guard()
@@ -4283,7 +4284,7 @@ async fn panels_added_round_a_locked_target_become_targets_of_their_own() {
         ),
         3
     );
-    let project_row = count("SELECT Id FROM project") as i32;
+    let project_row = ProjectId(count("SELECT Id FROM project") as i32);
     let mosaic = psf_guard_director::mosaic_scope::project_mosaic(&a.db, project_row)
         .unwrap()
         .expect("the panels read as one mosaic");

@@ -15,6 +15,7 @@
 //! from one light's header per night and filter.
 
 use anyhow::{Context, Result};
+use psf_stacking::ids::{ProjectId, TargetId};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -587,8 +588,8 @@ pub fn render_csv(rows: &[AstroBinRow], detail: AstroBinDetail) -> String {
 /// What to export.
 #[derive(Debug, Clone, Default)]
 pub struct AstroBinExportRequest {
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
     /// Count ungraded lights along with accepted ones. Rejects never count.
     pub include_pending: bool,
     pub detail: AstroBinDetail,
@@ -857,6 +858,7 @@ fn file_stem(name: &str) -> String {
 mod tests {
     use super::*;
     use psf_stacking::hosted::night_boundary;
+    use psf_stacking::ids::ImageId;
 
     fn frame(captured_at: i64, filter: &str, exposure_s: f64) -> AstroBinFrame {
         AstroBinFrame {
@@ -1035,9 +1037,9 @@ mod tests {
     #[test]
     fn frames_read_target_scheduler_metadata() {
         let image = AcquiredImage {
-            id: 1,
-            project_id: 1,
-            target_id: 1,
+            id: ImageId(1),
+            project_id: ProjectId(1),
+            target_id: TargetId(1),
             acquired_date: Some(EVENING),
             filter_name: "OIII".into(),
             grading_status: 1,
@@ -1199,7 +1201,7 @@ mod tests {
             None,
             &defaults,
             &AstroBinExportRequest {
-                target_id: Some(1),
+                target_id: Some(TargetId(1)),
                 ..Default::default()
             },
         )
@@ -1288,7 +1290,7 @@ mod tests {
         let mut ids = BTreeMap::new();
         ids.insert("L".to_string(), 4049);
         let request = AstroBinExportRequest {
-            target_id: Some(1),
+            target_id: Some(TargetId(1)),
             ..Default::default()
         };
         let export = export(&conn, None, &ids, &request).unwrap();
@@ -1357,7 +1359,7 @@ mod tests {
     fn project_scope_spans_targets_and_nights() {
         let conn = catalog();
         let request = AstroBinExportRequest {
-            project_id: Some(1),
+            project_id: Some(ProjectId(1)),
             ..Default::default()
         };
         let export = export(&conn, None, &BTreeMap::new(), &request).unwrap();
@@ -1377,7 +1379,7 @@ mod tests {
             None,
             ids,
             &AstroBinExportRequest {
-                target_id: Some(1),
+                target_id: Some(TargetId(1)),
                 include_pending,
                 detail,
                 ..Default::default()

@@ -94,7 +94,7 @@ this order after item 10's last step.
 | # | Item | Status |
 |---|---|---|
 | 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Done (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
-| 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Started (2026-12-19): row ids in `psf_stacking::ids`, used by the domain crates' public functions |
+| 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Started (2026-12-19): row ids in `psf_stacking::ids`, carried through models, routes, caches and MCP; `StackTarget` for stack groups |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
 | 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Done (2026-12-19): the server's Studio state and routes are in `crates/studio-pictures`; `CLAUDE.md` lists the crates PSF Studio builds |
@@ -929,10 +929,27 @@ Started on 2026-12-19:
   bare project, target or image id now takes the typed one, and
   `psf_guard_frames::error::Error::TargetNotFound` carries a `TargetId`.
   The comet routes read a `TargetId` from the URL path.
-- Next: the id fields of `psf_stacking::models`, so callers stop
-  wrapping `row.id` at each call; director, which reads target ids as
-  `i64` throughout (`measured::planned_angle`); then a `DatabaseId` for
-  the `&str` database ids.
+- The id fields of `psf_stacking::models` are typed, and the ids are
+  carried rather than unwrapped: struct fields, map keys, SQL rows
+  (`row.get::<_, ImageId>`), URL path parameters, query fields, CLI
+  arguments (`FromStr`), wire structs and the MCP tools' parameters
+  (the `schema` feature describes each id as a plain integer). The
+  browser's types still read `number`.
+- `StackTarget` is the target a stack group belongs to: a target's own
+  id, or the project id negated for a mosaic's group. Stack groups,
+  stack indexes, sky previews and stack alerts key on it;
+  `StackTarget::from(target)` names a target's own group, and
+  `target()` gives the real target back, `None` for a mosaic.
+- Next:
+  - The stacking engine (`psf_stacking::stacking`, `workspace`) still
+    takes `i32`: `PreparedFrame.target_id` holds a panel number in
+    Studio workspaces and `CheckpointIdentity.target_id` a group
+    number. Its callers convert at that boundary.
+  - Flat-group lights (`calibration::flat_groups`, `PixelSolves`) use
+    `i32` image ids.
+  - Director reads target ids as `i64` throughout
+    (`measured::planned_angle`, `mosaic_scope` inferred panels).
+  - A `DatabaseId` for the `&str` database ids.
 
 ### An error type for each domain crate
 

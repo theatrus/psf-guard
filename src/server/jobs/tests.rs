@@ -1,7 +1,8 @@
 use super::*;
+use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use serde_json::json;
 
-fn no_projects(_: &str, _: i32) -> Option<i32> {
+fn no_projects(_: &str, _: TargetId) -> Option<ProjectId> {
     None
 }
 
@@ -25,7 +26,7 @@ fn scan(processed: usize, total: usize, stage: &str) -> SpatialScanProgress {
     SpatialScanProgress {
         running: true,
         stage: stage.into(),
-        target_id: Some(42),
+        target_id: Some(TargetId(42)),
         total,
         processed,
         current_file: Some("sh2-86-r-004.fits".into()),
@@ -39,7 +40,7 @@ fn backfill(processed: usize, total: usize) -> QualityBackfillProgress {
         running: true,
         total_targets: total,
         processed_targets: processed,
-        current_target_id: Some(7),
+        current_target_id: Some(TargetId(7)),
         started_at: Some(1),
         ..QualityBackfillProgress::default()
     }
@@ -109,8 +110,8 @@ fn wbpp(running: Vec<WbppActiveRun>, queued: Vec<Value>) -> WbppActivity {
                 run: psf_guard_core::wbpp_options::QueuedRunSummary {
                     id: run["id"].as_str().unwrap().into(),
                     scope: run["scope"].as_str().unwrap().into(),
-                    project_id: run["project_id"].as_i64().map(|id| id as i32),
-                    target_id: run["target_id"].as_i64().map(|id| id as i32),
+                    project_id: run["project_id"].as_i64().map(|id| ProjectId(id as i32)),
+                    target_id: run["target_id"].as_i64().map(|id| TargetId(id as i32)),
                     position: 1,
                     queued_at: 1,
                 },
@@ -124,7 +125,7 @@ fn wbpp_running(stage: &str, wbpp_stage: &str, steps: usize) -> WbppActiveRun {
         db_id: "a".into(),
         db_name: "Askar".into(),
         scope: "project Bubble".into(),
-        project_id: Some(5),
+        project_id: Some(ProjectId(5)),
         target_id: None,
         stage: stage.into(),
         wbpp_stage: Some(wbpp_stage.into()),
@@ -172,9 +173,9 @@ fn a_build_being_prepared_is_running_and_stoppable() {
 
 #[test]
 fn each_row_links_to_the_view_of_its_work() {
-    let projects = |db: &str, target: i32| match (db, target) {
-        ("db-a", 42) => Some(4),
-        ("db-a", 9) => Some(2),
+    let projects = |db: &str, target: TargetId| match (db, target.get()) {
+        ("db-a", 42) => Some(ProjectId(4)),
+        ("db-a", 9) => Some(ProjectId(2)),
         _ => None,
     };
     let mut snapshot = with_db(DatabaseState {
@@ -195,18 +196,18 @@ fn each_row_links_to_the_view_of_its_work() {
         RowLink {
             view: LinkView::Sequence,
             db: "db-a".into(),
-            project: Some(4),
+            project: Some(ProjectId(4)),
             target: Some(42),
             params: vec![("filterName".into(), "Ha".into())],
         }
     );
     assert_eq!(
         (links[1].view, links[1].project, links[1].target),
-        (LinkView::Stacks, Some(1), Some(7))
+        (LinkView::Stacks, Some(ProjectId(1)), Some(7))
     );
     assert_eq!(
         (links[2].view, links[2].project, links[2].target),
-        (LinkView::Stacks, Some(2), Some(9))
+        (LinkView::Stacks, Some(ProjectId(2)), Some(9))
     );
 
     // A catalog refresh works on the whole database. A backfill between
@@ -451,7 +452,10 @@ fn processing_runs_are_listed_in_the_stack_line() {
     assert!((rows[0].percent.unwrap() - 42.0).abs() < 1e-3);
     assert!(rows[0].stoppable);
     assert_eq!(rows[0].queue, Some(RowQueue::Stack));
-    assert_eq!(rows[0].link, Some(stacks_link("db-a", 1, Some(42))));
+    assert_eq!(
+        rows[0].link,
+        Some(stacks_link("db-a", ProjectId(1), Some(StackTarget(42))))
+    );
     // A queued run shows what it waits for, and leaves the line like a
     // build.
     assert_eq!(rows[1].detail, "Waiting for BlurXTerminator on M44 · G");
@@ -586,12 +590,15 @@ fn automatic_work_that_paused_is_listed_as_waiting_after_running_work() {
     assert_eq!(rows[3].scope, "Askar · Bravo");
     assert_eq!(rows[3].detail, "Waiting for the quality analysis of Askar");
     assert_eq!(rows[3].percent, None);
-    assert_eq!(rows[3].link, Some(stacks_link("db-a", 3, None)));
+    assert_eq!(rows[3].link, Some(stacks_link("db-a", ProjectId(3), None)));
     assert_eq!(rows[3].hint.as_deref(), Some("Restacks M44 · Ha"));
     assert_eq!(rows[3].remaining.as_deref(), Some("1 channel to stack"));
     assert_eq!(rows[3].control, None, "waiting work resumes on its own");
     assert_eq!(rows[4].detail, "Waiting to start");
-    assert_eq!(rows[4].link, Some(stacks_link("db-a", 3, Some(9))));
+    assert_eq!(
+        rows[4].link,
+        Some(stacks_link("db-a", ProjectId(3), Some(StackTarget(9))))
+    );
 }
 
 #[test]
@@ -1122,7 +1129,7 @@ fn a_split_of_color_stacks_is_a_persons_work_that_stop_ends() {
         osc_splits: vec![OscSplitStatus {
             job_id: Some("split-1".into()),
             database_id: "db-1".into(),
-            project_id: 4,
+            project_id: ProjectId(4),
             filter_name: "L-eXtreme".into(),
             state: OscSplitState::Running,
             stacks_done: 1,
@@ -1148,7 +1155,10 @@ fn a_split_of_color_stacks_is_a_persons_work_that_stop_ends() {
         })
     );
     let link = row.link.unwrap();
-    assert_eq!((link.view, link.project), (LinkView::Stacks, Some(4)));
+    assert_eq!(
+        (link.view, link.project),
+        (LinkView::Stacks, Some(ProjectId(4)))
+    );
 }
 
 #[test]
@@ -1158,7 +1168,7 @@ fn a_studio_picture_is_listed_by_what_the_server_does_for_it() {
     let picture = |job_id: &str, work: Work, stage: Stage, priority: Priority| StudioRow {
         job_id: job_id.into(),
         database_id: "db-1".into(),
-        project_id: 4,
+        project_id: ProjectId(4),
         document_id: "0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0".into(),
         name: "M 27".into(),
         work,
@@ -1236,7 +1246,10 @@ fn a_studio_picture_is_listed_by_what_the_server_does_for_it() {
         })
     );
     let link = preparing.link.clone().unwrap();
-    assert_eq!((link.view, link.project), (LinkView::Stacks, Some(4)));
+    assert_eq!(
+        (link.view, link.project),
+        (LinkView::Stacks, Some(ProjectId(4)))
+    );
 
     assert_eq!(
         row("prepare-2").title,
@@ -1565,7 +1578,7 @@ fn a_database_is_busy_while_work_changes_its_data() {
             },
             ..db("a", "Askar")
         }),
-        &|_, target| (target == 42).then_some(4),
+        &|_, target| (target == TargetId(42)).then_some(ProjectId(4)),
     );
     assert!(!scanned[0].scanning);
     assert_eq!(
@@ -1573,8 +1586,8 @@ fn a_database_is_busy_while_work_changes_its_data() {
         ScanResult {
             errors: 2,
             last_error: Some("unreadable".into()),
-            target_id: Some(42),
-            project_id: Some(4),
+            target_id: Some(TargetId(42)),
+            project_id: Some(ProjectId(4)),
         }
     );
 }
@@ -1600,7 +1613,7 @@ async fn the_route_lists_a_queued_wbpp_run_and_each_database() {
         &db_id,
         "project Bubble".into(),
         psf_guard_core::wbpp_options::StartWbppRunRequest {
-            project_id: Some(1),
+            project_id: Some(ProjectId(1)),
             ..Default::default()
         },
         1,

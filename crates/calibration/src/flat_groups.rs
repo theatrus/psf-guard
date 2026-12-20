@@ -18,6 +18,7 @@ use psf_guard_core::storage::CALIBRATION_PREVIEWS;
 use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::flat_groups::{self, job, metric, model, overrides, store};
 use psf_stacking::calibration::SettingKey;
+use psf_stacking::ids::ProjectId;
 use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -929,7 +930,7 @@ fn scoped(view: FlatGroupsView, sessions: &BTreeSet<String>) -> FlatGroupsView {
 #[derive(Debug, Default, Deserialize)]
 pub struct FlatGroupsQuery {
     /// Keep only the families this project's lights touch.
-    pub project: Option<i32>,
+    pub project: Option<ProjectId>,
 }
 
 /// Each group's own key, and each of its sessions and response keys, to

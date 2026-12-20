@@ -1,6 +1,7 @@
 use super::*;
 use crate::sequence_analysis::tests::*;
 use crate::sequence_analysis::*;
+use psf_stacking::ids::TargetId;
 
 fn solved_astrometry(
     east: f64,
@@ -63,7 +64,7 @@ fn out_of_target_solution_reduces_score_and_recommends_regrade() {
     }
     images[3].astrometry = Some(solved_astrometry(600.0, 0.0, 2000.0, false));
 
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let result = &sequence.images[3];
     assert!(result.quality_score <= 0.20);
     assert_eq!(result.category, Some(IssueCategory::OffTarget));
@@ -90,7 +91,7 @@ fn opposite_hemisphere_solution_remains_off_target_without_plane_offsets() {
     far.separation_arcsec = Some(648_000.0);
     images[3].astrometry = Some(far);
 
-    let result = &analyzer.analyze(&images, 1, "target", "L")[0].images[3];
+    let result = &analyzer.analyze(&images, TargetId(1), "target", "L")[0].images[3];
     assert!(result.flags.contains(&IssueCategory::OffTarget));
     assert!(result.regrade_reason.is_some());
     assert!(result.quality_score <= 0.20);
@@ -107,7 +108,7 @@ fn isolated_solve_failure_warns_without_automatic_regrade() {
     }
     images[3].astrometry = Some(failed_astrometry());
 
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let result = &sequence.images[3];
     assert_eq!(result.category, Some(IssueCategory::PlateSolveFailed));
     assert!(result.regrade_reason.is_none());
@@ -126,7 +127,7 @@ fn solve_failure_plus_cloud_is_regradeable() {
     images[3].extinction_cell_fraction = Some(0.12);
     images[3].astrometry = Some(failed_astrometry());
 
-    let result = &analyzer.analyze(&images, 1, "target", "L")[0].images[3];
+    let result = &analyzer.analyze(&images, TargetId(1), "target", "L")[0].images[3];
     assert!(result.flags.contains(&IssueCategory::LikelyClouds));
     assert!(result.flags.contains(&IssueCategory::PlateSolveFailed));
     assert!(result
@@ -147,7 +148,7 @@ fn relative_solved_centers_detect_tracking_jump_without_target_coordinates() {
         image.astrometry = Some(relative_solved_astrometry(ra, 0.0, 2000.0));
     }
 
-    let result = &analyzer.analyze(&images, 1, "target", "L")[0].images[2];
+    let result = &analyzer.analyze(&images, TargetId(1), "target", "L")[0].images[2];
     assert!(!result.pointing.as_ref().unwrap().expected_target);
     assert!(result.flags.contains(&IssueCategory::PointingJump));
     assert!(result
@@ -171,7 +172,7 @@ fn detrended_scatter_does_not_hide_progressive_tracking_drift() {
         ));
     }
 
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let affected = sequence
         .images
         .iter()
@@ -196,7 +197,7 @@ fn stable_framing_offset_warns_without_regrade_or_score_cap() {
         image.astrometry = Some(solved_astrometry(500.0, 0.0, 2000.0, true));
     }
 
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     for result in &sequence.images {
         assert!(result.flags.contains(&IssueCategory::StableOffset));
         assert!(!result.flags.contains(&IssueCategory::OffTarget));
@@ -223,7 +224,7 @@ fn deliberate_mid_session_reframing_forms_two_stable_clusters() {
         image.astrometry = Some(solved_astrometry(500.0, 0.0, 2000.0, true));
     }
 
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     for result in &sequence.images[3..] {
         assert!(result.flags.contains(&IssueCategory::StableOffset));
         assert!(!result.flags.contains(&IssueCategory::OffTarget));
@@ -245,7 +246,7 @@ fn departure_from_a_stably_offset_segment_is_off_target() {
     }
     images[3].astrometry = Some(solved_astrometry(1100.0, 0.0, 2000.0, true));
 
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let excursion = &sequence.images[3];
     assert_eq!(excursion.category, Some(IssueCategory::OffTarget));
     assert!(excursion.regrade_reason.is_some());
@@ -273,7 +274,7 @@ fn a_frame_rotated_away_from_its_segment_is_skew_and_a_meridian_flip_is_not() {
     for (image, rotation) in images.iter_mut().zip(rotations) {
         image.astrometry = Some(rotated_astrometry(rotation));
     }
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let skewed = &sequence.images[3];
     assert!(
         skewed.flags.contains(&IssueCategory::RotationSkew),
@@ -314,7 +315,7 @@ fn rotation_skew_needs_a_segment_to_compare_with_and_respects_the_tolerance() {
         .collect();
     images[0].astrometry = Some(rotated_astrometry(0.0));
     images[1].astrometry = Some(rotated_astrometry(30.0));
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     assert!(sequence
         .images
         .iter()
@@ -328,12 +329,12 @@ fn rotation_skew_needs_a_segment_to_compare_with_and_respects_the_tolerance() {
     for (image, rotation) in images.iter_mut().zip([0.0, 0.1, -0.1, 1.5, 0.0]) {
         image.astrometry = Some(rotated_astrometry(rotation));
     }
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     assert!(!sequence.images[3]
         .flags
         .contains(&IssueCategory::RotationSkew));
     images[3].astrometry = Some(rotated_astrometry(3.0));
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     assert!(sequence.images[3]
         .flags
         .contains(&IssueCategory::RotationSkew));
@@ -341,7 +342,7 @@ fn rotation_skew_needs_a_segment_to_compare_with_and_respects_the_tolerance() {
         rotation_skew_tolerance_deg: 5.0,
         ..Default::default()
     });
-    let sequence = &lenient.analyze(&images, 1, "target", "L")[0];
+    let sequence = &lenient.analyze(&images, TargetId(1), "target", "L")[0];
     assert!(!sequence.images[3]
         .flags
         .contains(&IssueCategory::RotationSkew));
@@ -364,7 +365,7 @@ fn a_deliberate_re_rotation_held_for_three_frames_is_framing_not_skew() {
     for (image, rotation) in images.iter_mut().zip(rotations) {
         image.astrometry = Some(rotated_astrometry(rotation));
     }
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     for (index, (result, rotation)) in sequence.images.iter().zip(rotations).take(8).enumerate() {
         assert!(
             !result.flags.contains(&IssueCategory::RotationSkew),
@@ -395,7 +396,7 @@ fn rotator_night(reported: [f64; 12]) -> Vec<ImageQualityResult> {
         });
     }
     analyzer
-        .analyze(&images, 1, "target", "SII")
+        .analyze(&images, TargetId(1), "target", "SII")
         .remove(0)
         .images
 }
@@ -445,7 +446,7 @@ fn a_turn_the_rotator_reported_is_framing_and_a_drifting_reading_alone_is_nothin
         });
     }
     let results = analyzer
-        .analyze(&images, 1, "target", "SII")
+        .analyze(&images, TargetId(1), "target", "SII")
         .remove(0)
         .images;
     assert!(results.iter().all(|result| {
@@ -468,7 +469,7 @@ fn a_rotation_excursion_that_returns_is_skew_however_long_it_lasted() {
     for (image, rotation) in images.iter_mut().zip(&rotations) {
         image.astrometry = Some(rotated_astrometry(*rotation));
     }
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     for (index, result) in sequence.images.iter().enumerate() {
         let flagged = result.flags.contains(&IssueCategory::RotationSkew);
         assert_eq!(flagged, (10..14).contains(&index), "frame {index}");
@@ -489,7 +490,7 @@ fn planned_rotation_zero_means_unplanned_and_a_mirrored_field_turns_the_other_wa
             ..rotated_astrometry(47.0)
         });
     }
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let pointing = sequence.images[0].pointing.as_ref().unwrap();
     assert_eq!(pointing.planned_rotation_deg, None);
     assert_eq!(pointing.planned_rotation_offset_deg, None);
@@ -501,7 +502,7 @@ fn planned_rotation_zero_means_unplanned_and_a_mirrored_field_turns_the_other_wa
             ..rotated_astrometry(-30.0)
         });
     }
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let pointing = sequence.images[0].pointing.as_ref().unwrap();
     assert!(pointing.planned_rotation_offset_deg.unwrap().abs() < 1e-9);
 }
@@ -518,7 +519,7 @@ fn planned_rotation_offset_wraps_a_half_turn() {
             ..rotated_astrometry(212.0)
         });
     }
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     let pointing = sequence.images[0].pointing.as_ref().unwrap();
     assert_eq!(pointing.planned_rotation_deg, Some(30.0));
     assert!((pointing.planned_rotation_offset_deg.unwrap() - 2.0).abs() < 1e-9);
@@ -551,7 +552,7 @@ fn a_target_shot_entirely_off_its_planned_rotation_is_flagged() {
     // Every frame agrees with the others, so no frame is skew against its
     // segment, but the whole night sits 45° from the plan.
     let images = planned_frames(30.0, &[75.0, 75.1, 74.9, 75.0, 75.05, 74.95]);
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     for result in &sequence.images {
         let pointing = result.pointing.as_ref().unwrap();
         assert!(pointing.rotation_off_plan, "frame {}", result.image_id);
@@ -573,7 +574,7 @@ fn a_meridian_flip_matches_the_planned_rotation() {
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
     // Planned at 45°: the field reads 225° after the flip, a half turn on.
     let images = planned_frames(45.0, &[45.2, 44.9, 45.0, 225.1, 224.8, 225.3]);
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     for result in &sequence.images {
         assert!(!result.pointing.as_ref().unwrap().rotation_off_plan);
         assert!(
@@ -589,14 +590,14 @@ fn a_meridian_flip_matches_the_planned_rotation() {
 fn a_frame_is_off_plan_only_beyond_five_degrees() {
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
     let near = planned_frames(30.0, &[34.0, 34.0, 34.0]);
-    let sequence = &analyzer.analyze(&near, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&near, TargetId(1), "target", "L")[0];
     assert!(sequence
         .images
         .iter()
         .all(|result| !result.flags.contains(&IssueCategory::RotationSkew)));
 
     let off = planned_frames(30.0, &[24.5, 24.5, 24.5]);
-    let sequence = &analyzer.analyze(&off, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&off, TargetId(1), "target", "L")[0];
     assert!(sequence.images.iter().all(|result| result
         .pointing
         .as_ref()
@@ -615,7 +616,7 @@ fn a_mirrored_field_is_compared_with_the_plan_in_sky_handedness() {
         images
     };
     // A mirrored field at -30° is the planned 30° on the sky.
-    let sequence = &analyzer.analyze(&mirrored(-30.0), 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&mirrored(-30.0), TargetId(1), "target", "L")[0];
     assert!(
         !sequence.images[0]
             .pointing
@@ -624,7 +625,7 @@ fn a_mirrored_field_is_compared_with_the_plan_in_sky_handedness() {
             .rotation_off_plan
     );
     // At +30° it sits 60° from the plan.
-    let sequence = &analyzer.analyze(&mirrored(30.0), 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&mirrored(30.0), TargetId(1), "target", "L")[0];
     assert!(
         sequence.images[0]
             .pointing
@@ -638,7 +639,7 @@ fn a_mirrored_field_is_compared_with_the_plan_in_sky_handedness() {
 fn a_planned_rotation_of_zero_flags_nothing() {
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
     let images = planned_frames(0.0, &[47.0, 47.0, 47.0]);
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     assert!(sequence
         .images
         .iter()
@@ -656,7 +657,7 @@ fn multi_frame_excursion_that_returns_is_flagged_as_a_jump() {
         image.astrometry = Some(relative_solved_astrometry(ra, 0.0, 2000.0));
     }
 
-    let sequence = &analyzer.analyze(&images, 1, "target", "L")[0];
+    let sequence = &analyzer.analyze(&images, TargetId(1), "target", "L")[0];
     for idx in [2, 3] {
         let result = &sequence.images[idx];
         assert!(

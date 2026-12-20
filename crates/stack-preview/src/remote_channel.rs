@@ -20,6 +20,7 @@
 //! machine claims this task.
 
 use crate::host::StackHost;
+use psf_stacking::ids::StackTarget;
 use std::collections::BTreeMap;
 
 use super::integrate::{self, ChannelEvents, RestoredFrames};
@@ -175,7 +176,7 @@ struct ChannelSpec {
     gpu: StackGpu,
     order: snr::StackFrameOrder,
     calibration_fingerprint: String,
-    target_id: i32,
+    target_id: StackTarget,
     filter_name: String,
     exposure_group_key: Option<String>,
     orientation: WireOrientation,
@@ -445,7 +446,7 @@ pub fn execute(
             order: spec.order,
             calibration_fingerprint: &spec.calibration_fingerprint,
             identity: integrate::CheckpointIdentity {
-                target_id: spec.target_id,
+                target_id: spec.target_id.get(),
                 filter_name: spec.filter_name,
                 exposure_group_key: spec.exposure_group_key,
             },
@@ -613,7 +614,7 @@ pub(super) fn run_on_worker<S: StackHost>(
         gpu: channel.gpu,
         order: channel.order,
         calibration_fingerprint: channel.calibration_fingerprint.into(),
-        target_id: channel.identity.target_id,
+        target_id: StackTarget(channel.identity.target_id),
         filter_name: channel.identity.filter_name.clone(),
         exposure_group_key: channel.identity.exposure_group_key.clone(),
         orientation: WireOrientation::from_orientation(channel.orientation),

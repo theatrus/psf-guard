@@ -4,13 +4,14 @@ use crate::organized::RouteCatalog;
 use crate::routes::image_files::get_image_preview;
 use crate::test_host::{TestFileCatalog, TestHost};
 use psf_guard_core::preview_generation::GenerationState;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use rusqlite::Connection;
 use std::io::Write;
 use std::path::Path as FsPath;
 
-const IMAGE_ID: i32 = 700;
-const PROJECT_ID: i32 = 7;
-const TARGET_ID: i32 = 70;
+const IMAGE_ID: ImageId = ImageId(700);
+const PROJECT_ID: ProjectId = ProjectId(7);
+const TARGET_ID: TargetId = TargetId(70);
 const CAPTURE_TIME: i64 = 1_784_869_200;
 
 fn write_header(path: &FsPath) {

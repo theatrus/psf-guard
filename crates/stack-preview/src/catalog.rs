@@ -6,6 +6,7 @@
 //!
 //! [`Catalog`]: psf_guard_core::catalog::Catalog
 
+use psf_stacking::ids::{ImageId, ProjectId};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -40,7 +41,7 @@ pub trait StackCatalog: Send + Sync + 'static {
     fn exposure_groups(
         &self,
         conn: &Connection,
-        project_id: i32,
+        project_id: ProjectId,
         mosaic: bool,
     ) -> Result<
         Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
@@ -57,7 +58,7 @@ pub trait StackCatalog: Send + Sync + 'static {
     fn project_exposure_groups(
         &self,
         conn: &Connection,
-        project_id: i32,
+        project_id: ProjectId,
     ) -> Result<
         Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
         psf_guard_api::error::AppError,
@@ -149,7 +150,7 @@ forward_stack_catalog!(RouteCatalog, this => (*this.0));
 /// coordinates when the catalog knows them.
 pub async fn resolve_astrometry_input(
     ctx: &Arc<dyn StackCatalog>,
-    image_id: i32,
+    image_id: ImageId,
 ) -> Result<(PathBuf, Option<(f64, f64)>), psf_guard_api::error::AppError> {
     let (image, file_only, target_name) =
         psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), image_id)?;

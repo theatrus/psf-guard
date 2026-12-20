@@ -3,13 +3,14 @@ use super::{
     star_detection_cache_key, PreviewLook, PsfGridLook,
 };
 use psf_guard_core::image_artifacts::serve_cached_png;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use psf_stacking::models::AcquiredImage;
 
 fn image() -> AcquiredImage {
     AcquiredImage {
-        id: 42,
-        project_id: 7,
-        target_id: 3,
+        id: ImageId(42),
+        project_id: ProjectId(7),
+        target_id: TargetId(3),
         acquired_date: Some(1_750_000_000),
         filter_name: "OSC".into(),
         grading_status: 0,

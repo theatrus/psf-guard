@@ -18,9 +18,12 @@ test-support = []
 # Derive `ts_rs::TS` on the types PSF Guard's API returns, so the browser's
 # types are generated from them.
 ts = ["dep:ts-rs", "seiza-stacking/ts", "seiza-calibration/ts"]
+# Describe the id types to JSON Schema (`schemars`), as the MCP tools take them.
+schema = ["dep:schemars"]
 
 [dependencies]
 ts-rs = { workspace = true, optional = true }
+schemars = { version = "1", optional = true }
 anyhow = "1.0"
 thiserror = "2"
 serde = { version = "1.0", features = ["derive"] }

@@ -4,6 +4,7 @@
 //! each scan adds to them, and a frame's result. The parts are the files
 //! under `sequence_analysis/`.
 
+use psf_stacking::ids::{ImageId, TargetId};
 use serde::{Deserialize, Serialize};
 
 mod analyzer;
@@ -275,7 +276,7 @@ impl From<&crate::satellites::SatelliteAnalysis> for SatelliteFrameMetrics {
 /// Quality analysis result for a single image within its sequence context.
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct ImageQualityResult {
-    pub image_id: i32,
+    pub image_id: ImageId,
     pub quality_score: f64,
     pub temporal_anomaly_score: f64,
     pub category: Option<IssueCategory>,
@@ -420,7 +421,7 @@ pub struct SequenceSummary {
 /// A scored capture sequence or target/filter stack-candidate rollup.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScoredSequence {
-    pub target_id: i32,
+    pub target_id: TargetId,
     pub target_name: String,
     pub filter_name: String,
     pub session_start: Option<i64>,
@@ -454,7 +455,7 @@ pub enum PixelDomain {
 /// Raw metric values extracted from an image's metadata for analysis.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImageMetrics {
-    pub image_id: i32,
+    pub image_id: ImageId,
     /// Which pixels the measurements came from. Sessions and the target
     /// rollup never mix the two.
     #[serde(default)]

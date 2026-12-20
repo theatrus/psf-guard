@@ -106,7 +106,7 @@ psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", 
 psf-studio-scene = { path = "crates/psf-studio-scene", features = ["avif"] }
 # The calibration library, master builds and channel stacking, shared with
 # PSF Studio.
-psf-stacking = { path = "crates/psf-stacking", features = ["ts"] }
+psf-stacking = { path = "crates/psf-stacking", features = ["ts", "schema"] }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
 seiza-xisf.workspace = true

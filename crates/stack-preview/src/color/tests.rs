@@ -11,6 +11,7 @@ use crate::{
 };
 use psf_guard_workers::workers::Workers;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::{ImageId, ProjectId, StackTarget};
 use psf_stacking::stacking::StackSkyOrientation;
 use psf_studio_core::color::classify_filter;
 use seiza_background::{BackgroundConfig, CorrectionMode};
@@ -49,7 +50,7 @@ pub(super) fn source_group(filter_name: &str, index: usize) -> LatestStackPrevie
             final_pass: None,
             calibration_progress: None,
             index,
-            target_id: 7,
+            target_id: StackTarget(7),
             target_name: "Color target".into(),
             filter_name: filter_name.into(),
             exposure_group: None,
@@ -71,7 +72,7 @@ pub(super) fn source_group(filter_name: &str, index: usize) -> LatestStackPrevie
                 80,
                 seiza_stacking::AffineTransform::IDENTITY,
             )),
-            reference_image_id: Some(1),
+            reference_image_id: Some(ImageId(1)),
             color_calibration: None,
             color_calibration_basis: None,
             color_calibration_outdated: None,
@@ -237,8 +238,8 @@ pub(super) fn running_color_job(job_id: &str, state: StackJobState) -> StackColo
         schema_version: 1,
         job_id: job_id.into(),
         database_id: "db-test".into(),
-        project_id: 7,
-        target_id: 42,
+        project_id: ProjectId(7),
+        target_id: StackTarget(42),
         target_name: "Color target".into(),
         kind: StackColorKind::Narrowband,
         palette: Some(StackNarrowbandPalette::Sho),
@@ -495,7 +496,7 @@ pub(super) fn calibration_basis(size_bytes: u64) -> StackColorCalibrationBasis {
     StackColorCalibrationBasis {
         mosaic_canvas: false,
         mosaic_retry_fingerprint: None,
-        reference_image_id: Some(41),
+        reference_image_id: Some(ImageId(41)),
         solution_fingerprint: Some("solve".into()),
         compose_version: SEIZA_COMPOSE_OUTPUT_VERSION.into(),
         sensor: None,

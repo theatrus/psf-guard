@@ -5,6 +5,7 @@
 use crate::nina_metadata::{
     filename_from_metadata, filename_from_value, rotator_position_from_metadata,
 };
+use psf_stacking::ids::ImageId;
 
 /// The FITS basename and what the row's FWHM says, from one parse of an
 /// acquiredimage metadata JSON blob.
@@ -19,7 +20,7 @@ pub fn row_facts(metadata_json: &str) -> Option<(String, crate::star_detection::
 /// Fetch the filename-validated stored scan entry for an image, if any.
 pub fn stored_entry_for(
     store: &crate::spatial_scan::SharedSpatialStore,
-    image_id: i32,
+    image_id: ImageId,
     metadata_json: &str,
     mapped_source_revision: Option<&str>,
 ) -> Option<crate::spatial_scan::StoredSpatialMetrics> {
@@ -304,7 +305,7 @@ pub fn merge_astrometry_metrics(
 /// the uploaded file mapped to it.
 pub fn matching_pixel_analysis(
     cache_dir: &std::path::Path,
-    image_id: i32,
+    image_id: ImageId,
     metadata_json: &str,
     evidence: &crate::astrometry::AstrometryEvidenceCache,
     expected_target: Option<(f64, f64)>,

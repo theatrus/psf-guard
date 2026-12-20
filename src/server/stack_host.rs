@@ -2,6 +2,7 @@
 //! traits, [`StackHost`] and its small traits for [`AppState`], and
 //! [`StackCatalog`] for each [`DatabaseContext`].
 
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -413,9 +414,9 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
             .iter()
             .filter_map(|image| {
                 Some(psf_guard_catalog::files::RemoteArrival {
-                    id: i32::try_from(image.id).ok()?,
-                    project_id: i32::try_from(image.project_id).ok()?,
-                    target_id: i32::try_from(image.target_id).ok()?,
+                    id: ImageId::try_from(image.id).ok()?,
+                    project_id: ProjectId::try_from(image.project_id).ok()?,
+                    target_id: TargetId::try_from(image.target_id).ok()?,
                     acquired_date: image.acquired_date,
                 })
             })
@@ -440,10 +441,10 @@ impl psf_guard_sync::host::SyncCatalog for crate::server::database_context::Data
     fn pairs_calibrated_copies(&self) -> bool {
         self.settings.pair_calibrated_copies.is_on()
     }
-    fn clear_remote_image_verification(&self, image_id: i32) {
+    fn clear_remote_image_verification(&self, image_id: ImageId) {
         self.files.clear_remote_image_verification(image_id);
     }
-    fn invalidate_pixel_evidence(&self, image_id: i32) -> bool {
+    fn invalidate_pixel_evidence(&self, image_id: ImageId) -> bool {
         psf_guard_quality::spatial_scan::invalidate_image_source(
             &self.spatial_metrics,
             &self.cache_dir_path,

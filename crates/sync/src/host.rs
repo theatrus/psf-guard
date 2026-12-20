@@ -1,5 +1,6 @@
 //! What the sync routes need from the server that mounts them.
 
+use psf_stacking::ids::ImageId;
 use std::sync::Arc;
 
 use psf_guard_api::error::AppError;
@@ -51,10 +52,10 @@ pub trait SyncCatalog: Send + Sync + 'static {
     /// Whether Settings pairs calibrated copies with their raw lights.
     fn pairs_calibrated_copies(&self) -> bool;
     /// Forgets that frame `image_id`'s uploaded file was verified.
-    fn clear_remote_image_verification(&self, image_id: i32);
+    fn clear_remote_image_verification(&self, image_id: ImageId);
     /// Deletes frame `image_id`'s pixel-quality evidence: true when there
     /// was some.
-    fn invalidate_pixel_evidence(&self, image_id: i32) -> bool;
+    fn invalidate_pixel_evidence(&self, image_id: ImageId) -> bool;
     /// Forgets which frame files were found, so the next check looks again.
     fn clear_file_check_cache(&self);
 }

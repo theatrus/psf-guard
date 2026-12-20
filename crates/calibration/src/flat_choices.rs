@@ -21,6 +21,7 @@ use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::flat_groups::{
     self, job::Rigs, job::Scope, model, override_store, overrides,
 };
+use psf_stacking::ids::ImageId;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -548,7 +549,7 @@ pub async fn put_light_choices<H: CalibrationHost>(
     // One light on a side: the changes its panel offers it, from its own
     // file, as the panel works them out.
     let one_light = match (request.image_ids.as_slice(), request.choice.as_str()) {
-        ([id], "before" | "after") if !request.whole_session => i32::try_from(*id)
+        ([id], "before" | "after") if !request.whole_session => ImageId::try_from(*id)
             .ok()
             .and_then(|id| {
                 psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), id).ok()

@@ -11,6 +11,7 @@ use super::{
     COLOR_INPUT_CACHE_VERSION, SEIZA_BACKGROUND_VERSION, STACK_COLOR_CACHE_VERSION,
 };
 use psf_guard_api::error::AppError;
+use psf_stacking::ids::{ProjectId, StackTarget};
 use psf_studio_core::color::StackColorRole;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -45,7 +46,7 @@ pub(super) fn comet_identity(
 /// Everything a color job's pixels depend on: its cache identity.
 pub(super) struct ColorJobIdentity<'a> {
     pub(super) database_id: &'a str,
-    pub(super) project_id: i32,
+    pub(super) project_id: ProjectId,
     pub(super) request: &'a StackColorRequest,
     pub(super) label: &'a str,
     /// The prepared inputs' identity, when channel tools feed them.
@@ -290,8 +291,8 @@ pub(super) fn processed_channel_ids(
 /// for them, so it keeps its id.
 pub(super) fn color_input_cache_id(
     database_id: &str,
-    project_id: i32,
-    target_id: i32,
+    project_id: ProjectId,
+    target_id: StackTarget,
     processing: &StackColorProcessing,
     sources: &[StackColorSource],
     resolved_background_protection: &BTreeMap<StackColorRole, StackBackgroundProtection>,

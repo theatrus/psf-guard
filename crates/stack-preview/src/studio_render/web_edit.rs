@@ -22,6 +22,7 @@
 
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::ids::{ProjectId, TargetId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -228,10 +229,10 @@ pub enum Base {
 pub struct TreeAnswer {
     pub id: String,
     pub name: String,
-    pub project_id: i32,
+    pub project_id: ProjectId,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<TargetId>,
     /// The picture's newest saved revision, who saved it and from where.
     pub revision: u32,
     pub saved_at: i64,

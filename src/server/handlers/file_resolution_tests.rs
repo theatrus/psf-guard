@@ -6,6 +6,7 @@ use psf_guard_catalog::frame_files::{
 };
 use psf_guard_catalog::image_artifacts::{preview_cache_key, resolve_copy, with_copy, PreviewLook};
 use psf_guard_catalog::quality_scan_work::quality_scan_source;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use psf_stacking::models::AcquiredImage;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -45,9 +46,9 @@ fn context_with_roots(temp: &tempfile::TempDir, names: &[&str]) -> (DatabaseCont
 
 fn image(metadata_path: &str, filter: &str) -> AcquiredImage {
     AcquiredImage {
-        id: 42,
-        project_id: 7,
-        target_id: 3,
+        id: ImageId(42),
+        project_id: ProjectId(7),
+        target_id: TargetId(3),
         acquired_date: Some(CAPTURE_TIME),
         filter_name: filter.into(),
         grading_status: 0,
@@ -287,7 +288,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
             )
             .unwrap();
         let images = psf_stacking::db::Database::new(&connection)
-            .get_images_by_ids(&[42])
+            .get_images_by_ids(&[ImageId(42)])
             .unwrap();
         psf_guard_frames::remote_mappings::mapped_light_sources(
             &connection,
@@ -295,15 +296,15 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
             images.iter(),
         )
         .unwrap()
-        .quality_revision(psf_stacking::ids::ImageId(42))
+        .quality_revision(ImageId(42))
         .unwrap()
         .to_string()
     };
 
     ctx.spatial_metrics.write().unwrap().metrics.insert(
-        42,
+        ImageId(42),
         psf_guard_quality::spatial_scan::StoredSpatialMetrics {
-            image_id: 42,
+            image_id: ImageId(42),
             filename: "repeated.fits".into(),
             source_revision: Some(old_revision.clone()),
             detector: psf_guard_quality::frame_stars::QUALITY_DETECTOR.into(),
@@ -335,7 +336,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
         },
     );
     let pending = vec![(
-        42,
+        ImageId(42),
         "repeated.fits".to_string(),
         metadata.clone(),
         Some(old_revision),
@@ -567,11 +568,11 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     let file_cache_updated_at = {
         let mut cache = ctx.files.file_check_cache.write().unwrap();
         cache.has_initial_data = true;
-        cache.projects_with_files.insert(7, false);
-        cache.targets_with_files.insert(3, false);
+        cache.projects_with_files.insert(ProjectId(7), false);
+        cache.targets_with_files.insert(TargetId(3), false);
         cache
             .project_latest_image_dates
-            .insert(7, CAPTURE_TIME - 60);
+            .insert(ProjectId(7), CAPTURE_TIME - 60);
         cache.last_updated
     };
     std::thread::sleep(Duration::from_millis(5));
@@ -591,10 +592,10 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     }
 
     let cache = ctx.files.file_check_cache.read().unwrap();
-    assert_eq!(cache.projects_with_files.get(&7), Some(&true));
-    assert_eq!(cache.targets_with_files.get(&3), Some(&true));
+    assert_eq!(cache.projects_with_files.get(&ProjectId(7)), Some(&true));
+    assert_eq!(cache.targets_with_files.get(&TargetId(3)), Some(&true));
     assert_eq!(
-        cache.project_latest_image_dates.get(&7),
+        cache.project_latest_image_dates.get(&ProjectId(7)),
         Some(&CAPTURE_TIME)
     );
     assert_eq!(cache.last_updated, file_cache_updated_at);

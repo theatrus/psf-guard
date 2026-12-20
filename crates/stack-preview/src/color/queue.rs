@@ -15,6 +15,7 @@ use crate::catalog::StackCatalog;
 use crate::host::StackHost;
 use psf_guard_api::error::AppError;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::ProjectId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -43,7 +44,7 @@ fn takes_quick_lane<S: StackHost>(state: &S, prepared: &PreparedColorJob) -> boo
 /// The composition a request is while it is prepared, under `job_id`.
 pub(crate) fn preparing_color_job(
     database_id: &str,
-    project_id: i32,
+    project_id: ProjectId,
     request: &StackColorRequest,
     job_id: String,
 ) -> StackColorJob {
@@ -116,7 +117,7 @@ pub(crate) fn preparing_color_job(
 pub(crate) fn start_prepared_color<S: StackHost>(
     state: &Arc<S>,
     ctx: &Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: ProjectId,
     request: &StackColorRequest,
     mut prepared: PreparedColorJob,
     placement: super::super::build_set::Placement,
@@ -367,7 +368,7 @@ struct ColorRequest {
     /// The id the composition was listed under when it was previewed.
     job_id: String,
     database_id: String,
-    project_id: i32,
+    project_id: ProjectId,
     request: StackColorRequest,
 }
 

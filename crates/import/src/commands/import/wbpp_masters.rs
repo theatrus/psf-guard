@@ -14,6 +14,7 @@
 use super::{load_existing_targets, match_existing_target, ImportOptions};
 use anyhow::Result;
 use psf_stacking::frame_headers::FrameMeta;
+use psf_stacking::ids::{ProjectId, TargetId};
 use rusqlite::Connection;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -33,8 +34,8 @@ pub struct WbppMasterPlan {
     pub log: Option<String>,
     /// How many lights the log says the master integrated.
     pub frames: Option<usize>,
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
     pub project: Option<String>,
     pub target: Option<String>,
     /// `log`, `name` or `coordinates`: how the target was found.
@@ -51,15 +52,15 @@ pub struct WbppMasterPlan {
 
 /// Lights in the catalog by the base name of their file, lowercased, with
 /// their project and target.
-fn catalog_lights_by_stem(conn: &Connection) -> Result<HashMap<String, (i32, i32)>> {
+fn catalog_lights_by_stem(conn: &Connection) -> Result<HashMap<String, (ProjectId, TargetId)>> {
     let mut statement = conn.prepare(
         "SELECT projectId, targetId, json_extract(metadata, '$.FileName')
          FROM acquiredimage WHERE json_valid(metadata)",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
-            row.get::<_, i32>(0)?,
-            row.get::<_, i32>(1)?,
+            row.get::<_, ProjectId>(0)?,
+            row.get::<_, TargetId>(1)?,
             row.get::<_, Option<String>>(2)?,
         ))
     })?;
@@ -159,7 +160,7 @@ pub fn plan(
             if !logged.is_empty() {
                 plan.frames = Some(logged.len());
             }
-            let mut found: Vec<(i32, i32)> = logged
+            let mut found: Vec<(ProjectId, TargetId)> = logged
                 .iter()
                 .filter_map(|stem| lights.get(&stem.to_lowercase()).copied())
                 .collect();
@@ -178,8 +179,8 @@ pub fn plan(
                 [] => match match_existing_target(frame, &targets, radius) {
                     Some((index, how)) => {
                         let target = &targets[index];
-                        plan.project_id = i32::try_from(target.project_id).ok();
-                        plan.target_id = i32::try_from(target.id).ok();
+                        plan.project_id = ProjectId::try_from(target.project_id).ok();
+                        plan.target_id = TargetId::try_from(target.id).ok();
                         plan.project = Some(target.project_name.clone());
                         plan.target = Some(target.name.clone());
                         plan.matched_by = Some(how.into());

@@ -13,6 +13,7 @@ use crate::host::StackHost;
 use crate::sky::StackSolution;
 use axum::http::HeaderMap;
 use psf_guard_quality::astrometry::{AstrometryAnalysis, PixelSolveHint};
+use psf_stacking::ids::ImageId;
 
 // The astrometry engine's response needs an ID. Zero is local to this
 // stack's private cache, never an ID in the acquisition database.
@@ -26,7 +27,7 @@ struct StackImage {
     /// The plate solution of a solved frame, carried onto the stack's grid.
     carried: Option<StackSolution>,
     /// The frame the stack was registered on.
-    reference_image_id: Option<i32>,
+    reference_image_id: Option<ImageId>,
 }
 
 fn mono<S: StackHost>(
@@ -104,7 +105,7 @@ fn header_analysis(
     stack: &StackImage,
     expected_target: Option<(f64, f64)>,
 ) -> Result<AstrometryAnalysis, String> {
-    let mut fresh = astrometry.analyze_image(STACK_ID, &stack.path, expected_target)?;
+    let mut fresh = astrometry.analyze_image(ImageId(STACK_ID), &stack.path, expected_target)?;
     fresh.solution = None;
     fresh.pointing = None;
     fresh.mode = None;
@@ -202,7 +203,8 @@ async fn astrometry<S: StackHost>(
             return Ok(cached);
         }
         let hint = solve_hint(&stack, reference.as_deref());
-        let analysis = astrometry.solve_stack(STACK_ID, &stack.path, expected_target, hint)?;
+        let analysis =
+            astrometry.solve_stack(ImageId(STACK_ID), &stack.path, expected_target, hint)?;
         if analysis
             .solve_attempt
             .as_ref()
@@ -524,7 +526,7 @@ mod tests {
             path,
             key: "mono-test-0".into(),
             carried,
-            reference_image_id: Some(1),
+            reference_image_id: Some(ImageId(1)),
         }
     }
 

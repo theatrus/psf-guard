@@ -9,6 +9,7 @@
 //! checked once per process, and each file under `tests/` runs as a process
 //! of its own, so this is one test.
 
+use psf_stacking::ids::ImageId;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
@@ -96,7 +97,7 @@ async fn budgeted_jobs_keep_seiza_inside_their_pools() {
     let metrics = tokio::task::spawn_blocking(move || {
         let store = RwLock::new(SpatialMetricsStore::default());
         let item = ScanWorkItem {
-            image_id: 1,
+            image_id: ImageId(1),
             filename: "mono.fits".into(),
             fits_path: scanned,
             source_generation: 0,

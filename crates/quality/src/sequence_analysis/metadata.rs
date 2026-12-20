@@ -3,6 +3,7 @@
 
 use super::stars::StarMeasure;
 use super::{ImageMetrics, PixelDomain};
+use psf_stacking::ids::ImageId;
 
 /// Parse image metrics from an AcquiredImage's metadata JSON.
 fn metadata_value_text(value: &serde_json::Value) -> Option<String> {
@@ -165,7 +166,7 @@ pub fn extract_light_metrics(image: &psf_stacking::models::AcquiredImage) -> Ima
 }
 
 pub fn extract_metrics_from_metadata(
-    image_id: i32,
+    image_id: ImageId,
     metadata_json: &str,
     acquired_date: Option<i64>,
 ) -> ImageMetrics {

@@ -11,6 +11,7 @@ use axum::{
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::{ApiResponse, Updated};
 use psf_stacking::db::Database;
+use psf_stacking::ids::{ProjectId, TargetId};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 /// `PUT /api/db/{db_id}/projects/{project_id}` — update scheduler fields.
 pub async fn update_project_route(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, ProjectId)>,
     Json(req): Json<UpdateProjectRequest>,
 ) -> Result<Json<ApiResponse<Updated>>, AppError> {
     crate::routes::scheduler::update_project(ctx, project_id, req)?;
@@ -101,7 +102,7 @@ pub async fn fill_guids_route(
 pub async fn update_target_route<H: crate::host::CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, target_id)): Path<(String, i32)>,
+    Path((_db_id, target_id)): Path<(String, TargetId)>,
     Json(req): Json<UpdateTargetRequest>,
 ) -> Result<Json<ApiResponse<TargetUpdated>>, AppError> {
     if req.name.is_none()
@@ -147,7 +148,7 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
         conn.query_row(
             "SELECT projectid FROM target WHERE Id = ?",
             [target_id],
-            |row| row.get::<_, i32>(0),
+            |row| row.get::<_, ProjectId>(0),
         )
         .optional()
         .map_err(AppError::db)?
@@ -203,7 +204,7 @@ pub struct TargetUpdated {
 pub async fn merge_project_route<H: crate::host::CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, ProjectId)>,
     Json(req): Json<MergeProjectRequest>,
 ) -> Result<Json<ApiResponse<MergeProjectResponse>>, AppError> {
     let (targets_moved, images_moved) = {
@@ -323,7 +324,7 @@ pub async fn list_projects(
 
 pub async fn list_targets(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, ProjectId)>,
 ) -> Result<Json<ApiResponse<Vec<TargetResponse>>>, AppError> {
     tracing::debug!("Listing targets for project {}", project_id);
 
@@ -349,7 +350,7 @@ pub async fn list_targets(
     }
 
     // Get file existence info from cache (may be stale, but that's okay)
-    let file_existence_map: HashMap<i32, bool> = {
+    let file_existence_map: HashMap<TargetId, bool> = {
         let cache = ctx.files().file_check_cache.read().unwrap();
         cache.targets_with_files.clone()
     };
@@ -403,7 +404,7 @@ pub async fn list_all_targets(
     // the first file scan runs. Navigation itself needs only the target table.
     crate::refresh::ensure_cache_available(&*ctx);
 
-    let (file_existence_map, cache_ready): (HashMap<i32, bool>, bool) = {
+    let (file_existence_map, cache_ready): (HashMap<TargetId, bool>, bool) = {
         let cache = ctx.files().file_check_cache.read().unwrap();
         (cache.targets_with_files.clone(), cache.has_initial_data)
     };
@@ -439,7 +440,7 @@ pub async fn list_all_targets(
 /// `with_frames` only those the file scan found frames for. A scheduler pull
 /// adds a project it changed to `scanned` as known but without files, so it
 /// stays in that list.
-fn listed_project(with_frames: bool, scanned: &HashMap<i32, bool>, id: i32) -> bool {
+fn listed_project(with_frames: bool, scanned: &HashMap<ProjectId, bool>, id: ProjectId) -> bool {
     !with_frames || scanned.contains_key(&id)
 }
 
@@ -449,13 +450,13 @@ mod listed_project_tests {
 
     #[test]
     fn every_project_is_listed_unless_frames_are_asked_for() {
-        let scanned = HashMap::from([(1, true), (2, false)]);
-        for id in [1, 2, 3] {
+        let scanned = HashMap::from([(ProjectId(1), true), (ProjectId(2), false)]);
+        for id in [1, 2, 3].map(ProjectId) {
             assert!(listed_project(false, &scanned, id));
         }
-        assert!(listed_project(true, &scanned, 1));
+        assert!(listed_project(true, &scanned, ProjectId(1)));
         // Known to a scheduler pull, though its files are not found yet.
-        assert!(listed_project(true, &scanned, 2));
-        assert!(!listed_project(true, &scanned, 3));
+        assert!(listed_project(true, &scanned, ProjectId(2)));
+        assert!(!listed_project(true, &scanned, ProjectId(3)));
     }
 }

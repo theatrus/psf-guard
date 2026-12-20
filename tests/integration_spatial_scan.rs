@@ -5,6 +5,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
+use psf_stacking::ids::ImageId;
 use rusqlite::Connection;
 use serde_json::Value;
 use std::sync::Arc;
@@ -145,7 +146,12 @@ async fn post_json(app: Router, uri: &str, body: &Value) -> (StatusCode, Value) 
     (status, serde_json::from_slice(&body).unwrap())
 }
 
-fn stored_entry(image_id: i32, filename: &str, dead: f64, bg_spread: f64) -> StoredSpatialMetrics {
+fn stored_entry(
+    image_id: ImageId,
+    filename: &str,
+    dead: f64,
+    bg_spread: f64,
+) -> StoredSpatialMetrics {
     let cells = 8 * 6;
     let dead_cells = (dead * cells as f64).round() as usize;
     let star_dead_cells: Vec<bool> = (0..cells).map(|cell| cell < dead_cells).collect();
@@ -225,8 +231,8 @@ async fn scoped_status_reports_new_and_outdated_quality_work() {
         let mut store = ctx.spatial_metrics.write().unwrap();
         for i in 0..3i32 {
             store.metrics.insert(
-                i + 1,
-                stored_entry(i + 1, &format!("frame_{i:04}.fits"), 0.02, 0.05),
+                ImageId(i + 1),
+                stored_entry(ImageId(i + 1), &format!("frame_{i:04}.fits"), 0.02, 0.05),
             );
         }
     }
@@ -238,7 +244,7 @@ async fn scoped_status_reports_new_and_outdated_quality_work() {
     {
         let ctx = state.get_database("test").unwrap();
         let mut store = ctx.spatial_metrics.write().unwrap();
-        store.metrics.get_mut(&2).unwrap().detector_version =
+        store.metrics.get_mut(&ImageId(2)).unwrap().detector_version =
             psf_guard_quality::spatial_scan::QUALITY_DETECTOR_VERSION.saturating_sub(1);
     }
 
@@ -435,8 +441,8 @@ async fn scanned_metrics_merge_into_sequence_analysis() {
                 8 => 0.35,
                 _ => 0.02,
             };
-            let entry = stored_entry(i + 1, &format!("frame_{:04}.fits", i), dead, 0.05);
-            store.metrics.insert(i + 1, entry);
+            let entry = stored_entry(ImageId(i + 1), &format!("frame_{:04}.fits", i), dead, 0.05);
+            store.metrics.insert(ImageId(i + 1), entry);
         }
     }
 
@@ -503,12 +509,13 @@ async fn legacy_detector_cache_keeps_scheduler_star_metrics() {
         let mut store = ctx.spatial_metrics.write().unwrap();
         for i in 0..10i32 {
             let dead = if matches!(i, 7 | 8) { 0.40 } else { 0.02 };
-            let mut entry = stored_entry(i + 1, &format!("frame_{:04}.fits", i), dead, 0.05);
+            let mut entry =
+                stored_entry(ImageId(i + 1), &format!("frame_{:04}.fits", i), dead, 0.05);
             entry.detector.clear();
             entry.detector_version = 0;
             entry.star_count = 1;
             entry.avg_hfr = 99.0;
-            store.metrics.insert(i + 1, entry);
+            store.metrics.insert(ImageId(i + 1), entry);
         }
     }
 
@@ -633,9 +640,10 @@ async fn stale_filename_entries_are_ignored() {
     {
         let ctx = state.get_database("test").unwrap();
         let mut store = ctx.spatial_metrics.write().unwrap();
-        store
-            .metrics
-            .insert(1, stored_entry(1, "old_name.fits", 0.9, 0.5));
+        store.metrics.insert(
+            ImageId(1),
+            stored_entry(ImageId(1), "old_name.fits", 0.9, 0.5),
+        );
     }
 
     let (status, json) = get_json(app, "/api/db/test/analysis/sequence?target_id=1").await;

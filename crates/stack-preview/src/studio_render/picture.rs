@@ -4,6 +4,7 @@
 
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -208,8 +209,8 @@ impl Output {
 pub(crate) struct Picture {
     pub id: String,
     pub name: String,
-    pub project_id: i32,
-    pub target_id: Option<i32>,
+    pub project_id: ProjectId,
+    pub target_id: Option<TargetId>,
     pub stacks: Vec<StackFingerprint>,
     /// The exports the project keeps of the picture, each with the
     /// revision it was made from.
@@ -332,7 +333,11 @@ pub(crate) fn resolve_stacks(
     // Each stack with whether it was made on a comet.
     let candidates: Vec<(&StackColorSource, bool)> = targets
         .iter()
-        .filter(|(target_id, _)| picture.target_id.is_none_or(|wanted| wanted == **target_id))
+        .filter(|(target_id, _)| {
+            picture
+                .target_id
+                .is_none_or(|wanted| StackTarget::from(wanted) == **target_id)
+        })
         .flat_map(|(_, target)| {
             target
                 .by_role

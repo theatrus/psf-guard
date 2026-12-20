@@ -10,6 +10,7 @@
 //! Star detection on a full-frame image takes seconds, which is why this is
 //! a scan-once-then-cache design rather than compute-on-request.
 
+use psf_stacking::ids::{ImageId, TargetId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -34,7 +35,7 @@ use crate::star_detection::{DetectionSettings, FrameFacts, FwhmEvidence};
 /// Persisted per-image spatial metrics.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredSpatialMetrics {
-    pub image_id: i32,
+    pub image_id: ImageId,
     /// Basename of the FITS file the metrics were computed from; a changed
     /// filename invalidates the entry.
     pub filename: String,
@@ -170,7 +171,7 @@ pub struct SpatialScanProgress {
     pub running: bool,
     /// `spatial`, `astrometry`, or `complete`.
     pub stage: String,
-    pub target_id: Option<i32>,
+    pub target_id: Option<TargetId>,
     pub filter_name: Option<String>,
     pub total: usize,
     pub processed: usize,
@@ -205,19 +206,19 @@ pub struct SpatialScanProgress {
 /// In-memory store + scan state for one database. Held on `DatabaseContext`.
 #[derive(Debug, Default)]
 pub struct SpatialMetricsStore {
-    pub metrics: HashMap<i32, StoredSpatialMetrics>,
+    pub metrics: HashMap<ImageId, StoredSpatialMetrics>,
     pub progress: SpatialScanProgress,
     loaded_from_disk: bool,
     /// Incremented when the source behind one scheduler row changes. A scan
     /// that began before an upload remap may finish, but cannot publish
     /// measurements from the old pixels afterward.
-    source_generations: HashMap<i32, u64>,
+    source_generations: HashMap<ImageId, u64>,
 }
 
 /// One unit of scan work, resolved from the DB before the blocking task runs.
 #[derive(Debug, Clone)]
 pub struct ScanWorkItem {
-    pub image_id: i32,
+    pub image_id: ImageId,
     pub filename: String,
     pub fits_path: PathBuf,
     pub source_generation: u64,
@@ -363,11 +364,7 @@ fn persist(store: &RwLock<SpatialMetricsStore>, cache_dir: &Path) {
     }
 }
 
-pub fn source_generation(
-    store: &RwLock<SpatialMetricsStore>,
-    image_id: psf_stacking::ids::ImageId,
-) -> u64 {
-    let image_id = image_id.get();
+pub fn source_generation(store: &RwLock<SpatialMetricsStore>, image_id: ImageId) -> u64 {
     store
         .read()
         .unwrap()
@@ -382,7 +379,7 @@ pub fn source_generation(
 pub fn invalidate_image_source(
     store: &RwLock<SpatialMetricsStore>,
     cache_dir: &Path,
-    image_id: i32,
+    image_id: ImageId,
 ) -> bool {
     ensure_loaded(store, cache_dir);
     {
@@ -418,7 +415,7 @@ pub const STAGE_PREPARING: &str = "preparing";
 /// progress follows it from the request on. Leaves a scan that runs alone.
 pub fn mark_preparing(
     store: &RwLock<SpatialMetricsStore>,
-    target_id: i32,
+    target_id: TargetId,
     filter_name: Option<String>,
     automatic: bool,
 ) {
@@ -432,7 +429,7 @@ pub fn mark_preparing(
 /// showed: the runner took it from the queue and gathers its frames now.
 pub fn begin_preparing(
     store: &RwLock<SpatialMetricsStore>,
-    target_id: i32,
+    target_id: TargetId,
     filter_name: Option<String>,
     automatic: bool,
 ) {
@@ -446,7 +443,7 @@ pub fn begin_preparing(
 
 fn preparing(
     s: &mut SpatialMetricsStore,
-    target_id: i32,
+    target_id: TargetId,
     filter_name: Option<String>,
     automatic: bool,
 ) {
@@ -465,7 +462,7 @@ fn preparing(
 /// database at a time, so this replaces a preparing scan's progress.
 pub fn begin_scan(
     store: &RwLock<SpatialMetricsStore>,
-    target_id: i32,
+    target_id: TargetId,
     filter_name: Option<String>,
     total: usize,
     skipped_cached: usize,
@@ -561,7 +558,7 @@ pub fn run_scan(
                 s.progress.spatial_processed += 1;
                 if !recorded {
                     tracing::info!(
-                        image_id = item.image_id,
+                        image_id = %item.image_id,
                         "Discarded quality metrics because the image source changed during the scan"
                     );
                 }
@@ -656,7 +653,7 @@ impl StoredSpatialMetrics {
 pub fn record_zero_points(
     store: &RwLock<SpatialMetricsStore>,
     cache_dir: &Path,
-    attempts: &[(i32, Option<crate::zero_point::ZeroPoint>)],
+    attempts: &[(ImageId, Option<crate::zero_point::ZeroPoint>)],
 ) {
     if attempts.is_empty() {
         return;
@@ -898,7 +895,7 @@ pub fn star_metrics_metadata_patch(
 /// Look up a cached entry that is still valid for the given filename.
 pub fn valid_entry(
     store: &RwLock<SpatialMetricsStore>,
-    image_id: i32,
+    image_id: ImageId,
     filename: &str,
 ) -> Option<StoredSpatialMetrics> {
     let s = store.read().unwrap();
@@ -913,7 +910,7 @@ pub fn valid_entry(
 /// that case a previously mapped entry must not be reused.
 pub fn valid_entry_for_source(
     store: &RwLock<SpatialMetricsStore>,
-    image_id: i32,
+    image_id: ImageId,
     filename: &str,
     mapped_source_revision: Option<&str>,
 ) -> Option<StoredSpatialMetrics> {
@@ -933,7 +930,7 @@ pub fn valid_entry_for_source(
 /// detector (see [`detection_is_current`]).
 pub fn valid_quality_entry(
     store: &RwLock<SpatialMetricsStore>,
-    image_id: i32,
+    image_id: ImageId,
     filename: &str,
     fwhm: FwhmEvidence,
 ) -> Option<StoredSpatialMetrics> {
@@ -943,7 +940,7 @@ pub fn valid_quality_entry(
 
 pub fn valid_quality_entry_for_source(
     store: &RwLock<SpatialMetricsStore>,
-    image_id: i32,
+    image_id: ImageId,
     filename: &str,
     mapped_source_revision: Option<&str>,
     fwhm: FwhmEvidence,
@@ -1006,6 +1003,7 @@ pub type SharedSpatialStore = Arc<RwLock<SpatialMetricsStore>>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_stacking::ids::ProjectId;
 
     /// A mono 16-bit FITS of a noisy sky with Gaussian stars, as a camera
     /// writes it (BZERO 32768). Returns the path and where the data starts.
@@ -1061,9 +1059,9 @@ mod tests {
             ],
         );
         let image = psf_stacking::models::AcquiredImage {
-            id: 1,
-            project_id: 1,
-            target_id: 1,
+            id: ImageId(1),
+            project_id: ProjectId(1),
+            target_id: TargetId(1),
             acquired_date: Some(1_790_000_000),
             filter_name: "L".into(),
             grading_status: 0,
@@ -1211,7 +1209,7 @@ mod tests {
 
     fn item(path: &Path) -> ScanWorkItem {
         ScanWorkItem {
-            image_id: 1,
+            image_id: ImageId(1),
             filename: path.file_name().unwrap().to_string_lossy().into_owned(),
             fits_path: path.to_path_buf(),
             source_generation: 0,
@@ -1438,7 +1436,7 @@ mod tests {
 
     #[test]
     fn signal_to_noise_follows_the_zero_point_and_the_sky() {
-        let mut frame = entry(1, "a.fits");
+        let mut frame = entry(ImageId(1), "a.fits");
         assert_eq!(frame.signal_to_noise(), None);
         frame.zero_point = Some(crate::zero_point::ZeroPoint {
             magnitude: 20.0,
@@ -1462,7 +1460,7 @@ mod tests {
 
     #[test]
     fn a_scan_that_found_no_stars_yields_to_the_capture_softwares_count() {
-        let mut frame = entry(1, "light.fits");
+        let mut frame = entry(ImageId(1), "light.fits");
         frame.detector = QUALITY_DETECTOR.into();
         frame.detector_version = QUALITY_DETECTOR_VERSION;
         frame.star_count = 0;
@@ -1471,7 +1469,7 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.68}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1487,7 +1485,7 @@ mod tests {
 
     #[test]
     fn hocusfocus_stands_in_where_fast_found_no_stars() {
-        let mut frame = entry(1, "light.fits");
+        let mut frame = entry(ImageId(1), "light.fits");
         frame.detector = FALLBACK_DETECTOR.into();
         frame.detector_version = QUALITY_DETECTOR_VERSION;
         frame.star_count = 68;
@@ -1513,7 +1511,7 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.68}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1538,7 +1536,7 @@ mod tests {
     /// A complete entry measured by N.I.N.A.'s detector on a 3.2 frame of
     /// rig `rig`, with the default settings.
     fn measured_on_rig(filename: &str) -> StoredSpatialMetrics {
-        let mut frame = entry(1, filename);
+        let mut frame = entry(ImageId(1), filename);
         frame.detector = QUALITY_DETECTOR.into();
         frame.detector_version = QUALITY_DETECTOR_VERSION;
         frame.frame = FrameFacts {
@@ -1668,7 +1666,7 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.98,"FWHM":3.4}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1685,14 +1683,14 @@ mod tests {
         // detector: the stored stars are not compared.
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.98,"FWHM":"NaN"}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(ImageId(1), metadata, None);
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
         assert_eq!(metrics.scan_stars, None);
     }
 
     #[test]
     fn a_scan_count_is_kept_apart_from_the_catalog_count() {
-        let mut frame = entry(1, "light.fits");
+        let mut frame = entry(ImageId(1), "light.fits");
         frame.detector = QUALITY_DETECTOR.into();
         frame.detector_version = QUALITY_DETECTOR_VERSION;
         frame.star_count = 600;
@@ -1700,7 +1698,7 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":260,"HFR":1.9}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1716,14 +1714,14 @@ mod tests {
 
     #[test]
     fn a_catalog_zero_yields_to_a_scan_that_found_stars() {
-        let mut frame = entry(1, "light.fits");
+        let mut frame = entry(ImageId(1), "light.fits");
         frame.detector = QUALITY_DETECTOR.into();
         frame.detector_version = QUALITY_DETECTOR_VERSION;
         frame.star_count = 450;
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":0}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(1, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(ImageId(1), metadata, None);
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1764,7 +1762,7 @@ mod tests {
 
     #[test]
     fn scan_signal_to_noise_fills_the_scoring_dimension() {
-        let mut frame = entry(7, "light.fits");
+        let mut frame = entry(ImageId(7), "light.fits");
         frame.sky_noise_adu = Some(10.0);
         frame.zero_point = Some(crate::zero_point::ZeroPoint {
             magnitude: 20.0,
@@ -1775,14 +1773,14 @@ mod tests {
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"C:\\data\\light.fits"}"#;
         let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(7, metadata, None);
+            crate::sequence_analysis::extract_metrics_from_metadata(ImageId(7), metadata, None);
         assert_eq!(metrics.snr, None);
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
         assert_eq!(metrics.snr, Some(1.0e7));
 
         // A value the capture software recorded wins.
         let mut recorded = crate::sequence_analysis::extract_metrics_from_metadata(
-            7,
+            ImageId(7),
             r#"{"FileName":"light.fits","SNR":42.0}"#,
             None,
         );
@@ -1792,7 +1790,7 @@ mod tests {
 
     #[test]
     fn a_zero_point_is_attempted_once_per_algorithm_version() {
-        let mut frame = entry(1, "a.fits");
+        let mut frame = entry(ImageId(1), "a.fits");
         assert!(!frame.wants_zero_point(), "nothing measured");
         frame.catalog.stars.push(crate::photometry::CatalogStar {
             x: 1.0,
@@ -1803,13 +1801,13 @@ mod tests {
         assert!(frame.wants_zero_point());
         let store = store_with(vec![frame]);
         let cache = tempfile::tempdir().unwrap();
-        record_zero_points(&store, cache.path(), &[(1, None)]);
-        let after = store.read().unwrap().metrics[&1].clone();
+        record_zero_points(&store, cache.path(), &[(ImageId(1), None)]);
+        let after = store.read().unwrap().metrics[&ImageId(1)].clone();
         assert!(!after.wants_zero_point(), "a failed attempt is remembered");
         assert_eq!(after.zero_point, None);
     }
 
-    fn entry(image_id: i32, filename: &str) -> StoredSpatialMetrics {
+    fn entry(image_id: ImageId, filename: &str) -> StoredSpatialMetrics {
         StoredSpatialMetrics {
             image_id,
             filename: filename.to_string(),
@@ -1845,39 +1843,47 @@ mod tests {
 
     #[test]
     fn valid_entry_requires_matching_filename() {
-        let store = store_with(vec![entry(1, "a.fits")]);
-        assert!(valid_entry(&store, 1, "a.fits").is_some());
-        assert!(valid_entry(&store, 1, "renamed.fits").is_none());
-        assert!(valid_entry(&store, 2, "a.fits").is_none());
+        let store = store_with(vec![entry(ImageId(1), "a.fits")]);
+        assert!(valid_entry(&store, ImageId(1), "a.fits").is_some());
+        assert!(valid_entry(&store, ImageId(1), "renamed.fits").is_none());
+        assert!(valid_entry(&store, ImageId(2), "a.fits").is_none());
     }
 
     #[test]
     fn complete_quality_entry_requires_current_photometry_inputs() {
-        let legacy = entry(1, "legacy.fits");
-        let mut current = entry(2, "current.fits");
+        let legacy = entry(ImageId(1), "legacy.fits");
+        let mut current = entry(ImageId(2), "current.fits");
         current.detector = QUALITY_DETECTOR.to_string();
         current.detector_version = QUALITY_DETECTOR_VERSION;
         current.width = 6248;
         current.height = 4176;
         current.star_cell_counts = vec![0.0; 48];
         current.bg_cell_medians = vec![1000.0; 48];
-        let mut dimensions_only = entry(3, "dimensions-only.fits");
+        let mut dimensions_only = entry(ImageId(3), "dimensions-only.fits");
         dimensions_only.detector = QUALITY_DETECTOR.to_string();
         dimensions_only.detector_version = QUALITY_DETECTOR_VERSION;
         dimensions_only.width = 6248;
         dimensions_only.height = 4176;
         let store = store_with(vec![legacy, current, dimensions_only]);
 
-        assert!(valid_quality_entry(&store, 1, "legacy.fits", FwhmEvidence::Absent).is_none());
-        assert!(valid_quality_entry(&store, 2, "current.fits", FwhmEvidence::Absent).is_some());
         assert!(
-            valid_quality_entry(&store, 3, "dimensions-only.fits", FwhmEvidence::Absent).is_none()
+            valid_quality_entry(&store, ImageId(1), "legacy.fits", FwhmEvidence::Absent).is_none()
         );
+        assert!(
+            valid_quality_entry(&store, ImageId(2), "current.fits", FwhmEvidence::Absent).is_some()
+        );
+        assert!(valid_quality_entry(
+            &store,
+            ImageId(3),
+            "dimensions-only.fits",
+            FwhmEvidence::Absent
+        )
+        .is_none());
     }
 
     #[test]
     fn complete_quality_entry_rejects_other_detector_versions() {
-        let mut old = entry(1, "old.fits");
+        let mut old = entry(ImageId(1), "old.fits");
         old.detector = QUALITY_DETECTOR.to_string();
         old.detector_version = QUALITY_DETECTOR_VERSION.saturating_sub(1);
         old.width = 6248;
@@ -1886,20 +1892,22 @@ mod tests {
         old.bg_cell_medians = vec![1000.0; 48];
 
         let store = store_with(vec![old]);
-        assert!(valid_quality_entry(&store, 1, "old.fits", FwhmEvidence::Absent).is_none());
+        assert!(
+            valid_quality_entry(&store, ImageId(1), "old.fits", FwhmEvidence::Absent).is_none()
+        );
     }
 
     #[test]
     fn a_queued_scan_shows_as_preparing_until_it_begins() {
         let store = store_with(vec![]);
-        mark_preparing(&store, 5, None, false);
+        mark_preparing(&store, TargetId(5), None, false);
         let (progress, _) = progress_snapshot(&store);
         assert!(progress.running);
         assert_eq!(progress.stage, STAGE_PREPARING);
         // Another queued scan leaves the first one's progress alone.
-        mark_preparing(&store, 6, None, true);
-        assert_eq!(progress_snapshot(&store).0.target_id, Some(5));
-        begin_scan(&store, 5, None, 10, 2, false);
+        mark_preparing(&store, TargetId(6), None, true);
+        assert_eq!(progress_snapshot(&store).0.target_id, Some(TargetId(5)));
+        begin_scan(&store, TargetId(5), None, 10, 2, false);
         let (progress, _) = progress_snapshot(&store);
         assert_eq!(progress.stage, "spatial");
         assert_eq!(progress.total, 10);
@@ -1909,7 +1917,7 @@ mod tests {
         end_preparing(&store);
         assert!(progress_snapshot(&store).0.running);
         finalize_scan(&store);
-        mark_preparing(&store, 7, None, false);
+        mark_preparing(&store, TargetId(7), None, false);
         end_preparing(&store);
         assert!(!progress_snapshot(&store).0.running);
     }
@@ -1923,7 +1931,7 @@ mod tests {
             None,
             "no scan runs to wait"
         );
-        begin_scan(&store, 5, None, 10, 0, true);
+        begin_scan(&store, TargetId(5), None, 10, 0, true);
         set_waiting_for(&store, Some("a stack build"));
         let (progress, _) = progress_snapshot(&store);
         assert!(progress.automatic);
@@ -2000,13 +2008,16 @@ mod tests {
     #[test]
     fn persistence_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let store = store_with(vec![entry(1, "a.fits"), entry(2, "b.fits")]);
+        let store = store_with(vec![
+            entry(ImageId(1), "a.fits"),
+            entry(ImageId(2), "b.fits"),
+        ]);
         persist(&store, dir.path());
 
         let fresh = RwLock::new(SpatialMetricsStore::default());
         ensure_loaded(&fresh, dir.path());
-        assert!(valid_entry(&fresh, 1, "a.fits").is_some());
-        assert!(valid_entry(&fresh, 2, "b.fits").is_some());
+        assert!(valid_entry(&fresh, ImageId(1), "a.fits").is_some());
+        assert!(valid_entry(&fresh, ImageId(2), "b.fits").is_some());
         // Loading is idempotent and tolerant of a missing file.
         ensure_loaded(&fresh, dir.path());
         let missing = RwLock::new(SpatialMetricsStore::default());
@@ -2017,14 +2028,14 @@ mod tests {
     #[test]
     fn source_invalidation_removes_metrics_and_discards_in_flight_results() {
         let directory = tempfile::tempdir().unwrap();
-        let mut old_entry = entry(7, "old.fits");
+        let mut old_entry = entry(ImageId(7), "old.fits");
         old_entry.source_revision = Some("mapping-old".into());
         let store = store_with(vec![old_entry.clone()]);
         let item = ScanWorkItem {
-            image_id: 7,
+            image_id: ImageId(7),
             filename: "old.fits".into(),
             fits_path: directory.path().join("old.fits"),
-            source_generation: source_generation(&store, psf_stacking::ids::ImageId(7)),
+            source_generation: source_generation(&store, ImageId(7)),
             source_revision: Some("mapping-old".into()),
             light_path: None,
             profile_id: None,
@@ -2032,30 +2043,34 @@ mod tests {
             fwhm: FwhmEvidence::Absent,
         };
 
-        assert!(invalidate_image_source(&store, directory.path(), 7));
-        assert!(!store.read().unwrap().metrics.contains_key(&7));
+        assert!(invalidate_image_source(
+            &store,
+            directory.path(),
+            ImageId(7)
+        ));
+        assert!(!store.read().unwrap().metrics.contains_key(&ImageId(7)));
         assert!(!record_scan_entry_if_current(
             &store,
             &item,
             old_entry.clone()
         ));
-        assert_eq!(source_generation(&store, psf_stacking::ids::ImageId(7)), 1);
+        assert_eq!(source_generation(&store, ImageId(7)), 1);
         persist(&store_with(vec![old_entry]), directory.path());
         let restarted = RwLock::new(SpatialMetricsStore::default());
         ensure_loaded(&restarted, directory.path());
         assert!(valid_quality_entry_for_source(
             &restarted,
-            7,
+            ImageId(7),
             "old.fits",
             Some("mapping-new"),
             FwhmEvidence::Absent
         )
         .is_none());
 
-        let mut current_entry = entry(7, "old.fits");
+        let mut current_entry = entry(ImageId(7), "old.fits");
         current_entry.source_revision = Some("mapping-new".into());
         let current_item = ScanWorkItem {
-            source_generation: source_generation(&store, psf_stacking::ids::ImageId(7)),
+            source_generation: source_generation(&store, ImageId(7)),
             source_revision: Some("mapping-new".into()),
             ..item
         };
@@ -2067,6 +2082,6 @@ mod tests {
         persist(&store, directory.path());
         let restarted = RwLock::new(SpatialMetricsStore::default());
         ensure_loaded(&restarted, directory.path());
-        assert!(restarted.read().unwrap().metrics.contains_key(&7));
+        assert!(restarted.read().unwrap().metrics.contains_key(&ImageId(7)));
     }
 }

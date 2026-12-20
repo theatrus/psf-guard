@@ -111,6 +111,7 @@ fn a_record_without_an_exposure_reads_as_zero() {
 use super::*;
 use crate::test_host::TestCatalog;
 use crate::test_host::TestHost;
+use psf_stacking::ids::{ImageId, ProjectId, StackTarget, TargetId};
 use psf_stacking::stacking::{StackWeighting, SOURCE_ORIENTATION_NAME};
 
 #[test]
@@ -159,10 +160,11 @@ fn sky_orientation() -> StackSkyOrientation {
 }
 
 fn ready_group(target_id: i32, filter_name: &str, image_id: i32) -> StackGroupStatus {
+    let image_id = ImageId(image_id);
     StackGroupStatus {
         comet: None,
         index: 0,
-        target_id,
+        target_id: StackTarget(target_id),
         target_name: format!("Target {target_id}"),
         filter_name: filter_name.into(),
         exposure_group: None,
@@ -214,7 +216,7 @@ fn a_reply_leaves_out_each_frames_mapping() {
             disposition: "integrated".into(),
             reason: None,
             registered_mapping: Some(seiza_stacking::RegisteredFrameMapping::identity(&pixels)),
-            ..excluded_decision_for(11 + index, String::new())
+            ..excluded_decision_for(ImageId(11 + index), String::new())
         })
         .collect();
     let job = completed_job("job-a", vec![group]);
@@ -238,7 +240,7 @@ fn completed_job(job_id: &str, groups: Vec<StackGroupStatus>) -> StackPreviewJob
         schema_version: 2,
         job_id: job_id.into(),
         database_id: "db-test".into(),
-        project_id: 7,
+        project_id: ProjectId(7),
         state: StackJobState::Completed,
         accepted_only: false,
         created_unix_seconds: 100,
@@ -279,7 +281,8 @@ fn latest_exposure_groups_are_independent_and_replace_only_their_own_family() {
     .unwrap();
     persist_latest_groups(cache.path(), &completed_job("second", vec![short])).unwrap();
     let latest: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), 7)).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), ProjectId(7))).unwrap())
+            .unwrap();
     assert_eq!(latest.groups.len(), 2);
     assert_eq!(
         latest
@@ -310,19 +313,22 @@ fn latest_group_must_match_the_current_project_setting_and_every_input() {
             split_exposure_groups: true,
             process_folder: None,
         },
-        by_image: HashMap::from([(1, short.clone()), (2, exposure_group("long", 300.0))]),
+        by_image: HashMap::from([
+            (ImageId(1), short.clone()),
+            (ImageId(2), exposure_group("long", 300.0)),
+        ]),
     };
     let mut group = ready_group(42, "Ha", 1);
     assert!(!group_matches_project_exposures(&group, &current));
     group.exposure_group = Some(short);
     assert!(group_matches_project_exposures(&group, &current));
     group.input_images.push(StackInputImage {
-        image_id: 2,
+        image_id: ImageId(2),
         grading_status: 1,
     });
     assert!(!group_matches_project_exposures(&group, &current));
     group.input_images.pop();
-    current.by_image.remove(&1);
+    current.by_image.remove(&ImageId(1));
     assert!(!group_matches_project_exposures(&group, &current));
     current.settings.split_exposure_groups = false;
     assert!(!group_matches_project_exposures(&group, &current));
@@ -358,7 +364,10 @@ fn successful_split_publish_retires_only_obsolete_split_families() {
             split_exposure_groups: true,
             process_folder: None,
         },
-        by_image: HashMap::from([(1, short.clone()), (2, exposure_group("long", 300.0))]),
+        by_image: HashMap::from([
+            (ImageId(1), short.clone()),
+            (ImageId(2), exposure_group("long", 300.0)),
+        ]),
     };
     let mut replacement = ready_group(42, "Ha", 1);
     replacement.exposure_group = Some(short);
@@ -377,7 +386,8 @@ fn successful_split_publish_retires_only_obsolete_split_families() {
     )
     .unwrap();
     let latest: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), 7)).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), ProjectId(7))).unwrap())
+            .unwrap();
     let keys: HashSet<_> = latest
         .groups
         .iter()
@@ -409,8 +419,20 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
         )
         .unwrap()
     };
-    let full = prepare_job(&ctx.stack_catalog(), 1, &request(vec![1, 2, 3, 4]), None).unwrap();
-    let subset = prepare_job(&ctx.stack_catalog(), 1, &request(vec![2, 4]), None).unwrap();
+    let full = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request(vec![1, 2, 3, 4]),
+        None,
+    )
+    .unwrap();
+    let subset = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request(vec![2, 4]),
+        None,
+    )
+    .unwrap();
     assert_eq!(full.public.groups.len(), 2);
     assert_eq!(subset.public.groups.len(), 2);
     for group in &subset.public.groups {
@@ -434,7 +456,13 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
             )
             .unwrap();
     }
-    let unsplit = prepare_job(&ctx.stack_catalog(), 1, &request(vec![2, 4]), None).unwrap();
+    let unsplit = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request(vec![2, 4]),
+        None,
+    )
+    .unwrap();
     assert_eq!(unsplit.public.groups.len(), 1);
     assert!(unsplit.public.groups[0].exposure_group.is_none());
     assert_ne!(unsplit.public.job_id, subset.public.job_id);
@@ -528,7 +556,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     };
 
     // Off unless a person turns it on: every light stacks.
-    let kept = prepare_job(&ctx.stack_catalog(), 1, &request("auto"), None).unwrap();
+    let kept = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request("auto"), None).unwrap();
     assert_eq!(kept.public.groups[0].eligible_frames, 3);
     assert_eq!(kept.public.groups[0].calibration_excluded, 0);
 
@@ -540,7 +568,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     }
     let _restore = Restore;
     psf_stacking::calibration::configure_exclude_uncalibrated(true);
-    let auto = prepare_job(&ctx.stack_catalog(), 1, &request("auto"), None).unwrap();
+    let auto = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request("auto"), None).unwrap();
     assert_ne!(auto.public.job_id, kept.public.job_id);
     let group = &auto.public.groups[0];
     assert_eq!(group.eligible_frames, 2);
@@ -557,7 +585,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     );
 
     // With calibration off nothing is missing, and the job differs.
-    let off = prepare_job(&ctx.stack_catalog(), 1, &request("off"), None).unwrap();
+    let off = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request("off"), None).unwrap();
     assert_eq!(off.public.groups[0].eligible_frames, 3);
     assert_eq!(off.public.groups[0].calibration_excluded, 0);
     assert_ne!(off.public.job_id, auto.public.job_id);
@@ -584,11 +612,11 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     let request: StackPreviewRequest =
         serde_json::from_value(serde_json::json!({"image_ids":[1, 2, 3, 4],"calibration":"off"}))
             .unwrap();
-    let whole = prepare_job(&ctx.stack_catalog(), 1, &request, None).unwrap();
+    let whole = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None).unwrap();
     // With no exposure recorded, the project's exposure split still
     // names the group.
     let oiii = StackChannelKey {
-        target_id: 1,
+        target_id: StackTarget(1),
         filter_name: "OIII".into(),
         exposure_group_key: whole.public.groups[1]
             .exposure_group
@@ -597,8 +625,8 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     };
     let mut alone = request.clone();
     alone.channel = Some(oiii.clone());
-    let first = prepare_job(&ctx.stack_catalog(), 1, &alone, None).unwrap();
-    let again = prepare_job(&ctx.stack_catalog(), 1, &alone, None).unwrap();
+    let first = prepare_job(&ctx.stack_catalog(), ProjectId(1), &alone, None).unwrap();
+    let again = prepare_job(&ctx.stack_catalog(), ProjectId(1), &alone, None).unwrap();
     assert_eq!(first.public.groups.len(), 1);
     assert_eq!(first.public.groups[0].filter_name, "OIII");
     assert_eq!(first.public.groups[0].index, 0);
@@ -611,7 +639,7 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     // No frame has a file, so the split has nothing to queue: both
     // channels come back together as one build that settles at once,
     // the same build the single route makes for their images.
-    let split = prepare_channels(&ctx.stack_catalog(), 1, &request, None, None).unwrap();
+    let split = prepare_channels(&ctx.stack_catalog(), ProjectId(1), &request, None, None).unwrap();
     assert_eq!(split.len(), 1);
     assert_eq!(split[0].1.public.groups.len(), 2);
     assert!(split[0]
@@ -625,7 +653,7 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     // as itself.
     let named = prepare_channels(
         &ctx.stack_catalog(),
-        1,
+        ProjectId(1),
         &request,
         Some(std::slice::from_ref(&oiii)),
         None,
@@ -676,7 +704,7 @@ fn a_queue_entry_names_the_target_it_works_on() {
     running.state = StackGroupState::Running;
     let mut job = completed_job("targets", vec![ready_group(9, "R", 1), running]);
     job.state = StackJobState::Running;
-    assert_eq!(mono_activity(&job).target_id, Some(42));
+    assert_eq!(mono_activity(&job).target_id, Some(StackTarget(42)));
 
     // Nothing in flight: the job's target, when it has only one.
     job.groups[1].state = StackGroupState::Ready;
@@ -685,7 +713,7 @@ fn a_queue_entry_names_the_target_it_works_on() {
         "single",
         vec![ready_group(9, "R", 1), ready_group(9, "G", 2)],
     );
-    assert_eq!(mono_activity(&single).target_id, Some(9));
+    assert_eq!(mono_activity(&single).target_id, Some(StackTarget(9)));
 }
 
 #[test]
@@ -776,16 +804,20 @@ fn color_waits_while_another_build_still_stacks_the_target() {
     assert!(manager.insert(completed_job("done-green", vec![ready_group(42, "G", 0)])));
 
     let database = "db-test";
-    let still = |target| manager.target_still_building(database, 7, target, "done-green");
-    assert!(still(42), "R is still waiting to stack for target 42");
-    assert!(!still(43), "nothing waits for another target");
+    let still =
+        |target| manager.target_still_building(database, ProjectId(7), target, "done-green");
+    assert!(
+        still(StackTarget(42)),
+        "R is still waiting to stack for target 42"
+    );
+    assert!(!still(StackTarget(43)), "nothing waits for another target");
     // The waiting build itself does not hold its own color back.
-    assert!(!manager.target_still_building(database, 7, 42, "waiting-red"));
+    assert!(!manager.target_still_building(database, ProjectId(7), StackTarget(42), "waiting-red"));
     manager.update("waiting-red", |job| {
         job.state = StackJobState::Completed;
         job.groups[0].state = StackGroupState::Ready;
     });
-    assert!(!still(42));
+    assert!(!still(StackTarget(42)));
 }
 
 #[test]
@@ -856,9 +888,9 @@ fn a_server_stop_keeps_its_builds_without_counting_a_cut_off() {
     };
     let manager = StackPreviewManager::<TestHost>::new();
     for (job_id, project_id, state) in [
-        ("running", 1, StackJobState::Running),
-        ("waiting", 2, StackJobState::Queued),
-        ("finishing", 3, StackJobState::Running),
+        ("running", ProjectId(1), StackJobState::Running),
+        ("waiting", ProjectId(2), StackJobState::Queued),
+        ("finishing", ProjectId(3), StackJobState::Running),
     ] {
         let mut job = completed_job(job_id, vec![]);
         job.project_id = project_id;
@@ -881,7 +913,11 @@ fn a_server_stop_keeps_its_builds_without_counting_a_cut_off() {
     // Killed now, the builds still running would count as cut off.
     assert_eq!(
         manager.journal_entries(),
-        vec![origin(3, true), origin(1, true), origin(2, false)]
+        vec![
+            origin(ProjectId(3), true),
+            origin(ProjectId(1), true),
+            origin(ProjectId(2), false)
+        ]
     );
 
     // One stops at its checkpoint, one leaves the line, and one was
@@ -897,7 +933,7 @@ fn a_server_stop_keeps_its_builds_without_counting_a_cut_off() {
     }
     assert_eq!(
         manager.journal_entries(),
-        vec![origin(1, false), origin(2, false)],
+        vec![origin(ProjectId(1), false), origin(ProjectId(2), false)],
         "the stopped builds come back in order, not counted as cut off"
     );
 }
@@ -1000,7 +1036,7 @@ fn active_reports_running_jobs_and_hides_finished_ones() {
     assert_eq!(entry.kind, StackActivityKind::Mono);
     assert_eq!(entry.job_id, "running");
     assert_eq!(entry.database_id, "db-test");
-    assert_eq!(entry.project_id, 7);
+    assert_eq!(entry.project_id, ProjectId(7));
     assert_eq!(entry.label, "Target 42 · Ha +1 more");
     assert_eq!(entry.detail, "Registering frames");
     // Each channel weighs its calibration and its two frames; the running
@@ -1032,9 +1068,9 @@ fn active_counts_ready_groups_as_finished_frames() {
 
 #[test]
 fn stack_quality_prefers_comparable_target_filter_scores() {
-    let mut session_one = fallback_quality(1);
+    let mut session_one = fallback_quality(ImageId(1));
     session_one.quality_score = 1.0;
-    let mut session_two = fallback_quality(2);
+    let mut session_two = fallback_quality(ImageId(2));
     session_two.quality_score = 1.0;
     let mut rollup_two = session_two.clone();
     rollup_two.quality_score = 0.2;
@@ -1045,17 +1081,17 @@ fn stack_quality_prefers_comparable_target_filter_scores() {
         .iter()
         .map(|image| (image.image_id, image.quality_score))
         .collect::<HashMap<_, _>>();
-    assert_eq!(by_id.get(&1), Some(&1.0));
-    assert_eq!(by_id.get(&2), Some(&0.2));
-    assert_eq!(merged[0].image_id, 1);
-    assert_eq!(merged[1].image_id, 2);
+    assert_eq!(by_id.get(&ImageId(1)), Some(&1.0));
+    assert_eq!(by_id.get(&ImageId(2)), Some(&0.2));
+    assert_eq!(merged[0].image_id, ImageId(1));
+    assert_eq!(merged[1].image_id, ImageId(2));
 }
 
 #[test]
 fn request_requires_unique_pair_or_more() {
     assert!(validate_request(&StackPreviewRequest {
         mosaic: false,
-        image_ids: vec![1],
+        image_ids: vec![ImageId(1)],
         accepted_only: false,
         force: false,
         north_up: false,
@@ -1070,7 +1106,7 @@ fn request_requires_unique_pair_or_more() {
     .is_err());
     assert!(validate_request(&StackPreviewRequest {
         mosaic: false,
-        image_ids: vec![1, 1],
+        image_ids: vec![ImageId(1), ImageId(1)],
         accepted_only: false,
         force: false,
         north_up: false,
@@ -1085,7 +1121,7 @@ fn request_requires_unique_pair_or_more() {
     .is_err());
     assert!(validate_request(&StackPreviewRequest {
         mosaic: false,
-        image_ids: vec![1, 2],
+        image_ids: vec![ImageId(1), ImageId(2)],
         accepted_only: false,
         force: false,
         north_up: false,
@@ -1105,7 +1141,7 @@ fn a_channel_override_wins_over_the_request_mode() {
     use psf_stacking::calibration::CalibrationMode;
     let mut request = StackPreviewRequest {
         mosaic: false,
-        image_ids: vec![1, 2],
+        image_ids: vec![ImageId(1), ImageId(2)],
         accepted_only: false,
         force: false,
         north_up: false,
@@ -1114,7 +1150,7 @@ fn a_channel_override_wins_over_the_request_mode() {
         scoring: Default::default(),
         method: Default::default(),
         calibration_overrides: vec![CalibrationOverride {
-            target_id: 7,
+            target_id: StackTarget(7),
             filter_name: "Ha".into(),
             exposure_group_key: None,
             calibration: CalibrationMode::Off,
@@ -1122,30 +1158,33 @@ fn a_channel_override_wins_over_the_request_mode() {
         color_defaults: None,
         channel: None,
     };
-    assert_eq!(request.calibration_for(7, "Ha", None), CalibrationMode::Off);
     assert_eq!(
-        request.calibration_for(7, "OIII", None),
+        request.calibration_for(StackTarget(7), "Ha", None),
+        CalibrationMode::Off
+    );
+    assert_eq!(
+        request.calibration_for(StackTarget(7), "OIII", None),
         CalibrationMode::Auto
     );
     assert_eq!(
-        request.calibration_for(8, "Ha", None),
+        request.calibration_for(StackTarget(8), "Ha", None),
         CalibrationMode::Auto
     );
     assert_eq!(
-        request.calibration_for(7, "Ha", Some("short")),
+        request.calibration_for(StackTarget(7), "Ha", Some("short")),
         CalibrationMode::Auto
     );
     request.calibration_overrides[0].exposure_group_key = Some("short".into());
     assert_eq!(
-        request.calibration_for(7, "Ha", Some("short")),
+        request.calibration_for(StackTarget(7), "Ha", Some("short")),
         CalibrationMode::Off
     );
     assert_eq!(
-        request.calibration_for(7, "Ha", Some("long")),
+        request.calibration_for(StackTarget(7), "Ha", Some("long")),
         CalibrationMode::Auto
     );
     assert_eq!(
-        request.calibration_for(7, "Ha", None),
+        request.calibration_for(StackTarget(7), "Ha", None),
         CalibrationMode::Auto
     );
 }
@@ -1165,7 +1204,7 @@ fn artifact_paths_are_namespaced_by_job_and_group() {
         PathBuf::from("/cache/db/stack-previews/abc/group-2.fits")
     );
     assert_eq!(
-        latest_path(FsPath::new("/cache/db"), 7),
+        latest_path(FsPath::new("/cache/db"), ProjectId(7)),
         PathBuf::from("/cache/db/stack-previews/latest-project-7.json")
     );
 }
@@ -1216,7 +1255,7 @@ fn saved_mosaic_curves_do_not_keep_same_field_forecasts_in_client_replies() {
     mosaic.snr = Some(curve.clone());
     mosaic.snr_url = Some("/curve?v=before".into());
     let mut ordinary = mosaic.clone();
-    ordinary.target_id = 1;
+    ordinary.target_id = StackTarget(1);
     mosaic.strip_for_client();
     let corrected = mosaic.snr.as_ref().unwrap();
     assert!(corrected.mosaic);
@@ -1346,7 +1385,7 @@ fn a_channel_whose_frames_are_now_rejected_loses_its_card() {
         ..ready_group(10, filter_name, 4)
     };
     let filters = || {
-        let bytes = std::fs::read(latest_path(cache.path(), 7)).unwrap();
+        let bytes = std::fs::read(latest_path(cache.path(), ProjectId(7))).unwrap();
         let latest: LatestStackPreviews = serde_json::from_slice(&bytes).unwrap();
         latest
             .groups
@@ -1383,16 +1422,18 @@ fn a_channel_whose_frames_are_now_rejected_loses_its_card() {
     // An automatic refresh finds the channel skipped again and leaves
     // the index as it is.
     let mut index: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), 7)).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), ProjectId(7))).unwrap())
+            .unwrap();
     index.updated_unix_seconds = 1;
     std::fs::write(
-        latest_path(cache.path(), 7),
+        latest_path(cache.path(), ProjectId(7)),
         serde_json::to_vec(&index).unwrap(),
     )
     .unwrap();
     persist_latest_groups(cache.path(), &completed_job("again", vec![skipped("SII")])).unwrap();
     let after: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), 7)).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), ProjectId(7))).unwrap())
+            .unwrap();
     assert_eq!(after.updated_unix_seconds, 1, "nothing was written");
 }
 
@@ -1415,7 +1456,7 @@ fn latest_index_replaces_only_the_rebuilt_channel() {
     };
     persist_latest_groups(cache.path(), &second).unwrap();
 
-    let bytes = std::fs::read(latest_path(cache.path(), 7)).unwrap();
+    let bytes = std::fs::read(latest_path(cache.path(), ProjectId(7))).unwrap();
     let latest: LatestStackPreviews = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(latest.groups.len(), 2);
     let blue = latest
@@ -1429,11 +1470,11 @@ fn latest_index_replaces_only_the_rebuilt_channel() {
         .find(|entry| entry.group.filter_name == "R")
         .unwrap();
     assert_eq!(blue.job_id, "second");
-    assert_eq!(blue.group.reference_image_id, Some(3));
+    assert_eq!(blue.group.reference_image_id, Some(ImageId(3)));
     assert_eq!(blue.order, snr::StackFrameOrder::Quality);
     assert_eq!(blue.scoring, second.scoring);
     assert_eq!(red.job_id, "first");
-    assert_eq!(red.group.reference_image_id, Some(2));
+    assert_eq!(red.group.reference_image_id, Some(ImageId(2)));
     assert_eq!(red.order, snr::StackFrameOrder::Capture);
     assert_eq!(red.scoring, StackScoringSettings::default());
 }
@@ -1460,7 +1501,7 @@ fn latest_index_hides_artifacts_from_older_cache_versions() {
     let latest = current_latest_stacks(LatestStackPreviews {
         schema_version: 2,
         database_id: "db-test".into(),
-        project_id: 7,
+        project_id: ProjectId(7),
         updated_unix_seconds: 100,
         groups: vec![legacy, current],
     });
@@ -1534,7 +1575,7 @@ fn the_whole_method_enters_the_job_id() {
             .extend(extra.as_object().unwrap().clone());
         prepare_job(
             &ctx.stack_catalog(),
-            1,
+            ProjectId(1),
             &serde_json::from_value(body).unwrap(),
             None,
         )
@@ -1638,7 +1679,7 @@ fn latest_index_keeps_both_orientation_conventions() {
     let latest = current_latest_stacks(LatestStackPreviews {
         schema_version: 2,
         database_id: "db-test".into(),
-        project_id: 7,
+        project_id: ProjectId(7),
         updated_unix_seconds: 100,
         groups: vec![source_frame, north_up],
     });
@@ -2035,9 +2076,9 @@ fn job_ids_must_be_sha256_hex() {
 #[test]
 fn selection_policy_keeps_regrades_and_database_grades_authoritative() {
     let mut image = AcquiredImage {
-        id: 7,
-        project_id: 1,
-        target_id: 2,
+        id: ImageId(7),
+        project_id: ProjectId(1),
+        target_id: TargetId(2),
         acquired_date: Some(123),
         filter_name: "Ha".into(),
         grading_status: 0,
@@ -2092,8 +2133,8 @@ fn the_activity_endpoint_lists_a_processing_run_beside_builds() {
         &run_id,
         processing_queue::ProcessingScope {
             database_id: "db-test".into(),
-            project_id: 7,
-            target_id: 42,
+            project_id: ProjectId(7),
+            target_id: StackTarget(42),
             target_name: "Target 42".into(),
             channel: "R".into(),
             exposure: None,
@@ -2356,7 +2397,7 @@ fn publish(
     let job = stack_on_disk(cache, job_id, revision);
     let moved = persist_latest_groups(cache, &job).unwrap();
     let ctx = state.get_database("test").unwrap();
-    reapply::after_build(state, &ctx, 7, moved.clone(), personal);
+    reapply::after_build(state, &ctx, ProjectId(7), moved.clone(), personal);
     moved
 }
 
@@ -2511,9 +2552,15 @@ async fn a_color_build_following_the_cards_records_them_and_goes_out_of_date_whe
     }))
     .unwrap();
     let prepare = || {
-        color::prepare_color_job(&ctx, &state.astrometry, &state.jobs.workers, 7, &request)
-            .unwrap()
-            .public
+        color::prepare_color_job(
+            &ctx,
+            &state.astrometry,
+            &state.jobs.workers,
+            ProjectId(7),
+            &request,
+        )
+        .unwrap()
+        .public
     };
 
     // The build records what each card applied, including cards that
@@ -2842,7 +2889,7 @@ async fn a_failed_reapply_keeps_the_old_result_and_is_not_tried_again() {
 
     // The card moving to that stack again starts nothing.
     let ctx = state.get_database("test").unwrap();
-    reapply::after_build(&state, &ctx, 7, moved, false);
+    reapply::after_build(&state, &ctx, ProjectId(7), moved, false);
     assert_eq!(state.jobs.stack_previews.reapply_count(), 0);
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     assert!(the_automatic_run(&state).is_none());
@@ -2968,10 +3015,11 @@ async fn an_automatic_reapply_waits_in_line_for_builds_of_its_target() {
     let cache = tempfile::tempdir().unwrap();
     let (state, _) = processed_card(cache.path()).await;
     // A build of the same target waits in the line, holding its key.
-    state
-        .jobs
-        .stack_previews
-        .hold_place("later", vec![channel_key("test", 7, 42)], false);
+    state.jobs.stack_previews.hold_place(
+        "later",
+        vec![channel_key("test", ProjectId(7), StackTarget(42))],
+        false,
+    );
     let second = "2".repeat(64);
     refresh(&state, cache.path(), &second, "rev-2");
     tokio::time::sleep(std::time::Duration::from_secs(4)).await;
@@ -3188,8 +3236,8 @@ fn a_stopped_task_finishing_late_keeps_the_new_jobs_stop_flag() {
 fn a_reapply_whose_run_joined_the_line_is_listed_once() {
     let waiting = |label: &str, personal: bool| WaitingReapplyView {
         database_id: "db".into(),
-        project_id: 1,
-        target_id: Some(42),
+        project_id: ProjectId(1),
+        target_id: Some(StackTarget(42)),
         label: label.into(),
         personal,
         waiting_for: None,
@@ -3197,7 +3245,7 @@ fn a_reapply_whose_run_joined_the_line_is_listed_once() {
     let mut run = mono_activity(&running_build("run"));
     run.kind = StackActivityKind::Processing;
     run.database_id = "db".into();
-    run.project_id = 1;
+    run.project_id = ProjectId(1);
     run.label = "M44 · R".into();
     run.automatic = true;
     let labels = |listed: Vec<WaitingReapplyView>| {
@@ -3222,7 +3270,7 @@ fn a_reapply_whose_run_joined_the_line_is_listed_once() {
 
 #[test]
 fn a_waiting_refresh_whose_build_joined_the_line_is_listed_once() {
-    let refresh = |project_id: Option<i32>, waiting: bool| ScheduledRefreshView {
+    let refresh = |project_id: Option<ProjectId>, waiting: bool| ScheduledRefreshView {
         database_id: "db".into(),
         database_name: "Askar".into(),
         project_id,
@@ -3235,11 +3283,11 @@ fn a_waiting_refresh_whose_build_joined_the_line_is_listed_once() {
     };
     let mut build = mono_activity(&running_build("auto"));
     build.database_id = "db".into();
-    build.project_id = 1;
+    build.project_id = ProjectId(1);
     let scheduled = vec![
-        refresh(Some(1), true),
-        refresh(Some(2), true),
-        refresh(Some(1), false),
+        refresh(Some(ProjectId(1)), true),
+        refresh(Some(ProjectId(2)), true),
+        refresh(Some(ProjectId(1)), false),
     ];
     // A person's build of project 1 does not stand for the refresh.
     let listed = without_started(scheduled.clone(), std::slice::from_ref(&build));
@@ -3251,7 +3299,7 @@ fn a_waiting_refresh_whose_build_joined_the_line_is_listed_once() {
             .iter()
             .map(|refresh| (refresh.project_id, refresh.waiting))
             .collect::<Vec<_>>(),
-        [(Some(2), true), (Some(1), false)]
+        [(Some(ProjectId(2)), true), (Some(ProjectId(1)), false)]
     );
 }
 
@@ -3289,7 +3337,7 @@ async fn a_reapply_that_crash_loops_the_server_is_given_up_for_good() {
     let source = r_source(&before, &"2".repeat(64));
     let entry = journal::JournaledStackJob::Processing {
         database_id: "test".into(),
-        project_id: 7,
+        project_id: ProjectId(7),
         job_id: source.job_id.clone(),
         group_index: 0,
         revision: "rev-2".into(),
@@ -3396,7 +3444,7 @@ async fn a_refresh_build_goes_ahead_of_a_reapply_holding_the_worker() {
     state
         .jobs
         .stack_previews
-        .yield_automatic_processing(&run.database_id, run.project_id + 1);
+        .yield_automatic_processing(&run.database_id, ProjectId(run.project_id.get() + 1));
     assert!(the_automatic_run(&state).is_some());
     // The refresh's build goes ahead; the re-apply waits for its turn.
     state
@@ -3569,7 +3617,7 @@ fn state_with_frames(directory: &FsPath) -> (Arc<TestHost>, Arc<TestCatalog>) {
     (state, ctx)
 }
 
-fn build_request(image_ids: Vec<i32>) -> StackPreviewRequest {
+fn build_request(image_ids: Vec<ImageId>) -> StackPreviewRequest {
     serde_json::from_value(serde_json::json!({"image_ids": image_ids, "calibration": "off"}))
         .unwrap()
 }
@@ -3598,8 +3646,8 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     let job = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
-        1,
-        build_request(vec![1, 2, 3, 4]),
+        ProjectId(1),
+        build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]),
         true,
     )
     .unwrap();
@@ -3616,8 +3664,8 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     let again = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
-        1,
-        build_request(vec![4, 3, 2, 1]),
+        ProjectId(1),
+        build_request(vec![ImageId(4), ImageId(3), ImageId(2), ImageId(1)]),
         true,
     )
     .unwrap();
@@ -3629,8 +3677,8 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     assert!(done.preparing.is_none());
     let channels = prepare_channels(
         &ctx.stack_catalog(),
-        1,
-        &build_request(vec![1, 2, 3, 4]),
+        ProjectId(1),
+        &build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]),
         None,
         None,
     )
@@ -3648,8 +3696,8 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     let later = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
-        1,
-        build_request(vec![1, 2, 3, 4]),
+        ProjectId(1),
+        build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]),
         true,
     )
     .unwrap();
@@ -3661,12 +3709,18 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
 async fn a_single_build_is_prepared_into_the_build_it_names() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = state_with_frames(directory.path());
-    let request = build_request(vec![1, 2, 3, 4]);
-    let job = build_set::queue_preparation(&state, &ctx.stack_catalog(), 1, request.clone(), false)
-        .unwrap();
+    let request = build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]);
+    let job = build_set::queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        request.clone(),
+        false,
+    )
+    .unwrap();
     let done = prepared(&state, &job.job_id).await;
     assert_eq!(done.state, StackJobState::Replaced);
-    let expected = prepare_job(&ctx.stack_catalog(), 1, &request, None)
+    let expected = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None)
         .unwrap()
         .public
         .job_id;
@@ -3682,10 +3736,15 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
     let (state, ctx) = state_with_frames(directory.path());
     // The worker is busy, so the build waits in line after its preview.
     let busy = state.jobs.stack_previews.line.try_reserve_main().unwrap();
-    let request = build_request(vec![1, 2, 3, 4]);
-    let slot =
-        build_set::queue_preparation(&state, &ctx.stack_catalog(), 1, request.clone(), false)
-            .unwrap();
+    let request = build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]);
+    let slot = build_set::queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        request.clone(),
+        false,
+    )
+    .unwrap();
     let previewed = prepared(&state, &slot.job_id).await.replaced_by[0].clone();
     assert_eq!(
         state.jobs.stack_previews.get(&previewed).unwrap().state,
@@ -3700,7 +3759,7 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
             [],
         )
         .unwrap();
-    let expected = prepare_job(&ctx.stack_catalog(), 1, &request, None)
+    let expected = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None)
         .unwrap()
         .public
         .job_id;
@@ -3732,8 +3791,8 @@ async fn a_build_that_cannot_be_prepared_fails_with_why() {
     let job = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
-        1,
-        build_request(vec![1, 99]),
+        ProjectId(1),
+        build_request(vec![ImageId(1), ImageId(99)]),
         false,
     )
     .unwrap();
@@ -3758,8 +3817,8 @@ async fn a_build_stopped_while_it_is_prepared_queues_nothing() {
     let job = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
-        1,
-        build_request(vec![1, 2, 3, 4]),
+        ProjectId(1),
+        build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]),
         true,
     )
     .unwrap();
@@ -3833,12 +3892,12 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     // The catalog is busy, so both clicks are still being prepared.
     let db = ctx.db();
     let busy = db.lock().unwrap();
-    let channels_request = build_request(vec![1, 2, 3, 4]);
-    let single_request = build_request(vec![1, 2]);
+    let channels_request = build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]);
+    let single_request = build_request(vec![ImageId(1), ImageId(2)]);
     let split = build_set::queue_preparation(
         &before,
         &ctx.stack_catalog(),
-        1,
+        ProjectId(1),
         channels_request.clone(),
         true,
     )
@@ -3846,7 +3905,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let single = build_set::queue_preparation(
         &before,
         &ctx.stack_catalog(),
-        1,
+        ProjectId(1),
         single_request.clone(),
         false,
     )
@@ -3856,7 +3915,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
         vec![
             journal::JournaledStackJob::requested(
                 &ctx.id,
-                1,
+                ProjectId(1),
                 &channels_request,
                 true,
                 &split.job_id,
@@ -3864,7 +3923,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
             ),
             journal::JournaledStackJob::requested(
                 &ctx.id,
-                1,
+                ProjectId(1),
                 &single_request,
                 false,
                 &single.job_id,
@@ -3875,14 +3934,19 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     );
     // A build prepared before the restart comes first in the line.
     let (after, after_ctx) = state_with_frames(directory.path());
-    let queued_request = build_request(vec![3, 4]);
-    let queued_id = prepare_job(&after_ctx.stack_catalog(), 1, &queued_request, None)
-        .unwrap()
-        .public;
+    let queued_request = build_request(vec![ImageId(3), ImageId(4)]);
+    let queued_id = prepare_job(
+        &after_ctx.stack_catalog(),
+        ProjectId(1),
+        &queued_request,
+        None,
+    )
+    .unwrap()
+    .public;
     let mut journal = journal::snapshot(before.as_ref());
     journal.stack.insert(
         0,
-        journal::JournaledStackJob::mono(&ctx.id, 1, &queued_request, &queued_id, false),
+        journal::JournaledStackJob::mono(&ctx.id, ProjectId(1), &queued_request, &queued_id, false),
     );
     let queued_id = queued_id.job_id;
     stretch::write_json_atomic(&journal::journal_path(&registry), &journal).unwrap();
@@ -3927,16 +3991,27 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let queued = prepared(&after, &queued_id).await;
     assert_ne!(queued.state, StackJobState::Replaced);
     assert!(queued.replaced_by.is_empty());
-    let channels = prepare_channels(&after_ctx.stack_catalog(), 1, &channels_request, None, None)
-        .unwrap()
-        .into_iter()
-        .map(|(_, prepared)| prepared.public.job_id)
-        .collect::<Vec<_>>();
+    let channels = prepare_channels(
+        &after_ctx.stack_catalog(),
+        ProjectId(1),
+        &channels_request,
+        None,
+        None,
+    )
+    .unwrap()
+    .into_iter()
+    .map(|(_, prepared)| prepared.public.job_id)
+    .collect::<Vec<_>>();
     assert_eq!(prepared(&after, &split.job_id).await.replaced_by, channels);
-    let expected = prepare_job(&after_ctx.stack_catalog(), 1, &single_request, None)
-        .unwrap()
-        .public
-        .job_id;
+    let expected = prepare_job(
+        &after_ctx.stack_catalog(),
+        ProjectId(1),
+        &single_request,
+        None,
+    )
+    .unwrap()
+    .public
+    .job_id;
     assert_eq!(
         prepared(&after, &single.job_id).await.replaced_by,
         vec![expected.clone()]
@@ -3955,12 +4030,12 @@ async fn a_build_put_back_that_cannot_be_prepared_yet_waits_to_try_again() {
     let (state, ctx) = state_with_frames(directory.path());
     // After a restart, a frame it names cannot be found yet, as on a disk
     // still being mounted: it keeps its place and its journal entry.
-    let request = build_request(vec![1, 99]);
+    let request = build_request(vec![ImageId(1), ImageId(99)]);
     let job = build_set::queue(
         &state,
         &ctx.stack_catalog(),
         build_set::Asked {
-            project_id: 1,
+            project_id: ProjectId(1),
             what: build_set::What::Mono {
                 request: Box::new(request.clone()),
                 split: false,
@@ -3986,7 +4061,12 @@ async fn a_build_put_back_that_cannot_be_prepared_yet_waits_to_try_again() {
     assert_eq!(
         state.jobs.stack_previews.journal_entries(),
         vec![journal::JournaledStackJob::requested(
-            &ctx.id, 1, &request, false, "restored", false
+            &ctx.id,
+            ProjectId(1),
+            &request,
+            false,
+            "restored",
+            false
         )]
     );
     assert!(state.jobs.stack_previews.request_cancel("restored"));
@@ -4044,12 +4124,12 @@ async fn a_persons_request_goes_ahead_of_an_automatic_one_still_being_prepared()
     let db = ctx.db();
     let busy = db.lock().unwrap();
     let asked = |automatic| build_set::Asked {
-        project_id: 1,
+        project_id: ProjectId(1),
         what: build_set::What::Mono {
             request: Box::new(build_request(if automatic {
-                vec![1, 2, 3, 4]
+                vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]
             } else {
-                vec![1, 2]
+                vec![ImageId(1), ImageId(2)]
             })),
             split: false,
         },
@@ -4080,18 +4160,21 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = state_with_frames(directory.path());
     // A build of target 7's channels waits in the line.
-    state
-        .jobs
-        .stack_previews
-        .hold_place("building", vec![channel_key(&ctx.id, 1, 7)], false);
+    state.jobs.stack_previews.hold_place(
+        "building",
+        vec![channel_key(&ctx.id, ProjectId(1), StackTarget(7))],
+        false,
+    );
     let rgb: color::StackColorRequest =
         serde_json::from_value(serde_json::json!({"target_id": 7, "kind": "rgb"})).unwrap();
     let lrgb: color::StackColorRequest =
         serde_json::from_value(serde_json::json!({"target_id": 7, "kind": "lrgb"})).unwrap();
     let waiting =
-        build_set::queue_color_preparation(&state, &ctx.stack_catalog(), 1, rgb.clone()).unwrap();
+        build_set::queue_color_preparation(&state, &ctx.stack_catalog(), ProjectId(1), rgb.clone())
+            .unwrap();
     let stopped =
-        build_set::queue_color_preparation(&state, &ctx.stack_catalog(), 1, lrgb).unwrap();
+        build_set::queue_color_preparation(&state, &ctx.stack_catalog(), ProjectId(1), lrgb)
+            .unwrap();
     assert_eq!(waiting.state, StackJobState::Preparing);
     assert_eq!(waiting.preparing.as_deref(), Some("RGB"));
     let waits = |job_id: &str| {
@@ -4143,7 +4226,7 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
         state.jobs.stack_previews.journal_entries(),
         vec![journal::JournaledStackJob::color(
             &ctx.id,
-            1,
+            ProjectId(1),
             &rgb,
             Some(&waiting.job_id),
             false
@@ -4190,7 +4273,7 @@ async fn a_composition_put_back_by_the_journal_keeps_its_id() {
         &state,
         &ctx.stack_catalog(),
         build_set::Asked {
-            project_id: 1,
+            project_id: ProjectId(1),
             what: build_set::What::Color(Box::new(request)),
             automatic: false,
             job_id: Some("restored-color".into()),
@@ -4219,17 +4302,23 @@ async fn a_stop_keeps_a_build_being_prepared_and_a_cancel_drops_it() {
     let (state, ctx) = state_with_frames(directory.path());
     let db = ctx.db();
     let busy = db.lock().unwrap();
-    let request = build_request(vec![1, 2, 3, 4]);
+    let request = build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]);
     let cancelled = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
-        1,
-        build_request(vec![1, 2]),
+        ProjectId(1),
+        build_request(vec![ImageId(1), ImageId(2)]),
         false,
     )
     .unwrap();
-    let kept = build_set::queue_preparation(&state, &ctx.stack_catalog(), 1, request.clone(), true)
-        .unwrap();
+    let kept = build_set::queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        request.clone(),
+        true,
+    )
+    .unwrap();
     // A person's cancel ends it and frees its place at once, and a
     // restart does not bring it back.
     assert!(state.jobs.stack_previews.request_cancel(&cancelled.job_id));
@@ -4237,8 +4326,14 @@ async fn a_stop_keeps_a_build_being_prepared_and_a_cancel_drops_it() {
         state.jobs.stack_previews.line.order(),
         std::slice::from_ref(&kept.job_id)
     );
-    let entry =
-        journal::JournaledStackJob::requested(&ctx.id, 1, &request, true, &kept.job_id, false);
+    let entry = journal::JournaledStackJob::requested(
+        &ctx.id,
+        ProjectId(1),
+        &request,
+        true,
+        &kept.job_id,
+        false,
+    );
     assert_eq!(
         state.jobs.stack_previews.journal_entries(),
         vec![entry.clone()]
@@ -4284,7 +4379,7 @@ fn build_again(state: &Arc<TestHost>, cache: &FsPath, job_id: &str) -> Started {
     start_prepared(
         state,
         &ctx.stack_catalog(),
-        7,
+        ProjectId(7),
         &request,
         prepared,
         Placement::default(),
@@ -4371,7 +4466,8 @@ async fn build_renders_an_older_preview_again_from_the_fits_and_keeps_the_stack(
     assert!(original_preview_path(cache.path(), &job_id, 0).is_file());
     // The card reads the new preview revision from the latest index.
     let latest: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), 7)).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), ProjectId(7))).unwrap())
+            .unwrap();
     assert_eq!(latest.groups[0].artifact_revision, "rev-1");
     assert_eq!(
         latest.groups[0].group.preview_revision,
@@ -4511,7 +4607,7 @@ async fn a_refresh_that_finds_a_targets_channels_built_composes_its_first_color_
     let first = &composed[0];
     assert_eq!(
         (first.target_id, first.kind),
-        (42, color::StackColorKind::Rgb)
+        (StackTarget(42), color::StackColorKind::Rgb)
     );
     assert!(first.automatic);
     let processing = first.processing.as_ref().unwrap();
@@ -4530,12 +4626,15 @@ async fn a_refresh_that_finds_a_targets_channels_built_composes_its_first_color_
     let mut shown = first.clone();
     shown.state = StackJobState::Completed;
     color::persist_latest_color(cache.path(), &shown).unwrap();
-    assert!(
-        color::requests_after_build(&ctx, 7, 42, refresh.color_defaults.as_ref())
-            .unwrap()
-            .requests
-            .is_empty()
-    );
+    assert!(color::requests_after_build(
+        &ctx,
+        ProjectId(7),
+        StackTarget(42),
+        refresh.color_defaults.as_ref()
+    )
+    .unwrap()
+    .requests
+    .is_empty());
     state.jobs.stack_previews.request_cancel(&first.job_id);
     drop(busy);
 }
@@ -4646,7 +4745,7 @@ async fn a_refresh_tries_again_a_failed_recomposition_of_an_existing_color_previ
         source.artifact_revision = "older".into();
     }
     color::persist_latest_color(cache.path(), &shown).unwrap();
-    let planned = color::requests_after_build(&ctx, 7, 42, None).unwrap();
+    let planned = color::requests_after_build(&ctx, ProjectId(7), StackTarget(42), None).unwrap();
     assert!(!planned.first);
     assert_eq!(planned.requests.len(), 1);
     // That composition failed, perhaps for a moment.
@@ -4720,8 +4819,8 @@ mod processing_runs {
             path,
             scope: processing_queue::ProcessingScope {
                 database_id: "db-test".into(),
-                project_id: 7,
-                target_id: 42,
+                project_id: ProjectId(7),
+                target_id: StackTarget(42),
                 target_name: "Target 42".into(),
                 channel: "R".into(),
                 exposure: None,
@@ -5179,7 +5278,7 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
     let current = || color_calibration::StackCalibrationSource {
         solve_error: None,
         mosaic_retry_fingerprint: None,
-        reference_image_id: Some(1),
+        reference_image_id: Some(ImageId(1)),
         orientation: None,
         solution: None,
         catalog: Some(
@@ -5210,7 +5309,7 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
     color.color_calibration_basis = Some(color_calibration::StackColorCalibrationBasis {
         mosaic_canvas: false,
         mosaic_retry_fingerprint: None,
-        reference_image_id: Some(1),
+        reference_image_id: Some(ImageId(1)),
         solution_fingerprint: None,
         catalog: None,
         compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
@@ -5281,7 +5380,10 @@ fn the_sweep_reads_targets_and_skips_one_without_a_project() {
     let targets = targets_by_id(&conn).unwrap();
     assert_eq!(
         targets,
-        HashMap::from([(1, (4, "M31".to_string())), (3, (5, String::new()))])
+        HashMap::from([
+            (TargetId(1), (ProjectId(4), "M31".to_string())),
+            (TargetId(3), (ProjectId(5), String::new())),
+        ])
     );
 }
 
@@ -5309,13 +5411,13 @@ fn mosaic_preparation_groups_the_panels_but_keeps_panel_builds_separate() {
     let mut ctx = TestCatalog::new_for_test(conn);
     ctx.use_storage_for_test(directory.path());
     let ctx = Arc::new(ctx);
-    let mut request = build_request((2..10).collect());
-    let mut panels = prepare_job(&ctx.stack_catalog(), 1, &request, None).unwrap();
+    let mut request = build_request((2..10).map(ImageId).collect());
+    let mut panels = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None).unwrap();
     assert_eq!(panels.public.groups.len(), 4);
     request.mosaic = true;
-    let mut mosaic = prepare_job(&ctx.stack_catalog(), 1, &request, None).unwrap();
+    let mut mosaic = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None).unwrap();
     assert_eq!(mosaic.public.groups.len(), 1);
-    assert_eq!(mosaic.public.groups[0].target_id, -1);
+    assert_eq!(mosaic.public.groups[0].target_id, StackTarget(-1));
     assert_eq!(mosaic.public.groups[0].total_candidates, 8);
     assert!(mosaic.groups[0].mosaic);
     let mut panel_ids = mosaic.groups[0].mosaic_panels.clone();
@@ -5335,7 +5437,7 @@ fn mosaic_preparation_groups_the_panels_but_keeps_panel_builds_separate() {
     manager.persist_latest(&ctx, &mosaic.public).unwrap();
     let read = || {
         serde_json::from_slice::<LatestStackPreviews>(
-            &std::fs::read(latest_path(&ctx.stack_root, 1)).unwrap(),
+            &std::fs::read(latest_path(&ctx.stack_root, ProjectId(1))).unwrap(),
         )
         .unwrap()
     };

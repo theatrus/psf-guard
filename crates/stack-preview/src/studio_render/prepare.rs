@@ -3,6 +3,7 @@
 
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::ids::{ImageId, ProjectId, StackTarget, TargetId};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,8 +40,8 @@ pub(super) struct Preparation {
     ctx: Arc<dyn StackCatalog>,
     document_id: String,
     name: String,
-    project_id: i32,
-    target_id: Option<i32>,
+    project_id: ProjectId,
+    target_id: Option<TargetId>,
     source: Source,
     /// The store the document is prepared into.
     store: PathBuf,
@@ -155,7 +156,7 @@ fn waits_for_channels<S: StackHost>(state: &S, preparation: &Preparation) -> boo
         keys.push(super::super::channel_key(
             database_id,
             preparation.project_id,
-            target_id,
+            StackTarget::from(target_id),
         ));
     }
     state.stack_previews().line.holds_any(&keys)
@@ -920,7 +921,7 @@ fn write_store<S: StackHost>(
 fn keep_solve<S: StackHost>(
     state: &Arc<S>,
     ctx: &Arc<dyn StackCatalog>,
-    image_id: Option<i32>,
+    image_id: Option<ImageId>,
     identity: &str,
     folder: &Path,
 ) {

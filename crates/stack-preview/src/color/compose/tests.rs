@@ -10,6 +10,7 @@ use crate::color_steps::{fit_channel_background, fit_uses_model, refit_channel_b
 use crate::test_host::TestHost;
 use crate::LatestStackPreviews;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::{ProjectId, StackTarget};
 use psf_stacking::stacking::StackSkyOrientation;
 use seiza_background::{BackgroundConfig, CorrectionMode, FittedModel, ModelConfig};
 
@@ -160,7 +161,7 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
     let mut groups = Vec::new();
     for (index, filter) in ["R", "G", "B"].into_iter().enumerate() {
         let mut source = source_group(filter, index);
-        source.group.target_id = -21;
+        source.group.target_id = StackTarget(-21);
         source.group.reference_image_id = None;
         let path = crate::fits_path(root.path(), &source.job_id, source.group.index);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -177,7 +178,7 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
     let latest = LatestStackPreviews {
         schema_version: 1,
         database_id: "test".into(),
-        project_id: 21,
+        project_id: ProjectId(21),
         updated_unix_seconds: 1,
         groups,
     };
@@ -186,7 +187,7 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
     processing.color_calibration = Some(StackColorCalibration::default());
     let request = StackColorRequest {
         comet: false,
-        target_id: -21,
+        target_id: StackTarget(-21),
         kind: StackColorKind::Rgb,
         processing: Some(processing.clone()),
         combination: None,
@@ -197,7 +198,7 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
         crop: StackColorCrop::None,
         input_sources: BTreeMap::new(),
     };
-    let sources = select_sources(&targets[&-21], &request).unwrap();
+    let sources = select_sources(&targets[&StackTarget(-21)], &request).unwrap();
     let reference = sources
         .iter()
         .find(|source| source.role == StackColorRole::Red)
@@ -219,8 +220,8 @@ fn real_mosaic_rgb_is_calibrated_from_its_canvas_solve() {
     assert!(plan.placement.is_ok(), "{:?}", plan.placement);
     let mut job = running_color_job(&"b".repeat(64), StackJobState::Running);
     job.database_id = "test".into();
-    job.target_id = -21;
-    job.project_id = 21;
+    job.target_id = StackTarget(-21);
+    job.project_id = ProjectId(21);
     job.kind = StackColorKind::Rgb;
     job.palette = None;
     job.sources = sources;
@@ -297,7 +298,7 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
         .binned(bin)
         .unwrap();
         let mut source = source_group(filter, index);
-        source.group.target_id = -21;
+        source.group.target_id = StackTarget(-21);
         source.group.target_name = "Heart and Soul mosaic".into();
         source.group.reference_image_id = None;
         source.group.sky_orientation =
@@ -314,7 +315,7 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
     let latest = LatestStackPreviews {
         schema_version: 1,
         database_id: "db-test".into(),
-        project_id: 21,
+        project_id: ProjectId(21),
         updated_unix_seconds: 1,
         groups,
     };
@@ -370,7 +371,7 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
             combination: None,
             automatic_palette: false,
             stars: None,
-            target_id: -21,
+            target_id: StackTarget(-21),
             kind,
             palette,
             force: false,
@@ -378,7 +379,7 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
             processing,
             input_sources: BTreeMap::new(),
         };
-        let sources = select_sources(&targets[&-21], &request).unwrap();
+        let sources = select_sources(&targets[&StackTarget(-21)], &request).unwrap();
         let reference = sources
             .iter()
             .find(|source| source.role == reference_role(kind))
@@ -389,8 +390,8 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
         let mut job = running_color_job(&format!("{:064x}", index + 100), StackJobState::Running);
         job.kind = kind;
         job.palette = palette;
-        job.target_id = -21;
-        job.project_id = 21;
+        job.target_id = StackTarget(-21);
+        job.project_id = ProjectId(21);
         job.target_name = "Heart and Soul mosaic".into();
         job.label = composition_label(kind, palette).into();
         job.processing = request.processing.clone();

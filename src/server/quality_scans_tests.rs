@@ -1,6 +1,7 @@
 //! The quality scans as the server runs them: the scan route, and Pause
 //! and Resume on the server's job controls.
 
+use psf_stacking::ids::TargetId;
 use std::sync::Arc;
 
 use crate::server::database_context::DatabaseContext;
@@ -40,7 +41,7 @@ fn catalog(directory: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>)
     (state, ctx)
 }
 
-fn request(target_id: i32) -> SpatialScanRequest {
+fn request(target_id: TargetId) -> SpatialScanRequest {
     SpatialScanRequest {
         target_id,
         filter_name: None,
@@ -75,7 +76,7 @@ async fn the_scan_route_queues_and_answers_at_once() {
     let axum::Json(response) = psf_guard_catalog::routes::quality_scans::start_spatial_scan(
         axum::extract::State(Arc::clone(&state)),
         psf_guard_catalog::organized::RouteCatalog(Arc::clone(&ctx) as _),
-        axum::Json(request(2)),
+        axum::Json(request(TargetId(2))),
     )
     .await
     .unwrap();
@@ -88,7 +89,7 @@ async fn the_scan_route_queues_and_answers_at_once() {
         "{}",
         serde_json::to_string(&data.progress).unwrap()
     );
-    assert_eq!(data.progress.target_id, Some(2));
+    assert_eq!(data.progress.target_id, Some(TargetId(2)));
     let job = state.jobs.catalogs.catalog.quality_scans.job(&ctx.key());
     until("the runner never exited", || !job.queue().has_runner()).await;
     // While the server shuts down, nothing is queued.
@@ -96,7 +97,7 @@ async fn the_scan_route_queues_and_answers_at_once() {
     let axum::Json(response) = psf_guard_catalog::routes::quality_scans::start_spatial_scan(
         axum::extract::State(Arc::clone(&state)),
         psf_guard_catalog::organized::RouteCatalog(Arc::clone(&ctx) as _),
-        axum::Json(request(2)),
+        axum::Json(request(TargetId(2))),
     )
     .await
     .unwrap();
@@ -114,14 +115,14 @@ async fn a_pause_holds_the_analysis_but_not_a_persons_scan() {
     assert!(queue_analysis(
         &state,
         ctx.clone(),
-        vec![1, 2],
+        vec![TargetId(1), TargetId(2)],
         false,
         false
     ));
     let job = jobs.catalog.quality_scans.job(&ctx.key());
     assert!(!job.queue().has_runner(), "the paused analysis waits");
 
-    assert!(queue_scan(&state, ctx.clone(), request(1)));
+    assert!(queue_scan(&state, ctx.clone(), request(TargetId(1))));
     until("the person's scan runs", || {
         !job.queue().has_runner()
             && !spatial_scan::progress_snapshot(&ctx.spatial_metrics)

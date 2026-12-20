@@ -1,5 +1,6 @@
 //! One alert message and what happened when it was sent.
 
+use psf_stacking::ids::{StackTarget, TargetId};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,9 +13,9 @@ pub enum AlertKey {
     /// A target and filter's bad frames: `target:filter`.
     BadFrames(String),
     /// A target's goal.
-    Goal(i32),
+    Goal(TargetId),
     /// The targets a stacks-refreshed message announced.
-    Stacks(Vec<i32>),
+    Stacks(Vec<StackTarget>),
     /// A rig's plan for tonight. Its memory is the timer's own.
     TonightsPlan,
     Test,

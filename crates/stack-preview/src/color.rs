@@ -41,6 +41,7 @@ pub(super) use after_build::{
 #[cfg(test)]
 pub(super) use prepare::{channel_card_processing, prepare_color_job};
 pub(super) use prepare::{prepare_color_job_with_mosaic_solve, reference_camera};
+use psf_stacking::ids::{ImageId, ProjectId, StackTarget};
 pub(super) use queue::{enqueue_color_job, preparing_color_job, start_prepared_color};
 pub use routes::{
     download_stack_color_fits, get_stack_color_catalog, get_stack_color_continuum_artifact,
@@ -262,7 +263,7 @@ pub struct StackColorRequest {
     pub automatic_palette: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stars: Option<narrowband::ColorStars>,
-    pub target_id: i32,
+    pub target_id: StackTarget,
     pub kind: StackColorKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combination: Option<emission::CombinedColorRecipe>,
@@ -470,7 +471,7 @@ pub struct StackColorSource {
     #[serde(default)]
     pub total_exposure_seconds: Option<f64>,
     #[serde(default)]
-    pub reference_image_id: Option<i32>,
+    pub reference_image_id: Option<ImageId>,
     #[serde(default)]
     pub sky_orientation: Option<super::StackSkyOrientation>,
     #[serde(default)]
@@ -479,7 +480,7 @@ pub struct StackColorSource {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 pub struct StackBackgroundProtection {
-    pub reference_image_id: i32,
+    pub reference_image_id: ImageId,
     #[serde(default)]
     pub catalog_version: Option<String>,
     #[serde(default)]
@@ -523,8 +524,8 @@ pub struct StackColorJob {
     pub automatic: bool,
     pub job_id: String,
     pub database_id: String,
-    pub project_id: i32,
-    pub target_id: i32,
+    pub project_id: ProjectId,
+    pub target_id: StackTarget,
     pub target_name: String,
     pub kind: StackColorKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -652,7 +653,7 @@ pub struct StackColorAvailableRole {
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct StackColorTargetAvailability {
-    pub target_id: i32,
+    pub target_id: StackTarget,
     pub target_name: String,
     pub available_roles: Vec<StackColorAvailableRole>,
     pub source_candidates: Vec<StackColorSource>,
@@ -679,7 +680,7 @@ pub struct StackColorTargetAvailability {
 pub(crate) struct LatestStackColorPreviews {
     schema_version: u32,
     database_id: String,
-    project_id: i32,
+    project_id: ProjectId,
     updated_unix_seconds: i64,
     pub(crate) jobs: Vec<StackColorJob>,
 }
@@ -728,7 +729,7 @@ fn stars_removed_from_rgb(resolved: &BTreeMap<StackColorRole, StackColorRcAstroR
 pub struct StackColorCatalog {
     pub schema_version: u32,
     pub database_id: String,
-    pub project_id: i32,
+    pub project_id: ProjectId,
     pub targets: Vec<StackColorTargetAvailability>,
     pub jobs: Vec<StackColorJob>,
 }

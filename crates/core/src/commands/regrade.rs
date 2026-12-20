@@ -1,6 +1,7 @@
 use anyhow::Result;
 use psf_guard_quality::grading;
 use psf_stacking::db::Database;
+use psf_stacking::ids::ImageId;
 use psf_stacking::models::GradingStatus;
 use rusqlite::Connection;
 
@@ -180,7 +181,7 @@ fn perform_statistical_grading(
                 }
             } else {
                 // Build updates list
-                let updates: Vec<(i32, GradingStatus, Option<String>)> = rejections
+                let updates: Vec<(ImageId, GradingStatus, Option<String>)> = rejections
                     .iter()
                     .map(|r| {
                         (

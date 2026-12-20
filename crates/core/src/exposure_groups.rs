@@ -1,5 +1,6 @@
 //! Project-local exposure families shared by the image grid and stack builders.
 
+use psf_stacking::ids::{ImageId, ProjectId, StackTarget, TargetId};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +16,7 @@ const EXPOSURE_SPLIT_RATIO: f64 = 2.0;
 /// 300 s one, so mixing them dims the stack.
 const SPLIT_EXPOSURE_GROUPS_DEFAULT: bool = true;
 
-type ExposureStream = Vec<(i32, Option<f64>)>;
+type ExposureStream = Vec<(ImageId, Option<f64>)>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
@@ -79,7 +80,7 @@ fn ensure_settings_table(conn: &Connection) -> Result<(), AppError> {
 /// its other settings.
 pub fn remember_process_folder(
     conn: &mut Connection,
-    project_id: i32,
+    project_id: ProjectId,
     folder: &str,
 ) -> Result<(), AppError> {
     let tx = conn
@@ -156,7 +157,7 @@ pub fn comet_base_key(key: &str) -> Option<Option<&str>> {
 
 pub struct ProjectExposureGroups {
     pub settings: ProjectProcessingSettings,
-    pub by_image: HashMap<i32, ExposureGroup>,
+    pub by_image: HashMap<ImageId, ExposureGroup>,
 }
 
 /// A catalog's state as SQLite counts writes: any commit, on this connection
@@ -180,7 +181,7 @@ impl CatalogRevision {
 
 #[derive(Default)]
 pub struct ProjectExposureGroupsCache {
-    entries: HashMap<(i32, bool), (CatalogRevision, Arc<ProjectExposureGroups>)>,
+    entries: HashMap<(ProjectId, bool), (CatalogRevision, Arc<ProjectExposureGroups>)>,
     /// Where the catalog's nights split
     /// ([`cached_night_boundary`]), as of a revision.
     pub night_boundary: Option<(CatalogRevision, i64)>,
@@ -212,7 +213,7 @@ impl ProjectExposureGroupsCache {
 pub fn cached_project_groups(
     cache: &Mutex<ProjectExposureGroupsCache>,
     conn: &Connection,
-    project_id: i32,
+    project_id: ProjectId,
 ) -> Result<Arc<ProjectExposureGroups>, AppError> {
     cached_groups(cache, conn, project_id, false)
 }
@@ -220,7 +221,7 @@ pub fn cached_project_groups(
 pub fn cached_groups(
     cache: &Mutex<ProjectExposureGroupsCache>,
     conn: &Connection,
-    project_id: i32,
+    project_id: ProjectId,
     mosaic: bool,
 ) -> Result<Arc<ProjectExposureGroups>, AppError> {
     let key = (project_id, mosaic);
@@ -244,7 +245,7 @@ pub fn cached_groups(
     Ok(groups)
 }
 
-fn project_key(conn: &Connection, project_id: i32) -> Result<String, AppError> {
+fn project_key(conn: &Connection, project_id: ProjectId) -> Result<String, AppError> {
     let mut statement = conn
         .prepare("PRAGMA table_info(project)")
         .map_err(AppError::db)?;
@@ -295,8 +296,8 @@ fn project_key(conn: &Connection, project_id: i32) -> Result<String, AppError> {
 /// source project has none stored.
 pub fn copy_project_settings(
     conn: &Connection,
-    from_project: i32,
-    to_project: i32,
+    from_project: ProjectId,
+    to_project: ProjectId,
 ) -> Result<(), AppError> {
     let exists: bool = conn
         .query_row(
@@ -336,7 +337,7 @@ pub fn copy_project_settings(
 
 pub fn load_settings(
     conn: &Connection,
-    project_id: i32,
+    project_id: ProjectId,
 ) -> Result<ProjectProcessingSettings, AppError> {
     let key = project_key(conn, project_id)?;
     let exists: bool = conn
@@ -387,7 +388,7 @@ pub fn load_settings(
 /// Record a person's grouping choice, with the folder alongside.
 pub fn save_settings(
     conn: &mut Connection,
-    project_id: i32,
+    project_id: ProjectId,
     settings: ProjectProcessingSettings,
 ) -> Result<(), AppError> {
     let tx = conn
@@ -429,7 +430,10 @@ fn seconds_label(seconds: f64) -> String {
     format!("{} s", value.trim_end_matches('0').trim_end_matches('.'))
 }
 
-fn assign_stream(values: &mut [(i32, Option<f64>)], result: &mut HashMap<i32, ExposureGroup>) {
+fn assign_stream(
+    values: &mut [(ImageId, Option<f64>)],
+    result: &mut HashMap<ImageId, ExposureGroup>,
+) {
     values.sort_by(|a, b| {
         a.1.unwrap_or(0.0)
             .total_cmp(&b.1.unwrap_or(0.0))
@@ -482,14 +486,14 @@ fn assign_stream(values: &mut [(i32, Option<f64>)], result: &mut HashMap<i32, Ex
 /// filters. A one-channel rebuild therefore cannot change a frame's identity.
 pub fn load_project_groups(
     conn: &Connection,
-    project_id: i32,
+    project_id: ProjectId,
 ) -> Result<ProjectExposureGroups, AppError> {
     load_groups(conn, project_id, false)
 }
 
 fn load_groups(
     conn: &Connection,
-    project_id: i32,
+    project_id: ProjectId,
     mosaic: bool,
 ) -> Result<ProjectExposureGroups, AppError> {
     let settings = load_settings(conn, project_id)?;
@@ -509,18 +513,18 @@ fn load_groups(
         let rows = statement
             .query_map([project_id], |row| {
                 Ok((
-                    row.get::<_, i32>(0)?,
-                    row.get::<_, i32>(1)?,
+                    row.get::<_, ImageId>(0)?,
+                    row.get::<_, TargetId>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, Option<String>>(3)?,
                 ))
             })
             .map_err(AppError::db)?;
-        let mut streams: BTreeMap<(i32, String), ExposureStream> = BTreeMap::new();
+        let mut streams: BTreeMap<(StackTarget, String), ExposureStream> = BTreeMap::new();
         for row in rows {
             let (id, target, filter, metadata) = row.map_err(AppError::db)?;
             streams
-                .entry((if mosaic { -project_id } else { target }, filter))
+                .entry((StackTarget::new(project_id, target, mosaic), filter))
                 .or_default()
                 .push((
                     id,
@@ -646,15 +650,19 @@ mod tests {
              INSERT INTO psf_guard_project_processing VALUES ('guid:project-one', 0, 'iris');",
         )
         .unwrap();
-        let before = load_settings(&conn, 1).unwrap();
+        let before = load_settings(&conn, ProjectId(1)).unwrap();
         assert!(before.split_exposure_groups);
         assert_eq!(before.process_folder.as_deref(), Some("iris"));
 
-        save_settings(&mut conn, 1, unsplit()).unwrap();
-        assert!(!load_settings(&conn, 1).unwrap().split_exposure_groups);
+        save_settings(&mut conn, ProjectId(1), unsplit()).unwrap();
+        assert!(
+            !load_settings(&conn, ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
         // Remembering a folder later does not undo the choice.
-        remember_process_folder(&mut conn, 1, "iris-v2").unwrap();
-        let after = load_settings(&conn, 1).unwrap();
+        remember_process_folder(&mut conn, ProjectId(1), "iris-v2").unwrap();
+        let after = load_settings(&conn, ProjectId(1)).unwrap();
         assert!(!after.split_exposure_groups);
         assert_eq!(after.process_folder.as_deref(), Some("iris-v2"));
     }
@@ -681,15 +689,27 @@ mod tests {
     #[test]
     fn mosaic_exposure_families_span_panels_without_changing_panel_groups() {
         let conn = fixture();
-        let panels = load_groups(&conn, 1, false).unwrap();
-        let mosaic = load_groups(&conn, 1, true).unwrap();
-        assert_ne!(panels.by_image[&1].key, panels.by_image[&8].key);
-        assert_eq!(mosaic.by_image[&1].key, mosaic.by_image[&8].key);
-        assert_ne!(mosaic.by_image[&1].key, mosaic.by_image[&5].key);
-        assert_ne!(mosaic.by_image[&1].key, mosaic.by_image[&9].key);
-        assert_eq!(mosaic.by_image[&1].min_seconds, Some(10.0));
+        let panels = load_groups(&conn, ProjectId(1), false).unwrap();
+        let mosaic = load_groups(&conn, ProjectId(1), true).unwrap();
+        assert_ne!(
+            panels.by_image[&ImageId(1)].key,
+            panels.by_image[&ImageId(8)].key
+        );
         assert_eq!(
-            load_groups(&conn, 1, false).unwrap().by_image,
+            mosaic.by_image[&ImageId(1)].key,
+            mosaic.by_image[&ImageId(8)].key
+        );
+        assert_ne!(
+            mosaic.by_image[&ImageId(1)].key,
+            mosaic.by_image[&ImageId(5)].key
+        );
+        assert_ne!(
+            mosaic.by_image[&ImageId(1)].key,
+            mosaic.by_image[&ImageId(9)].key
+        );
+        assert_eq!(mosaic.by_image[&ImageId(1)].min_seconds, Some(10.0));
+        assert_eq!(
+            load_groups(&conn, ProjectId(1), false).unwrap().by_image,
             panels.by_image
         );
     }
@@ -704,17 +724,17 @@ mod tests {
              INSERT INTO psf_guard_project_processing VALUES ('guid:project-one', 1);",
         )
         .unwrap();
-        let before = load_settings(&conn, 1).unwrap();
+        let before = load_settings(&conn, ProjectId(1)).unwrap();
         assert!(before.split_exposure_groups);
         assert_eq!(before.process_folder, None);
-        remember_process_folder(&mut conn, 1, "2026-iris-v1").unwrap();
-        let after = load_settings(&conn, 1).unwrap();
+        remember_process_folder(&mut conn, ProjectId(1), "2026-iris-v1").unwrap();
+        let after = load_settings(&conn, ProjectId(1)).unwrap();
         assert!(after.split_exposure_groups);
         assert_eq!(after.process_folder.as_deref(), Some("2026-iris-v1"));
         // Project two never had a row; the folder alone makes one, and it
         // keeps following the default rather than recording a choice.
-        remember_process_folder(&mut conn, 2, "2026-m31").unwrap();
-        let other = load_settings(&conn, 2).unwrap();
+        remember_process_folder(&mut conn, ProjectId(2), "2026-m31").unwrap();
+        let other = load_settings(&conn, ProjectId(2)).unwrap();
         assert!(other.split_exposure_groups);
         assert_eq!(other.process_folder.as_deref(), Some("2026-m31"));
     }
@@ -722,7 +742,7 @@ mod tests {
     #[test]
     fn reads_default_on_without_writing_schema() {
         let conn = fixture();
-        let groups = load_project_groups(&conn, 1).unwrap();
+        let groups = load_project_groups(&conn, ProjectId(1)).unwrap();
         assert!(groups.settings.split_exposure_groups);
         assert!(!groups.by_image.is_empty());
         let count: i64 = conn
@@ -733,44 +753,47 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 0);
-        assert!(matches!(load_settings(&conn, 999), Err(AppError::NotFound)));
+        assert!(matches!(
+            load_settings(&conn, ProjectId(999)),
+            Err(AppError::NotFound)
+        ));
     }
 
     #[test]
     fn cached_groups_reuse_maps_and_refresh_after_local_changes() {
         let cache = Mutex::default();
         let mut conn = fixture();
-        let disabled = cached_project_groups(&cache, &conn, 1).unwrap();
+        let disabled = cached_project_groups(&cache, &conn, ProjectId(1)).unwrap();
         assert!(Arc::ptr_eq(
             &disabled,
-            &cached_project_groups(&cache, &conn, 1).unwrap()
+            &cached_project_groups(&cache, &conn, ProjectId(1)).unwrap()
         ));
         save_settings(
             &mut conn,
-            1,
+            ProjectId(1),
             ProjectProcessingSettings {
                 split_exposure_groups: true,
                 process_folder: None,
             },
         )
         .unwrap();
-        let first = cached_project_groups(&cache, &conn, 1).unwrap();
+        let first = cached_project_groups(&cache, &conn, ProjectId(1)).unwrap();
         assert!(!Arc::ptr_eq(&disabled, &first));
-        assert_eq!(first.by_image[&5].min_seconds, Some(300.0));
+        assert_eq!(first.by_image[&ImageId(5)].min_seconds, Some(300.0));
         assert!(Arc::ptr_eq(
             &first,
-            &cached_project_groups(&cache, &conn, 1).unwrap()
+            &cached_project_groups(&cache, &conn, ProjectId(1)).unwrap()
         ));
         conn.execute(
             "UPDATE acquiredimage SET metadata='{\"ExposureDuration\":600}' WHERE Id=5",
             [],
         )
         .unwrap();
-        let updated = cached_project_groups(&cache, &conn, 1).unwrap();
+        let updated = cached_project_groups(&cache, &conn, ProjectId(1)).unwrap();
         assert!(!Arc::ptr_eq(&first, &updated));
-        assert_eq!(updated.by_image[&5].min_seconds, Some(600.0));
-        save_settings(&mut conn, 1, unsplit()).unwrap();
-        assert!(cached_project_groups(&cache, &conn, 1)
+        assert_eq!(updated.by_image[&ImageId(5)].min_seconds, Some(600.0));
+        save_settings(&mut conn, ProjectId(1), unsplit()).unwrap();
+        assert!(cached_project_groups(&cache, &conn, ProjectId(1))
             .unwrap()
             .by_image
             .is_empty());
@@ -787,7 +810,7 @@ mod tests {
             INSERT INTO acquiredimage VALUES(1,1,10,'R','{\"ExposureDuration\":30}');").unwrap();
         save_settings(
             &mut writer,
-            1,
+            ProjectId(1),
             ProjectProcessingSettings {
                 split_exposure_groups: true,
                 process_folder: None,
@@ -796,19 +819,19 @@ mod tests {
         .unwrap();
         let cache = Mutex::default();
         let conn = Connection::open(&path).unwrap();
-        let first = cached_project_groups(&cache, &conn, 1).unwrap();
+        let first = cached_project_groups(&cache, &conn, ProjectId(1)).unwrap();
         writer
             .execute(
                 "UPDATE acquiredimage SET metadata='{\"ExposureDuration\":300}' WHERE Id=1",
                 [],
             )
             .unwrap();
-        let updated = cached_project_groups(&cache, &conn, 1).unwrap();
+        let updated = cached_project_groups(&cache, &conn, ProjectId(1)).unwrap();
         assert!(!Arc::ptr_eq(&first, &updated));
-        assert_eq!(updated.by_image[&1].min_seconds, Some(300.0));
+        assert_eq!(updated.by_image[&ImageId(1)].min_seconds, Some(300.0));
         assert!(Arc::ptr_eq(
             &updated,
-            &cached_project_groups(&cache, &conn, 1).unwrap()
+            &cached_project_groups(&cache, &conn, ProjectId(1)).unwrap()
         ));
     }
 
@@ -817,30 +840,33 @@ mod tests {
         let mut conn = fixture();
         save_settings(
             &mut conn,
-            1,
+            ProjectId(1),
             ProjectProcessingSettings {
                 split_exposure_groups: true,
                 process_folder: None,
             },
         )
         .unwrap();
-        let groups = load_project_groups(&conn, 1).unwrap().by_image;
-        assert_eq!(groups[&1], groups[&2]);
-        assert_eq!(groups[&1], groups[&3]);
-        assert_ne!(groups[&1].key, groups[&4].key);
-        assert_ne!(groups[&4].key, groups[&5].key);
-        assert_eq!(groups[&6].key, "unknown");
-        assert_eq!(groups[&6], groups[&7]);
-        assert_eq!(groups[&8].min_seconds, Some(12.0));
-        assert_eq!(groups[&9].min_seconds, Some(12.0));
-        assert!(!groups.contains_key(&10));
+        let groups = load_project_groups(&conn, ProjectId(1)).unwrap().by_image;
+        assert_eq!(groups[&ImageId(1)], groups[&ImageId(2)]);
+        assert_eq!(groups[&ImageId(1)], groups[&ImageId(3)]);
+        assert_ne!(groups[&ImageId(1)].key, groups[&ImageId(4)].key);
+        assert_ne!(groups[&ImageId(4)].key, groups[&ImageId(5)].key);
+        assert_eq!(groups[&ImageId(6)].key, "unknown");
+        assert_eq!(groups[&ImageId(6)], groups[&ImageId(7)]);
+        assert_eq!(groups[&ImageId(8)].min_seconds, Some(12.0));
+        assert_eq!(groups[&ImageId(9)].min_seconds, Some(12.0));
+        assert!(!groups.contains_key(&ImageId(10)));
         // Project two made no choice, so it follows the default and groups.
-        assert!(load_project_groups(&conn, 2)
+        assert!(load_project_groups(&conn, ProjectId(2))
             .unwrap()
             .by_image
-            .contains_key(&10));
-        save_settings(&mut conn, 1, unsplit()).unwrap();
-        assert!(load_project_groups(&conn, 1).unwrap().by_image.is_empty());
+            .contains_key(&ImageId(10)));
+        save_settings(&mut conn, ProjectId(1), unsplit()).unwrap();
+        assert!(load_project_groups(&conn, ProjectId(1))
+            .unwrap()
+            .by_image
+            .is_empty());
     }
 
     #[test]
@@ -848,16 +874,16 @@ mod tests {
         let mut groups = HashMap::new();
         assign_stream(
             &mut [
-                (1, Some(0.1)),
-                (2, Some(0.2)),
-                (3, Some(0.399)),
-                (4, Some(0.4)),
+                (ImageId(1), Some(0.1)),
+                (ImageId(2), Some(0.2)),
+                (ImageId(3), Some(0.399)),
+                (ImageId(4), Some(0.4)),
             ],
             &mut groups,
         );
-        assert_ne!(groups[&1].key, groups[&2].key);
-        assert_eq!(groups[&2].key, groups[&3].key);
-        assert_ne!(groups[&3].key, groups[&4].key);
+        assert_ne!(groups[&ImageId(1)].key, groups[&ImageId(2)].key);
+        assert_eq!(groups[&ImageId(2)].key, groups[&ImageId(3)].key);
+        assert_ne!(groups[&ImageId(3)].key, groups[&ImageId(4)].key);
     }
 
     #[test]
@@ -865,19 +891,23 @@ mod tests {
         let mut first = HashMap::new();
         let mut second = HashMap::new();
         assign_stream(
-            &mut [(2, Some(300.0)), (1, Some(10.0)), (3, Some(11.0))],
+            &mut [
+                (ImageId(2), Some(300.0)),
+                (ImageId(1), Some(10.0)),
+                (ImageId(3), Some(11.0)),
+            ],
             &mut first,
         );
         assign_stream(
             &mut [
-                (3, Some(11.0)),
-                (1, Some(10.0)),
-                (4, Some(12.0)),
-                (2, Some(300.0)),
+                (ImageId(3), Some(11.0)),
+                (ImageId(1), Some(10.0)),
+                (ImageId(4), Some(12.0)),
+                (ImageId(2), Some(300.0)),
             ],
             &mut second,
         );
-        for id in [1, 2, 3] {
+        for id in [1, 2, 3].map(ImageId) {
             assert_eq!(first[&id].key, second[&id].key);
         }
     }
@@ -885,13 +915,21 @@ mod tests {
     #[test]
     fn settings_follow_guid_and_do_not_leak_to_reused_ids() {
         let mut conn = fixture();
-        save_settings(&mut conn, 1, unsplit()).unwrap();
+        save_settings(&mut conn, ProjectId(1), unsplit()).unwrap();
         conn.execute("UPDATE project SET Id=3 WHERE Id=1", [])
             .unwrap();
-        assert!(!load_settings(&conn, 3).unwrap().split_exposure_groups);
+        assert!(
+            !load_settings(&conn, ProjectId(3))
+                .unwrap()
+                .split_exposure_groups
+        );
         conn.execute("INSERT INTO project VALUES(1,'replacement')", [])
             .unwrap();
-        assert!(load_settings(&conn, 1).unwrap().split_exposure_groups);
+        assert!(
+            load_settings(&conn, ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
     }
 
     #[test]
@@ -899,24 +937,28 @@ mod tests {
         let mut before = HashMap::new();
         let mut after = HashMap::new();
         assign_stream(
-            &mut [(1, Some(30.0)), (2, Some(30.1)), (3, Some(300.0))],
+            &mut [
+                (ImageId(1), Some(30.0)),
+                (ImageId(2), Some(30.1)),
+                (ImageId(3), Some(300.0)),
+            ],
             &mut before,
         );
         assign_stream(
             &mut [
-                (1, Some(30.0)),
-                (2, Some(30.1)),
-                (3, Some(300.0)),
-                (4, Some(29.9)),
-                (5, Some(299.9)),
+                (ImageId(1), Some(30.0)),
+                (ImageId(2), Some(30.1)),
+                (ImageId(3), Some(300.0)),
+                (ImageId(4), Some(29.9)),
+                (ImageId(5), Some(299.9)),
             ],
             &mut after,
         );
-        for id in [1, 2, 3] {
+        for id in [1, 2, 3].map(ImageId) {
             assert_eq!(before[&id].key, after[&id].key);
         }
-        assert_eq!(after[&1].min_seconds, Some(29.9));
-        assert_eq!(after[&3].min_seconds, Some(299.9));
+        assert_eq!(after[&ImageId(1)].min_seconds, Some(29.9));
+        assert_eq!(after[&ImageId(3)].min_seconds, Some(299.9));
     }
 
     #[test]
@@ -928,14 +970,18 @@ mod tests {
         .unwrap();
         save_settings(
             &mut conn,
-            1,
+            ProjectId(1),
             ProjectProcessingSettings {
                 split_exposure_groups: true,
                 process_folder: None,
             },
         )
         .unwrap();
-        assert!(load_settings(&conn, 1).unwrap().split_exposure_groups);
+        assert!(
+            load_settings(&conn, ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
     }
 
     #[test]
@@ -943,9 +989,17 @@ mod tests {
         let mut conn = fixture();
         conn.execute("UPDATE project SET guid='project-one' WHERE Id=2", [])
             .unwrap();
-        save_settings(&mut conn, 1, unsplit()).unwrap();
-        assert!(!load_settings(&conn, 1).unwrap().split_exposure_groups);
-        assert!(load_settings(&conn, 2).unwrap().split_exposure_groups);
+        save_settings(&mut conn, ProjectId(1), unsplit()).unwrap();
+        assert!(
+            !load_settings(&conn, ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
+        assert!(
+            load_settings(&conn, ProjectId(2))
+                .unwrap()
+                .split_exposure_groups
+        );
     }
 
     #[test]
@@ -957,7 +1011,7 @@ mod tests {
             conn.execute_batch("CREATE TABLE project(Id INTEGER PRIMARY KEY,guid TEXT); INSERT INTO project VALUES(1,'one');").unwrap();
             save_settings(
                 &mut conn,
-                1,
+                ProjectId(1),
                 ProjectProcessingSettings {
                     split_exposure_groups: true,
                     process_folder: None,
@@ -967,8 +1021,15 @@ mod tests {
         }
         let conn =
             Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        assert!(load_settings(&conn, 1).unwrap().split_exposure_groups);
-        assert!(matches!(load_settings(&conn, 999), Err(AppError::NotFound)));
+        assert!(
+            load_settings(&conn, ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
+        assert!(matches!(
+            load_settings(&conn, ProjectId(999)),
+            Err(AppError::NotFound)
+        ));
     }
 
     #[test]

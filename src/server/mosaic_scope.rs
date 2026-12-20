@@ -8,12 +8,13 @@ use psf_guard_api::response::ApiResponse;
 use psf_guard_catalog::sky_coverage::previews_for;
 use psf_guard_core::sky_preview::SkyPreview;
 use psf_guard_director::mosaic_scope::*;
+use psf_stacking::ids::{ProjectId, StackTarget};
 use std::collections::HashMap;
 
 /// GET /api/db/{db}/projects/{project_id}/mosaic
 pub async fn get_project_mosaic(
     ctx: DbContext,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectMosaicResponse>>, AppError> {
     let mosaic = {
         let conn = ctx.db();
@@ -35,8 +36,8 @@ pub async fn get_project_mosaic(
     })))
 }
 
-fn attach_previews(mosaic: &mut ProjectMosaic, mut previews: HashMap<i32, SkyPreview>) {
+fn attach_previews(mosaic: &mut ProjectMosaic, mut previews: HashMap<StackTarget, SkyPreview>) {
     for panel in &mut mosaic.panels {
-        panel.preview = previews.remove(&panel.target_id);
+        panel.preview = previews.remove(&StackTarget::from(panel.target_id));
     }
 }

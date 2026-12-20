@@ -1,17 +1,18 @@
 use super::*;
 use crate::sequence_analysis::*;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 
 #[test]
 fn source_only_and_hfr_only_write_backs_do_not_mix_scales() {
     let early = extract_metrics_from_metadata(
-        1,
+        ImageId(1),
         r#"{"DetectedStars":612,"HFR":3.1,"PsfGuardQualitySource":"file:abc"}"#,
         None,
     );
     assert_eq!(early.star_count, None);
     assert_eq!(early.scan_stars.unwrap().star_count, Some(612.0));
     let hfr_only = extract_metrics_from_metadata(
-        1,
+        ImageId(1),
         r#"{"DetectedStars":260,"HFR":3.1,"PsfGuardQualitySource":"file:abc","PsfGuardQualityFields":["HFR"]}"#,
         None,
     );
@@ -29,9 +30,9 @@ fn light_row(
     profile: Option<&str>,
 ) -> psf_stacking::models::AcquiredImage {
     psf_stacking::models::AcquiredImage {
-        id,
-        project_id: 1,
-        target_id: 1,
+        id: ImageId(id),
+        project_id: ProjectId(1),
+        target_id: TargetId(1),
         acquired_date: Some(at),
         filter_name: "Ha".into(),
         grading_status: 0,
@@ -46,8 +47,8 @@ fn light_row(
     }
 }
 
-fn scores(sequences: &[ScoredSequence]) -> Vec<(i32, f64)> {
-    let mut scores: Vec<(i32, f64)> = sequences
+fn scores(sequences: &[ScoredSequence]) -> Vec<(ImageId, f64)> {
+    let mut scores: Vec<(ImageId, f64)> = sequences
         .iter()
         .flat_map(|sequence| sequence.images.iter())
         .map(|image| (image.image_id, image.quality_score))
@@ -79,14 +80,15 @@ fn two_instruments_with_identical_settings_are_scored_apart() {
     let settled = settle_instruments(&merged);
     assert_ne!(settled[0].capture_profile, settled[1].capture_profile);
 
-    let (sequences, _) = analyzer.analyze_with_target_filter_rollup(&merged, 1, "M42", "Ha");
+    let (sequences, _) =
+        analyzer.analyze_with_target_filter_rollup(&merged, TargetId(1), "M42", "Ha");
     // One session per rig, not one frame each as the rigs alternate.
     assert_eq!(sequences.len(), 2);
     for sequence in &sequences {
         let rigs: std::collections::HashSet<i32> = sequence
             .images
             .iter()
-            .map(|image| image.image_id % 2)
+            .map(|image| image.image_id.get() % 2)
             .collect();
         assert_eq!(rigs.len(), 1, "a session mixes rigs");
         assert_eq!(sequence.images.len(), 8);
@@ -98,9 +100,9 @@ fn two_instruments_with_identical_settings_are_scored_apart() {
             .filter(|row| row.profile_id.as_deref() == Some(rig))
             .map(extract_light_metrics)
             .collect();
-        let (own, _) = analyzer.analyze_with_target_filter_rollup(&alone, 1, "M42", "Ha");
+        let (own, _) = analyzer.analyze_with_target_filter_rollup(&alone, TargetId(1), "M42", "Ha");
         let own = scores(&own);
-        let in_merged: Vec<(i32, f64)> = scores(&sequences)
+        let in_merged: Vec<(ImageId, f64)> = scores(&sequences)
             .into_iter()
             .filter(|(id, _)| own.iter().any(|(own_id, _)| own_id == id))
             .collect();
@@ -139,9 +141,9 @@ fn a_single_instrument_catalog_scores_as_it_did_before() {
         .all(|image| image.instrument.as_deref() == Some("askar")));
 
     let (old_sessions, old_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&before, 1, "M42", "Ha");
+        analyzer.analyze_with_target_filter_rollup(&before, TargetId(1), "M42", "Ha");
     let (new_sessions, new_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&after, 1, "M42", "Ha");
+        analyzer.analyze_with_target_filter_rollup(&after, TargetId(1), "M42", "Ha");
     assert_eq!(new_sessions.len(), old_sessions.len());
     assert_eq!(scores(&new_sessions), scores(&old_sessions));
     let rollup_scores = |rollup: Option<TargetFilterRollup>| {
@@ -161,7 +163,7 @@ fn a_missing_profile_id_keeps_the_capture_profile_it_had() {
     }
     // A frame with no capture settings gains no profile from its rig,
     // even among two rigs.
-    let mut bare = extract_metrics_from_metadata(1, "{}", Some(1_000));
+    let mut bare = extract_metrics_from_metadata(ImageId(1), "{}", Some(1_000));
     bare.instrument = Some("askar".into());
     let mut other = bare.clone();
     other.instrument = Some("esprit".into());
@@ -194,9 +196,9 @@ fn rows_without_a_profile_score_with_the_catalogs_only_profile() {
     let after: Vec<ImageMetrics> = rows.iter().map(extract_light_metrics).collect();
 
     let (old_sessions, old_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&before, 1, "M42", "Ha");
+        analyzer.analyze_with_target_filter_rollup(&before, TargetId(1), "M42", "Ha");
     let (new_sessions, new_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&after, 1, "M42", "Ha");
+        analyzer.analyze_with_target_filter_rollup(&after, TargetId(1), "M42", "Ha");
     assert_eq!(new_sessions.len(), old_sessions.len());
     assert_eq!(scores(&new_sessions), scores(&old_sessions));
     let old_rollup = scores(&[old_rollup.expect("four nights support a rollup").sequence]);
@@ -204,7 +206,11 @@ fn rows_without_a_profile_score_with_the_catalogs_only_profile() {
     assert_eq!(new_rollup.len(), 48, "every night is in the rollup");
     assert_eq!(new_rollup, old_rollup);
     // The soft first night scores as it did, against the three sharp ones.
-    let first_night = new_rollup.iter().find(|(id, _)| *id == 0).unwrap().1;
+    let first_night = new_rollup
+        .iter()
+        .find(|(id, _)| *id == ImageId(0))
+        .unwrap()
+        .1;
     assert!((first_night - 0.545).abs() < 0.0005, "{first_night}");
 }
 
@@ -225,8 +231,8 @@ fn one_rig_under_two_profiles_scores_each_profile_apart() {
         .iter()
         .map(|row| extract_metrics_from_metadata(row.id, &row.metadata, row.acquired_date))
         .collect();
-    assert_eq!(analyzer.analyze(&plain, 1, "M42", "Ha").len(), 1);
-    let sessions = analyzer.analyze(&profiled, 1, "M42", "Ha");
+    assert_eq!(analyzer.analyze(&plain, TargetId(1), "M42", "Ha").len(), 1);
+    let sessions = analyzer.analyze(&profiled, TargetId(1), "M42", "Ha");
     assert_eq!(sessions.len(), 2);
     assert!(sessions.iter().all(|session| session.images.len() == 6));
 }
@@ -248,8 +254,8 @@ fn test_extract_metrics_from_metadata() {
             "ExposureStartTime": "2024-01-15T22:00:00Z"
         }"#;
 
-    let metrics = extract_metrics_from_metadata(1, json, None);
-    assert_eq!(metrics.image_id, 1);
+    let metrics = extract_metrics_from_metadata(ImageId(1), json, None);
+    assert_eq!(metrics.image_id, ImageId(1));
     assert_eq!(metrics.star_count, Some(342.0));
     assert_eq!(metrics.hfr, Some(2.5));
     assert_eq!(metrics.session_id.as_deref(), Some("5"));
@@ -257,13 +263,13 @@ fn test_extract_metrics_from_metadata() {
     assert_eq!(metrics.camera_target_temp, None);
 
     let scheduler = extract_metrics_from_metadata(
-        2,
+        ImageId(2),
         r#"{"CameraTemp": 31.1, "CameraTargetTemp": -10.0}"#,
         None,
     );
     assert_eq!(scheduler.camera_temp, Some(31.1));
     assert_eq!(scheduler.camera_target_temp, Some(-10.0));
-    let backfilled = extract_metrics_from_metadata(3, r#"{"Temperature": -5.5}"#, None);
+    let backfilled = extract_metrics_from_metadata(ImageId(3), r#"{"Temperature": -5.5}"#, None);
     assert_eq!(backfilled.camera_temp, Some(-5.5));
     assert_eq!(backfilled.camera_target_temp, None);
     assert_eq!(
@@ -279,7 +285,7 @@ fn test_extract_metrics_from_metadata() {
     // the numeric one is unknown, so two modes of one camera are two
     // capture profiles rather than one comparable set.
     let named = extract_metrics_from_metadata(
-        2,
+        ImageId(2),
         r#"{"ExposureDuration": 60.0, "Gain": 16, "ReadoutModeName": "Extend Fullwell 2CMS"}"#,
         None,
     );
@@ -292,12 +298,12 @@ fn test_extract_metrics_from_metadata() {
 #[test]
 fn capture_profile_normalizes_equivalent_json_values() {
     let integer = extract_metrics_from_metadata(
-        1,
+        ImageId(1),
         r#"{"ExposureDuration":60,"Gain":"100.0","Binning":1,"ROI":100}"#,
         None,
     );
     let decimal = extract_metrics_from_metadata(
-        2,
+        ImageId(2),
         r#"{"ExposureTime":60.0,"Gain":100,"Binning":"1 x 1","ROI":100.0}"#,
         None,
     );
@@ -312,7 +318,7 @@ fn test_extract_metrics_acquireddate_preferred_over_exposure_start() {
             "ExposureStartTime": "2024-01-15T22:00:00Z"
         }"#;
     let acquired_ts = 1705400000_i64; // Different from ExposureStartTime
-    let metrics = extract_metrics_from_metadata(1, json, Some(acquired_ts));
+    let metrics = extract_metrics_from_metadata(ImageId(1), json, Some(acquired_ts));
     assert_eq!(metrics.timestamp, Some(acquired_ts));
 }
 
@@ -323,21 +329,21 @@ fn test_extract_metrics_fallback_to_exposure_start_time() {
             "FileName": "test.fits",
             "ExposureStartTime": "2024-01-15T22:00:00Z"
         }"#;
-    let metrics = extract_metrics_from_metadata(1, json, None);
+    let metrics = extract_metrics_from_metadata(ImageId(1), json, None);
     assert!(metrics.timestamp.is_some());
 }
 
 #[test]
 fn test_extract_metrics_no_timestamp_sources() {
     let json = r#"{"FileName": "test.fits", "FilterName": "Ha"}"#;
-    let metrics = extract_metrics_from_metadata(1, json, None);
+    let metrics = extract_metrics_from_metadata(ImageId(1), json, None);
     assert_eq!(metrics.timestamp, None);
 }
 
 #[test]
 fn test_extract_metrics_invalid_json() {
-    let metrics = extract_metrics_from_metadata(1, "not json", Some(123));
-    assert_eq!(metrics.image_id, 1);
+    let metrics = extract_metrics_from_metadata(ImageId(1), "not json", Some(123));
+    assert_eq!(metrics.image_id, ImageId(1));
     assert_eq!(metrics.timestamp, Some(123));
     assert!(metrics.star_count.is_none());
     assert!(metrics.hfr.is_none());

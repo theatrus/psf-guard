@@ -2,6 +2,7 @@ use anyhow::Result;
 use psf_guard_quality::grading;
 use psf_stacking::db::Database;
 use psf_stacking::directory_tree::DirectoryTree;
+use psf_stacking::ids::ImageId;
 use psf_stacking::models::{AcquiredImage, GradingStatus};
 use rusqlite::Connection;
 use std::collections::HashMap;
@@ -148,7 +149,7 @@ fn process_file_movement(
     target_name: &str,
     base_dir: &str,
     dry_run: bool,
-    statistical_rejections: &HashMap<i32, grading::StatisticalRejection>,
+    statistical_rejections: &HashMap<ImageId, grading::StatisticalRejection>,
     verbose: bool,
     directory_tree: &DirectoryTree,
 ) -> Result<bool> {
@@ -420,7 +421,7 @@ pub fn get_possible_paths(
 fn handle_file_not_found(
     image: &AcquiredImage,
     file_only: &str,
-    statistical_rejections: &HashMap<i32, grading::StatisticalRejection>,
+    statistical_rejections: &HashMap<ImageId, grading::StatisticalRejection>,
     verbose: bool,
     possible_paths: &[PathBuf],
 ) -> Result<bool> {

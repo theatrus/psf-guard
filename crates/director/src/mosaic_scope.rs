@@ -11,6 +11,7 @@
 
 use psf_guard_api::error::AppError;
 use psf_guard_core::sky_preview::SkyPreview;
+use psf_stacking::ids::{ProjectId, TargetId};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -27,7 +28,7 @@ pub enum MosaicSource {
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct MosaicPanel {
-    pub target_id: i32,
+    pub target_id: TargetId,
     pub target_name: String,
     /// Director's panel id (`r{row}c{column}` for a grid's panel, `p{n}`
     /// for one placed since), or `r{row}c{column}` for an inferred grid.
@@ -50,7 +51,7 @@ pub struct MosaicPanel {
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct ProjectMosaic {
-    pub project_id: i32,
+    pub project_id: ProjectId,
     pub name: String,
     pub source: MosaicSource,
     pub rows: u32,
@@ -68,7 +69,7 @@ pub struct ProjectMosaicResponse {
 /// The project's mosaic, Director's record first, then the inferred grid.
 pub fn project_mosaic(
     conn: &Connection,
-    project_id: i32,
+    project_id: ProjectId,
 ) -> Result<Option<ProjectMosaic>, AppError> {
     let Some(project_name) = conn
         .query_row(
@@ -94,7 +95,7 @@ pub fn project_mosaic(
                     panels
                         .into_iter()
                         .map(|panel| Cell {
-                            target_id: panel.target_id as i32,
+                            target_id: TargetId(panel.target_id as i32),
                             panel_id: format!("r{}c{}", panel.row, panel.column),
                             row: panel.row,
                             column: panel.column,
@@ -146,11 +147,14 @@ pub fn project_mosaic(
     }))
 }
 
-fn target_names(conn: &Connection, project_id: i32) -> rusqlite::Result<HashMap<i32, String>> {
+fn target_names(
+    conn: &Connection,
+    project_id: ProjectId,
+) -> rusqlite::Result<HashMap<TargetId, String>> {
     let mut statement = conn.prepare("SELECT Id, name FROM target WHERE projectid=?1")?;
     let rows = statement.query_map([project_id], |row| {
         Ok((
-            row.get::<_, i32>(0)?,
+            row.get::<_, TargetId>(0)?,
             row.get::<_, Option<String>>(1)?.unwrap_or_default(),
         ))
     })?;
@@ -160,7 +164,7 @@ fn target_names(conn: &Connection, project_id: i32) -> rusqlite::Result<HashMap<
 /// A target's place in the mosaic.
 #[derive(Debug, Clone, PartialEq)]
 struct Cell {
-    target_id: i32,
+    target_id: TargetId,
     panel_id: String,
     row: u32,
     column: u32,
@@ -175,7 +179,7 @@ fn parse_panel_id(id: &str) -> Option<(u32, u32)> {
 /// every recorded target of one Director project, with the panel ID it
 /// wrote. A grid's IDs are its cells; otherwise the targets' coordinates
 /// place them. `None` when the database has no such record.
-fn director_cells(conn: &Connection, project_id: i32) -> rusqlite::Result<Option<Vec<Cell>>> {
+fn director_cells(conn: &Connection, project_id: ProjectId) -> rusqlite::Result<Option<Vec<Cell>>> {
     let table: Option<String> = conn
         .query_row(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='psf_guard_director_target'",
@@ -192,7 +196,7 @@ fn director_cells(conn: &Connection, project_id: i32) -> rusqlite::Result<Option
          WHERE t.projectid = ?1
          ORDER BY t.Id",
     )?;
-    let rows: Vec<(i32, String, String)> = statement
+    let rows: Vec<(TargetId, String, String)> = statement
         .query_map(params![project_id], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })?
@@ -241,7 +245,10 @@ fn director_cells(conn: &Connection, project_id: i32) -> rusqlite::Result<Option
 /// targets' spacing. Row 1 is the top and column 1 the camera's left (east
 /// at angle zero). A cell two targets share puts the later one in a row of
 /// its own below, so nothing hides.
-fn placed_cells(conn: &Connection, rows: &[(i32, String, String)]) -> rusqlite::Result<Vec<Cell>> {
+fn placed_cells(
+    conn: &Connection,
+    rows: &[(TargetId, String, String)],
+) -> rusqlite::Result<Vec<Cell>> {
     use psf_guard_director_core::{framing::TangentPlane, visibility::IcrsPosition};
     let rotation = if conn.prepare("SELECT rotation FROM target LIMIT 0").is_ok() {
         "rotation"
@@ -376,7 +383,7 @@ mod tests {
         mosaic
             .panels
             .iter()
-            .map(|panel| (panel.target_id, panel.panel_id.as_str()))
+            .map(|panel| (panel.target_id.get(), panel.panel_id.as_str()))
             .collect()
     }
 
@@ -417,7 +424,9 @@ mod tests {
             2.442_450_009_872_69,
             61.832_231_223_272_4,
         );
-        let mosaic = project_mosaic(&conn, 1).unwrap().expect("a 2×2 mosaic");
+        let mosaic = project_mosaic(&conn, ProjectId(1))
+            .unwrap()
+            .expect("a 2×2 mosaic");
         assert_eq!(mosaic.source, MosaicSource::Inferred);
         assert_eq!((mosaic.rows, mosaic.columns), (2, 2));
         // East is left, so the larger right ascension is column 1.
@@ -446,7 +455,7 @@ mod tests {
                 ('target-22', 'director-m31', 'r1c1', 3);",
         )
         .unwrap();
-        let mosaic = project_mosaic(&conn, 2)
+        let mosaic = project_mosaic(&conn, ProjectId(2))
             .unwrap()
             .expect("Director's mosaic");
         assert_eq!(mosaic.source, MosaicSource::Director);
@@ -480,7 +489,9 @@ mod tests {
                 ('target-52', 'director-m81', 'p3', 4);",
         )
         .unwrap();
-        let mosaic = project_mosaic(&conn, 3).unwrap().expect("one mosaic");
+        let mosaic = project_mosaic(&conn, ProjectId(3))
+            .unwrap()
+            .expect("one mosaic");
         assert_eq!(mosaic.source, MosaicSource::Director);
         assert_eq!((mosaic.rows, mosaic.columns), (2, 2));
         // North is the top row; east is the left column.
@@ -509,7 +520,9 @@ mod tests {
                 ('target-62', 'director-m31', 'r1c2', 3);",
         )
         .unwrap();
-        let mosaic = project_mosaic(&conn, 2).unwrap().expect("one mosaic");
+        let mosaic = project_mosaic(&conn, ProjectId(2))
+            .unwrap()
+            .expect("one mosaic");
         assert_eq!(mosaic.source, MosaicSource::Director);
         assert_eq!(
             mosaic
@@ -545,7 +558,9 @@ mod tests {
         )
         .unwrap();
         let called = |conn: &Connection| {
-            let mosaic = project_mosaic(conn, 4).unwrap().expect("one mosaic");
+            let mosaic = project_mosaic(conn, ProjectId(4))
+                .unwrap()
+                .expect("one mosaic");
             let mut called: Vec<(String, Option<String>)> = mosaic
                 .panels
                 .into_iter()
@@ -573,14 +588,14 @@ mod tests {
     fn a_project_that_is_not_a_mosaic_has_none() {
         let conn = catalog();
         add_target(&conn, 30, 3, "M81", 9.9, 69.0);
-        assert!(project_mosaic(&conn, 3).unwrap().is_none());
+        assert!(project_mosaic(&conn, ProjectId(3)).unwrap().is_none());
         // Names that read like panels are not a grid.
         add_target(&conn, 40, 4, "Pair r1c1", 5.0, 10.0);
         add_target(&conn, 41, 4, "Pair r1c2", 7.0, -20.0);
         add_target(&conn, 42, 4, "Pair r2c1", 12.0, 45.0);
-        assert!(project_mosaic(&conn, 4).unwrap().is_none());
+        assert!(project_mosaic(&conn, ProjectId(4)).unwrap().is_none());
         // A project with no targets, and one that does not exist.
-        assert!(project_mosaic(&conn, 99).unwrap().is_none());
+        assert!(project_mosaic(&conn, ProjectId(99)).unwrap().is_none());
     }
 
     #[test]

@@ -7,6 +7,7 @@ use crate::cli::{
     AstrobinCsvArgs, CreateDbArgs, DumpGradingArgs, ExportArgs, ImportArgs,
     MergeImportedCopiesArgs, MergeRenamedLightsArgs, RegradeArgs,
 };
+use psf_stacking::ids::ImageId;
 
 /// Runs `psf-guard astrobin-csv`.
 pub(super) fn run_astrobin_csv(args: AstrobinCsvArgs) -> Result<()> {
@@ -284,7 +285,7 @@ pub(super) fn run_export(args: ExportArgs) -> Result<()> {
         summary.bytes as f64 / (1024.0 * 1024.0 * 1024.0),
     );
     for (id, basename) in plan.missing.iter().take(10) {
-        if *id == 0 {
+        if *id == ImageId(0) {
             eprintln!("  ⚠️ calibration frame missing on disk: {basename}");
         } else {
             eprintln!("  ⚠️ missing on disk: image {} ({})", id, basename);
@@ -881,7 +882,7 @@ pub(super) fn run_show_images(cli: &GlobalArgs, ids: &str) -> Result<()> {
 /// Runs `psf-guard update-grade`.
 pub(super) fn run_update_grade(
     cli: &GlobalArgs,
-    id: i32,
+    id: ImageId,
     status: &str,
     reason: Option<String>,
 ) -> Result<()> {

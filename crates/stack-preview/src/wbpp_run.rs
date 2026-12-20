@@ -21,6 +21,7 @@ use axum::{
 };
 use psf_guard_core::host::require_registry_path;
 use psf_guard_core::wbpp_options::StartWbppRunRequest;
+use psf_stacking::ids::{ProjectId, TargetId};
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -118,10 +119,10 @@ pub struct WbppRunProgress {
     pub error: Option<String>,
     /// The project the run stacked, when it was a project, so a save can
     /// remember its folder.
-    pub project_id: Option<i32>,
+    pub project_id: Option<ProjectId>,
     /// The target the run was for, when it was for one.
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<TargetId>,
     /// The masters' save below the database's process directory: what was
     /// asked for at the start, and how it went.
     pub publish: Option<PublishOutcome>,
@@ -177,7 +178,7 @@ pub struct WbppRunStore {
 }
 
 /// The target of the database's last run, when it had one.
-pub(crate) fn last_target(store: &WbppRunStore) -> Option<i32> {
+pub(crate) fn last_target(store: &WbppRunStore) -> Option<TargetId> {
     store.progress.target_id
 }
 
@@ -209,7 +210,7 @@ fn begin_publish(
     store: &RwLock<WbppRunStore>,
     process_dir: &Path,
     folder: &str,
-) -> Result<(PathBuf, Option<i32>), AppError> {
+) -> Result<(PathBuf, Option<ProjectId>), AppError> {
     let mut store = store.write().unwrap();
     let progress = &mut store.progress;
     if progress.running || progress.stage != "complete" || publish_running(progress) {
@@ -591,7 +592,7 @@ fn publish_and_record(
     output_dir: &Path,
     process_dir: &Path,
     folder: &str,
-    project_id: Option<i32>,
+    project_id: Option<ProjectId>,
 ) {
     let outcome = match publish_masters_with_progress(output_dir, process_dir, folder, |outcome| {
         // Keep the claim until the project setting has also been saved.
@@ -674,7 +675,7 @@ type PreparedRun = Pin<Box<dyn Future<Output = ()> + Send>>;
 fn record_failed_launch(
     store: &RwLock<WbppRunStore>,
     scope: String,
-    project_id: Option<i32>,
+    project_id: Option<ProjectId>,
     error: String,
 ) {
     let now = chrono::Utc::now().timestamp();
@@ -1567,8 +1568,8 @@ pub struct WbppActiveRun {
     pub db_name: String,
     pub scope: String,
     /// What the run stacks, so the header can link to it.
-    pub project_id: Option<i32>,
-    pub target_id: Option<i32>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
     /// PSF Guard's stage: `planning`, `running`, `publishing`.
     pub stage: String,
     /// WBPP's own step, from its log.
@@ -1839,7 +1840,7 @@ pub struct ImportWbppStacksRequest {
     /// The target the masters belong to; omitted takes the run's own target,
     /// or the project's only target.
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<TargetId>,
 }
 
 /// `POST /api/db/{db}/projects/{project}/stack-previews/wbpp/import` — take
@@ -1849,7 +1850,7 @@ pub struct ImportWbppStacksRequest {
 pub async fn import_wbpp_stacks<H: StackHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    AxumPath((_db_id, project_id)): AxumPath<(String, i32)>,
+    AxumPath((_db_id, project_id)): AxumPath<(String, ProjectId)>,
     Json(request): Json<ImportWbppStacksRequest>,
 ) -> Result<Json<ApiResponse<crate::wbpp_stacks::WbppImport>>, AppError> {
     let (output_dir, last_target) = {
@@ -1933,7 +1934,7 @@ mod tests {
         (state, ctx)
     }
 
-    fn request(project_id: i32, label: &str) -> StartWbppRunRequest {
+    fn request(project_id: ProjectId, label: &str) -> StartWbppRunRequest {
         StartWbppRunRequest {
             project_id: Some(project_id),
             scope_label: Some(label.into()),
@@ -1968,7 +1969,7 @@ mod tests {
         registry.save(&path).unwrap();
         state.registry.set_path(Some(path));
         finish(ctx.wbpp_run(), "complete", None);
-        let mut req = request(2, "new run");
+        let mut req = request(ProjectId(2), "new run");
         req.include_pending = true;
         req.extra_params = vec!["maxStars=500".into()];
         let mut starting = Box::pin(start_wbpp_run(
@@ -1995,7 +1996,7 @@ mod tests {
             Some(response.queued[0].id.as_str())
         );
         assert_eq!(response.queued[0].scope, "new run");
-        assert_eq!(response.queued[0].project_id, Some(2));
+        assert_eq!(response.queued[0].project_id, Some(ProjectId(2)));
         let queued = state.wbpp_queue().journal_entries().remove(0);
         assert!(queued.request.include_pending);
         assert_eq!(queued.request.extra_params, vec!["maxStars=500"]);
@@ -2035,7 +2036,7 @@ mod tests {
         let queued = start_wbpp_run(
             State(state.clone()),
             RouteCatalog(ctx.0.clone()),
-            Json(request(2, "next")),
+            Json(request(ProjectId(2), "next")),
         )
         .await
         .unwrap()
@@ -2077,7 +2078,7 @@ mod tests {
         let queued = start_wbpp_run(
             State(Arc::clone(&state)),
             RouteCatalog(ctx.0.clone()),
-            Json(request(3, "IC 447")),
+            Json(request(ProjectId(3), "IC 447")),
         )
         .await
         .unwrap()
@@ -2104,12 +2105,14 @@ mod tests {
             WbppOptions::default(),
             Stop::new()
         ));
-        update(ctx.wbpp_run(), |progress| progress.project_id = Some(1));
+        update(ctx.wbpp_run(), |progress| {
+            progress.project_id = Some(ProjectId(1))
+        });
 
         let queued = start_wbpp_run(
             State(Arc::clone(&state)),
             RouteCatalog(ctx.0.clone()),
-            Json(request(2, "NGC 6820")),
+            Json(request(ProjectId(2), "NGC 6820")),
         )
         .await
         .unwrap()
@@ -2130,7 +2133,7 @@ mod tests {
         let again = start_wbpp_run(
             State(Arc::clone(&state)),
             RouteCatalog(ctx.0.clone()),
-            Json(request(2, "NGC 6820")),
+            Json(request(ProjectId(2), "NGC 6820")),
         )
         .await
         .unwrap()
@@ -2185,13 +2188,13 @@ mod tests {
         record_failed_launch(
             &store,
             "M31".into(),
-            Some(3),
+            Some(ProjectId(3)),
             "PixInsight is not installed".into(),
         );
         let progress = progress_snapshot(&store);
         assert_eq!(progress.stage, "error");
         assert_eq!(progress.scope, "M31");
-        assert_eq!(progress.project_id, Some(3));
+        assert_eq!(progress.project_id, Some(ProjectId(3)));
         assert!(!progress.running);
         assert!(progress.finished_at.is_some());
         // Never over a run under way.
@@ -2292,7 +2295,7 @@ mod tests {
                     ctx,
                     Json(StartWbppRunRequest {
                         work_root,
-                        ..request(3, "IC 447")
+                        ..request(ProjectId(3), "IC 447")
                     }),
                 )
                 .await

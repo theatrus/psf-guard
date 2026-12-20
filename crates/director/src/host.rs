@@ -11,6 +11,7 @@ use psf_guard_quality::star_detection::plugin_snapshot::{
 };
 use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -40,11 +41,11 @@ pub trait Catalog: Send + Sync + 'static {
         filename: &str,
     ) -> Result<PathBuf, AppError>;
     /// The finished stacks of a project's target that have a file.
-    fn contribution_outputs(&self, project: i32, target: i32) -> Vec<StackOutput>;
+    fn contribution_outputs(&self, project: ProjectId, target: TargetId) -> Vec<StackOutput>;
     /// The stacks drawn on the sky, by target.
     fn sky_stacks(
         &self,
-    ) -> std::collections::HashMap<i32, Vec<psf_guard_core::sky_preview::SkyPreview>>;
+    ) -> std::collections::HashMap<StackTarget, Vec<psf_guard_core::sky_preview::SkyPreview>>;
     /// Clean up after the planner removed a project: its frames' derived
     /// files and the server's caches.
     fn after_project_removal(
@@ -110,12 +111,12 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     ) -> Result<PathBuf, AppError> {
         (**self).find_fits_file(image, target_name, filename)
     }
-    fn contribution_outputs(&self, project: i32, target: i32) -> Vec<StackOutput> {
+    fn contribution_outputs(&self, project: ProjectId, target: TargetId) -> Vec<StackOutput> {
         (**self).contribution_outputs(project, target)
     }
     fn sky_stacks(
         &self,
-    ) -> std::collections::HashMap<i32, Vec<psf_guard_core::sky_preview::SkyPreview>> {
+    ) -> std::collections::HashMap<StackTarget, Vec<psf_guard_core::sky_preview::SkyPreview>> {
         (**self).sky_stacks()
     }
     fn after_project_removal(

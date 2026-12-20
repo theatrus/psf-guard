@@ -12,6 +12,7 @@
 use anyhow::{anyhow, Context, Result};
 use psf_guard_frames::commands::reject_archive::require_target_scheduler_guid;
 use psf_stacking::db::Database;
+use psf_stacking::ids::ImageId;
 use psf_stacking::models::GradingStatus;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -133,7 +134,7 @@ pub fn sync_grades_in_transaction(
 
     // Build destination guid -> (id, grade, reason); drop any guid that occurs
     // more than once (ambiguous — guids are meant to be unique).
-    let mut dest_map: HashMap<String, (i32, i32, Option<String>)> = HashMap::new();
+    let mut dest_map: HashMap<String, (ImageId, i32, Option<String>)> = HashMap::new();
     let mut dest_dups: HashSet<String> = HashSet::new();
     for (img, _, _) in &dest_rows {
         match img.guid.as_deref() {
@@ -178,7 +179,7 @@ pub fn sync_grades_in_transaction(
 
     let mut matched_dest: HashSet<&str> = HashSet::new();
     let mut skipped_dups: HashSet<&str> = HashSet::new();
-    let mut updates: Vec<(i32, GradingStatus, Option<String>)> = Vec::new();
+    let mut updates: Vec<(ImageId, GradingStatus, Option<String>)> = Vec::new();
 
     for (img, _, _) in &src_rows {
         if opts.status_filter.is_none()

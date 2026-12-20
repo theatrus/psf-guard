@@ -3,6 +3,7 @@ use crate::collaboration_activation::{associations, matching};
 use crate::Host;
 use psf_guard_director_interop::collaboration::PreparedImport;
 use psf_stacking::calibration::{self, CalibrationKind, LibrarySnapshot};
+use psf_stacking::ids::ImageId;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -133,7 +134,7 @@ pub fn outputs(
                 .frames
                 .iter()
                 .filter(|f| matches!(f.disposition.as_str(), "reference" | "accepted"))
-                .map(|f| f.image_id)
+                .map(|f| ImageId::from(f.image_id))
                 .collect::<BTreeSet<_>>();
             let program = if e.imported { "WBPP" } else { "PSF Guard" };
             OutputChoice {
@@ -300,7 +301,7 @@ pub fn manifest(
                 .frames
                 .iter()
                 .filter(|f| matches!(f.disposition.as_str(), "reference" | "accepted"))
-                .map(|f| f.image_id)
+                .map(|f| ImageId::from(f.image_id))
                 .collect::<BTreeSet<_>>();
             if integrated != rows.iter().map(|(_, r)| r.0.id).collect() {
                 return Err(held(
@@ -313,7 +314,7 @@ pub fn manifest(
                 if entry
                     .frames
                     .iter()
-                    .filter(|f| f.image_id == image.id)
+                    .filter(|f| ImageId::from(f.image_id) == image.id)
                     .all(|f| f.source_fingerprint.as_deref() != Some(&fingerprint))
                 {
                     return Err(held("A stack input changed or has no saved fingerprint; rebuild the stack before uploading"));

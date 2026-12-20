@@ -2980,6 +2980,7 @@ pub(super) fn core_test_stack(width: usize, height: usize) -> LinearImage {
 mod tests {
     use super::*;
     use crate::test_host::TestHost;
+    use psf_stacking::ids::ImageId;
     use seiza_stretch::StretchParams;
 
     /// A Layered, HDR stretch stores 2 stops of headroom, which an SDR
@@ -3724,7 +3725,7 @@ mod tests {
             StackCalibrationSource {
                 solve_error: None,
                 mosaic_retry_fingerprint: None,
-                reference_image_id: Some(7),
+                reference_image_id: Some(ImageId(7)),
                 orientation: Some(super::super::StackSkyOrientation {
                     convention: seiza_stacking::SKY_ORIENTATION_NAME.into(),
                     version: seiza_stacking::SKY_ORIENTATION_VERSION,

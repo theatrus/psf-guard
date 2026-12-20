@@ -5,6 +5,7 @@
 
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::ids::{ImageId, ProjectId, StackTarget, TargetId};
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
 
@@ -19,7 +20,7 @@ use super::*;
 pub async fn start_stack_previews<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, ProjectId)>,
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<StackPreviewJob>>), AppError> {
     validate_request(&request)?;
@@ -44,7 +45,7 @@ pub async fn start_stack_previews<S: StackHost>(
 pub async fn start_stack_preview_channels<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, ProjectId)>,
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<Vec<StackPreviewJob>>>), AppError> {
     validate_request(&request)?;
@@ -152,7 +153,7 @@ pub(super) enum What {
 
 impl What {
     /// What identifies a request: the same click twice is one build.
-    fn key(&self, database_id: &str, project_id: i32) -> String {
+    fn key(&self, database_id: &str, project_id: ProjectId) -> String {
         let mut hasher = Sha256::new();
         hasher.update(database_id.as_bytes());
         hasher.update(project_id.to_le_bytes());
@@ -175,7 +176,7 @@ impl What {
     fn origin(
         &self,
         database_id: &str,
-        project_id: i32,
+        project_id: ProjectId,
         job_id: &str,
         automatic: bool,
     ) -> journal::JournaledStackJob {
@@ -203,7 +204,7 @@ pub(super) struct Preparation {
     job_id: String,
     request_key: String,
     ctx: Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: ProjectId,
     what: What,
     /// Asked for by the automatic refresh, not a person.
     automatic: bool,
@@ -224,7 +225,7 @@ pub(super) struct Preparation {
 /// A build or composition asked for: by a click, or by the job journal after
 /// a restart.
 pub(super) struct Asked {
-    pub(super) project_id: i32,
+    pub(super) project_id: ProjectId,
     pub(super) what: What,
     /// Asked for by the automatic refresh, not a person.
     pub(super) automatic: bool,
@@ -241,7 +242,7 @@ pub(super) struct Asked {
 pub(super) fn queue_preparation<S: StackHost>(
     state: &Arc<S>,
     ctx: &Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: ProjectId,
     request: StackPreviewRequest,
     split: bool,
 ) -> Result<StackPreviewJob, AppError> {
@@ -270,7 +271,7 @@ pub(super) fn queue_preparation<S: StackHost>(
 pub(super) fn queue_color_preparation<S: StackHost>(
     state: &Arc<S>,
     ctx: &Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: ProjectId,
     request: color::StackColorRequest,
 ) -> Result<color::StackColorJob, AppError> {
     let job_id = queue(
@@ -408,7 +409,7 @@ fn slot_id(request_key: &str) -> String {
 /// The build a request is while it is prepared, under `job_id`.
 fn preparing_job(
     database_id: &str,
-    project_id: i32,
+    project_id: ProjectId,
     request: &StackPreviewRequest,
     job_id: String,
 ) -> StackPreviewJob {
@@ -765,7 +766,7 @@ pub(super) enum PreviewChannels {
 /// prepared build of that channel is returned.
 pub(super) fn prepare_like_preview(
     ctx: &Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: ProjectId,
     request: &StackPreviewRequest,
     preview: &PreviewChannels,
     comets: Comets<'_>,
@@ -794,7 +795,7 @@ pub(super) fn prepare_like_preview(
 pub(super) fn start_prepared<S: StackHost>(
     state: &Arc<S>,
     ctx: &Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: ProjectId,
     request: &StackPreviewRequest,
     mut prepared: PreparedJob,
     placement: Placement,
@@ -946,7 +947,7 @@ pub(super) fn validate_request(request: &StackPreviewRequest) -> Result<(), AppE
 
 pub(super) fn prepare_job(
     ctx: &Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: ProjectId,
     request: &StackPreviewRequest,
     comets: Comets<'_>,
 ) -> Result<PreparedJob, AppError> {
@@ -982,7 +983,7 @@ pub(super) struct GroupIdentity {
 /// with too few frames come back together in one build that settles at once.
 pub(super) fn prepare_channels(
     ctx: &Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: ProjectId,
     request: &StackPreviewRequest,
     only: Option<&[StackChannelKey]>,
     comets: Comets<'_>,
@@ -1107,19 +1108,15 @@ struct TargetComet {
 fn target_comets(
     conn: &rusqlite::Connection,
     catalog: Comets<'_>,
-    target_ids: impl IntoIterator<Item = i32>,
-) -> Result<HashMap<i32, TargetComet>, AppError> {
+    target_ids: impl IntoIterator<Item = TargetId>,
+) -> Result<HashMap<TargetId, TargetComet>, AppError> {
     let Some(catalog) = catalog else {
         return Ok(HashMap::new());
     };
     let mut comets = HashMap::new();
     for target_id in target_ids {
-        let Some(name) = psf_guard_frames::comet_targets::target_comet(
-            conn,
-            Ok(catalog),
-            psf_stacking::ids::TargetId(target_id),
-        )?
-        .comet
+        let Some(name) =
+            psf_guard_frames::comet_targets::target_comet(conn, Ok(catalog), target_id)?.comet
         else {
             continue;
         };
@@ -1157,7 +1154,7 @@ fn target_comets(
 /// lend their reference frames.
 pub(super) fn prepare_whole(
     ctx: &Arc<dyn StackCatalog>,
-    project_id: i32,
+    project_id: ProjectId,
     request: &StackPreviewRequest,
     fingerprint_only: Option<&[StackChannelKey]>,
     comets: Comets<'_>,
@@ -1277,7 +1274,7 @@ pub(super) fn prepare_whole(
         .map(|result| (result.image_id, result))
         .collect::<HashMap<_, _>>();
 
-    type StackGroupKey = (i32, String, String, Option<String>);
+    type StackGroupKey = (StackTarget, String, String, Option<String>);
     type ScoredImages = Vec<(AcquiredImage, ImageQualityResult, String)>;
     let mut grouped: BTreeMap<StackGroupKey, ScoredImages> = BTreeMap::new();
     for (image, _project_name, target_name) in project_images {
@@ -1290,11 +1287,7 @@ pub(super) fn prepare_whole(
             .unwrap_or_else(|| fallback_quality(image.id));
         grouped
             .entry((
-                if request.mosaic {
-                    -project_id
-                } else {
-                    image.target_id
-                },
+                StackTarget::new(project_id, image.target_id, request.mosaic),
                 mosaic
                     .as_ref()
                     .map(|m| format!("{} mosaic", m.name))
@@ -1387,7 +1380,11 @@ pub(super) fn prepare_whole(
         // the comet, so groups are numbered as they are added.
         let index = public_groups.len();
         let comet = (!request.mosaic)
-            .then(|| target_comets.get(&target_id))
+            .then(|| {
+                target_id
+                    .target()
+                    .and_then(|target| target_comets.get(&target))
+            })
             .flatten();
         let mut group_hasher = prefix.clone();
         // Hash the mode each channel actually stacks under, so the same
@@ -1484,8 +1481,8 @@ pub(super) fn prepare_whole(
             hasher.update(exposure_seconds.to_le_bytes());
             group_hasher.update(exposure_seconds.to_le_bytes());
             frames.push(PreparedFrame {
-                image_id: image.id,
-                target_id: image.target_id,
+                image_id: image.id.get(),
+                target_id: image.target_id.get(),
                 acquired_date: image.acquired_date,
                 quality_score: Some(scored.quality_score),
                 path,
@@ -1557,7 +1554,7 @@ pub(super) fn prepare_whole(
                 };
                 decisions.push(StackFrameDecision {
                     quality_score: frame.quality_score,
-                    ..excluded_decision_for(frame.image_id, (*reason).to_string())
+                    ..excluded_decision_for(ImageId(frame.image_id), (*reason).to_string())
                 });
                 false
             });
@@ -1571,7 +1568,7 @@ pub(super) fn prepare_whole(
                 .then_with(|| left.acquired_date.cmp(&right.acquired_date))
                 .then_with(|| left.image_id.cmp(&right.image_id))
         });
-        let reference_image_id = frames.first().map(|frame| frame.image_id);
+        let reference_image_id = frames.first().map(|frame| ImageId::from(frame.image_id));
         // The best-graded frame is the registration reference either way. What
         // the order decides is the rest: chronological for a broad capture
         // trend after that reference, or best-first so the curve reads as the
@@ -1704,7 +1701,7 @@ pub(super) fn prepare_whole(
             mosaic_anchor: None,
             mosaic_panels: mosaic
                 .as_ref()
-                .map(|m| m.panels.iter().map(|p| p.target_id).collect())
+                .map(|m| m.panels.iter().map(|p| p.target_id.get()).collect())
                 .unwrap_or_default(),
             index,
             calibration: group_calibration,
@@ -1871,7 +1868,7 @@ pub fn score_with_defaults(
 pub(super) fn quality_results(
     ctx: &dyn StackCatalog,
     images: &[(AcquiredImage, String, String)],
-    framing_by_image: &HashMap<i32, GradingFraming>,
+    framing_by_image: &HashMap<ImageId, GradingFraming>,
     mapped_sources: &psf_guard_frames::remote_mappings::MappedLightSources,
     scoring: &StackScoringSettings,
 ) -> Vec<ImageQualityResult> {
@@ -1879,7 +1876,7 @@ pub(super) fn quality_results(
         ctx.spatial_metrics(),
         ctx.catalog().cache_dir_path.as_path(),
     );
-    let mut grouped: BTreeMap<(i32, String, String), Vec<&AcquiredImage>> = BTreeMap::new();
+    let mut grouped: BTreeMap<(TargetId, String, String), Vec<&AcquiredImage>> = BTreeMap::new();
     for (image, _, target_name) in images {
         grouped
             .entry((
@@ -1901,8 +1898,7 @@ pub(super) fn quality_results(
         for image in group {
             let mut value = extract_light_metrics(image);
             let mapped_source = mapped_sources.get(&image.id);
-            let mapped_source_revision =
-                mapped_sources.quality_revision(psf_stacking::ids::ImageId(image.id));
+            let mapped_source_revision = mapped_sources.quality_revision(image.id);
             let framing = framing_by_image.get(&image.id).copied().unwrap_or_default();
             psf_guard_quality::quality_merge::merge_spatial_metrics(
                 &mut value,
@@ -1921,8 +1917,7 @@ pub(super) fn quality_results(
                     // Rotation skew and left out, as in the Sequence view.
                     planned_rotation_deg: framing.planned_rotation,
                     mapped_source_path: mapped_source.map(|source| source.path.as_path()),
-                    mapped_source_invalid: mapped_sources
-                        .is_invalid(psf_stacking::ids::ImageId(image.id)),
+                    mapped_source_invalid: mapped_sources.is_invalid(image.id),
                 },
             );
             entries.push(psf_guard_quality::quality_merge::stored_entry_for(
@@ -1971,7 +1966,7 @@ pub(super) fn prefer_target_filter_scores(
         .collect()
 }
 
-pub(super) fn fallback_quality(image_id: i32) -> ImageQualityResult {
+pub(super) fn fallback_quality(image_id: ImageId) -> ImageQualityResult {
     use psf_guard_quality::sequence_analysis::NormalizedMetrics;
 
     ImageQualityResult {

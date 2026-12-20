@@ -3,6 +3,7 @@
 //! catalog's own types are in `psf_guard_catalog::api`.
 
 use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
+use psf_stacking::ids::{ProjectId, TargetId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -252,9 +253,9 @@ pub struct CreateDatabaseResponse {
 #[derive(Debug, Deserialize, Default)]
 pub struct ExportQuery {
     #[serde(default)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<ProjectId>,
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<TargetId>,
     #[serde(default)]
     pub include_pending: bool,
     /// Export the lights without calibration frames, for someone who
@@ -318,9 +319,9 @@ pub struct LocalExportRequest {
     /// Destination folder (absolute path on the server machine).
     pub dest: String,
     #[serde(default)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<ProjectId>,
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<TargetId>,
     #[serde(default)]
     pub include_pending: bool,
     /// Export the lights without calibration frames, for someone who
@@ -363,9 +364,9 @@ pub struct LocalExportRequest {
 #[derive(Debug, Deserialize)]
 pub struct ServerExportRequest {
     #[serde(default)]
-    pub project_id: Option<i32>,
+    pub project_id: Option<ProjectId>,
     #[serde(default)]
-    pub target_id: Option<i32>,
+    pub target_id: Option<TargetId>,
     #[serde(default)]
     pub include_pending: bool,
     /// Export the lights without calibration frames, for someone who

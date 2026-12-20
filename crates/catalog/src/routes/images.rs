@@ -14,6 +14,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::*;
 use psf_stacking::db::Database;
+use psf_stacking::ids::{ImageId, ProjectId};
 use psf_stacking::models::GradingStatus;
 use std::sync::Arc;
 
@@ -231,7 +232,7 @@ struct FrameStatistics {
 
 pub async fn get_image(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
 ) -> Result<Json<ApiResponse<ImageResponse>>, AppError> {
     use psf_guard_quality::image_analysis::FitsImage;
 
@@ -483,7 +484,7 @@ pub(super) async fn image_copies_on_disk(
 pub async fn update_image_grade<H: GradingHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
     Json(request): Json<UpdateGradeRequest>,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     let conn = ctx.catalog().db();
@@ -511,13 +512,13 @@ fn note_grade_changes<H: GradingHost>(
     state: &Arc<H>,
     ctx: &dyn OrganizedCatalog,
     db: &Database,
-    image_ids: &[i32],
+    image_ids: &[ImageId],
 ) {
     // A rejected light leaves the lights calibration health judges. The
     // pass works out only the projects whose key changed, and accepting a
     // light changes none.
     psf_guard_calibration::health::request(state, &ctx.catalog().key());
-    let projects: std::collections::HashSet<i32> = match db.get_images_by_ids(image_ids) {
+    let projects: std::collections::HashSet<ProjectId> = match db.get_images_by_ids(image_ids) {
         Ok(images) => images.into_iter().map(|image| image.project_id).collect(),
         Err(error) => {
             tracing::warn!("could not find the projects of regraded images: {error}");
@@ -585,7 +586,7 @@ pub async fn batch_update_image_grades<H: GradingHost>(
 pub fn apply_grades<H: GradingHost>(
     state: &Arc<H>,
     ctx: &dyn OrganizedCatalog,
-    updates: &[(i32, GradingStatus, Option<String>)],
+    updates: &[(ImageId, GradingStatus, Option<String>)],
 ) -> Result<BatchGradeResponse, AppError> {
     if updates.is_empty() {
         return Ok(BatchGradeResponse {
@@ -599,7 +600,7 @@ pub fn apply_grades<H: GradingHost>(
 
     // Record what the batch replaces before writing. Chunk the reads to
     // stay far below SQLite's bound-variable limit.
-    let ids: Vec<i32> = updates.iter().map(|(id, _, _)| *id).collect();
+    let ids: Vec<ImageId> = updates.iter().map(|(id, _, _)| *id).collect();
     let mut previous = Vec::with_capacity(ids.len());
     for chunk in ids.chunks(500) {
         for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {
@@ -613,7 +614,7 @@ pub fn apply_grades<H: GradingHost>(
 
     db.batch_update_grading_status(updates)
         .map_err(AppError::db)?;
-    let changed: Vec<i32> = previous.iter().map(|entry| entry.image_id).collect();
+    let changed: Vec<ImageId> = previous.iter().map(|entry| entry.image_id).collect();
     note_grade_changes(state, ctx, &db, &changed);
 
     Ok(BatchGradeResponse {

@@ -31,6 +31,7 @@ use psf_guard_core::scan_rules::{
 };
 use psf_guard_frames::known_files::existing_basenames;
 use psf_stacking::frame_headers::FrameMeta;
+use psf_stacking::ids::TargetId;
 use psf_stacking::ts_schema::new_guid;
 use rayon::prelude::*;
 use rusqlite::{params, Connection, TransactionBehavior};
@@ -304,9 +305,9 @@ pub struct ImportOutcome {
     pub attach_summaries: Vec<AttachSummary>,
     /// Target row ids created by this import (live runs only). An opt-in
     /// database quality job can scan these after the import completes.
-    pub created_target_ids: Vec<i32>,
+    pub created_target_ids: Vec<TargetId>,
     /// Existing target ids that gained frames (live runs only).
-    pub attached_target_ids: Vec<i32>,
+    pub attached_target_ids: Vec<TargetId>,
 }
 
 /// The key a rig is told apart by when the catalog learns it.
@@ -798,7 +799,7 @@ pub fn import_frames(
                 continue;
             }
             outcome.attached += attached.frames;
-            outcome.attached_target_ids.push(target.id as i32);
+            outcome.attached_target_ids.push(TargetId(target.id as i32));
             outcome.attach_summaries.push(AttachSummary {
                 project: target.project_name.clone(),
                 target: target.name.clone(),
@@ -872,7 +873,7 @@ pub fn import_frames(
         for target in &project.targets {
             let target_id = insert_target(&tx, target, project_id)?;
             outcome.targets_created += 1;
-            outcome.created_target_ids.push(target_id as i32);
+            outcome.created_target_ids.push(TargetId(target_id as i32));
 
             // One plan per template and length: two groups of lights that
             // land on one template, as two gains on a template left at the
@@ -2113,6 +2114,7 @@ fn left_out_words(reason: LeftOutReason) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_stacking::ids::ProjectId;
     use psf_stacking::ts_schema;
 
     #[test]
@@ -2161,7 +2163,7 @@ mod tests {
         let outcome = import_frames(&mut conn, lights, &ImportOptions::default()).unwrap();
         assert_eq!(outcome.imported, 2);
 
-        let project_id: i32 = conn
+        let project_id: ProjectId = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |row| row.get(0))
             .unwrap();
         let tree =
@@ -3153,7 +3155,7 @@ mod tests {
         assert_eq!(plan.matched_by.as_deref(), Some("log"));
         assert_eq!(plan.target.as_deref(), Some("M31"));
         assert_eq!(plan.output_dir, run.display().to_string());
-        let target_id: i32 = conn
+        let target_id: TargetId = conn
             .query_row("SELECT targetId FROM acquiredimage LIMIT 1", [], |row| {
                 row.get(0)
             })
@@ -3202,7 +3204,10 @@ mod tests {
         assert_eq!(outcome.wbpp_masters.len(), 2);
         let near = &outcome.wbpp_masters[0];
         assert_eq!(near.matched_by.as_deref(), Some("name"));
-        assert_eq!((near.project_id, near.target_id), (Some(10), Some(20)));
+        assert_eq!(
+            (near.project_id, near.target_id),
+            (Some(ProjectId(10)), Some(TargetId(20)))
+        );
         assert_eq!(near.log, None);
         let far = &outcome.wbpp_masters[1];
         assert_eq!(far.target_id, None);
@@ -3439,7 +3444,7 @@ mod tests {
         assert_eq!(outcome.attach_summaries.len(), 1);
         assert_eq!(outcome.attach_summaries[0].matched_by, "name");
         assert_eq!(outcome.attach_summaries[0].target, "M31");
-        assert_eq!(outcome.attached_target_ids, vec![20]);
+        assert_eq!(outcome.attached_target_ids, [TargetId(20)]);
 
         let (project_id, target_id, profile): (i64, i64, String) = conn
             .query_row(

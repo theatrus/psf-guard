@@ -39,6 +39,7 @@
 //! another pipeline version — go at once, and orphaned halves of an
 //! interrupted save after a day.
 
+use psf_stacking::ids::{ProjectId, TargetId};
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -285,7 +286,7 @@ pub(super) fn prune(stack_root: &Path, keep: &KeepSet, stacking_version: &str) {
 
 /// Remove one project's stack indices. The stacks they name are pruned once
 /// nothing else references them.
-pub(super) fn drop_project_indices(stack_root: &Path, project_id: i32) -> usize {
+pub(super) fn drop_project_indices(stack_root: &Path, project_id: ProjectId) -> usize {
     use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     [
         (stacks(stack_root), "latest-project-"),
@@ -358,13 +359,13 @@ fn drop_orphaned_indices_locked(stack_root: &Path, live: &HashSet<i32>) -> usize
 /// when both list the same job, the index keeps the destination's entry.
 /// An index that cannot be read is left where it is, so nothing it names is
 /// lost.
-pub fn move_project_indices(stack_root: &Path, from: i32, to: i32) {
+pub fn move_project_indices(stack_root: &Path, from: ProjectId, to: ProjectId) {
     super::with_index_lock(stack_root, || {
         move_project_indices_locked(stack_root, from, to)
     });
 }
 
-fn move_project_indices_locked(stack_root: &Path, from: i32, to: i32) {
+fn move_project_indices_locked(stack_root: &Path, from: ProjectId, to: ProjectId) {
     use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     for (folder, prefix, list) in [
         (stacks(stack_root), "latest-project-", "groups"),
@@ -419,7 +420,7 @@ fn move_project_indices_locked(stack_root: &Path, from: i32, to: i32) {
             }
             kept
         } else {
-            moved["project_id"] = to.into();
+            moved["project_id"] = to.get().into();
             moved
         };
         write_moved(&folder, prefix, to, &merged, &source);
@@ -429,7 +430,13 @@ fn move_project_indices_locked(stack_root: &Path, from: i32, to: i32) {
 
 /// Write `merged` as project `to`'s file of the kind `prefix`, through a
 /// staged file, then remove `source`, the file it was moved from.
-fn write_moved(folder: &Path, prefix: &str, to: i32, merged: &serde_json::Value, source: &Path) {
+fn write_moved(
+    folder: &Path,
+    prefix: &str,
+    to: ProjectId,
+    merged: &serde_json::Value,
+    source: &Path,
+) {
     let target = folder.join(format!("{prefix}{to}.json"));
     let staged = folder.join(format!(".{prefix}{to}.json.moving"));
     let written = serde_json::to_vec(merged)
@@ -452,7 +459,7 @@ fn write_moved(folder: &Path, prefix: &str, to: i32, merged: &serde_json::Value,
 /// mode their filter's name suggests. A filter both projects chose a mode
 /// for keeps the destination's. A file that cannot be read is left where it
 /// is.
-fn move_project_modes_locked(folder: &Path, from: i32, to: i32) {
+fn move_project_modes_locked(folder: &Path, from: ProjectId, to: ProjectId) {
     const PREFIX: &str = "osc-modes-project-";
     let source = folder.join(format!("{PREFIX}{from}.json"));
     let target = folder.join(format!("{PREFIX}{to}.json"));
@@ -486,7 +493,7 @@ fn move_project_modes_locked(folder: &Path, from: i32, to: i32) {
         }
         kept
     } else {
-        moved["project_id"] = to.into();
+        moved["project_id"] = to.get().into();
         moved
     };
     write_moved(folder, PREFIX, to, &merged, &source);
@@ -567,7 +574,7 @@ fn entry_identity(entry: &serde_json::Value) -> String {
 }
 
 /// The project ID in an index file name, such as 7 in `latest-project-7.json`.
-fn index_project(name: &str, prefix: &str) -> Option<i32> {
+fn index_project(name: &str, prefix: &str) -> Option<ProjectId> {
     name.strip_prefix(prefix)?
         .strip_suffix(".json")?
         .parse()
@@ -580,13 +587,23 @@ fn index_project(name: &str, prefix: &str) -> Option<i32> {
 /// identity (see [`entry_identity`]), the index keeps the one built later.
 /// An index that cannot be read is left as it is. Returns how many entries
 /// left the source.
-pub fn move_target_indices(stack_root: &Path, target_id: i32, from: i32, to: i32) -> usize {
+pub fn move_target_indices(
+    stack_root: &Path,
+    target_id: TargetId,
+    from: ProjectId,
+    to: ProjectId,
+) -> usize {
     super::with_index_lock(stack_root, || {
         move_target_indices_locked(stack_root, target_id, from, to)
     })
 }
 
-fn move_target_indices_locked(stack_root: &Path, target_id: i32, from: i32, to: i32) -> usize {
+fn move_target_indices_locked(
+    stack_root: &Path,
+    target_id: TargetId,
+    from: ProjectId,
+    to: ProjectId,
+) -> usize {
     use serde_json::Value;
     let read =
         |path: &Path| -> Option<Value> { serde_json::from_slice(&std::fs::read(path).ok()?).ok() };
@@ -629,7 +646,7 @@ fn move_target_indices_locked(stack_root: &Path, target_id: i32, from: i32, to: 
         for entry in &mut moving {
             // A color job records its project too.
             if let Some(project) = entry.get_mut("project_id") {
-                *project = to.into();
+                *project = to.get().into();
             }
         }
         let mut destination = if destination_path.exists() {
@@ -644,7 +661,7 @@ fn move_target_indices_locked(stack_root: &Path, target_id: i32, from: i32, to: 
             destination
         } else {
             let mut empty = source.clone();
-            empty["project_id"] = to.into();
+            empty["project_id"] = to.get().into();
             empty[list] = Value::Array(Vec::new());
             empty
         };
@@ -692,7 +709,7 @@ fn move_target_indices_locked(stack_root: &Path, target_id: i32, from: i32, to: 
 /// The target no longer exists, so its stacks have no card to show, and
 /// the catalog can give its ID to a new target later. Returns how many
 /// entries were removed.
-pub fn drop_target_entries(stack_root: &Path, project: i32, target_id: i32) -> usize {
+pub fn drop_target_entries(stack_root: &Path, project: ProjectId, target_id: TargetId) -> usize {
     super::with_index_lock(stack_root, || {
         let mut removed = 0;
         for (folder, prefix, list, target_of) in index_kinds(stack_root) {
@@ -743,7 +760,7 @@ pub fn drop_target_entries(stack_root: &Path, project: i32, target_id: i32) -> u
 /// entries moved.
 pub(super) fn rehome_moved_target_entries(
     stack_root: &Path,
-    targets: &std::collections::HashMap<i32, (i32, String)>,
+    targets: &std::collections::HashMap<TargetId, (ProjectId, String)>,
 ) -> usize {
     let mut moves = std::collections::BTreeSet::new();
     for (folder, prefix, list, target_of) in index_kinds(stack_root) {
@@ -762,7 +779,8 @@ pub(super) fn rehome_moved_target_entries(
                 continue;
             };
             for entry in index[list].as_array().into_iter().flatten() {
-                let Some(target) = target_of(entry).and_then(|id| i32::try_from(id).ok()) else {
+                let Some(target) = target_of(entry).and_then(|id| TargetId::try_from(id).ok())
+                else {
                     continue;
                 };
                 if let Some((current, name)) = targets.get(&target)
@@ -1077,7 +1095,7 @@ mod tests {
         )
         .unwrap();
 
-        move_project_indices(cache.path(), 2, 1);
+        move_project_indices(cache.path(), ProjectId(2), ProjectId(1));
 
         let read = |name: &str| -> serde_json::Value {
             serde_json::from_slice(&fs::read(stacks.join(name)).unwrap()).unwrap()
@@ -1118,7 +1136,7 @@ mod tests {
         )
         .unwrap();
 
-        move_project_indices(cache.path(), 2, 1);
+        move_project_indices(cache.path(), ProjectId(2), ProjectId(1));
 
         let merged = read("osc-modes-project-1.json");
         assert_eq!(merged["project_id"], 1);
@@ -1133,7 +1151,7 @@ mod tests {
                 "filters":{"OSC":{"mode":"sii_oiii"}}}"#,
         )
         .unwrap();
-        move_project_indices(cache.path(), 4, 3);
+        move_project_indices(cache.path(), ProjectId(4), ProjectId(3));
         let moved = read("osc-modes-project-3.json");
         assert_eq!(moved["project_id"], 3);
         assert_eq!(moved["filters"]["OSC"]["mode"], "sii_oiii");
@@ -1146,7 +1164,7 @@ mod tests {
             r#"{"project_id":6,"filters":{"OSC":{"mode":"rgb"}}}"#,
         )
         .unwrap();
-        move_project_indices(cache.path(), 6, 5);
+        move_project_indices(cache.path(), ProjectId(6), ProjectId(5));
         assert!(stacks.join("osc-modes-project-6.json").exists());
         assert_eq!(
             fs::read_to_string(stacks.join("osc-modes-project-5.json")).unwrap(),
@@ -1227,7 +1245,7 @@ mod tests {
             ],
         );
 
-        let moved = move_target_indices(cache.path(), 7, 2, 5);
+        let moved = move_target_indices(cache.path(), TargetId(7), ProjectId(2), ProjectId(5));
 
         assert_eq!(moved, 4);
         assert_eq!(
@@ -1260,7 +1278,10 @@ mod tests {
 
         // An unreadable destination leaves the source as it was.
         fs::write(stacks.join("latest-project-6.json"), "{not json").unwrap();
-        assert_eq!(move_target_indices(cache.path(), 8, 2, 6), 1);
+        assert_eq!(
+            move_target_indices(cache.path(), TargetId(8), ProjectId(2), ProjectId(6),),
+            1
+        );
         assert_eq!(
             jobs(&stacks.join("latest-project-2.json"), "groups"),
             ["a/L"]
@@ -1282,7 +1303,7 @@ mod tests {
             "groups",
             vec![mono("first", 0, 7, "L", 100)],
         );
-        move_target_indices(cache.path(), 7, 1, 2);
+        move_target_indices(cache.path(), TargetId(7), ProjectId(1), ProjectId(2));
         // A build that started before the move finishes into project 1.
         write_index(
             &stacks.join("latest-project-1.json"),
@@ -1297,7 +1318,10 @@ mod tests {
             "groups",
             vec![mono("first", 0, 7, "L", 100), mono("ha", 0, 7, "Ha", 150)],
         );
-        assert_eq!(move_target_indices(cache.path(), 7, 2, 1), 2);
+        assert_eq!(
+            move_target_indices(cache.path(), TargetId(7), ProjectId(2), ProjectId(1),),
+            2
+        );
         assert_eq!(
             jobs(&stacks.join("latest-project-1.json"), "groups"),
             ["late/L", "ha/Ha"],
@@ -1332,8 +1356,8 @@ mod tests {
             ],
         );
         let targets = std::collections::HashMap::from([
-            (7, (2, "Target 7".to_string())),
-            (8, (1, "Target 8".to_string())),
+            (TargetId(7), (ProjectId(2), "Target 7".to_string())),
+            (TargetId(8), (ProjectId(1), "Target 8".to_string())),
         ]);
 
         assert_eq!(rehome_moved_target_entries(cache.path(), &targets), 2);
@@ -1367,7 +1391,10 @@ mod tests {
             "groups",
             vec![mono("old", 0, 50, "L", 100)],
         );
-        let targets = std::collections::HashMap::from([(50, (2, "NGC 891".to_string()))]);
+        let targets = std::collections::HashMap::from([(
+            TargetId(50),
+            (ProjectId(2), "NGC 891".to_string()),
+        )]);
         assert_eq!(rehome_moved_target_entries(cache.path(), &targets), 0);
         assert_eq!(
             jobs(&stacks.join("latest-project-1.json"), "groups"),
@@ -1395,12 +1422,18 @@ mod tests {
                 serde_json::json!({"job_id": "rgb", "project_id": 1, "target_id": 7, "kind": "rgb"}),
             ],
         );
-        assert_eq!(drop_target_entries(cache.path(), 1, 7), 2);
+        assert_eq!(
+            drop_target_entries(cache.path(), ProjectId(1), TargetId(7)),
+            2
+        );
         assert_eq!(
             jobs(&stacks.join("latest-project-1.json"), "groups"),
             ["kept/L"]
         );
         assert!(jobs(&stacks.join("color/latest-project-1.json"), "jobs").is_empty());
-        assert_eq!(drop_target_entries(cache.path(), 1, 7), 0);
+        assert_eq!(
+            drop_target_entries(cache.path(), ProjectId(1), TargetId(7)),
+            0
+        );
     }
 }

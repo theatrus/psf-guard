@@ -7,6 +7,7 @@ use crate::calibration::master_build::{corrected_flat_master, BuiltMaster};
 use crate::calibration::test_frames::write_frame_with;
 use crate::calibration::{import_calibration_frames, select_for_light, CalibrationFrame};
 use crate::frame_headers::{read_frame_meta, FrameMeta};
+use crate::ids::ProjectId;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
@@ -332,18 +333,18 @@ fn a_project_scope_holds_the_flats_its_lights_take_from_another_angle() {
     // 0°: that session is in its project's scope, and the Ha flats at 90°
     // after the dust, the nearest at its own angle, are not.
     let before = light(temp.path(), "2026-09-09T04:00:00", 90.0);
-    let scope = project_scope(&conn, 1, std::slice::from_ref(&before), 0).unwrap();
+    let scope = project_scope(&conn, ProjectId(1), std::slice::from_ref(&before), 0).unwrap();
     assert_eq!(scope.sessions, browser_sessions(&conn, &[&BEFORE_HA_0]));
 
     // A light at 0° before the dust keeps the dusty flats in its list only
     // so its stacks keep their keys; they are held back, so not in scope.
     let own_angle = light(temp.path(), "2026-09-09T05:00:00", 0.0);
-    let scope = project_scope(&conn, 1, &[before, own_angle], 0).unwrap();
+    let scope = project_scope(&conn, ProjectId(1), &[before, own_angle], 0).unwrap();
     assert_eq!(scope.sessions, browser_sessions(&conn, &[&BEFORE_HA_0]));
 
     // A light after the change takes the Ha flats at 90° after it.
     let after = light(temp.path(), "2026-09-18T04:00:00", 90.0);
-    let scope = project_scope(&conn, 1, &[after], 0).unwrap();
+    let scope = project_scope(&conn, ProjectId(1), &[after], 0).unwrap();
     assert_eq!(scope.sessions, browser_sessions(&conn, &[&AFTER_HA_90]));
     assert_eq!(scope.rigs.len(), 1);
 }
@@ -384,7 +385,7 @@ fn a_project_scope_holds_the_sessions_a_correction_map_is_made_from() {
             .filter(|row| source.contains(&row.frame.frame_uuid))
             .map(|row| row.session.clone()),
     );
-    let scope = project_scope(&conn, 1, &[before], 0).unwrap();
+    let scope = project_scope(&conn, ProjectId(1), &[before], 0).unwrap();
     assert!(expected.len() > 1, "the map's sessions are others");
     assert_eq!(scope.sessions, expected);
 }

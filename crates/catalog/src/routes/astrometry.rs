@@ -9,6 +9,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_stack_preview::catalog::resolve_astrometry_input;
 use psf_guard_stack_preview::catalog::RouteCatalog;
+use psf_stacking::ids::ImageId;
 use std::sync::Arc;
 
 /// Header-only catalog association and embedded-WCS overlay geometry for one
@@ -17,7 +18,7 @@ use std::sync::Arc;
 pub async fn get_image_astrometry<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
 ) -> Result<Json<ApiResponse<psf_guard_quality::astrometry::AstrometryAnalysis>>, AppError> {
     let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, image_id).await?;
     let cache_dir = ctx.catalog().cache_dir_path.clone();
@@ -53,7 +54,7 @@ pub async fn get_image_astrometry<H: CatalogHost>(
 pub async fn solve_image_astrometry<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
 ) -> Result<Json<ApiResponse<psf_guard_quality::astrometry::AstrometryAnalysis>>, AppError> {
     let _solve_guard = ctx.astrometry_solve_mutex().lock().await;
     let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, image_id).await?;
@@ -100,7 +101,7 @@ pub async fn solve_image_astrometry<H: CatalogHost>(
 pub async fn get_image_satellites<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
 ) -> Result<Json<ApiResponse<psf_guard_quality::satellites::SatelliteAnalysisStatus>>, AppError> {
     let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, image_id).await?;
     let cache_dir = ctx.catalog().cache_dir_path.clone();
@@ -135,7 +136,7 @@ pub async fn get_image_satellites<H: CatalogHost>(
 pub async fn predict_image_satellites<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
 ) -> Result<Json<ApiResponse<psf_guard_quality::satellites::SatelliteAnalysis>>, AppError> {
     let (fits_path, expected_target) = resolve_astrometry_input(&ctx.0, image_id).await?;
     let cache_dir = ctx.catalog().cache_dir_path.clone();

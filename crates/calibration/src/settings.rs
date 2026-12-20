@@ -19,6 +19,7 @@ use axum::{
     Json,
 };
 use psf_guard_core::host::require_registry_path;
+use psf_stacking::ids::ImageId;
 use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -933,7 +934,7 @@ pub async fn update_rig_filters<H: CalibrationHost>(
 /// frame, so a stack built before its rig's filters were set has them too.
 pub async fn get_image_rig(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, ImageId)>,
 ) -> Result<Json<ApiResponse<ImageRig>>, AppError> {
     let (path, _) =
         psf_guard_stack_preview::catalog::resolve_astrometry_input(&ctx.stack_catalog(), image_id)

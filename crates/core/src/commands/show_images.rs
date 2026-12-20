@@ -1,5 +1,6 @@
 use anyhow::Result;
 use psf_stacking::db::Database;
+use psf_stacking::ids::ImageId;
 use psf_stacking::models::GradingStatus;
 use psf_stacking::utils::extract_filename;
 use rusqlite::Connection;
@@ -8,9 +9,9 @@ pub fn show_images(conn: &Connection, ids_str: &str) -> Result<()> {
     let db = Database::new(conn);
 
     // Parse comma-separated IDs
-    let ids: Vec<i32> = ids_str
+    let ids: Vec<ImageId> = ids_str
         .split(',')
-        .map(|s| s.trim().parse::<i32>())
+        .map(|s| s.trim().parse::<ImageId>())
         .collect::<Result<Vec<_>, _>>()?;
 
     if ids.is_empty() {

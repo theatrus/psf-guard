@@ -17,6 +17,7 @@ use axum::{
     Json,
 };
 use psf_guard_core::file_body::file_body;
+use psf_stacking::ids::ImageId;
 use seiza_imgproc::components::{largest_connected_component, BinaryComponent, Connectivity};
 use seiza_stacking::{
     AffineTransform, CalibrationMasters, ReferenceRegion, RegisteredFrameMapping,
@@ -74,7 +75,7 @@ pub enum ArtifactMorphology {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 pub struct ArtifactSearchResult {
-    pub image_id: i32,
+    pub image_id: ImageId,
     pub filter_name: String,
     pub acquired_unix_seconds: Option<i64>,
     pub grading_status: i32,
@@ -116,7 +117,7 @@ pub struct ArtifactSearchJob {
 
 #[derive(Clone)]
 struct SearchSource {
-    image_id: i32,
+    image_id: ImageId,
     filter_name: String,
     acquired_unix_seconds: Option<i64>,
     grading_status: i32,
@@ -298,7 +299,7 @@ pub async fn get_artifact_search<S: StackHost>(
 pub async fn get_artifact_crop<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, search_id, image_id)): Path<(String, String, i32)>,
+    Path((_db_id, search_id, image_id)): Path<(String, String, ImageId)>,
 ) -> Result<Response, AppError> {
     validate_search_id(&search_id)?;
     let job = load_artifact_job(&state, &ctx, &search_id)?;
@@ -538,7 +539,7 @@ fn prepare_search(
         }
         let ids = decisions
             .iter()
-            .map(|frame| frame.image_id)
+            .map(|frame| ImageId::from(frame.image_id))
             .collect::<Vec<_>>();
         let images = {
             let conn = ctx.catalog().db();
@@ -557,7 +558,9 @@ fn prepare_search(
         }
         let mut sources = Vec::with_capacity(decisions.len());
         for decision in decisions {
-            let image = images.get(&decision.image_id).ok_or(AppError::NotFound)?;
+            let image = images
+                .get(&ImageId(decision.image_id))
+                .ok_or(AppError::NotFound)?;
             let filename =
                 psf_guard_quality::nina_metadata::filename_from_metadata(&image.metadata)
                     .ok_or_else(|| {
@@ -1426,7 +1429,7 @@ fn artifact_manifest_path(stack_root: &FsPath, search_id: &str) -> PathBuf {
     artifact_dir(stack_root, search_id).join("manifest.json")
 }
 
-fn artifact_crop_path(stack_root: &FsPath, search_id: &str, image_id: i32) -> PathBuf {
+fn artifact_crop_path(stack_root: &FsPath, search_id: &str, image_id: ImageId) -> PathBuf {
     artifact_dir(stack_root, search_id).join(format!("image-{image_id}.png"))
 }
 
@@ -1466,6 +1469,7 @@ fn persist_artifact_job(stack_root: &FsPath, job: &ArtifactSearchJob) -> Result<
 mod tests {
     use super::*;
     use crate::test_host::TestHost;
+    use psf_stacking::ids::StackTarget;
     use psf_stacking::stacking::StackFrameDecision;
     use seiza_stacking::LinearImage;
 
@@ -1543,11 +1547,11 @@ mod tests {
             .is_empty());
     }
 
-    fn crop(image_id: i32, values: Vec<f32>) -> LoadedCrop {
+    fn crop(image_id: ImageId, values: Vec<f32>) -> LoadedCrop {
         crop_grid(image_id, 1, values.len(), values)
     }
 
-    fn crop_grid(image_id: i32, width: usize, height: usize, values: Vec<f32>) -> LoadedCrop {
+    fn crop_grid(image_id: ImageId, width: usize, height: usize, values: Vec<f32>) -> LoadedCrop {
         assert_eq!(values.len(), width * height);
         LoadedCrop {
             source: SearchSource {
@@ -1645,7 +1649,7 @@ mod tests {
             comet: None,
             exposure_group: None,
             index: 0,
-            target_id: 1,
+            target_id: StackTarget(1),
             target_name: "Target".into(),
             filter_name: "Ha".into(),
             state: StackGroupState::Ready,
@@ -1662,7 +1666,7 @@ mod tests {
             resume_note: None,
             output_channels: 1,
             sky_orientation: None,
-            reference_image_id: Some(1),
+            reference_image_id: Some(ImageId(1)),
             color_calibration: None,
             color_calibration_basis: None,
             color_calibration_outdated: None,
@@ -1722,11 +1726,15 @@ mod tests {
         let results = score_group(
             "db",
             &"a".repeat(64),
-            vec![crop(1, normal.clone()), crop(2, normal), crop(3, artifact)],
+            vec![
+                crop(ImageId(1), normal.clone()),
+                crop(ImageId(2), normal),
+                crop(ImageId(3), artifact),
+            ],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, ImageId(3));
         assert_eq!(results[0].direction, "bright");
         assert_eq!(results[0].evidence, "strong");
     }
@@ -1738,9 +1746,9 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop(1, values.clone()),
-                crop(2, values.clone()),
-                crop(3, values),
+                crop(ImageId(1), values.clone()),
+                crop(ImageId(2), values.clone()),
+                crop(ImageId(3), values),
             ],
         )
         .unwrap();
@@ -1771,14 +1779,14 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(ImageId(1), width, height, normal.clone()),
+                crop_grid(ImageId(2), width, height, normal),
+                crop_grid(ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, ImageId(3));
         assert_eq!(results[0].direction, "dark");
         assert_eq!(results[0].morphology, ArtifactMorphology::BroadDark);
     }
@@ -1827,14 +1835,14 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(ImageId(1), width, height, normal.clone()),
+                crop_grid(ImageId(2), width, height, normal),
+                crop_grid(ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, ImageId(3));
         assert_eq!(results[0].morphology, ArtifactMorphology::Ring);
     }
 
@@ -1851,14 +1859,14 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(ImageId(1), width, height, normal.clone()),
+                crop_grid(ImageId(2), width, height, normal),
+                crop_grid(ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, ImageId(3));
         assert_eq!(results[0].morphology, ArtifactMorphology::Linear);
     }
 
@@ -1877,14 +1885,14 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(ImageId(1), width, height, normal.clone()),
+                crop_grid(ImageId(2), width, height, normal),
+                crop_grid(ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
 
-        assert_eq!(results[0].image_id, 3);
+        assert_eq!(results[0].image_id, ImageId(3));
         assert_eq!(results[0].morphology, ArtifactMorphology::Compact);
     }
 
@@ -1899,9 +1907,9 @@ mod tests {
             "db",
             &"a".repeat(64),
             vec![
-                crop_grid(1, width, height, normal.clone()),
-                crop_grid(2, width, height, normal),
-                crop_grid(3, width, height, artifact),
+                crop_grid(ImageId(1), width, height, normal.clone()),
+                crop_grid(ImageId(2), width, height, normal),
+                crop_grid(ImageId(3), width, height, artifact),
             ],
         )
         .unwrap();
@@ -1922,7 +1930,11 @@ mod tests {
         let results = score_group(
             "db",
             &"a".repeat(64),
-            vec![crop(1, first), crop(2, second), crop(3, third)],
+            vec![
+                crop(ImageId(1), first),
+                crop(ImageId(2), second),
+                crop(ImageId(3), third),
+            ],
         )
         .unwrap();
 

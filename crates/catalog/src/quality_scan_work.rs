@@ -3,6 +3,7 @@
 //! the scan of one target that the quality scan runner runs.
 
 use psf_guard_quality::quality_merge::*;
+use psf_stacking::ids::ImageId;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -263,7 +264,7 @@ pub fn scan_target<H: CatalogHost>(
     // once the scan has measurements, they are written back to the DB —
     // unless the caller opted out of metadata writes.
     let fill_metadata = req.fill_metadata.unwrap_or(true);
-    let mut star_fill: Vec<(i32, String, String, Option<String>)> = Vec::new();
+    let mut star_fill: Vec<(ImageId, String, String, Option<String>)> = Vec::new();
     let mut skipped_cached = 0usize;
     let force_spatial = req.force || req.force_spatial;
     let force_astrometry = req.force || req.force_astrometry;
@@ -272,16 +273,12 @@ pub fn scan_target<H: CatalogHost>(
     // arriving when it was scanned, a frame replaced — does not describe the
     // pixels there now, so it is measured again. Each check reads the file's
     // metadata, which can wait on a network mount.
-    let changed_sources: std::collections::HashSet<i32> = if force_spatial {
+    let changed_sources: std::collections::HashSet<ImageId> = if force_spatial {
         Default::default()
     } else {
         let checks: Vec<_> = candidates
             .iter()
-            .filter(|(img, _, _)| {
-                mapped_sources
-                    .quality_revision(psf_stacking::ids::ImageId(img.id))
-                    .is_none()
-            })
+            .filter(|(img, _, _)| mapped_sources.quality_revision(img.id).is_none())
             .filter_map(|(img, target_name, _)| {
                 let file_only = filename_from_metadata(&img.metadata)?;
                 let measured_from =
@@ -322,9 +319,7 @@ pub fn scan_target<H: CatalogHost>(
                 img.id,
                 file_only.clone(),
                 img.metadata.clone(),
-                mapped_sources
-                    .quality_revision(psf_stacking::ids::ImageId(img.id))
-                    .map(str::to_owned),
+                mapped_sources.quality_revision(img.id).map(str::to_owned),
             ));
         }
         let spatial_cached = !force_spatial
@@ -333,7 +328,7 @@ pub fn scan_target<H: CatalogHost>(
                 ctx.spatial_metrics(),
                 img.id,
                 &file_only,
-                mapped_sources.quality_revision(psf_stacking::ids::ImageId(img.id)),
+                mapped_sources.quality_revision(img.id),
                 fwhm,
             )
             .is_some();
@@ -350,7 +345,7 @@ pub fn scan_target<H: CatalogHost>(
             })
             .flatten()
             .filter(|analysis| {
-                !mapped_sources.is_invalid(psf_stacking::ids::ImageId(img.id))
+                !mapped_sources.is_invalid(img.id)
                     && cached_pixel_source_matches(
                         &analysis.source_fingerprint.canonical_path,
                         &file_only,
@@ -453,14 +448,14 @@ pub fn scan_target<H: CatalogHost>(
             {
                 let source_generation = psf_guard_quality::spatial_scan::source_generation(
                     ctx_arc.spatial_metrics(),
-                    psf_stacking::ids::ImageId(img.id),
+                    img.id,
                 );
                 let resolved = quality_scan_source(ctx_arc, img, target_name, file_only).and_then(
                     |(path, source_revision)| {
                         if source_generation
                             != psf_guard_quality::spatial_scan::source_generation(
                                 ctx_arc.spatial_metrics(),
-                                psf_stacking::ids::ImageId(img.id),
+                                img.id,
                             )
                         {
                             return Err(AppError::Conflict(
@@ -743,11 +738,11 @@ pub fn scan_target<H: CatalogHost>(
 /// read is left alone.
 pub fn fill_missing_star_metadata(
     ctx: &dyn QualityCatalog,
-    pending: &[(i32, String, String, Option<String>)],
+    pending: &[(ImageId, String, String, Option<String>)],
 ) -> usize {
     use psf_guard_quality::spatial_scan as scan;
 
-    let patches: Vec<(i32, &String, String, Option<String>)> = pending
+    let patches: Vec<(ImageId, &String, String, Option<String>)> = pending
         .iter()
         .filter_map(|(image_id, filename, metadata, mapped_source_revision)| {
             let entry = scan::valid_quality_entry_for_source(
@@ -843,9 +838,7 @@ pub fn fill_missing_star_metadata(
         let db = Database::new(&transaction);
         let mut filled = 0usize;
         for (image_id, expected, updated, expected_mapped_source) in &patches {
-            if mapped_sources.quality_revision(psf_stacking::ids::ImageId(*image_id))
-                != expected_mapped_source.as_deref()
-            {
+            if mapped_sources.quality_revision(*image_id) != expected_mapped_source.as_deref() {
                 continue;
             }
             match db.update_image_metadata_if_unchanged(*image_id, expected, updated) {
