@@ -2,8 +2,8 @@
 
 This record describes how the server, its jobs and the CLI open and use a
 catalog's SQLite file. It is item 15 of the
-[next work](next-work.md#how-the-server-reaches-a-database). Steps 1 to 3
-of the [order of work](#order-of-work) are built; step 4 is not.
+[next work](next-work.md#how-the-server-reaches-a-database). All four
+steps of the [order of work](#order-of-work) are built.
 
 ## Who opens a catalog
 
@@ -159,7 +159,7 @@ behind the same handles.
 
 Each step is one pull request, and each leaves the server working.
 
-Steps 1 to 3 are built. A rollback-journal catalog's read-write lock is
+All four steps are built. A rollback-journal catalog's read-write lock is
 `parking_lot::RwLock`, so a read that arrives while a write waits goes
 after the write on every platform.
 
@@ -173,7 +173,8 @@ after the write on every platform.
    behind the handles.
 
 `Catalog::db()` and `with_db` are gone. See
-[What step 3 built](#what-step-3-built).
+[What step 3 built](#what-step-3-built) and
+[What step 4 built](#what-step-4-built).
 
 The exposure groups cache compares revisions from SQLite's `data_version`
 and `total_changes`, which SQLite counts on each connection. With readers,
@@ -247,6 +248,28 @@ with it (take values, Target Scheduler levers and Target Scheduler sync),
 the copy that activation plans on when the catalog cannot be written,
 backup copies (including a transfer preview's copy of its source), the
 Director's own store, a catalog the server has not opened, and the CLI.
+
+## What step 4 built
+
+`psf_stacking::db::Database` is now a small handle: a connection and the
+optional Target Scheduler columns it has (`SchemaCapabilities`), with only
+`new` and `with_transaction`. Its queries are free functions that take the
+handle, in one module per subject:
+
+| Module | Queries |
+|---|---|
+| `db::projects` | projects for the Library and navigation, finding one by name, renaming and merging |
+| `db::targets` | targets with their frames and statistics, renaming, the Target Scheduler fields PSF Guard edits |
+| `db::images` | frames by project, by id or by a query, and changes to their metadata |
+| `db::grades` | setting and resetting `gradingStatus` and its reject reason |
+| `db::stats` | the Overview's counts, captured and desired |
+
+The proposal's typed handles are the store's guards. A `CatalogReader`
+gives a read-only connection, so a write in a read fails. A
+`CatalogWriter` gives the one writer. The calibration, quality, frames,
+sync and Director crates keep the SQL for their own tables in their own
+modules, and each function takes a connection from one of these guards,
+or a `&dyn CatalogAccess` where the CLI shares the code.
 
 ## How to check it
 
