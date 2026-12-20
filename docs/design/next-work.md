@@ -1621,10 +1621,10 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
 
 - **Marking a defect on frames.** A dust shadow that moves between frames is
   marked on the affected frames, and the stack rejects it there.
-- **Open issues:** [#1219](https://github.com/theatrus/psf-guard/issues/1219),
+- **Issues:** [#1219](https://github.com/theatrus/psf-guard/issues/1219),
   [#1288](https://github.com/theatrus/psf-guard/issues/1288) and
   [#1290](https://github.com/theatrus/psf-guard/issues/1290) were items 20
-  to 22 in the [order of work](#order-of-work); #1288 and #1290 are closed.
+  to 22 in the [order of work](#order-of-work), and all three are closed.
   These stay open outside the plan:
   [#1047](https://github.com/theatrus/psf-guard/issues/1047), a generalized
   mosaic stacker;
