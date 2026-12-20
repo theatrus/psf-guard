@@ -36,6 +36,7 @@ work. Historical checklists record delivery; they do not track current work.
 - [Remote workers](design/remote-workers.md)
 - [Data transfer and remote sync](design/data-transfer.md)
 - [Multi-database architecture](design/multi-database.md)
+- [How the server reaches a catalog (proposed)](design/database-access.md)
 - [Director: goal-driven acquisition and phased plan](design/director.md)
 - [Rig/database normalization audit and plan (proposed)](design/director.md#rig-and-database-normalization-audit-and-plan)
 - [Flexible mosaic panels](design/flexible-mosaics.md)
