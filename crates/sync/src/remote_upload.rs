@@ -485,7 +485,8 @@ fn publish_and_import(
     // queries: the hash check and the file copy between them hold neither.
     catalog.write_blocking(|connection| ensure_remote_upload_provenance_schema(connection))?;
 
-    let existing_resolution = catalog.read_blocking(|connection| {
+    // A lookup removes a mapping it finds stale, so it runs on the writer.
+    let existing_resolution = catalog.write_blocking(|connection| {
         find_resolution(connection, registered_roots, &filename, &sha256, &frame)
     })?;
     if existing_resolution.is_some() && calibration_kind.is_some() {
@@ -514,7 +515,7 @@ fn publish_and_import(
     let registered_destination = match calibration_kind {
         None => match existing_resolution.as_ref() {
             Some(existing) => {
-                if let Some(path) = catalog.read_blocking(|connection| {
+                if let Some(path) = catalog.write_blocking(|connection| {
                     find_mapped_remote_image_file(connection, registered_roots, existing, &sha256)
                 })? {
                     Some(path)
@@ -588,7 +589,7 @@ fn publish_and_import(
     // lookup but before these bytes finish publishing. Recheck at that boundary so the
     // ordinary import does not race a row that has just appeared.
     let resolution_after_publish = if calibration_kind.is_none() && existing_resolution.is_none() {
-        match catalog.read_blocking(|connection| {
+        match catalog.write_blocking(|connection| {
             find_resolution(connection, registered_roots, &filename, &sha256, &frame)
         }) {
             Ok(resolution) => resolution,

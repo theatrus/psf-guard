@@ -663,7 +663,7 @@ async fn execute_guarded<S: Host>(
             return Err(ActivationError::NotReady("The approved rig database changed; review background settings."));
         }
         let mut reports = Vec::new();
-        let mut pending: Vec<(Uuid, Connection, Option<ActivatedRig>, bool)> = Vec::new();
+        let mut pending: Vec<(Uuid, RigConnection<'_>, Option<ActivatedRig>, bool)> = Vec::new();
         for (rig_id, contributions) in &by_rig {
             let rig = store.rig(*rig_id)?.ok_or(Error::Missing)?;
             let Some(catalog) = rig_catalogs.get(rig_id) else {
@@ -799,7 +799,7 @@ async fn execute_guarded<S: Host>(
             };
             // A preview performs the same writes and rolls them back, so the
             // connection is read-write either way; nothing lands without Apply.
-            let mut connection = match open_rig_for(catalog.context.catalog().database_path.as_str(), on_copy, !checking) {
+            let mut connection = match open_rig_for(catalog.context.catalog(), on_copy, !checking) {
                 Ok(connection) => connection,
                 Err(reason) => {
                     if guard.is_some() {
@@ -823,7 +823,7 @@ async fn execute_guarded<S: Host>(
             };
             if guard.is_some() {
                 // A background pass yields quickly to NINA and retries its saved deal.
-                connection.busy_timeout(std::time::Duration::from_secs(2))?;
+                connection.yield_quickly()?;
             }
             let outcome = {
                 let tx = match begin_rig(&mut connection) {
@@ -1000,7 +1000,7 @@ async fn execute_guarded<S: Host>(
             };
             // A database that cannot be opened or locked now keeps what the
             // last activation knew, so a later one can finish the job.
-            let mut connection = match open_rig_for(catalog.context.catalog().database_path.as_str(), on_copy, !checking) {
+            let mut connection = match open_rig_for(catalog.context.catalog(), on_copy, !checking) {
                 Ok(connection) => connection,
                 Err(reason) => {
                     warnings.push(reason);
@@ -1345,34 +1345,83 @@ async fn execute_guarded<S: Host>(
     Ok(Json(ApiResponse::success(report)))
 }
 
-/// Open a rig database for an activation, read-write (a preview makes the
-/// same writes and rolls them back), with the server's shared lock wait:
-/// N.I.N.A. and a directory refresh can hold the file for tens of seconds.
-/// A failure is the rig's, said in words, not the request's.
-pub fn open_rig(path: &str) -> Result<Connection, String> {
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        FilePath::new(path),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|error| format!("Its database could not be opened for writing: {error}."))?;
-    psf_guard_core::scheduler_connection::configure_scheduler_busy_timeout(&connection)
-        .map_err(|error| format!("Its database could not be opened for writing: {error}."))?;
-    Ok(connection)
+/// The rig database an activation runs on: the catalog's writer, or for a
+/// check or a preview an in-memory copy of its planning tables.
+pub enum RigConnection<'a> {
+    Catalog {
+        writer: psf_guard_core::catalog::CatalogWriter<'a>,
+        /// Whether [`RigConnection::yield_quickly`] shortened the writer's
+        /// lock wait, which is put back when the activation ends.
+        shortened: bool,
+    },
+    Copy(Connection),
+}
+
+impl RigConnection<'_> {
+    /// Give up on N.I.N.A.'s lock after two seconds, for a background pass
+    /// that retries later.
+    pub fn yield_quickly(&mut self) -> rusqlite::Result<()> {
+        if let Self::Catalog { shortened, .. } = self {
+            *shortened = true;
+        }
+        self.busy_timeout(std::time::Duration::from_secs(2))
+    }
+}
+
+impl std::ops::Deref for RigConnection<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        match self {
+            Self::Catalog { writer, .. } => writer,
+            Self::Copy(copy) => copy,
+        }
+    }
+}
+
+impl std::ops::DerefMut for RigConnection<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        match self {
+            Self::Catalog { writer, .. } => writer,
+            Self::Copy(copy) => copy,
+        }
+    }
+}
+
+impl Drop for RigConnection<'_> {
+    fn drop(&mut self) {
+        let Self::Catalog { writer, shortened } = self else {
+            return;
+        };
+        // A rig's writes stay in an open transaction until the apply
+        // commits them; the writer's guard rolls back any it did not.
+        if *shortened
+            && let Err(error) =
+                psf_guard_core::scheduler_connection::configure_scheduler_busy_timeout(writer)
+        {
+            tracing::warn!("could not restore the catalog's lock wait: {error}");
+        }
+    }
 }
 
 /// A rig database for an activation, or for a check or a preview a copy of
 /// its planning tables. A preview first opens the file for writing, as
 /// Apply will, without taking its lock: a database Apply could not open is
 /// said in the preview, so the two agree and Activate is not refused for it.
-fn open_rig_for(path: &str, on_copy: bool, probe_write: bool) -> Result<Connection, String> {
+fn open_rig_for(
+    catalog: &psf_guard_core::catalog::Catalog,
+    on_copy: bool,
+    probe_write: bool,
+) -> Result<RigConnection<'_>, String> {
     if !on_copy {
-        return open_rig(path);
+        return Ok(RigConnection::Catalog {
+            writer: catalog.writer(),
+            shortened: false,
+        });
     }
     if probe_write {
-        let connection = open_rig(path)?;
         // SQLite opens a write-protected file read-only without a word; Apply
         // then fails at its first write, and says so in these words.
-        if connection.is_readonly(rusqlite::MAIN_DB).unwrap_or(false) {
+        if catalog.is_read_only() {
             let refused = rusqlite::Error::SqliteFailure(
                 rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY),
                 Some("attempt to write a readonly database".into()),
@@ -1383,7 +1432,11 @@ fn open_rig_for(path: &str, on_copy: bool, probe_write: bool) -> Result<Connecti
             return Err(reason);
         }
     }
-    planning_copy(path)
+    let reader = catalog.reader();
+    let read = reader
+        .unchecked_transaction()
+        .map_err(|error| format!("Its database could not be read: {error}."))?;
+    planning_copy_from(&read).map(RigConnection::Copy)
 }
 
 /// Each remote rig this apply writes waits for its push, which runs once
@@ -1448,10 +1501,10 @@ const PLANNING_TABLES: [&str; 10] = [
     collaboration_activation::TABLE,
 ];
 
-/// A rig database's planning tables, schema and rows, copied into memory in
-/// one read: an activation run on the copy shows what it would change and
-/// never takes the file's write lock. These tables are small; frames and
-/// their metadata stay behind.
+/// A Target Scheduler file's planning tables, schema and rows, copied into
+/// memory in one read: an activation run on the copy shows what it would
+/// change and never takes the file's write lock. These tables are small;
+/// frames and their metadata stay behind.
 pub fn planning_copy(path: &str) -> Result<Connection, String> {
     let read_failed = |error: rusqlite::Error| format!("Its database could not be read: {error}.");
     let source = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(

@@ -396,8 +396,22 @@ impl Drop for Reader<'_> {
 /// the reader back, also when the read panics.
 pub struct CatalogReader<'a> {
     conn: ReadConnection<'a>,
+    /// Whether [`CatalogReader::wait_at_most`] changed the busy timeout,
+    /// which the drop puts back.
+    shortened: bool,
     _gate: Option<parking_lot::RwLockReadGuard<'a, ()>>,
     _held: HeldMark,
+}
+
+impl CatalogReader<'_> {
+    /// Wait at most `wait` for another process's lock on the file, instead
+    /// of the store's usual minute, until this read ends. For a page that
+    /// lists many catalogs and reports a locked one rather than waiting.
+    pub fn wait_at_most(&mut self, wait: std::time::Duration) -> rusqlite::Result<()> {
+        self.busy_timeout(wait)?;
+        self.shortened = true;
+        Ok(())
+    }
 }
 
 enum ReadConnection<'a> {
@@ -415,8 +429,25 @@ impl std::ops::Deref for CatalogReader<'_> {
     }
 }
 
+/// Roll back a transaction left open on a connection the store keeps, so
+/// the next holder starts outside one. A forgotten `Transaction`, or a
+/// `BEGIN` with no `COMMIT`, would otherwise outlive its guard.
+fn end_open_transaction(conn: &Connection) {
+    if !conn.is_autocommit()
+        && let Err(error) = conn.execute_batch("ROLLBACK")
+    {
+        tracing::error!("could not roll back a transaction left open on the catalog: {error}");
+    }
+}
+
 impl Drop for CatalogReader<'_> {
     fn drop(&mut self) {
+        end_open_transaction(self);
+        if self.shortened
+            && let Err(error) = crate::scheduler_connection::configure_scheduler_busy_timeout(self)
+        {
+            tracing::error!("could not restore a catalog read's lock wait: {error}");
+        }
         if let ReadConnection::Writer(conn) = &self.conn
             && let Err(error) = conn.pragma_update(None, "query_only", false)
         {
@@ -431,6 +462,12 @@ pub struct CatalogWriter<'a> {
     conn: std::sync::MutexGuard<'a, Connection>,
     _gate: Option<parking_lot::RwLockWriteGuard<'a, ()>>,
     _held: HeldMark,
+}
+
+impl Drop for CatalogWriter<'_> {
+    fn drop(&mut self) {
+        end_open_transaction(&self.conn);
+    }
 }
 
 impl std::ops::Deref for CatalogWriter<'_> {
@@ -682,6 +719,7 @@ impl CatalogStore {
                 });
             return CatalogReader {
                 conn: ReadConnection::Pooled(reader),
+                shortened: false,
                 _gate: gate,
                 _held: HeldMark::read(self),
             };
@@ -696,6 +734,7 @@ impl CatalogStore {
         }
         CatalogReader {
             conn: ReadConnection::Writer(conn),
+            shortened: false,
             _gate: None,
             _held: HeldMark::read(self),
         }
@@ -719,6 +758,7 @@ impl CatalogStore {
             };
             return Some(CatalogReader {
                 conn: ReadConnection::Pooled(reader),
+                shortened: false,
                 _gate: gate,
                 _held: HeldMark::read(self),
             });
@@ -732,6 +772,7 @@ impl CatalogStore {
         }
         Some(CatalogReader {
             conn: ReadConnection::Writer(conn),
+            shortened: false,
             _gate: None,
             _held: HeldMark::read(self),
         })

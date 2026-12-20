@@ -221,15 +221,19 @@ fn frames(connection: &Connection, target_id: TargetId) -> rusqlite::Result<Vec<
 /// that are not rejected.
 pub fn measure_target(
     context: &dyn Catalog,
-    connection: &Connection,
     target_id: TargetId,
     size: Option<PanelSize>,
-) -> rusqlite::Result<Option<MeasuredGeometry>> {
-    let frames = frames(connection, target_id)?;
+) -> anyhow::Result<Option<MeasuredGeometry>> {
+    // The rows in one step; the solves and headers below hold no reader.
+    let (frames, planned) = context.catalog().read_blocking(|connection| {
+        let frames = frames(connection, target_id)?;
+        let planned = planned(connection, target_id)?;
+        Ok::<_, anyhow::Error>((frames, planned))
+    })?;
     if frames.is_empty() {
         return Ok(None);
     }
-    let Some((plan_center, plan_rotation)) = planned(connection, target_id)? else {
+    let Some((plan_center, plan_rotation)) = planned else {
         return Ok(None);
     };
     let reference = plan_rotation.unwrap_or(0.0);

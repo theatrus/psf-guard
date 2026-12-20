@@ -539,7 +539,7 @@ struct RigInput {
     rig: NamedIdentity,
     schedule: ScheduleOptions,
     /// The rig's Target Scheduler database, read once the store is let go.
-    database_path: String,
+    catalog: psf_guard_core::catalog::Catalog,
     /// An instant inside the rig's first night.
     start_ms: u64,
     /// What a Director schedule runs from, when one is wanted.
@@ -1046,7 +1046,7 @@ async fn compute<S: Host>(
                     schedule: options,
                     director,
                     activated,
-                    database_path: catalog.catalog().database_path.clone(),
+                    catalog: catalog.catalog().clone(),
                     // An hour after the night's noon: inside it at any longitude.
                     start_ms: first.span(location.longitude_degrees).start_ms + 3_600_000,
                     catalog_slug: catalog.catalog().id.clone(),
@@ -1107,7 +1107,7 @@ async fn compute<S: Host>(
                 }
                 let reported = psf_guard_sync::sync_plugin::reported_profile(&input.catalog_slug);
                 let reading = std::time::Instant::now();
-                let read = ts_snapshot::read(&input.database_path, reported.as_deref());
+                let read = ts_snapshot::read(&input.catalog.reader(), reported.as_deref());
                 tracing::debug!(
                     catalog = %input.catalog_slug,
                     ms = reading.elapsed().as_millis(),
@@ -1268,7 +1268,7 @@ fn rig_nights(
         schedule: options,
         director,
         activated,
-        database_path: _,
+        catalog: _,
         start_ms,
         catalog_slug,
         catalog_name,

@@ -27,7 +27,7 @@ pub async fn get_calibrated_copies(
 ) -> Result<Json<ApiResponse<CalibratedCopiesResponse>>, AppError> {
     let counts = ctx
         .catalog
-        .read(|conn| psf_guard_frames::frame_derivatives::pairing_counts(conn))
+        .read(psf_guard_frames::frame_derivatives::pairing_counts)
         .await
         .map_err(|error: anyhow::Error| {
             AppError::InternalError(format!("counting pairings: {error:#}"))

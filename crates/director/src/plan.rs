@@ -8,8 +8,8 @@ use psf_guard_director_core::bandpass::{bandpass_for_filter, Bandpass};
 use psf_guard_director_meta::plan::PlanDraft;
 use psf_guard_director_meta::SYNC_PLACED_PROFILE;
 use psf_stacking::ids::DatabaseId;
-use rusqlite::{Connection, OpenFlags};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use rusqlite::Connection;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize, ts_rs::TS)]
 #[ts(rename = "DirectorTemplate")]
@@ -80,17 +80,7 @@ pub async fn templates<S: Host>(
     let list = service
         .clone()
         .with_reader(move |store| {
-            let connection =
-                psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                    FilePath::new(&catalog.catalog().database_path.as_str()),
-                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-                )
-                .map_err(StoreError::from)
-                .map_err(Error::from)?;
-            connection
-                .busy_timeout(Duration::from_secs(2))
-                .map_err(StoreError::from)
-                .map_err(Error::from)?;
+            let connection = catalog.catalog().reader();
             let identity =
                 psf_guard_core::catalog_identity::read(&connection)?.unwrap_or_else(|| {
                     super::derived_identity(

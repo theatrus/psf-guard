@@ -4,13 +4,11 @@ use super::*;
 use crate::Host;
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
-use rusqlite::{types::ValueRef, Connection, OpenFlags};
+use rusqlite::{types::ValueRef, Connection};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     fmt::Write as _,
-    path::Path,
-    time::Duration,
 };
 
 const MAX_PROJECTS: usize = 4096;
@@ -155,8 +153,7 @@ pub async fn discover<S: Host>(
     let result = tokio::task::spawn_blocking(move || {
         // Cancellation keeps admission held until the SQLite read actually ends.
         let _permit = permit;
-        let (evidence, catalog_identity) =
-            read_snapshot(Path::new(&catalog.catalog().database_path.as_str()))?;
+        let (evidence, catalog_identity) = read_snapshot(&catalog.catalog().reader())?;
         let bytes =
             serde_json::to_vec(&(&evidence, catalog_identity)).map_err(|_| Error::Internal)?;
         let snapshot_digest = digest(&bytes);
@@ -185,22 +182,20 @@ pub fn digest(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-fn read_catalog(path: &Path) -> Result<Evidence, DiscoveryError> {
-    read_snapshot(path).map(|(evidence, _)| evidence)
+fn read_catalog(path: &std::path::Path) -> Result<Evidence, DiscoveryError> {
+    read_snapshot(
+        &psf_guard_core::scheduler_connection::open_scheduler_connection(
+            path.to_str().expect("a test path is UTF-8"),
+        )?,
+    )
+    .map(|(evidence, _)| evidence)
 }
 
 fn read_snapshot(
-    path: &Path,
+    connection: &Connection,
 ) -> Result<(Evidence, Option<psf_guard_director_meta::CatalogIdentity>), DiscoveryError> {
-    let mut connection =
-        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-    // Interactive discovery should return retryable busy instead of waiting for
-    // the full sync timeout. No shared request connection or meta lock is held.
-    connection.busy_timeout(Duration::from_secs(2))?;
-    let tx = connection.transaction()?;
+    // One snapshot, with no meta lock held.
+    let tx = connection.unchecked_transaction()?;
     let evidence = read_evidence(&tx)?;
     let identity = psf_guard_core::catalog_identity::read(&tx).map_err(Error::from)?;
     tx.commit()?;

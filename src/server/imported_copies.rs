@@ -87,12 +87,11 @@ pub async fn report(
     let keepers = keepers(&state).await?;
     let ctx = Arc::clone(&ctx.0);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<ImportedCopiesReport> {
-        let path = std::path::Path::new(&ctx.database_path);
         Ok(ImportedCopiesReport {
             plan: ctx
                 .catalog
                 .read_blocking(|conn| imported_copies::plan(conn, &keepers))?,
-            writable: psf_guard_frames::ts_guids::is_writable(path),
+            writable: !ctx.catalog.is_read_only(),
         })
     })
     .await
@@ -129,7 +128,7 @@ pub async fn merge(
                 return Ok(MergeOutcome::Changed {
                     preview: ImportedCopiesReport {
                         plan,
-                        writable: psf_guard_frames::ts_guids::is_writable(path),
+                        writable: !ctx.catalog.is_read_only(),
                     },
                 });
             }

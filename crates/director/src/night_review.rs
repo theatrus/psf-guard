@@ -220,10 +220,10 @@ async fn review<S: Host>(
     let frames = match catalog {
         Some(catalog) => {
             let slug = catalog.catalog().id.clone();
-            let path = catalog.catalog().database_path.clone();
+            let reading = catalog.catalog().clone();
             tokio::task::spawn_blocking(move || {
                 let reported = psf_guard_sync::sync_plugin::reported_profile(&slug);
-                read_frames(&path, reported.as_deref(), span)
+                read_frames(&reading.reader(), reported.as_deref(), span)
             })
             .await
             .map_err(|_| Error::Internal)?
@@ -252,24 +252,19 @@ async fn review<S: Host>(
 /// The night's frames in the rig's database, of the planned profile when
 /// it can be told; `None` when there are more than [`MAX_FRAMES`].
 fn read_frames(
-    path: &str,
+    connection: &rusqlite::Connection,
     reported: Option<&str>,
     span: Interval,
 ) -> rusqlite::Result<Option<Vec<Frame>>> {
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        std::path::Path::new(path),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(std::time::Duration::from_secs(2))?;
-    let profile = super::activation::resolve_profile(&connection, reported)?;
+    let profile = super::activation::resolve_profile(connection, reported)?;
     let by_profile = profile.is_some()
-        && psf_stacking::ts_schema::has_column(&connection, "acquiredimage", "profileId");
-    let grade =
-        if psf_stacking::ts_schema::has_column(&connection, "acquiredimage", "gradingStatus") {
-            "ai.gradingStatus"
-        } else {
-            "0"
-        };
+        && psf_stacking::ts_schema::has_column(connection, "acquiredimage", "profileId");
+    let grade = if psf_stacking::ts_schema::has_column(connection, "acquiredimage", "gradingStatus")
+    {
+        "ai.gradingStatus"
+    } else {
+        "0"
+    };
     let sql = format!(
         "SELECT ai.projectId, IFNULL(p.name, ''), ai.targetId, IFNULL(t.name, ''), IFNULL(ai.filtername, ''),
                 {grade}, IFNULL(ai.metadata, '')

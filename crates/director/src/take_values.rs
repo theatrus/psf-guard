@@ -102,15 +102,16 @@ pub async fn take<S: Host>(
                     width_degrees: fov.width_degrees,
                     height_degrees: fov.height_degrees,
                 });
-            let path = context
-                .ts_sync()
-                .as_ref()
-                .map(|s| s.source_path.clone())
-                .unwrap_or_else(|| context.catalog().database_path.clone());
-            Ok((plan, framing, path, source, panel))
+            // A rig kept in step with Target Scheduler is read from
+            // Target Scheduler's file; any other from its catalog.
+            let read_from = match context.ts_sync() {
+                Some(sync) => ReadFrom::Source(sync.source_path.clone()),
+                None => ReadFrom::Catalog(Box::new(context.catalog().clone())),
+            };
+            Ok((plan, framing, read_from, source, panel))
         })
         .await?;
-    let (plan, framing, path, source, field) = found;
+    let (plan, framing, read_from, source, field) = found;
     // The layout the plan has was drawn at its saved panel size; reading the
     // targets back at the same size finds the same grid.
     let panel = framing
@@ -123,7 +124,7 @@ pub async fn take<S: Host>(
         return Err(Error::Conflict.into());
     }
     // The rig database is read on its own, with nothing of the store held.
-    let read = tokio::task::spawn_blocking(move || read_rig(&path, rig, id, source, panel))
+    let read = tokio::task::spawn_blocking(move || read_from.read(rig, id, source, panel))
         .await
         .map_err(|_| Error::Internal)??;
     let merged = merge(&plan, framing.as_ref(), rig, read);
@@ -167,8 +168,46 @@ struct Read {
     targets_off: i64,
 }
 
+/// The file a rig's take values are read from.
+enum ReadFrom {
+    /// Target Scheduler's own file, for a rig kept in step with it.
+    Source(String),
+    Catalog(Box<psf_guard_core::catalog::Catalog>),
+}
+
+impl ReadFrom {
+    fn read(
+        &self,
+        rig: Uuid,
+        project: Uuid,
+        source: Uuid,
+        panel: Option<PanelSize>,
+    ) -> Result<Read, ActivationError> {
+        match self {
+            Self::Source(path) => {
+                let connection =
+                    psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
+                        FilePath::new(path),
+                        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                    )
+                    .and_then(|connection| {
+                        connection.busy_timeout(Duration::from_secs(1))?;
+                        Ok(connection)
+                    })
+                    .map_err(|_| {
+                        ActivationError::NotReady(
+                            "This rig's database could not be read just now; try again.",
+                        )
+                    })?;
+                read_rig(&connection, rig, project, source, panel)
+            }
+            Self::Catalog(catalog) => read_rig(&catalog.reader(), rig, project, source, panel),
+        }
+    }
+}
+
 fn read_rig(
-    path: &str,
+    connection: &rusqlite::Connection,
     rig: Uuid,
     project: Uuid,
     source: Uuid,
@@ -176,14 +215,6 @@ fn read_rig(
 ) -> Result<Read, ActivationError> {
     let unreadable =
         |_| ActivationError::NotReady("This rig's database could not be read just now; try again.");
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        FilePath::new(path),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(unreadable)?;
-    connection
-        .busy_timeout(Duration::from_secs(1))
-        .map_err(unreadable)?;
     let row: Option<(ProjectId, Option<String>, i64)> = connection
         .query_row(
             "SELECT Id, name, IFNULL(state, 0) FROM project WHERE guid=?1",
@@ -202,11 +233,11 @@ fn read_rig(
             |row| row.get(0),
         )
         .map_err(unreadable)?;
-    let templates = super::plan::read_templates(&connection).map_err(|_| {
+    let templates = super::plan::read_templates(connection).map_err(|_| {
         ActivationError::NotReady("This rig's exposure templates could not be read.")
     })?;
     let drafts = import_drafts::read_drafts(
-        &connection,
+        connection,
         Some(&templates),
         import_drafts::DraftProject {
             rig,

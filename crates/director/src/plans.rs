@@ -25,11 +25,8 @@ use psf_guard_director_meta::{
 };
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
-use std::{
-    collections::{BTreeMap, HashMap},
-    time::Duration,
-};
+use rusqlite::{Connection, TransactionBehavior};
+use std::collections::{BTreeMap, HashMap};
 
 /// The most database links one listing carries.
 const MAX_LINKS: usize = 4096;
@@ -496,18 +493,16 @@ enum Read {
 /// targets and their frames agree.
 fn read_contents(instance: Uuid, catalog: &dyn Catalog, notes: &mut Vec<String>) -> Read {
     let failed = |identity, cause| Read::Failed { identity, cause };
-    let Ok(mut connection) =
-        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            FilePath::new(&catalog.catalog().database_path.as_str()),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-    else {
-        return failed(None, "could not be opened");
-    };
-    if connection.busy_timeout(Duration::from_secs(1)).is_err() {
+    let mut connection = catalog.catalog().reader();
+    // A plan list reports a rig database another program has locked
+    // rather than waiting for it.
+    if connection
+        .wait_at_most(std::time::Duration::from_secs(1))
+        .is_err()
+    {
         return failed(None, "could not be opened");
     }
-    let Ok(tx) = connection.transaction() else {
+    let Ok(tx) = connection.unchecked_transaction() else {
         return failed(None, "could not be opened");
     };
     let saved = match catalog_identity::read(&tx) {
@@ -1006,15 +1001,7 @@ fn write_identity(catalog: &dyn Catalog, identity: CatalogIdentity) -> Result<()
             )
         }
     };
-    let mut connection =
-        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            FilePath::new(&catalog.catalog().database_path.as_str()),
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(|_| failed(false))?;
-    connection
-        .busy_timeout(Duration::from_secs(2))
-        .map_err(|_| failed(false))?;
+    let mut connection = catalog.catalog().writer();
     let mut tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| failed(is_busy(&error)))?;
@@ -1082,29 +1069,12 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
     for index in indices {
         let source = &sources[index];
         let catalog = &source.catalog;
-        let connection =
-            psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                FilePath::new(&catalog.catalog().database_path.as_str()),
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-            )
-            .and_then(|connection| {
-                connection.busy_timeout(Duration::from_secs(1))?;
-                Ok(connection)
-            });
-        let Ok(connection) = connection else {
-            prepared.warnings.push(format!(
-                "{}: could not be opened, so its new plans are drafted on a later listing",
-                catalog.catalog().name.as_str()
-            ));
-            imports.retain(|import| import.source != index);
-            continue;
-        };
         #[cfg(any(test, feature = "test-support"))]
         hold(service);
         let mut panel = work.panels.get(&index).copied().flatten();
         if let Some((rig, profile)) = optics.remove(&index) {
             let newest = newest(index);
-            let defaults = rig_profile::header_defaults(catalog, &connection);
+            let defaults = rig_profile::header_defaults(catalog);
             if defaults.optics.is_some() || defaults.site.is_some() {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -1130,6 +1100,9 @@ fn prepare(service: &Service, sources: &[Source], work: Work) -> Prepared {
             .into_iter()
             .partition(|import| import.source == index);
         imports = rest;
+        // Read after the header search, which holds no reader while it
+        // reads frames.
+        let connection = catalog.catalog().reader();
         // One read of the templates serves every plan in the database.
         let templates = match mine
             .iter()

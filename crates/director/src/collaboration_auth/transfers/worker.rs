@@ -105,9 +105,9 @@ async fn run<S: Host>(state: &Arc<S>, service: Arc<Service>, job: &mut Job) -> R
     let request: Request = serde_json::from_value(job.request.clone()).map_err(|_| invalid())?;
     let (catalog, import) =
         prepare::context(state, service.clone(), &b, &request.selection).await?;
-    let path = catalog.catalog().database_path.clone();
+    let reading = catalog.catalog().clone();
     let instance = service.instance_id;
-    let identity = blocking(move || identity_of(instance, &path)).await?;
+    let identity = blocking(move || identity_of(instance, &reading)).await?;
     if job.package.is_none() {
         let (copy, plan, request, rig) =
             (catalog.clone(), import.clone(), request.clone(), b.rig_id);

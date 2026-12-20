@@ -13,9 +13,8 @@ use psf_guard_ts_planner::snapshot::{
     CadenceItem, ExposurePlan, ExposureTemplate, OrderItem, Preferences, Project, ProjectPriority,
     ProjectState, RuleWeight, Snapshot, Target, TwilightLevel,
 };
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
 
 /// A snapshot and what was left out of it, and why.
 pub struct ReadSnapshot {
@@ -23,20 +22,17 @@ pub struct ReadSnapshot {
     pub warnings: Vec<String>,
 }
 
-/// Read the database at `path` for its N.I.N.A. profile, as activation
-/// chooses it: `reported`, the profile its plugin last reported, when the
-/// database uses it, else the profile that owns most projects. `None` when
-/// the database has no profile at all.
-pub fn read(path: &str, reported: Option<&str>) -> rusqlite::Result<Option<ReadSnapshot>> {
-    let mut connection =
-        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            Path::new(path),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-    connection.busy_timeout(std::time::Duration::from_secs(2))?;
+/// Read a rig's database for its N.I.N.A. profile, as activation chooses
+/// it: `reported`, the profile its plugin last reported, when the database
+/// uses it, else the profile that owns most projects. `None` when the
+/// database has no profile at all.
+pub fn read(
+    connection: &rusqlite::Connection,
+    reported: Option<&str>,
+) -> rusqlite::Result<Option<ReadSnapshot>> {
     // One read transaction, so Target Scheduler writing counts or a project
     // between the queries cannot leave the snapshot half old, half new.
-    let snapshot = connection.transaction()?;
+    let snapshot = connection.unchecked_transaction()?;
     let Some(profile_id) = super::activation::resolve_profile(&snapshot, reported)? else {
         return Ok(None);
     };

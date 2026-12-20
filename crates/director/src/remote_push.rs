@@ -113,7 +113,7 @@ async fn send_and_record<S: Host>(
     // one that landed would undo it.
     let _guard = state.transfer_apply_lock().lock().await;
     let instance = service.instance_id;
-    let path = context.catalog().database_path.clone();
+    let reading = context.catalog().clone();
     let peer_id = peer.id.clone();
     // Read under the lock: an apply or a click may have sent it since, or a
     // newer activation replaced the record. Each record was written after
@@ -121,7 +121,7 @@ async fn send_and_record<S: Host>(
     let waiting = service
         .clone()
         .query(move |store| {
-            let catalog = identity_of(instance, &path).id;
+            let catalog = identity_of(instance, &reading).id;
             Ok(waiting_for(store, &peer_id)?
                 .into_iter()
                 .filter(|(_, on)| *on == catalog)

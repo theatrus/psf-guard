@@ -11,8 +11,8 @@ use psf_guard_director_core::{
 };
 use psf_guard_director_meta::profile::{Limits, Reported, RigMode, RigProfile, SkyQuality, Source};
 use psf_stacking::ids::DatabaseId;
-use rusqlite::{Connection, OpenFlags};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use rusqlite::Connection;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const HEADER_CANDIDATES: usize = 12;
 
@@ -170,7 +170,7 @@ pub async fn get<S: Host>(
 ) -> Result<Json<ApiResponse<ProfileView>>, Error> {
     let service = enabled(&state)?;
     let catalog = state.get_database(&slug).ok_or(Error::Missing)?;
-    let (identity, connection) = file_identity(&service, catalog.clone()).await?;
+    let identity = file_identity(&service, catalog.clone()).await?;
     let mut shown = service
         .clone()
         .with_reader(move |store| {
@@ -184,8 +184,11 @@ pub async fn get<S: Host>(
     // The first header search of a database scans its image folders; no
     // store gate is held while it runs.
     shown.defaults = blocking(move || {
-        let mut defaults = header_defaults(&catalog, &connection);
-        defaults.filters = database_filters(&connection);
+        let mut defaults = header_defaults(&*catalog);
+        defaults.filters = catalog
+            .catalog()
+            .read_blocking(|connection| Ok::<_, anyhow::Error>(database_filters(connection)))
+            .unwrap_or_default();
         defaults
     })
     .await?;
@@ -233,7 +236,7 @@ pub async fn put<S: Host>(
             return Err(Error::Invalid);
         }
     }
-    let (identity, _) = file_identity(&service, catalog).await?;
+    let identity = file_identity(&service, catalog).await?;
     service
         .run(move |store| {
             let rig = store
@@ -373,26 +376,19 @@ fn from_plugin<T>(value: T, reported_at_ms: u64) -> Reported<T> {
 }
 
 /// The identity the database file carries, or the one it would be given,
-/// read with no store gate held, and the read-only connection it was read on.
+/// read with no store gate held.
 pub async fn file_identity(
     service: &Service,
     catalog: Arc<dyn Catalog>,
-) -> Result<(CatalogIdentity, Connection), Error> {
+) -> Result<CatalogIdentity, Error> {
     let instance = service.instance_id;
     blocking(move || {
-        let connection =
-            psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                FilePath::new(&catalog.catalog().database_path.as_str()),
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-            )
-            .map_err(StoreError::from)?;
-        connection
-            .busy_timeout(Duration::from_secs(2))
-            .map_err(StoreError::from)?;
-        let identity = psf_guard_core::catalog_identity::read(&connection)?.unwrap_or_else(|| {
+        let identity = catalog.catalog().read_blocking(|connection| {
+            Ok::<_, Error>(psf_guard_core::catalog_identity::read(connection)?)
+        })?;
+        Ok(identity.unwrap_or_else(|| {
             super::derived_identity(instance, catalog.catalog().database_path.as_str())
-        });
-        Ok((identity, connection))
+        }))
     })
     .await?
 }
@@ -441,10 +437,14 @@ fn database_filters(connection: &Connection) -> Vec<String> {
 
 /// Optics and site from the newest frames whose files can be found. One
 /// header read per candidate, first usable file wins.
-pub fn header_defaults(catalog: &dyn Catalog, connection: &Connection) -> Defaults {
+pub fn header_defaults(catalog: &dyn Catalog) -> Defaults {
     let mut defaults = Defaults::default();
-    // No frames, no reason to scan the image folders.
-    let Some(names) = recent_file_names(connection).filter(|names| !names.is_empty()) else {
+    // No frames, no reason to scan the image folders. The names are read in
+    // one step, and no reader is held while the headers are read.
+    let names = catalog
+        .catalog()
+        .read_blocking(|connection| Ok::<_, anyhow::Error>(recent_file_names(connection)));
+    let Some(names) = names.ok().flatten().filter(|names| !names.is_empty()) else {
         return defaults;
     };
     let Ok(tree) = catalog.get_directory_tree() else {

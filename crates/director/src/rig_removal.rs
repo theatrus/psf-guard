@@ -22,7 +22,7 @@ pub async fn preview<S: Host>(
     let service = enabled(&state)?;
     let catalog = state.get_database(&slug).ok_or(Error::Missing)?;
     let instance = service.instance_id;
-    let identity = identity_of(instance, catalog.catalog().database_path.as_str());
+    let identity = identity_of(instance, catalog.catalog());
     if shared(&state, &catalog, instance, &identity) {
         return Ok(Json(ApiResponse::success(Review { removal: None })));
     }
@@ -47,9 +47,9 @@ fn shared<S: Host>(
         .into_iter()
         .filter(|other| other.catalog().id.as_str() != catalog.catalog().id.as_str())
         .collect();
-    others.iter().any(|other| {
-        identity_of(instance, other.catalog().database_path.as_str()).id == identity.id
-    })
+    others
+        .iter()
+        .any(|other| identity_of(instance, other.catalog()).id == identity.id)
 }
 
 const OPEN_WORK: &str =
@@ -61,7 +61,7 @@ const OPEN_WORK: &str =
 pub async fn refusal<S: Host>(state: &Arc<S>, catalog: &dyn Catalog) -> Option<String> {
     let service = enabled(state).ok()?;
     let instance = service.instance_id;
-    let identity = identity_of(instance, catalog.catalog().database_path.as_str());
+    let identity = identity_of(instance, catalog.catalog());
     if shared(state, catalog, instance, &identity) {
         return None;
     }
@@ -100,7 +100,7 @@ pub async fn remove<S: Host>(
         return Ok(false);
     };
     let instance = service.instance_id;
-    let identity = identity_of(instance, catalog.catalog().database_path.as_str());
+    let identity = identity_of(instance, catalog.catalog());
     if shared(state, &catalog, instance, &identity) {
         return Ok(false);
     }

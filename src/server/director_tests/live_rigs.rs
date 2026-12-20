@@ -2,14 +2,13 @@
 use super::*;
 
 #[test]
-fn a_file_that_cannot_be_read_is_not_taken_as_read() {
-    let dir = tempfile::tempdir().unwrap();
-    let missing = dir.path().join("missing.sqlite");
-    let mut catalog = crate::server::database_context::DatabaseContext::new_for_test(
-        rusqlite::Connection::open_in_memory().unwrap(),
-    );
-    catalog.database_path = missing.to_string_lossy().into_owned();
-    let catalog = Arc::new(catalog);
+fn a_catalog_whose_identity_cannot_be_read_is_not_taken_as_read() {
+    // An identity table PSF Guard cannot read, as another program might
+    // leave behind.
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch("CREATE TABLE psf_guard_catalog_identity (unrelated TEXT)")
+        .unwrap();
+    let catalog = Arc::new(crate::server::database_context::DatabaseContext::new_for_test(conn));
     let (found, all_read) = identified_catalogs_read(&[catalog], Uuid::new_v4());
     assert!(!all_read);
     // It still counts, under its derived identity, for this poll.

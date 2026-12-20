@@ -1089,8 +1089,8 @@ pub fn write_wbpp_scripts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::Connection;
     use psf_stacking::ts_schema;
+    use rusqlite::Connection;
     use std::io::Write;
 
     #[test]

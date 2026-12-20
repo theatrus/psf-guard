@@ -418,6 +418,15 @@ async fn a_copied_database_file_is_named_and_left_out_of_planning() {
     assert_eq!(status, StatusCode::OK);
     let original = a.f._dir.path().join("rig.sqlite");
     let copy = a.f._dir.path().join("rig-copy.sqlite");
+    // The catalog keeps its write-ahead log open; fold it into the file
+    // first, so the copy carries the identity the adoption wrote.
+    a.f.state
+        .get_database(&"rig".into())
+        .unwrap()
+        .catalog()
+        .writer()
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
     std::fs::copy(&original, &copy).unwrap();
     let context = crate::server::database_context::DatabaseContext::new(
         "rig-copy".into(),

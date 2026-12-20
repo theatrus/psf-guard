@@ -738,16 +738,17 @@ fn planning_identity(instance: Uuid, catalogs: &[Arc<dyn Catalog>], slug: &str) 
     let catalog = catalogs
         .iter()
         .find(|catalog| catalog.catalog().id.as_str() == slug)?;
-    let identity = identity_of(instance, catalog.catalog().database_path.as_str()).id;
+    let identity = identity_of(instance, catalog.catalog()).id;
     identified_catalogs(catalogs, instance)
         .get(identity)
         .is_some_and(|chosen| chosen.catalog().id.as_str() == slug)
         .then_some(identity)
 }
 
-/// The identity a file carries, or the one it would be given.
-pub fn identity_of(instance: Uuid, path: &str) -> CatalogIdentity {
-    read_identity(path).unwrap_or_else(|| derived_identity(instance, path))
+/// The identity a catalog's file carries, or the one it would be given.
+pub fn identity_of(instance: Uuid, catalog: &psf_guard_core::catalog::Catalog) -> CatalogIdentity {
+    read_identity(catalog)
+        .unwrap_or_else(|| derived_identity(instance, catalog.database_path.as_str()))
 }
 
 /// Read each file's identity once, in slug order so the choice is stable. An
@@ -773,7 +774,7 @@ pub fn identified_catalogs_read(
     };
     let mut all_read = true;
     for context in sorted {
-        let identity = match read_identity_checked(context.catalog().database_path.as_str()) {
+        let identity = match read_identity_checked(context.catalog()) {
             Ok(Some(identity)) => identity,
             Ok(None) => derived_identity(instance, context.catalog().database_path.as_str()),
             Err(()) => {
@@ -804,24 +805,18 @@ pub fn copy_warning(copy: &str, original: &str) -> String {
     )
 }
 
-/// The identity a database file carries, or `None` for an unadopted or
+/// The identity a catalog's file carries, or `None` for an unadopted or
 /// unreadable file. Never writes.
-pub fn read_identity(path: &str) -> Option<CatalogIdentity> {
-    read_identity_checked(path).ok().flatten()
+pub fn read_identity(catalog: &psf_guard_core::catalog::Catalog) -> Option<CatalogIdentity> {
+    read_identity_checked(catalog).ok().flatten()
 }
 
 /// [`read_identity`], telling an unadopted file (`Ok(None)`) from one that
 /// could not be read (`Err`).
-fn read_identity_checked(path: &str) -> Result<Option<CatalogIdentity>, ()> {
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        FilePath::new(path),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|_| ())?;
-    connection
-        .busy_timeout(std::time::Duration::from_secs(1))
-        .map_err(|_| ())?;
-    psf_guard_core::catalog_identity::read(&connection).map_err(|_| ())
+fn read_identity_checked(
+    catalog: &psf_guard_core::catalog::Catalog,
+) -> Result<Option<CatalogIdentity>, ()> {
+    psf_guard_core::catalog_identity::read(&catalog.reader()).map_err(|_| ())
 }
 
 pub fn routes<S: Host>() -> Router<Arc<S>> {
@@ -1264,8 +1259,8 @@ async fn detach_project<S: Host>(
         .get_database(&request.catalog_slug)
         .ok_or(Error::Missing)?;
     let instance = service.instance_id;
-    let path = catalog.catalog().database_path.clone();
-    let identity = blocking(move || identity_of(instance, &path)).await?;
+    let reading = catalog.clone();
+    let identity = blocking(move || identity_of(instance, reading.catalog())).await?;
     let name = request.name.trim().to_owned();
     if name.is_empty() || name.len() > 256 {
         return Err(Error::Invalid);

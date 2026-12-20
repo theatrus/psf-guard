@@ -205,13 +205,7 @@ fn selections_with_limit(
     longitude: f64,
     max_frames: usize,
 ) -> Result<Vec<(String, Selection)>, Failure> {
-    let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.catalog().database_path.as_str(),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .map_err(|_| held())?;
-    conn.busy_timeout(Duration::from_secs(2))
-        .map_err(|_| held())?;
+    let conn = catalog.catalog().reader();
     let links = associations(&conn, import).map_err(|_| held())?;
     if links.is_empty() {
         return Ok(vec![]);

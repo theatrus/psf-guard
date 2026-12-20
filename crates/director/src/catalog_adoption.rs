@@ -4,8 +4,7 @@ use crate::Host;
 use psf_guard_core::catalog_identity;
 use psf_guard_director_meta::{catalog::ProjectMapping, CatalogIdentity};
 use psf_stacking::ids::DatabaseId;
-use rusqlite::{OpenFlags, TransactionBehavior};
-use std::time::Duration;
+use rusqlite::TransactionBehavior;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -64,17 +63,7 @@ pub async fn mappings<S: Host>(
     let permit = admit(&service.discovery_admission).await?;
     let identity = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let connection =
-            psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                FilePath::new(&catalog.catalog().database_path.as_str()),
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-            )
-            .map_err(StoreError::from)
-            .map_err(Error::from)?;
-        connection
-            .busy_timeout(Duration::from_secs(2))
-            .map_err(StoreError::from)
-            .map_err(Error::from)?;
+        let connection = catalog.catalog().reader();
         catalog_identity::read(&connection).map_err(Error::from)
     })
     .await
@@ -175,30 +164,19 @@ async fn execute<S: Host>(
         .with_writer(move |store| {
             let _catalog_permit = catalog_permit;
             let applying = expected.is_some();
-            let flags = if applying {
-                OpenFlags::SQLITE_OPEN_READ_WRITE
-            } else {
-                OpenFlags::SQLITE_OPEN_READ_ONLY
-            };
-            let mut connection =
-                psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                    FilePath::new(&catalog.catalog().database_path.as_str()),
-                    flags | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-                )
-                .map_err(StoreError::from)
-                .map_err(Error::from)?;
-            connection
-                .busy_timeout(Duration::from_secs(2))
-                .map_err(StoreError::from)
-                .map_err(Error::from)?;
-            let mut tx = connection
-                .transaction_with_behavior(if applying {
-                    TransactionBehavior::Immediate
-                } else {
-                    TransactionBehavior::Deferred
-                })
-                .map_err(StoreError::from)
-                .map_err(Error::from)?;
+            // Apply writes through the catalog's writer; a preview reads one
+            // snapshot on a reader.
+            let mut writer = applying.then(|| catalog.catalog().writer());
+            let reader = (!applying).then(|| catalog.catalog().reader());
+            let mut tx = match (&mut writer, &reader) {
+                (Some(writer), _) => {
+                    writer.transaction_with_behavior(TransactionBehavior::Immediate)
+                }
+                (None, Some(reader)) => reader.unchecked_transaction(),
+                (None, None) => unreachable!("a catalog is read or written"),
+            }
+            .map_err(StoreError::from)
+            .map_err(Error::from)?;
             let evidence = catalog_discovery::read_evidence(&tx)?;
             let source_names = evidence.mapping_names(&plan.mappings)?;
             let saved_identity = catalog_identity::read(&tx)?;

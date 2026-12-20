@@ -13,8 +13,8 @@ use super::*;
 use crate::Host;
 use psf_guard_director_core::bandpass::bandpass_for_filter;
 use psf_guard_director_meta::plan::Contribution;
-use rusqlite::{OpenFlags, OptionalExtension};
-use std::{collections::BTreeSet, time::Duration};
+use rusqlite::OptionalExtension;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(rename = "DirectorFrameCounts")]
@@ -77,7 +77,7 @@ pub struct Progress {
 /// One rig's part of the plan, and where to read its frames.
 struct RigRead {
     rig: Uuid,
-    path: Option<String>,
+    catalog: Option<psf_guard_core::catalog::Catalog>,
     project_guid: Option<Uuid>,
     contributions: Vec<Contribution>,
     /// Objective bands, by objective.
@@ -110,7 +110,7 @@ pub async fn progress<S: Host>(
             let found = identified_catalogs(&catalogs, instance);
             let mut reads = Vec::new();
             for rig in rigs {
-                let mut path = None;
+                let mut catalog = None;
                 let mut project_guid = None;
                 for (identity, context) in found.iter() {
                     if !store
@@ -119,7 +119,7 @@ pub async fn progress<S: Host>(
                     {
                         continue;
                     }
-                    path = Some(context.catalog().database_path.clone());
+                    catalog = Some(context.catalog().clone());
                     let mut after = None;
                     while project_guid.is_none() {
                         let page = store.catalog_project_mappings(identity.id, after, 256)?;
@@ -148,7 +148,7 @@ pub async fn progress<S: Host>(
                 }
                 reads.push(RigRead {
                     rig,
-                    path,
+                    catalog,
                     project_guid,
                     contributions: plan
                         .contributions
@@ -179,14 +179,14 @@ fn read_rig(read: RigRead) -> RigProgress {
         total: Frames::default(),
         note: None,
     };
-    let (Some(path), Some(guid)) = (read.path.as_deref(), read.project_guid) else {
-        if read.path.is_none() {
+    let (Some(catalog), Some(guid)) = (read.catalog.as_ref(), read.project_guid) else {
+        if read.catalog.is_none() {
             progress.note = Some("This rig has no registered database on this server.".into());
         }
         progress.objectives = objectives_of(&read, &BTreeMap::new());
         return progress;
     };
-    match frames_of(path, guid, &read) {
+    match frames_of(&catalog.reader(), guid, &read) {
         Ok(counted) => {
             progress.project = counted.project;
             progress.objectives = objectives_of(&read, &counted.objectives);
@@ -239,12 +239,11 @@ struct Counted {
     total: Frames,
 }
 
-fn frames_of(path: &str, project: Uuid, read: &RigRead) -> rusqlite::Result<Counted> {
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        std::path::Path::new(path),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(Duration::from_secs(2))?;
+fn frames_of(
+    connection: &rusqlite::Connection,
+    project: Uuid,
+    read: &RigRead,
+) -> rusqlite::Result<Counted> {
     let row: Option<(i64, String, i64)> = connection
         .query_row(
             "SELECT Id, IFNULL(name, ''), IFNULL(state, 0) FROM project WHERE lower(guid)=lower(?1)",
@@ -255,21 +254,21 @@ fn frames_of(path: &str, project: Uuid, read: &RigRead) -> rusqlite::Result<Coun
     let Some((row_id, name, state)) = row else {
         return Ok(Counted::default());
     };
-    let plan_guid = if psf_stacking::ts_schema::has_column(&connection, "exposureplan", "guid") {
+    let plan_guid = if psf_stacking::ts_schema::has_column(connection, "exposureplan", "guid") {
         "e.guid"
     } else {
         "NULL"
     };
     let template_guid =
-        if psf_stacking::ts_schema::has_column(&connection, "exposuretemplate", "guid") {
+        if psf_stacking::ts_schema::has_column(connection, "exposuretemplate", "guid") {
             "x.guid"
         } else {
             "NULL"
         };
     // Rejected frames name their exposure plan from Target Scheduler 5 on.
     let mut rejected: BTreeMap<i64, i64> = BTreeMap::new();
-    if psf_stacking::ts_schema::has_column(&connection, "acquiredimage", "exposureId")
-        && psf_stacking::ts_schema::has_column(&connection, "acquiredimage", "gradingStatus")
+    if psf_stacking::ts_schema::has_column(connection, "acquiredimage", "exposureId")
+        && psf_stacking::ts_schema::has_column(connection, "acquiredimage", "gradingStatus")
     {
         let mut statement = connection.prepare(
             "SELECT exposureId, COUNT(*) FROM acquiredimage
@@ -284,7 +283,7 @@ fn frames_of(path: &str, project: Uuid, read: &RigRead) -> rusqlite::Result<Coun
         }
     }
     // Rejects removed from the catalog still count as rejected.
-    if psf_stacking::ts_schema::has_column(&connection, "psf_guard_removed_image", "exposure_id") {
+    if psf_stacking::ts_schema::has_column(connection, "psf_guard_removed_image", "exposure_id") {
         let mut statement = connection.prepare(
             "SELECT exposure_id, COUNT(*) FROM psf_guard_removed_image
              WHERE project_id = ?1 AND exposure_id IS NOT NULL GROUP BY exposure_id",

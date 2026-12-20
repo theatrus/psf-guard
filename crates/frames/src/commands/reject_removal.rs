@@ -1406,7 +1406,7 @@ pub fn restore_with<A: CatalogAccess + ?Sized>(
         access.write_step(|conn| restore_one(conn, tombstone, &mut report))?;
     }
     if !report.restored.is_empty() {
-        access.write_step(|conn| Ok(psf_stacking::db::reconcile_accepted_counts(conn)?))?;
+        access.write_step(psf_stacking::db::reconcile_accepted_counts)?;
     }
     Ok(report)
 }

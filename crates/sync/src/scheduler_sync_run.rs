@@ -287,7 +287,7 @@ pub async fn execute_scheduler_sync_paths<S: SchedulerSyncHost>(
     // for the rigs it touched.
     let flats_before = if !dry_run && matches!(kind, SchedulerSyncKind::Pull) {
         let path = destination_path.display().to_string();
-        let host = Arc::clone(&state);
+        let host = Arc::clone(state);
         tokio::task::spawn_blocking(move || {
             host.rig_state_at(&psf_guard_core::catalog::CatalogKey::of(&path))
         })

@@ -90,8 +90,7 @@ pub async fn report(
     let protected = protected(&state).await?;
     let ctx = Arc::clone(&ctx.0);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<RenamedLightsReport> {
-        let path = std::path::Path::new(&ctx.database_path);
-        let writable = psf_guard_frames::ts_guids::is_writable(path);
+        let writable = !ctx.catalog.is_read_only();
         let missing_folders = missing_folders(&ctx);
         if !missing_folders.is_empty() {
             return Ok(RenamedLightsReport {

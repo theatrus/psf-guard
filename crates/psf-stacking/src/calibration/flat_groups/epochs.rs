@@ -247,7 +247,7 @@ pub fn gather(
     rig_of: impl Fn(Option<&str>) -> Vec<String>,
 ) -> anyhow::Result<usize> {
     use crate::catalog_access::CatalogSteps;
-    access.write_step(|conn| super::family_store::add_table(conn))?;
+    access.write_step(super::family_store::add_table)?;
     let (lights, known) = access.read_step(|conn| {
         let lights = light_angles(conn, &rig_of);
         let known: HashMap<ImageId, LightAngle> = super::family_store::load_angles(conn)?

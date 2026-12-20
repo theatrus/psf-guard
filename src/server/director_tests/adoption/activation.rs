@@ -3868,8 +3868,37 @@ async fn a_rig_database_that_refuses_the_write_skips_only_that_rig() {
         draft.contributions[0].exposure_seconds = 600.0
     });
     drop(other_db);
+    // The server finds a catalog read-only when it opens it, as after a
+    // restart with the file write-protected.
+    drop(
+        a.f.state
+            .databases
+            .write()
+            .unwrap()
+            .remove("rig-b")
+            .unwrap(),
+    );
     let path = a.f._dir.path().join("rig-b.sqlite");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let reopened = crate::server::database_context::DatabaseContext::new(
+        "rig-b".into(),
+        "rig-b rig".into(),
+        path.to_string_lossy().into(),
+        crate::server::database_context::DatabaseFolders::images(vec![a
+            .f
+            ._dir
+            .path()
+            .to_string_lossy()
+            .into()]),
+        a.f._dir.path().join("cache-rig-b"),
+    )
+    .unwrap();
+    assert!(reopened.catalog.is_read_only());
+    a.f.state
+        .databases
+        .write()
+        .unwrap()
+        .insert("rig-b".into(), Arc::new(reopened));
     let data = activate_now(&a.f, a.project, "read-only").await;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
     let rigs = data["rigs"].as_array().unwrap();

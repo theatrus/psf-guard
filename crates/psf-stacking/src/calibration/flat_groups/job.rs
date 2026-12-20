@@ -554,7 +554,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
             // stored features: made where missing, or where it waited for
             // flats that are now measured.
             for row in access
-                .read_step(|conn| Ok(store::load_responses(conn)?))?
+                .read_step(store::load_responses)?
                 .iter()
                 .filter(|row| row.rig_uuid == rig && row.error.is_none())
                 .filter(|row| current.contains(&row.response_key))
@@ -572,9 +572,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
                     .cloned()
                     .collect();
                 let lists = access.read_step(|conn| {
-                    Ok(crate::calibration::quality::flat_feature_lists(
-                        conn, &frames,
-                    )?)
+                    crate::calibration::quality::flat_feature_lists(conn, &frames)
                 })?;
                 if stored.is_some() && lists.is_none() {
                     continue;
@@ -630,12 +628,12 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
                     let bin = sa.bin.unwrap_or(1);
                     if let Some(comparison) = pass.in_pool(|| metric::compare(&pa, &pb, bin)) {
                         access.write_step(|conn| {
-                            Ok(store::insert_comparison(
+                            store::insert_comparison(
                                 conn,
                                 &sa.response_key,
                                 &sb.response_key,
                                 &comparison,
-                            )?)
+                            )
                         })?;
                         outcome.compared += 1;
                     }
@@ -645,7 +643,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
         }
 
         // Light evidence for this rig's changes.
-        let book = access.read_step(|conn| Ok(super::load_book(conn)?))?;
+        let book = access.read_step(super::load_book)?;
         let needed: Vec<(usize, usize)> = book
             .sessions_needing_evidence()
             .into_iter()
@@ -670,12 +668,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
                 Some(row) => {
                     let change = &book.events[*event_index].key;
                     access.write_step(|conn| {
-                        Ok(store::upsert_evidence(
-                            conn,
-                            &row,
-                            change,
-                            EVIDENCE_ALGORITHM_VERSION,
-                        )?)
+                        store::upsert_evidence(conn, &row, change, EVIDENCE_ALGORITHM_VERSION)
                     })?;
                     outcome.evidence += 1;
                 }
@@ -686,8 +679,8 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
 
         // Which response family this rig's lights follow, where their angle
         // points at two or more ([`super::family_job`]).
-        access.write_step(|conn| Ok(family_store::add_table(conn)?))?;
-        let library = access.read_step(|conn| Ok(LibrarySnapshot::load(conn)?))?;
+        access.write_step(family_store::add_table)?;
+        let library = access.read_step(LibrarySnapshot::load)?;
         let book = std::sync::Arc::clone(library.flat_book());
         let questions = family_job::questions(&pass, &library, &book, rig)?;
         let todo: Vec<&family_job::Question> = questions
@@ -704,7 +697,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
             (pass.yield_now)();
             match family_job::answer(&pass, &book, question, &pedestal_table, &frames_read) {
                 Some(row) => {
-                    access.write_step(|conn| Ok(family_store::upsert(conn, &row)?))?;
+                    access.write_step(|conn| family_store::upsert(conn, &row))?;
                     outcome.families += 1;
                 }
                 None => outcome.lights_missing += 1,
@@ -736,12 +729,12 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
     }
     // Rows of the rigs measured that no current session has go, with their
     // planes; other rigs' rows wait for their own pass.
-    access.write_step(|conn| Ok(store::retain_responses(conn, &measured_rigs, &current)?))?;
-    let keys = access.read_step(|conn| Ok(store::response_keys(conn)?))?;
+    access.write_step(|conn| store::retain_responses(conn, &measured_rigs, &current))?;
+    let keys = access.read_step(store::response_keys)?;
     remove_stale_planes(pass.dir, &keys);
     // Evidence a newer key replaced, of an older fit, or of a session the
     // catalog lost goes; see `store::retain_evidence` for what stays.
-    let book = access.read_step(|conn| Ok(super::load_book(conn)?))?;
+    let book = access.read_step(super::load_book)?;
     let wanted: Vec<store::EvidenceWanted> = book
         .sessions_in_windows()
         .into_iter()
@@ -757,12 +750,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
         .map(|session| session.key.clone())
         .collect();
     access.write_step(|conn| {
-        Ok(store::retain_evidence(
-            conn,
-            &wanted,
-            &sessions,
-            EVIDENCE_ALGORITHM_VERSION,
-        )?)
+        store::retain_evidence(conn, &wanted, &sessions, EVIDENCE_ALGORITHM_VERSION)
     })?;
     // Family evidence of the rigs whose lights were asked: rows no
     // question asks for go, and rows of sessions the catalog lost.
@@ -773,7 +761,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
         .map(|session| session.key.clone())
         .collect();
     let all: std::collections::HashSet<String> = sessions.into_iter().collect();
-    access.write_step(|conn| Ok(family_store::retain(conn, &family_keep, &judged, &all)?))?;
+    access.write_step(|conn| family_store::retain(conn, &family_keep, &judged, &all))?;
     Ok(outcome)
 }
 
@@ -914,7 +902,7 @@ fn measure_session(
         outcome.measured += 1;
     }
     pass.access
-        .write_step(|conn| Ok(store::upsert_response(conn, &row)?))?;
+        .write_step(|conn| store::upsert_response(conn, &row))?;
     Ok(())
 }
 

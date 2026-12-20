@@ -19,9 +19,6 @@ use super::*;
 use crate::Host;
 use axum::{http::HeaderMap, Extension};
 use psf_guard_api::access::RequestAccess;
-use psf_guard_core::scheduler_connection::{
-    open_scheduler_connection, open_scheduler_connection_with_flags,
-};
 use psf_guard_director_meta::collaboration_leave::PlanCollaboration;
 
 /// The collaboration a plan came from, as the leave and delete dialogs
@@ -171,14 +168,10 @@ pub fn read_assignments(
             ));
             continue;
         };
-        let open = (|| -> rusqlite::Result<usize> {
-            let conn = open_scheduler_connection_with_flags(
-                context.catalog().database_path.as_str(),
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-            )
-            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let open = {
+            let conn = context.catalog().reader();
             open_assignments(&conn, &imports)
-        })();
+        };
         match open {
             Ok(open) => found.push((context, open)),
             Err(error) => warnings.push(unreachable(
@@ -221,8 +214,7 @@ fn end_assignments(context: &dyn Catalog, imports: &[Uuid], now_ms: u64) -> Resu
         .organization_mutex()
         .lock()
         .map_err(|error| error.to_string())?;
-    let conn = open_scheduler_connection(context.catalog().database_path.as_str())
-        .map_err(|error| error.to_string())?;
+    let conn = context.catalog().writer();
     if !has_table(&conn).map_err(|error| error.to_string())? {
         return Ok(0);
     }

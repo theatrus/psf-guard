@@ -616,12 +616,11 @@ fn publish_and_record(
     if outcome.state == "complete"
         && let Some(project_id) = project_id
         && let Ok(name) = publish_folder_name(folder)
-    {
-        if let Err(error) = ctx.catalog().write_blocking(|conn| {
+        && let Err(error) = ctx.catalog().write_blocking(|conn| {
             psf_guard_core::exposure_groups::remember_process_folder(conn, project_id, &name)
-        }) {
-            tracing::warn!("remembering the process folder for project {project_id}: {error:?}");
-        }
+        })
+    {
+        tracing::warn!("remembering the process folder for project {project_id}: {error:?}");
     }
     update(store, |progress| progress.publish = Some(outcome));
 }
