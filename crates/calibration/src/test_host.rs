@@ -62,6 +62,32 @@ impl TestHost {
         }
     }
 
+    /// Open the database at `database_path` as well, as the server opens
+    /// each registered catalog, unless a catalog on that file is open
+    /// already. Its cache goes in a folder beside the file. Jobs queued on
+    /// a file's key find their catalog this way.
+    pub fn open_also(&self, database_path: &str) -> anyhow::Result<()> {
+        let key = CatalogKey::of(database_path);
+        if self.catalog_with_key(&key).is_some() {
+            return Ok(());
+        }
+        let mut databases = self.databases.write().unwrap();
+        let id = DatabaseId::from(format!("file-{}", databases.len()));
+        let storage = std::path::Path::new(database_path)
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .join("test-host");
+        let catalog = Arc::new(TestCatalog::new(
+            id.clone(),
+            id.to_string(),
+            database_path.to_string(),
+            Vec::new(),
+            storage,
+        )?);
+        databases.insert(id, catalog);
+        Ok(())
+    }
+
     /// A server with one catalog, `test`, on the database at
     /// `database_path`, its cache below `storage`.
     pub fn open(

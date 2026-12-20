@@ -125,6 +125,13 @@ impl Catalog {
         self.store.reader(&self.database_path)
     }
 
+    /// Whether the catalog cannot be written, as on read-only storage.
+    /// Asked of the writer, since every reader is read-only. Blocks.
+    pub fn is_read_only(&self) -> bool {
+        self.write_blocking(|conn| Ok::<_, anyhow::Error>(conn.is_readonly(rusqlite::MAIN_DB)?))
+            .unwrap_or(true)
+    }
+
     /// Write on this thread, which may wait. A function that reads before it
     /// writes, or writes more than one statement, opens its own
     /// transaction with `TransactionBehavior::Immediate`.
@@ -210,41 +217,18 @@ impl StoreError for psf_guard_api::error::AppError {
     }
 }
 
-/// Where a long piece of work reads and writes a catalog, one short step at
-/// a time: the server's [`Catalog`], which takes a reader or its writer for
-/// each step, or a [`Connection`] the CLI or a test opened. Between steps a
-/// catalog's writer is free for other writes.
-pub trait CatalogAccess {
-    /// Run `f`, which only reads.
-    fn read_step<T, E: StoreError>(&self, f: impl Fn(&Connection) -> Result<T, E>) -> Result<T, E>;
-    /// Run `f`, which may write.
-    fn write_step<T, E: StoreError>(
+impl psf_stacking::catalog_access::CatalogAccess for Catalog {
+    fn read_dyn(
         &self,
-        f: impl FnOnce(&Connection) -> Result<T, E>,
-    ) -> Result<T, E>;
-}
-
-impl CatalogAccess for Connection {
-    fn read_step<T, E: StoreError>(&self, f: impl Fn(&Connection) -> Result<T, E>) -> Result<T, E> {
-        f(self)
+        step: &mut dyn FnMut(&Connection) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.read_blocking(psf_stacking::catalog_access::shared_step(step))
     }
-    fn write_step<T, E: StoreError>(
+    fn write_dyn(
         &self,
-        f: impl FnOnce(&Connection) -> Result<T, E>,
-    ) -> Result<T, E> {
-        f(self)
-    }
-}
-
-impl CatalogAccess for Catalog {
-    fn read_step<T, E: StoreError>(&self, f: impl Fn(&Connection) -> Result<T, E>) -> Result<T, E> {
-        self.read_blocking(f)
-    }
-    fn write_step<T, E: StoreError>(
-        &self,
-        f: impl FnOnce(&Connection) -> Result<T, E>,
-    ) -> Result<T, E> {
-        self.write_blocking(|conn| f(conn))
+        step: &mut dyn FnMut(&Connection) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.write_blocking(|conn| step(conn))
     }
 }
 

@@ -21,6 +21,7 @@ use super::model::Book;
 use super::store::{self, EvidenceRow, FileStamp, ResponseRow, UnreadFlat, UnreadKind};
 use super::{family_job, family_store};
 use crate::calibration::{CalibrationFrame, CalibrationKind, LibrarySnapshot, Nights};
+use crate::catalog_access::{CatalogAccess, CatalogSteps};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use rusqlite::Connection;
@@ -192,7 +193,9 @@ impl Workers for rayon::ThreadPool {
 
 /// What the pass needs from its caller.
 pub struct Pass<'a> {
-    pub conn: &'a Connection,
+    /// The catalog, read and written one short step at a time, so no
+    /// connection is held while flats and lights are read.
+    pub access: &'a dyn CatalogAccess,
     /// Where response planes are kept.
     pub dir: &'a Path,
     /// The rigs and work this pass does. A rig grouped by time is left
@@ -425,12 +428,18 @@ fn write_plane(dir: &Path, key: &str, plane: &Plane) -> Result<()> {
 /// goes through its stages in turn (responses, comparisons, light
 /// evidence), the rigs `goes_first` names first.
 pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
-    let conn = pass.conn;
+    let access = pass.access;
     let mut outcome = PassOutcome::default();
-    let library = LibrarySnapshot::load(conn)?;
-    let plans = plan_flat_sessions(library.frames(), &Nights::load(conn));
-    let pedestal_table = pedestals(conn)?;
-    let known: HashMap<String, ResponseRow> = store::load_responses(conn)?
+    let (library, nights, pedestal_table, responses) = access.read_step(|conn| {
+        Ok((
+            LibrarySnapshot::load(conn)?,
+            Nights::load(conn),
+            pedestals(conn)?,
+            store::load_responses(conn)?,
+        ))
+    })?;
+    let plans = plan_flat_sessions(library.frames(), &nights);
+    let known: HashMap<String, ResponseRow> = responses
         .into_iter()
         .map(|row| (row.response_key.clone(), row))
         .collect();
@@ -453,7 +462,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
     // turned by: from the lights' metadata and the solves in the catalog's
     // cache folder that changed since the last pass.
     if !rigs.is_empty() && (pass.keep_going)() {
-        super::gather_angles(conn, pass.dir.parent(), pass.solves)?;
+        super::gather_angles(access, pass.dir.parent(), pass.solves)?;
     }
     let frames_read = AtomicUsize::new(0);
     let mut measured_rigs: BTreeSet<String> = BTreeSet::new();
@@ -504,19 +513,21 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
                 if let Some(row) = known.get(&key) {
                     let pedestal = pedestal_table.for_session(plan);
                     if seiza_calibration::library::pedestal_moved(row.pedestal_adu, pedestal) {
-                        store::set_pedestal(conn, &key, pedestal)?;
+                        access.write_step(|conn| store::set_pedestal(conn, &key, pedestal))?;
                         let _ = std::fs::remove_file(super::dust_path(pass.dir, &key));
                     }
                     // Measured when the family key named less, as before it
                     // took the focal length: the plane stands, the family is
                     // renamed.
                     if row.family_key != plan.family_key || row.session_key != plan.session_key {
-                        store::set_family(conn, &key, &plan.family_key, &plan.session_key)?;
+                        access.write_step(|conn| {
+                            store::set_family(conn, &key, &plan.family_key, &plan.session_key)
+                        })?;
                     }
                     // Measured before the rig's nights split at its own
                     // noon: the same flats under another night's name.
                     if row.night != plan.night {
-                        store::set_night(conn, &key, &plan.night)?;
+                        access.write_step(|conn| store::set_night(conn, &key, &plan.night))?;
                     }
                 }
                 current.push(key);
@@ -542,7 +553,8 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
             // Each session's dust, from its response plane and its flats'
             // stored features: made where missing, or where it waited for
             // flats that are now measured.
-            for row in store::load_responses(conn)?
+            for row in access
+                .read_step(|conn| Ok(store::load_responses(conn)?))?
                 .iter()
                 .filter(|row| row.rig_uuid == rig && row.error.is_none())
                 .filter(|row| current.contains(&row.response_key))
@@ -559,7 +571,11 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
                     .filter(|uuid| !row.unread.iter().any(|flat| &flat.frame_uuid == *uuid))
                     .cloned()
                     .collect();
-                let lists = crate::calibration::quality::flat_feature_lists(conn, &frames)?;
+                let lists = access.read_step(|conn| {
+                    Ok(crate::calibration::quality::flat_feature_lists(
+                        conn, &frames,
+                    )?)
+                })?;
                 if stored.is_some() && lists.is_none() {
                     continue;
                 }
@@ -572,9 +588,12 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
             // rotation cluster only once compared with it, and then has that
             // family's pairs to make: a second round makes them.
             for _round in 0..COMPARE_ROUNDS {
+                let (responses, comparisons) = access.read_step(|conn| {
+                    Ok((store::load_responses(conn)?, store::load_comparisons(conn)?))
+                })?;
                 let book = Book::build(
-                    store::load_responses(conn)?,
-                    store::load_comparisons(conn)?,
+                    responses,
+                    comparisons,
                     Vec::new(),
                     Vec::new(),
                     super::rig_limits,
@@ -610,12 +629,14 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
                     };
                     let bin = sa.bin.unwrap_or(1);
                     if let Some(comparison) = pass.in_pool(|| metric::compare(&pa, &pb, bin)) {
-                        store::insert_comparison(
-                            conn,
-                            &sa.response_key,
-                            &sb.response_key,
-                            &comparison,
-                        )?;
+                        access.write_step(|conn| {
+                            Ok(store::insert_comparison(
+                                conn,
+                                &sa.response_key,
+                                &sb.response_key,
+                                &comparison,
+                            )?)
+                        })?;
                         outcome.compared += 1;
                     }
                 }
@@ -624,7 +645,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
         }
 
         // Light evidence for this rig's changes.
-        let book = super::load_book(conn)?;
+        let book = access.read_step(|conn| Ok(super::load_book(conn)?))?;
         let needed: Vec<(usize, usize)> = book
             .sessions_needing_evidence()
             .into_iter()
@@ -648,7 +669,14 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
             )? {
                 Some(row) => {
                     let change = &book.events[*event_index].key;
-                    store::upsert_evidence(conn, &row, change, EVIDENCE_ALGORITHM_VERSION)?;
+                    access.write_step(|conn| {
+                        Ok(store::upsert_evidence(
+                            conn,
+                            &row,
+                            change,
+                            EVIDENCE_ALGORITHM_VERSION,
+                        )?)
+                    })?;
                     outcome.evidence += 1;
                 }
                 None => outcome.lights_missing += 1,
@@ -658,8 +686,8 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
 
         // Which response family this rig's lights follow, where their angle
         // points at two or more ([`super::family_job`]).
-        family_store::add_table(conn)?;
-        let library = LibrarySnapshot::load(conn)?;
+        access.write_step(|conn| Ok(family_store::add_table(conn)?))?;
+        let library = access.read_step(|conn| Ok(LibrarySnapshot::load(conn)?))?;
         let book = std::sync::Arc::clone(library.flat_book());
         let questions = family_job::questions(&pass, &library, &book, rig)?;
         let todo: Vec<&family_job::Question> = questions
@@ -676,7 +704,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
             (pass.yield_now)();
             match family_job::answer(&pass, &book, question, &pedestal_table, &frames_read) {
                 Some(row) => {
-                    family_store::upsert(conn, &row)?;
+                    access.write_step(|conn| Ok(family_store::upsert(conn, &row)?))?;
                     outcome.families += 1;
                 }
                 None => outcome.lights_missing += 1,
@@ -708,11 +736,12 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
     }
     // Rows of the rigs measured that no current session has go, with their
     // planes; other rigs' rows wait for their own pass.
-    store::retain_responses(conn, &measured_rigs, &current)?;
-    remove_stale_planes(pass.dir, &store::response_keys(conn)?);
+    access.write_step(|conn| Ok(store::retain_responses(conn, &measured_rigs, &current)?))?;
+    let keys = access.read_step(|conn| Ok(store::response_keys(conn)?))?;
+    remove_stale_planes(pass.dir, &keys);
     // Evidence a newer key replaced, of an older fit, or of a session the
     // catalog lost goes; see `store::retain_evidence` for what stays.
-    let book = super::load_book(conn)?;
+    let book = access.read_step(|conn| Ok(super::load_book(conn)?))?;
     let wanted: Vec<store::EvidenceWanted> = book
         .sessions_in_windows()
         .into_iter()
@@ -727,7 +756,14 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
         .iter()
         .map(|session| session.key.clone())
         .collect();
-    store::retain_evidence(conn, &wanted, &sessions, EVIDENCE_ALGORITHM_VERSION)?;
+    access.write_step(|conn| {
+        Ok(store::retain_evidence(
+            conn,
+            &wanted,
+            &sessions,
+            EVIDENCE_ALGORITHM_VERSION,
+        )?)
+    })?;
     // Family evidence of the rigs whose lights were asked: rows no
     // question asks for go, and rows of sessions the catalog lost.
     let judged: std::collections::HashSet<String> = book
@@ -737,7 +773,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
         .map(|session| session.key.clone())
         .collect();
     let all: std::collections::HashSet<String> = sessions.into_iter().collect();
-    family_store::retain(conn, &family_keep, &judged, &all)?;
+    access.write_step(|conn| Ok(family_store::retain(conn, &family_keep, &judged, &all)?))?;
     Ok(outcome)
 }
 
@@ -877,7 +913,8 @@ fn measure_session(
         let _ = std::fs::remove_file(super::dust_path(pass.dir, key));
         outcome.measured += 1;
     }
-    store::upsert_response(pass.conn, &row)?;
+    pass.access
+        .write_step(|conn| Ok(store::upsert_response(conn, &row)?))?;
     Ok(())
 }
 
@@ -952,37 +989,40 @@ fn session_evidence(
     let event = &book.events[event_index];
     let session = &book.imaging[session_index];
     // The session's lights, with their files and targets.
-    let mut lights = Vec::new();
-    {
-        let mut statement = pass.conn.prepare(
-            "SELECT ai.filtername, ai.metadata, t.name, ai.acquireddate FROM acquiredimage ai
+    let lights = pass.access.read_step(|conn| {
+        let mut lights = Vec::new();
+        {
+            let mut statement = conn.prepare(
+                "SELECT ai.filtername, ai.metadata, t.name, ai.acquireddate FROM acquiredimage ai
              LEFT JOIN target t ON t.Id = ai.targetId
              WHERE ai.Id = ?1 AND ai.gradingStatus IS NOT 2",
-        )?;
-        for id in &session.lights {
-            let row: Option<(Option<String>, String, Option<String>, i64)> = statement
-                .query_row([id], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-                })
-                .ok();
-            let Some((filter, metadata, target, at)) = row else {
-                continue;
-            };
-            let Some(name) = crate::utils::extract_filename(&metadata) else {
-                continue;
-            };
-            let Some(path) = (pass.find_light)(crate::utils::file_name_of(&name)) else {
-                continue;
-            };
-            lights.push(EvidenceLight {
-                path,
-                at,
-                angle: None,
-                filter: filter.unwrap_or_default(),
-                target: target.unwrap_or_default(),
-            });
+            )?;
+            for id in &session.lights {
+                let row: Option<(Option<String>, String, Option<String>, i64)> = statement
+                    .query_row([id], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })
+                    .ok();
+                let Some((filter, metadata, target, at)) = row else {
+                    continue;
+                };
+                let Some(name) = crate::utils::extract_filename(&metadata) else {
+                    continue;
+                };
+                let Some(path) = (pass.find_light)(crate::utils::file_name_of(&name)) else {
+                    continue;
+                };
+                lights.push(EvidenceLight {
+                    path,
+                    at,
+                    angle: None,
+                    filter: filter.unwrap_or_default(),
+                    target: target.unwrap_or_default(),
+                });
+            }
         }
-    }
+        Ok(lights)
+    })?;
     let Some(question) =
         seiza_calibration::library::change_question(book, event_index, session_index, lights)
     else {

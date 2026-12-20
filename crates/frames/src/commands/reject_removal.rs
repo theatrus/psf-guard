@@ -14,7 +14,7 @@ use crate::commands::reject_archive;
 use crate::error::Error;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
-use psf_guard_core::catalog::CatalogAccess;
+use psf_stacking::catalog_access::{CatalogAccess, CatalogSteps};
 use psf_stacking::directory_tree::DirectoryTree;
 use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use psf_stacking::ts_schema::has_column;
@@ -379,22 +379,24 @@ pub fn plan_with<A: CatalogAccess + ?Sized>(
     options: &PlanOptions<'_>,
     work: &Work<'_>,
 ) -> Result<RemovalPlan, Error> {
-    access.write_step(|conn| {
-        if !has_column(conn, "acquiredimage", "guid")
-            || !has_column(conn, "acquiredimage", "gradingStatus")
-        {
-            return Err(anyhow::anyhow!(
-                "This database's Target Scheduler schema has no image GUIDs; removal needs them to restore frames."
-            )
-            .into());
-        }
-        // Stamp new rejects with the preview's clock, so the stamps and the
-        // cutoff below share one reading.
-        psf_stacking::db::record_rejection_times_at(conn, options.now)
-            .context("dating rejected frames")?;
-        Ok::<_, Error>(())
-    })?;
-    access.read_step(|conn| plan_dated(conn, image_dirs, options, work))
+    access
+        .write_step(|conn| {
+            if !has_column(conn, "acquiredimage", "guid")
+                || !has_column(conn, "acquiredimage", "gradingStatus")
+            {
+                anyhow::bail!(
+                    "This database's Target Scheduler schema has no image GUIDs; removal needs them to restore frames."
+                );
+            }
+            // Stamp new rejects with the preview's clock, so the stamps and
+            // the cutoff below share one reading.
+            psf_stacking::db::record_rejection_times_at(conn, options.now)
+                .context("dating rejected frames")
+        })
+        .map_err(Error::from_step)?;
+    access
+        .read_step(|conn| Ok(plan_dated(conn, image_dirs, options, work)?))
+        .map_err(Error::from_step)
 }
 
 /// The plan, once the rejects are dated.
@@ -825,7 +827,7 @@ pub fn apply_with<A: CatalogAccess + ?Sized>(
     if current.digest != expected_digest {
         return Err(Error::StaleRemovalPlan);
     }
-    access.write_step(|conn| ensure_schema(conn).map_err(Error::from))?;
+    access.write_step(ensure_schema).map_err(Error::from_step)?;
     let batch_id = new_batch_id(options.now);
     let trash_until = options.now + i64::from(retention_days) * DAY;
     let mut report = ApplyReport {
@@ -839,16 +841,18 @@ pub fn apply_with<A: CatalogAccess + ?Sized>(
             break;
         }
         (work.progress)(Stage::Moving, index, current.frames.len());
-        let removed = access.write_step(|conn| {
-            Ok::<_, Error>(remove_one(
-                conn,
-                image_dirs,
-                &batch_id,
-                frame,
-                options.now,
-                trash_until,
-            ))
-        })?;
+        let removed = access
+            .write_step(|conn| {
+                Ok(remove_one(
+                    conn,
+                    image_dirs,
+                    &batch_id,
+                    frame,
+                    options.now,
+                    trash_until,
+                ))
+            })
+            .map_err(Error::from_step)?;
         match removed {
             Ok(trashed) => {
                 report.files_moved += trashed.len();
@@ -870,11 +874,13 @@ pub fn apply_with<A: CatalogAccess + ?Sized>(
         }
     }
     if !report.removed.is_empty() {
-        access.write_step(|conn| {
-            psf_stacking::db::reconcile_accepted_counts(conn)?;
-            psf_stacking::db::record_rejection_times(conn)?;
-            Ok::<_, Error>(())
-        })?;
+        access
+            .write_step(|conn| {
+                psf_stacking::db::reconcile_accepted_counts(conn)?;
+                psf_stacking::db::record_rejection_times(conn)?;
+                Ok(())
+            })
+            .map_err(Error::from_step)?;
     }
     Ok(report)
 }
@@ -1400,7 +1406,7 @@ pub fn restore_with<A: CatalogAccess + ?Sized>(
         access.write_step(|conn| restore_one(conn, tombstone, &mut report))?;
     }
     if !report.restored.is_empty() {
-        access.write_step(|conn| psf_stacking::db::reconcile_accepted_counts(conn))?;
+        access.write_step(|conn| Ok(psf_stacking::db::reconcile_accepted_counts(conn)?))?;
     }
     Ok(report)
 }
@@ -1680,7 +1686,7 @@ pub fn empty_trash_with<A: CatalogAccess + ?Sized>(
         let due = statement
             .query_map([now], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        Ok::<_, anyhow::Error>(due)
+        Ok(due)
     })?;
     let mut emptied_dirs: BTreeSet<PathBuf> = BTreeSet::new();
     let total = due.len();
@@ -1717,7 +1723,7 @@ pub fn empty_trash_with<A: CatalogAccess + ?Sized>(
                     "UPDATE psf_guard_removed_image SET files_deleted_at = ?2 WHERE acquired_image_guid = ?1",
                     params![guid, now],
                 )?;
-                Ok::<_, anyhow::Error>(())
+                Ok(())
             })?;
             report.frames += 1;
         }

@@ -100,7 +100,7 @@ fn measured_frames(dir: &Path, frames: &[FrameMeta]) -> (Connection, PathBuf) {
     let responses = dir.join("responses");
     super::register_response_dir(&path, responses.clone());
     let outcome = super::job::run(super::job::Pass {
-        conn: &conn,
+        access: &conn,
         dir: &responses,
         scope: super::job::Scope::everything(),
         keep_going: &|| true,
@@ -485,7 +485,7 @@ fn grouping_by_time_leaves_selection_as_it_was() {
 fn pass_counting_yields(conn: &Connection, dir: &Path) -> (super::job::PassOutcome, usize) {
     let yields = std::sync::atomic::AtomicUsize::new(0);
     let outcome = super::job::run(super::job::Pass {
-        conn,
+        access: conn,
         dir,
         scope: super::job::Scope::everything(),
         keep_going: &|| true,
@@ -1482,7 +1482,7 @@ fn light_tables(conn: &Connection) {
 
 fn pass_with_lights(conn: &Connection, responses: &Path, dir: &Path) -> super::job::PassOutcome {
     super::job::run(super::job::Pass {
-        conn,
+        access: conn,
         dir: responses,
         scope: super::job::Scope::everything(),
         keep_going: &|| true,

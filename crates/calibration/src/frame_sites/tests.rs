@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_host::TestHost;
 use psf_guard_core::host::ServerRuntime;
+use rusqlite::Connection;
 
 fn test_state() -> Arc<TestHost> {
     Arc::new(TestHost::new_for_test(
@@ -61,6 +62,7 @@ fn the_watch_starts_no_runner_for_a_paused_job() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 1);
     let state = test_state();
+    state.open_also(&path).unwrap();
     assert!(job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path)).pause());
     nudge(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert!(
@@ -158,6 +160,7 @@ fn a_volume_away_is_tried_again_and_its_frames_read_once_back() {
     let temp = tempfile::tempdir().unwrap();
     let (path, files) = library(temp.path(), 3);
     let state = test_state();
+    state.open_also(&path).unwrap();
     let job = Job::<TestHost>::default();
     // Unmounted: every file away.
     let away = temp.path().join("away");
@@ -233,6 +236,7 @@ fn the_runner_exits_when_idle_and_starts_again_on_request() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 2);
     let state = test_state();
+    state.open_also(&path).unwrap();
     queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     assert!(
         job(&*state, &psf_guard_core::catalog::CatalogKey::of(&path))
@@ -267,6 +271,7 @@ fn the_runner_ends_with_the_server() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 1);
     let state = test_state();
+    state.open_also(&path).unwrap();
     queue(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
     state.shutdown().begin();
     wait_until("the runner outlived the server", || {
@@ -309,6 +314,7 @@ fn a_pause_during_a_pass_runs_it_again_at_resume() {
     let temp = tempfile::tempdir().unwrap();
     let (path, _files) = library(temp.path(), 2);
     let state = test_state();
+    state.open_also(&path).unwrap();
     let job = Job::<TestHost>::default();
     job.queue().running = true;
     let paused = Stop::new();

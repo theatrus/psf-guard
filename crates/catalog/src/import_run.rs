@@ -158,7 +158,13 @@ pub fn run_import<H: ImportHost>(
     tracing::info!("Import started for db={}", ctx.catalog().id);
     // The calibration frames before, so flat measuring is asked only for
     // the rigs this import touched.
-    let flats_before = psf_guard_calibration::flat_measure::rig_state_at(&ctx.catalog().key());
+    let flats_before = ctx
+        .catalog()
+        .read_blocking(|conn| {
+            Ok::<_, anyhow::Error>(psf_guard_calibration::flat_measure::rig_state(conn))
+        })
+        .ok()
+        .flatten();
     let dir_paths: Vec<std::path::PathBuf> = dirs.iter().map(std::path::PathBuf::from).collect();
     let mut outcome = match run_import_blocking(
         &state.import_jobs().autoimport,

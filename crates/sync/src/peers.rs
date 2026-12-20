@@ -354,8 +354,9 @@ pub async fn sync_with_peer<S: PeerSyncHost>(
     // for the rigs it touched.
     let flats_before = if !request.dry_run && direction == RemoteDirection::Pull {
         let path = database_path.clone();
+        let host = Arc::clone(&state);
         tokio::task::spawn_blocking(move || {
-            S::rig_state_at(&psf_guard_core::catalog::CatalogKey::of(&path))
+            host.rig_state_at(&psf_guard_core::catalog::CatalogKey::of(&path))
         })
         .await
         .ok()

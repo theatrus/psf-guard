@@ -32,7 +32,6 @@ use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::{backfill_frame_sites, SiteBackfill, SiteBackfillOutcome};
 use psf_stacking::concurrency::Stop;
-use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -56,10 +55,6 @@ const POLL: Duration = Duration::from_millis(250);
 
 /// The longest nap of the runner while it waits.
 const NAP_MAX: Duration = Duration::from_secs(1);
-
-/// How long a commit waits for the catalog's write lock before the pass
-/// tries it again itself.
-const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Where a catalog's frame-sites job stands, for the job line.
 #[derive(Debug, Clone, Default, Serialize, PartialEq, ts_rs::TS)]
@@ -375,24 +370,13 @@ fn run<H: CalibrationHost>(
     job: &Job<H>,
     stop: &Stop,
 ) -> anyhow::Result<SiteBackfillOutcome> {
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(BUSY_TIMEOUT)?;
-    if conn.is_readonly(rusqlite::MAIN_DB)? {
+    // A catalog closed since the job was queued has nothing to read.
+    let Some(catalog) = state.catalog_with_key(path) else {
+        return Ok(Default::default());
+    };
+    if catalog.is_read_only() {
         return Ok(Default::default());
     }
-    run_on(state, path, job, stop, &conn)
-}
-
-fn run_on<H: CalibrationHost>(
-    state: &Arc<H>,
-    path: &psf_guard_core::catalog::CatalogKey,
-    job: &Job<H>,
-    stop: &Stop,
-    conn: &Connection,
-) -> anyhow::Result<SiteBackfillOutcome> {
     let keep_going = || !state.shutdown().is_stopping() && !stop.requested();
     let yield_now = || {
         state.wait_for_interactive_work(POLL, |waiting_for| {
@@ -410,7 +394,7 @@ fn run_on<H: CalibrationHost>(
         crate::flat_measure::sites_found(state, path, rigs.to_vec());
     };
     backfill_frame_sites(
-        conn,
+        &catalog,
         SiteBackfill {
             keep_going: &keep_going,
             yield_now: &yield_now,
@@ -438,18 +422,16 @@ pub fn spawn_away_watch<H: CalibrationHost>(state: &Arc<H>) {
                 .into_iter()
                 .map(|ctx| ctx.catalog().key())
                 .collect();
+            let host = Arc::clone(&state);
             let due: Vec<psf_guard_core::catalog::CatalogKey> =
                 tokio::task::spawn_blocking(move || {
                     paths
                         .into_iter()
                         .filter(|path| {
-                            Connection::open_with_flags(
-                                path,
-                                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-                            )
-                            .is_ok_and(|conn| {
-                                psf_stacking::calibration::night::away_frames_due(&conn)
+                            host.read_at(path, |conn| {
+                                Ok(psf_stacking::calibration::night::away_frames_due(conn))
                             })
+                            .unwrap_or(false)
                         })
                         .collect()
                 })

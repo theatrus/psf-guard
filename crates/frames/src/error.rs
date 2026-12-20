@@ -33,6 +33,14 @@ impl From<Error> for AppError {
     }
 }
 
+impl Error {
+    /// The error a catalog step ended with: the frames error it carried,
+    /// or any other failure.
+    pub fn from_step(error: anyhow::Error) -> Self {
+        error.downcast::<Self>().unwrap_or_else(Self::Other)
+    }
+}
+
 impl From<psf_guard_core::catalog::StoreFailure> for Error {
     fn from(failure: psf_guard_core::catalog::StoreFailure) -> Self {
         Self::Other(failure.into())

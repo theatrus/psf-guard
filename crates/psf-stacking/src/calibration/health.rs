@@ -1505,7 +1505,7 @@ mod tests {
         let responses = fixture.temp.path().join("responses");
         let outcome =
             crate::calibration::flat_groups::job::run(crate::calibration::flat_groups::job::Pass {
-                conn: &fixture.conn,
+                access: &fixture.conn,
                 dir: &responses,
                 scope: crate::calibration::flat_groups::job::Scope::everything(),
                 keep_going: &|| true,

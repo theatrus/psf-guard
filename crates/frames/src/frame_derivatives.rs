@@ -1216,7 +1216,7 @@ pub const MAX_HEADERS_PER_PASS: usize = 2_000;
 ///
 /// The catalog is read once before the headers and written once after, on
 /// `access`, so no connection is held while headers are read.
-pub fn pair_files_on_disk<A: psf_guard_core::catalog::CatalogAccess + ?Sized>(
+pub fn pair_files_on_disk<A: psf_stacking::catalog_access::CatalogAccess + ?Sized>(
     access: &A,
     files: &[std::path::PathBuf],
     checked: &mut HashMap<std::path::PathBuf, FileStamp>,
@@ -1234,6 +1234,7 @@ pub fn pair_files_on_disk<A: psf_guard_core::catalog::CatalogAccess + ?Sized>(
     if files.is_empty() {
         return Ok(PairingReport::default());
     }
+    use psf_stacking::catalog_access::CatalogSteps;
     let Some(known) = access.read_step(|conn| {
         if !catalog_has_guids(conn) {
             return Ok(None);
@@ -1274,7 +1275,7 @@ pub fn pair_files_on_disk<A: psf_guard_core::catalog::CatalogAccess + ?Sized>(
         let lights = catalog_lights(&tx)?;
         let paired = pair_into_catalog(&tx, &copies, &lights)?;
         tx.commit()?;
-        Ok::<_, anyhow::Error>(paired)
+        Ok(paired)
     })?;
     // Recorded copies drop out by name next time. The rest stay unpaired
     // until their light or their file changes.

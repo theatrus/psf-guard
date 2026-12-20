@@ -238,20 +238,26 @@ pub fn offsets(
 
 /// Work every light's offset out and store it: the measuring job's step.
 /// Returns how many rows changed.
+///
+/// The solves are read between a read of the catalog and the write.
 pub fn gather(
-    conn: &Connection,
+    access: &dyn crate::catalog_access::CatalogAccess,
     cache: Option<&Path>,
     solves: &dyn PixelSolves,
     rig_of: impl Fn(Option<&str>) -> Vec<String>,
 ) -> anyhow::Result<usize> {
-    super::family_store::add_table(conn)?;
-    let lights = light_angles(conn, rig_of);
-    let known: HashMap<ImageId, LightAngle> = super::family_store::load_angles(conn)?
-        .into_iter()
-        .map(|angle| (angle.light_id, angle))
-        .collect();
+    use crate::catalog_access::CatalogSteps;
+    access.write_step(|conn| super::family_store::add_table(conn))?;
+    let (lights, known) = access.read_step(|conn| {
+        let lights = light_angles(conn, &rig_of);
+        let known: HashMap<ImageId, LightAngle> = super::family_store::load_angles(conn)?
+            .into_iter()
+            .map(|angle| (angle.light_id, angle))
+            .collect();
+        Ok((lights, known))
+    })?;
     let solved = solved_angles(cache, solves, &lights, &known);
-    super::family_store::store_angles(conn, &offsets(&lights, &solved))
+    access.write_step(|conn| super::family_store::store_angles(conn, &offsets(&lights, &solved)))
 }
 
 /// The epochs the stored offsets make.

@@ -195,12 +195,15 @@ pub fn load_book(conn: &Connection) -> Result<Arc<Book>> {
 /// measuring job's step, reading the metadata of the lights and the
 /// solves in the catalog's cache folder `cache` that changed since.
 pub fn gather_angles(
-    conn: &Connection,
+    access: &dyn crate::catalog_access::CatalogAccess,
     cache: Option<&Path>,
     solves: &dyn epochs::PixelSolves,
 ) -> Result<usize> {
-    let profile_rigs = ProfileRigs::read(conn);
-    epochs::gather(conn, cache, solves, |profile| profile_rigs.rigs_of(profile))
+    use crate::catalog_access::CatalogSteps;
+    let profile_rigs = access.read_step(|conn| Ok(ProfileRigs::read(conn)))?;
+    epochs::gather(access, cache, solves, |profile| {
+        profile_rigs.rigs_of(profile)
+    })
 }
 
 /// Which rigs each N.I.N.A. profile shot with, from the library's

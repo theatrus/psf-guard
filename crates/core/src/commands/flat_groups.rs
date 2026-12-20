@@ -187,7 +187,7 @@ pub fn run(
         }
     };
     let outcome = flat_groups::job::run(flat_groups::job::Pass {
-        conn: &conn,
+        access: &conn,
         dir: &dir,
         scope: flat_groups::job::Scope::everything(),
         keep_going: &keep_going,

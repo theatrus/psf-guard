@@ -26,6 +26,7 @@ use super::measure::rows::FamilyEvidenceRow;
 use super::metric::Plane;
 use super::model::{Book, ImagingSession};
 use crate::calibration::LibrarySnapshot;
+use crate::catalog_access::CatalogSteps;
 use anyhow::Result;
 use rayon::prelude::*;
 use seiza_calibration::library::EvidenceLight;
@@ -44,46 +45,28 @@ pub fn questions(
     if book.imaging.is_empty() {
         return Ok(Vec::new());
     }
-    // A calibration library without lights has nothing to ask.
-    let Ok(mut statement) = pass.conn.prepare(
+    const LIGHT: &str =
         "SELECT ai.filtername, ai.metadata, t.name, ai.acquireddate FROM acquiredimage ai
          LEFT JOIN target t ON t.Id = ai.targetId
-         WHERE ai.Id = ?1 AND ai.gradingStatus IS NOT 2",
-    ) else {
+         WHERE ai.Id = ?1 AND ai.gradingStatus IS NOT 2";
+    // A calibration library without lights has nothing to ask.
+    if !pass
+        .access
+        .read_step(|conn| Ok(conn.prepare(LIGHT).is_ok()))?
+    {
         return Ok(Vec::new());
-    };
+    }
+    // Each session's lights on a read of their own; headers are read
+    // between them.
     let lights_of = |session: &ImagingSession| -> Vec<EvidenceLight> {
-        let mut lights = Vec::new();
-        for id in &session.lights {
-            let row: Option<(Option<String>, String, Option<String>, i64)> = statement
-                .query_row([id], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-                })
-                .ok();
-            let Some((filter, metadata, target, at)) = row else {
-                continue;
-            };
-            let Some(name) = crate::utils::extract_filename(&metadata) else {
-                continue;
-            };
-            let Some(path) = (pass.find_light)(crate::utils::file_name_of(&name)) else {
-                continue;
-            };
-            // Its mechanical angle from N.I.N.A.'s record; the stage reads a
-            // header for lights without one.
-            let angle = serde_json::from_str::<serde_json::Value>(&metadata)
-                .ok()
-                .and_then(|value| value.get("RotatorMechanicalPosition")?.as_f64())
-                .filter(|angle| angle.is_finite());
-            lights.push(EvidenceLight {
-                path,
-                at,
-                angle,
-                filter: filter.unwrap_or_default(),
-                target: target.unwrap_or_default(),
-            });
-        }
-        lights
+        let read = pass.access.read_step(|conn| {
+            let mut statement = conn.prepare(LIGHT)?;
+            Ok(lights_from(&mut statement, session, pass))
+        });
+        read.unwrap_or_else(|error| {
+            tracing::debug!("family evidence: the session's lights could not be read: {error:#}");
+            Vec::new()
+        })
     };
     let header = |path: &Path| {
         Some(crate::calibration::library_light(
@@ -97,6 +80,46 @@ pub fn questions(
         lights_of,
         header,
     ))
+}
+
+/// The session's lights that still have a file, from `statement`, which
+/// reads one light by id.
+fn lights_from(
+    statement: &mut rusqlite::Statement<'_>,
+    session: &ImagingSession,
+    pass: &Pass<'_>,
+) -> Vec<EvidenceLight> {
+    let mut lights = Vec::new();
+    for id in &session.lights {
+        let row: Option<(Option<String>, String, Option<String>, i64)> = statement
+            .query_row([id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .ok();
+        let Some((filter, metadata, target, at)) = row else {
+            continue;
+        };
+        let Some(name) = crate::utils::extract_filename(&metadata) else {
+            continue;
+        };
+        let Some(path) = (pass.find_light)(crate::utils::file_name_of(&name)) else {
+            continue;
+        };
+        // Its mechanical angle from N.I.N.A.'s record; the stage reads a
+        // header for lights without one.
+        let angle = serde_json::from_str::<serde_json::Value>(&metadata)
+            .ok()
+            .and_then(|value| value.get("RotatorMechanicalPosition")?.as_f64())
+            .filter(|angle| angle.is_finite());
+        lights.push(EvidenceLight {
+            path,
+            at,
+            angle,
+            filter: filter.unwrap_or_default(),
+            target: target.unwrap_or_default(),
+        });
+    }
+    lights
 }
 
 /// Whether a question's answer is kept under its current key.
