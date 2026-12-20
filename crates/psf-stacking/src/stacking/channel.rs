@@ -22,7 +22,7 @@ use crate::calibration::{
 /// Where a group's masters come from: the catalog that lists the
 /// calibration frames, and the folder the masters are kept in.
 pub struct MasterSource<'a> {
-    pub catalog: &'a rusqlite::Connection,
+    pub catalog: &'a dyn crate::catalog_access::CatalogAccess,
     pub masters_root: &'a FsPath,
     /// The catalog's folders, already indexed, when the caller has them.
     pub directory_tree: Option<&'a crate::directory_tree::DirectoryTree>,

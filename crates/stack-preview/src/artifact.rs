@@ -783,14 +783,9 @@ fn run_search_inner<S: StackHost>(
     let ctx = state
         .catalog(&prepared.public.database_id)
         .ok_or_else(|| "The database is no longer configured".to_string())?;
-    // Through the shared opener, so this connection gets the same busy
-    // timeout as every other and the same in-place upgrade of PSF Guard's
-    // tables. Opening it raw is how a stack came to read a catalog whose
-    // calibration tables predated a column the query names.
-    let calibration_conn = psf_guard_core::scheduler_connection::open_scheduler_connection(
-        ctx.catalog().database_path.as_str(),
-    )
-    .map_err(|error| format!("Opening calibration catalog: {error}"))?;
+    // The catalog's store: masters are matched on a reader and recorded on
+    // the writer, one step at a time.
+    let calibration_catalog = ctx.catalog().clone();
     let directory_tree = ctx
         .directory_tree()
         .map_err(|error| format!("Indexing calibration folders: {error}"))?;
@@ -817,7 +812,7 @@ fn run_search_inner<S: StackHost>(
             .map(|source| source.path.clone())
             .collect::<Vec<_>>();
         let plan = psf_stacking::calibration::resolve_or_build_master_plan(
-            &calibration_conn,
+            &calibration_catalog,
             &prepared.calibration_root,
             &paths,
             Some(&directory_tree),

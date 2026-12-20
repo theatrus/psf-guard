@@ -4,6 +4,7 @@ use super::*;
 use crate::calibration::tests::*;
 use crate::calibration::*;
 use crate::test_support::{fits_card, write_test_fits, write_test_fits_with_gain};
+use rusqlite::Connection;
 use std::collections::BTreeMap;
 
 #[test]

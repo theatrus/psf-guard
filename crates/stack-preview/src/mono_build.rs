@@ -453,14 +453,9 @@ pub(super) fn run_group<S: StackHost>(
     let ctx = state
         .catalog(database_id)
         .ok_or_else(|| format!("Database {database_id} is no longer configured"))?;
-    // Through the shared opener, so this connection gets the same busy
-    // timeout as every other and the same in-place upgrade of PSF Guard's
-    // tables. Opening it raw is how a stack came to read a catalog whose
-    // calibration tables predated a column the query names.
-    let calibration_conn = psf_guard_core::scheduler_connection::open_scheduler_connection(
-        ctx.catalog().database_path.as_str(),
-    )
-    .map_err(|error| format!("Opening calibration catalog: {error}"))?;
+    // The catalog's store: masters are matched on a reader and recorded on
+    // the writer, one step at a time, with nothing held while they build.
+    let calibration_catalog = ctx.catalog().clone();
     let directory_tree = ctx
         .directory_tree()
         .map_err(|error| format!("Indexing calibration folders: {error}"))?;
@@ -493,7 +488,7 @@ pub(super) fn run_group<S: StackHost>(
         pool.install(move || {
             channel::calibrate(
                 channel::MasterSource {
-                    catalog: &calibration_conn,
+                    catalog: &calibration_catalog,
                     masters_root: calibration_root,
                     directory_tree: Some(&directory_tree),
                 },

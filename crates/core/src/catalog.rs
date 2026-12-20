@@ -126,10 +126,10 @@ impl Catalog {
     }
 
     /// Whether the catalog cannot be written, as on read-only storage.
-    /// Asked of the writer, since every reader is read-only. Blocks.
+    /// Ask this rather than a connection in a read: every reader is
+    /// read-only.
     pub fn is_read_only(&self) -> bool {
-        self.write_blocking(|conn| Ok::<_, anyhow::Error>(conn.is_readonly(rusqlite::MAIN_DB)?))
-            .unwrap_or(true)
+        self.store.read_only.load(Ordering::Acquire)
     }
 
     /// Write on this thread, which may wait. A function that reads before it
@@ -229,6 +229,9 @@ impl psf_stacking::catalog_access::CatalogAccess for Catalog {
         step: &mut dyn FnMut(&Connection) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         self.write_blocking(|conn| step(conn))
+    }
+    fn is_read_only(&self) -> bool {
+        Catalog::is_read_only(self)
     }
 }
 
@@ -502,10 +505,17 @@ pub struct CatalogStore {
     /// arrives while a write waits goes after the write, so a steady run of
     /// reads cannot hold a write off.
     rollback_journal: Arc<AtomicBool>,
+    /// Whether the writer cannot write, as on read-only storage. Read when
+    /// the writer opens, so asking never waits for a write.
+    read_only: Arc<AtomicBool>,
     gate: Arc<parking_lot::RwLock<()>>,
     fingerprint: Arc<Mutex<Option<FileFingerprint>>>,
     reopen_lock: Arc<Mutex<()>>,
     on_reopen: Arc<RwLock<Vec<ReopenHook>>>,
+}
+
+fn writer_is_read_only(conn: &Connection) -> bool {
+    conn.is_readonly(rusqlite::MAIN_DB).unwrap_or(true)
 }
 
 impl CatalogStore {
@@ -524,6 +534,7 @@ impl CatalogStore {
         Self {
             readers: Arc::new(Readers::new(readers)),
             rollback_journal: Arc::new(AtomicBool::new(rollback_journal)),
+            read_only: Arc::new(AtomicBool::new(writer_is_read_only(&conn))),
             gate: Arc::default(),
             conn: Arc::new(Mutex::new(conn)),
             fingerprint: Arc::new(Mutex::new(fingerprint_path(database_path))),
@@ -645,6 +656,8 @@ impl CatalogStore {
             crate::catalog_journal::current(&new_conn) == crate::catalog_journal::Journal::Rollback,
             Ordering::Release,
         );
+        self.read_only
+            .store(writer_is_read_only(&new_conn), Ordering::Release);
         self.readers.forget();
         *conn = new_conn;
         for hook in self.on_reopen.read().unwrap().iter() {

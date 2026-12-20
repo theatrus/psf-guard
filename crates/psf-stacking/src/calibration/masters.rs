@@ -16,9 +16,9 @@ use super::{
     overscan, quality, rules_for_light, AppliedCalibration, CalibrationFrame, CalibrationKind,
     CalibrationMode, CalibrationSelection, CalibrationSessionDetail, MIN_MASTER_FRAMES,
 };
+use crate::catalog_access::{CatalogAccess, CatalogSteps};
 use crate::frame_headers::FrameMeta;
 use anyhow::{Context, Result};
-use rusqlite::Connection;
 use seiza_calibration::library::{
     coherent_cohort as master_subset_report, FlatUse, FlatWithoutMasters,
 };
@@ -138,7 +138,7 @@ fn header_pedestal_hint(light: &FrameMeta) -> Option<f64> {
 }
 
 pub fn resolve_or_build_masters(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     calibration_root: &Path,
     light_paths: &[PathBuf],
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
@@ -146,7 +146,7 @@ pub fn resolve_or_build_masters(
     mode: CalibrationMode,
 ) -> Result<(seiza_stacking::CalibrationMasters, AppliedCalibration)> {
     resolve_or_build_masters_pinned(
-        conn,
+        access,
         calibration_root,
         light_paths,
         directory_tree,
@@ -172,7 +172,7 @@ pub(super) struct CalibrationBuildSettings {
 /// must reuse the pedestal the build recorded rather than fit its own from
 /// a different sample.
 pub(super) fn resolve_or_build_masters_pinned(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     calibration_root: &Path,
     light_paths: &[PathBuf],
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
@@ -181,7 +181,7 @@ pub(super) fn resolve_or_build_masters_pinned(
     settings: CalibrationBuildSettings,
 ) -> Result<(seiza_stacking::CalibrationMasters, AppliedCalibration)> {
     resolve_masters_with_recipe(
-        conn,
+        access,
         calibration_root,
         light_paths,
         directory_tree,
@@ -195,7 +195,7 @@ pub(super) fn resolve_or_build_masters_pinned(
 /// [`resolve_or_build_masters_pinned`], with the recipe the masters load
 /// from.
 fn resolve_masters_with_recipe(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     calibration_root: &Path,
     light_paths: &[PathBuf],
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
@@ -215,7 +215,7 @@ fn resolve_masters_with_recipe(
         anyhow::bail!("calibration needs at least one light frame");
     };
     let light = crate::frame_headers::read_frame_meta(light_path);
-    let mut selected = select_for_light(conn, &light)?;
+    let mut selected = access.read_step(|conn| select_for_light(conn, &light))?;
     let missing_sources = remap_missing_sources(&mut selected, directory_tree);
     let fingerprint = selection_hash(&selected, settings.flat_star_masking);
     // Frames the library keeps out, per kind, each with one example and why.
@@ -273,13 +273,13 @@ fn resolve_masters_with_recipe(
     // masters whose row and cache file already exist. Do not turn that read
     // path into a fatal setup write. If a new master is needed,
     // `build_master` reports the blocker and the stack continues without it.
-    let master_recording_blocker = if conn.is_readonly(rusqlite::MAIN_DB)? {
+    let master_recording_blocker = if access.is_read_only() {
         Some("catalog is read-only".to_string())
     } else {
         // Refuse a future schema before `ensure_schema` runs any
         // `CREATE IF NOT EXISTS` statements. Newer catalogs are readable but
         // this build must not change their shape or record new masters.
-        match migrate_existing(conn).and_then(|_| ensure_schema(conn)) {
+        match access.write_step(|conn| migrate_existing(conn).and_then(|_| ensure_schema(conn))) {
             Ok(()) => None,
             Err(error) => {
                 tracing::warn!(
@@ -349,7 +349,7 @@ fn resolve_masters_with_recipe(
             .map(|dependency| dependency.label());
         if let Some(master) = adopt {
             return match adopt_external_master(
-                conn,
+                access,
                 &master_root,
                 kind,
                 master,
@@ -398,7 +398,7 @@ fn resolve_masters_with_recipe(
             return None;
         }
         let context = super::master_build::MasterBuildContext {
-            conn,
+            access,
             root: &master_root,
             kind,
             inputs: &inputs,
@@ -530,7 +530,7 @@ fn resolve_masters_with_recipe(
     // change's map (see `flat_groups`).
     let flat = match (flat, selected.flat_basis.correction()) {
         (Some(master), Some(correction)) => {
-            match corrected_flat_master(conn, &master_root, &master, correction) {
+            match corrected_flat_master(access, &master_root, &master, correction) {
                 Ok((corrected, note)) => {
                     stability_notes.borrow_mut().push(note);
                     Some(corrected)
@@ -987,7 +987,7 @@ pub(super) fn session_key(
 /// stack, so a reproduction (the source-frame search) reuses each session's
 /// fitted pedestal instead of fitting its own.
 pub fn resolve_or_build_master_plan(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     calibration_root: &Path,
     light_paths: &[PathBuf],
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
@@ -996,7 +996,7 @@ pub fn resolve_or_build_master_plan(
     pinned: &[CalibrationSessionDetail],
 ) -> Result<CalibrationPlan> {
     resolve_or_build_master_plan_with_options(
-        conn,
+        access,
         calibration_root,
         light_paths,
         directory_tree,
@@ -1150,7 +1150,7 @@ impl MasterBuildWatch {
 }
 
 pub fn resolve_or_build_master_plan_with_options(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     calibration_root: &Path,
     light_paths: &[PathBuf],
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
@@ -1188,7 +1188,7 @@ pub fn resolve_or_build_master_plan_with_options(
     let mut gates: Vec<seiza_calibration::MatchTolerances> = Vec::new();
     // The library read once and each calibration file checked once, not
     // once a light.
-    let mut matcher = LightMatcher::load(conn, false)?;
+    let mut matcher = access.read_step(|conn| LightMatcher::load(conn, false))?;
     for path in light_paths {
         let light = crate::frame_headers::read_frame_meta(path);
         let selected = matcher.select_verified(&light, directory_tree);
@@ -1211,18 +1211,15 @@ pub fn resolve_or_build_master_plan_with_options(
         stop_requested(cancel)?;
         // A session's pin is looked up by its selection fingerprint, which
         // the resolution below recomputes identically from the same lights.
-        let fingerprint = selection_fingerprint_with_masking(
-            conn,
-            &lights[0],
-            directory_tree,
-            flat_star_masking,
-        )?;
+        let fingerprint = access.read_step(|conn| {
+            selection_fingerprint_with_masking(conn, &lights[0], directory_tree, flat_star_masking)
+        })?;
         let pinned_pedestal = pinned
             .iter()
             .find(|detail| detail.fingerprint == fingerprint)
             .and_then(|detail| detail.estimated_pedestal_adu);
         let (masters, applied, recipe) = resolve_masters_with_recipe(
-            conn,
+            access,
             calibration_root,
             lights,
             directory_tree,
@@ -1325,7 +1322,7 @@ fn compose_group_summary(
 }
 
 pub fn resolve_or_build_masters_for_group(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     calibration_root: &Path,
     light_paths: &[PathBuf],
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
@@ -1333,7 +1330,7 @@ pub fn resolve_or_build_masters_for_group(
     mode: CalibrationMode,
 ) -> Result<(seiza_stacking::CalibrationMasters, AppliedCalibration)> {
     let mut plan = resolve_or_build_master_plan(
-        conn,
+        access,
         calibration_root,
         light_paths,
         directory_tree,

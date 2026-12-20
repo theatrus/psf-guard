@@ -17,6 +17,9 @@ pub trait CatalogAccess {
     fn read_dyn(&self, step: &mut dyn FnMut(&Connection) -> Result<()>) -> Result<()>;
     /// Run `step`, which may write, once.
     fn write_dyn(&self, step: &mut dyn FnMut(&Connection) -> Result<()>) -> Result<()>;
+    /// Whether the catalog cannot be written, as on read-only storage. Ask
+    /// this, not the connection a read step gets: a reader is read-only.
+    fn is_read_only(&self) -> bool;
 }
 
 /// The steps themselves, with their results, on any [`CatalogAccess`].
@@ -52,6 +55,9 @@ impl CatalogAccess for Connection {
     }
     fn write_dyn(&self, step: &mut dyn FnMut(&Connection) -> Result<()>) -> Result<()> {
         step(self)
+    }
+    fn is_read_only(&self) -> bool {
+        self.is_readonly(rusqlite::MAIN_DB).unwrap_or(true)
     }
 }
 
