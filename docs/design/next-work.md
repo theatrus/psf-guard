@@ -86,7 +86,7 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; the calibration modules are in the calibration crate; the catalog crate holds the catalog's jobs and its per-catalog routes; the handlers that stay in the server are listed in step 5 |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Done (2026-12-20): sync, calibration and catalog crates; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; the calibration modules are in the calibration crate; the catalog crate holds the catalog's jobs and its per-catalog routes, and no longer depends on sync; the handlers that stay in the server, and why, are listed in step 5 |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
@@ -744,8 +744,9 @@ steps:
    it. `frame_files` reads a catalog through the crate's `FileCatalog`
    trait (the catalog, its files and its directory tree), which the
    server implements for `DatabaseContext`. It reads remote-upload
-   mappings through the sync crate, so the catalog crate depends on sync
-   for now; moving those reads to the frames crate is a follow-up. Still
+   mappings through the frames crate's `remote_mappings` (moved there
+   from sync on 2026-12-20), so the catalog crate does not depend on
+   sync. Still
    in the server: building and publishing the directory tree, and the
    file-cache refresh, which start jobs.
 2. **Work with no server state** (done 2026-12-19): the sky coverage map
@@ -852,8 +853,9 @@ steps:
    - `calibration_routes`: the calibrated-copy settings.
    - `alert_routes`: the alert settings.
 
-   Moving one of these needs a host trait for the server's settings
-   store and its per-database jobs first.
+   These stay: each needs the server's settings store or its
+   per-database jobs, and a host trait for those would only pass the
+   server through.
 
 ### Split `crates/core` into domain crates
 

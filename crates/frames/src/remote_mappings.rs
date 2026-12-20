@@ -3,6 +3,7 @@
 //! from an earlier upload are not reused.
 
 use crate::error::Error;
+use psf_guard_api::error::AppError;
 use psf_stacking::ids::ImageId;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -230,4 +231,143 @@ pub fn encode_digest(digest: impl AsRef<[u8]>) -> String {
         write!(encoded, "{byte:02x}").expect("writing to a String cannot fail");
     }
     encoded
+}
+
+pub fn metadata_is_link(metadata: &std::fs::Metadata) -> bool {
+    metadata.file_type().is_symlink() || is_reparse_point(metadata)
+}
+
+/// Whether Windows marks the entry as a reparse point, such as a junction,
+/// which `is_symlink` does not report.
+#[cfg(windows)]
+fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt as _;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_metadata: &std::fs::Metadata) -> bool {
+    false
+}
+
+pub fn load_remote_image_file_mapping(
+    connection: &rusqlite::Connection,
+    image_id: i64,
+) -> Result<Option<RemoteImageFileMapping>, AppError> {
+    use rusqlite::OptionalExtension as _;
+
+    connection
+        .query_row(
+            "SELECT acquiredimage_guid, acquiredimage_identity, source_path, source_sha256
+             FROM psf_guard_remote_image_file
+             WHERE acquiredimage_id = ?1",
+            [image_id],
+            |row| {
+                Ok(RemoteImageFileMapping {
+                    acquiredimage_guid: row.get(0)?,
+                    acquiredimage_identity: row.get(1)?,
+                    source_path: row.get(2)?,
+                    source_sha256: row.get(3)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(AppError::db)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MappedLightFile {
+    Absent,
+    Invalid,
+    Missing {
+        artifact_revision: String,
+    },
+    Ready {
+        path: PathBuf,
+        sha256: String,
+        artifact_revision: String,
+    },
+}
+
+/// Resolve upload provenance for a scheduler image without hashing its file.
+/// GUID presence is exact: a NULL mapping can only match a currently NULL
+/// scheduler GUID, and legacy rows must retain their stored capture identity.
+pub fn resolve_mapped_light_file(
+    connection: &rusqlite::Connection,
+    registered_roots: &[PathBuf],
+    image: &psf_stacking::models::AcquiredImage,
+) -> Result<MappedLightFile, AppError> {
+    if !psf_stacking::ts_schema::table_exists(connection, "psf_guard_remote_image_file") {
+        return Ok(MappedLightFile::Absent);
+    }
+    let Some(mapping) = load_remote_image_file_mapping(connection, i64::from(image.id))? else {
+        return Ok(MappedLightFile::Absent);
+    };
+    if !mapping_matches_image(&mapping, image) {
+        return Ok(MappedLightFile::Invalid);
+    };
+    let stored_path = Path::new(&mapping.source_path);
+    if !stored_path_is_registered(registered_roots, stored_path) {
+        return Ok(MappedLightFile::Invalid);
+    }
+    let artifact_revision = remote_mapping_artifact_revision(&mapping);
+    match validated_existing_mapped_file(registered_roots, stored_path)? {
+        Some(path) => Ok(MappedLightFile::Ready {
+            path,
+            sha256: mapping.source_sha256.clone(),
+            artifact_revision,
+        }),
+        None => Ok(MappedLightFile::Missing { artifact_revision }),
+    }
+}
+
+fn validated_existing_mapped_file(
+    registered_roots: &[PathBuf],
+    stored_path: &Path,
+) -> Result<Option<PathBuf>, AppError> {
+    for root in registered_roots {
+        let Ok(canonical_root) = dunce::canonicalize(root) else {
+            continue;
+        };
+        let relative = stored_path
+            .strip_prefix(&canonical_root)
+            .or_else(|_| stored_path.strip_prefix(root));
+        let Ok(relative) = relative else {
+            continue;
+        };
+        let mut current = canonical_root.clone();
+        for component in relative.components() {
+            let std::path::Component::Normal(segment) = component else {
+                return Ok(None);
+            };
+            current.push(segment);
+            let metadata = match std::fs::symlink_metadata(&current) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => {
+                    return Err(AppError::InternalError(format!(
+                        "checking mapped image path {}: {error}",
+                        current.display()
+                    )));
+                }
+            };
+            if metadata_is_link(&metadata) {
+                return Err(AppError::Conflict(
+                    "mapped image path contains a symbolic link or junction".into(),
+                ));
+            }
+        }
+        let canonical_file = dunce::canonicalize(stored_path).map_err(|error| {
+            AppError::InternalError(format!(
+                "resolving mapped image file {}: {error}",
+                stored_path.display()
+            ))
+        })?;
+        return Ok(
+            (canonical_file.is_file() && canonical_file.starts_with(&canonical_root))
+                .then_some(canonical_file),
+        );
+    }
+    Ok(None)
 }

@@ -254,7 +254,7 @@ fn mapping_revision(
     image_dirs: &[PathBuf],
     image: &psf_stacking::models::AcquiredImage,
 ) -> Result<Option<String>, AppError> {
-    use psf_guard_sync::remote_upload::{resolve_mapped_light_file, MappedLightFile};
+    use psf_guard_frames::remote_mappings::{resolve_mapped_light_file, MappedLightFile};
 
     match resolve_mapped_light_file(conn, image_dirs, image)? {
         MappedLightFile::Absent => Ok(None),
