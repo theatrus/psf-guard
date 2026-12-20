@@ -10,7 +10,12 @@ fn a_night_far_softer_than_the_targets_best_scores_low_however_its_own_night_loo
     let mut images = night(0..10, 1, 2.0);
     images.extend(night(10..15, 2, 4.4));
     images.extend(night(15..20, 3, 3.2));
-    let (sessions, rollup) = analyzer.analyze_with_target_filter_rollup(&images, psf_stacking::ids::TargetId(1), "target", "L");
+    let (sessions, rollup) = analyzer.analyze_with_target_filter_rollup(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "target",
+        "L",
+    );
     let session_score = |id: i32| {
         sessions
             .iter()
@@ -133,11 +138,16 @@ fn limits_judge_the_preferred_source_and_say_which_it_was() {
             star_source: prefer,
             ..Default::default()
         });
-        analyzer.analyze(&two_detector_frames(), psf_stacking::ids::TargetId(1), "target", "O")[0]
-            .images
-            .iter()
-            .map(|result| result.regrade_reason.clone())
-            .collect()
+        analyzer.analyze(
+            &two_detector_frames(),
+            psf_stacking::ids::TargetId(1),
+            "target",
+            "O",
+        )[0]
+        .images
+        .iter()
+        .map(|result| result.regrade_reason.clone())
+        .collect()
     };
     for reason in reasons(StarSource::Scan) {
         let reason = reason.unwrap();
@@ -519,7 +529,12 @@ fn target_filter_rollup_preserves_absolute_limit_cap() {
     }
     images[7].hfr = Some(4.2);
 
-    let (_, rollup) = analyzer.analyze_with_target_filter_rollup(&images, psf_stacking::ids::TargetId(1), "M42", "Ha");
+    let (_, rollup) = analyzer.analyze_with_target_filter_rollup(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
     let rollup = rollup.expect("two comparable sessions should produce a rollup");
     let capped = &rollup.sequence.images[7];
     assert!(

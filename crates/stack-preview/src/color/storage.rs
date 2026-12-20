@@ -191,7 +191,10 @@ pub fn target_color_picture(
         .filter(|path| path.is_file())
 }
 
-pub(super) fn latest_color_path(stack_root: &FsPath, project_id: psf_stacking::ids::ProjectId) -> PathBuf {
+pub(super) fn latest_color_path(
+    stack_root: &FsPath,
+    project_id: psf_stacking::ids::ProjectId,
+) -> PathBuf {
     psf_stacking::hosted::stack_folder(stack_root, psf_stacking::hosted::stack_kind::COLOR)
         .join(format!("latest-project-{project_id}.json"))
 }

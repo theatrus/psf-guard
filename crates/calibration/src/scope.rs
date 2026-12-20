@@ -194,7 +194,10 @@ pub fn header_reads<H: CalibrationHost>(
     (total > 0 && (left > 0 || queue.running())).then(|| (total - left, total))
 }
 
-fn working_lock<H: CalibrationHost>(job: &Job<H>, project: psf_stacking::ids::ProjectId) -> Arc<Mutex<()>> {
+fn working_lock<H: CalibrationHost>(
+    job: &Job<H>,
+    project: psf_stacking::ids::ProjectId,
+) -> Arc<Mutex<()>> {
     let mut queue = job.queue();
     // Locks no one holds or waits for go, so the map stays small.
     queue.working.retain(|_, lock| Arc::strong_count(lock) > 1);
@@ -229,7 +232,10 @@ fn revision<H: CalibrationHost>(
 }
 
 /// A kept scope: whether it is of `revision`, and the scope.
-fn kept<H: CalibrationHost>(job: &Job<H>, project: psf_stacking::ids::ProjectId) -> Option<(Revision, Arc<ProjectScope>)> {
+fn kept<H: CalibrationHost>(
+    job: &Job<H>,
+    project: psf_stacking::ids::ProjectId,
+) -> Option<(Revision, Arc<ProjectScope>)> {
     let mut queue = job.queue();
     queue.clock += 1;
     let now = queue.clock;
@@ -407,7 +413,11 @@ fn work_out<H: CalibrationHost>(
 }
 
 /// Refresh a scope in the background, unless a refresh is queued or runs.
-fn start_refresh<H: CalibrationHost>(state: &Arc<H>, ctx: &Arc<dyn StackCatalog>, project: psf_stacking::ids::ProjectId) {
+fn start_refresh<H: CalibrationHost>(
+    state: &Arc<H>,
+    ctx: &Arc<dyn StackCatalog>,
+    project: psf_stacking::ids::ProjectId,
+) {
     let scopes = &state.calibration_jobs().scope;
     scopes.request(state, &ctx.catalog().key(), |queue| {
         if queue.refreshing.insert(project) {
@@ -502,18 +512,41 @@ mod tests {
     fn the_oldest_scope_goes_first_with_the_headers_read_for_it() {
         let job = Job::<TestHost>::default();
         for project in 0..KEPT_SCOPES as i32 {
-            keep(&job, psf_stacking::ids::ProjectId(project), "r".into(), Arc::default());
+            keep(
+                &job,
+                psf_stacking::ids::ProjectId(project),
+                "r".into(),
+                Arc::default(),
+            );
         }
         job.queue()
             .read
             .entry(psf_stacking::ids::ProjectId(1))
             .or_default()
-            .insert(psf_stacking::ids::ImageId(1), (PathBuf::from("a.fits"), FrameMeta::default()));
-        assert!(kept(&job, psf_stacking::ids::ProjectId(0)).is_some(), "used again, so kept longest");
-        keep(&job, psf_stacking::ids::ProjectId(999), "r".into(), Arc::default());
+            .insert(
+                psf_stacking::ids::ImageId(1),
+                (PathBuf::from("a.fits"), FrameMeta::default()),
+            );
+        assert!(
+            kept(&job, psf_stacking::ids::ProjectId(0)).is_some(),
+            "used again, so kept longest"
+        );
+        keep(
+            &job,
+            psf_stacking::ids::ProjectId(999),
+            "r".into(),
+            Arc::default(),
+        );
         assert!(kept(&job, psf_stacking::ids::ProjectId(0)).is_some());
-        assert!(kept(&job, psf_stacking::ids::ProjectId(1)).is_none(), "the least recently used went");
-        assert_eq!(read_count(&job, psf_stacking::ids::ProjectId(1)), 0, "and its headers with it");
+        assert!(
+            kept(&job, psf_stacking::ids::ProjectId(1)).is_none(),
+            "the least recently used went"
+        );
+        assert_eq!(
+            read_count(&job, psf_stacking::ids::ProjectId(1)),
+            0,
+            "and its headers with it"
+        );
     }
 
     fn light(image_id: psf_stacking::ids::ImageId, path: &str) -> ProjectLight {
@@ -544,14 +577,19 @@ mod tests {
             },
         );
         queue.refreshing.insert(psf_stacking::ids::ProjectId(7));
-        queue.refreshes.push_back((psf_stacking::ids::ProjectId(7), ctx));
+        queue
+            .refreshes
+            .push_back((psf_stacking::ids::ProjectId(7), ctx));
         let next = |queue: &mut Queue, now| ScopeWork::<TestHost>::next(&state, "c", queue, now);
         assert!(matches!(
             next(&mut queue, start),
             Step::Run(Item::Refresh(psf_stacking::ids::ProjectId(7), _))
         ));
         match next(&mut queue, start) {
-            Step::Run(Item::Read { project: psf_stacking::ids::ProjectId(7), lights }) => assert_eq!(lights.len(), READ_CHUNK),
+            Step::Run(Item::Read {
+                project: psf_stacking::ids::ProjectId(7),
+                lights,
+            }) => assert_eq!(lights.len(), READ_CHUNK),
             _ => panic!("the first chunk was not read"),
         }
         // No view has asked for a minute: the rest is dropped.
@@ -569,7 +607,9 @@ mod tests {
         ));
         let mut queue = Queue::default();
         queue.refreshing.insert(psf_stacking::ids::ProjectId(3));
-        queue.refreshes.push_back((psf_stacking::ids::ProjectId(3), ctx));
+        queue
+            .refreshes
+            .push_back((psf_stacking::ids::ProjectId(3), ctx));
         ScopeWork::<TestHost>::runner_failed(&mut queue, &mut ());
         assert!(queue.refreshing.is_empty() && queue.refreshes.is_empty());
     }
@@ -590,9 +630,18 @@ mod tests {
             },
         )]);
         let read = BTreeMap::from([
-            (psf_stacking::ids::ImageId(2), (PathBuf::from("two.fits"), readable.clone())),
-            (psf_stacking::ids::ImageId(3), (PathBuf::from("three.fits"), FrameMeta::default())),
-            (psf_stacking::ids::ImageId(4), (PathBuf::from("old/four.fits"), readable)),
+            (
+                psf_stacking::ids::ImageId(2),
+                (PathBuf::from("two.fits"), readable.clone()),
+            ),
+            (
+                psf_stacking::ids::ImageId(3),
+                (PathBuf::from("three.fits"), FrameMeta::default()),
+            ),
+            (
+                psf_stacking::ids::ImageId(4),
+                (PathBuf::from("old/four.fits"), readable),
+            ),
         ]);
         let lights = [
             light(psf_stacking::ids::ImageId(1), "one.fits"),
@@ -607,7 +656,12 @@ mod tests {
             unread, 1,
             "a header that could not be read is not read again"
         );
-        let wanted: Vec<psf_stacking::ids::ImageId> = wanted.iter().map(|light| light.image_id).collect();
-        assert_eq!(wanted, [4, 5].map(psf_stacking::ids::ImageId), "a moved file, and one never read");
+        let wanted: Vec<psf_stacking::ids::ImageId> =
+            wanted.iter().map(|light| light.image_id).collect();
+        assert_eq!(
+            wanted,
+            [4, 5].map(psf_stacking::ids::ImageId),
+            "a moved file, and one never read"
+        );
     }
 }

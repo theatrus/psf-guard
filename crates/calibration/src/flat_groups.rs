@@ -929,7 +929,7 @@ fn scoped(view: FlatGroupsView, sessions: &BTreeSet<String>) -> FlatGroupsView {
 #[derive(Debug, Default, Deserialize)]
 pub struct FlatGroupsQuery {
     /// Keep only the families this project's lights touch.
-    pub project: Option<i32>,
+    pub project: Option<psf_stacking::ids::ProjectId>,
 }
 
 /// Each group's own key, and each of its sessions and response keys, to
@@ -1090,9 +1090,14 @@ pub async fn get_flat_groups<H: CalibrationHost>(
     Query(query): Query<FlatGroupsQuery>,
 ) -> Result<Json<ApiResponse<FlatGroupsView>>, AppError> {
     let scope = match query.project {
-        Some(project) => {
-            Some(crate::scope::scope_for(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(project)).await?)
-        }
+        Some(project) => Some(
+            crate::scope::scope_for(
+                &state,
+                &ctx.stack_catalog(),
+                project,
+            )
+            .await?,
+        ),
         None => None,
     };
     let path = ctx.catalog().database_path.clone();

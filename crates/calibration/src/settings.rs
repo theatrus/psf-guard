@@ -933,11 +933,13 @@ pub async fn update_rig_filters<H: CalibrationHost>(
 /// frame, so a stack built before its rig's filters were set has them too.
 pub async fn get_image_rig(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, i32)>,
+    Path((_db_id, image_id)): Path<(String, psf_stacking::ids::ImageId)>,
 ) -> Result<Json<ApiResponse<ImageRig>>, AppError> {
-    let (path, _) =
-        psf_guard_stack_preview::catalog::resolve_astrometry_input(&ctx.stack_catalog(), psf_stacking::ids::ImageId(image_id))
-            .await?;
+    let (path, _) = psf_guard_stack_preview::catalog::resolve_astrometry_input(
+        &ctx.stack_catalog(),
+        image_id,
+    )
+    .await?;
     let rig = tokio::task::spawn_blocking(move || image_rig(&path))
         .await
         .map_err(|error| AppError::InternalError(format!("Reading the image failed: {error}")))??;

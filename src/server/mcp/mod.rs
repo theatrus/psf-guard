@@ -2294,7 +2294,13 @@ fn text_result(value: &Value) -> CallToolResult {
 fn capture_times(
     ctx: &DbContext,
     group: &StackGroupStatus,
-) -> Result<(std::collections::HashMap<psf_stacking::ids::ImageId, stacks::Capture>, i64), AppError> {
+) -> Result<
+    (
+        std::collections::HashMap<psf_stacking::ids::ImageId, stacks::Capture>,
+        i64,
+    ),
+    AppError,
+> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
     let db = psf_stacking::db::Database::new(&conn);

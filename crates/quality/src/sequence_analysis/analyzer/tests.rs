@@ -28,11 +28,17 @@ fn calibrated_frames_are_scored_only_against_calibrated_frames() {
         })
         .collect();
     let analyzer = SequenceAnalyzer::new(SequenceAnalyzerConfig::default());
-    let (sequences, rollup) = analyzer.analyze_with_target_filter_rollup(&images, psf_stacking::ids::TargetId(1), "M31", "Ha");
+    let (sequences, rollup) = analyzer.analyze_with_target_filter_rollup(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "M31",
+        "Ha",
+    );
 
     assert_eq!(sequences.len(), 2, "one session per domain");
     for sequence in &sequences {
-        let ids: Vec<psf_stacking::ids::ImageId> = sequence.images.iter().map(|image| image.image_id).collect();
+        let ids: Vec<psf_stacking::ids::ImageId> =
+            sequence.images.iter().map(|image| image.image_id).collect();
         let parity = ids[0].get() % 2;
         assert!(
             ids.iter().all(|id| id.get() % 2 == parity),
@@ -235,7 +241,12 @@ fn target_filter_rollup_finds_a_weak_session_for_stack_review() {
         image.capture_profile = Some("exposure=300|gain=100|binning=1x1|readout=0".into());
     }
 
-    let (sessions, rollup) = analyzer.analyze_with_target_filter_rollup(&images, psf_stacking::ids::TargetId(1), "M42", "Ha");
+    let (sessions, rollup) = analyzer.analyze_with_target_filter_rollup(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
     let rollup = rollup.expect("two comparable sessions should produce a rollup");
     let rollup = rollup.sequence;
     assert_eq!(sessions.len(), 2);
@@ -268,7 +279,12 @@ fn target_filter_rollup_does_not_compare_different_capture_profiles() {
         image.capture_profile = Some("exposure=60|gain=100|binning=1x1|readout=0".into());
     }
 
-    let (_, rollup) = analyzer.analyze_with_target_filter_rollup(&images, psf_stacking::ids::TargetId(1), "M42", "Ha");
+    let (_, rollup) = analyzer.analyze_with_target_filter_rollup(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
     assert!(
         rollup.is_none(),
         "different capture profiles must not produce a cross-session score"
@@ -286,7 +302,12 @@ fn target_filter_rollup_omits_profiles_without_enough_frames() {
         image.capture_profile = Some("exposure=300|gain=100".into());
     }
 
-    let (sessions, rollup) = analyzer.analyze_with_target_filter_rollup(&images, psf_stacking::ids::TargetId(1), "M42", "Ha");
+    let (sessions, rollup) = analyzer.analyze_with_target_filter_rollup(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
     assert_eq!(sessions.len(), 2);
     assert!(rollup.is_none(), "two frames cannot support a rollup score");
 }
@@ -304,7 +325,12 @@ fn target_filter_rollup_requires_a_profile_to_span_sessions() {
         image.capture_profile = Some("exposure=120|gain=100".into());
     }
 
-    let (sessions, rollup) = analyzer.analyze_with_target_filter_rollup(&images, psf_stacking::ids::TargetId(1), "M42", "Ha");
+    let (sessions, rollup) = analyzer.analyze_with_target_filter_rollup(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
     assert_eq!(
         sessions.len(),
         2,

@@ -64,7 +64,10 @@ impl Server {
     /// The plate solve of one frame: the one the server has, or a new one
     /// when it has none, with the camera the frame's file names. `None`
     /// when the frame cannot be solved; the reason is the server's.
-    pub async fn frame_solve(&self, image_id: psf_stacking::ids::ImageId) -> Result<Option<FrameSolve>> {
+    pub async fn frame_solve(
+        &self,
+        image_id: psf_stacking::ids::ImageId,
+    ) -> Result<Option<FrameSolve>> {
         let url = format!("{}/images/{image_id}/astrometry", self.database_url);
         let known: serde_json::Value = self.data(url.clone()).await?;
         // Only a solve of the pixels shows where the stars are; a WCS from

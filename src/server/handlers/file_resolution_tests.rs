@@ -567,8 +567,12 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     let file_cache_updated_at = {
         let mut cache = ctx.files.file_check_cache.write().unwrap();
         cache.has_initial_data = true;
-        cache.projects_with_files.insert(psf_stacking::ids::ProjectId(7), false);
-        cache.targets_with_files.insert(psf_stacking::ids::TargetId(3), false);
+        cache
+            .projects_with_files
+            .insert(psf_stacking::ids::ProjectId(7), false);
+        cache
+            .targets_with_files
+            .insert(psf_stacking::ids::TargetId(3), false);
         cache
             .project_latest_image_dates
             .insert(psf_stacking::ids::ProjectId(7), CAPTURE_TIME - 60);
@@ -591,10 +595,22 @@ fn delayed_metadata_suffix_is_found_and_folded_into_both_caches() {
     }
 
     let cache = ctx.files.file_check_cache.read().unwrap();
-    assert_eq!(cache.projects_with_files.get(&psf_stacking::ids::ProjectId(7)), Some(&true));
-    assert_eq!(cache.targets_with_files.get(&psf_stacking::ids::TargetId(3)), Some(&true));
     assert_eq!(
-        cache.project_latest_image_dates.get(&psf_stacking::ids::ProjectId(7)),
+        cache
+            .projects_with_files
+            .get(&psf_stacking::ids::ProjectId(7)),
+        Some(&true)
+    );
+    assert_eq!(
+        cache
+            .targets_with_files
+            .get(&psf_stacking::ids::TargetId(3)),
+        Some(&true)
+    );
+    assert_eq!(
+        cache
+            .project_latest_image_dates
+            .get(&psf_stacking::ids::ProjectId(7)),
         Some(&CAPTURE_TIME)
     );
     assert_eq!(cache.last_updated, file_cache_updated_at);
@@ -678,8 +694,7 @@ fn expired_remote_arrival_stops_polling_but_keeps_strict_identity() {
         "strict resolution must not consume the preview probe"
     );
 
-    ctx.files
-        .expire_delayed_remote_image_for_test(image.id);
+    ctx.files.expire_delayed_remote_image_for_test(image.id);
     assert_eq!(
         ctx.files.delayed_file_probe(image.id),
         psf_guard_catalog::files::DelayedFileProbe::NotPending

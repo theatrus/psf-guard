@@ -109,8 +109,12 @@ fn wbpp(running: Vec<WbppActiveRun>, queued: Vec<Value>) -> WbppActivity {
                 run: psf_guard_core::wbpp_options::QueuedRunSummary {
                     id: run["id"].as_str().unwrap().into(),
                     scope: run["scope"].as_str().unwrap().into(),
-                    project_id: run["project_id"].as_i64().map(|id| psf_stacking::ids::ProjectId(id as i32)),
-                    target_id: run["target_id"].as_i64().map(|id| psf_stacking::ids::TargetId(id as i32)),
+                    project_id: run["project_id"]
+                        .as_i64()
+                        .map(|id| psf_stacking::ids::ProjectId(id as i32)),
+                    target_id: run["target_id"]
+                        .as_i64()
+                        .map(|id| psf_stacking::ids::TargetId(id as i32)),
                     position: 1,
                     queued_at: 1,
                 },
@@ -202,11 +206,19 @@ fn each_row_links_to_the_view_of_its_work() {
     );
     assert_eq!(
         (links[1].view, links[1].project, links[1].target),
-        (LinkView::Stacks, Some(psf_stacking::ids::ProjectId(1)), Some(7))
+        (
+            LinkView::Stacks,
+            Some(psf_stacking::ids::ProjectId(1)),
+            Some(7)
+        )
     );
     assert_eq!(
         (links[2].view, links[2].project, links[2].target),
-        (LinkView::Stacks, Some(psf_stacking::ids::ProjectId(2)), Some(9))
+        (
+            LinkView::Stacks,
+            Some(psf_stacking::ids::ProjectId(2)),
+            Some(9)
+        )
     );
 
     // A catalog refresh works on the whole database. A backfill between
@@ -451,7 +463,14 @@ fn processing_runs_are_listed_in_the_stack_line() {
     assert!((rows[0].percent.unwrap() - 42.0).abs() < 1e-3);
     assert!(rows[0].stoppable);
     assert_eq!(rows[0].queue, Some(RowQueue::Stack));
-    assert_eq!(rows[0].link, Some(stacks_link("db-a", psf_stacking::ids::ProjectId(1), Some(psf_stacking::ids::StackTarget(42)))));
+    assert_eq!(
+        rows[0].link,
+        Some(stacks_link(
+            "db-a",
+            psf_stacking::ids::ProjectId(1),
+            Some(psf_stacking::ids::StackTarget(42))
+        ))
+    );
     // A queued run shows what it waits for, and leaves the line like a
     // build.
     assert_eq!(rows[1].detail, "Waiting for BlurXTerminator on M44 · G");
@@ -586,12 +605,22 @@ fn automatic_work_that_paused_is_listed_as_waiting_after_running_work() {
     assert_eq!(rows[3].scope, "Askar · Bravo");
     assert_eq!(rows[3].detail, "Waiting for the quality analysis of Askar");
     assert_eq!(rows[3].percent, None);
-    assert_eq!(rows[3].link, Some(stacks_link("db-a", psf_stacking::ids::ProjectId(3), None)));
+    assert_eq!(
+        rows[3].link,
+        Some(stacks_link("db-a", psf_stacking::ids::ProjectId(3), None))
+    );
     assert_eq!(rows[3].hint.as_deref(), Some("Restacks M44 · Ha"));
     assert_eq!(rows[3].remaining.as_deref(), Some("1 channel to stack"));
     assert_eq!(rows[3].control, None, "waiting work resumes on its own");
     assert_eq!(rows[4].detail, "Waiting to start");
-    assert_eq!(rows[4].link, Some(stacks_link("db-a", psf_stacking::ids::ProjectId(3), Some(psf_stacking::ids::StackTarget(9)))));
+    assert_eq!(
+        rows[4].link,
+        Some(stacks_link(
+            "db-a",
+            psf_stacking::ids::ProjectId(3),
+            Some(psf_stacking::ids::StackTarget(9))
+        ))
+    );
 }
 
 #[test]
@@ -1148,7 +1177,10 @@ fn a_split_of_color_stacks_is_a_persons_work_that_stop_ends() {
         })
     );
     let link = row.link.unwrap();
-    assert_eq!((link.view, link.project), (LinkView::Stacks, Some(psf_stacking::ids::ProjectId(4))));
+    assert_eq!(
+        (link.view, link.project),
+        (LinkView::Stacks, Some(psf_stacking::ids::ProjectId(4)))
+    );
 }
 
 #[test]
@@ -1236,7 +1268,10 @@ fn a_studio_picture_is_listed_by_what_the_server_does_for_it() {
         })
     );
     let link = preparing.link.clone().unwrap();
-    assert_eq!((link.view, link.project), (LinkView::Stacks, Some(psf_stacking::ids::ProjectId(4))));
+    assert_eq!(
+        (link.view, link.project),
+        (LinkView::Stacks, Some(psf_stacking::ids::ProjectId(4)))
+    );
 
     assert_eq!(
         row("prepare-2").title,
@@ -1565,7 +1600,9 @@ fn a_database_is_busy_while_work_changes_its_data() {
             },
             ..db("a", "Askar")
         }),
-        &|_, target| (target == psf_stacking::ids::TargetId(42)).then_some(psf_stacking::ids::ProjectId(4)),
+        &|_, target| {
+            (target == psf_stacking::ids::TargetId(42)).then_some(psf_stacking::ids::ProjectId(4))
+        },
     );
     assert!(!scanned[0].scanning);
     assert_eq!(

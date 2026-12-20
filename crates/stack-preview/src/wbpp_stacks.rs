@@ -52,7 +52,10 @@ pub struct WbppStackSource {
 
 use psf_guard_import::wbpp_output::{choose_masters, parse_master_name, MasterName};
 
-pub(super) fn wbpp_index_path(stack_root: &Path, project_id: psf_stacking::ids::ProjectId) -> PathBuf {
+pub(super) fn wbpp_index_path(
+    stack_root: &Path,
+    project_id: psf_stacking::ids::ProjectId,
+) -> PathBuf {
     psf_stacking::hosted::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
 }
 
@@ -117,11 +120,17 @@ pub fn find_stack_root(
 }
 
 /// A project's WBPP stacks, empty when it has none.
-pub fn load_index(ctx: &dyn StackCatalog, project_id: psf_stacking::ids::ProjectId) -> LatestStackPreviews {
+pub fn load_index(
+    ctx: &dyn StackCatalog,
+    project_id: psf_stacking::ids::ProjectId,
+) -> LatestStackPreviews {
     load_store_index(StackStore::from(ctx), project_id)
 }
 
-fn load_store_index(store: StackStore<'_>, project_id: psf_stacking::ids::ProjectId) -> LatestStackPreviews {
+fn load_store_index(
+    store: StackStore<'_>,
+    project_id: psf_stacking::ids::ProjectId,
+) -> LatestStackPreviews {
     std::fs::read(wbpp_index_path(store.stack_root, project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
@@ -146,7 +155,10 @@ pub fn run_target(
         .and_then(|mut statement| {
             statement
                 .query_map([project_id], |row| {
-                    Ok((row.get::<_, psf_stacking::ids::TargetId>(0)?, row.get::<_, String>(1)?))
+                    Ok((
+                        row.get::<_, psf_stacking::ids::TargetId>(0)?,
+                        row.get::<_, String>(1)?,
+                    ))
                 })?
                 .collect::<Result<Vec<_>, _>>()
         })
@@ -298,10 +310,14 @@ pub fn import_planned(
     plans: &mut [psf_guard_import::commands::import::wbpp_masters::WbppMasterPlan],
 ) {
     let mut groups: std::collections::BTreeMap<
-        (psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId, String, String),
+        (
+            psf_stacking::ids::ProjectId,
+            psf_stacking::ids::TargetId,
+            String,
+            String,
+        ),
         Vec<usize>,
-    > =
-        std::collections::BTreeMap::new();
+    > = std::collections::BTreeMap::new();
     for (index, plan) in plans.iter().enumerate() {
         if let (Some(project_id), Some(target_id)) = (plan.project_id, plan.target_id) {
             groups
@@ -581,15 +597,28 @@ mod tests {
                      (21,'Panel 2',2,1,1,1,0,0,100,'t21');",
         )
         .unwrap();
-        assert_eq!(run_target(&conn, psf_stacking::ids::ProjectId(1), None).unwrap(), (psf_stacking::ids::TargetId(10), "Sh2 86".into()));
         assert_eq!(
-            run_target(&conn, psf_stacking::ids::ProjectId(2), Some(psf_stacking::ids::TargetId(21))).unwrap(),
+            run_target(&conn, psf_stacking::ids::ProjectId(1), None).unwrap(),
+            (psf_stacking::ids::TargetId(10), "Sh2 86".into())
+        );
+        assert_eq!(
+            run_target(
+                &conn,
+                psf_stacking::ids::ProjectId(2),
+                Some(psf_stacking::ids::TargetId(21))
+            )
+            .unwrap(),
             (psf_stacking::ids::TargetId(21), "Panel 2".into())
         );
         assert!(run_target(&conn, psf_stacking::ids::ProjectId(2), None)
             .unwrap_err()
             .contains("all 2 targets"));
-        assert!(run_target(&conn, psf_stacking::ids::ProjectId(1), Some(psf_stacking::ids::TargetId(21))).is_err());
+        assert!(run_target(
+            &conn,
+            psf_stacking::ids::ProjectId(1),
+            Some(psf_stacking::ids::TargetId(21))
+        )
+        .is_err());
     }
 
     #[test]
@@ -636,7 +665,8 @@ mod tests {
         .unwrap();
 
         let target = (psf_stacking::ids::TargetId(1), "Target".to_string());
-        let first = import_masters(&ctx, psf_stacking::ids::ProjectId(1), target.clone(), &run).unwrap();
+        let first =
+            import_masters(&ctx, psf_stacking::ids::ProjectId(1), target.clone(), &run).unwrap();
         assert_eq!(first.imported.len(), 1, "{first:?}");
         assert_eq!(first.skipped.len(), 1, "{first:?}");
         assert!(first.skipped[0].contains("FILTER-G"));
@@ -657,7 +687,12 @@ mod tests {
         let second = import_masters(&ctx, psf_stacking::ids::ProjectId(1), target, &run).unwrap();
         assert_eq!(second.imported.len(), 1);
         assert!(super::super::preview_path(cache, &entry.job_id, 0).is_file());
-        assert_eq!(load_index(&ctx, psf_stacking::ids::ProjectId(1)).groups.len(), 1);
+        assert_eq!(
+            load_index(&ctx, psf_stacking::ids::ProjectId(1))
+                .groups
+                .len(),
+            1
+        );
         let leftovers = std::fs::read_dir(super::super::stack_dir(cache, &entry.job_id))
             .unwrap()
             .flatten()
@@ -666,7 +701,13 @@ mod tests {
         assert_eq!(leftovers, 0);
 
         // With every file in place, the next import leaves it alone.
-        let third = import_masters(&ctx, psf_stacking::ids::ProjectId(1), (psf_stacking::ids::TargetId(1), "Target".to_string()), &run).unwrap();
+        let third = import_masters(
+            &ctx,
+            psf_stacking::ids::ProjectId(1),
+            (psf_stacking::ids::TargetId(1), "Target".to_string()),
+            &run,
+        )
+        .unwrap();
         assert!(third.imported.is_empty(), "{third:?}");
         assert_eq!(third.unchanged.len(), 1, "{third:?}");
     }

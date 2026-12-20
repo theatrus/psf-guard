@@ -137,7 +137,7 @@ impl<H: CatalogHost> CatalogWork for QualityScans<H> {
                 queue.analysis_running = true;
                 Step::Run(Item::Target(AnalysisTarget {
                     ctx: Arc::clone(&analysis.ctx),
-                    target_id: target_id,
+                    target_id,
                     force: analysis.force,
                     fill_metadata: analysis.fill_metadata,
                     runtime: analysis.runtime.clone(),

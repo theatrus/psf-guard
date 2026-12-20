@@ -855,7 +855,11 @@ pub fn project_lights(
 }
 
 /// Gather judged lights into a project's health.
-pub fn summarize(project_id: crate::ids::ProjectId, results: Vec<LightResult>, missing: usize) -> ProjectHealth {
+pub fn summarize(
+    project_id: crate::ids::ProjectId,
+    results: Vec<LightResult>,
+    missing: usize,
+) -> ProjectHealth {
     type Group = (
         BTreeSet<crate::ids::ImageId>,
         BTreeMap<(String, String), usize>,
@@ -1753,7 +1757,9 @@ mod tests {
         assert_eq!(listed(&fixture), suspect.len());
         let before = build(&fixture);
         assert_eq!(before.flat_frames, 4, "a suspect flat stays in");
-        let scope = super::super::project_scope::scope_revision(&fixture.conn, crate::ids::ProjectId(1)).unwrap();
+        let scope =
+            super::super::project_scope::scope_revision(&fixture.conn, crate::ids::ProjectId(1))
+                .unwrap();
         let keys = current_keys(&fixture.conn).unwrap();
 
         assert_eq!(
@@ -1775,7 +1781,8 @@ mod tests {
         // reads has moved.
         assert_ne!(current_keys(&fixture.conn).unwrap(), keys);
         assert_eq!(
-            super::super::project_scope::scope_revision(&fixture.conn, crate::ids::ProjectId(1)).unwrap(),
+            super::super::project_scope::scope_revision(&fixture.conn, crate::ids::ProjectId(1))
+                .unwrap(),
             scope
         );
         let after = build(&fixture);
@@ -1873,26 +1880,44 @@ mod tests {
             )
             .unwrap();
         let after = current_keys(&fixture.conn).unwrap();
-        assert_ne!(after[&crate::ids::ProjectId(1)], keys[&crate::ids::ProjectId(1)]);
-        assert_eq!(after[&crate::ids::ProjectId(2)], keys[&crate::ids::ProjectId(2)]);
+        assert_ne!(
+            after[&crate::ids::ProjectId(1)],
+            keys[&crate::ids::ProjectId(1)]
+        );
+        assert_eq!(
+            after[&crate::ids::ProjectId(2)],
+            keys[&crate::ids::ProjectId(2)]
+        );
 
         // A frame kept out by hand changes every key.
         let uuid = fixture.uuid(&darks[0]);
         set_overrides(&fixture.conn, &[uuid], Some(QualityOverride::Exclude)).unwrap();
         let kept_out = current_keys(&fixture.conn).unwrap();
-        assert_ne!(kept_out[&crate::ids::ProjectId(2)], after[&crate::ids::ProjectId(2)]);
+        assert_ne!(
+            kept_out[&crate::ids::ProjectId(2)],
+            after[&crate::ids::ProjectId(2)]
+        );
 
         // So do a new frame, a grade and a setting.
         fixture.frames("BIAS", 1, "2026-09-09T12:00:00", 500.0);
         let more = current_keys(&fixture.conn).unwrap();
-        assert_ne!(more[&crate::ids::ProjectId(2)], kept_out[&crate::ids::ProjectId(2)]);
+        assert_ne!(
+            more[&crate::ids::ProjectId(2)],
+            kept_out[&crate::ids::ProjectId(2)]
+        );
         measure_and_grade(&fixture.conn).unwrap();
         let graded = current_keys(&fixture.conn).unwrap();
-        assert_ne!(graded[&crate::ids::ProjectId(2)], more[&crate::ids::ProjectId(2)]);
+        assert_ne!(
+            graded[&crate::ids::ProjectId(2)],
+            more[&crate::ids::ProjectId(2)]
+        );
         configure_flat_max_age(Some(90.0));
         let settings = current_keys(&fixture.conn).unwrap();
         configure_flat_max_age(None);
-        assert_ne!(settings[&crate::ids::ProjectId(2)], graded[&crate::ids::ProjectId(2)]);
+        assert_ne!(
+            settings[&crate::ids::ProjectId(2)],
+            graded[&crate::ids::ProjectId(2)]
+        );
         assert_eq!(current_keys(&fixture.conn).unwrap(), graded);
     }
 
@@ -1917,15 +1942,27 @@ mod tests {
         let aside = fixture.temp.path().join("light-1.aside");
         std::fs::rename(fixture.path("light-1.fits"), &aside).unwrap();
         let missing = digests(&folders);
-        assert_ne!(missing[&crate::ids::ProjectId(1)], found[&crate::ids::ProjectId(1)]);
-        assert_eq!(missing[&crate::ids::ProjectId(2)], found[&crate::ids::ProjectId(2)]);
+        assert_ne!(
+            missing[&crate::ids::ProjectId(1)],
+            found[&crate::ids::ProjectId(1)]
+        );
+        assert_eq!(
+            missing[&crate::ids::ProjectId(2)],
+            found[&crate::ids::ProjectId(2)]
+        );
         std::fs::rename(&aside, fixture.path("light-1.fits")).unwrap();
         assert_eq!(digests(&folders), found);
 
         // Other image folders change every project's digest.
         let other = digests(&[folders[0].clone(), "/elsewhere".into()]);
-        assert_ne!(other[&crate::ids::ProjectId(1)], found[&crate::ids::ProjectId(1)]);
-        assert_ne!(other[&crate::ids::ProjectId(2)], found[&crate::ids::ProjectId(2)]);
+        assert_ne!(
+            other[&crate::ids::ProjectId(1)],
+            found[&crate::ids::ProjectId(1)]
+        );
+        assert_ne!(
+            other[&crate::ids::ProjectId(2)],
+            found[&crate::ids::ProjectId(2)]
+        );
 
         // A rejected light is not judged, so where it is does not count.
         fixture
@@ -2198,8 +2235,14 @@ mod tests {
             "mixing unmeasured nights still warrants review"
         );
         let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
-        let report =
-            super::super::project_calibration_report(&fixture.conn, crate::ids::ProjectId(1), &tree, false, None).unwrap();
+        let report = super::super::project_calibration_report(
+            &fixture.conn,
+            crate::ids::ProjectId(1),
+            &tree,
+            false,
+            None,
+        )
+        .unwrap();
         let filter = &report.nights[0].filters[0];
         assert!(filter.nightly_flats);
         assert!(filter.flat_age_days.unwrap() <= 2.0 / 24.0);
@@ -2230,8 +2273,14 @@ mod tests {
             [(HealthCode::CannotCalibrate, HealthLevel::Poor)]
         );
         let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
-        let report =
-            super::super::project_calibration_report(&fixture.conn, crate::ids::ProjectId(1), &tree, false, None).unwrap();
+        let report = super::super::project_calibration_report(
+            &fixture.conn,
+            crate::ids::ProjectId(1),
+            &tree,
+            false,
+            None,
+        )
+        .unwrap();
         let filter = &report.nights[0].filters[0];
         assert!(!filter.nightly_flats);
         assert!(filter.flat_age_days.unwrap() > 3.0);
@@ -2266,8 +2315,14 @@ mod tests {
 
         assert!(codes(&fixture.health(1)).is_empty());
         let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
-        let report =
-            super::super::project_calibration_report(&fixture.conn, crate::ids::ProjectId(1), &tree, false, None).unwrap();
+        let report = super::super::project_calibration_report(
+            &fixture.conn,
+            crate::ids::ProjectId(1),
+            &tree,
+            false,
+            None,
+        )
+        .unwrap();
         let filter = &report.nights[0].filters[0];
         assert!(filter
             .external_masters
@@ -2302,9 +2357,14 @@ mod tests {
                 "{policy}"
             );
             let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
-            let report =
-                super::super::project_calibration_report(&fixture.conn, crate::ids::ProjectId(1), &tree, false, None)
-                    .unwrap();
+            let report = super::super::project_calibration_report(
+                &fixture.conn,
+                crate::ids::ProjectId(1),
+                &tree,
+                false,
+                None,
+            )
+            .unwrap();
             let filter = &report.nights[0].filters[0];
             assert!(
                 !filter
@@ -2336,8 +2396,14 @@ mod tests {
             .remove(0);
 
         let tree = crate::directory_tree::DirectoryTree::build(fixture.temp.path()).unwrap();
-        let report =
-            super::super::project_calibration_report(&fixture.conn, crate::ids::ProjectId(1), &tree, false, None).unwrap();
+        let report = super::super::project_calibration_report(
+            &fixture.conn,
+            crate::ids::ProjectId(1),
+            &tree,
+            false,
+            None,
+        )
+        .unwrap();
         let filter = &report.nights[0].filters[0];
         assert!(filter
             .external_masters

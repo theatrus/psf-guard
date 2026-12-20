@@ -332,7 +332,11 @@ pub(crate) fn resolve_stacks(
     // Each stack with whether it was made on a comet.
     let candidates: Vec<(&StackColorSource, bool)> = targets
         .iter()
-        .filter(|(target_id, _)| picture.target_id.is_none_or(|wanted| psf_stacking::ids::StackTarget::from(wanted) == **target_id))
+        .filter(|(target_id, _)| {
+            picture
+                .target_id
+                .is_none_or(|wanted| psf_stacking::ids::StackTarget::from(wanted) == **target_id)
+        })
         .flat_map(|(_, target)| {
             target
                 .by_role

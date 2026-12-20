@@ -135,7 +135,10 @@ pub fn save_mode(
 
 /// A project's index of split channels as it was last written, empty when
 /// it has none. [`current_groups`] gives the entries that are still current.
-pub fn load_index(ctx: &dyn StackCatalog, project_id: psf_stacking::ids::ProjectId) -> LatestStackPreviews {
+pub fn load_index(
+    ctx: &dyn StackCatalog,
+    project_id: psf_stacking::ids::ProjectId,
+) -> LatestStackPreviews {
     std::fs::read(index_path(ctx.catalog().stack_root.as_path(), project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
@@ -412,7 +415,10 @@ fn write_band(
 
 /// The project's cards as last written, for the stacks to split. This
 /// reads the index file only, never the catalog.
-fn cards(ctx: &dyn StackCatalog, project_id: psf_stacking::ids::ProjectId) -> Vec<LatestStackPreviewGroup> {
+fn cards(
+    ctx: &dyn StackCatalog,
+    project_id: psf_stacking::ids::ProjectId,
+) -> Vec<LatestStackPreviewGroup> {
     std::fs::read(super::latest_path(
         ctx.catalog().stack_root.as_path(),
         project_id,
@@ -700,7 +706,11 @@ impl OscSplitStatus {
         }
     }
 
-    fn after_build(ctx: &dyn StackCatalog, project_id: psf_stacking::ids::ProjectId, filter_name: &str) -> Self {
+    fn after_build(
+        ctx: &dyn StackCatalog,
+        project_id: psf_stacking::ids::ProjectId,
+        filter_name: &str,
+    ) -> Self {
         Self {
             job_id: None,
             database_id: ctx.catalog().id.clone(),
@@ -716,7 +726,11 @@ impl OscSplitStatus {
 
 /// The id of the split of one filter's stacks in a project. The same
 /// filter chosen twice is one job, so the second request joins the first.
-fn split_job_id(database_id: &str, project_id: psf_stacking::ids::ProjectId, filter_name: &str) -> String {
+fn split_job_id(
+    database_id: &str,
+    project_id: psf_stacking::ids::ProjectId,
+    filter_name: &str,
+) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"osc-split-v1\0");
     hasher.update(database_id.as_bytes());
@@ -968,7 +982,9 @@ impl<S: StackHost> Drop for Publishing<'_, S> {
 }
 
 impl<S: StackHost> OscSplitLine<S> {
-    fn publishing(&self) -> std::sync::MutexGuard<'_, HashMap<(String, psf_stacking::ids::ProjectId), usize>> {
+    fn publishing(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<(String, psf_stacking::ids::ProjectId), usize>> {
         self.publishing
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -976,7 +992,11 @@ impl<S: StackHost> OscSplitLine<S> {
 
     /// Mark the project as publishing a build's cards, for as long as the
     /// result lives.
-    pub(super) fn begin_publishing(&self, database_id: &str, project_id: psf_stacking::ids::ProjectId) -> Publishing<'_, S> {
+    pub(super) fn begin_publishing(
+        &self,
+        database_id: &str,
+        project_id: psf_stacking::ids::ProjectId,
+    ) -> Publishing<'_, S> {
         let key = (database_id.to_string(), project_id);
         *self.publishing().entry(key.clone()).or_default() += 1;
         Publishing { line: self, key }
@@ -1053,7 +1073,11 @@ impl<S: StackHost> OscSplitLine<S> {
     }
 
     /// The splits of one project that wait, run or failed.
-    fn of_project(&self, database_id: &str, project_id: psf_stacking::ids::ProjectId) -> Vec<OscSplitStatus> {
+    fn of_project(
+        &self,
+        database_id: &str,
+        project_id: psf_stacking::ids::ProjectId,
+    ) -> Vec<OscSplitStatus> {
         self.catalogs
             .existing(database_id)
             .map(|job| job.status().splits)
@@ -1258,9 +1282,20 @@ mod tests {
     fn a_split_job_splits_the_stacks_of_its_filter_and_no_other() {
         let (_temp, state, ctx, cards) = fixture();
         let line = &state.stack_previews().osc_splits;
-        save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
+        save_mode(
+            &ctx,
+            psf_stacking::ids::ProjectId(1),
+            "L-eXtreme",
+            OscSplit::of(OscMode::Rgb),
+        )
+        .unwrap();
 
-        let job_id = line.start(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), "L-eXtreme");
+        let job_id = line.start(
+            &state,
+            &ctx.stack_catalog(),
+            psf_stacking::ids::ProjectId(1),
+            "L-eXtreme",
+        );
 
         assert_eq!(job_id.len(), 64);
         wait_until("the split ends", || line.is_idle(&ctx.id));
@@ -1269,7 +1304,9 @@ mod tests {
             ["R from L-eXtreme", "G from L-eXtreme", "B from L-eXtreme"]
         );
         // A split that ended well leaves no status and no row.
-        assert!(line.of_project(&ctx.id, psf_stacking::ids::ProjectId(1)).is_empty());
+        assert!(line
+            .of_project(&ctx.id, psf_stacking::ids::ProjectId(1))
+            .is_empty());
         assert!(line.under_way().is_empty());
         let view = view_with(&ctx, psf_stacking::ids::ProjectId(1), &cards, line);
         assert!(view.filters.iter().all(|filter| filter.split.is_none()));
@@ -1286,7 +1323,13 @@ mod tests {
     fn a_split_is_followed_in_the_view_and_stop_ends_it() {
         let (_temp, state, ctx, cards) = fixture();
         let line = &state.stack_previews().osc_splits;
-        save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
+        save_mode(
+            &ctx,
+            psf_stacking::ids::ProjectId(1),
+            "L-eXtreme",
+            OscSplit::of(OscMode::Rgb),
+        )
+        .unwrap();
         let split_of = |name: &str| {
             view_with(&ctx, psf_stacking::ids::ProjectId(1), &cards, line)
                 .filters
@@ -1299,13 +1342,31 @@ mod tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-        let first = line.start(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), "L-eXtreme");
+        let first = line.start(
+            &state,
+            &ctx.stack_catalog(),
+            psf_stacking::ids::ProjectId(1),
+            "L-eXtreme",
+        );
         wait_until("the first split runs", || {
             split_of("L-eXtreme").split.map(|split| split.state) == Some(OscSplitState::Running)
         });
-        let second = line.start(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), "OSC");
+        let second = line.start(
+            &state,
+            &ctx.stack_catalog(),
+            psf_stacking::ids::ProjectId(1),
+            "OSC",
+        );
         // The same filter asked for again joins the split that waits.
-        assert_eq!(line.start(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), "OSC"), second);
+        assert_eq!(
+            line.start(
+                &state,
+                &ctx.stack_catalog(),
+                psf_stacking::ids::ProjectId(1),
+                "OSC"
+            ),
+            second
+        );
 
         let shown = split_of("L-eXtreme");
         assert_eq!(shown.mode, OscMode::Rgb, "the saved mode");
@@ -1326,7 +1387,9 @@ mod tests {
             channel_filters(&ctx, &cards).is_empty(),
             "nothing was split"
         );
-        assert!(line.of_project(&ctx.id, psf_stacking::ids::ProjectId(1)).is_empty());
+        assert!(line
+            .of_project(&ctx.id, psf_stacking::ids::ProjectId(1))
+            .is_empty());
     }
 
     /// A split that fails keeps its error for the card, beside the saved
@@ -1335,12 +1398,23 @@ mod tests {
     fn a_failed_split_is_shown_with_the_saved_mode_until_the_next_split() {
         let (_temp, state, ctx, cards) = fixture();
         let line = &state.stack_previews().osc_splits;
-        save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
+        save_mode(
+            &ctx,
+            psf_stacking::ids::ProjectId(1),
+            "L-eXtreme",
+            OscSplit::of(OscMode::Rgb),
+        )
+        .unwrap();
         let stack = super::super::fits_path(&ctx.stack_root, &cards[0].job_id, 0);
         let kept = stack.with_extension("kept");
         std::fs::rename(&stack, &kept).unwrap();
 
-        line.start(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), "L-eXtreme");
+        line.start(
+            &state,
+            &ctx.stack_catalog(),
+            psf_stacking::ids::ProjectId(1),
+            "L-eXtreme",
+        );
         wait_until("the split ends", || line.is_idle(&ctx.id));
 
         let view = view_with(&ctx, psf_stacking::ids::ProjectId(1), &cards, line);
@@ -1362,9 +1436,18 @@ mod tests {
 
         // The file is back: the next split replaces the failure.
         std::fs::rename(&kept, &stack).unwrap();
-        line.start(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), "L-eXtreme");
+        line.start(
+            &state,
+            &ctx.stack_catalog(),
+            psf_stacking::ids::ProjectId(1),
+            "L-eXtreme",
+        );
         wait_until("the second split ends", || line.is_idle(&ctx.id));
-        assert!(view_with(&ctx, psf_stacking::ids::ProjectId(1), &cards, line).filters[0].split.is_none());
+        assert!(
+            view_with(&ctx, psf_stacking::ids::ProjectId(1), &cards, line).filters[0]
+                .split
+                .is_none()
+        );
         assert_eq!(channel_filters(&ctx, &cards).len(), 3);
     }
 
@@ -1405,13 +1488,24 @@ mod tests {
         assert_eq!((first.written, first.channels), (5, 5), "{first:?}");
         // Another mode for one filter: its channels are of the old mode
         // until its split runs.
-        save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
+        save_mode(
+            &ctx,
+            psf_stacking::ids::ProjectId(1),
+            "L-eXtreme",
+            OscSplit::of(OscMode::Rgb),
+        )
+        .unwrap();
 
         let stopped = publish_with(&ctx, psf_stacking::ids::ProjectId(1), &Stopped);
 
         assert!(stopped.stopped);
         assert_eq!((stopped.written, stopped.channels), (0, 5), "{stopped:?}");
-        assert_eq!(load_index(&ctx, psf_stacking::ids::ProjectId(1)).groups.len(), 5);
+        assert_eq!(
+            load_index(&ctx, psf_stacking::ids::ProjectId(1))
+                .groups
+                .len(),
+            5
+        );
         assert_eq!(channel_filters(&ctx, &cards).len(), 3, "the OSC stack's");
     }
 
@@ -1419,17 +1513,40 @@ mod tests {
     #[test]
     fn a_mode_for_a_filter_the_project_has_no_color_stack_for_is_refused() {
         let (_temp, _state, ctx, _cards) = fixture();
-        let error = save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-Ultimate", OscSplit::of(OscMode::HaOiii)).unwrap_err();
+        let error = save_mode(
+            &ctx,
+            psf_stacking::ids::ProjectId(1),
+            "L-Ultimate",
+            OscSplit::of(OscMode::HaOiii),
+        )
+        .unwrap_err();
         assert_eq!(
             error,
             "This project has no one-shot-color stack with the filter \"L-Ultimate\", so no mode was saved."
         );
         // Another project has no such stack either.
-        assert!(save_mode(&ctx, psf_stacking::ids::ProjectId(2), "L-eXtreme", OscSplit::of(OscMode::Rgb)).is_err());
+        assert!(save_mode(
+            &ctx,
+            psf_stacking::ids::ProjectId(2),
+            "L-eXtreme",
+            OscSplit::of(OscMode::Rgb)
+        )
+        .is_err());
         assert!(!modes_path(&ctx.stack_root, psf_stacking::ids::ProjectId(1)).exists());
         assert!(!modes_path(&ctx.stack_root, psf_stacking::ids::ProjectId(2)).exists());
-        save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
-        assert_eq!(load_modes(&ctx, psf_stacking::ids::ProjectId(1)).filters.len(), 1);
+        save_mode(
+            &ctx,
+            psf_stacking::ids::ProjectId(1),
+            "L-eXtreme",
+            OscSplit::of(OscMode::Rgb),
+        )
+        .unwrap();
+        assert_eq!(
+            load_modes(&ctx, psf_stacking::ids::ProjectId(1))
+                .filters
+                .len(),
+            1
+        );
     }
 
     /// The route saves the mode, queues the split and answers at once.
@@ -1461,7 +1578,7 @@ mod tests {
         let (code, Json(answer)) = super::super::set_osc_mode(
             State(Arc::clone(&state)),
             RouteCatalog(Arc::clone(&ctx) as Arc<dyn crate::catalog::StackCatalog>),
-            RoutePath(("test".to_string(), 1)),
+            RoutePath(("test".to_string(), psf_stacking::ids::ProjectId(1))),
             request("L-eXtreme"),
         )
         .await
@@ -1486,7 +1603,7 @@ mod tests {
         let refused = super::super::set_osc_mode(
             State(Arc::clone(&state)),
             RouteCatalog(Arc::clone(&ctx) as Arc<dyn crate::catalog::StackCatalog>),
-            RoutePath(("test".to_string(), 1)),
+            RoutePath(("test".to_string(), psf_stacking::ids::ProjectId(1))),
             request("L-Ultimate"),
         )
         .await;

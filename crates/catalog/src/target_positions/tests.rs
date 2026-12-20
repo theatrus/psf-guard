@@ -35,7 +35,12 @@ struct Fixture {
     context: Arc<TestCatalog>,
 }
 
-fn persist_solve(cache: &Path, image_id: psf_stacking::ids::ImageId, file: &Path, center: SkyPosition) {
+fn persist_solve(
+    cache: &Path,
+    image_id: psf_stacking::ids::ImageId,
+    file: &Path,
+    center: SkyPosition,
+) {
     use psf_guard_quality::astrometry::*;
     let analysis = AstrometryAnalysis {
         camera: None,
@@ -340,7 +345,11 @@ async fn a_target_edited_after_the_check_stays_where_it_is() {
     assert_eq!(moved.moved, 0);
     assert_eq!(moved.changed, ["Misplaced Nebula"]);
     assert!(separation_arcsec(fixture.stored(psf_stacking::ids::TargetId(7)), edited) < 0.01);
-    assert_eq!(fixture.grade(psf_stacking::ids::ImageId(1)), 2, "the reject stays");
+    assert_eq!(
+        fixture.grade(psf_stacking::ids::ImageId(1)),
+        2,
+        "the reject stays"
+    );
     assert_eq!(
         status.report.unwrap().misplaced.len(),
         1,

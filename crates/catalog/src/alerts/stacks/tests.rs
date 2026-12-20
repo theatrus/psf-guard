@@ -268,7 +268,10 @@ fn a_summary_lists_every_target_once_the_whole_database_settles() {
     // Two profiles: no single telescope to post in.
     assert_eq!(summary.profile_id, None);
     assert_eq!(summary.target, None);
-    assert_eq!(summary.key, AlertKey::Stacks([2, 3, 5].map(psf_stacking::ids::StackTarget).to_vec()));
+    assert_eq!(
+        summary.key,
+        AlertKey::Stacks([2, 3, 5].map(psf_stacking::ids::StackTarget).to_vec())
+    );
     assert!(catalog
         .check(send, &mut memory, NIGHT + 6 * HOUR, &idle(), vec![])
         .is_empty());

@@ -42,7 +42,13 @@ fn a_composed_preview_follows_its_newest_channels_and_keeps_its_family() {
 
     // Nothing changed: nothing to compose.
     previous.sources[0] = channel(Red, "R", "new-r", false);
-    assert!(plan_after_build(psf_stacking::ids::StackTarget(7), &target, &[previous], Some(&defaults())).is_empty());
+    assert!(plan_after_build(
+        psf_stacking::ids::StackTarget(7),
+        &target,
+        &[previous],
+        Some(&defaults())
+    )
+    .is_empty());
 }
 
 #[test]
@@ -66,7 +72,12 @@ fn a_refreshed_color_preview_still_follows_the_cards() {
         channel(Green, "G", "g", false),
         channel(Blue, "B", "b", false),
     ]);
-    let requests = plan_after_build(psf_stacking::ids::StackTarget(7), &target, &[previous], Some(&defaults()));
+    let requests = plan_after_build(
+        psf_stacking::ids::StackTarget(7),
+        &target,
+        &[previous],
+        Some(&defaults()),
+    );
     assert_eq!(requests.len(), 1);
     assert_eq!(
         requests[0].processing.as_ref().unwrap().input_processing,
@@ -87,7 +98,12 @@ fn a_target_without_color_gets_its_richest_first_composite() {
         ]
     };
     // R, G and B from PSF Guard's own stacks, beside a WBPP R.
-    let requests = plan_after_build(psf_stacking::ids::StackTarget(7), &sources(rgb()), &[], Some(&defaults()));
+    let requests = plan_after_build(
+        psf_stacking::ids::StackTarget(7),
+        &sources(rgb()),
+        &[],
+        Some(&defaults()),
+    );
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].kind, StackColorKind::Rgb);
     assert_eq!(requests[0].input_sources[&Red].job_id, "r");
@@ -100,7 +116,12 @@ fn a_target_without_color_gets_its_richest_first_composite() {
     // With L too, LRGB comes first.
     let mut lrgb = rgb();
     lrgb.push(channel(Luminance, "L", "l", false));
-    let requests = plan_after_build(psf_stacking::ids::StackTarget(7), &sources(lrgb), &[], Some(&defaults()));
+    let requests = plan_after_build(
+        psf_stacking::ids::StackTarget(7),
+        &sources(lrgb),
+        &[],
+        Some(&defaults()),
+    );
     assert_eq!(requests[0].kind, StackColorKind::Lrgb);
 
     // Ha and OIII alone make a narrowband preview.
@@ -118,10 +139,22 @@ fn a_target_without_color_gets_its_richest_first_composite() {
 
     // Without a color pipeline, no first composite; and a role with two
     // of PSF Guard's own stacks is a choice left to the person.
-    assert!(plan_after_build(psf_stacking::ids::StackTarget(7), &sources(rgb()), &[], None).is_empty());
+    assert!(plan_after_build(
+        psf_stacking::ids::StackTarget(7),
+        &sources(rgb()),
+        &[],
+        None
+    )
+    .is_empty());
     let mut two_reds = rgb();
     two_reds.push(channel(Red, "R", "r-300s", false));
-    assert!(plan_after_build(psf_stacking::ids::StackTarget(7), &sources(two_reds), &[], Some(&defaults())).is_empty());
+    assert!(plan_after_build(
+        psf_stacking::ids::StackTarget(7),
+        &sources(two_reds),
+        &[],
+        Some(&defaults())
+    )
+    .is_empty());
 }
 
 #[test]

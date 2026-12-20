@@ -286,8 +286,7 @@ pub fn collect_for(
     let mut stacks: BTreeMap<
         String,
         std::collections::HashMap<psf_stacking::ids::StackTarget, Vec<SkyPreview>>,
-    > =
-        BTreeMap::new();
+    > = BTreeMap::new();
     let mut panels = Vec::new();
     let mut warnings = Vec::new();
     // The best measurement so far of each framing panel.
@@ -333,7 +332,11 @@ pub fn collect_for(
         };
         let list = target_id
             .and_then(|target_id| psf_stacking::ids::TargetId::try_from(target_id).ok())
-            .and_then(|target| found.get(&psf_stacking::ids::StackTarget::from(target)).cloned())
+            .and_then(|target| {
+                found
+                    .get(&psf_stacking::ids::StackTarget::from(target))
+                    .cloned()
+            })
             .unwrap_or_default();
         let preview = list.first().cloned();
         MosaicPanel {

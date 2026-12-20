@@ -60,7 +60,11 @@ async fn until(what: &str, done: impl Fn() -> bool) {
 async fn a_queued_scan_shows_as_preparing_and_finishes_when_nothing_needs_computing() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(directory.path());
-    assert!(queue_scan(&state, ctx.clone(), request(psf_stacking::ids::TargetId(1))));
+    assert!(queue_scan(
+        &state,
+        ctx.clone(),
+        request(psf_stacking::ids::TargetId(1))
+    ));
     // The route usually answers before the runner reads the catalog. This
     // catalog is empty, so on a fast machine the scan can finish first;
     // either is this scan.
@@ -85,12 +89,21 @@ async fn the_analysis_scans_each_target_then_finishes_and_refuses_a_second_meanw
     assert!(queue_analysis(
         &state,
         ctx.clone(),
-        vec![psf_stacking::ids::TargetId(1), psf_stacking::ids::TargetId(2)],
+        vec![
+            psf_stacking::ids::TargetId(1),
+            psf_stacking::ids::TargetId(2)
+        ],
         false,
         false
     ));
     assert!(
-        !queue_analysis(&state, ctx.clone(), vec![psf_stacking::ids::TargetId(1)], false, false),
+        !queue_analysis(
+            &state,
+            ctx.clone(),
+            vec![psf_stacking::ids::TargetId(1)],
+            false,
+            false
+        ),
         "an analysis is already queued"
     );
     let job = state.catalog_jobs().quality_scans.job(&scanner(&ctx));
@@ -102,7 +115,13 @@ async fn the_analysis_scans_each_target_then_finishes_and_refuses_a_second_meanw
     assert_eq!(progress.processed_targets, 2);
     assert!(progress.finished_at.is_some());
     assert!(
-        queue_analysis(&state, ctx.clone(), vec![psf_stacking::ids::TargetId(1)], false, false),
+        queue_analysis(
+            &state,
+            ctx.clone(),
+            vec![psf_stacking::ids::TargetId(1)],
+            false,
+            false
+        ),
         "a new one may start"
     );
 }
@@ -126,7 +145,10 @@ async fn a_persons_scans_run_before_the_analysis_targets() {
     let next = |queue: &mut Queue| Work::next(&state, "c", queue, now);
     assert!(matches!(
         next(&mut queue),
-        Step::Run(Item::Target(AnalysisTarget { target_id: psf_stacking::ids::TargetId(1), .. }))
+        Step::Run(Item::Target(AnalysisTarget {
+            target_id: psf_stacking::ids::TargetId(1),
+            ..
+        }))
     ));
     assert!(queue.analysis_running);
     queue.scans.push_back(PersonScan {
@@ -135,13 +157,18 @@ async fn a_persons_scans_run_before_the_analysis_targets() {
         runtime,
     });
     match next(&mut queue) {
-        Step::Run(Item::Scan(scan)) => assert_eq!(scan.request.target_id, psf_stacking::ids::TargetId(7)),
+        Step::Run(Item::Scan(scan)) => {
+            assert_eq!(scan.request.target_id, psf_stacking::ids::TargetId(7))
+        }
         _ => panic!("the person's scan runs next"),
     }
     assert!(!queue.analysis_running);
     assert!(matches!(
         next(&mut queue),
-        Step::Run(Item::Target(AnalysisTarget { target_id: psf_stacking::ids::TargetId(2), .. }))
+        Step::Run(Item::Target(AnalysisTarget {
+            target_id: psf_stacking::ids::TargetId(2),
+            ..
+        }))
     ));
     assert!(matches!(next(&mut queue), Step::Run(Item::AnalysisDone(_))));
     assert!(queue.analysis.is_none());
@@ -199,7 +226,12 @@ async fn a_failed_runner_finishes_the_progress_it_left_running() {
     let directory = tempfile::tempdir().unwrap();
     let (_state, ctx) = catalog(directory.path());
     let runtime = tokio::runtime::Handle::current();
-    spatial_scan::mark_preparing(ctx.spatial_metrics(), psf_stacking::ids::TargetId(1), None, false);
+    spatial_scan::mark_preparing(
+        ctx.spatial_metrics(),
+        psf_stacking::ids::TargetId(1),
+        None,
+        false,
+    );
     assert!(quality_backfill::try_begin(
         ctx.quality_backfill(),
         false,

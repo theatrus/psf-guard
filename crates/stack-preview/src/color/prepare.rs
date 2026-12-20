@@ -846,7 +846,10 @@ pub(super) fn plan_color_calibration(
 
 /// The camera a frame's FITS file names, read once per frame: the plan is
 /// made again each time a card checks whether it is out of date.
-pub(crate) fn reference_camera(ctx: &dyn StackCatalog, image_id: psf_stacking::ids::ImageId) -> Option<String> {
+pub(crate) fn reference_camera(
+    ctx: &dyn StackCatalog,
+    image_id: psf_stacking::ids::ImageId,
+) -> Option<String> {
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
     /// Each frame's camera, by database and frame.

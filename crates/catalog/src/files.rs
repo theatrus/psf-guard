@@ -3,9 +3,9 @@
 //! a refresh, and the checks on frames that arrive from a remote upload or
 //! a Target Scheduler pull after their rows.
 
-use psf_stacking::ids::ImageId;
 use psf_guard_core::catalog::lock_recover;
 use psf_stacking::directory_tree::DirectoryTree;
+use psf_stacking::ids::ImageId;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -250,7 +250,9 @@ pub fn publish_directory_tree_cache(
 
 pub fn publish_file_check_cache(
     cache: &RwLock<FileCheckCache>,
-    additions: &RwLock<HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), FileCheckAddition>>,
+    additions: &RwLock<
+        HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), FileCheckAddition>,
+    >,
     projects_with_files: HashMap<psf_stacking::ids::ProjectId, bool>,
     project_latest_image_dates: HashMap<psf_stacking::ids::ProjectId, i64>,
     targets_with_files: HashMap<psf_stacking::ids::TargetId, bool>,
@@ -582,7 +584,11 @@ pub struct CatalogFiles {
     /// merges these just before publishing so it cannot overwrite a late hit.
     pub directory_tree_additions: Arc<RwLock<HashSet<PathBuf>>>,
     /// Navigation facts proven since the current file-cache refresh began.
-    pub file_check_additions: Arc<RwLock<HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), FileCheckAddition>>>,
+    pub file_check_additions: Arc<
+        RwLock<
+            HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), FileCheckAddition>,
+        >,
+    >,
     /// Images changed by a scheduler pull whose source files may arrive
     /// shortly afterwards. Status polling advances each entry through a
     /// bounded, nonblocking probe schedule; expired entries remain as strict
@@ -833,11 +839,7 @@ impl CatalogFiles {
                         latest_image_date: image.acquired_date,
                     });
             }
-            cache.record_resolved_image(
-                image.project_id,
-                image.target_id,
-                image.acquired_date,
-            );
+            cache.record_resolved_image(image.project_id, image.target_id, image.acquired_date);
         }
         if inserted {
             tracing::debug!(
@@ -856,7 +858,10 @@ impl CatalogFiles {
         if changed_images.is_empty() {
             return;
         }
-        let mut navigation: HashMap<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId), Option<i64>> = HashMap::new();
+        let mut navigation: HashMap<
+            (psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId),
+            Option<i64>,
+        > = HashMap::new();
         let mut candidate_dates: HashMap<ImageId, i64> = HashMap::new();
         let mut newest = BinaryHeap::with_capacity(MAX_DELAYED_REMOTE_IMAGES + 1);
         for image in changed_images {

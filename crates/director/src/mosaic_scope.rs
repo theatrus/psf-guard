@@ -426,7 +426,9 @@ mod tests {
             2.442_450_009_872_69,
             61.832_231_223_272_4,
         );
-        let mosaic = project_mosaic(&conn, psf_stacking::ids::ProjectId(1)).unwrap().expect("a 2×2 mosaic");
+        let mosaic = project_mosaic(&conn, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .expect("a 2×2 mosaic");
         assert_eq!(mosaic.source, MosaicSource::Inferred);
         assert_eq!((mosaic.rows, mosaic.columns), (2, 2));
         // East is left, so the larger right ascension is column 1.
@@ -489,7 +491,9 @@ mod tests {
                 ('target-52', 'director-m81', 'p3', 4);",
         )
         .unwrap();
-        let mosaic = project_mosaic(&conn, psf_stacking::ids::ProjectId(3)).unwrap().expect("one mosaic");
+        let mosaic = project_mosaic(&conn, psf_stacking::ids::ProjectId(3))
+            .unwrap()
+            .expect("one mosaic");
         assert_eq!(mosaic.source, MosaicSource::Director);
         assert_eq!((mosaic.rows, mosaic.columns), (2, 2));
         // North is the top row; east is the left column.
@@ -518,7 +522,9 @@ mod tests {
                 ('target-62', 'director-m31', 'r1c2', 3);",
         )
         .unwrap();
-        let mosaic = project_mosaic(&conn, psf_stacking::ids::ProjectId(2)).unwrap().expect("one mosaic");
+        let mosaic = project_mosaic(&conn, psf_stacking::ids::ProjectId(2))
+            .unwrap()
+            .expect("one mosaic");
         assert_eq!(mosaic.source, MosaicSource::Director);
         assert_eq!(
             mosaic
@@ -554,7 +560,9 @@ mod tests {
         )
         .unwrap();
         let called = |conn: &Connection| {
-            let mosaic = project_mosaic(conn, psf_stacking::ids::ProjectId(4)).unwrap().expect("one mosaic");
+            let mosaic = project_mosaic(conn, psf_stacking::ids::ProjectId(4))
+                .unwrap()
+                .expect("one mosaic");
             let mut called: Vec<(String, Option<String>)> = mosaic
                 .panels
                 .into_iter()
@@ -582,14 +590,20 @@ mod tests {
     fn a_project_that_is_not_a_mosaic_has_none() {
         let conn = catalog();
         add_target(&conn, 30, 3, "M81", 9.9, 69.0);
-        assert!(project_mosaic(&conn, psf_stacking::ids::ProjectId(3)).unwrap().is_none());
+        assert!(project_mosaic(&conn, psf_stacking::ids::ProjectId(3))
+            .unwrap()
+            .is_none());
         // Names that read like panels are not a grid.
         add_target(&conn, 40, 4, "Pair r1c1", 5.0, 10.0);
         add_target(&conn, 41, 4, "Pair r1c2", 7.0, -20.0);
         add_target(&conn, 42, 4, "Pair r2c1", 12.0, 45.0);
-        assert!(project_mosaic(&conn, psf_stacking::ids::ProjectId(4)).unwrap().is_none());
+        assert!(project_mosaic(&conn, psf_stacking::ids::ProjectId(4))
+            .unwrap()
+            .is_none());
         // A project with no targets, and one that does not exist.
-        assert!(project_mosaic(&conn, psf_stacking::ids::ProjectId(99)).unwrap().is_none());
+        assert!(project_mosaic(&conn, psf_stacking::ids::ProjectId(99))
+            .unwrap()
+            .is_none());
     }
 
     #[test]

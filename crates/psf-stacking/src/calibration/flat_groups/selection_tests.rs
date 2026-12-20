@@ -332,7 +332,13 @@ fn a_project_scope_holds_the_flats_its_lights_take_from_another_angle() {
     // 0°: that session is in its project's scope, and the Ha flats at 90°
     // after the dust, the nearest at its own angle, are not.
     let before = light(temp.path(), "2026-09-09T04:00:00", 90.0);
-    let scope = project_scope(&conn, crate::ids::ProjectId(1), std::slice::from_ref(&before), 0).unwrap();
+    let scope = project_scope(
+        &conn,
+        crate::ids::ProjectId(1),
+        std::slice::from_ref(&before),
+        0,
+    )
+    .unwrap();
     assert_eq!(scope.sessions, browser_sessions(&conn, &[&BEFORE_HA_0]));
 
     // A light at 0° before the dust keeps the dusty flats in its list only

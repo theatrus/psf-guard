@@ -58,28 +58,35 @@ impl Catalog for DatabaseContext {
         project: psf_stacking::ids::ProjectId,
         target: psf_stacking::ids::TargetId,
     ) -> Vec<StackOutput> {
-        psf_guard_stack_preview::contribution_outputs(self, project, psf_stacking::ids::StackTarget::from(target))
-            .into_iter()
-            .map(|(output, path)| StackOutput {
-                group: serde_json::to_value(&output.group).unwrap_or_default(),
-                imported_from: output
-                    .wbpp
-                    .as_ref()
-                    .map(|source| serde_json::to_value(source).unwrap_or_default()),
-                job_id: output.job_id,
-                artifact_revision: output.artifact_revision,
-                group_index: output.group.index,
-                target_name: output.group.target_name,
-                filter_name: output.group.filter_name,
-                imported: output.wbpp.is_some(),
-                frames: output.group.frames,
-                path,
-            })
-            .collect()
+        psf_guard_stack_preview::contribution_outputs(
+            self,
+            project,
+            psf_stacking::ids::StackTarget::from(target),
+        )
+        .into_iter()
+        .map(|(output, path)| StackOutput {
+            group: serde_json::to_value(&output.group).unwrap_or_default(),
+            imported_from: output
+                .wbpp
+                .as_ref()
+                .map(|source| serde_json::to_value(source).unwrap_or_default()),
+            job_id: output.job_id,
+            artifact_revision: output.artifact_revision,
+            group_index: output.group.index,
+            target_name: output.group.target_name,
+            filter_name: output.group.filter_name,
+            imported: output.wbpp.is_some(),
+            frames: output.group.frames,
+            path,
+        })
+        .collect()
     }
     fn sky_stacks(
         &self,
-    ) -> std::collections::HashMap<psf_stacking::ids::StackTarget, Vec<psf_guard_core::sky_preview::SkyPreview>> {
+    ) -> std::collections::HashMap<
+        psf_stacking::ids::StackTarget,
+        Vec<psf_guard_core::sky_preview::SkyPreview>,
+    > {
         psf_guard_stack_preview::sky::stacks_for(self)
     }
     fn after_project_removal(

@@ -196,8 +196,12 @@ pub(crate) fn newest_lights(conn: &Connection) -> rusqlite::Result<NewestLights>
                     filter_name: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                     grading_status: row.get::<_, Option<i32>>(3)?.unwrap_or(0),
                     metadata: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                    project_id: row.get::<_, Option<psf_stacking::ids::ProjectId>>(5)?.unwrap_or_default(),
-                    target_id: row.get::<_, Option<psf_stacking::ids::TargetId>>(6)?.unwrap_or_default(),
+                    project_id: row
+                        .get::<_, Option<psf_stacking::ids::ProjectId>>(5)?
+                        .unwrap_or_default(),
+                    target_id: row
+                        .get::<_, Option<psf_stacking::ids::TargetId>>(6)?
+                        .unwrap_or_default(),
                     target_name: row.get(7)?,
                     project_name: row.get(8)?,
                 })

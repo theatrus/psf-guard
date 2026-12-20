@@ -242,10 +242,13 @@ fn assemble(
 
     let mut filters_seen: Vec<String> = Vec::new();
     let mut per_target: HashMap<psf_stacking::ids::TargetId, Tally> = HashMap::new();
-    let mut per_target_filter: HashMap<psf_stacking::ids::TargetId, BTreeMap<String, Tally>> = HashMap::new();
-    let mut per_target_nights: HashMap<psf_stacking::ids::TargetId, HashSet<String>> = HashMap::new();
+    let mut per_target_filter: HashMap<psf_stacking::ids::TargetId, BTreeMap<String, Tally>> =
+        HashMap::new();
+    let mut per_target_nights: HashMap<psf_stacking::ids::TargetId, HashSet<String>> =
+        HashMap::new();
     let mut per_target_span: HashMap<psf_stacking::ids::TargetId, (i64, i64)> = HashMap::new();
-    let mut nights: BTreeMap<(String, psf_stacking::ids::TargetId, String), Tally> = BTreeMap::new();
+    let mut nights: BTreeMap<(String, psf_stacking::ids::TargetId, String), Tally> =
+        BTreeMap::new();
     let boundary = night_boundary(lights.iter().filter_map(|light| light.captured_at));
     let mut totals = SkyTotals {
         night_starts_utc_seconds: boundary,
@@ -349,7 +352,7 @@ fn assemble(
             .into_iter()
             .map(|((night, target_id, filter), tally)| SkyNight {
                 night,
-                target_id: target_id,
+                target_id,
                 filter,
                 frames: tally.frames,
                 accepted_frames: tally.accepted_frames,
@@ -440,10 +443,9 @@ fn footprints_for(
             let Some(light) = candidate else {
                 continue;
             };
-            let Some(analysis) = psf_guard_quality::astrometry::persisted_pixel_analysis(
-                &cache_dir,
-                light.id,
-            ) else {
+            let Some(analysis) =
+                psf_guard_quality::astrometry::persisted_pixel_analysis(&cache_dir, light.id)
+            else {
                 continue;
             };
             let Some(solution) = analysis.solution else {
@@ -518,7 +520,9 @@ fn footprints_for(
 
 /// The stack preview to draw for each target: the newest finished colour
 /// stack when there is one, else the mono stack with the most integration.
-pub fn previews_for(context: &dyn StackCatalog) -> HashMap<psf_stacking::ids::StackTarget, SkyPreview> {
+pub fn previews_for(
+    context: &dyn StackCatalog,
+) -> HashMap<psf_stacking::ids::StackTarget, SkyPreview> {
     psf_guard_stack_preview::sky::stacks_for(context)
         .into_iter()
         .filter_map(|(target, stacks)| stacks.into_iter().next().map(|best| (target, best)))
@@ -769,8 +773,20 @@ mod tests {
         let night_two = night_one + 86_400;
         let lights = vec![
             light(psf_stacking::ids::ImageId(1), night_one, "L", true, 300.0),
-            light(psf_stacking::ids::ImageId(2), night_one + 310, "L", false, 300.0),
-            light(psf_stacking::ids::ImageId(3), night_one + 620, "Ha", true, 600.0),
+            light(
+                psf_stacking::ids::ImageId(2),
+                night_one + 310,
+                "L",
+                false,
+                300.0,
+            ),
+            light(
+                psf_stacking::ids::ImageId(3),
+                night_one + 620,
+                "Ha",
+                true,
+                600.0,
+            ),
             light(psf_stacking::ids::ImageId(4), night_two, "L", true, 300.0),
         ];
         let response = assemble(targets, lights, HashMap::new(), HashMap::new());
@@ -808,7 +824,10 @@ mod tests {
         );
         let first = &response.nights[0];
         assert_eq!(first.night, "2026-09-08");
-        assert_eq!((first.target_id, first.filter.as_str()), (psf_stacking::ids::TargetId(1), "Ha"));
+        assert_eq!(
+            (first.target_id, first.filter.as_str()),
+            (psf_stacking::ids::TargetId(1), "Ha")
+        );
         let second = &response.nights[1];
         assert_eq!(
             (

@@ -161,10 +161,11 @@ pub fn plan(
             if !logged.is_empty() {
                 plan.frames = Some(logged.len());
             }
-            let mut found: Vec<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId)> = logged
-                .iter()
-                .filter_map(|stem| lights.get(&stem.to_lowercase()).copied())
-                .collect();
+            let mut found: Vec<(psf_stacking::ids::ProjectId, psf_stacking::ids::TargetId)> =
+                logged
+                    .iter()
+                    .filter_map(|stem| lights.get(&stem.to_lowercase()).copied())
+                    .collect();
             found.sort_unstable();
             found.dedup();
             match found.as_slice() {
@@ -180,7 +181,8 @@ pub fn plan(
                 [] => match match_existing_target(frame, &targets, radius) {
                     Some((index, how)) => {
                         let target = &targets[index];
-                        plan.project_id = psf_stacking::ids::ProjectId::try_from(target.project_id).ok();
+                        plan.project_id =
+                            psf_stacking::ids::ProjectId::try_from(target.project_id).ok();
                         plan.target_id = psf_stacking::ids::TargetId::try_from(target.id).ok();
                         plan.project = Some(target.project_name.clone());
                         plan.target = Some(target.name.clone());

@@ -1849,7 +1849,7 @@ pub struct ImportWbppStacksRequest {
 pub async fn import_wbpp_stacks<H: StackHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    AxumPath((_db_id, project_id)): AxumPath<(String, i32)>,
+    AxumPath((_db_id, project_id)): AxumPath<(String, psf_stacking::ids::ProjectId)>,
     Json(request): Json<ImportWbppStacksRequest>,
 ) -> Result<Json<ApiResponse<crate::wbpp_stacks::WbppImport>>, AppError> {
     let (output_dir, last_target) = {
@@ -1859,7 +1859,7 @@ pub async fn import_wbpp_stacks<H: StackHost>(
                 "No WBPP run to take stacks from".into(),
             ));
         }
-        if store.progress.project_id != Some(psf_stacking::ids::ProjectId(project_id)) {
+        if store.progress.project_id != Some(project_id) {
             return Err(AppError::BadRequest(
                 "The last WBPP run was for another project".into(),
             ));
@@ -1879,9 +1879,18 @@ pub async fn import_wbpp_stacks<H: StackHost>(
         let target = {
             let conn = ctx.catalog().db();
             let conn = conn.lock().map_err(|error| error.to_string())?;
-            crate::wbpp_stacks::run_target(&conn, psf_stacking::ids::ProjectId(project_id), target_id)?
+            crate::wbpp_stacks::run_target(
+                &conn,
+                project_id,
+                target_id,
+            )?
         };
-        crate::wbpp_stacks::import_masters(&ctx, psf_stacking::ids::ProjectId(project_id), target, &output_dir)
+        crate::wbpp_stacks::import_masters(
+            &ctx,
+            project_id,
+            target,
+            &output_dir,
+        )
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))?
@@ -1995,7 +2004,10 @@ mod tests {
             Some(response.queued[0].id.as_str())
         );
         assert_eq!(response.queued[0].scope, "new run");
-        assert_eq!(response.queued[0].project_id, Some(psf_stacking::ids::ProjectId(2)));
+        assert_eq!(
+            response.queued[0].project_id,
+            Some(psf_stacking::ids::ProjectId(2))
+        );
         let queued = state.wbpp_queue().journal_entries().remove(0);
         assert!(queued.request.include_pending);
         assert_eq!(queued.request.extra_params, vec!["maxStars=500"]);
@@ -2104,7 +2116,9 @@ mod tests {
             WbppOptions::default(),
             Stop::new()
         ));
-        update(ctx.wbpp_run(), |progress| progress.project_id = Some(psf_stacking::ids::ProjectId(1)));
+        update(ctx.wbpp_run(), |progress| {
+            progress.project_id = Some(psf_stacking::ids::ProjectId(1))
+        });
 
         let queued = start_wbpp_run(
             State(Arc::clone(&state)),

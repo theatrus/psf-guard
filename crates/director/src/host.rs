@@ -48,7 +48,10 @@ pub trait Catalog: Send + Sync + 'static {
     /// The stacks drawn on the sky, by target.
     fn sky_stacks(
         &self,
-    ) -> std::collections::HashMap<psf_stacking::ids::StackTarget, Vec<psf_guard_core::sky_preview::SkyPreview>>;
+    ) -> std::collections::HashMap<
+        psf_stacking::ids::StackTarget,
+        Vec<psf_guard_core::sky_preview::SkyPreview>,
+    >;
     /// Clean up after the planner removed a project: its frames' derived
     /// files and the server's caches.
     fn after_project_removal(
@@ -123,7 +126,10 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     }
     fn sky_stacks(
         &self,
-    ) -> std::collections::HashMap<psf_stacking::ids::StackTarget, Vec<psf_guard_core::sky_preview::SkyPreview>> {
+    ) -> std::collections::HashMap<
+        psf_stacking::ids::StackTarget,
+        Vec<psf_guard_core::sky_preview::SkyPreview>,
+    > {
         (**self).sky_stacks()
     }
     fn after_project_removal(

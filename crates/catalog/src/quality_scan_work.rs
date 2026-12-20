@@ -263,7 +263,8 @@ pub fn scan_target<H: CatalogHost>(
     // once the scan has measurements, they are written back to the DB —
     // unless the caller opted out of metadata writes.
     let fill_metadata = req.fill_metadata.unwrap_or(true);
-    let mut star_fill: Vec<(psf_stacking::ids::ImageId, String, String, Option<String>)> = Vec::new();
+    let mut star_fill: Vec<(psf_stacking::ids::ImageId, String, String, Option<String>)> =
+        Vec::new();
     let mut skipped_cached = 0usize;
     let force_spatial = req.force || req.force_spatial;
     let force_astrometry = req.force || req.force_astrometry;
@@ -281,8 +282,7 @@ pub fn scan_target<H: CatalogHost>(
             .filter_map(|(img, target_name, _)| {
                 let file_only = filename_from_metadata(&img.metadata)?;
                 let measured_from =
-                    scan::valid_entry(ctx.spatial_metrics(), img.id, &file_only)?
-                        .source_revision?;
+                    scan::valid_entry(ctx.spatial_metrics(), img.id, &file_only)?.source_revision?;
                 // Only own-file and calibrated-copy measurements can go stale
                 // this way; a mapped upload has its own revision check.
                 if !(measured_from.starts_with("file:")
@@ -838,9 +838,7 @@ pub fn fill_missing_star_metadata(
         let db = Database::new(&transaction);
         let mut filled = 0usize;
         for (image_id, expected, updated, expected_mapped_source) in &patches {
-            if mapped_sources.quality_revision(*image_id)
-                != expected_mapped_source.as_deref()
-            {
+            if mapped_sources.quality_revision(*image_id) != expected_mapped_source.as_deref() {
                 continue;
             }
             match db.update_image_metadata_if_unchanged(*image_id, expected, updated) {

@@ -188,12 +188,17 @@ async fn a_readers_request_is_never_a_persons_work() {
     let server = Server::new(Tools::None);
     let id = server.save(&document());
     // The picture waits, so its row can be read.
-    let building = server
-        .state
-        .jobs
-        .stack_previews
-        .line
-        .hold_key(super::super::super::channel_key(&server.ctx.id, psf_stacking::ids::ProjectId(1), psf_stacking::ids::StackTarget(7)));
+    let building =
+        server
+            .state
+            .jobs
+            .stack_previews
+            .line
+            .hold_key(super::super::super::channel_key(
+                &server.ctx.id,
+                psf_stacking::ids::ProjectId(1),
+                psf_stacking::ids::StackTarget(7),
+            ));
     let ask = |studio_writes: bool| {
         routes::render_route(
             State(server.state.clone()),
@@ -261,12 +266,17 @@ fn a_newer_prepared_request_takes_the_turn_of_one_being_prepared() {
     let needs_a_tool = keep(&server, &id, with_noise_tool(&saved));
     let prepared = draft_of(&server, &id, &saved, 0.4);
     // No preparation starts while a build of the target's channels waits.
-    let building = server
-        .state
-        .jobs
-        .stack_previews
-        .line
-        .hold_key(super::super::super::channel_key(&server.ctx.id, psf_stacking::ids::ProjectId(1), psf_stacking::ids::StackTarget(7)));
+    let building =
+        server
+            .state
+            .jobs
+            .stack_previews
+            .line
+            .hold_key(super::super::super::channel_key(
+                &server.ctx.id,
+                psf_stacking::ids::ProjectId(1),
+                psf_stacking::ids::StackTarget(7),
+            ));
 
     server.ask(viewed(&server, &id, &needs_a_tool)).unwrap();
     assert_eq!(server.line().rows().len(), 1);
@@ -820,12 +830,17 @@ async fn a_batch_of_statuses_is_answered_in_order_and_queues_nothing() {
     assert!(server.stores(&never).is_empty());
 
     // What the server is doing is in the answer while a picture waits.
-    let building = server
-        .state
-        .jobs
-        .stack_previews
-        .line
-        .hold_key(super::super::super::channel_key(&server.ctx.id, psf_stacking::ids::ProjectId(1), psf_stacking::ids::StackTarget(7)));
+    let building =
+        server
+            .state
+            .jobs
+            .stack_previews
+            .line
+            .hold_key(super::super::super::channel_key(
+                &server.ctx.id,
+                psf_stacking::ids::ProjectId(1),
+                psf_stacking::ids::StackTarget(7),
+            ));
     server
         .ask(server.request(&never, PREVIEW, Priority::Viewed))
         .unwrap();

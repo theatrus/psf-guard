@@ -700,27 +700,28 @@ fn followed_projects(ctx: &dyn StackCatalog) -> Vec<psf_stacking::ids::ProjectId
 
 /// Projects whose cards this database shows now.
 fn stacked_projects(ctx: &dyn StackCatalog) -> Vec<psf_stacking::ids::ProjectId> {
-    let mut projects: Vec<psf_stacking::ids::ProjectId> = read_latest_indices::<LatestStackPreviews>(
-        &psf_stacking::hosted::stacks(ctx.catalog().stack_root.as_path()),
-    )
-    .into_iter()
-    .filter(|latest| latest.database_id == ctx.catalog().id.as_str())
-    .filter_map(|latest| {
-        let project_id = latest.project_id;
-        match current_project_latest_stacks(ctx, project_id, latest) {
-            Ok(latest) if !latest.groups.is_empty() => Some(project_id),
-            Ok(_) => None,
-            Err(error) => {
-                tracing::warn!(
-                    db = %ctx.catalog().id.as_str(),
-                    %project_id,
-                    "could not read remembered stack previews: {error:?}"
-                );
-                None
+    let mut projects: Vec<psf_stacking::ids::ProjectId> =
+        read_latest_indices::<LatestStackPreviews>(&psf_stacking::hosted::stacks(
+            ctx.catalog().stack_root.as_path(),
+        ))
+        .into_iter()
+        .filter(|latest| latest.database_id == ctx.catalog().id.as_str())
+        .filter_map(|latest| {
+            let project_id = latest.project_id;
+            match current_project_latest_stacks(ctx, project_id, latest) {
+                Ok(latest) if !latest.groups.is_empty() => Some(project_id),
+                Ok(_) => None,
+                Err(error) => {
+                    tracing::warn!(
+                        db = %ctx.catalog().id.as_str(),
+                        %project_id,
+                        "could not read remembered stack previews: {error:?}"
+                    );
+                    None
+                }
             }
-        }
-    })
-    .collect();
+        })
+        .collect();
     projects.sort_unstable();
     projects.dedup();
     projects
@@ -743,7 +744,9 @@ fn projects_with_recent_frames(ctx: &dyn StackCatalog) -> Vec<psf_stacking::ids:
     conn.prepare(query)
         .and_then(|mut statement| {
             statement
-                .query_map([since.unwrap_or(0)], |row| row.get::<_, psf_stacking::ids::ProjectId>(0))?
+                .query_map([since.unwrap_or(0)], |row| {
+                    row.get::<_, psf_stacking::ids::ProjectId>(0)
+                })?
                 .collect::<Result<Vec<_>, _>>()
         })
         .unwrap_or_default()
@@ -1125,9 +1128,9 @@ fn plan_refresh_mode(
         updated_unix_seconds: 0,
         groups: Vec::new(),
     });
-    latest
-        .groups
-        .retain(|entry| (entry.group.target_id == psf_stacking::ids::StackTarget::mosaic(project_id)) == mosaic);
+    latest.groups.retain(|entry| {
+        (entry.group.target_id == psf_stacking::ids::StackTarget::mosaic(project_id)) == mosaic
+    });
     // Do not start large mosaic integrations merely because panel automation
     // is enabled. Once a person builds a mosaic, keep its channels current.
     let build_new =
@@ -1275,7 +1278,9 @@ fn plan_refresh_mode(
     // the pier-side mapping as they do in a person's build.
     let image_ids = images
         .iter()
-        .filter(|(image, _, _)| mosaic || targets.contains(&psf_stacking::ids::StackTarget::from(image.target_id)))
+        .filter(|(image, _, _)| {
+            mosaic || targets.contains(&psf_stacking::ids::StackTarget::from(image.target_id))
+        })
         .map(|(image, _, _)| image.id)
         .collect::<Vec<_>>();
     request.mosaic = mosaic;
@@ -1331,8 +1336,7 @@ pub(super) fn refresh_request(
     let mut calibration_overrides: BTreeMap<
         (psf_stacking::ids::StackTarget, String, Option<String>),
         CalibrationOverride,
-    > =
-        BTreeMap::new();
+    > = BTreeMap::new();
     for group in &latest.groups {
         let mode = group.group.calibration.mode;
         if mode == psf_stacking::calibration::CalibrationMode::Auto {
@@ -1570,12 +1574,23 @@ mod tests {
             ..AutomationPolicy::default()
         });
         let refresh = AutomaticStackRefresh::default();
-        refresh.touch_projects("db-a", [7, 8].map(psf_stacking::ids::ProjectId), RefreshReason::Arrival);
-        refresh.touch_projects("db-a", [9].map(psf_stacking::ids::ProjectId), RefreshReason::Grade);
+        refresh.touch_projects(
+            "db-a",
+            [7, 8].map(psf_stacking::ids::ProjectId),
+            RefreshReason::Arrival,
+        );
+        refresh.touch_projects(
+            "db-a",
+            [9].map(psf_stacking::ids::ProjectId),
+            RefreshReason::Grade,
+        );
         let scheduled = refresh.scheduled();
         assert_eq!(scheduled.len(), 3);
         // Arrivals settle sooner than grades, so they lead.
-        assert_eq!(scheduled[2].project_id, Some(psf_stacking::ids::ProjectId(9)));
+        assert_eq!(
+            scheduled[2].project_id,
+            Some(psf_stacking::ids::ProjectId(9))
+        );
         assert_eq!(scheduled[2].reason, RefreshReason::Grade);
         let key = |project| RefreshKey {
             database_id: "db-a".into(),
@@ -1585,7 +1600,10 @@ mod tests {
         assert!(!refresh.skip(&key(psf_stacking::ids::ProjectId(8))));
         assert!(refresh.run_now(&key(psf_stacking::ids::ProjectId(9))));
         let scheduled = refresh.scheduled();
-        assert_eq!(scheduled[0].project_id, Some(psf_stacking::ids::ProjectId(9)));
+        assert_eq!(
+            scheduled[0].project_id,
+            Some(psf_stacking::ids::ProjectId(9))
+        );
         assert_eq!(scheduled[0].due_in_seconds, 0);
         assert_eq!(refresh.ordered_due(Instant::now()).len(), 1);
         configure(AutomationPolicy::default());
@@ -1596,13 +1614,25 @@ mod tests {
         let _policy = enabled(5, 15);
         let refresh = AutomaticStackRefresh::default();
         let start = Instant::now();
-        refresh.touch(key(Some(psf_stacking::ids::ProjectId(1))), RefreshReason::Arrival, start);
+        refresh.touch(
+            key(Some(psf_stacking::ids::ProjectId(1))),
+            RefreshReason::Arrival,
+            start,
+        );
         assert!(refresh.take_due(start + minutes(4)).is_empty(), "not yet");
         // Each new frame pushes the run out by the full delay again.
-        refresh.touch(key(Some(psf_stacking::ids::ProjectId(1))), RefreshReason::Arrival, start + minutes(4));
+        refresh.touch(
+            key(Some(psf_stacking::ids::ProjectId(1))),
+            RefreshReason::Arrival,
+            start + minutes(4),
+        );
         assert!(refresh.take_due(start + minutes(6)).is_empty());
         for touch in [8u64, 12, 16, 19] {
-            refresh.touch(key(Some(psf_stacking::ids::ProjectId(1))), RefreshReason::Arrival, start + minutes(touch));
+            refresh.touch(
+                key(Some(psf_stacking::ids::ProjectId(1))),
+                RefreshReason::Arrival,
+                start + minutes(touch),
+            );
         }
         // The cap from the first touch: four delays, twenty minutes.
         assert!(refresh.take_due(start + minutes(19)).is_empty());
@@ -1617,17 +1647,33 @@ mod tests {
         let _policy = enabled(5, 15);
         let refresh = AutomaticStackRefresh::default();
         let start = Instant::now();
-        refresh.touch(key(Some(psf_stacking::ids::ProjectId(7))), RefreshReason::Grade, start);
+        refresh.touch(
+            key(Some(psf_stacking::ids::ProjectId(7))),
+            RefreshReason::Grade,
+            start,
+        );
         assert!(refresh.take_due(start + minutes(14)).is_empty());
         // A later grade change pushes the refresh out again.
-        refresh.touch(key(Some(psf_stacking::ids::ProjectId(7))), RefreshReason::Grade, start + minutes(10));
+        refresh.touch(
+            key(Some(psf_stacking::ids::ProjectId(7))),
+            RefreshReason::Grade,
+            start + minutes(10),
+        );
         assert!(refresh.take_due(start + minutes(20)).is_empty());
         // New frames outrank waiting grades: due in the arrival delay, and
         // no sooner, even late in a long grading stream.
         for touch in [22u64, 30, 40, 50] {
-            refresh.touch(key(Some(psf_stacking::ids::ProjectId(7))), RefreshReason::Grade, start + minutes(touch));
+            refresh.touch(
+                key(Some(psf_stacking::ids::ProjectId(7))),
+                RefreshReason::Grade,
+                start + minutes(touch),
+            );
         }
-        refresh.touch(key(Some(psf_stacking::ids::ProjectId(7))), RefreshReason::Arrival, start + minutes(55));
+        refresh.touch(
+            key(Some(psf_stacking::ids::ProjectId(7))),
+            RefreshReason::Arrival,
+            start + minutes(55),
+        );
         assert!(
             refresh.take_due(start + minutes(59)).is_empty(),
             "the arrival settles first"
@@ -1636,8 +1682,16 @@ mod tests {
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].1.reason, RefreshReason::Arrival);
         // And a grade change after an arrival does not push the arrival out.
-        refresh.touch(key(Some(psf_stacking::ids::ProjectId(8))), RefreshReason::Arrival, start);
-        refresh.touch(key(Some(psf_stacking::ids::ProjectId(8))), RefreshReason::Grade, start + minutes(1));
+        refresh.touch(
+            key(Some(psf_stacking::ids::ProjectId(8))),
+            RefreshReason::Arrival,
+            start,
+        );
+        refresh.touch(
+            key(Some(psf_stacking::ids::ProjectId(8))),
+            RefreshReason::Grade,
+            start + minutes(1),
+        );
         assert_eq!(refresh.take_due(start + minutes(5)).len(), 1);
     }
 
@@ -1660,7 +1714,11 @@ mod tests {
         );
 
         configure(AutomationPolicy::default());
-        refresh.touch(key(Some(psf_stacking::ids::ProjectId(1))), RefreshReason::Arrival, start);
+        refresh.touch(
+            key(Some(psf_stacking::ids::ProjectId(1))),
+            RefreshReason::Arrival,
+            start,
+        );
         assert_eq!(refresh.pending_count(), 0, "off means nothing is queued");
     }
 
@@ -1743,16 +1801,23 @@ mod tests {
         let path = latest_path(&ctx.stack_root, psf_stacking::ids::ProjectId(1));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, serde_json::to_vec(&latest).unwrap()).unwrap();
-        let plan = plan_refresh_mode(&ctx, psf_stacking::ids::ProjectId(1), true).unwrap().unwrap();
+        let plan = plan_refresh_mode(&ctx, psf_stacking::ids::ProjectId(1), true)
+            .unwrap()
+            .unwrap();
         assert!(plan.request.mosaic);
         let mut ids = plan.request.image_ids.clone();
         ids.sort_unstable();
         assert_eq!(ids, [1, 2, 3].map(psf_stacking::ids::ImageId));
         assert_eq!(plan.channels.len(), 1);
-        assert_eq!(plan.channels[0].target_id, psf_stacking::ids::StackTarget(-1));
+        assert_eq!(
+            plan.channels[0].target_id,
+            psf_stacking::ids::StackTarget(-1)
+        );
         assert_eq!(plan.expected.len(), 1);
         assert!(plan.expected[0].1.contains("Heart mosaic"));
-        assert!(plan_refresh(&ctx, psf_stacking::ids::ProjectId(1)).unwrap().is_none());
+        assert!(plan_refresh(&ctx, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .is_none());
         BUILD_NEW_CHANNELS.store(old, Ordering::Relaxed);
     }
 
@@ -1814,7 +1879,9 @@ mod tests {
             enabled: true,
             ..AutomationPolicy::default()
         });
-        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1)).unwrap().expect("R is followed");
+        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .expect("R is followed");
         assert!(plan.expected.is_empty(), "{:?}", plan.expected);
         let names = |plan: &RefreshPlan| {
             plan.expected
@@ -1829,7 +1896,9 @@ mod tests {
         let mut scored_otherwise = latest.clone();
         scored_otherwise["groups"][0]["scoring"]["penalty_satellite"] = serde_json::json!(0.5);
         std::fs::write(&path, serde_json::to_vec(&scored_otherwise).unwrap()).unwrap();
-        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1)).unwrap().unwrap();
+        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .unwrap();
         assert_eq!(names(&plan), vec!["T · R".to_string()]);
         std::fs::write(&path, serde_json::to_vec(&latest).unwrap()).unwrap();
 
@@ -1842,7 +1911,9 @@ mod tests {
                     VALUES(7,1,1,1,'{}',?1,'R')", [now])
                 .unwrap();
         }
-        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1)).unwrap().unwrap();
+        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .unwrap();
         assert_eq!(names(&plan), ["T · R"]);
 
         // With new channels on, G's recent frames are stacked too; B's old
@@ -1852,7 +1923,9 @@ mod tests {
             build_new_channels: true,
             ..AutomationPolicy::default()
         });
-        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1)).unwrap().unwrap();
+        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .unwrap();
         assert_eq!(names(&plan), ["T · R", "T · G (new)"]);
         assert_eq!(plan.channels.len(), 2);
         // Every frame of the target goes in, so each channel's siblings vote
@@ -1866,7 +1939,9 @@ mod tests {
             new_channel_window_days: 0,
             ..AutomationPolicy::default()
         });
-        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1)).unwrap().unwrap();
+        let plan = plan_refresh(&ctx, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .unwrap();
         assert_eq!(names(&plan), ["T · R", "T · B (new)", "T · G (new)"]);
         configure(AutomationPolicy::default());
     }
@@ -1946,9 +2021,11 @@ mod tests {
         // A person's scan runs while the refresh comes due: the refresh is
         // not planned on the person's time, and is listed as waiting.
         let person = state.begin_named_interactive_job("a quality scan");
-        state
-            .auto_stacks()
-            .touch_projects(&ctx.id, [1].map(psf_stacking::ids::ProjectId), RefreshReason::Arrival);
+        state.auto_stacks().touch_projects(
+            &ctx.id,
+            [1].map(psf_stacking::ids::ProjectId),
+            RefreshReason::Arrival,
+        );
         let key = RefreshKey {
             database_id: ctx.id.clone(),
             project_id: Some(psf_stacking::ids::ProjectId(1)),
@@ -2088,7 +2165,11 @@ mod tests {
         });
         let (_directory, ctx) = project_with_a_stale_channel();
         // No card yet: R is a new channel.
-        std::fs::remove_file(latest_path(&ctx.stack_root, psf_stacking::ids::ProjectId(1))).unwrap();
+        std::fs::remove_file(latest_path(
+            &ctx.stack_root,
+            psf_stacking::ids::ProjectId(1),
+        ))
+        .unwrap();
         let setups = tempfile::tempdir().unwrap();
         let state = state_with_default_color_setup(setups.path(), 0.15);
         let plan = plan_automatic_refresh(state.as_ref(), &ctx, psf_stacking::ids::ProjectId(1))
@@ -2148,7 +2229,11 @@ mod tests {
     fn a_refresh_being_started_is_still_listed_and_listed_once() {
         let _policy = enabled(5, 15);
         let refresh = AutomaticStackRefresh::default();
-        refresh.touch_projects("db-a", [7].map(psf_stacking::ids::ProjectId), RefreshReason::Arrival);
+        refresh.touch_projects(
+            "db-a",
+            [7].map(psf_stacking::ids::ProjectId),
+            RefreshReason::Arrival,
+        );
         let key = RefreshKey {
             database_id: "db-a".into(),
             project_id: Some(psf_stacking::ids::ProjectId(7)),
@@ -2179,7 +2264,11 @@ mod tests {
     fn a_settling_refresh_is_not_waiting() {
         let _policy = enabled(5, 15);
         let refresh = AutomaticStackRefresh::default();
-        refresh.touch_projects("db-a", [7].map(psf_stacking::ids::ProjectId), RefreshReason::Arrival);
+        refresh.touch_projects(
+            "db-a",
+            [7].map(psf_stacking::ids::ProjectId),
+            RefreshReason::Arrival,
+        );
         let scheduled = refresh.scheduled();
         assert!(!scheduled[0].waiting, "still settling");
         assert!(scheduled[0].due_in_seconds > 0);
@@ -2240,7 +2329,10 @@ mod tests {
             ..StackScoringSettings::default()
         };
         let request = refresh_request(&latest, &images, &server).expect("a request");
-        assert_eq!(request.image_ids, [1, 2, 3, 4, 5].map(psf_stacking::ids::ImageId));
+        assert_eq!(
+            request.image_ids,
+            [1, 2, 3, 4, 5].map(psf_stacking::ids::ImageId)
+        );
         // The newest card's policies carry the request.
         assert!(request.accepted_only, "the G card at 12 was accepted-only");
         assert!(request.north_up);

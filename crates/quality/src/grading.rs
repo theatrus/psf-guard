@@ -125,7 +125,8 @@ impl StatisticalGrader {
         // are no yardstick for another's. With one profile, rows that name
         // none belong to it (Target Scheduler never backfilled profileId).
         type GroupKey = (psf_stacking::ids::TargetId, String, Option<String>);
-        let mut differ: HashMap<(psf_stacking::ids::TargetId, &str), Vec<Option<&str>>> = HashMap::new();
+        let mut differ: HashMap<(psf_stacking::ids::TargetId, &str), Vec<Option<&str>>> =
+            HashMap::new();
         for image in &images {
             differ
                 .entry((image.target_id, image.filter_name.as_str()))
@@ -666,7 +667,10 @@ mod tests {
                 rejected
             );
         }
-        assert!(!rejected.contains(&psf_stacking::ids::ImageId(2)), "clean baseline frame rejected");
+        assert!(
+            !rejected.contains(&psf_stacking::ids::ImageId(2)),
+            "clean baseline frame rejected"
+        );
     }
 
     #[test]
@@ -690,7 +694,10 @@ mod tests {
 
         // The onset of the shift is rejected (looks like an event)...
         assert!(rejected.contains(&psf_stacking::ids::ImageId(5)));
-        assert!(rejected.contains(&psf_stacking::ids::ImageId(10)), "6th anomalous frame still rejected");
+        assert!(
+            rejected.contains(&psf_stacking::ids::ImageId(10)),
+            "6th anomalous frame still rejected"
+        );
         // ...but after the regime is accepted, later frames pass.
         for id in 12..20 {
             assert!(
@@ -719,8 +726,14 @@ mod tests {
         let rejected: std::collections::HashSet<psf_stacking::ids::ImageId> =
             rejections.iter().map(|r| r.image_id).collect();
 
-        assert!(rejected.contains(&psf_stacking::ids::ImageId(4)), "HFR spike frame should be rejected");
-        assert!(rejected.contains(&psf_stacking::ids::ImageId(5)), "star drop frame should be rejected");
+        assert!(
+            rejected.contains(&psf_stacking::ids::ImageId(4)),
+            "HFR spike frame should be rejected"
+        );
+        assert!(
+            rejected.contains(&psf_stacking::ids::ImageId(5)),
+            "star drop frame should be rejected"
+        );
         // No double-reporting of a single image.
         assert_eq!(rejections.len(), rejected.len());
     }
@@ -769,7 +782,9 @@ mod tests {
             .collect()
     }
 
-    fn rejected_ids(rows: &[psf_stacking::models::AcquiredImage]) -> Vec<psf_stacking::ids::ImageId> {
+    fn rejected_ids(
+        rows: &[psf_stacking::models::AcquiredImage],
+    ) -> Vec<psf_stacking::ids::ImageId> {
         let stats = rows
             .iter()
             .map(|row| light_statistics(row, "M42").unwrap())
@@ -835,7 +850,15 @@ mod tests {
             "ExposureStartTime": "2023-08-27T10:00:00Z"
         }"#;
 
-        let result = parse_image_metadata(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(2), "Test Target", metadata_json, "Ha", 0).unwrap();
+        let result = parse_image_metadata(
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::TargetId(2),
+            "Test Target",
+            metadata_json,
+            "Ha",
+            0,
+        )
+        .unwrap();
 
         assert_eq!(result.id, psf_stacking::ids::ImageId(1));
         assert_eq!(result.target_id, psf_stacking::ids::TargetId(2));
@@ -856,7 +879,15 @@ mod tests {
             "ExposureStartTime": "2023-08-27T10:00:00Z"
         }"#;
 
-        let result = parse_image_metadata(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(2), "Test Target", metadata_json, "Ha", 0).unwrap();
+        let result = parse_image_metadata(
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::TargetId(2),
+            "Test Target",
+            metadata_json,
+            "Ha",
+            0,
+        )
+        .unwrap();
 
         assert_eq!(result.hfr, None);
         assert_eq!(result.star_count, Some(342));
@@ -872,7 +903,15 @@ mod tests {
             "ExposureStartTime": "2023-08-27T10:00:00Z"
         }"#;
 
-        let result = parse_image_metadata(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(2), "Test Target", metadata_json, "Ha", 0).unwrap();
+        let result = parse_image_metadata(
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::TargetId(2),
+            "Test Target",
+            metadata_json,
+            "Ha",
+            0,
+        )
+        .unwrap();
 
         assert_eq!(result.hfr, None);
         assert_eq!(result.star_count, None);
@@ -882,7 +921,14 @@ mod tests {
     fn test_parse_image_metadata_invalid_json() {
         let metadata_json = "not json";
 
-        let result = parse_image_metadata(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(2), "Test Target", metadata_json, "Ha", 0);
+        let result = parse_image_metadata(
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::TargetId(2),
+            "Test Target",
+            metadata_json,
+            "Ha",
+            0,
+        );
 
         assert!(result.is_err());
     }

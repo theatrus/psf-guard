@@ -131,7 +131,13 @@ fn prepared_inputs_key_on_the_processed_channels_only_when_there_are_tools() {
         color_input_cache_id(
             "db",
             psf_stacking::ids::ProjectId(2),
-            psf_stacking::ids::StackTarget(3), &processing, &sources, &protection, processed).unwrap()
+            psf_stacking::ids::StackTarget(3),
+            &processing,
+            &sources,
+            &protection,
+            processed,
+        )
+        .unwrap()
     };
     let none = id(&BTreeMap::new());
     let deconvolved = id(&BTreeMap::from([(Red, "decon-1".to_string())]));
@@ -473,15 +479,20 @@ fn color_input_cache_identity_ignores_stretch_edits() {
             color_strategy: seiza_stretch::ColorStrategy::Linked,
         });
     let protection = BTreeMap::new();
-    let first_id =
-        color_input_cache_id(
-            "db",
-            psf_stacking::ids::ProjectId(2),
-            psf_stacking::ids::StackTarget(3), &first, &sources, &protection, &BTreeMap::new()).unwrap();
+    let first_id = color_input_cache_id(
+        "db",
+        psf_stacking::ids::ProjectId(2),
+        psf_stacking::ids::StackTarget(3),
+        &first,
+        &sources,
+        &protection,
+        &BTreeMap::new(),
+    )
+    .unwrap();
     let changed_stretch_id = color_input_cache_id(
-            "db",
-            psf_stacking::ids::ProjectId(2),
-            psf_stacking::ids::StackTarget(3),
+        "db",
+        psf_stacking::ids::ProjectId(2),
+        psf_stacking::ids::StackTarget(3),
         &changed_stretch,
         &sources,
         &protection,
@@ -514,9 +525,9 @@ fn color_input_cache_identity_ignores_stretch_edits() {
         .unwrap()
         .amount = 0.5;
     let changed_linear_id = color_input_cache_id(
-            "db",
-            psf_stacking::ids::ProjectId(2),
-            psf_stacking::ids::StackTarget(3),
+        "db",
+        psf_stacking::ids::ProjectId(2),
+        psf_stacking::ids::StackTarget(3),
         &changed_linear,
         &sources,
         &protection,
@@ -534,9 +545,9 @@ fn color_input_cache_identity_ignores_stretch_edits() {
         },
     )]);
     let changed_protection_id = color_input_cache_id(
-            "db",
-            psf_stacking::ids::ProjectId(2),
-            psf_stacking::ids::StackTarget(3),
+        "db",
+        psf_stacking::ids::ProjectId(2),
+        psf_stacking::ids::StackTarget(3),
         &changed_stretch,
         &sources,
         &changed_protection,

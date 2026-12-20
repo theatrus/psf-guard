@@ -331,7 +331,11 @@ fn work_out<H: CalibrationHost>(
     let nights = psf_stacking::calibration::LightNights::load(&conn, None);
     let mut pending = 0;
     let mut unread = 0;
-    let mut kept: Vec<(psf_stacking::ids::ProjectId, psf_stacking::ids::ImageId, FrameMeta)> = Vec::new();
+    let mut kept: Vec<(
+        psf_stacking::ids::ProjectId,
+        psf_stacking::ids::ImageId,
+        FrameMeta,
+    )> = Vec::new();
     for project in project_ids(&conn) {
         let (lights, missing) =
             psf_stacking::calibration::project_lights(&conn, project, &tree, &nights)?;
@@ -716,7 +720,14 @@ mod tests {
         let names = HashMap::from([(psf_stacking::ids::ProjectId(7), "M 44".to_string())]);
         let mut lights: Vec<MatchedLight> = [(1, &before), (2, &after), (3, &during)]
             .into_iter()
-            .map(|(id, meta)| match_light(&snapshot, psf_stacking::ids::ProjectId(7), psf_stacking::ids::ImageId(id), meta))
+            .map(|(id, meta)| {
+                match_light(
+                    &snapshot,
+                    psf_stacking::ids::ProjectId(7),
+                    psf_stacking::ids::ImageId(id),
+                    meta,
+                )
+            })
             .collect();
         // A master that takes both nights' flats counts in both groups; one
         // from other software counts in none.
@@ -757,7 +768,11 @@ mod tests {
         let project = &older.projects[0];
         assert_eq!(project.name.as_deref(), Some("M 44"));
         assert_eq!(project.image_ids, [1, 3].map(psf_stacking::ids::ImageId));
-        assert_eq!(project.flagged_ids, [psf_stacking::ids::ImageId(3)], "the undetermined light");
+        assert_eq!(
+            project.flagged_ids,
+            [psf_stacking::ids::ImageId(3)],
+            "the undetermined light"
+        );
         let newer = of(&newer);
         assert_eq!((newer.lights.total, newer.lights.own), (2, 2));
         assert_eq!(newer.projects[1].image_ids, [psf_stacking::ids::ImageId(4)]);
@@ -961,10 +976,21 @@ mod tests {
             modified_ns: 2,
             meta: FrameMeta::default(),
         };
-        let pass = |headers: BTreeMap<psf_stacking::ids::ImageId, psf_stacking::calibration::KeptHeader>| {
-            crate::health::write_headers(&ctx.catalog().cache_dir_path, psf_stacking::ids::ProjectId(1), headers).unwrap();
+        let pass = |headers: BTreeMap<
+            psf_stacking::ids::ImageId,
+            psf_stacking::calibration::KeptHeader,
+        >| {
+            crate::health::write_headers(
+                &ctx.catalog().cache_dir_path,
+                psf_stacking::ids::ProjectId(1),
+                headers,
+            )
+            .unwrap();
         };
-        pass(BTreeMap::from([(psf_stacking::ids::ImageId(1), header("l.fits"))]));
+        pass(BTreeMap::from([(
+            psf_stacking::ids::ImageId(1),
+            header("l.fits"),
+        )]));
         let keys = psf_stacking::calibration::health_keys(&conn).unwrap();
         let before = revision(&conn, &ctx).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -974,7 +1000,10 @@ mod tests {
             keys,
             "the health pass judges the project again"
         );
-        pass(BTreeMap::from([(psf_stacking::ids::ImageId(1), header("l.fits"))]));
+        pass(BTreeMap::from([(
+            psf_stacking::ids::ImageId(1),
+            header("l.fits"),
+        )]));
         assert_eq!(revision(&conn, &ctx).unwrap(), before);
         // A light it reads anew does move it.
         pass(BTreeMap::from([
@@ -1046,7 +1075,10 @@ mod tests {
         keep_ids_of(&mut merged, Some("s-merged"));
         assert_eq!(merged.group_found, Some(true));
         assert_eq!(merged.group_key.as_deref(), Some("s-new"));
-        assert_eq!(merged.groups[0].projects[0].image_ids, [7, 8].map(psf_stacking::ids::ImageId));
+        assert_eq!(
+            merged.groups[0].projects[0].image_ids,
+            [7, 8].map(psf_stacking::ids::ImageId)
+        );
         assert!(merged.groups[1].projects[0].image_ids.is_empty());
 
         // No group asked for: every id goes, and nothing is said.

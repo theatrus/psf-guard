@@ -564,11 +564,11 @@ pub fn after_change<C: OrganizedCatalog + ?Sized>(
     }
     reject_removal::forget_image_caches(&context.catalog().cache_dir_path, frames);
     for frame in frames {
-        if let Ok(id) = i32::try_from(frame.image_id) {
+        if let Ok(id) = psf_stacking::ids::ImageId::try_from(frame.image_id) {
             psf_guard_quality::spatial_scan::invalidate_image_source(
                 context.spatial_metrics(),
                 &context.catalog().cache_dir_path,
-                psf_stacking::ids::ImageId(id),
+                id,
             );
         }
     }

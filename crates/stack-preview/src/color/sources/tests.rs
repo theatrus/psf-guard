@@ -39,7 +39,11 @@ fn project_with_cards(
         updated_unix_seconds: 1,
         groups,
     };
-    crate::stretch::write_json_atomic(&crate::latest_path(&ctx.stack_root, psf_stacking::ids::ProjectId(1)), &latest).unwrap();
+    crate::stretch::write_json_atomic(
+        &crate::latest_path(&ctx.stack_root, psf_stacking::ids::ProjectId(1)),
+        &latest,
+    )
+    .unwrap();
     ctx
 }
 
@@ -104,7 +108,11 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
     // color catalog reads them.
     let catalog = |ctx: &crate::test_host::TestCatalog, cards: &[LatestStackPreviewGroup]| {
         let mut groups = cards.to_vec();
-        groups.extend(osc_bands::current_groups(ctx, psf_stacking::ids::ProjectId(1), cards));
+        groups.extend(osc_bands::current_groups(
+            ctx,
+            psf_stacking::ids::ProjectId(1),
+            cards,
+        ));
         LatestStackPreviews {
             schema_version: 2,
             database_id: "test".into(),
@@ -178,7 +186,13 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
 
     // Another mode: the old channels stop being sources at once, and
     // the split replaces them.
-    osc_bands::save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
+    osc_bands::save_mode(
+        &ctx,
+        psf_stacking::ids::ProjectId(1),
+        "L-eXtreme",
+        OscSplit::of(OscMode::Rgb),
+    )
+    .unwrap();
     assert!(osc_bands::current_groups(&ctx, psf_stacking::ids::ProjectId(1), &cards).is_empty());
     let rgb = osc_bands::publish(&ctx, psf_stacking::ids::ProjectId(1));
     assert_eq!((rgb.written, rgb.channels), (3, 3), "{rgb:?}");
@@ -191,8 +205,16 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
         "G (from L-eXtreme)"
     );
     // The mode its name suggests is stored as no choice.
-    osc_bands::save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", OscSplit::of(OscMode::HaOiii)).unwrap();
-    assert!(osc_bands::load_modes(&ctx, psf_stacking::ids::ProjectId(1)).filters.is_empty());
+    osc_bands::save_mode(
+        &ctx,
+        psf_stacking::ids::ProjectId(1),
+        "L-eXtreme",
+        OscSplit::of(OscMode::HaOiii),
+    )
+    .unwrap();
+    assert!(osc_bands::load_modes(&ctx, psf_stacking::ids::ProjectId(1))
+        .filters
+        .is_empty());
     let back = osc_bands::publish(&ctx, psf_stacking::ids::ProjectId(1));
     // The H-alpha and OIII files are in the store from before.
     assert_eq!((back.written, back.channels), (0, 2), "{back:?}");
@@ -201,10 +223,19 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
     let mut rebuilt = stack.clone();
     rebuilt.artifact_revision = "rev-rebuilt".into();
     let ctx = project_with_cards(temp.path(), vec![rebuilt.clone()]);
-    assert!(osc_bands::current_groups(&ctx, psf_stacking::ids::ProjectId(1), std::slice::from_ref(&rebuilt)).is_empty());
+    assert!(osc_bands::current_groups(
+        &ctx,
+        psf_stacking::ids::ProjectId(1),
+        std::slice::from_ref(&rebuilt)
+    )
+    .is_empty());
     let after = osc_bands::publish(&ctx, psf_stacking::ids::ProjectId(1));
     assert_eq!((after.written, after.channels), (2, 2), "{after:?}");
-    let current = osc_bands::current_groups(&ctx, psf_stacking::ids::ProjectId(1), std::slice::from_ref(&rebuilt));
+    let current = osc_bands::current_groups(
+        &ctx,
+        psf_stacking::ids::ProjectId(1),
+        std::slice::from_ref(&rebuilt),
+    );
     assert_eq!(current.len(), 2);
     assert_ne!(current[0].job_id, ha.job_id);
     // Bad responses are refused before anything is stored.
@@ -212,7 +243,9 @@ fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
         mode: OscMode::HaOiii,
         responses: Some(vec![seiza_compose::LineResponse::IMX571_HA]),
     };
-    assert!(osc_bands::save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", short).is_err());
+    assert!(
+        osc_bands::save_mode(&ctx, psf_stacking::ids::ProjectId(1), "L-eXtreme", short).is_err()
+    );
 }
 
 #[test]

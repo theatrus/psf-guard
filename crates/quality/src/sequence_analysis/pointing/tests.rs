@@ -90,7 +90,8 @@ fn opposite_hemisphere_solution_remains_off_target_without_plane_offsets() {
     far.separation_arcsec = Some(648_000.0);
     images[3].astrometry = Some(far);
 
-    let result = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0].images[3];
+    let result =
+        &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0].images[3];
     assert!(result.flags.contains(&IssueCategory::OffTarget));
     assert!(result.regrade_reason.is_some());
     assert!(result.quality_score <= 0.20);
@@ -126,7 +127,8 @@ fn solve_failure_plus_cloud_is_regradeable() {
     images[3].extinction_cell_fraction = Some(0.12);
     images[3].astrometry = Some(failed_astrometry());
 
-    let result = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0].images[3];
+    let result =
+        &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0].images[3];
     assert!(result.flags.contains(&IssueCategory::LikelyClouds));
     assert!(result.flags.contains(&IssueCategory::PlateSolveFailed));
     assert!(result
@@ -147,7 +149,8 @@ fn relative_solved_centers_detect_tracking_jump_without_target_coordinates() {
         image.astrometry = Some(relative_solved_astrometry(ra, 0.0, 2000.0));
     }
 
-    let result = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0].images[2];
+    let result =
+        &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "target", "L")[0].images[2];
     assert!(!result.pointing.as_ref().unwrap().expected_target);
     assert!(result.flags.contains(&IssueCategory::PointingJump));
     assert!(result
@@ -615,7 +618,12 @@ fn a_mirrored_field_is_compared_with_the_plan_in_sky_handedness() {
         images
     };
     // A mirrored field at -30° is the planned 30° on the sky.
-    let sequence = &analyzer.analyze(&mirrored(-30.0), psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(
+        &mirrored(-30.0),
+        psf_stacking::ids::TargetId(1),
+        "target",
+        "L",
+    )[0];
     assert!(
         !sequence.images[0]
             .pointing
@@ -624,7 +632,12 @@ fn a_mirrored_field_is_compared_with_the_plan_in_sky_handedness() {
             .rotation_off_plan
     );
     // At +30° it sits 60° from the plan.
-    let sequence = &analyzer.analyze(&mirrored(30.0), psf_stacking::ids::TargetId(1), "target", "L")[0];
+    let sequence = &analyzer.analyze(
+        &mirrored(30.0),
+        psf_stacking::ids::TargetId(1),
+        "target",
+        "L",
+    )[0];
     assert!(
         sequence.images[0]
             .pointing

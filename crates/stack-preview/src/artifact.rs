@@ -298,16 +298,23 @@ pub async fn get_artifact_search<S: StackHost>(
 pub async fn get_artifact_crop<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, search_id, image_id)): Path<(String, String, i32)>,
+    Path((_db_id, search_id, image_id)): Path<(String, String, psf_stacking::ids::ImageId)>,
 ) -> Result<Response, AppError> {
     validate_search_id(&search_id)?;
     let job = load_artifact_job(&state, &ctx, &search_id)?;
     if job.database_id != ctx.catalog().id.as_str()
-        || !job.results.iter().any(|result| result.image_id == psf_stacking::ids::ImageId(image_id))
+        || !job
+            .results
+            .iter()
+            .any(|result| result.image_id == image_id)
     {
         return Err(AppError::NotFound);
     }
-    let path = artifact_crop_path(ctx.catalog().stack_root.as_path(), &search_id, psf_stacking::ids::ImageId(image_id));
+    let path = artifact_crop_path(
+        ctx.catalog().stack_root.as_path(),
+        &search_id,
+        image_id,
+    );
     let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| AppError::NotFound)?;
@@ -1428,7 +1435,11 @@ fn artifact_manifest_path(stack_root: &FsPath, search_id: &str) -> PathBuf {
     artifact_dir(stack_root, search_id).join("manifest.json")
 }
 
-fn artifact_crop_path(stack_root: &FsPath, search_id: &str, image_id: psf_stacking::ids::ImageId) -> PathBuf {
+fn artifact_crop_path(
+    stack_root: &FsPath,
+    search_id: &str,
+    image_id: psf_stacking::ids::ImageId,
+) -> PathBuf {
     artifact_dir(stack_root, search_id).join(format!("image-{image_id}.png"))
 }
 
@@ -1549,7 +1560,12 @@ mod tests {
         crop_grid(image_id, 1, values.len(), values)
     }
 
-    fn crop_grid(image_id: psf_stacking::ids::ImageId, width: usize, height: usize, values: Vec<f32>) -> LoadedCrop {
+    fn crop_grid(
+        image_id: psf_stacking::ids::ImageId,
+        width: usize,
+        height: usize,
+        values: Vec<f32>,
+    ) -> LoadedCrop {
         assert_eq!(values.len(), width * height);
         LoadedCrop {
             source: SearchSource {
@@ -1724,7 +1740,11 @@ mod tests {
         let results = score_group(
             "db",
             &"a".repeat(64),
-            vec![crop(psf_stacking::ids::ImageId(1), normal.clone()), crop(psf_stacking::ids::ImageId(2), normal), crop(psf_stacking::ids::ImageId(3), artifact)],
+            vec![
+                crop(psf_stacking::ids::ImageId(1), normal.clone()),
+                crop(psf_stacking::ids::ImageId(2), normal),
+                crop(psf_stacking::ids::ImageId(3), artifact),
+            ],
         )
         .unwrap();
 
@@ -1924,7 +1944,11 @@ mod tests {
         let results = score_group(
             "db",
             &"a".repeat(64),
-            vec![crop(psf_stacking::ids::ImageId(1), first), crop(psf_stacking::ids::ImageId(2), second), crop(psf_stacking::ids::ImageId(3), third)],
+            vec![
+                crop(psf_stacking::ids::ImageId(1), first),
+                crop(psf_stacking::ids::ImageId(2), second),
+                crop(psf_stacking::ids::ImageId(3), third),
+            ],
         )
         .unwrap();
 

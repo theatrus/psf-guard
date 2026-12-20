@@ -420,7 +420,10 @@ fn check_frames(
     if recent.is_empty() {
         return Ok(Vec::new());
     }
-    let mut targets_by_project: BTreeMap<psf_stacking::ids::ProjectId, BTreeSet<psf_stacking::ids::TargetId>> = BTreeMap::new();
+    let mut targets_by_project: BTreeMap<
+        psf_stacking::ids::ProjectId,
+        BTreeSet<psf_stacking::ids::TargetId>,
+    > = BTreeMap::new();
     for (project_id, target_id) in recent {
         targets_by_project
             .entry(project_id)
@@ -448,16 +451,14 @@ fn check_frames(
             .into_iter()
             .map(|result| (result.image_id, result))
             .collect();
-        let mut frames: BTreeMap<(psf_stacking::ids::TargetId, String), Vec<Frame>> = BTreeMap::new();
+        let mut frames: BTreeMap<(psf_stacking::ids::TargetId, String), Vec<Frame>> =
+            BTreeMap::new();
         let mut names: HashMap<psf_stacking::ids::TargetId, (String, String)> = HashMap::new();
         for (image, project_name, target_name) in &images {
             let Some(captured) = image.acquired_date else {
                 continue;
             };
-            names.insert(
-                image.target_id,
-                (project_name.clone(), target_name.clone()),
-            );
+            names.insert(image.target_id, (project_name.clone(), target_name.clone()));
             // A rejected frame counts as bad: Target Scheduler's grader
             // rejects frames as they are captured.
             let reason = if image.grading_status == 2 {

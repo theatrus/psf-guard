@@ -555,6 +555,9 @@ fn an_alert_no_destination_took_is_tried_again() {
         complete: [psf_stacking::ids::TargetId(2)].into_iter().collect(),
         ..Memory::default()
     };
-    goals.forget(&AlertKey::Goal(psf_stacking::ids::TargetId(2)), &Memory::default());
+    goals.forget(
+        &AlertKey::Goal(psf_stacking::ids::TargetId(2)),
+        &Memory::default(),
+    );
     assert!(goals.complete.is_empty());
 }

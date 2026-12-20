@@ -160,13 +160,20 @@ pub(super) fn requeue_stopped_build<S: StackHost>(state: &S, job_id: &str) -> bo
 
 /// What a build holds in the line, waiting or running, for each target it
 /// stacks: a color composition of that target waits until nothing does.
-pub(super) fn channel_key(database_id: &str, project_id: psf_stacking::ids::ProjectId, target_id: psf_stacking::ids::StackTarget) -> String {
+pub(super) fn channel_key(
+    database_id: &str,
+    project_id: psf_stacking::ids::ProjectId,
+    target_id: psf_stacking::ids::StackTarget,
+) -> String {
     format!("channels:{database_id}:{project_id}:{target_id}")
 }
 
 /// What a build still being prepared holds: its targets are not known
 /// yet, so it holds every target of its project.
-pub(super) fn project_channels_key(database_id: &str, project_id: psf_stacking::ids::ProjectId) -> String {
+pub(super) fn project_channels_key(
+    database_id: &str,
+    project_id: psf_stacking::ids::ProjectId,
+) -> String {
     format!("channels:{database_id}:{project_id}:*")
 }
 

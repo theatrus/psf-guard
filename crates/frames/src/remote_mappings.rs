@@ -110,8 +110,8 @@ pub fn mapping_matches_image(
         Some(guid) => mapping.acquiredimage_guid.as_deref() == Some(guid),
         None => {
             let legacy_identity = legacy_image_identity(
-                i64::from(image.project_id.get()),
-                i64::from(image.target_id.get()),
+                i64::from(image.project_id),
+                i64::from(image.target_id),
                 image.acquired_date,
                 Some(&image.filter_name),
                 &image.metadata,
@@ -141,16 +141,14 @@ impl MappedLightSources {
     }
 
     pub fn is_invalid(&self, image_id: psf_stacking::ids::ImageId) -> bool {
-        let image_id = image_id.get();
-        self.invalid.contains(&psf_stacking::ids::ImageId(image_id))
+        self.invalid.contains(&image_id)
     }
 
     pub fn quality_revision(&self, image_id: psf_stacking::ids::ImageId) -> Option<&str> {
         if self.is_invalid(image_id) {
             Some("mapping:invalid")
         } else {
-            self.get(&image_id)
-                .map(|source| source.revision.as_str())
+            self.get(&image_id).map(|source| source.revision.as_str())
         }
     }
 }
@@ -181,7 +179,7 @@ pub fn mapped_light_sources<'a>(
     )?;
     let mappings = statement.query_map([], |row| {
         Ok((
-            row.get::<_, i32>(0)?,
+            row.get::<_, psf_stacking::ids::ImageId>(0)?,
             RemoteImageFileMapping {
                 acquiredimage_guid: row.get(1)?,
                 acquiredimage_identity: row.get(2)?,
@@ -192,21 +190,21 @@ pub fn mapped_light_sources<'a>(
     })?;
     for mapping in mappings {
         let (image_id, mapping) = mapping?;
-        let Some(image) = images.get(&psf_stacking::ids::ImageId(image_id)) else {
+        let Some(image) = images.get(&image_id) else {
             continue;
         };
         if mapping_matches_image(&mapping, image)
             && stored_path_is_registered(registered_roots, Path::new(&mapping.source_path))
         {
             sources.sources.insert(
-                psf_stacking::ids::ImageId(image_id),
+                image_id,
                 MappedLightSource {
                     revision: format!("mapping:{}", remote_mapping_artifact_revision(&mapping)),
                     path: PathBuf::from(&mapping.source_path),
                 },
             );
         } else {
-            sources.invalid.insert(psf_stacking::ids::ImageId(image_id));
+            sources.invalid.insert(image_id);
         }
     }
     Ok(sources)

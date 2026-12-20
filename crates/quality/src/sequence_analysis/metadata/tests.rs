@@ -79,7 +79,12 @@ fn two_instruments_with_identical_settings_are_scored_apart() {
     let settled = settle_instruments(&merged);
     assert_ne!(settled[0].capture_profile, settled[1].capture_profile);
 
-    let (sequences, _) = analyzer.analyze_with_target_filter_rollup(&merged, psf_stacking::ids::TargetId(1), "M42", "Ha");
+    let (sequences, _) = analyzer.analyze_with_target_filter_rollup(
+        &merged,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
     // One session per rig, not one frame each as the rigs alternate.
     assert_eq!(sequences.len(), 2);
     for sequence in &sequences {
@@ -98,7 +103,12 @@ fn two_instruments_with_identical_settings_are_scored_apart() {
             .filter(|row| row.profile_id.as_deref() == Some(rig))
             .map(extract_light_metrics)
             .collect();
-        let (own, _) = analyzer.analyze_with_target_filter_rollup(&alone, psf_stacking::ids::TargetId(1), "M42", "Ha");
+        let (own, _) = analyzer.analyze_with_target_filter_rollup(
+            &alone,
+            psf_stacking::ids::TargetId(1),
+            "M42",
+            "Ha",
+        );
         let own = scores(&own);
         let in_merged: Vec<(psf_stacking::ids::ImageId, f64)> = scores(&sequences)
             .into_iter()
@@ -138,10 +148,18 @@ fn a_single_instrument_catalog_scores_as_it_did_before() {
         .iter()
         .all(|image| image.instrument.as_deref() == Some("askar")));
 
-    let (old_sessions, old_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&before, psf_stacking::ids::TargetId(1), "M42", "Ha");
-    let (new_sessions, new_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&after, psf_stacking::ids::TargetId(1), "M42", "Ha");
+    let (old_sessions, old_rollup) = analyzer.analyze_with_target_filter_rollup(
+        &before,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
+    let (new_sessions, new_rollup) = analyzer.analyze_with_target_filter_rollup(
+        &after,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
     assert_eq!(new_sessions.len(), old_sessions.len());
     assert_eq!(scores(&new_sessions), scores(&old_sessions));
     let rollup_scores = |rollup: Option<TargetFilterRollup>| {
@@ -193,10 +211,18 @@ fn rows_without_a_profile_score_with_the_catalogs_only_profile() {
         .collect();
     let after: Vec<ImageMetrics> = rows.iter().map(extract_light_metrics).collect();
 
-    let (old_sessions, old_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&before, psf_stacking::ids::TargetId(1), "M42", "Ha");
-    let (new_sessions, new_rollup) =
-        analyzer.analyze_with_target_filter_rollup(&after, psf_stacking::ids::TargetId(1), "M42", "Ha");
+    let (old_sessions, old_rollup) = analyzer.analyze_with_target_filter_rollup(
+        &before,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
+    let (new_sessions, new_rollup) = analyzer.analyze_with_target_filter_rollup(
+        &after,
+        psf_stacking::ids::TargetId(1),
+        "M42",
+        "Ha",
+    );
     assert_eq!(new_sessions.len(), old_sessions.len());
     assert_eq!(scores(&new_sessions), scores(&old_sessions));
     let old_rollup = scores(&[old_rollup.expect("four nights support a rollup").sequence]);
@@ -204,7 +230,11 @@ fn rows_without_a_profile_score_with_the_catalogs_only_profile() {
     assert_eq!(new_rollup.len(), 48, "every night is in the rollup");
     assert_eq!(new_rollup, old_rollup);
     // The soft first night scores as it did, against the three sharp ones.
-    let first_night = new_rollup.iter().find(|(id, _)| *id == psf_stacking::ids::ImageId(0)).unwrap().1;
+    let first_night = new_rollup
+        .iter()
+        .find(|(id, _)| *id == psf_stacking::ids::ImageId(0))
+        .unwrap()
+        .1;
     assert!((first_night - 0.545).abs() < 0.0005, "{first_night}");
 }
 
@@ -225,7 +255,12 @@ fn one_rig_under_two_profiles_scores_each_profile_apart() {
         .iter()
         .map(|row| extract_metrics_from_metadata(row.id, &row.metadata, row.acquired_date))
         .collect();
-    assert_eq!(analyzer.analyze(&plain, psf_stacking::ids::TargetId(1), "M42", "Ha").len(), 1);
+    assert_eq!(
+        analyzer
+            .analyze(&plain, psf_stacking::ids::TargetId(1), "M42", "Ha")
+            .len(),
+        1
+    );
     let sessions = analyzer.analyze(&profiled, psf_stacking::ids::TargetId(1), "M42", "Ha");
     assert_eq!(sessions.len(), 2);
     assert!(sessions.iter().all(|session| session.images.len() == 6));
@@ -263,7 +298,11 @@ fn test_extract_metrics_from_metadata() {
     );
     assert_eq!(scheduler.camera_temp, Some(31.1));
     assert_eq!(scheduler.camera_target_temp, Some(-10.0));
-    let backfilled = extract_metrics_from_metadata(psf_stacking::ids::ImageId(3), r#"{"Temperature": -5.5}"#, None);
+    let backfilled = extract_metrics_from_metadata(
+        psf_stacking::ids::ImageId(3),
+        r#"{"Temperature": -5.5}"#,
+        None,
+    );
     assert_eq!(backfilled.camera_temp, Some(-5.5));
     assert_eq!(backfilled.camera_target_temp, None);
     assert_eq!(
@@ -312,7 +351,8 @@ fn test_extract_metrics_acquireddate_preferred_over_exposure_start() {
             "ExposureStartTime": "2024-01-15T22:00:00Z"
         }"#;
     let acquired_ts = 1705400000_i64; // Different from ExposureStartTime
-    let metrics = extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), json, Some(acquired_ts));
+    let metrics =
+        extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), json, Some(acquired_ts));
     assert_eq!(metrics.timestamp, Some(acquired_ts));
 }
 
@@ -336,7 +376,8 @@ fn test_extract_metrics_no_timestamp_sources() {
 
 #[test]
 fn test_extract_metrics_invalid_json() {
-    let metrics = extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), "not json", Some(123));
+    let metrics =
+        extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), "not json", Some(123));
     assert_eq!(metrics.image_id, psf_stacking::ids::ImageId(1));
     assert_eq!(metrics.timestamp, Some(123));
     assert!(metrics.star_count.is_none());

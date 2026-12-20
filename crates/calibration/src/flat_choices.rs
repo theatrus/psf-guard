@@ -548,10 +548,14 @@ pub async fn put_light_choices<H: CalibrationHost>(
     // One light on a side: the changes its panel offers it, from its own
     // file, as the panel works them out.
     let one_light = match (request.image_ids.as_slice(), request.choice.as_str()) {
-        ([id], "before" | "after") if !request.whole_session => i32::try_from(*id)
+        ([id], "before" | "after") if !request.whole_session => psf_stacking::ids::ImageId::try_from(*id)
             .ok()
             .and_then(|id| {
-                psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), psf_stacking::ids::ImageId(id)).ok()
+                psf_guard_core::image_artifacts::resolve_image_meta(
+                    ctx.catalog(),
+                    id,
+                )
+                .ok()
             })
             .and_then(|(image, filename, target)| {
                 ctx.find_frame_file(&image, &target, &filename).ok()

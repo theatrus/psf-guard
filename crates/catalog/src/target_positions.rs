@@ -348,7 +348,7 @@ fn open_read_only(path: &psf_guard_core::catalog::CatalogKey) -> rusqlite::Resul
 }
 
 /// The targets that have lights, in id order.
-fn targets_with_lights(conn: &Connection) -> rusqlite::Result<Vec<i32>> {
+fn targets_with_lights(conn: &Connection) -> rusqlite::Result<Vec<psf_stacking::ids::TargetId>> {
     let mut query = conn.prepare(
         "SELECT t.Id FROM target t
          WHERE EXISTS (SELECT 1 FROM acquiredimage a WHERE a.targetId = t.Id)
@@ -410,7 +410,7 @@ fn check<H: CatalogHost>(ctx: &dyn StackCatalog, job: &Job<H>, stop: &Stop) -> R
         if stop.requested() {
             return Err(Ended::Stopped);
         }
-        if let Some(preview) = measure_one(&conn, ctx, psf_stacking::ids::TargetId(target_id))? {
+        if let Some(preview) = measure_one(&conn, ctx, target_id)? {
             tally(&mut report, preview);
         }
         job.update(|status| status.done = done + 1);

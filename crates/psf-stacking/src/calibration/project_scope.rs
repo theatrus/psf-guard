@@ -587,8 +587,10 @@ mod tests {
         let mut both = vec![rig_a, rig_b];
         both.sort();
         assert_eq!(rigs, both, "both rigs, and not the third");
-        assert_eq!((scope.project_id, scope.lights, scope.unread),
-            (crate::ids::ProjectId(7), 2, 1));
+        assert_eq!(
+            (scope.project_id, scope.lights, scope.unread),
+            (crate::ids::ProjectId(7), 2, 1)
+        );
 
         // The scope narrows the browser's lists to exactly its sessions.
         let frames = browse::library_frames(&library.conn).unwrap();

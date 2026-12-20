@@ -104,7 +104,11 @@ fn header_analysis(
     stack: &StackImage,
     expected_target: Option<(f64, f64)>,
 ) -> Result<AstrometryAnalysis, String> {
-    let mut fresh = astrometry.analyze_image(psf_stacking::ids::ImageId(STACK_ID), &stack.path, expected_target)?;
+    let mut fresh = astrometry.analyze_image(
+        psf_stacking::ids::ImageId(STACK_ID),
+        &stack.path,
+        expected_target,
+    )?;
     fresh.solution = None;
     fresh.pointing = None;
     fresh.mode = None;
@@ -202,7 +206,12 @@ async fn astrometry<S: StackHost>(
             return Ok(cached);
         }
         let hint = solve_hint(&stack, reference.as_deref());
-        let analysis = astrometry.solve_stack(psf_stacking::ids::ImageId(STACK_ID), &stack.path, expected_target, hint)?;
+        let analysis = astrometry.solve_stack(
+            psf_stacking::ids::ImageId(STACK_ID),
+            &stack.path,
+            expected_target,
+            hint,
+        )?;
         if analysis
             .solve_attempt
             .as_ref()

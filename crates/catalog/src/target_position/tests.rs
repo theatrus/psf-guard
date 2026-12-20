@@ -44,9 +44,16 @@ fn dithered(center: SkyPosition, count: usize) -> Vec<FrameSolve> {
 #[test]
 fn the_frames_agree_on_their_center_and_leave_an_outlier_out() {
     let mut solves = dithered(FRAMES, 9);
-    solves.push(solve(psf_stacking::ids::ImageId(10), FRAMES.ra_deg + 1.0, FRAMES.dec_deg));
+    solves.push(solve(
+        psf_stacking::ids::ImageId(10),
+        FRAMES.ra_deg + 1.0,
+        FRAMES.dec_deg,
+    ));
     let found = agreement(&solves).unwrap();
-    assert_eq!(found.agreeing, (1..=9).map(psf_stacking::ids::ImageId).collect::<Vec<_>>());
+    assert_eq!(
+        found.agreeing,
+        (1..=9).map(psf_stacking::ids::ImageId).collect::<Vec<_>>()
+    );
     assert!(separation_arcsec(found.center, FRAMES) < 5.0, "{found:?}");
     assert!(found.spread_arcsec < 30.0, "{found:?}");
     assert_eq!(found.short_side_arcsec, SHORT_SIDE);
@@ -96,7 +103,14 @@ fn a_target_near_its_frames_is_already_there() {
         ra_deg: FRAMES.ra_deg + 20.0 / 3600.0,
         dec_deg: FRAMES.dec_deg,
     };
-    let preview = assess(psf_stacking::ids::TargetId(7), "M".into(), Some(near), 10, &dithered(FRAMES, 10), &[]);
+    let preview = assess(
+        psf_stacking::ids::TargetId(7),
+        "M".into(),
+        Some(near),
+        10,
+        &dithered(FRAMES, 10),
+        &[],
+    );
     assert_eq!(preview.status, RepairStatus::AlreadyThere);
 }
 
@@ -111,7 +125,14 @@ fn frames_that_point_at_several_places_name_no_center() {
         },
         5,
     ));
-    let preview = assess(psf_stacking::ids::TargetId(7), "M".into(), Some(MOUNT), 10, &solves, &[]);
+    let preview = assess(
+        psf_stacking::ids::TargetId(7),
+        "M".into(),
+        Some(MOUNT),
+        10,
+        &solves,
+        &[],
+    );
     assert_eq!(preview.status, RepairStatus::FramesDisagree);
     assert_eq!(preview.solved, 10);
 
@@ -124,14 +145,32 @@ fn frames_that_point_at_several_places_name_no_center() {
         },
         3,
     ));
-    let preview = assess(psf_stacking::ids::TargetId(7), "M".into(), Some(MOUNT), 10, &mostly, &[]);
+    let preview = assess(
+        psf_stacking::ids::TargetId(7),
+        "M".into(),
+        Some(MOUNT),
+        10,
+        &mostly,
+        &[],
+    );
     assert_eq!(preview.status, RepairStatus::FramesDisagree);
     assert_eq!(preview.agreeing, 7);
 }
 
 #[test]
 fn a_target_without_solves_cannot_be_measured() {
-    let preview = assess(psf_stacking::ids::TargetId(7), "M".into(), Some(MOUNT), 10, &[], &[psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3)]);
+    let preview = assess(
+        psf_stacking::ids::TargetId(7),
+        "M".into(),
+        Some(MOUNT),
+        10,
+        &[],
+        &[
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::ImageId(2),
+            psf_stacking::ids::ImageId(3),
+        ],
+    );
     assert_eq!(preview.status, RepairStatus::NoSolves);
     assert_eq!(preview.measured, None);
     assert_eq!(preview.move_arcsec, None);
@@ -158,8 +197,17 @@ fn catalog() -> Connection {
 }
 
 fn ready(conn: &Connection) -> TargetPositionPreview {
-    let (name, stored) = stored_target(conn, psf_stacking::ids::TargetId(7)).unwrap().unwrap();
-    assess(psf_stacking::ids::TargetId(7), name, stored, 4, &dithered(FRAMES, 4), &[psf_stacking::ids::ImageId(1)])
+    let (name, stored) = stored_target(conn, psf_stacking::ids::TargetId(7))
+        .unwrap()
+        .unwrap();
+    assess(
+        psf_stacking::ids::TargetId(7),
+        name,
+        stored,
+        4,
+        &dithered(FRAMES, 4),
+        &[psf_stacking::ids::ImageId(1)],
+    )
 }
 
 fn grades(conn: &Connection) -> Vec<(i32, i32, Option<String>)> {
@@ -192,7 +240,9 @@ fn a_move_corrects_the_target_and_returns_only_off_target_rejects_to_pending() {
     assert_eq!(returned_to_pending, 1);
     assert_eq!(after.off_target_rejects, 0);
 
-    let (_, stored) = stored_target(&conn, psf_stacking::ids::TargetId(7)).unwrap().unwrap();
+    let (_, stored) = stored_target(&conn, psf_stacking::ids::TargetId(7))
+        .unwrap()
+        .unwrap();
     assert!(
         separation_arcsec(stored.unwrap(), FRAMES) < 5.0,
         "{stored:?}"
@@ -211,12 +261,25 @@ fn a_move_corrects_the_target_and_returns_only_off_target_rejects_to_pending() {
 #[test]
 fn a_frame_rejected_as_off_target_that_points_elsewhere_keeps_its_reject() {
     let conn = catalog();
-    let (name, stored) = stored_target(&conn, psf_stacking::ids::TargetId(7)).unwrap().unwrap();
+    let (name, stored) = stored_target(&conn, psf_stacking::ids::TargetId(7))
+        .unwrap()
+        .unwrap();
     // Frame 1 really missed: its solve is a degree from the eight frames
     // that agree.
     let mut solves = dithered_from(2, FRAMES, 8);
-    solves.push(solve(psf_stacking::ids::ImageId(1), FRAMES.ra_deg + 1.0, FRAMES.dec_deg));
-    let preview = assess(psf_stacking::ids::TargetId(7), name, stored, 9, &solves, &[psf_stacking::ids::ImageId(1)]);
+    solves.push(solve(
+        psf_stacking::ids::ImageId(1),
+        FRAMES.ra_deg + 1.0,
+        FRAMES.dec_deg,
+    ));
+    let preview = assess(
+        psf_stacking::ids::TargetId(7),
+        name,
+        stored,
+        9,
+        &solves,
+        &[psf_stacking::ids::ImageId(1)],
+    );
     assert_eq!(preview.status, RepairStatus::Ready);
     assert_eq!(
         (preview.off_target_rejects, preview.off_target_kept),
@@ -255,7 +318,9 @@ fn a_move_from_an_out_of_date_preview_changes_nothing() {
         matches!(outcome, MoveOutcome::Changed { .. }),
         "{outcome:?}"
     );
-    let (_, stored) = stored_target(&conn, psf_stacking::ids::TargetId(7)).unwrap().unwrap();
+    let (_, stored) = stored_target(&conn, psf_stacking::ids::TargetId(7))
+        .unwrap()
+        .unwrap();
     assert!(separation_arcsec(stored.unwrap(), MOUNT) < 0.01);
     assert_eq!(grades(&conn)[0].1, 2);
 }
@@ -271,7 +336,9 @@ fn a_target_edited_while_its_solves_were_read_is_measured_again() {
     conn.execute("UPDATE target SET ra = 1.0 WHERE Id = 7", [])
         .unwrap();
     assert_eq!(apply(&conn, preview, &request).unwrap(), None);
-    let (_, stored) = stored_target(&conn, psf_stacking::ids::TargetId(7)).unwrap().unwrap();
+    let (_, stored) = stored_target(&conn, psf_stacking::ids::TargetId(7))
+        .unwrap()
+        .unwrap();
     assert_eq!(stored.unwrap().ra_deg, 15.0);
     assert_eq!(grades(&conn)[0].1, 2);
 }
@@ -279,8 +346,17 @@ fn a_target_edited_while_its_solves_were_read_is_measured_again() {
 #[test]
 fn a_target_already_at_its_frames_is_not_moved() {
     let conn = catalog();
-    let (name, _) = stored_target(&conn, psf_stacking::ids::TargetId(7)).unwrap().unwrap();
-    let preview = assess(psf_stacking::ids::TargetId(7), name, Some(FRAMES), 4, &dithered(FRAMES, 4), &[psf_stacking::ids::ImageId(1)]);
+    let (name, _) = stored_target(&conn, psf_stacking::ids::TargetId(7))
+        .unwrap()
+        .unwrap();
+    let preview = assess(
+        psf_stacking::ids::TargetId(7),
+        name,
+        Some(FRAMES),
+        4,
+        &dithered(FRAMES, 4),
+        &[psf_stacking::ids::ImageId(1)],
+    );
     let request = MoveRequest {
         from: preview.stored,
         to: preview.measured.unwrap(),
@@ -293,7 +369,12 @@ fn a_target_already_at_its_frames_is_not_moved() {
 }
 
 /// Persist a hinted pixel solve of `file` centered at `center`.
-fn persist_solve(cache: &Path, image_id: psf_stacking::ids::ImageId, file: &Path, center: SkyPosition) {
+fn persist_solve(
+    cache: &Path,
+    image_id: psf_stacking::ids::ImageId,
+    file: &Path,
+    center: SkyPosition,
+) {
     use psf_guard_quality::astrometry::*;
     let analysis = AstrometryAnalysis {
         camera: None,
@@ -376,7 +457,15 @@ fn the_preview_counts_only_current_solves_of_each_frames_own_file() {
     frame(4);
 
     let evidence = AstrometryEvidenceCache::new();
-    let shown = preview(&conn, &cache, &[], &evidence, psf_stacking::ids::TargetId(7)).unwrap().unwrap();
+    let shown = preview(
+        &conn,
+        &cache,
+        &[],
+        &evidence,
+        psf_stacking::ids::TargetId(7),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(shown.target_name, "Medusa Nebula");
     assert_eq!((shown.frames, shown.solved, shown.agreeing), (4, 2, 2));
     assert_eq!(shown.status, RepairStatus::Ready);
@@ -384,5 +473,15 @@ fn the_preview_counts_only_current_solves_of_each_frames_own_file() {
     assert!(separation_arcsec(shown.measured.unwrap(), FRAMES) < 1.0);
     assert!((shown.short_side_arcsec.unwrap() - 904.0).abs() < 1e-6);
 
-    assert_eq!(preview(&conn, &cache, &[], &evidence, psf_stacking::ids::TargetId(99)).unwrap(), None);
+    assert_eq!(
+        preview(
+            &conn,
+            &cache,
+            &[],
+            &evidence,
+            psf_stacking::ids::TargetId(99)
+        )
+        .unwrap(),
+        None
+    );
 }

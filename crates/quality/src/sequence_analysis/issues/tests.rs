@@ -19,14 +19,16 @@ fn zero_satellite_scale_suppresses_the_reject_recommendation() {
         ..Default::default()
     });
 
-    let default_run = &analyzer_for(1.0).analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[3];
+    let default_run =
+        &analyzer_for(1.0).analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[3];
     assert!(
         default_run.regrade_reason.is_some(),
         "default scale keeps the recommendation"
     );
     assert!(default_run.quality_score <= 0.35);
 
-    let ignored = &analyzer_for(0.0).analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[3];
+    let ignored =
+        &analyzer_for(0.0).analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[3];
     assert!(
         ignored.regrade_reason.is_none(),
         "scale 0 must not recommend rejecting on ignored evidence"
@@ -40,7 +42,8 @@ fn zero_satellite_scale_suppresses_the_reject_recommendation() {
     // An out-of-range scale is brought into range once, up front, so the
     // score arithmetic and the ignore gate agree. A raw -1 used to leave
     // the score untouched while still writing the reject reason.
-    let negative = &analyzer_for(-1.0).analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[3];
+    let negative =
+        &analyzer_for(-1.0).analyze(&images, psf_stacking::ids::TargetId(1), "t", "L")[0].images[3];
     assert!(
         negative.regrade_reason.is_none(),
         "a negative scale is scale 0 everywhere, gate included"
@@ -309,7 +312,12 @@ fn solved_extended_emission_explains_static_glow_and_background_rank() {
         })
         .collect();
 
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "California Nebula", "HA")[0];
+    let sequence = &analyzer.analyze(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "California Nebula",
+        "HA",
+    )[0];
     for result in &sequence.images {
         assert_eq!(result.category, None, "unexpected: {:?}", result.details);
         assert!(result.normalized_metrics.background.is_none());
@@ -321,7 +329,12 @@ fn solved_extended_emission_explains_static_glow_and_background_rank() {
     // matched-star dimming still identifies the real loss of signal.
     images[3].background = Some(350.0);
     images[3].transparency = Some(0.70);
-    let sequence = &analyzer.analyze(&images, psf_stacking::ids::TargetId(1), "California Nebula", "HA")[0];
+    let sequence = &analyzer.analyze(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "California Nebula",
+        "HA",
+    )[0];
     assert_eq!(
         sequence.images[3].category,
         Some(IssueCategory::LikelyClouds)
@@ -479,8 +492,12 @@ fn pixel_aligned_high_satellite_risk_recommends_reviewed_rejection() {
         association: "predicted_with_pixel_alignment".into(),
     });
 
-    let result =
-        SequenceAnalyzer::new(SequenceAnalyzerConfig::default()).analyze(&images, psf_stacking::ids::TargetId(1), "target", "L");
+    let result = SequenceAnalyzer::new(SequenceAnalyzerConfig::default()).analyze(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "target",
+        "L",
+    );
     let affected = result
         .iter()
         .flat_map(|sequence| &sequence.images)
@@ -530,8 +547,12 @@ fn prediction_without_pixel_match_does_not_warn_or_change_score() {
         association: "predicted_pixel_checked".into(),
     });
 
-    let result =
-        SequenceAnalyzer::new(SequenceAnalyzerConfig::default()).analyze(&images, psf_stacking::ids::TargetId(1), "target", "L");
+    let result = SequenceAnalyzer::new(SequenceAnalyzerConfig::default()).analyze(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "target",
+        "L",
+    );
     let affected = result[0]
         .images
         .iter()
@@ -565,8 +586,12 @@ fn high_satellite_prediction_without_pixel_alignment_does_not_regrade() {
         association: "predicted_pixel_checked".into(),
     });
 
-    let result =
-        SequenceAnalyzer::new(SequenceAnalyzerConfig::default()).analyze(&images, psf_stacking::ids::TargetId(1), "target", "L");
+    let result = SequenceAnalyzer::new(SequenceAnalyzerConfig::default()).analyze(
+        &images,
+        psf_stacking::ids::TargetId(1),
+        "target",
+        "L",
+    );
     let affected = result[0]
         .images
         .iter()

@@ -41,8 +41,10 @@ pub async fn get_projects_overview(
         let cache = ctx.files().file_check_cache.read().unwrap();
         cache.projects_with_files.clone()
     };
-    let mut recent_images_by_project: HashMap<psf_stacking::ids::ProjectId, Vec<psf_stacking::models::RecentImageSummary>> =
-        HashMap::new();
+    let mut recent_images_by_project: HashMap<
+        psf_stacking::ids::ProjectId,
+        Vec<psf_stacking::models::RecentImageSummary>,
+    > = HashMap::new();
     for image in db
         .get_recent_images_by_project(RECENT_IMAGES_PER_PROJECT)
         .map_err(AppError::db)?
@@ -133,9 +135,7 @@ pub async fn get_projects_overview(
             recent_images: recent_images_by_project
                 .remove(&project.id)
                 .unwrap_or_default(),
-            flats_handling: scheduling_flags
-                .get(&project.id)
-                .map_or(0, |flags| flags.0),
+            flats_handling: scheduling_flags.get(&project.id).map_or(0, |flags| flags.0),
             smart_exposure_order: scheduling_flags
                 .get(&project.id)
                 .is_some_and(|flags| flags.1),
@@ -175,9 +175,7 @@ pub async fn get_targets_overview(
     let mut response = Vec::new();
 
     for target_data in targets_data {
-        let (earliest, latest) = spans
-            .remove(&target_data.target.id)
-            .unwrap_or((None, None));
+        let (earliest, latest) = spans.remove(&target_data.target.id).unwrap_or((None, None));
         let filters = filters_by_target
             .remove(&target_data.target.id)
             .unwrap_or_default();

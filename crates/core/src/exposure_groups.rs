@@ -180,7 +180,10 @@ impl CatalogRevision {
 
 #[derive(Default)]
 pub struct ProjectExposureGroupsCache {
-    entries: HashMap<(psf_stacking::ids::ProjectId, bool), (CatalogRevision, Arc<ProjectExposureGroups>)>,
+    entries: HashMap<
+        (psf_stacking::ids::ProjectId, bool),
+        (CatalogRevision, Arc<ProjectExposureGroups>),
+    >,
     /// Where the catalog's nights split
     /// ([`cached_night_boundary`]), as of a revision.
     pub night_boundary: Option<(CatalogRevision, i64)>,
@@ -244,7 +247,10 @@ pub fn cached_groups(
     Ok(groups)
 }
 
-fn project_key(conn: &Connection, project_id: psf_stacking::ids::ProjectId) -> Result<String, AppError> {
+fn project_key(
+    conn: &Connection,
+    project_id: psf_stacking::ids::ProjectId,
+) -> Result<String, AppError> {
     let mut statement = conn
         .prepare("PRAGMA table_info(project)")
         .map_err(AppError::db)?;
@@ -524,7 +530,10 @@ fn load_groups(
         for row in rows {
             let (id, target, filter, metadata) = row.map_err(AppError::db)?;
             streams
-                .entry((psf_stacking::ids::StackTarget::new(project_id, target, mosaic), filter))
+                .entry((
+                    psf_stacking::ids::StackTarget::new(project_id, target, mosaic),
+                    filter,
+                ))
                 .or_default()
                 .push((
                     id,
@@ -655,7 +664,11 @@ mod tests {
         assert_eq!(before.process_folder.as_deref(), Some("iris"));
 
         save_settings(&mut conn, psf_stacking::ids::ProjectId(1), unsplit()).unwrap();
-        assert!(!load_settings(&conn, psf_stacking::ids::ProjectId(1)).unwrap().split_exposure_groups);
+        assert!(
+            !load_settings(&conn, psf_stacking::ids::ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
         // Remembering a folder later does not undo the choice.
         remember_process_folder(&mut conn, psf_stacking::ids::ProjectId(1), "iris-v2").unwrap();
         let after = load_settings(&conn, psf_stacking::ids::ProjectId(1)).unwrap();
@@ -687,13 +700,30 @@ mod tests {
         let conn = fixture();
         let panels = load_groups(&conn, psf_stacking::ids::ProjectId(1), false).unwrap();
         let mosaic = load_groups(&conn, psf_stacking::ids::ProjectId(1), true).unwrap();
-        assert_ne!(panels.by_image[&psf_stacking::ids::ImageId(1)].key, panels.by_image[&psf_stacking::ids::ImageId(8)].key);
-        assert_eq!(mosaic.by_image[&psf_stacking::ids::ImageId(1)].key, mosaic.by_image[&psf_stacking::ids::ImageId(8)].key);
-        assert_ne!(mosaic.by_image[&psf_stacking::ids::ImageId(1)].key, mosaic.by_image[&psf_stacking::ids::ImageId(5)].key);
-        assert_ne!(mosaic.by_image[&psf_stacking::ids::ImageId(1)].key, mosaic.by_image[&psf_stacking::ids::ImageId(9)].key);
-        assert_eq!(mosaic.by_image[&psf_stacking::ids::ImageId(1)].min_seconds, Some(10.0));
+        assert_ne!(
+            panels.by_image[&psf_stacking::ids::ImageId(1)].key,
+            panels.by_image[&psf_stacking::ids::ImageId(8)].key
+        );
         assert_eq!(
-            load_groups(&conn, psf_stacking::ids::ProjectId(1), false).unwrap().by_image,
+            mosaic.by_image[&psf_stacking::ids::ImageId(1)].key,
+            mosaic.by_image[&psf_stacking::ids::ImageId(8)].key
+        );
+        assert_ne!(
+            mosaic.by_image[&psf_stacking::ids::ImageId(1)].key,
+            mosaic.by_image[&psf_stacking::ids::ImageId(5)].key
+        );
+        assert_ne!(
+            mosaic.by_image[&psf_stacking::ids::ImageId(1)].key,
+            mosaic.by_image[&psf_stacking::ids::ImageId(9)].key
+        );
+        assert_eq!(
+            mosaic.by_image[&psf_stacking::ids::ImageId(1)].min_seconds,
+            Some(10.0)
+        );
+        assert_eq!(
+            load_groups(&conn, psf_stacking::ids::ProjectId(1), false)
+                .unwrap()
+                .by_image,
             panels.by_image
         );
     }
@@ -711,7 +741,8 @@ mod tests {
         let before = load_settings(&conn, psf_stacking::ids::ProjectId(1)).unwrap();
         assert!(before.split_exposure_groups);
         assert_eq!(before.process_folder, None);
-        remember_process_folder(&mut conn, psf_stacking::ids::ProjectId(1), "2026-iris-v1").unwrap();
+        remember_process_folder(&mut conn, psf_stacking::ids::ProjectId(1), "2026-iris-v1")
+            .unwrap();
         let after = load_settings(&conn, psf_stacking::ids::ProjectId(1)).unwrap();
         assert!(after.split_exposure_groups);
         assert_eq!(after.process_folder.as_deref(), Some("2026-iris-v1"));
@@ -737,14 +768,18 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 0);
-        assert!(matches!(load_settings(&conn, psf_stacking::ids::ProjectId(999)), Err(AppError::NotFound)));
+        assert!(matches!(
+            load_settings(&conn, psf_stacking::ids::ProjectId(999)),
+            Err(AppError::NotFound)
+        ));
     }
 
     #[test]
     fn cached_groups_reuse_maps_and_refresh_after_local_changes() {
         let cache = Mutex::default();
         let mut conn = fixture();
-        let disabled = cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap();
+        let disabled =
+            cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap();
         assert!(Arc::ptr_eq(
             &disabled,
             &cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap()
@@ -760,7 +795,10 @@ mod tests {
         .unwrap();
         let first = cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap();
         assert!(!Arc::ptr_eq(&disabled, &first));
-        assert_eq!(first.by_image[&psf_stacking::ids::ImageId(5)].min_seconds, Some(300.0));
+        assert_eq!(
+            first.by_image[&psf_stacking::ids::ImageId(5)].min_seconds,
+            Some(300.0)
+        );
         assert!(Arc::ptr_eq(
             &first,
             &cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap()
@@ -770,14 +808,20 @@ mod tests {
             [],
         )
         .unwrap();
-        let updated = cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap();
+        let updated =
+            cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap();
         assert!(!Arc::ptr_eq(&first, &updated));
-        assert_eq!(updated.by_image[&psf_stacking::ids::ImageId(5)].min_seconds, Some(600.0));
+        assert_eq!(
+            updated.by_image[&psf_stacking::ids::ImageId(5)].min_seconds,
+            Some(600.0)
+        );
         save_settings(&mut conn, psf_stacking::ids::ProjectId(1), unsplit()).unwrap();
-        assert!(cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1))
-            .unwrap()
-            .by_image
-            .is_empty());
+        assert!(
+            cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1))
+                .unwrap()
+                .by_image
+                .is_empty()
+        );
     }
 
     #[test]
@@ -807,9 +851,13 @@ mod tests {
                 [],
             )
             .unwrap();
-        let updated = cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap();
+        let updated =
+            cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap();
         assert!(!Arc::ptr_eq(&first, &updated));
-        assert_eq!(updated.by_image[&psf_stacking::ids::ImageId(1)].min_seconds, Some(300.0));
+        assert_eq!(
+            updated.by_image[&psf_stacking::ids::ImageId(1)].min_seconds,
+            Some(300.0)
+        );
         assert!(Arc::ptr_eq(
             &updated,
             &cached_project_groups(&cache, &conn, psf_stacking::ids::ProjectId(1)).unwrap()
@@ -828,15 +876,38 @@ mod tests {
             },
         )
         .unwrap();
-        let groups = load_project_groups(&conn, psf_stacking::ids::ProjectId(1)).unwrap().by_image;
-        assert_eq!(groups[&psf_stacking::ids::ImageId(1)], groups[&psf_stacking::ids::ImageId(2)]);
-        assert_eq!(groups[&psf_stacking::ids::ImageId(1)], groups[&psf_stacking::ids::ImageId(3)]);
-        assert_ne!(groups[&psf_stacking::ids::ImageId(1)].key, groups[&psf_stacking::ids::ImageId(4)].key);
-        assert_ne!(groups[&psf_stacking::ids::ImageId(4)].key, groups[&psf_stacking::ids::ImageId(5)].key);
+        let groups = load_project_groups(&conn, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .by_image;
+        assert_eq!(
+            groups[&psf_stacking::ids::ImageId(1)],
+            groups[&psf_stacking::ids::ImageId(2)]
+        );
+        assert_eq!(
+            groups[&psf_stacking::ids::ImageId(1)],
+            groups[&psf_stacking::ids::ImageId(3)]
+        );
+        assert_ne!(
+            groups[&psf_stacking::ids::ImageId(1)].key,
+            groups[&psf_stacking::ids::ImageId(4)].key
+        );
+        assert_ne!(
+            groups[&psf_stacking::ids::ImageId(4)].key,
+            groups[&psf_stacking::ids::ImageId(5)].key
+        );
         assert_eq!(groups[&psf_stacking::ids::ImageId(6)].key, "unknown");
-        assert_eq!(groups[&psf_stacking::ids::ImageId(6)], groups[&psf_stacking::ids::ImageId(7)]);
-        assert_eq!(groups[&psf_stacking::ids::ImageId(8)].min_seconds, Some(12.0));
-        assert_eq!(groups[&psf_stacking::ids::ImageId(9)].min_seconds, Some(12.0));
+        assert_eq!(
+            groups[&psf_stacking::ids::ImageId(6)],
+            groups[&psf_stacking::ids::ImageId(7)]
+        );
+        assert_eq!(
+            groups[&psf_stacking::ids::ImageId(8)].min_seconds,
+            Some(12.0)
+        );
+        assert_eq!(
+            groups[&psf_stacking::ids::ImageId(9)].min_seconds,
+            Some(12.0)
+        );
         assert!(!groups.contains_key(&psf_stacking::ids::ImageId(10)));
         // Project two made no choice, so it follows the default and groups.
         assert!(load_project_groups(&conn, psf_stacking::ids::ProjectId(2))
@@ -844,7 +915,10 @@ mod tests {
             .by_image
             .contains_key(&psf_stacking::ids::ImageId(10)));
         save_settings(&mut conn, psf_stacking::ids::ProjectId(1), unsplit()).unwrap();
-        assert!(load_project_groups(&conn, psf_stacking::ids::ProjectId(1)).unwrap().by_image.is_empty());
+        assert!(load_project_groups(&conn, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .by_image
+            .is_empty());
     }
 
     #[test]
@@ -859,9 +933,18 @@ mod tests {
             ],
             &mut groups,
         );
-        assert_ne!(groups[&psf_stacking::ids::ImageId(1)].key, groups[&psf_stacking::ids::ImageId(2)].key);
-        assert_eq!(groups[&psf_stacking::ids::ImageId(2)].key, groups[&psf_stacking::ids::ImageId(3)].key);
-        assert_ne!(groups[&psf_stacking::ids::ImageId(3)].key, groups[&psf_stacking::ids::ImageId(4)].key);
+        assert_ne!(
+            groups[&psf_stacking::ids::ImageId(1)].key,
+            groups[&psf_stacking::ids::ImageId(2)].key
+        );
+        assert_eq!(
+            groups[&psf_stacking::ids::ImageId(2)].key,
+            groups[&psf_stacking::ids::ImageId(3)].key
+        );
+        assert_ne!(
+            groups[&psf_stacking::ids::ImageId(3)].key,
+            groups[&psf_stacking::ids::ImageId(4)].key
+        );
     }
 
     #[test]
@@ -869,7 +952,11 @@ mod tests {
         let mut first = HashMap::new();
         let mut second = HashMap::new();
         assign_stream(
-            &mut [(psf_stacking::ids::ImageId(2), Some(300.0)), (psf_stacking::ids::ImageId(1), Some(10.0)), (psf_stacking::ids::ImageId(3), Some(11.0))],
+            &mut [
+                (psf_stacking::ids::ImageId(2), Some(300.0)),
+                (psf_stacking::ids::ImageId(1), Some(10.0)),
+                (psf_stacking::ids::ImageId(3), Some(11.0)),
+            ],
             &mut first,
         );
         assign_stream(
@@ -892,10 +979,18 @@ mod tests {
         save_settings(&mut conn, psf_stacking::ids::ProjectId(1), unsplit()).unwrap();
         conn.execute("UPDATE project SET Id=3 WHERE Id=1", [])
             .unwrap();
-        assert!(!load_settings(&conn, psf_stacking::ids::ProjectId(3)).unwrap().split_exposure_groups);
+        assert!(
+            !load_settings(&conn, psf_stacking::ids::ProjectId(3))
+                .unwrap()
+                .split_exposure_groups
+        );
         conn.execute("INSERT INTO project VALUES(1,'replacement')", [])
             .unwrap();
-        assert!(load_settings(&conn, psf_stacking::ids::ProjectId(1)).unwrap().split_exposure_groups);
+        assert!(
+            load_settings(&conn, psf_stacking::ids::ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
     }
 
     #[test]
@@ -903,7 +998,11 @@ mod tests {
         let mut before = HashMap::new();
         let mut after = HashMap::new();
         assign_stream(
-            &mut [(psf_stacking::ids::ImageId(1), Some(30.0)), (psf_stacking::ids::ImageId(2), Some(30.1)), (psf_stacking::ids::ImageId(3), Some(300.0))],
+            &mut [
+                (psf_stacking::ids::ImageId(1), Some(30.0)),
+                (psf_stacking::ids::ImageId(2), Some(30.1)),
+                (psf_stacking::ids::ImageId(3), Some(300.0)),
+            ],
             &mut before,
         );
         assign_stream(
@@ -919,8 +1018,14 @@ mod tests {
         for id in [1, 2, 3].map(psf_stacking::ids::ImageId) {
             assert_eq!(before[&id].key, after[&id].key);
         }
-        assert_eq!(after[&psf_stacking::ids::ImageId(1)].min_seconds, Some(29.9));
-        assert_eq!(after[&psf_stacking::ids::ImageId(3)].min_seconds, Some(299.9));
+        assert_eq!(
+            after[&psf_stacking::ids::ImageId(1)].min_seconds,
+            Some(29.9)
+        );
+        assert_eq!(
+            after[&psf_stacking::ids::ImageId(3)].min_seconds,
+            Some(299.9)
+        );
     }
 
     #[test]
@@ -939,7 +1044,11 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(load_settings(&conn, psf_stacking::ids::ProjectId(1)).unwrap().split_exposure_groups);
+        assert!(
+            load_settings(&conn, psf_stacking::ids::ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
     }
 
     #[test]
@@ -948,8 +1057,16 @@ mod tests {
         conn.execute("UPDATE project SET guid='project-one' WHERE Id=2", [])
             .unwrap();
         save_settings(&mut conn, psf_stacking::ids::ProjectId(1), unsplit()).unwrap();
-        assert!(!load_settings(&conn, psf_stacking::ids::ProjectId(1)).unwrap().split_exposure_groups);
-        assert!(load_settings(&conn, psf_stacking::ids::ProjectId(2)).unwrap().split_exposure_groups);
+        assert!(
+            !load_settings(&conn, psf_stacking::ids::ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
+        assert!(
+            load_settings(&conn, psf_stacking::ids::ProjectId(2))
+                .unwrap()
+                .split_exposure_groups
+        );
     }
 
     #[test]
@@ -971,8 +1088,15 @@ mod tests {
         }
         let conn =
             Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        assert!(load_settings(&conn, psf_stacking::ids::ProjectId(1)).unwrap().split_exposure_groups);
-        assert!(matches!(load_settings(&conn, psf_stacking::ids::ProjectId(999)), Err(AppError::NotFound)));
+        assert!(
+            load_settings(&conn, psf_stacking::ids::ProjectId(1))
+                .unwrap()
+                .split_exposure_groups
+        );
+        assert!(matches!(
+            load_settings(&conn, psf_stacking::ids::ProjectId(999)),
+            Err(AppError::NotFound)
+        ));
     }
 
     #[test]

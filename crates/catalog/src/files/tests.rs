@@ -14,13 +14,22 @@ fn delayed_arrival_probe_backs_off_expires_and_requires_stability() {
         acquired_date: Some(12_345),
     }]);
 
-    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::Probe);
-    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::Wait);
+    assert_eq!(
+        files.delayed_file_probe(ImageId(500)),
+        DelayedFileProbe::Probe
+    );
+    assert_eq!(
+        files.delayed_file_probe(ImageId(500)),
+        DelayedFileProbe::Wait
+    );
     {
         let mut pending = files.delayed_remote_images.lock().unwrap();
         pending.get_mut(&ImageId(500)).unwrap().next_probe_at = Instant::now();
     }
-    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::Probe);
+    assert_eq!(
+        files.delayed_file_probe(ImageId(500)),
+        DelayedFileProbe::Probe
+    );
 
     let source = tmp.path().join("arriving.fits");
     std::fs::write(&source, b"first observation").unwrap();
@@ -36,7 +45,10 @@ fn delayed_arrival_probe_backs_off_expires_and_requires_stability() {
         .get_mut(&ImageId(500))
         .unwrap()
         .expires_at = Instant::now();
-    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::NotPending);
+    assert_eq!(
+        files.delayed_file_probe(ImageId(500)),
+        DelayedFileProbe::NotPending
+    );
     assert!(files.requires_delayed_file_identity(ImageId(500)));
     assert!(files.delayed_source_is_stable(ImageId(500), &source));
     assert!(files.requires_delayed_file_identity(ImageId(500)));
@@ -90,7 +102,10 @@ fn delayed_completion_does_not_remove_a_concurrently_reregistered_arrival() {
 
     files.register_remote_image_arrivals(&changed);
     assert!(!files.complete_delayed_file_probe(ImageId(500), &source));
-    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::Probe);
+    assert_eq!(
+        files.delayed_file_probe(ImageId(500)),
+        DelayedFileProbe::Probe
+    );
 }
 
 #[test]
@@ -110,7 +125,10 @@ fn delayed_completion_stops_polling_but_retains_identity_marker() {
     assert!(files.delayed_source_is_stable(ImageId(500), &source));
 
     assert!(files.complete_delayed_file_probe(ImageId(500), &source));
-    assert_eq!(files.delayed_file_probe(ImageId(500)), DelayedFileProbe::NotPending);
+    assert_eq!(
+        files.delayed_file_probe(ImageId(500)),
+        DelayedFileProbe::NotPending
+    );
     assert!(files.requires_delayed_file_identity(ImageId(500)));
 }
 
@@ -157,7 +175,10 @@ fn cache_publication_keeps_live_late_additions_only() {
 
     let file_cache = RwLock::new(FileCheckCache::new());
     let file_additions = RwLock::new(HashMap::from([(
-        (psf_stacking::ids::ProjectId(7), psf_stacking::ids::TargetId(3)),
+        (
+            psf_stacking::ids::ProjectId(7),
+            psf_stacking::ids::TargetId(3),
+        ),
         FileCheckAddition {
             has_files: true,
             latest_image_date: Some(99),
@@ -172,9 +193,24 @@ fn cache_publication_keeps_live_late_additions_only() {
         0,
     );
     let file_cache = file_cache.read().unwrap();
-    assert_eq!(file_cache.projects_with_files.get(&psf_stacking::ids::ProjectId(7)), Some(&true));
-    assert_eq!(file_cache.targets_with_files.get(&psf_stacking::ids::TargetId(3)), Some(&true));
-    assert_eq!(file_cache.project_latest_image_dates.get(&psf_stacking::ids::ProjectId(7)), Some(&99));
+    assert_eq!(
+        file_cache
+            .projects_with_files
+            .get(&psf_stacking::ids::ProjectId(7)),
+        Some(&true)
+    );
+    assert_eq!(
+        file_cache
+            .targets_with_files
+            .get(&psf_stacking::ids::TargetId(3)),
+        Some(&true)
+    );
+    assert_eq!(
+        file_cache
+            .project_latest_image_dates
+            .get(&psf_stacking::ids::ProjectId(7)),
+        Some(&99)
+    );
 }
 
 #[test]

@@ -367,12 +367,11 @@ pub fn source_generation(
     store: &RwLock<SpatialMetricsStore>,
     image_id: psf_stacking::ids::ImageId,
 ) -> u64 {
-    let image_id = image_id.get();
     store
         .read()
         .unwrap()
         .source_generations
-        .get(&psf_stacking::ids::ImageId(image_id))
+        .get(&image_id)
         .copied()
         .unwrap_or(0)
 }
@@ -656,7 +655,10 @@ impl StoredSpatialMetrics {
 pub fn record_zero_points(
     store: &RwLock<SpatialMetricsStore>,
     cache_dir: &Path,
-    attempts: &[(psf_stacking::ids::ImageId, Option<crate::zero_point::ZeroPoint>)],
+    attempts: &[(
+        psf_stacking::ids::ImageId,
+        Option<crate::zero_point::ZeroPoint>,
+    )],
 ) {
     if attempts.is_empty() {
         return;
@@ -1470,8 +1472,11 @@ mod tests {
         frame.dead_cell_fraction = Some(1.0);
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.68}"#;
-        let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
+        let mut metrics = crate::sequence_analysis::extract_metrics_from_metadata(
+            psf_stacking::ids::ImageId(1),
+            metadata,
+            None,
+        );
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1512,8 +1517,11 @@ mod tests {
         ));
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.68}"#;
-        let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
+        let mut metrics = crate::sequence_analysis::extract_metrics_from_metadata(
+            psf_stacking::ids::ImageId(1),
+            metadata,
+            None,
+        );
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1667,8 +1675,11 @@ mod tests {
         frame.avg_hfr = 2.1;
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.98,"FWHM":3.4}"#;
-        let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
+        let mut metrics = crate::sequence_analysis::extract_metrics_from_metadata(
+            psf_stacking::ids::ImageId(1),
+            metadata,
+            None,
+        );
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1684,8 +1695,11 @@ mod tests {
         // Without Hocus Focus's FWHM, Auto would measure with N.I.N.A.'s
         // detector: the stored stars are not compared.
         let metadata = r#"{"FileName":"light.fits","DetectedStars":416,"HFR":1.98,"FWHM":"NaN"}"#;
-        let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
+        let mut metrics = crate::sequence_analysis::extract_metrics_from_metadata(
+            psf_stacking::ids::ImageId(1),
+            metadata,
+            None,
+        );
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
         assert_eq!(metrics.scan_stars, None);
     }
@@ -1699,8 +1713,11 @@ mod tests {
         frame.avg_hfr = 3.2;
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":260,"HFR":1.9}"#;
-        let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
+        let mut metrics = crate::sequence_analysis::extract_metrics_from_metadata(
+            psf_stacking::ids::ImageId(1),
+            metadata,
+            None,
+        );
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1722,8 +1739,11 @@ mod tests {
         frame.star_count = 450;
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"light.fits","DetectedStars":0}"#;
-        let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(1), metadata, None);
+        let mut metrics = crate::sequence_analysis::extract_metrics_from_metadata(
+            psf_stacking::ids::ImageId(1),
+            metadata,
+            None,
+        );
 
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
 
@@ -1774,8 +1794,11 @@ mod tests {
         });
         let store = std::sync::Arc::new(store_with(vec![frame]));
         let metadata = r#"{"FileName":"C:\\data\\light.fits"}"#;
-        let mut metrics =
-            crate::sequence_analysis::extract_metrics_from_metadata(psf_stacking::ids::ImageId(7), metadata, None);
+        let mut metrics = crate::sequence_analysis::extract_metrics_from_metadata(
+            psf_stacking::ids::ImageId(7),
+            metadata,
+            None,
+        );
         assert_eq!(metrics.snr, None);
         crate::quality_merge::merge_spatial_metrics(&mut metrics, &store, metadata, None);
         assert_eq!(metrics.snr, Some(1.0e7));
@@ -1803,7 +1826,11 @@ mod tests {
         assert!(frame.wants_zero_point());
         let store = store_with(vec![frame]);
         let cache = tempfile::tempdir().unwrap();
-        record_zero_points(&store, cache.path(), &[(psf_stacking::ids::ImageId(1), None)]);
+        record_zero_points(
+            &store,
+            cache.path(),
+            &[(psf_stacking::ids::ImageId(1), None)],
+        );
         let after = store.read().unwrap().metrics[&psf_stacking::ids::ImageId(1)].clone();
         assert!(!after.wants_zero_point(), "a failed attempt is remembered");
         assert_eq!(after.zero_point, None);
@@ -1868,11 +1895,27 @@ mod tests {
         dimensions_only.height = 4176;
         let store = store_with(vec![legacy, current, dimensions_only]);
 
-        assert!(valid_quality_entry(&store, psf_stacking::ids::ImageId(1), "legacy.fits", FwhmEvidence::Absent).is_none());
-        assert!(valid_quality_entry(&store, psf_stacking::ids::ImageId(2), "current.fits", FwhmEvidence::Absent).is_some());
-        assert!(
-            valid_quality_entry(&store, psf_stacking::ids::ImageId(3), "dimensions-only.fits", FwhmEvidence::Absent).is_none()
-        );
+        assert!(valid_quality_entry(
+            &store,
+            psf_stacking::ids::ImageId(1),
+            "legacy.fits",
+            FwhmEvidence::Absent
+        )
+        .is_none());
+        assert!(valid_quality_entry(
+            &store,
+            psf_stacking::ids::ImageId(2),
+            "current.fits",
+            FwhmEvidence::Absent
+        )
+        .is_some());
+        assert!(valid_quality_entry(
+            &store,
+            psf_stacking::ids::ImageId(3),
+            "dimensions-only.fits",
+            FwhmEvidence::Absent
+        )
+        .is_none());
     }
 
     #[test]
@@ -1886,7 +1929,13 @@ mod tests {
         old.bg_cell_medians = vec![1000.0; 48];
 
         let store = store_with(vec![old]);
-        assert!(valid_quality_entry(&store, psf_stacking::ids::ImageId(1), "old.fits", FwhmEvidence::Absent).is_none());
+        assert!(valid_quality_entry(
+            &store,
+            psf_stacking::ids::ImageId(1),
+            "old.fits",
+            FwhmEvidence::Absent
+        )
+        .is_none());
     }
 
     #[test]
@@ -1898,7 +1947,10 @@ mod tests {
         assert_eq!(progress.stage, STAGE_PREPARING);
         // Another queued scan leaves the first one's progress alone.
         mark_preparing(&store, psf_stacking::ids::TargetId(6), None, true);
-        assert_eq!(progress_snapshot(&store).0.target_id, Some(psf_stacking::ids::TargetId(5)));
+        assert_eq!(
+            progress_snapshot(&store).0.target_id,
+            Some(psf_stacking::ids::TargetId(5))
+        );
         begin_scan(&store, psf_stacking::ids::TargetId(5), None, 10, 2, false);
         let (progress, _) = progress_snapshot(&store);
         assert_eq!(progress.stage, "spatial");
@@ -2000,7 +2052,10 @@ mod tests {
     #[test]
     fn persistence_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let store = store_with(vec![entry(psf_stacking::ids::ImageId(1), "a.fits"), entry(psf_stacking::ids::ImageId(2), "b.fits")]);
+        let store = store_with(vec![
+            entry(psf_stacking::ids::ImageId(1), "a.fits"),
+            entry(psf_stacking::ids::ImageId(2), "b.fits"),
+        ]);
         persist(&store, dir.path());
 
         let fresh = RwLock::new(SpatialMetricsStore::default());
@@ -2032,8 +2087,16 @@ mod tests {
             fwhm: FwhmEvidence::Absent,
         };
 
-        assert!(invalidate_image_source(&store, directory.path(), psf_stacking::ids::ImageId(7)));
-        assert!(!store.read().unwrap().metrics.contains_key(&psf_stacking::ids::ImageId(7)));
+        assert!(invalidate_image_source(
+            &store,
+            directory.path(),
+            psf_stacking::ids::ImageId(7)
+        ));
+        assert!(!store
+            .read()
+            .unwrap()
+            .metrics
+            .contains_key(&psf_stacking::ids::ImageId(7)));
         assert!(!record_scan_entry_if_current(
             &store,
             &item,
@@ -2067,6 +2130,10 @@ mod tests {
         persist(&store, directory.path());
         let restarted = RwLock::new(SpatialMetricsStore::default());
         ensure_loaded(&restarted, directory.path());
-        assert!(restarted.read().unwrap().metrics.contains_key(&psf_stacking::ids::ImageId(7)));
+        assert!(restarted
+            .read()
+            .unwrap()
+            .metrics
+            .contains_key(&psf_stacking::ids::ImageId(7)));
     }
 }

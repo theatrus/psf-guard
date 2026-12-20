@@ -123,10 +123,7 @@ pub fn outputs(
 ) -> Result<Outputs, Failure> {
     let rows = rows(catalog, import, selection)?;
     let image = &rows.first().ok_or_else(invalid)?.1 .0;
-    let ids = rows
-        .iter()
-        .map(|(_, r)| r.0.id)
-        .collect::<BTreeSet<_>>();
+    let ids = rows.iter().map(|(_, r)| r.0.id).collect::<BTreeSet<_>>();
     let entries = catalog.contribution_outputs(image.project_id, image.target_id);
     let outputs = entries
         .into_iter()

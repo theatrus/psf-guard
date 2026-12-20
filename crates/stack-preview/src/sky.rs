@@ -15,7 +15,9 @@ type Ranked<R> = HashMap<psf_stacking::ids::StackTarget, Vec<(R, SkyPreview)>>;
 /// composition and one per filter, best first. A current colour stack
 /// comes before an outdated one, the newest first; then mono stacks, the
 /// most integration first.
-pub fn stacks_for(context: &dyn StackCatalog) -> HashMap<psf_stacking::ids::StackTarget, Vec<SkyPreview>> {
+pub fn stacks_for(
+    context: &dyn StackCatalog,
+) -> HashMap<psf_stacking::ids::StackTarget, Vec<SkyPreview>> {
     use super::{
         color::{LatestStackColorPreviews, StackColorKind},
         LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState,
@@ -74,7 +76,8 @@ pub fn stacks_for(context: &dyn StackCatalog) -> HashMap<psf_stacking::ids::Stac
     }
 
     // Per target and filter, the ready mono stack with the most integration.
-    let mut mono_best: HashMap<(psf_stacking::ids::StackTarget, String), (f64, SkyPreview)> = HashMap::new();
+    let mut mono_best: HashMap<(psf_stacking::ids::StackTarget, String), (f64, SkyPreview)> =
+        HashMap::new();
     for group in &mono {
         let Some(url) = group.preview_url.clone() else {
             continue;
@@ -141,7 +144,10 @@ pub fn stacks_for(context: &dyn StackCatalog) -> HashMap<psf_stacking::ids::Stac
 /// Each frame's persisted plate solution, read once per frame.
 fn solution_lookup(
     context: &dyn StackCatalog,
-) -> impl FnMut(psf_stacking::ids::ImageId) -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse> + '_ {
+) -> impl FnMut(
+    psf_stacking::ids::ImageId,
+) -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>
+       + '_ {
     let mut solutions: HashMap<
         psf_stacking::ids::ImageId,
         Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,

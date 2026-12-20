@@ -169,7 +169,9 @@ fn untried(
 
 /// Every light frame with no current quality measurement, as (image, target).
 /// `None` when the catalog cannot be read.
-fn unmeasured_frames(ctx: &dyn QualityCatalog) -> Option<Vec<(psf_stacking::ids::ImageId, psf_stacking::ids::TargetId)>> {
+fn unmeasured_frames(
+    ctx: &dyn QualityCatalog,
+) -> Option<Vec<(psf_stacking::ids::ImageId, psf_stacking::ids::TargetId)>> {
     // After a start or a database edit the store is empty until loaded, and
     // every frame would look unmeasured.
     psf_guard_quality::spatial_scan::ensure_loaded(
@@ -184,7 +186,11 @@ fn unmeasured_frames(ctx: &dyn QualityCatalog) -> Option<Vec<(psf_stacking::ids:
     let mut statement = connection
         .prepare("SELECT Id, targetId, metadata FROM acquiredimage")
         .ok()?;
-    let rows: Vec<(psf_stacking::ids::ImageId, psf_stacking::ids::TargetId, String)> = statement
+    let rows: Vec<(
+        psf_stacking::ids::ImageId,
+        psf_stacking::ids::TargetId,
+        String,
+    )> = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
         .ok()?
         .collect::<rusqlite::Result<_>>()
@@ -213,12 +219,47 @@ mod tests {
     #[test]
     fn a_frame_tried_today_is_not_queued_again() {
         let now = Instant::now();
-        let mut tried: HashMap<psf_stacking::ids::ImageId, Instant> = [(psf_stacking::ids::ImageId(1), now)].into_iter().collect();
+        let mut tried: HashMap<psf_stacking::ids::ImageId, Instant> =
+            [(psf_stacking::ids::ImageId(1), now)].into_iter().collect();
         // Frame 1 was tried; frame 2 on target 20 was not.
-        assert_eq!(untried(&mut tried, &[(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(10)), (psf_stacking::ids::ImageId(2), psf_stacking::ids::TargetId(20))], now), [psf_stacking::ids::TargetId(20)]);
-        assert!(untried(&mut tried, &[(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(10))], now).is_empty());
+        assert_eq!(
+            untried(
+                &mut tried,
+                &[
+                    (
+                        psf_stacking::ids::ImageId(1),
+                        psf_stacking::ids::TargetId(10)
+                    ),
+                    (
+                        psf_stacking::ids::ImageId(2),
+                        psf_stacking::ids::TargetId(20)
+                    )
+                ],
+                now
+            ),
+            [psf_stacking::ids::TargetId(20)]
+        );
+        assert!(untried(
+            &mut tried,
+            &[(
+                psf_stacking::ids::ImageId(1),
+                psf_stacking::ids::TargetId(10)
+            )],
+            now
+        )
+        .is_empty());
         // A day on, frame 1 is tried again.
-        assert_eq!(untried(&mut tried, &[(psf_stacking::ids::ImageId(1), psf_stacking::ids::TargetId(10))], now + RETRY_AFTER), [psf_stacking::ids::TargetId(10)]);
+        assert_eq!(
+            untried(
+                &mut tried,
+                &[(
+                    psf_stacking::ids::ImageId(1),
+                    psf_stacking::ids::TargetId(10)
+                )],
+                now + RETRY_AFTER
+            ),
+            [psf_stacking::ids::TargetId(10)]
+        );
     }
 
     #[test]
@@ -279,6 +320,12 @@ mod tests {
         }
 
         // Frame 8 names no file, so there is nothing to scan.
-        assert_eq!(unmeasured_frames(&ctx), Some(vec![(psf_stacking::ids::ImageId(7), psf_stacking::ids::TargetId(3))]));
+        assert_eq!(
+            unmeasured_frames(&ctx),
+            Some(vec![(
+                psf_stacking::ids::ImageId(7),
+                psf_stacking::ids::TargetId(3)
+            )])
+        );
     }
 }

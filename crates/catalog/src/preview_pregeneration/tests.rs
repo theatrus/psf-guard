@@ -105,7 +105,12 @@ fn a_pass_writes_the_preview_the_viewer_asks_for_once() {
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].file_only, "frame.fits");
     let rows = image_rows(&ctx, &pending).unwrap();
-    let rendered = render(&*state, &*ctx, &pending[0], &rows[&psf_stacking::ids::ImageId(1)]);
+    let rendered = render(
+        &*state,
+        &*ctx,
+        &pending[0],
+        &rows[&psf_stacking::ids::ImageId(1)],
+    );
     assert_eq!((rendered.written, rendered.failed), (1, 0));
     let names = written(&ctx);
     assert_eq!(names.len(), 1, "{names:?}");
@@ -126,11 +131,19 @@ fn a_frame_with_no_file_is_skipped_until_the_folder_index_lists_it() {
 
     let pending = listed(&state, &ctx);
     let rows = image_rows(&ctx, &pending).unwrap();
-    let rendered = render(&*state, &*ctx, &pending[0], &rows[&psf_stacking::ids::ImageId(1)]);
+    let rendered = render(
+        &*state,
+        &*ctx,
+        &pending[0],
+        &rows[&psf_stacking::ids::ImageId(1)],
+    );
     assert!(rendered.missing);
     assert_eq!((rendered.written, rendered.failed), (0, 0));
 
-    let missing = std::collections::HashMap::from([(psf_stacking::ids::ImageId(1), "frame.fits".to_string())]);
+    let missing = std::collections::HashMap::from([(
+        psf_stacking::ids::ImageId(1),
+        "frame.fits".to_string(),
+    )]);
     let later = pending_images(&*state, &*ctx, &missing).unwrap();
     assert!(later.pending.is_empty(), "the missing frame is skipped");
     assert_eq!(later.still_missing, missing);
@@ -184,7 +197,12 @@ fn a_batch_writes_under_the_key_of_the_current_row() {
         )
         .unwrap();
     let rows = image_rows(&ctx, &pending).unwrap();
-    let rendered = render(&*state, &*ctx, &pending[0], &rows[&psf_stacking::ids::ImageId(1)]);
+    let rendered = render(
+        &*state,
+        &*ctx,
+        &pending[0],
+        &rows[&psf_stacking::ids::ImageId(1)],
+    );
     assert_eq!((rendered.written, rendered.failed), (1, 0));
     assert!(
         listed(&state, &ctx).is_empty(),

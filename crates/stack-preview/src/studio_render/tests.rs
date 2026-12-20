@@ -2010,7 +2010,11 @@ fn a_picture_waits_for_its_targets_channel_builds() {
         .jobs
         .stack_previews
         .line
-        .hold_key(super::super::channel_key(&server.ctx.id, psf_stacking::ids::ProjectId(1), psf_stacking::ids::StackTarget(7)));
+        .hold_key(super::super::channel_key(
+            &server.ctx.id,
+            psf_stacking::ids::ProjectId(1),
+            psf_stacking::ids::StackTarget(7),
+        ));
 
     assert!(matches!(
         server
@@ -2051,7 +2055,11 @@ fn pictures_rendered_before_are_rendered_again_after_the_stacks_change() {
 
     server.cards[1].artifact_revision = "rev-2".into();
     server.publish();
-    super::after_stacks_changed(&server.state, &server.ctx.stack_catalog(), psf_stacking::ids::ProjectId(1));
+    super::after_stacks_changed(
+        &server.state,
+        &server.ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+    );
 
     let rows = server.line().rows();
     assert_eq!(rows.len(), 1, "{rows:?}");

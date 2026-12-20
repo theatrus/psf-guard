@@ -98,12 +98,12 @@ pub(crate) fn load_persisted_color_job(
 pub async fn get_stack_color_catalog<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
 ) -> Result<Json<ApiResponse<StackColorCatalog>>, AppError> {
-    let latest = load_latest_stacks(&ctx, psf_stacking::ids::ProjectId(project_id))?;
+    let latest = load_latest_stacks(&ctx, project_id)?;
     let sources = collect_sources(ctx.catalog().stack_root.as_path(), &latest);
     let targets = availability(&sources);
-    let mut jobs = load_latest_colors(&ctx, psf_stacking::ids::ProjectId(project_id))?.jobs;
+    let mut jobs = load_latest_colors(&ctx, project_id)?.jobs;
     for job in &mut jobs {
         job.outdated_reason = color_job_outdated_reason(&ctx, state.astrometry(), job, &latest)?;
         job.outdated = job.outdated_reason.is_some();
@@ -116,7 +116,7 @@ pub async fn get_stack_color_catalog<S: StackHost>(
     Ok(Json(ApiResponse::success(StackColorCatalog {
         schema_version: 1,
         database_id: ctx.catalog().id.clone(),
-        project_id: psf_stacking::ids::ProjectId(project_id),
+        project_id,
         targets,
         jobs,
     })))
@@ -130,14 +130,14 @@ pub async fn get_stack_color_catalog<S: StackHost>(
 pub async fn start_stack_color<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
     Json(request): Json<StackColorRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<StackColorJob>>), AppError> {
     validate_request(&request)?;
     let job = super::super::build_set::queue_color_preparation(
         &state,
         &ctx.stack_catalog(),
-        psf_stacking::ids::ProjectId(project_id),
+        project_id,
         request,
     )?;
     Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(job))))
@@ -146,11 +146,13 @@ pub async fn start_stack_color<S: StackHost>(
 pub async fn get_stack_color_job<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
+    Path((_db_id, project_id, job_id)): Path<(String, psf_stacking::ids::ProjectId, String)>,
 ) -> Result<Json<ApiResponse<StackColorJob>>, AppError> {
     super::super::validate_job_id(&job_id)?;
     if let Some(job) = state.stack_previews().get_color(&job_id) {
-        if job.database_id != ctx.catalog().id.as_str() || job.project_id != psf_stacking::ids::ProjectId(project_id) {
+        if job.database_id != ctx.catalog().id.as_str()
+            || job.project_id != project_id
+        {
             return Err(AppError::NotFound);
         }
         return Ok(Json(ApiResponse::success(job)));
@@ -162,7 +164,9 @@ pub async fn get_stack_color_job<S: StackHost>(
     .map_err(|_| AppError::NotFound)?;
     let job: StackColorJob = serde_json::from_slice(&bytes)
         .map_err(|error| AppError::InternalError(format!("Invalid color manifest: {error}")))?;
-    if job.database_id != ctx.catalog().id.as_str() || job.project_id != psf_stacking::ids::ProjectId(project_id) {
+    if job.database_id != ctx.catalog().id.as_str()
+        || job.project_id != project_id
+    {
         return Err(AppError::NotFound);
     }
     let _ = state.stack_previews().insert_color(job.clone());

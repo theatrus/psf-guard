@@ -279,8 +279,10 @@ fn latest_exposure_groups_are_independent_and_replace_only_their_own_family() {
     )
     .unwrap();
     persist_latest_groups(cache.path(), &completed_job("second", vec![short])).unwrap();
-    let latest: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap()).unwrap();
+    let latest: LatestStackPreviews = serde_json::from_slice(
+        &std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap(),
+    )
+    .unwrap();
     assert_eq!(latest.groups.len(), 2);
     assert_eq!(
         latest
@@ -383,8 +385,10 @@ fn successful_split_publish_retires_only_obsolete_split_families() {
         Some(&current),
     )
     .unwrap();
-    let latest: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap()).unwrap();
+    let latest: LatestStackPreviews = serde_json::from_slice(
+        &std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap(),
+    )
+    .unwrap();
     let keys: HashSet<_> = latest
         .groups
         .iter()
@@ -416,8 +420,20 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
         )
         .unwrap()
     };
-    let full = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request(vec![1, 2, 3, 4]), None).unwrap();
-    let subset = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request(vec![2, 4]), None).unwrap();
+    let full = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request(vec![1, 2, 3, 4]),
+        None,
+    )
+    .unwrap();
+    let subset = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request(vec![2, 4]),
+        None,
+    )
+    .unwrap();
     assert_eq!(full.public.groups.len(), 2);
     assert_eq!(subset.public.groups.len(), 2);
     for group in &subset.public.groups {
@@ -441,7 +457,13 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
             )
             .unwrap();
     }
-    let unsplit = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request(vec![2, 4]), None).unwrap();
+    let unsplit = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request(vec![2, 4]),
+        None,
+    )
+    .unwrap();
     assert_eq!(unsplit.public.groups.len(), 1);
     assert!(unsplit.public.groups[0].exposure_group.is_none());
     assert_ne!(unsplit.public.job_id, subset.public.job_id);
@@ -535,7 +557,13 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     };
 
     // Off unless a person turns it on: every light stacks.
-    let kept = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request("auto"), None).unwrap();
+    let kept = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request("auto"),
+        None,
+    )
+    .unwrap();
     assert_eq!(kept.public.groups[0].eligible_frames, 3);
     assert_eq!(kept.public.groups[0].calibration_excluded, 0);
 
@@ -547,7 +575,13 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     }
     let _restore = Restore;
     psf_stacking::calibration::configure_exclude_uncalibrated(true);
-    let auto = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request("auto"), None).unwrap();
+    let auto = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request("auto"),
+        None,
+    )
+    .unwrap();
     assert_ne!(auto.public.job_id, kept.public.job_id);
     let group = &auto.public.groups[0];
     assert_eq!(group.eligible_frames, 2);
@@ -564,7 +598,13 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     );
 
     // With calibration off nothing is missing, and the job differs.
-    let off = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request("off"), None).unwrap();
+    let off = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request("off"),
+        None,
+    )
+    .unwrap();
     assert_eq!(off.public.groups[0].eligible_frames, 3);
     assert_eq!(off.public.groups[0].calibration_excluded, 0);
     assert_ne!(off.public.job_id, auto.public.job_id);
@@ -591,7 +631,13 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     let request: StackPreviewRequest =
         serde_json::from_value(serde_json::json!({"image_ids":[1, 2, 3, 4],"calibration":"off"}))
             .unwrap();
-    let whole = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request, None).unwrap();
+    let whole = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request,
+        None,
+    )
+    .unwrap();
     // With no exposure recorded, the project's exposure split still
     // names the group.
     let oiii = StackChannelKey {
@@ -604,8 +650,20 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     };
     let mut alone = request.clone();
     alone.channel = Some(oiii.clone());
-    let first = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &alone, None).unwrap();
-    let again = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &alone, None).unwrap();
+    let first = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &alone,
+        None,
+    )
+    .unwrap();
+    let again = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &alone,
+        None,
+    )
+    .unwrap();
     assert_eq!(first.public.groups.len(), 1);
     assert_eq!(first.public.groups[0].filter_name, "OIII");
     assert_eq!(first.public.groups[0].index, 0);
@@ -618,7 +676,14 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     // No frame has a file, so the split has nothing to queue: both
     // channels come back together as one build that settles at once,
     // the same build the single route makes for their images.
-    let split = prepare_channels(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request, None, None).unwrap();
+    let split = prepare_channels(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(split.len(), 1);
     assert_eq!(split[0].1.public.groups.len(), 2);
     assert!(split[0]
@@ -683,7 +748,10 @@ fn a_queue_entry_names_the_target_it_works_on() {
     running.state = StackGroupState::Running;
     let mut job = completed_job("targets", vec![ready_group(9, "R", 1), running]);
     job.state = StackJobState::Running;
-    assert_eq!(mono_activity(&job).target_id, Some(psf_stacking::ids::StackTarget(42)));
+    assert_eq!(
+        mono_activity(&job).target_id,
+        Some(psf_stacking::ids::StackTarget(42))
+    );
 
     // Nothing in flight: the job's target, when it has only one.
     job.groups[1].state = StackGroupState::Ready;
@@ -692,7 +760,10 @@ fn a_queue_entry_names_the_target_it_works_on() {
         "single",
         vec![ready_group(9, "R", 1), ready_group(9, "G", 2)],
     );
-    assert_eq!(mono_activity(&single).target_id, Some(psf_stacking::ids::StackTarget(9)));
+    assert_eq!(
+        mono_activity(&single).target_id,
+        Some(psf_stacking::ids::StackTarget(9))
+    );
 }
 
 #[test]
@@ -783,9 +854,22 @@ fn color_waits_while_another_build_still_stacks_the_target() {
     assert!(manager.insert(completed_job("done-green", vec![ready_group(42, "G", 0)])));
 
     let database = "db-test";
-    let still = |target| manager.target_still_building(database, psf_stacking::ids::ProjectId(7), target, "done-green");
-    assert!(still(psf_stacking::ids::StackTarget(42)), "R is still waiting to stack for target 42");
-    assert!(!still(psf_stacking::ids::StackTarget(43)), "nothing waits for another target");
+    let still = |target| {
+        manager.target_still_building(
+            database,
+            psf_stacking::ids::ProjectId(7),
+            target,
+            "done-green",
+        )
+    };
+    assert!(
+        still(psf_stacking::ids::StackTarget(42)),
+        "R is still waiting to stack for target 42"
+    );
+    assert!(
+        !still(psf_stacking::ids::StackTarget(43)),
+        "nothing waits for another target"
+    );
     // The waiting build itself does not hold its own color back.
     assert!(!manager.target_still_building(
         database,
@@ -868,9 +952,21 @@ fn a_server_stop_keeps_its_builds_without_counting_a_cut_off() {
     };
     let manager = StackPreviewManager::<TestHost>::new();
     for (job_id, project_id, state) in [
-        ("running", psf_stacking::ids::ProjectId(1), StackJobState::Running),
-        ("waiting", psf_stacking::ids::ProjectId(2), StackJobState::Queued),
-        ("finishing", psf_stacking::ids::ProjectId(3), StackJobState::Running),
+        (
+            "running",
+            psf_stacking::ids::ProjectId(1),
+            StackJobState::Running,
+        ),
+        (
+            "waiting",
+            psf_stacking::ids::ProjectId(2),
+            StackJobState::Queued,
+        ),
+        (
+            "finishing",
+            psf_stacking::ids::ProjectId(3),
+            StackJobState::Running,
+        ),
     ] {
         let mut job = completed_job(job_id, vec![]);
         job.project_id = project_id;
@@ -893,7 +989,11 @@ fn a_server_stop_keeps_its_builds_without_counting_a_cut_off() {
     // Killed now, the builds still running would count as cut off.
     assert_eq!(
         manager.journal_entries(),
-        vec![origin(psf_stacking::ids::ProjectId(3), true), origin(psf_stacking::ids::ProjectId(1), true), origin(psf_stacking::ids::ProjectId(2), false)]
+        vec![
+            origin(psf_stacking::ids::ProjectId(3), true),
+            origin(psf_stacking::ids::ProjectId(1), true),
+            origin(psf_stacking::ids::ProjectId(2), false)
+        ]
     );
 
     // One stops at its checkpoint, one leaves the line, and one was
@@ -909,7 +1009,10 @@ fn a_server_stop_keeps_its_builds_without_counting_a_cut_off() {
     }
     assert_eq!(
         manager.journal_entries(),
-        vec![origin(psf_stacking::ids::ProjectId(1), false), origin(psf_stacking::ids::ProjectId(2), false)],
+        vec![
+            origin(psf_stacking::ids::ProjectId(1), false),
+            origin(psf_stacking::ids::ProjectId(2), false)
+        ],
         "the stopped builds come back in order, not counted as cut off"
     );
 }
@@ -1134,7 +1237,10 @@ fn a_channel_override_wins_over_the_request_mode() {
         color_defaults: None,
         channel: None,
     };
-    assert_eq!(request.calibration_for(psf_stacking::ids::StackTarget(7), "Ha", None), CalibrationMode::Off);
+    assert_eq!(
+        request.calibration_for(psf_stacking::ids::StackTarget(7), "Ha", None),
+        CalibrationMode::Off
+    );
     assert_eq!(
         request.calibration_for(psf_stacking::ids::StackTarget(7), "OIII", None),
         CalibrationMode::Auto
@@ -1358,7 +1464,8 @@ fn a_channel_whose_frames_are_now_rejected_loses_its_card() {
         ..ready_group(10, filter_name, 4)
     };
     let filters = || {
-        let bytes = std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap();
+        let bytes =
+            std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap();
         let latest: LatestStackPreviews = serde_json::from_slice(&bytes).unwrap();
         latest
             .groups
@@ -1394,8 +1501,10 @@ fn a_channel_whose_frames_are_now_rejected_loses_its_card() {
 
     // An automatic refresh finds the channel skipped again and leaves
     // the index as it is.
-    let mut index: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap()).unwrap();
+    let mut index: LatestStackPreviews = serde_json::from_slice(
+        &std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap(),
+    )
+    .unwrap();
     index.updated_unix_seconds = 1;
     std::fs::write(
         latest_path(cache.path(), psf_stacking::ids::ProjectId(7)),
@@ -1403,8 +1512,10 @@ fn a_channel_whose_frames_are_now_rejected_loses_its_card() {
     )
     .unwrap();
     persist_latest_groups(cache.path(), &completed_job("again", vec![skipped("SII")])).unwrap();
-    let after: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap()).unwrap();
+    let after: LatestStackPreviews = serde_json::from_slice(
+        &std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap(),
+    )
+    .unwrap();
     assert_eq!(after.updated_unix_seconds, 1, "nothing was written");
 }
 
@@ -1441,11 +1552,17 @@ fn latest_index_replaces_only_the_rebuilt_channel() {
         .find(|entry| entry.group.filter_name == "R")
         .unwrap();
     assert_eq!(blue.job_id, "second");
-    assert_eq!(blue.group.reference_image_id, Some(psf_stacking::ids::ImageId(3)));
+    assert_eq!(
+        blue.group.reference_image_id,
+        Some(psf_stacking::ids::ImageId(3))
+    );
     assert_eq!(blue.order, snr::StackFrameOrder::Quality);
     assert_eq!(blue.scoring, second.scoring);
     assert_eq!(red.job_id, "first");
-    assert_eq!(red.group.reference_image_id, Some(psf_stacking::ids::ImageId(2)));
+    assert_eq!(
+        red.group.reference_image_id,
+        Some(psf_stacking::ids::ImageId(2))
+    );
     assert_eq!(red.order, snr::StackFrameOrder::Capture);
     assert_eq!(red.scoring, StackScoringSettings::default());
 }
@@ -2368,7 +2485,13 @@ fn publish(
     let job = stack_on_disk(cache, job_id, revision);
     let moved = persist_latest_groups(cache, &job).unwrap();
     let ctx = state.get_database("test").unwrap();
-    reapply::after_build(state, &ctx, psf_stacking::ids::ProjectId(7), moved.clone(), personal);
+    reapply::after_build(
+        state,
+        &ctx,
+        psf_stacking::ids::ProjectId(7),
+        moved.clone(),
+        personal,
+    );
     moved
 }
 
@@ -2523,9 +2646,15 @@ async fn a_color_build_following_the_cards_records_them_and_goes_out_of_date_whe
     }))
     .unwrap();
     let prepare = || {
-        color::prepare_color_job(&ctx, &state.astrometry, &state.jobs.workers, psf_stacking::ids::ProjectId(7), &request)
-            .unwrap()
-            .public
+        color::prepare_color_job(
+            &ctx,
+            &state.astrometry,
+            &state.jobs.workers,
+            psf_stacking::ids::ProjectId(7),
+            &request,
+        )
+        .unwrap()
+        .public
     };
 
     // The build records what each card applied, including cards that
@@ -2980,10 +3109,15 @@ async fn an_automatic_reapply_waits_in_line_for_builds_of_its_target() {
     let cache = tempfile::tempdir().unwrap();
     let (state, _) = processed_card(cache.path()).await;
     // A build of the same target waits in the line, holding its key.
-    state
-        .jobs
-        .stack_previews
-        .hold_place("later", vec![channel_key("test", psf_stacking::ids::ProjectId(7), psf_stacking::ids::StackTarget(42))], false);
+    state.jobs.stack_previews.hold_place(
+        "later",
+        vec![channel_key(
+            "test",
+            psf_stacking::ids::ProjectId(7),
+            psf_stacking::ids::StackTarget(42),
+        )],
+        false,
+    );
     let second = "2".repeat(64);
     refresh(&state, cache.path(), &second, "rev-2");
     tokio::time::sleep(std::time::Duration::from_secs(4)).await;
@@ -3234,17 +3368,18 @@ fn a_reapply_whose_run_joined_the_line_is_listed_once() {
 
 #[test]
 fn a_waiting_refresh_whose_build_joined_the_line_is_listed_once() {
-    let refresh = |project_id: Option<psf_stacking::ids::ProjectId>, waiting: bool| ScheduledRefreshView {
-        database_id: "db".into(),
-        database_name: "Askar".into(),
-        project_id,
-        project_name: None,
-        reason: automatic::RefreshReason::Arrival,
-        due_in_seconds: 0,
-        channels: vec!["M44 · R".into()],
-        waiting,
-        waiting_for: None,
-    };
+    let refresh =
+        |project_id: Option<psf_stacking::ids::ProjectId>, waiting: bool| ScheduledRefreshView {
+            database_id: "db".into(),
+            database_name: "Askar".into(),
+            project_id,
+            project_name: None,
+            reason: automatic::RefreshReason::Arrival,
+            due_in_seconds: 0,
+            channels: vec!["M44 · R".into()],
+            waiting,
+            waiting_for: None,
+        };
     let mut build = mono_activity(&running_build("auto"));
     build.database_id = "db".into();
     build.project_id = psf_stacking::ids::ProjectId(1);
@@ -3263,7 +3398,10 @@ fn a_waiting_refresh_whose_build_joined_the_line_is_listed_once() {
             .iter()
             .map(|refresh| (refresh.project_id, refresh.waiting))
             .collect::<Vec<_>>(),
-        [(Some(psf_stacking::ids::ProjectId(2)), true), (Some(psf_stacking::ids::ProjectId(1)), false)]
+        [
+            (Some(psf_stacking::ids::ProjectId(2)), true),
+            (Some(psf_stacking::ids::ProjectId(1)), false)
+        ]
     );
 }
 
@@ -3405,10 +3543,10 @@ async fn a_refresh_build_goes_ahead_of_a_reapply_holding_the_worker() {
     .await;
     let run = the_automatic_run(&state).unwrap();
     // A refresh of another project leaves it be.
-    state
-        .jobs
-        .stack_previews
-        .yield_automatic_processing(&run.database_id, psf_stacking::ids::ProjectId(run.project_id.get() + 1));
+    state.jobs.stack_previews.yield_automatic_processing(
+        &run.database_id,
+        psf_stacking::ids::ProjectId(run.project_id.get() + 1),
+    );
     assert!(the_automatic_run(&state).is_some());
     // The refresh's build goes ahead; the re-apply waits for its turn.
     state
@@ -3611,7 +3749,12 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
         &state,
         &ctx.stack_catalog(),
         psf_stacking::ids::ProjectId(1),
-        build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]),
+        build_request(vec![
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::ImageId(2),
+            psf_stacking::ids::ImageId(3),
+            psf_stacking::ids::ImageId(4),
+        ]),
         true,
     )
     .unwrap();
@@ -3629,7 +3772,12 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
         &state,
         &ctx.stack_catalog(),
         psf_stacking::ids::ProjectId(1),
-        build_request(vec![psf_stacking::ids::ImageId(4), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(1)]),
+        build_request(vec![
+            psf_stacking::ids::ImageId(4),
+            psf_stacking::ids::ImageId(3),
+            psf_stacking::ids::ImageId(2),
+            psf_stacking::ids::ImageId(1),
+        ]),
         true,
     )
     .unwrap();
@@ -3642,7 +3790,12 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     let channels = prepare_channels(
         &ctx.stack_catalog(),
         psf_stacking::ids::ProjectId(1),
-        &build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]),
+        &build_request(vec![
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::ImageId(2),
+            psf_stacking::ids::ImageId(3),
+            psf_stacking::ids::ImageId(4),
+        ]),
         None,
         None,
     )
@@ -3661,7 +3814,12 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
         &state,
         &ctx.stack_catalog(),
         psf_stacking::ids::ProjectId(1),
-        build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]),
+        build_request(vec![
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::ImageId(2),
+            psf_stacking::ids::ImageId(3),
+            psf_stacking::ids::ImageId(4),
+        ]),
         true,
     )
     .unwrap();
@@ -3673,15 +3831,31 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
 async fn a_single_build_is_prepared_into_the_build_it_names() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = state_with_frames(directory.path());
-    let request = build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]);
-    let job = build_set::queue_preparation(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), request.clone(), false)
-        .unwrap();
+    let request = build_request(vec![
+        psf_stacking::ids::ImageId(1),
+        psf_stacking::ids::ImageId(2),
+        psf_stacking::ids::ImageId(3),
+        psf_stacking::ids::ImageId(4),
+    ]);
+    let job = build_set::queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        request.clone(),
+        false,
+    )
+    .unwrap();
     let done = prepared(&state, &job.job_id).await;
     assert_eq!(done.state, StackJobState::Replaced);
-    let expected = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request, None)
-        .unwrap()
-        .public
-        .job_id;
+    let expected = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request,
+        None,
+    )
+    .unwrap()
+    .public
+    .job_id;
     assert_eq!(done.replaced_by, vec![expected.clone()]);
     assert!(state.jobs.stack_previews.get(&expected).is_some());
     // Stopping the stand-in now stops nothing; the build is the one to stop.
@@ -3694,10 +3868,20 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
     let (state, ctx) = state_with_frames(directory.path());
     // The worker is busy, so the build waits in line after its preview.
     let busy = state.jobs.stack_previews.line.try_reserve_main().unwrap();
-    let request = build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]);
-    let slot =
-        build_set::queue_preparation(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), request.clone(), false)
-            .unwrap();
+    let request = build_request(vec![
+        psf_stacking::ids::ImageId(1),
+        psf_stacking::ids::ImageId(2),
+        psf_stacking::ids::ImageId(3),
+        psf_stacking::ids::ImageId(4),
+    ]);
+    let slot = build_set::queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        request.clone(),
+        false,
+    )
+    .unwrap();
     let previewed = prepared(&state, &slot.job_id).await.replaced_by[0].clone();
     assert_eq!(
         state.jobs.stack_previews.get(&previewed).unwrap().state,
@@ -3712,10 +3896,15 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
             [],
         )
         .unwrap();
-    let expected = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request, None)
-        .unwrap()
-        .public
-        .job_id;
+    let expected = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request,
+        None,
+    )
+    .unwrap()
+    .public
+    .job_id;
     assert_ne!(expected, previewed, "the rejection changes the build");
     drop(busy);
     let mut done = state.jobs.stack_previews.get(&previewed).unwrap();
@@ -3745,7 +3934,10 @@ async fn a_build_that_cannot_be_prepared_fails_with_why() {
         &state,
         &ctx.stack_catalog(),
         psf_stacking::ids::ProjectId(1),
-        build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(99)]),
+        build_request(vec![
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::ImageId(99),
+        ]),
         false,
     )
     .unwrap();
@@ -3771,7 +3963,12 @@ async fn a_build_stopped_while_it_is_prepared_queues_nothing() {
         &state,
         &ctx.stack_catalog(),
         psf_stacking::ids::ProjectId(1),
-        build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]),
+        build_request(vec![
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::ImageId(2),
+            psf_stacking::ids::ImageId(3),
+            psf_stacking::ids::ImageId(4),
+        ]),
         true,
     )
     .unwrap();
@@ -3845,8 +4042,16 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     // The catalog is busy, so both clicks are still being prepared.
     let db = ctx.db();
     let busy = db.lock().unwrap();
-    let channels_request = build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]);
-    let single_request = build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2)]);
+    let channels_request = build_request(vec![
+        psf_stacking::ids::ImageId(1),
+        psf_stacking::ids::ImageId(2),
+        psf_stacking::ids::ImageId(3),
+        psf_stacking::ids::ImageId(4),
+    ]);
+    let single_request = build_request(vec![
+        psf_stacking::ids::ImageId(1),
+        psf_stacking::ids::ImageId(2),
+    ]);
     let split = build_set::queue_preparation(
         &before,
         &ctx.stack_catalog(),
@@ -3887,14 +4092,28 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     );
     // A build prepared before the restart comes first in the line.
     let (after, after_ctx) = state_with_frames(directory.path());
-    let queued_request = build_request(vec![psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]);
-    let queued_id = prepare_job(&after_ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &queued_request, None)
-        .unwrap()
-        .public;
+    let queued_request = build_request(vec![
+        psf_stacking::ids::ImageId(3),
+        psf_stacking::ids::ImageId(4),
+    ]);
+    let queued_id = prepare_job(
+        &after_ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &queued_request,
+        None,
+    )
+    .unwrap()
+    .public;
     let mut journal = journal::snapshot(before.as_ref());
     journal.stack.insert(
         0,
-        journal::JournaledStackJob::mono(&ctx.id, psf_stacking::ids::ProjectId(1), &queued_request, &queued_id, false),
+        journal::JournaledStackJob::mono(
+            &ctx.id,
+            psf_stacking::ids::ProjectId(1),
+            &queued_request,
+            &queued_id,
+            false,
+        ),
     );
     let queued_id = queued_id.job_id;
     stretch::write_json_atomic(&journal::journal_path(&registry), &journal).unwrap();
@@ -3939,16 +4158,27 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let queued = prepared(&after, &queued_id).await;
     assert_ne!(queued.state, StackJobState::Replaced);
     assert!(queued.replaced_by.is_empty());
-    let channels = prepare_channels(&after_ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &channels_request, None, None)
-        .unwrap()
-        .into_iter()
-        .map(|(_, prepared)| prepared.public.job_id)
-        .collect::<Vec<_>>();
+    let channels = prepare_channels(
+        &after_ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &channels_request,
+        None,
+        None,
+    )
+    .unwrap()
+    .into_iter()
+    .map(|(_, prepared)| prepared.public.job_id)
+    .collect::<Vec<_>>();
     assert_eq!(prepared(&after, &split.job_id).await.replaced_by, channels);
-    let expected = prepare_job(&after_ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &single_request, None)
-        .unwrap()
-        .public
-        .job_id;
+    let expected = prepare_job(
+        &after_ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &single_request,
+        None,
+    )
+    .unwrap()
+    .public
+    .job_id;
     assert_eq!(
         prepared(&after, &single.job_id).await.replaced_by,
         vec![expected.clone()]
@@ -3967,7 +4197,10 @@ async fn a_build_put_back_that_cannot_be_prepared_yet_waits_to_try_again() {
     let (state, ctx) = state_with_frames(directory.path());
     // After a restart, a frame it names cannot be found yet, as on a disk
     // still being mounted: it keeps its place and its journal entry.
-    let request = build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(99)]);
+    let request = build_request(vec![
+        psf_stacking::ids::ImageId(1),
+        psf_stacking::ids::ImageId(99),
+    ]);
     let job = build_set::queue(
         &state,
         &ctx.stack_catalog(),
@@ -3998,7 +4231,12 @@ async fn a_build_put_back_that_cannot_be_prepared_yet_waits_to_try_again() {
     assert_eq!(
         state.jobs.stack_previews.journal_entries(),
         vec![journal::JournaledStackJob::requested(
-            &ctx.id, psf_stacking::ids::ProjectId(1), &request, false, "restored", false
+            &ctx.id,
+            psf_stacking::ids::ProjectId(1),
+            &request,
+            false,
+            "restored",
+            false
         )]
     );
     assert!(state.jobs.stack_previews.request_cancel("restored"));
@@ -4059,7 +4297,12 @@ async fn a_persons_request_goes_ahead_of_an_automatic_one_still_being_prepared()
         project_id: psf_stacking::ids::ProjectId(1),
         what: build_set::What::Mono {
             request: Box::new(build_request(if automatic {
-                vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]
+                vec![
+                    psf_stacking::ids::ImageId(1),
+                    psf_stacking::ids::ImageId(2),
+                    psf_stacking::ids::ImageId(3),
+                    psf_stacking::ids::ImageId(4),
+                ]
             } else {
                 vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2)]
             })),
@@ -4092,18 +4335,33 @@ async fn a_composition_asked_for_while_its_channels_build_waits_for_them() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = state_with_frames(directory.path());
     // A build of target 7's channels waits in the line.
-    state
-        .jobs
-        .stack_previews
-        .hold_place("building", vec![channel_key(&ctx.id, psf_stacking::ids::ProjectId(1), psf_stacking::ids::StackTarget(7))], false);
+    state.jobs.stack_previews.hold_place(
+        "building",
+        vec![channel_key(
+            &ctx.id,
+            psf_stacking::ids::ProjectId(1),
+            psf_stacking::ids::StackTarget(7),
+        )],
+        false,
+    );
     let rgb: color::StackColorRequest =
         serde_json::from_value(serde_json::json!({"target_id": 7, "kind": "rgb"})).unwrap();
     let lrgb: color::StackColorRequest =
         serde_json::from_value(serde_json::json!({"target_id": 7, "kind": "lrgb"})).unwrap();
-    let waiting =
-        build_set::queue_color_preparation(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), rgb.clone()).unwrap();
-    let stopped =
-        build_set::queue_color_preparation(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), lrgb).unwrap();
+    let waiting = build_set::queue_color_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        rgb.clone(),
+    )
+    .unwrap();
+    let stopped = build_set::queue_color_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        lrgb,
+    )
+    .unwrap();
     assert_eq!(waiting.state, StackJobState::Preparing);
     assert_eq!(waiting.preparing.as_deref(), Some("RGB"));
     let waits = |job_id: &str| {
@@ -4231,17 +4489,31 @@ async fn a_stop_keeps_a_build_being_prepared_and_a_cancel_drops_it() {
     let (state, ctx) = state_with_frames(directory.path());
     let db = ctx.db();
     let busy = db.lock().unwrap();
-    let request = build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2), psf_stacking::ids::ImageId(3), psf_stacking::ids::ImageId(4)]);
+    let request = build_request(vec![
+        psf_stacking::ids::ImageId(1),
+        psf_stacking::ids::ImageId(2),
+        psf_stacking::ids::ImageId(3),
+        psf_stacking::ids::ImageId(4),
+    ]);
     let cancelled = build_set::queue_preparation(
         &state,
         &ctx.stack_catalog(),
         psf_stacking::ids::ProjectId(1),
-        build_request(vec![psf_stacking::ids::ImageId(1), psf_stacking::ids::ImageId(2)]),
+        build_request(vec![
+            psf_stacking::ids::ImageId(1),
+            psf_stacking::ids::ImageId(2),
+        ]),
         false,
     )
     .unwrap();
-    let kept = build_set::queue_preparation(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), request.clone(), true)
-        .unwrap();
+    let kept = build_set::queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        request.clone(),
+        true,
+    )
+    .unwrap();
     // A person's cancel ends it and frees its place at once, and a
     // restart does not bring it back.
     assert!(state.jobs.stack_previews.request_cancel(&cancelled.job_id));
@@ -4249,8 +4521,14 @@ async fn a_stop_keeps_a_build_being_prepared_and_a_cancel_drops_it() {
         state.jobs.stack_previews.line.order(),
         std::slice::from_ref(&kept.job_id)
     );
-    let entry =
-        journal::JournaledStackJob::requested(&ctx.id, psf_stacking::ids::ProjectId(1), &request, true, &kept.job_id, false);
+    let entry = journal::JournaledStackJob::requested(
+        &ctx.id,
+        psf_stacking::ids::ProjectId(1),
+        &request,
+        true,
+        &kept.job_id,
+        false,
+    );
     assert_eq!(
         state.jobs.stack_previews.journal_entries(),
         vec![entry.clone()]
@@ -4382,8 +4660,10 @@ async fn build_renders_an_older_preview_again_from_the_fits_and_keeps_the_stack(
     assert!(preview_path(cache.path(), &job_id, 0).is_file());
     assert!(original_preview_path(cache.path(), &job_id, 0).is_file());
     // The card reads the new preview revision from the latest index.
-    let latest: LatestStackPreviews =
-        serde_json::from_slice(&std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap()).unwrap();
+    let latest: LatestStackPreviews = serde_json::from_slice(
+        &std::fs::read(latest_path(cache.path(), psf_stacking::ids::ProjectId(7))).unwrap(),
+    )
+    .unwrap();
     assert_eq!(latest.groups[0].artifact_revision, "rev-1");
     assert_eq!(
         latest.groups[0].group.preview_revision,
@@ -4523,7 +4803,10 @@ async fn a_refresh_that_finds_a_targets_channels_built_composes_its_first_color_
     let first = &composed[0];
     assert_eq!(
         (first.target_id, first.kind),
-        (psf_stacking::ids::StackTarget(42), color::StackColorKind::Rgb)
+        (
+            psf_stacking::ids::StackTarget(42),
+            color::StackColorKind::Rgb
+        )
     );
     assert!(first.automatic);
     let processing = first.processing.as_ref().unwrap();
@@ -4542,12 +4825,15 @@ async fn a_refresh_that_finds_a_targets_channels_built_composes_its_first_color_
     let mut shown = first.clone();
     shown.state = StackJobState::Completed;
     color::persist_latest_color(cache.path(), &shown).unwrap();
-    assert!(
-        color::requests_after_build(&ctx, psf_stacking::ids::ProjectId(7), psf_stacking::ids::StackTarget(42), refresh.color_defaults.as_ref())
-            .unwrap()
-            .requests
-            .is_empty()
-    );
+    assert!(color::requests_after_build(
+        &ctx,
+        psf_stacking::ids::ProjectId(7),
+        psf_stacking::ids::StackTarget(42),
+        refresh.color_defaults.as_ref()
+    )
+    .unwrap()
+    .requests
+    .is_empty());
     state.jobs.stack_previews.request_cancel(&first.job_id);
     drop(busy);
 }
@@ -4658,7 +4944,13 @@ async fn a_refresh_tries_again_a_failed_recomposition_of_an_existing_color_previ
         source.artifact_revision = "older".into();
     }
     color::persist_latest_color(cache.path(), &shown).unwrap();
-    let planned = color::requests_after_build(&ctx, psf_stacking::ids::ProjectId(7), psf_stacking::ids::StackTarget(42), None).unwrap();
+    let planned = color::requests_after_build(
+        &ctx,
+        psf_stacking::ids::ProjectId(7),
+        psf_stacking::ids::StackTarget(42),
+        None,
+    )
+    .unwrap();
     assert!(!planned.first);
     assert_eq!(planned.requests.len(), 1);
     // That composition failed, perhaps for a moment.
@@ -5294,8 +5586,14 @@ fn the_sweep_reads_targets_and_skips_one_without_a_project() {
     assert_eq!(
         targets,
         HashMap::from([
-            (psf_stacking::ids::TargetId(1), (psf_stacking::ids::ProjectId(4), "M31".to_string())),
-            (psf_stacking::ids::TargetId(3), (psf_stacking::ids::ProjectId(5), String::new())),
+            (
+                psf_stacking::ids::TargetId(1),
+                (psf_stacking::ids::ProjectId(4), "M31".to_string())
+            ),
+            (
+                psf_stacking::ids::TargetId(3),
+                (psf_stacking::ids::ProjectId(5), String::new())
+            ),
         ])
     );
 }
@@ -5325,12 +5623,27 @@ fn mosaic_preparation_groups_the_panels_but_keeps_panel_builds_separate() {
     ctx.use_storage_for_test(directory.path());
     let ctx = Arc::new(ctx);
     let mut request = build_request((2..10).map(psf_stacking::ids::ImageId).collect());
-    let mut panels = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request, None).unwrap();
+    let mut panels = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request,
+        None,
+    )
+    .unwrap();
     assert_eq!(panels.public.groups.len(), 4);
     request.mosaic = true;
-    let mut mosaic = prepare_job(&ctx.stack_catalog(), psf_stacking::ids::ProjectId(1), &request, None).unwrap();
+    let mut mosaic = prepare_job(
+        &ctx.stack_catalog(),
+        psf_stacking::ids::ProjectId(1),
+        &request,
+        None,
+    )
+    .unwrap();
     assert_eq!(mosaic.public.groups.len(), 1);
-    assert_eq!(mosaic.public.groups[0].target_id, psf_stacking::ids::StackTarget(-1));
+    assert_eq!(
+        mosaic.public.groups[0].target_id,
+        psf_stacking::ids::StackTarget(-1)
+    );
     assert_eq!(mosaic.public.groups[0].total_candidates, 8);
     assert!(mosaic.groups[0].mosaic);
     let mut panel_ids = mosaic.groups[0].mosaic_panels.clone();
@@ -5350,7 +5663,11 @@ fn mosaic_preparation_groups_the_panels_but_keeps_panel_builds_separate() {
     manager.persist_latest(&ctx, &mosaic.public).unwrap();
     let read = || {
         serde_json::from_slice::<LatestStackPreviews>(
-            &std::fs::read(latest_path(&ctx.stack_root, psf_stacking::ids::ProjectId(1))).unwrap(),
+            &std::fs::read(latest_path(
+                &ctx.stack_root,
+                psf_stacking::ids::ProjectId(1),
+            ))
+            .unwrap(),
         )
         .unwrap()
     };

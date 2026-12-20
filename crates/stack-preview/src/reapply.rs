@@ -90,7 +90,11 @@ pub(super) enum RunOutcome {
 }
 
 /// One channel of one project, whatever revision its stack is at.
-fn channel_key(database_id: &str, project_id: psf_stacking::ids::ProjectId, group: &StackGroupStatus) -> String {
+fn channel_key(
+    database_id: &str,
+    project_id: psf_stacking::ids::ProjectId,
+    group: &StackGroupStatus,
+) -> String {
     channel_of(
         database_id,
         project_id,
@@ -279,7 +283,11 @@ impl<S: StackHost> StackPreviewManager<S> {
 }
 
 /// Whether a stack is still the newest its channel has: what the card shows.
-pub(super) fn is_latest(ctx: &dyn StackCatalog, project_id: psf_stacking::ids::ProjectId, source: &StretchSource) -> bool {
+pub(super) fn is_latest(
+    ctx: &dyn StackCatalog,
+    project_id: psf_stacking::ids::ProjectId,
+    source: &StretchSource,
+) -> bool {
     std::fs::read(latest_path(ctx.catalog().stack_root.as_path(), project_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())

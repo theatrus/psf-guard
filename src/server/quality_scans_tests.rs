@@ -88,7 +88,10 @@ async fn the_scan_route_queues_and_answers_at_once() {
         "{}",
         serde_json::to_string(&data.progress).unwrap()
     );
-    assert_eq!(data.progress.target_id, Some(psf_stacking::ids::TargetId(2)));
+    assert_eq!(
+        data.progress.target_id,
+        Some(psf_stacking::ids::TargetId(2))
+    );
     let job = state.jobs.catalogs.catalog.quality_scans.job(&ctx.key());
     until("the runner never exited", || !job.queue().has_runner()).await;
     // While the server shuts down, nothing is queued.
@@ -114,14 +117,21 @@ async fn a_pause_holds_the_analysis_but_not_a_persons_scan() {
     assert!(queue_analysis(
         &state,
         ctx.clone(),
-        vec![psf_stacking::ids::TargetId(1), psf_stacking::ids::TargetId(2)],
+        vec![
+            psf_stacking::ids::TargetId(1),
+            psf_stacking::ids::TargetId(2)
+        ],
         false,
         false
     ));
     let job = jobs.catalog.quality_scans.job(&ctx.key());
     assert!(!job.queue().has_runner(), "the paused analysis waits");
 
-    assert!(queue_scan(&state, ctx.clone(), request(psf_stacking::ids::TargetId(1))));
+    assert!(queue_scan(
+        &state,
+        ctx.clone(),
+        request(psf_stacking::ids::TargetId(1))
+    ));
     until("the person's scan runs", || {
         !job.queue().has_runner()
             && !spatial_scan::progress_snapshot(&ctx.spatial_metrics)

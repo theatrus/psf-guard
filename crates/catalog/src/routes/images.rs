@@ -249,13 +249,7 @@ pub async fn get_image(
 
         // Get project and target names
         let scoped_images = db
-            .query_images_scoped(
-                None,
-                Some(image.project_id),
-                Some(image.target_id),
-                None,
-                0,
-            )
+            .query_images_scoped(None, Some(image.project_id), Some(image.target_id), None, 0)
             .map_err(AppError::db)?;
 
         let (_, proj_name, target_name) = scoped_images
@@ -523,16 +517,14 @@ fn note_grade_changes<H: GradingHost>(
     // pass works out only the projects whose key changed, and accepting a
     // light changes none.
     psf_guard_calibration::health::request(state, &ctx.catalog().key());
-    let projects: std::collections::HashSet<psf_stacking::ids::ProjectId> = match db.get_images_by_ids(image_ids) {
-        Ok(images) => images
-            .into_iter()
-            .map(|image| image.project_id)
-            .collect(),
-        Err(error) => {
-            tracing::warn!("could not find the projects of regraded images: {error}");
-            return;
-        }
-    };
+    let projects: std::collections::HashSet<psf_stacking::ids::ProjectId> =
+        match db.get_images_by_ids(image_ids) {
+            Ok(images) => images.into_iter().map(|image| image.project_id).collect(),
+            Err(error) => {
+                tracing::warn!("could not find the projects of regraded images: {error}");
+                return;
+            }
+        };
     state.auto_stacks().touch_projects(
         &ctx.catalog().id,
         projects,
@@ -622,7 +614,8 @@ pub fn apply_grades<H: GradingHost>(
 
     db.batch_update_grading_status(updates)
         .map_err(AppError::db)?;
-    let changed: Vec<psf_stacking::ids::ImageId> = previous.iter().map(|entry| entry.image_id).collect();
+    let changed: Vec<psf_stacking::ids::ImageId> =
+        previous.iter().map(|entry| entry.image_id).collect();
     note_grade_changes(state, ctx, &db, &changed);
 
     Ok(BatchGradeResponse {

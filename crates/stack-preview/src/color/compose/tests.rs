@@ -378,7 +378,8 @@ fn heart_and_soul_color_combinations_keep_all_four_panels() {
             processing,
             input_sources: BTreeMap::new(),
         };
-        let sources = select_sources(&targets[&psf_stacking::ids::StackTarget(-21)], &request).unwrap();
+        let sources =
+            select_sources(&targets[&psf_stacking::ids::StackTarget(-21)], &request).unwrap();
         let reference = sources
             .iter()
             .find(|source| source.role == reference_role(kind))

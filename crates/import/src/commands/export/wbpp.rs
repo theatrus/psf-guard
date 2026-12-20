@@ -1406,8 +1406,16 @@ mod tests {
         ];
         plan.without_darks = vec!["Scope · Camera".into()];
         plan.uncalibrated = vec![
-            (psf_stacking::ids::ImageId(4), "a.fits".into(), "No matching flat".into()),
-            (psf_stacking::ids::ImageId(5), "b.fits".into(), "No matching flat".into()),
+            (
+                psf_stacking::ids::ImageId(4),
+                "a.fits".into(),
+                "No matching flat".into(),
+            ),
+            (
+                psf_stacking::ids::ImageId(5),
+                "b.fits".into(),
+                "No matching flat".into(),
+            ),
         ];
         let spec = WbppScriptSpec {
             stale_frames: vec!["lights/a/old-1.fits".into(), "lights/a/old-2.fits".into()],

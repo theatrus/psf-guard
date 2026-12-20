@@ -1040,9 +1040,24 @@ mod tests {
             Some(Saved::Conflict(record)) if record.current().revision == 2
         ));
         assert!(store.revision(&created.id, 2).unwrap().is_some());
-        assert_eq!(store.list(Some(psf_stacking::ids::ProjectId(11)), None).unwrap()[0].revision, 2);
-        assert!(store.list(Some(psf_stacking::ids::ProjectId(12)), None).unwrap().is_empty());
-        assert!(store.list(None, Some(psf_stacking::ids::TargetId(17))).unwrap().len() == 1);
+        assert_eq!(
+            store
+                .list(Some(psf_stacking::ids::ProjectId(11)), None)
+                .unwrap()[0]
+                .revision,
+            2
+        );
+        assert!(store
+            .list(Some(psf_stacking::ids::ProjectId(12)), None)
+            .unwrap()
+            .is_empty());
+        assert!(
+            store
+                .list(None, Some(psf_stacking::ids::TargetId(17)))
+                .unwrap()
+                .len()
+                == 1
+        );
     }
 
     #[test]
@@ -1059,7 +1074,13 @@ mod tests {
         // The same create again finds the document it made.
         let again = store.create(new(), "ana", 101).unwrap().record();
         assert_eq!(again, created);
-        assert_eq!(store.list(Some(psf_stacking::ids::ProjectId(11)), None).unwrap().len(), 1);
+        assert_eq!(
+            store
+                .list(Some(psf_stacking::ids::ProjectId(11)), None)
+                .unwrap()
+                .len(),
+            1
+        );
         // The same id for another target is refused.
         assert!(store
             .create(
@@ -1159,7 +1180,9 @@ mod tests {
             saved.current().saved_from.as_ref().map(String::len),
             Some(64)
         );
-        let listed = &store.list(Some(psf_stacking::ids::ProjectId(11)), None).unwrap()[0];
+        let listed = &store
+            .list(Some(psf_stacking::ids::ProjectId(11)), None)
+            .unwrap()[0];
         assert_eq!(listed.saved_from, saved.current().saved_from);
         // A save that gives no computer keeps none.
         let blank = Save {

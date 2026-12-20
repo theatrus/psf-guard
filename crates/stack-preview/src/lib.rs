@@ -228,7 +228,12 @@ pub struct StackChannelKey {
 }
 
 impl StackChannelKey {
-    fn matches(&self, target_id: psf_stacking::ids::StackTarget, filter_name: &str, exposure_group_key: Option<&str>) -> bool {
+    fn matches(
+        &self,
+        target_id: psf_stacking::ids::StackTarget,
+        filter_name: &str,
+        exposure_group_key: Option<&str>,
+    ) -> bool {
         self.target_id == target_id
             && self.filter_name == filter_name
             && self.exposure_group_key.as_deref() == exposure_group_key
@@ -1301,7 +1306,11 @@ impl<S: StackHost> StackPreviewManager<S> {
     /// Stop the server's re-applies, queued or running, in one project, so
     /// a refresh's builds of that project get the worker. Each waits for its
     /// turn again rather than ending.
-    pub(crate) fn yield_automatic_processing(&self, database_id: &str, project_id: psf_stacking::ids::ProjectId) {
+    pub(crate) fn yield_automatic_processing(
+        &self,
+        database_id: &str,
+        project_id: psf_stacking::ids::ProjectId,
+    ) {
         for run_id in self.automatic_processing_ids(database_id, project_id) {
             self.yielded.lock().unwrap().insert(run_id.clone());
             self.request_cancel(&run_id);
@@ -1609,9 +1618,9 @@ impl<S: StackHost> StackPreviewManager<S> {
             ctx.exposure_groups(
                 &conn,
                 job.project_id,
-                job.groups
-                    .iter()
-                    .any(|group| group.target_id == psf_stacking::ids::StackTarget::mosaic(job.project_id)),
+                job.groups.iter().any(|group| {
+                    group.target_id == psf_stacking::ids::StackTarget::mosaic(job.project_id)
+                }),
             )
             .map_err(|error| format!("Failed to load project exposure groups: {error:?}"))?
         };
@@ -1863,14 +1872,16 @@ pub(crate) fn interrupt_automatic<S: StackHost>(state: &S) {
 pub async fn cancel_stack_preview_job<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
+    Path((_db_id, project_id, job_id)): Path<(String, psf_stacking::ids::ProjectId, String)>,
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
     let job = state
         .stack_previews()
         .get(&job_id)
         .ok_or(AppError::NotFound)?;
-    if job.database_id != ctx.catalog().id.as_str() || job.project_id != psf_stacking::ids::ProjectId(project_id) {
+    if job.database_id != ctx.catalog().id.as_str()
+        || job.project_id != project_id
+    {
         return Err(AppError::NotFound);
     }
     if !state.stack_previews().request_cancel(&job_id) {
@@ -1891,10 +1902,11 @@ pub async fn cancel_stack_preview_job<S: StackHost>(
 /// WBPP made for this project and PSF Guard took in.
 pub async fn get_wbpp_stacks(
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
 ) -> Json<ApiResponse<LatestStackPreviews>> {
     Json(ApiResponse::success(wbpp_stacks::load_index(
-        &ctx, psf_stacking::ids::ProjectId(project_id),
+        &ctx,
+        project_id,
     )))
 }
 
@@ -1902,9 +1914,9 @@ pub async fn get_wbpp_stacks(
 /// the WBPP log stored with one of this project's WBPP stacks.
 pub async fn download_wbpp_stack_log(
     ctx: RouteCatalog,
-    Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
+    Path((_db_id, project_id, job_id)): Path<(String, psf_stacking::ids::ProjectId, String)>,
 ) -> Result<Response, AppError> {
-    let index = wbpp_stacks::load_index(&ctx, psf_stacking::ids::ProjectId(project_id));
+    let index = wbpp_stacks::load_index(&ctx, project_id);
     let source = index
         .groups
         .iter()
@@ -1946,12 +1958,12 @@ pub async fn download_wbpp_stack_log(
 pub async fn get_osc_channels<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
 ) -> Result<Json<ApiResponse<osc_bands::OscChannels>>, AppError> {
-    let stacks = project_cards(&ctx, psf_stacking::ids::ProjectId(project_id))?;
+    let stacks = project_cards(&ctx, project_id)?;
     Ok(Json(ApiResponse::success(osc_bands::view_with(
         &ctx,
-        psf_stacking::ids::ProjectId(project_id),
+        project_id,
         &stacks,
         &state.stack_previews().osc_splits,
     ))))
@@ -1999,7 +2011,7 @@ pub struct SetOscModeRequest {
 pub async fn set_osc_mode<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
     Json(request): Json<SetOscModeRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<osc_bands::OscChannels>>), AppError> {
     let filter_name = request.filter_name.trim().to_string();
@@ -2013,12 +2025,27 @@ pub async fn set_osc_mode<S: StackHost>(
     let ctx = Arc::clone(&ctx.stack_catalog());
     // Two small index files are read and one is written.
     let view = tokio::task::spawn_blocking(move || {
-        osc_bands::save_mode(&ctx, psf_stacking::ids::ProjectId(project_id), &filter_name, split)
-            .map_err(AppError::BadRequest)?;
+        osc_bands::save_mode(
+            &ctx,
+            project_id,
+            &filter_name,
+            split,
+        )
+        .map_err(AppError::BadRequest)?;
         let splits = &state.stack_previews().osc_splits;
-        splits.start(&state, &ctx, psf_stacking::ids::ProjectId(project_id), &filter_name);
-        let stacks = project_cards(&ctx, psf_stacking::ids::ProjectId(project_id))?;
-        Ok::<_, AppError>(osc_bands::view_with(&ctx, psf_stacking::ids::ProjectId(project_id), &stacks, splits))
+        splits.start(
+            &state,
+            &ctx,
+            project_id,
+            &filter_name,
+        );
+        let stacks = project_cards(&ctx, project_id)?;
+        Ok::<_, AppError>(osc_bands::view_with(
+            &ctx,
+            project_id,
+            &stacks,
+            splits,
+        ))
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))??;
@@ -2028,9 +2055,12 @@ pub async fn set_osc_mode<S: StackHost>(
 pub async fn get_latest_stack_previews<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
 ) -> Result<Json<ApiResponse<LatestStackPreviews>>, AppError> {
-    let path = latest_path(ctx.catalog().stack_root.as_path(), psf_stacking::ids::ProjectId(project_id));
+    let path = latest_path(
+        ctx.catalog().stack_root.as_path(),
+        project_id,
+    );
     let latest = match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice::<LatestStackPreviews>(&bytes).map_err(|error| {
             AppError::InternalError(format!("Invalid latest stack preview index: {error}"))
@@ -2038,7 +2068,7 @@ pub async fn get_latest_stack_previews<S: StackHost>(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => LatestStackPreviews {
             schema_version: 1,
             database_id: ctx.catalog().id.clone(),
-            project_id: psf_stacking::ids::ProjectId(project_id),
+            project_id,
             updated_unix_seconds: 0,
             groups: Vec::new(),
         },
@@ -2048,10 +2078,13 @@ pub async fn get_latest_stack_previews<S: StackHost>(
             )))
         }
     };
-    if latest.database_id != ctx.catalog().id.as_str() || latest.project_id != psf_stacking::ids::ProjectId(project_id) {
+    if latest.database_id != ctx.catalog().id.as_str()
+        || latest.project_id != project_id
+    {
         return Err(AppError::NotFound);
     }
-    let latest = current_project_latest_stacks(&ctx, psf_stacking::ids::ProjectId(project_id), latest)?;
+    let latest =
+        current_project_latest_stacks(&ctx, project_id, latest)?;
     let mut latest = latest.for_client();
     // A one-shot-color stack's calibrated preview goes out of date with a
     // new solve or Gaia catalog; a mono stack's never does.
@@ -2077,11 +2110,13 @@ pub async fn get_latest_stack_previews<S: StackHost>(
 pub async fn get_stack_preview_job<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id, job_id)): Path<(String, i32, String)>,
+    Path((_db_id, project_id, job_id)): Path<(String, psf_stacking::ids::ProjectId, String)>,
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
     if let Some(job) = state.stack_previews().get(&job_id) {
-        if job.database_id != ctx.catalog().id.as_str() || job.project_id != psf_stacking::ids::ProjectId(project_id) {
+        if job.database_id != ctx.catalog().id.as_str()
+            || job.project_id != project_id
+        {
             return Err(AppError::NotFound);
         }
         return Ok(Json(ApiResponse::success(job.for_client())));
@@ -2090,7 +2125,9 @@ pub async fn get_stack_preview_job<S: StackHost>(
     let bytes = std::fs::read(path).map_err(|_| AppError::NotFound)?;
     let job: StackPreviewJob = serde_json::from_slice(&bytes)
         .map_err(|error| AppError::InternalError(format!("Invalid stack manifest: {error}")))?;
-    if job.database_id != ctx.catalog().id.as_str() || job.project_id != psf_stacking::ids::ProjectId(project_id) {
+    if job.database_id != ctx.catalog().id.as_str()
+        || job.project_id != project_id
+    {
         return Err(AppError::NotFound);
     }
     let _ = state.stack_previews().insert(job.clone());
@@ -2605,7 +2642,10 @@ fn excluded_decision(
     }
 }
 
-fn excluded_decision_for(image_id: psf_stacking::ids::ImageId, reason: String) -> StackFrameDecision {
+fn excluded_decision_for(
+    image_id: psf_stacking::ids::ImageId,
+    reason: String,
+) -> StackFrameDecision {
     StackFrameDecision {
         image_id: image_id.get(),
         disposition: "excluded".into(),
@@ -2730,7 +2770,8 @@ fn persist_latest_groups_locked(
             .iter()
             .any(|group| group.target_id == psf_stacking::ids::StackTarget::mosaic(job.project_id));
         latest.groups.retain(|entry| {
-            (entry.group.target_id == psf_stacking::ids::StackTarget::mosaic(job.project_id)) != mosaic
+            (entry.group.target_id == psf_stacking::ids::StackTarget::mosaic(job.project_id))
+                != mosaic
                 || entry.group.exposure_group.is_none()
                 || group_matches_project_exposures(&entry.group, current)
         });
@@ -2912,13 +2953,20 @@ pub fn spawn_janitor<S: StackHost>(state: &Arc<S>) {
 
 /// Move a merged project's stacks onto the project it merged into, so the
 /// sweep does not take them as a gone project's.
-pub fn move_project_stacks(ctx: &dyn StackCatalog, from: psf_stacking::ids::ProjectId, to: psf_stacking::ids::ProjectId) {
+pub fn move_project_stacks(
+    ctx: &dyn StackCatalog,
+    from: psf_stacking::ids::ProjectId,
+    to: psf_stacking::ids::ProjectId,
+) {
     janitor::move_project_indices(ctx.catalog().stack_root.as_path(), from, to);
 }
 
 /// Drop a deleted project's stack indices at once: Target Scheduler gives
 /// its Id to the next project, which must not inherit them before the sweep.
-pub fn forget_project_stacks(catalog: &psf_guard_core::catalog::Catalog, project_id: psf_stacking::ids::ProjectId) {
+pub fn forget_project_stacks(
+    catalog: &psf_guard_core::catalog::Catalog,
+    project_id: psf_stacking::ids::ProjectId,
+) {
     with_index_lock(catalog.stack_root.as_path(), || {
         janitor::drop_project_indices(catalog.stack_root.as_path(), project_id)
     });

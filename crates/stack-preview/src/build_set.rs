@@ -19,11 +19,17 @@ use super::*;
 pub async fn start_stack_previews<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<StackPreviewJob>>), AppError> {
     validate_request(&request)?;
-    let job = queue_preparation(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(project_id), request, false)?;
+    let job = queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        project_id,
+        request,
+        false,
+    )?;
     Ok((
         StatusCode::ACCEPTED,
         Json(ApiResponse::success(job.for_client())),
@@ -44,11 +50,17 @@ pub async fn start_stack_previews<S: StackHost>(
 pub async fn start_stack_preview_channels<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, i32)>,
+    Path((_db_id, project_id)): Path<(String, psf_stacking::ids::ProjectId)>,
     Json(request): Json<StackPreviewRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<Vec<StackPreviewJob>>>), AppError> {
     validate_request(&request)?;
-    let job = queue_preparation(&state, &ctx.stack_catalog(), psf_stacking::ids::ProjectId(project_id), request, true)?;
+    let job = queue_preparation(
+        &state,
+        &ctx.stack_catalog(),
+        project_id,
+        request,
+        true,
+    )?;
     Ok((
         StatusCode::ACCEPTED,
         Json(ApiResponse::success(vec![job.for_client()])),
@@ -1114,12 +1126,8 @@ fn target_comets(
     };
     let mut comets = HashMap::new();
     for target_id in target_ids {
-        let Some(name) = psf_guard_frames::comet_targets::target_comet(
-            conn,
-            Ok(catalog),
-            target_id,
-        )?
-        .comet
+        let Some(name) =
+            psf_guard_frames::comet_targets::target_comet(conn, Ok(catalog), target_id)?.comet
         else {
             continue;
         };
@@ -1277,7 +1285,12 @@ pub(super) fn prepare_whole(
         .map(|result| (result.image_id, result))
         .collect::<HashMap<_, _>>();
 
-    type StackGroupKey = (psf_stacking::ids::StackTarget, String, String, Option<String>);
+    type StackGroupKey = (
+        psf_stacking::ids::StackTarget,
+        String,
+        String,
+        Option<String>,
+    );
     type ScoredImages = Vec<(AcquiredImage, ImageQualityResult, String)>;
     let mut grouped: BTreeMap<StackGroupKey, ScoredImages> = BTreeMap::new();
     for (image, _project_name, target_name) in project_images {
@@ -1383,7 +1396,11 @@ pub(super) fn prepare_whole(
         // the comet, so groups are numbered as they are added.
         let index = public_groups.len();
         let comet = (!request.mosaic)
-            .then(|| target_id.target().and_then(|target| target_comets.get(&target)))
+            .then(|| {
+                target_id
+                    .target()
+                    .and_then(|target| target_comets.get(&target))
+            })
             .flatten();
         let mut group_hasher = prefix.clone();
         // Hash the mode each channel actually stacks under, so the same
@@ -1425,11 +1442,11 @@ pub(super) fn prepare_whole(
 
         for (image, scored, source_target_name) in entries {
             if request.mosaic {
-                hasher.update(image.target_id.get().to_le_bytes());
-                group_hasher.update(image.target_id.get().to_le_bytes());
+                hasher.update(image.target_id.to_le_bytes());
+                group_hasher.update(image.target_id.to_le_bytes());
             }
-            hasher.update(image.id.get().to_le_bytes());
-            group_hasher.update(image.id.get().to_le_bytes());
+            hasher.update(image.id.to_le_bytes());
+            group_hasher.update(image.id.to_le_bytes());
             hasher.update(image.grading_status.to_le_bytes());
             group_hasher.update(image.grading_status.to_le_bytes());
             hasher.update(image.acquired_date.unwrap_or(0).to_le_bytes());
@@ -1553,7 +1570,10 @@ pub(super) fn prepare_whole(
                 };
                 decisions.push(StackFrameDecision {
                     quality_score: frame.quality_score,
-                    ..excluded_decision_for(psf_stacking::ids::ImageId(frame.image_id), (*reason).to_string())
+                    ..excluded_decision_for(
+                        psf_stacking::ids::ImageId(frame.image_id),
+                        (*reason).to_string(),
+                    )
                 });
                 false
             });
@@ -1567,7 +1587,9 @@ pub(super) fn prepare_whole(
                 .then_with(|| left.acquired_date.cmp(&right.acquired_date))
                 .then_with(|| left.image_id.cmp(&right.image_id))
         });
-        let reference_image_id = frames.first().map(|frame| psf_stacking::ids::ImageId::from(frame.image_id));
+        let reference_image_id = frames
+            .first()
+            .map(|frame| psf_stacking::ids::ImageId::from(frame.image_id));
         // The best-graded frame is the registration reference either way. What
         // the order decides is the rest: chronological for a broad capture
         // trend after that reference, or best-first so the curve reads as the
@@ -1619,7 +1641,7 @@ pub(super) fn prepare_whole(
                 hasher.update(comet.catalog_fingerprint.as_bytes());
                 GroupIdentity {
                     key: StackChannelKey {
-                        target_id: target_id,
+                        target_id,
                         filter_name: filter_name.clone(),
                         exposure_group_key: Some(group.key.clone()),
                     },
@@ -1628,7 +1650,7 @@ pub(super) fn prepare_whole(
             });
         identities.push(GroupIdentity {
             key: StackChannelKey {
-                target_id: target_id,
+                target_id,
                 filter_name: filter_name.clone(),
                 exposure_group_key: exposure_group_key.clone(),
             },
@@ -1637,7 +1659,7 @@ pub(super) fn prepare_whole(
         let eligible_frames = frames.len();
         public_groups.push(StackGroupStatus {
             index,
-            target_id: target_id,
+            target_id,
             target_name,
             filter_name,
             exposure_group,

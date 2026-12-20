@@ -798,7 +798,9 @@ pub fn import_frames(
                 continue;
             }
             outcome.attached += attached.frames;
-            outcome.attached_target_ids.push(psf_stacking::ids::TargetId(target.id as i32));
+            outcome
+                .attached_target_ids
+                .push(psf_stacking::ids::TargetId(target.id as i32));
             outcome.attach_summaries.push(AttachSummary {
                 project: target.project_name.clone(),
                 target: target.name.clone(),
@@ -872,7 +874,9 @@ pub fn import_frames(
         for target in &project.targets {
             let target_id = insert_target(&tx, target, project_id)?;
             outcome.targets_created += 1;
-            outcome.created_target_ids.push(psf_stacking::ids::TargetId(target_id as i32));
+            outcome
+                .created_target_ids
+                .push(psf_stacking::ids::TargetId(target_id as i32));
 
             // One plan per template and length: two groups of lights that
             // land on one template, as two gains on a template left at the
@@ -3204,7 +3208,10 @@ mod tests {
         assert_eq!(near.matched_by.as_deref(), Some("name"));
         assert_eq!(
             (near.project_id, near.target_id),
-            (Some(psf_stacking::ids::ProjectId(10)), Some(psf_stacking::ids::TargetId(20)))
+            (
+                Some(psf_stacking::ids::ProjectId(10)),
+                Some(psf_stacking::ids::TargetId(20))
+            )
         );
         assert_eq!(near.log, None);
         let far = &outcome.wbpp_masters[1];
@@ -3442,7 +3449,10 @@ mod tests {
         assert_eq!(outcome.attach_summaries.len(), 1);
         assert_eq!(outcome.attach_summaries[0].matched_by, "name");
         assert_eq!(outcome.attach_summaries[0].target, "M31");
-        assert_eq!(outcome.attached_target_ids, [psf_stacking::ids::TargetId(20)]);
+        assert_eq!(
+            outcome.attached_target_ids,
+            [psf_stacking::ids::TargetId(20)]
+        );
 
         let (project_id, target_id, profile): (i64, i64, String) = conn
             .query_row(

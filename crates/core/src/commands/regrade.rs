@@ -180,16 +180,17 @@ fn perform_statistical_grading(
                 }
             } else {
                 // Build updates list
-                let updates: Vec<(psf_stacking::ids::ImageId, GradingStatus, Option<String>)> = rejections
-                    .iter()
-                    .map(|r| {
-                        (
-                            r.image_id,
-                            GradingStatus::Rejected,
-                            Some(format!("[Auto] {} - {}", r.reason, r.details)),
-                        )
-                    })
-                    .collect();
+                let updates: Vec<(psf_stacking::ids::ImageId, GradingStatus, Option<String>)> =
+                    rejections
+                        .iter()
+                        .map(|r| {
+                            (
+                                r.image_id,
+                                GradingStatus::Rejected,
+                                Some(format!("[Auto] {} - {}", r.reason, r.details)),
+                            )
+                        })
+                        .collect();
 
                 // Apply updates
                 db.batch_update_grading_status(&updates)?;

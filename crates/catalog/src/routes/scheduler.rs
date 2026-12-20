@@ -1116,7 +1116,9 @@ mod tests {
                  30, 0, 0, 0, 0, 0, 0, 1, 100);",
         )
         .unwrap();
-        let details = project_details(&conn, psf_stacking::ids::ProjectId(1)).unwrap().unwrap();
+        let details = project_details(&conn, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .unwrap();
         assert_eq!(details.flats_handling, 100);
 
         // A pre-v11 schema has no flatsHandling column: read as Off.
@@ -1136,16 +1138,22 @@ mod tests {
                  30, 0, 0, 0, 0, 0, 0, 1);",
         )
         .unwrap();
-        let details = project_details(&old, psf_stacking::ids::ProjectId(1)).unwrap().unwrap();
+        let details = project_details(&old, psf_stacking::ids::ProjectId(1))
+            .unwrap()
+            .unwrap();
         assert_eq!(details.flats_handling, 0);
         assert!(!details.smart_exposure_order);
         // The overview's flags read the same columns, and off when absent.
         assert_eq!(
-            project_scheduling_flags(&conn).unwrap().get(&psf_stacking::ids::ProjectId(1)),
+            project_scheduling_flags(&conn)
+                .unwrap()
+                .get(&psf_stacking::ids::ProjectId(1)),
             Some(&(100, false))
         );
         assert_eq!(
-            project_scheduling_flags(&old).unwrap().get(&psf_stacking::ids::ProjectId(1)),
+            project_scheduling_flags(&old)
+                .unwrap()
+                .get(&psf_stacking::ids::ProjectId(1)),
             Some(&(0, false))
         );
     }

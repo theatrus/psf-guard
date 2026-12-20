@@ -58,7 +58,9 @@ impl StackWork {
     }
 
     #[cfg(test)]
-    pub(super) fn for_projects(projects: impl IntoIterator<Item = psf_stacking::ids::ProjectId>) -> Self {
+    pub(super) fn for_projects(
+        projects: impl IntoIterator<Item = psf_stacking::ids::ProjectId>,
+    ) -> Self {
         Self {
             whole_database: false,
             projects: projects.into_iter().collect(),
@@ -159,7 +161,11 @@ impl TargetMark {
 impl StacksMemory {
     /// Put the announcement of `targets` back as it was `before`, keeping
     /// what this check read.
-    pub(super) fn forget(&mut self, targets: &[psf_stacking::ids::StackTarget], before: &StacksMemory) {
+    pub(super) fn forget(
+        &mut self,
+        targets: &[psf_stacking::ids::StackTarget],
+        before: &StacksMemory,
+    ) {
         self.summary_at = before.summary_at;
         for target in targets {
             let Some(mark) = self.targets.get_mut(target) else {

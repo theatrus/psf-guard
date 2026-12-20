@@ -226,8 +226,10 @@ async fn a_retired_single_panel_is_not_read_as_a_mosaic() {
     assert_eq!(ids.len(), 2, "{ids:?}");
     assert!(ids[1].starts_with("r1c1~"), "{ids:?}");
     let row =
-        a.db.query_row("SELECT Id FROM project", [], |r| r.get::<_, psf_stacking::ids::ProjectId>(0))
-            .unwrap();
+        a.db.query_row("SELECT Id FROM project", [], |r| {
+            r.get::<_, psf_stacking::ids::ProjectId>(0)
+        })
+        .unwrap();
     let mosaic = psf_guard_director::mosaic_scope::project_mosaic(&a.db, row).unwrap();
     assert!(mosaic.is_none(), "{:?}", mosaic.map(|m| m.panels.len()));
 }
@@ -299,8 +301,10 @@ async fn the_library_bands_a_wide_free_row_far_north() {
     });
     activate_now(&a.f, a.project).await;
     let row =
-        a.db.query_row("SELECT Id FROM project", [], |r| r.get::<_, psf_stacking::ids::ProjectId>(0))
-            .unwrap();
+        a.db.query_row("SELECT Id FROM project", [], |r| {
+            r.get::<_, psf_stacking::ids::ProjectId>(0)
+        })
+        .unwrap();
     let mosaic = psf_guard_director::mosaic_scope::project_mosaic(&a.db, row)
         .unwrap()
         .unwrap();

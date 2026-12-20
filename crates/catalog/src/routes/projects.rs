@@ -147,7 +147,7 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
         conn.query_row(
             "SELECT projectid FROM target WHERE Id = ?",
             [target_id],
-            |row| row.get::<_, i32>(0),
+            |row| row.get::<_, psf_stacking::ids::ProjectId>(0),
         )
         .optional()
         .map_err(AppError::db)?
@@ -160,7 +160,9 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
     };
 
     // Naming the target's own project leaves it where it is, as before.
-    let Some(project_id) = requested_project.filter(|project| *project != psf_stacking::ids::ProjectId(current_project)) else {
+    let Some(project_id) = requested_project
+        .filter(|project| *project != current_project)
+    else {
         // One transaction, so a refused field change also leaves the name.
         let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
@@ -282,11 +284,7 @@ pub async fn list_projects(
     let projects = projects
         .into_iter()
         .filter(|(project, _)| {
-            listed_project(
-                query.with_frames,
-                &file_existence_map,
-                project.project.id,
-            )
+            listed_project(query.with_frames, &file_existence_map, project.project.id)
         })
         .collect::<Vec<_>>();
     let response: Vec<ProjectResponse> = projects
@@ -379,10 +377,7 @@ pub async fn list_targets(
             image_count: img_count,
             accepted_count: accepted,
             rejected_count: rejected,
-            has_files: file_existence_map
-                .get(&target.id)
-                .copied()
-                .unwrap_or(false),
+            has_files: file_existence_map.get(&target.id).copied().unwrap_or(false),
         })
         .collect();
 
@@ -430,10 +425,7 @@ pub async fn list_all_targets(
             project_id: target.project_id,
             name: target.name,
             active: target.active,
-            has_files: file_existence_map
-                .get(&target.id)
-                .copied()
-                .unwrap_or(false),
+            has_files: file_existence_map.get(&target.id).copied().unwrap_or(false),
         })
         .collect();
 
@@ -449,7 +441,11 @@ pub async fn list_all_targets(
 /// `with_frames` only those the file scan found frames for. A scheduler pull
 /// adds a project it changed to `scanned` as known but without files, so it
 /// stays in that list.
-fn listed_project(with_frames: bool, scanned: &HashMap<psf_stacking::ids::ProjectId, bool>, id: psf_stacking::ids::ProjectId) -> bool {
+fn listed_project(
+    with_frames: bool,
+    scanned: &HashMap<psf_stacking::ids::ProjectId, bool>,
+    id: psf_stacking::ids::ProjectId,
+) -> bool {
     !with_frames || scanned.contains_key(&id)
 }
 
@@ -459,13 +455,28 @@ mod listed_project_tests {
 
     #[test]
     fn every_project_is_listed_unless_frames_are_asked_for() {
-        let scanned = HashMap::from([(psf_stacking::ids::ProjectId(1), true), (psf_stacking::ids::ProjectId(2), false)]);
+        let scanned = HashMap::from([
+            (psf_stacking::ids::ProjectId(1), true),
+            (psf_stacking::ids::ProjectId(2), false),
+        ]);
         for id in [1, 2, 3].map(psf_stacking::ids::ProjectId) {
             assert!(listed_project(false, &scanned, id));
         }
-        assert!(listed_project(true, &scanned, psf_stacking::ids::ProjectId(1)));
+        assert!(listed_project(
+            true,
+            &scanned,
+            psf_stacking::ids::ProjectId(1)
+        ));
         // Known to a scheduler pull, though its files are not found yet.
-        assert!(listed_project(true, &scanned, psf_stacking::ids::ProjectId(2)));
-        assert!(!listed_project(true, &scanned, psf_stacking::ids::ProjectId(3)));
+        assert!(listed_project(
+            true,
+            &scanned,
+            psf_stacking::ids::ProjectId(2)
+        ));
+        assert!(!listed_project(
+            true,
+            &scanned,
+            psf_stacking::ids::ProjectId(3)
+        ));
     }
 }

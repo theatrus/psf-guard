@@ -98,10 +98,7 @@ pub async fn get_annotated_image<H: PreviewHost>(
         }
         Err(error) => return Err(error),
     };
-    if !ctx
-        .files()
-        .delayed_source_is_stable(image.id, &fits_path)
-    {
+    if !ctx.files().delayed_source_is_stable(image.id, &fits_path) {
         return Ok(generating_response());
     }
     if delayed_probe == crate::files::DelayedFileProbe::Probe
@@ -217,7 +214,8 @@ pub async fn post_generation_status<H: PreviewHost>(
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
         let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
-        let target_ids: Vec<psf_stacking::ids::TargetId> = images.iter().map(|i| i.target_id).collect();
+        let target_ids: Vec<psf_stacking::ids::TargetId> =
+            images.iter().map(|i| i.target_id).collect();
         let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
         let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
@@ -420,10 +418,7 @@ fn status_for_item<H: PreviewHost>(
     };
     match source {
         Ok(fits_path) => {
-            if !ctx
-                .files()
-                .delayed_source_is_stable(image.id, &fits_path)
-            {
+            if !ctx.files().delayed_source_is_stable(image.id, &fits_path) {
                 return generating();
             }
             if delayed_probe == crate::files::DelayedFileProbe::Probe {
