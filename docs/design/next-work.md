@@ -1623,12 +1623,15 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
   marked on the affected frames, and the stack rejects it there.
 - **Open issues:** [#1219](https://github.com/theatrus/psf-guard/issues/1219),
   [#1288](https://github.com/theatrus/psf-guard/issues/1288) and
-  [#1290](https://github.com/theatrus/psf-guard/issues/1290) are items 20
-  to 22 in the [order of work](#order-of-work);
+  [#1290](https://github.com/theatrus/psf-guard/issues/1290) were items 20
+  to 22 in the [order of work](#order-of-work); #1288 and #1290 are closed.
+  These stay open outside the plan:
   [#1047](https://github.com/theatrus/psf-guard/issues/1047), a generalized
-  mosaic stacker; and
+  mosaic stacker;
   [#945](https://github.com/theatrus/psf-guard/issues/945), a frame query
-  language.
+  language; and
+  [#309](https://github.com/theatrus/psf-guard/issues/309), samples
+  normalized to 0..1 instead of a 16-bit scale.
 - **Stacking each night apart.** Draft pull request
   [#1040](https://github.com/theatrus/psf-guard/pull/1040).
 
