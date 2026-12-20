@@ -38,7 +38,9 @@ impl Fixture {
             .unwrap();
         }
         let state = Arc::new(TestHost::new_for_test(conn));
-        let mut context = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
+        // The catalog runs on the file itself: only a Unix store notices
+        // that its file changed and reopens on it.
+        let mut context = TestCatalog::new_for_test(Connection::open(&catalog).unwrap());
         context.image_dir_paths = vec![images.clone()];
         context.database_path = catalog.to_string_lossy().into_owned();
         Self {

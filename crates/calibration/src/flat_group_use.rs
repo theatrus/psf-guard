@@ -1125,7 +1125,7 @@ mod tests {
         let path = temp.join("catalog.sqlite");
         conn.execute("VACUUM INTO ?1", [path.to_string_lossy()])
             .unwrap();
-        let mut ctx = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
+        let mut ctx = TestCatalog::new_for_test(Connection::open(&path).unwrap());
         ctx.database_path = path.to_string_lossy().into_owned();
         ctx.cache_dir_path = temp.join("cache");
         let state = Arc::new(TestHost::new_for_test(

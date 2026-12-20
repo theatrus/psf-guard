@@ -42,7 +42,7 @@ fn fixture(dir: &std::path::Path) -> (Arc<TestHost>, Arc<TestCatalog>) {
     let state = Arc::new(TestHost::new_for_test(
         Connection::open_in_memory().unwrap(),
     ));
-    let mut context = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
+    let mut context = TestCatalog::new_for_test(Connection::open(&path).unwrap());
     context.database_path = path.to_string_lossy().into_owned();
     (state, Arc::new(context))
 }
