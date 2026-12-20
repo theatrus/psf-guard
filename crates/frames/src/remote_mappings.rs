@@ -3,7 +3,6 @@
 //! from an earlier upload are not reused.
 
 use crate::error::Error;
-use psf_guard_api::error::AppError;
 use psf_stacking::ids::ImageId;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -254,7 +253,7 @@ fn is_reparse_point(_metadata: &std::fs::Metadata) -> bool {
 pub fn load_remote_image_file_mapping(
     connection: &rusqlite::Connection,
     image_id: i64,
-) -> Result<Option<RemoteImageFileMapping>, AppError> {
+) -> Result<Option<RemoteImageFileMapping>, Error> {
     use rusqlite::OptionalExtension as _;
 
     connection
@@ -273,7 +272,7 @@ pub fn load_remote_image_file_mapping(
             },
         )
         .optional()
-        .map_err(AppError::db)
+        .map_err(Error::from)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -297,7 +296,7 @@ pub fn resolve_mapped_light_file(
     connection: &rusqlite::Connection,
     registered_roots: &[PathBuf],
     image: &psf_stacking::models::AcquiredImage,
-) -> Result<MappedLightFile, AppError> {
+) -> Result<MappedLightFile, Error> {
     if !psf_stacking::ts_schema::table_exists(connection, "psf_guard_remote_image_file") {
         return Ok(MappedLightFile::Absent);
     }
@@ -325,7 +324,7 @@ pub fn resolve_mapped_light_file(
 fn validated_existing_mapped_file(
     registered_roots: &[PathBuf],
     stored_path: &Path,
-) -> Result<Option<PathBuf>, AppError> {
+) -> Result<Option<PathBuf>, Error> {
     for root in registered_roots {
         let Ok(canonical_root) = dunce::canonicalize(root) else {
             continue;
@@ -346,20 +345,18 @@ fn validated_existing_mapped_file(
                 Ok(metadata) => metadata,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(error) => {
-                    return Err(AppError::InternalError(format!(
+                    return Err(Error::Other(anyhow::anyhow!(
                         "checking mapped image path {}: {error}",
                         current.display()
                     )));
                 }
             };
             if metadata_is_link(&metadata) {
-                return Err(AppError::Conflict(
-                    "mapped image path contains a symbolic link or junction".into(),
-                ));
+                return Err(Error::LinkedPath);
             }
         }
         let canonical_file = dunce::canonicalize(stored_path).map_err(|error| {
-            AppError::InternalError(format!(
+            Error::Other(anyhow::anyhow!(
                 "resolving mapped image file {}: {error}",
                 stored_path.display()
             ))

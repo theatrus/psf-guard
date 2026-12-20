@@ -95,7 +95,7 @@ this order after item 10's last step.
 |---|---|---|
 | 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Done (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Done (2026-12-19): row ids and `DatabaseId` in `psf_stacking::ids`, carried through models, routes, caches, jobs and MCP; `StackTarget` for stack groups; the stacking engine and director-core keep plain numbers |
-| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
+| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors; the sync markers moved into the sync crate with item 34 and are checked only there |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
 | 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Done (2026-12-19): the server's Studio state and routes are in `crates/studio-pictures`; `CLAUDE.md` lists the crates PSF Studio builds |
 
@@ -1007,9 +1007,12 @@ or import crates, so neither needs an error type yet. The server does
 choose by five markers of its own sync code: `PreviewStopped` and
 `StaleSyncPreview` (`scheduler_sync_run`), `SyncSnapshotContention` and
 `SnapshotStopped` (`sync_preview`), and `LiveDestinationCatalogAccess`
-(`remote_sync`). They become the sync crate's error type when item 34
-moves that code into it. `sqlite_copy::Cancelled` stays a public marker
-because Target Scheduler sync uses it for its own stops.
+(`remote_sync`). Item 34 moved them, and every check of them, into the
+sync crate (`scheduler_sync_run`, `previews` and `bundle`), which turns
+them into HTTP answers itself. No caller outside the crate chooses by
+them, so they stay markers inside the crate and the sync crate has no
+public error type (checked 2026-12-20). `sqlite_copy::Cancelled` stays a
+public marker because Target Scheduler sync uses it for its own stops.
 
 ### Small traits between the crates
 

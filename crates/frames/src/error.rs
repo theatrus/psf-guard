@@ -17,6 +17,10 @@ pub enum Error {
     /// The rejects or their files changed since the removal preview.
     #[error("The rejects changed since the preview; preview again.")]
     StaleRemovalPlan,
+    /// A stored upload path runs through a symbolic link or junction, so
+    /// PSF Guard does not follow it.
+    #[error("mapped image path contains a symbolic link or junction")]
+    LinkedPath,
     /// Any other failure, in words.
     #[error(transparent)]
     Other(#[from] anyhow::Error),
@@ -27,7 +31,9 @@ impl From<Error> for AppError {
         match error {
             Error::Database(error) => AppError::db(error),
             Error::TargetNotFound(_) => AppError::NotFound,
-            Error::Stopped | Error::StaleRemovalPlan => AppError::Conflict(error.to_string()),
+            Error::Stopped | Error::StaleRemovalPlan | Error::LinkedPath => {
+                AppError::Conflict(error.to_string())
+            }
             Error::Other(error) => AppError::InternalError(format!("{error:#}")),
         }
     }
@@ -52,7 +58,9 @@ impl psf_guard_core::catalog::StoreError for Error {
         match self {
             Self::Database(error) => psf_guard_core::catalog::is_corruption_error(error),
             Self::Other(error) => psf_guard_core::catalog::error_is_corruption(error),
-            Self::TargetNotFound(_) | Self::Stopped | Self::StaleRemovalPlan => false,
+            Self::TargetNotFound(_) | Self::Stopped | Self::StaleRemovalPlan | Self::LinkedPath => {
+                false
+            }
         }
     }
 }
