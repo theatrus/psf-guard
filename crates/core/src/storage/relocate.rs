@@ -176,11 +176,9 @@ pub fn rename_database(roots: &StorageRoots, old_id: &DatabaseId, new_id: &Datab
 /// moved to. Logged, never raised: a row left behind only means that master
 /// is built again.
 pub fn follow_master_rows(ctx: &crate::catalog::Catalog, from: &Path, to: &Path) {
-    let connection = ctx.db();
-    let Ok(mut connection) = connection.lock() else {
-        return;
-    };
-    match psf_stacking::calibration::rewrite_master_paths(&mut connection, from, to) {
+    match ctx.write_blocking(|conn| {
+        psf_stacking::calibration::rewrite_master_paths(conn, from, to).map_err(anyhow::Error::from)
+    }) {
         Ok(0) => {}
         Ok(rows) => tracing::info!(
             "{}: {rows} calibration master records now point at {}",

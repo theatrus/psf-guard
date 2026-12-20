@@ -7,16 +7,18 @@ pub async fn start_quality_backfill_route(
     ctx: DbContext,
     Json(req): Json<QualityBackfillRequest>,
 ) -> Result<Json<ApiResponse<QualityBackfillStatusResponse>>, AppError> {
-    let target_ids = {
-        let conn = ctx.db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        Database::new(&conn)
-            .get_all_targets_with_project_info()
-            .map_err(AppError::db)?
-            .into_iter()
-            .map(|target| target.target.id)
-            .collect::<Vec<_>>()
-    };
+    let target_ids = ctx
+        .read(|conn| {
+            Ok::<_, AppError>(
+                Database::new(conn)
+                    .get_all_targets_with_project_info()
+                    .map_err(AppError::db)?
+                    .into_iter()
+                    .map(|target| target.target.id)
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .await?;
     let started = psf_guard_catalog::quality_scans::queue_analysis(
         &state,
         ctx.0.clone(),

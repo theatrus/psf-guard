@@ -1245,7 +1245,7 @@ impl PsfGuardMcp {
                 args.group_index
             )));
         };
-        let (captures, boundary) = match capture_times(&db, group) {
+        let (captures, boundary) = match capture_times(&db, group).await {
             Ok(captures) => captures,
             Err(error) => return Ok(failure(&error_text(&error))),
         };
@@ -2293,33 +2293,34 @@ fn text_result(value: &Value) -> CallToolResult {
 
 /// When each of a stack's frames was taken, and where the catalog's nights
 /// split. Read after the job itself was read as the caller.
-fn capture_times(
+async fn capture_times(
     ctx: &DbContext,
     group: &StackGroupStatus,
 ) -> Result<(std::collections::HashMap<ImageId, stacks::Capture>, i64), AppError> {
-    let conn = ctx.db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let db = psf_stacking::db::Database::new(&conn);
     let ids: Vec<ImageId> = group
         .frames
         .iter()
         .map(|frame| ImageId::from(frame.image_id))
         .collect();
-    let mut captures = std::collections::HashMap::new();
-    for chunk in ids.chunks(500) {
-        for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {
-            captures.insert(
-                image.id,
-                stacks::Capture {
-                    at: image.acquired_date,
-                    camera_temp_c: stacks::camera_temp(&image.metadata),
-                },
-            );
+    ctx.read(move |conn| {
+        let db = psf_stacking::db::Database::new(conn);
+        let mut captures = std::collections::HashMap::new();
+        for chunk in ids.chunks(500) {
+            for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {
+                captures.insert(
+                    image.id,
+                    stacks::Capture {
+                        at: image.acquired_date,
+                        camera_temp_c: stacks::camera_temp(&image.metadata),
+                    },
+                );
+            }
         }
-    }
-    let boundary =
-        psf_guard_catalog::sky_coverage::catalog_night_boundary(&conn).unwrap_or(12 * 3600);
-    Ok((captures, boundary))
+        let boundary =
+            psf_guard_catalog::sky_coverage::catalog_night_boundary(conn).unwrap_or(12 * 3600);
+        Ok((captures, boundary))
+    })
+    .await
 }
 
 /// Drop the `*_url` fields, which only the app's own pages can follow.

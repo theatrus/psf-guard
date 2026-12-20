@@ -251,7 +251,7 @@ pub async fn start_mono_artifact_search<S: StackHost>(
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Artifact preparation failed: {error}")))??;
-    start_prepared_search(state, &ctx, prepared)
+    start_prepared_search(state, &ctx, prepared).await
 }
 
 pub async fn start_color_artifact_search<S: StackHost>(
@@ -280,7 +280,7 @@ pub async fn start_color_artifact_search<S: StackHost>(
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Artifact preparation failed: {error}")))??;
-    start_prepared_search(state, &ctx, prepared)
+    start_prepared_search(state, &ctx, prepared).await
 }
 
 pub async fn get_artifact_search<S: StackHost>(
@@ -289,11 +289,11 @@ pub async fn get_artifact_search<S: StackHost>(
     Path((_db_id, search_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
     validate_search_id(&search_id)?;
-    let mut job = load_artifact_job(&state, &ctx, &search_id)?;
+    let job = load_artifact_job(&state, &ctx, &search_id)?;
     if job.database_id != ctx.catalog().id.as_str() {
         return Err(AppError::NotFound);
     }
-    refresh_result_grades(&ctx, &mut job)?;
+    let job = refresh_result_grades(&ctx, job).await?;
     Ok(Json(ApiResponse::success(job)))
 }
 
@@ -327,12 +327,12 @@ pub async fn get_artifact_crop<S: StackHost>(
         .map_err(|error| AppError::InternalError(format!("Failed to serve artifact crop: {error}")))
 }
 
-fn start_prepared_search<S: StackHost>(
+async fn start_prepared_search<S: StackHost>(
     state: Arc<S>,
     ctx: &RouteCatalog,
     prepared: PreparedSearch,
 ) -> Result<Json<ApiResponse<ArtifactSearchJob>>, AppError> {
-    if let Some(mut existing) = state
+    if let Some(existing) = state
         .stack_previews()
         .get_artifact_search(&prepared.public.search_id)
         && matches!(
@@ -342,7 +342,7 @@ fn start_prepared_search<S: StackHost>(
                 | ArtifactSearchState::Completed
         )
     {
-        refresh_result_grades(ctx, &mut existing)?;
+        let existing = refresh_result_grades(ctx, existing).await?;
         let _ = state
             .stack_previews()
             .insert_artifact_search(existing.clone());
@@ -351,10 +351,10 @@ fn start_prepared_search<S: StackHost>(
     if let Ok(bytes) = std::fs::read(artifact_manifest_path(
         &prepared.stack_root,
         &prepared.public.search_id,
-    )) && let Ok(mut existing) = serde_json::from_slice::<ArtifactSearchJob>(&bytes)
+    )) && let Ok(existing) = serde_json::from_slice::<ArtifactSearchJob>(&bytes)
         && existing.state == ArtifactSearchState::Completed
     {
-        refresh_result_grades(ctx, &mut existing)?;
+        let existing = refresh_result_grades(ctx, existing).await?;
         let _ = state
             .stack_previews()
             .insert_artifact_search(existing.clone());
@@ -373,29 +373,37 @@ fn start_prepared_search<S: StackHost>(
     Ok(Json(ApiResponse::success(response)))
 }
 
-fn refresh_result_grades(ctx: &RouteCatalog, job: &mut ArtifactSearchJob) -> Result<(), AppError> {
+async fn refresh_result_grades(
+    ctx: &RouteCatalog,
+    mut job: ArtifactSearchJob,
+) -> Result<ArtifactSearchJob, AppError> {
     if job.state != ArtifactSearchState::Completed || job.results.is_empty() {
-        return Ok(());
+        return Ok(job);
     }
     let image_ids = job
         .results
         .iter()
         .map(|result| result.image_id)
         .collect::<Vec<_>>();
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let grades = Database::new(&conn)
-        .get_images_by_ids(&image_ids)
-        .map_err(AppError::db)?
-        .into_iter()
-        .map(|image| (image.id, image.grading_status))
-        .collect::<HashMap<_, _>>();
+    let grades = ctx
+        .catalog()
+        .read(move |conn| {
+            Ok::<_, AppError>(
+                Database::new(conn)
+                    .get_images_by_ids(&image_ids)
+                    .map_err(AppError::db)?
+                    .into_iter()
+                    .map(|image| (image.id, image.grading_status))
+                    .collect::<HashMap<_, _>>(),
+            )
+        })
+        .await?;
     for result in &mut job.results {
         if let Some(grading_status) = grades.get(&result.image_id) {
             result.grading_status = *grading_status;
         }
     }
-    Ok(())
+    Ok(job)
 }
 
 fn load_stack_job<S: StackHost>(

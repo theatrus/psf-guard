@@ -23,9 +23,24 @@ pub fn resolve_image_meta(
     catalog: &crate::catalog::Catalog,
     image_id: ImageId,
 ) -> Result<(psf_stacking::models::AcquiredImage, String, String), AppError> {
-    let conn = catalog.db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let db = Database::new(&conn);
+    catalog.read_blocking(|conn| image_meta(conn, image_id))
+}
+
+/// [`resolve_image_meta`], read on a blocking thread.
+pub async fn read_image_meta(
+    catalog: &crate::catalog::Catalog,
+    image_id: ImageId,
+) -> Result<(psf_stacking::models::AcquiredImage, String, String), AppError> {
+    catalog.read(move |conn| image_meta(conn, image_id)).await
+}
+
+/// Frame `image_id`, the name of its file without folders, and its
+/// target's name.
+pub fn image_meta(
+    conn: &rusqlite::Connection,
+    image_id: ImageId,
+) -> Result<(psf_stacking::models::AcquiredImage, String, String), AppError> {
+    let db = Database::new(conn);
 
     let image = db
         .get_images_by_ids(&[image_id])

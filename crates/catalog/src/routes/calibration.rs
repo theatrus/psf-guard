@@ -1,7 +1,7 @@
 //! Handlers for clearing generated masters, a project's calibration report and calibrated copies.
 
 use crate::api::*;
-use crate::frame_files::find_fits_file;
+use crate::frame_files::find_fits_file_async;
 use crate::organized::{OrganizedCatalog, RouteCatalog};
 use axum::{
     extract::{Path, Query, State},
@@ -9,7 +9,7 @@ use axum::{
 };
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::image_artifacts::resolve_image_meta;
+use psf_guard_core::image_artifacts::read_image_meta;
 use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId};
@@ -37,10 +37,12 @@ pub async fn clear_calibration_masters<H: psf_guard_stack_preview::host::StackHo
                 ))
             })?;
     }
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    let outcome =
-        psf_stacking::calibration::clear_generated_masters(&conn).map_err(AppError::db)?;
+    let outcome = ctx
+        .catalog()
+        .write(|conn| {
+            psf_stacking::calibration::clear_generated_masters(conn).map_err(AppError::db)
+        })
+        .await?;
     Ok(Json(ApiResponse::success(outcome)))
 }
 
@@ -155,7 +157,7 @@ pub async fn reject_uncalibrated_lights<H: crate::routes::images::GradingHost>(
         })
         .collect::<Vec<_>>();
     Ok(Json(ApiResponse::success(
-        crate::routes::images::apply_grades(&state, &*ctx, &updates)?,
+        crate::routes::images::apply_grades(&state, &ctx, updates).await?,
     )))
 }
 
@@ -167,22 +169,22 @@ pub async fn get_image_calibration(
     Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Query(query): Query<NightsQuery>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationExplanation>>, AppError> {
-    let (image, filename, target_name) = resolve_image_meta(ctx.catalog(), image_id)?;
-    let path = find_fits_file(&*ctx, &image, &target_name, &filename)?;
+    let (image, filename, target_name) = read_image_meta(ctx.catalog(), image_id).await?;
+    let path = find_fits_file_async(&ctx.0, &image, &target_name, &filename).await?;
     // The light's night as the grid names it, so the panel's same-night
     // flats and nights apart count from the night the light was opened in.
-    let light_night = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let nights = psf_guard_core::exposure_groups::cached_light_nights(
-            ctx.stack_catalog().exposure_groups_cache(),
-            &conn,
-            crate::routes::nights_view(query.nights.as_deref()),
-        )?;
-        image
-            .acquired_date
-            .map(|at| nights.night_of(image.profile_id.as_deref(), at))
+    let nights = {
+        let cache = Arc::clone(ctx.stack_catalog().exposure_groups_cache());
+        let view = crate::routes::nights_view(query.nights.as_deref());
+        ctx.catalog()
+            .read(move |conn| {
+                psf_guard_core::exposure_groups::cached_light_nights(&cache, conn, view)
+            })
+            .await?
     };
+    let light_night = image
+        .acquired_date
+        .map(|at| nights.night_of(image.profile_id.as_deref(), at));
     let database_path = ctx.catalog().database_path.clone();
     let explanation = tokio::task::spawn_blocking(move || {
         let conn = open_scheduler_connection_with_flags(

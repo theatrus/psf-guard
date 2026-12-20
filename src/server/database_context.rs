@@ -306,7 +306,7 @@ impl DatabaseContext {
             cache_dir_path.join(psf_stacking::calibration::flat_groups::CACHE_CATEGORY),
         );
 
-        let store = psf_guard_core::catalog::CatalogStore::new(id.clone(), conn, &db_path);
+        let store = psf_guard_core::catalog::CatalogStore::new(conn, &db_path);
         Ok(Self {
             catalog: psf_guard_core::catalog::Catalog {
                 id,
@@ -393,11 +393,7 @@ impl DatabaseContext {
                 stack_root: PathBuf::from("/tmp/psf-guard-test"),
                 calibration_root: PathBuf::from("/tmp/psf-guard-test"),
                 studio_home: Default::default(),
-                store: psf_guard_core::catalog::CatalogStore::new(
-                    DatabaseId::from("test"),
-                    conn,
-                    ":memory:",
-                ),
+                store: psf_guard_core::catalog::CatalogStore::new(conn, ":memory:"),
             },
             settings: CatalogSettings {
                 ts_sync: None,

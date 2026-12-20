@@ -61,17 +61,17 @@ impl Catalog {
     /// Prefer [`Catalog::read`] and [`Catalog::write`], which run the work
     /// off the async threads, or their blocking forms on a job's thread.
     pub fn db(&self) -> Arc<Mutex<Connection>> {
-        self.store.ensure_fresh();
+        self.store.ensure_fresh(&self.id, &self.database_path);
         Arc::clone(&self.store.conn)
     }
 
     /// Open the database file again whatever its identity, and clear what
     /// the reopen hooks clear.
     pub fn reopen(&self) {
-        self.store.reopen();
+        self.store.reopen(&self.id, &self.database_path);
     }
 
-    /// Read on a blocking thread. See [`CatalogStore::read_blocking`].
+    /// Run `f` on a blocking thread, as [`Catalog::read_blocking`] does.
     pub async fn read<T, E>(
         &self,
         f: impl Fn(&Connection) -> Result<T, E> + Send + 'static,
@@ -80,10 +80,13 @@ impl Catalog {
         T: Send + 'static,
         E: StoreError + Send + 'static,
     {
-        self.store.read(f).await
+        let (store, id, path) = self.store_and_file();
+        tokio::task::spawn_blocking(move || store.read_blocking(&id, &path, f))
+            .await
+            .map_err(|_| E::from(StoreFailure))?
     }
 
-    /// Write on a blocking thread. See [`CatalogStore::write_blocking`].
+    /// Run `f` on a blocking thread, as [`Catalog::write_blocking`] does.
     pub async fn write<T, E>(
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T, E> + Send + 'static,
@@ -92,23 +95,48 @@ impl Catalog {
         T: Send + 'static,
         E: StoreError + Send + 'static,
     {
-        self.store.write(f).await
+        let (store, id, path) = self.store_and_file();
+        tokio::task::spawn_blocking(move || store.write_blocking(&id, &path, f))
+            .await
+            .map_err(|_| E::from(StoreFailure))?
     }
 
-    /// Read on this thread. See [`CatalogStore::read_blocking`].
+    /// Read on this thread, which may wait: a job's thread or a blocking
+    /// thread, never an async one. A statement in `f` that changes the
+    /// file fails with "attempt to write a readonly database".
+    ///
+    /// When `f` fails because the file looks replaced with other bytes, the
+    /// store opens the file again and runs `f` once more, so `f` must be
+    /// safe to run twice.
     pub fn read_blocking<T, E: StoreError>(
         &self,
         f: impl Fn(&Connection) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.store.read_blocking(f)
+        self.store.read_blocking(&self.id, &self.database_path, f)
     }
 
-    /// Write on this thread. See [`CatalogStore::write_blocking`].
+    /// Write on this thread, which may wait. A function that reads before it
+    /// writes, or writes more than one statement, opens its own
+    /// transaction with `TransactionBehavior::Immediate`.
+    ///
+    /// When `f` fails because the file looks replaced with other bytes, the
+    /// store opens the file again for the next piece of work but does not
+    /// run `f` again.
     pub fn write_blocking<T, E: StoreError>(
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.store.write_blocking(f)
+        self.store.write_blocking(&self.id, &self.database_path, f)
+    }
+
+    /// The store, and the id and file it reaches, for work on another
+    /// thread.
+    fn store_and_file(&self) -> (CatalogStore, DatabaseId, String) {
+        (
+            self.store.clone(),
+            self.id.clone(),
+            self.database_path.clone(),
+        )
     }
 }
 
@@ -172,22 +200,42 @@ impl StoreError for psf_guard_api::error::AppError {
     }
 }
 
+/// SQLite's `query_only` setting, on while a read runs on the writer
+/// connection, so a write in a read fails as it will on a read-only
+/// connection. Dropping it turns the setting off again, also when the read
+/// panics.
+struct QueryOnly<'a>(&'a Connection);
+
+impl<'a> QueryOnly<'a> {
+    fn on(conn: &'a Connection) -> Self {
+        if let Err(error) = conn.pragma_update(None, "query_only", true) {
+            tracing::warn!("could not make a catalog read query-only: {error}");
+        }
+        Self(conn)
+    }
+}
+
+impl Drop for QueryOnly<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.pragma_update(None, "query_only", false) {
+            tracing::error!("could not end a catalog read's query-only setting: {error}");
+        }
+    }
+}
+
 /// What runs when a catalog's connection is opened again, while the new
 /// connection is locked. It must not take the connection.
 type ReopenHook = Box<dyn Fn() + Send + Sync>;
 
-/// How every part of PSF Guard reaches one catalog's file, shared by every
-/// clone of the catalog. It holds the one writer connection, opens the file
-/// again when it is replaced, and runs reads and writes on it.
+/// The connection to one catalog's file, shared by every clone of the
+/// catalog: the one writer connection, and what opens the file again when
+/// it is replaced. The file is the catalog's `database_path`.
 ///
-/// Work reaches the file through [`CatalogStore::read`] and
-/// [`CatalogStore::write`], which run it on a blocking thread, or their
-/// blocking forms on a thread that may wait. No lock is held on an async
-/// thread.
+/// Work reaches the file through [`Catalog::read`] and [`Catalog::write`],
+/// which run it on a blocking thread, or their blocking forms on a thread
+/// that may wait. No lock is held on an async thread.
 #[derive(Clone)]
 pub struct CatalogStore {
-    id: DatabaseId,
-    database_path: String,
     conn: Arc<Mutex<Connection>>,
     fingerprint: Arc<Mutex<Option<FileFingerprint>>>,
     reopen_lock: Arc<Mutex<()>>,
@@ -195,12 +243,9 @@ pub struct CatalogStore {
 }
 
 impl CatalogStore {
-    /// The store of catalog `id`, with `conn` opened on the file at
-    /// `database_path`.
-    pub fn new(id: DatabaseId, conn: Connection, database_path: &str) -> Self {
+    /// The store of `conn`, opened on the file at `database_path`.
+    pub fn new(conn: Connection, database_path: &str) -> Self {
         Self {
-            id,
-            database_path: database_path.to_owned(),
             conn: Arc::new(Mutex::new(conn)),
             fingerprint: Arc::new(Mutex::new(fingerprint_path(database_path))),
             reopen_lock: Arc::new(Mutex::new(())),
@@ -215,78 +260,37 @@ impl CatalogStore {
         self.on_reopen.write().unwrap().push(Box::new(hook));
     }
 
-    /// Run `f` on a blocking thread, as [`CatalogStore::read_blocking`]
-    /// does.
-    pub async fn read<T, E>(
+    fn read_blocking<T, E: StoreError>(
         &self,
-        f: impl Fn(&Connection) -> Result<T, E> + Send + 'static,
-    ) -> Result<T, E>
-    where
-        T: Send + 'static,
-        E: StoreError + Send + 'static,
-    {
-        let store = self.clone();
-        tokio::task::spawn_blocking(move || store.read_blocking(f))
-            .await
-            .map_err(|_| E::from(StoreFailure))?
-    }
-
-    /// Run `f` on a blocking thread, as [`CatalogStore::write_blocking`]
-    /// does.
-    pub async fn write<T, E>(
-        &self,
-        f: impl FnOnce(&mut Connection) -> Result<T, E> + Send + 'static,
-    ) -> Result<T, E>
-    where
-        T: Send + 'static,
-        E: StoreError + Send + 'static,
-    {
-        let store = self.clone();
-        tokio::task::spawn_blocking(move || store.write_blocking(f))
-            .await
-            .map_err(|_| E::from(StoreFailure))?
-    }
-
-    /// Read on this thread, which may wait: a job's thread or a blocking
-    /// thread, never an async one.
-    ///
-    /// When `f` fails because the file looks replaced with other bytes, the
-    /// store opens the file again and runs `f` once more, so `f` must be
-    /// safe to run twice.
-    pub fn read_blocking<T, E: StoreError>(
-        &self,
+        id: &DatabaseId,
+        database_path: &str,
         f: impl Fn(&Connection) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.ensure_fresh();
+        self.ensure_fresh(id, database_path);
         let run = || {
             let conn = lock_recover(&self.conn);
+            let _query_only = QueryOnly::on(&conn);
             f(&conn)
         };
         match run() {
             Err(error) if error.is_corruption() => {
                 tracing::warn!(
-                    "db={} read hit a corruption-class error; opening the file again and retrying",
-                    self.id
+                    "db={id} read hit a corruption-class error; opening the file again and retrying"
                 );
-                self.reopen();
+                self.reopen(id, database_path);
                 run()
             }
             result => result,
         }
     }
 
-    /// Write on this thread, which may wait. A function that reads before it
-    /// writes, or writes more than one statement, opens its own
-    /// transaction with `TransactionBehavior::Immediate`.
-    ///
-    /// When `f` fails because the file looks replaced with other bytes, the
-    /// store opens the file again for the next piece of work but does not
-    /// run `f` again.
-    pub fn write_blocking<T, E: StoreError>(
+    fn write_blocking<T, E: StoreError>(
         &self,
+        id: &DatabaseId,
+        database_path: &str,
         f: impl FnOnce(&mut Connection) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.ensure_fresh();
+        self.ensure_fresh(id, database_path);
         let result = {
             let mut conn = lock_recover(&self.conn);
             f(&mut conn)
@@ -294,11 +298,8 @@ impl CatalogStore {
         if let Err(error) = &result
             && error.is_corruption()
         {
-            tracing::warn!(
-                "db={} write hit a corruption-class error; opening the file again",
-                self.id
-            );
-            self.reopen();
+            tracing::warn!("db={id} write hit a corruption-class error; opening the file again");
+            self.reopen(id, database_path);
         }
         result
     }
@@ -316,8 +317,7 @@ impl CatalogStore {
     /// opened. One `stat` on the common unchanged path; the open runs
     /// without holding the connection lock, so queries keep running on the
     /// old connection until the swap.
-    fn ensure_fresh(&self) {
-        let (id, database_path) = (&self.id, self.database_path.as_str());
+    fn ensure_fresh(&self, id: &DatabaseId, database_path: &str) {
         let current = fingerprint_path(database_path);
         // Identity unchanged (or unstattable / non-unix, both `None`).
         if *lock_recover(&self.fingerprint) == current {
@@ -358,8 +358,7 @@ impl CatalogStore {
     /// Reopen the connection whatever the file's identity (after a
     /// corruption-class error). Holds the reopen lock across the open,
     /// which no query takes.
-    fn reopen(&self) {
-        let (id, database_path) = (&self.id, self.database_path.as_str());
+    fn reopen(&self, id: &DatabaseId, database_path: &str) {
         let _reopen = lock_recover(&self.reopen_lock);
         match crate::scheduler_connection::open_scheduler_connection(database_path) {
             Ok(new_conn) => {
@@ -514,12 +513,24 @@ mod tests {
     use super::*;
     use psf_guard_api::error::AppError;
 
-    fn store_on(dir: &std::path::Path) -> CatalogStore {
+    fn store_on(dir: &std::path::Path) -> Catalog {
         let path = dir.join("catalog.sqlite");
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch("CREATE TABLE note (id INTEGER PRIMARY KEY, text TEXT);")
             .unwrap();
-        CatalogStore::new("test".into(), conn, path.to_str().unwrap())
+        let path = path.to_str().unwrap().to_owned();
+        Catalog {
+            id: "test".into(),
+            name: "Test".into(),
+            store: CatalogStore::new(conn, &path),
+            database_path: path,
+            image_dirs: Vec::new(),
+            image_dir_paths: Vec::new(),
+            cache_dir_path: dir.to_path_buf(),
+            stack_root: dir.to_path_buf(),
+            calibration_root: dir.to_path_buf(),
+            studio_home: StudioHome::default(),
+        }
     }
 
     #[tokio::test]
@@ -569,7 +580,7 @@ mod tests {
         let store = store_on(dir.path());
         let reopened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count = Arc::clone(&reopened);
-        store.on_reopen(move || {
+        store.store.on_reopen(move || {
             count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         });
         let attempts = std::sync::atomic::AtomicUsize::new(0);
@@ -597,6 +608,25 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_read_cannot_write_and_a_write_after_it_can() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_on(dir.path());
+        let refused: Result<usize, AppError> = store.read_blocking(|conn| {
+            conn.execute("INSERT INTO note (text) VALUES ('no')", [])
+                .map_err(AppError::db)
+        });
+        assert!(
+            matches!(refused, Err(AppError::DatabaseError(message)) if message.contains("readonly"))
+        );
+        store
+            .write_blocking(|conn| {
+                conn.execute("INSERT INTO note (text) VALUES ('yes')", [])
+                    .map_err(AppError::db)
+            })
+            .unwrap();
     }
 
     #[test]

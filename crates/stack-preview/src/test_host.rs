@@ -399,7 +399,7 @@ impl TestCatalog {
             stack_root: root.clone(),
             calibration_root: root,
             studio_home: Default::default(),
-            store: CatalogStore::new(DatabaseId::from("test"), conn, ":memory:"),
+            store: CatalogStore::new(conn, ":memory:"),
         })
     }
 
@@ -428,7 +428,7 @@ impl TestCatalog {
             stack_root: root.clone(),
             calibration_root: root,
             studio_home: Default::default(),
-            store: CatalogStore::new(id.clone(), conn, &database_path),
+            store: CatalogStore::new(conn, &database_path),
             id,
             database_path,
         }))

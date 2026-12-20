@@ -155,10 +155,10 @@ fn narrow_to_sessions(filter: &mut FrameFilter, wanted: &std::collections::BTree
     filter.within = Some(Arc::new(within));
 }
 
-fn read_library(ctx: &dyn StackCatalog) -> Result<browse::LibraryFrames, AppError> {
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    browse::library_frames(&conn).map_err(AppError::db)
+async fn read_library(ctx: &dyn StackCatalog) -> Result<browse::LibraryFrames, AppError> {
+    ctx.catalog()
+        .read(|conn| browse::library_frames(conn).map_err(AppError::db))
+        .await
 }
 
 fn joined(error: tokio::task::JoinError) -> AppError {
@@ -210,8 +210,8 @@ pub async fn list_frames<H: CalibrationHost>(
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ApiResponse<FramePage>>, AppError> {
     let filter = query.scoped_filter(&state, &ctx).await?;
-    // Read under the shared connection; files are checked after it is free.
-    let library = read_library(&ctx)?;
+    // Read the library first; files are checked after the read ends.
+    let library = read_library(&ctx).await?;
     let roots = ReadableRoots::of(&ctx);
     let page = tokio::task::spawn_blocking(move || {
         let missing = query
@@ -273,7 +273,7 @@ pub async fn set_matching_quality_override<H: CalibrationHost>(
 ) -> Result<Json<ApiResponse<crate::library::SetCalibrationValidityResponse>>, AppError> {
     let choice = crate::library::quality_choice(&request.choice)?;
     let filter = query.scoped_filter(&state, &ctx).await?;
-    let library = read_library(&ctx)?;
+    let library = read_library(&ctx).await?;
     let roots = ReadableRoots::of(&ctx);
     let missing_only = query.missing.unwrap_or(false);
     let frame_uuids: Vec<String> = tokio::task::spawn_blocking(move || {
@@ -298,7 +298,7 @@ pub async fn set_matching_quality_override<H: CalibrationHost>(
             frames_label(frame_uuids.len())
         )));
     }
-    let updated = crate::library::apply_quality_choice(&state, &ctx, &frame_uuids, choice)?;
+    let updated = crate::library::apply_quality_choice(&state, &ctx, frame_uuids, choice).await?;
     Ok(Json(ApiResponse::success(
         crate::library::SetCalibrationValidityResponse { updated },
     )))
@@ -321,7 +321,7 @@ pub async fn list_sessions<H: CalibrationHost>(
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ApiResponse<SessionPage>>, AppError> {
     let filter = query.scoped_filter(&state, &ctx).await?;
-    let library = read_library(&ctx)?;
+    let library = read_library(&ctx).await?;
     let roots = ReadableRoots::of(&ctx);
     let page = tokio::task::spawn_blocking(move || {
         let missing = query
@@ -356,9 +356,10 @@ pub async fn get_frame(
     Path((_db_id, frame_uuid)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<FrameDetail>>, AppError> {
     let detail = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        browse::frame_detail(&conn, &frame_uuid).map_err(AppError::db)?
+        let frame_uuid = frame_uuid.clone();
+        ctx.catalog()
+            .read(move |conn| browse::frame_detail(conn, &frame_uuid).map_err(AppError::db))
+            .await?
     }
     .ok_or(AppError::NotFound)?;
     let roots = ReadableRoots::of(&ctx);
@@ -603,11 +604,11 @@ pub async fn get_frame_preview<H: CalibrationHost>(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let picture = query.picture();
-    let drawn = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        frame_to_draw(&conn, &frame_uuid, picture.view)?
-    };
+    let view = picture.view;
+    let drawn = ctx
+        .catalog()
+        .read(move |conn| frame_to_draw(conn, &frame_uuid, view))
+        .await?;
     let ctx = Arc::clone(&ctx.0);
     let (status, cache_path) = tokio::task::spawn_blocking(move || {
         let job = frame_job(&ctx, &drawn, picture)?;
@@ -655,6 +656,70 @@ enum Resolved {
     Ratio(String, String, Option<crate::flat_groups::RatioStretch>),
 }
 
+/// Read what each status item needs from the catalog: a frame's file and
+/// view, or a master's record.
+fn resolve_status_items(
+    conn: &Connection,
+    requests: Vec<StatusItem>,
+) -> Result<Vec<Resolved>, AppError> {
+    let mut masters: Option<HashMap<String, RecordedLibraryMaster>> = None;
+    let mut resolved = Vec::with_capacity(requests.len());
+    for item in requests {
+        resolved.push(match item {
+            StatusItem::Frame {
+                id,
+                view,
+                size,
+                stretch,
+            } => {
+                let picture = FramePreviewQuery {
+                    view,
+                    size,
+                    stretch,
+                }
+                .picture();
+                Resolved::Frame(
+                    frame_to_draw(conn, &id, picture.view).map(Box::new),
+                    picture,
+                )
+            }
+            StatusItem::Master {
+                id,
+                size,
+                midtone,
+                shadow,
+            } => {
+                if masters.is_none() {
+                    masters = Some(
+                        browse::recorded_masters(conn)
+                            .map_err(AppError::db)?
+                            .into_iter()
+                            .map(|master| (master.master_uuid.clone(), master))
+                            .collect(),
+                    );
+                }
+                Resolved::Master(
+                    masters
+                        .as_ref()
+                        .and_then(|masters| masters.get(&id).cloned())
+                        .map(Box::new),
+                    DisplayOptions {
+                        size,
+                        midtone,
+                        shadow,
+                    },
+                )
+            }
+            StatusItem::Ratio {
+                earlier,
+                later,
+                stretch,
+            } => Resolved::Ratio(earlier, later, stretch),
+        });
+    }
+    Ok(resolved)
+}
+
 /// POST /api/db/{db}/calibrations/generation-status — whether each frame
 /// or master picture is ready, queueing any that is neither ready nor
 /// queued. Parallel to `requests`.
@@ -668,66 +733,11 @@ pub async fn post_generation_status<H: CalibrationHost>(
             "Too many calibration preview status requests".into(),
         ));
     }
-    let resolved: Vec<Resolved> = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let mut masters: Option<HashMap<String, RecordedLibraryMaster>> = None;
-        let mut resolved = Vec::with_capacity(request.requests.len());
-        for item in request.requests {
-            resolved.push(match item {
-                StatusItem::Frame {
-                    id,
-                    view,
-                    size,
-                    stretch,
-                } => {
-                    let picture = FramePreviewQuery {
-                        view,
-                        size,
-                        stretch,
-                    }
-                    .picture();
-                    Resolved::Frame(
-                        frame_to_draw(&conn, &id, picture.view).map(Box::new),
-                        picture,
-                    )
-                }
-                StatusItem::Master {
-                    id,
-                    size,
-                    midtone,
-                    shadow,
-                } => {
-                    if masters.is_none() {
-                        masters = Some(
-                            browse::recorded_masters(&conn)
-                                .map_err(AppError::db)?
-                                .into_iter()
-                                .map(|master| (master.master_uuid.clone(), master))
-                                .collect(),
-                        );
-                    }
-                    Resolved::Master(
-                        masters
-                            .as_ref()
-                            .and_then(|masters| masters.get(&id).cloned())
-                            .map(Box::new),
-                        DisplayOptions {
-                            size,
-                            midtone,
-                            shadow,
-                        },
-                    )
-                }
-                StatusItem::Ratio {
-                    earlier,
-                    later,
-                    stretch,
-                } => Resolved::Ratio(earlier, later, stretch),
-            });
-        }
-        resolved
-    };
+    let resolved: Vec<Resolved> = ctx
+        .catalog()
+        .read(move |conn| resolve_status_items(conn, request.requests.clone()))
+        .await?;
+
     let ctx = Arc::clone(&ctx.0);
     let statuses = tokio::task::spawn_blocking(move || {
         resolved
@@ -940,14 +950,15 @@ pub async fn list_masters<H: CalibrationHost>(
         ),
         None => None,
     };
-    let (masters, names) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        (
-            browse::recorded_masters(&conn).map_err(AppError::db)?,
-            project_names(&conn),
-        )
-    };
+    let (masters, names) = ctx
+        .catalog()
+        .read(|conn| {
+            Ok::<_, AppError>((
+                browse::recorded_masters(conn).map_err(AppError::db)?,
+                project_names(conn),
+            ))
+        })
+        .await?;
     let ctx = Arc::clone(&ctx.0);
     let catalog = tokio::task::spawn_blocking(move || {
         let projects =
@@ -987,14 +998,14 @@ pub async fn list_masters<H: CalibrationHost>(
     Ok(Json(ApiResponse::success(catalog)))
 }
 
-fn recorded_master(
+async fn recorded_master(
     ctx: &dyn StackCatalog,
     master_uuid: &str,
 ) -> Result<RecordedLibraryMaster, AppError> {
-    let conn = ctx.catalog().db();
-    let conn = conn.lock().map_err(AppError::db)?;
-    browse::recorded_master(&conn, master_uuid)
-        .map_err(AppError::db)?
+    let master_uuid = master_uuid.to_owned();
+    ctx.catalog()
+        .read(move |conn| browse::recorded_master(conn, &master_uuid).map_err(AppError::db))
+        .await?
         .ok_or(AppError::NotFound)
 }
 
@@ -1021,7 +1032,7 @@ pub async fn get_master_preview<H: CalibrationHost>(
     Path((_db_id, master_uuid)): Path<(DatabaseId, String)>,
     Query(display): Query<DisplayOptions>,
 ) -> Result<Response, AppError> {
-    let master = recorded_master(&ctx, &master_uuid)?;
+    let master = recorded_master(&ctx, &master_uuid).await?;
     let ctx = Arc::clone(&ctx.0);
     let (status, cache_path) = tokio::task::spawn_blocking(move || {
         let job = master_job(&ctx, &master, &display)?;
@@ -1042,7 +1053,7 @@ pub async fn download_master_fits(
     ctx: RouteCatalog,
     Path((_db_id, master_uuid)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
-    let master = recorded_master(&ctx, &master_uuid)?;
+    let master = recorded_master(&ctx, &master_uuid).await?;
     let label = label_of(&master);
     let ctx = Arc::clone(&ctx.0);
     let lookup = label.clone();
@@ -1060,7 +1071,7 @@ pub async fn read_master_window(
     Path((_db_id, master_uuid)): Path<(DatabaseId, String)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
-    let master = recorded_master(&ctx, &master_uuid)?;
+    let master = recorded_master(&ctx, &master_uuid).await?;
     let label = label_of(&master);
     let ctx = Arc::clone(&ctx.0);
     let path =

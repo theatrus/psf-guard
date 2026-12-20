@@ -421,11 +421,16 @@ pub async fn update_database_route(
         .map_err(|e| AppError::BadRequest(format!("opening database: {}", e)))?,
     );
     if renamed.is_some_and(|renamed| renamed.calibration_moved) {
-        psf_guard_core::storage::relocate::follow_master_rows(
-            &new_ctx,
-            &state.storage_roots.calibration.join(&db_id),
-            &new_ctx.calibration_root,
-        );
+        let catalog = Arc::clone(&new_ctx);
+        let from = state.storage_roots.calibration.join(&db_id);
+        let _ = tokio::task::spawn_blocking(move || {
+            psf_guard_core::storage::relocate::follow_master_rows(
+                &catalog,
+                &from,
+                &catalog.calibration_root,
+            )
+        })
+        .await;
     }
 
     reg.save(&registry_path)

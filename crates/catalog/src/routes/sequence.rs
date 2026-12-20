@@ -37,82 +37,82 @@ pub async fn analyze_sequence(
     // Fetch images from the requested target, project, or database. Wider
     // scopes still score each target/filter group independently and only read
     // evidence already stored in metadata or caches.
-    let (images_data, expected_by_image, planned_rotation_by_image, mapped_sources) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
+    let (images_data, expected_by_image, planned_rotation_by_image, mapped_sources) = ctx
+        .read(move |ctx, conn| {
+            let db = Database::new(conn);
 
-        let target_ids = match (params.target_id, params.project_id, params.all_projects) {
-            (Some(target_id), None, false) => {
-                let targets = db.get_targets_by_ids(&[target_id]).map_err(AppError::db)?;
-                if targets.is_empty() {
-                    return Err(AppError::BadRequest(format!(
-                        "Target {} not found",
-                        target_id
-                    )));
+            let target_ids = match (params.target_id, params.project_id, params.all_projects) {
+                (Some(target_id), None, false) => {
+                    let targets = db.get_targets_by_ids(&[target_id]).map_err(AppError::db)?;
+                    if targets.is_empty() {
+                        return Err(AppError::BadRequest(format!(
+                            "Target {} not found",
+                            target_id
+                        )));
+                    }
+                    Some(std::collections::HashSet::from([target_id]))
                 }
-                Some(std::collections::HashSet::from([target_id]))
-            }
-            (None, Some(project_id), false) => Some(
-                db.get_targets_with_images(project_id)
-                    .map_err(AppError::db)?
-                    .into_iter()
-                    .map(|(target, _, _, _)| target.id)
-                    .collect(),
-            ),
-            (None, None, true) => None,
-            _ => {
-                return Err(AppError::BadRequest(
-                    "Specify exactly one of target_id, project_id, or all_projects=true"
-                        .to_string(),
-                ));
-            }
-        };
+                (None, Some(project_id), false) => Some(
+                    db.get_targets_with_images(project_id)
+                        .map_err(AppError::db)?
+                        .into_iter()
+                        .map(|(target, _, _, _)| target.id)
+                        .collect(),
+                ),
+                (None, None, true) => None,
+                _ => {
+                    return Err(AppError::BadRequest(
+                        "Specify exactly one of target_id, project_id, or all_projects=true"
+                            .to_string(),
+                    ));
+                }
+            };
 
-        let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
-            .map_err(AppError::db)?;
-        let mut images_data = Vec::new();
-        let mut expected_by_image = std::collections::HashMap::new();
-        let mut planned_rotation_by_image = std::collections::HashMap::new();
-        let all_images = db
-            .query_images_scoped(None, params.project_id, params.target_id, None, 0)
-            .map_err(AppError::db)?;
-        for image in all_images.into_iter().filter(|(image, _, _)| {
-            target_ids
-                .as_ref()
-                .is_none_or(|target_ids| target_ids.contains(&image.target_id))
-                && filter_name.as_ref().is_none_or(|filter| {
-                    psf_stacking::utils::filter_names_match(&image.filter_name, filter)
-                })
-        }) {
-            expected_by_image.insert(
-                image.0.id,
-                resolver
-                    .expected_for_grading(&conn, &image.0)
-                    .map_err(AppError::db)?,
-            );
-            planned_rotation_by_image.insert(
-                image.0.id,
-                resolver
-                    .expected_framing(&conn, &image.0)
-                    .map_err(AppError::db)?
-                    .and_then(|framing| framing.rotation_deg),
-            );
-            images_data.push(image);
-        }
+            let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(conn)
+                .map_err(AppError::db)?;
+            let mut images_data = Vec::new();
+            let mut expected_by_image = std::collections::HashMap::new();
+            let mut planned_rotation_by_image = std::collections::HashMap::new();
+            let all_images = db
+                .query_images_scoped(None, params.project_id, params.target_id, None, 0)
+                .map_err(AppError::db)?;
+            for image in all_images.into_iter().filter(|(image, _, _)| {
+                target_ids
+                    .as_ref()
+                    .is_none_or(|target_ids| target_ids.contains(&image.target_id))
+                    && filter_name.as_ref().is_none_or(|filter| {
+                        psf_stacking::utils::filter_names_match(&image.filter_name, filter)
+                    })
+            }) {
+                expected_by_image.insert(
+                    image.0.id,
+                    resolver
+                        .expected_for_grading(conn, &image.0)
+                        .map_err(AppError::db)?,
+                );
+                planned_rotation_by_image.insert(
+                    image.0.id,
+                    resolver
+                        .expected_framing(conn, &image.0)
+                        .map_err(AppError::db)?
+                        .and_then(|framing| framing.rotation_deg),
+                );
+                images_data.push(image);
+            }
 
-        let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
-            &conn,
-            &ctx.catalog().image_dir_paths,
-            images_data.iter().map(|(image, _, _)| image),
-        )?;
-        (
-            images_data,
-            expected_by_image,
-            planned_rotation_by_image,
-            mapped_sources,
-        )
-    };
+            let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
+                conn,
+                &ctx.catalog().image_dir_paths,
+                images_data.iter().map(|(image, _, _)| image),
+            )?;
+            Ok::<_, AppError>((
+                images_data,
+                expected_by_image,
+                planned_rotation_by_image,
+                mapped_sources,
+            ))
+        })
+        .await?;
 
     if images_data.is_empty() {
         return Ok(Json(ApiResponse::success(
@@ -294,72 +294,72 @@ pub async fn get_image_quality(
         expected_by_image,
         planned_rotation_by_image,
         mapped_sources,
-    ) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
+    ) = ctx
+        .read(move |ctx, conn| {
+            let db = Database::new(conn);
 
-        let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
-        let target_image = images.into_iter().next().ok_or(AppError::NotFound)?;
+            let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
+            let target_image = images.into_iter().next().ok_or(AppError::NotFound)?;
 
-        // Get target name
-        let targets = db
-            .get_targets_by_ids(&[target_image.target_id])
-            .map_err(AppError::db)?;
-        let target = targets.into_iter().next().ok_or(AppError::NotFound)?;
-        let target_name = target.name.clone();
+            // Get target name
+            let targets = db
+                .get_targets_by_ids(&[target_image.target_id])
+                .map_err(AppError::db)?;
+            let target = targets.into_iter().next().ok_or(AppError::NotFound)?;
+            let target_name = target.name.clone();
 
-        // Get all images for the same target + filter
-        let all_images = db
-            .query_images_scoped(None, None, Some(target_image.target_id), None, 0)
-            .map_err(AppError::db)?;
+            // Get all images for the same target + filter
+            let all_images = db
+                .query_images_scoped(None, None, Some(target_image.target_id), None, 0)
+                .map_err(AppError::db)?;
 
-        let filter_images: Vec<_> = all_images
-            .into_iter()
-            .filter(|(img, _, _)| {
-                img.target_id == target_image.target_id
-                    && psf_stacking::utils::filter_names_match(
-                        &img.filter_name,
-                        &target_image.filter_name,
-                    )
-            })
-            .collect();
-        let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)
-            .map_err(AppError::db)?;
-        let expected_by_image = filter_images
-            .iter()
-            .map(|(image, _, _)| {
-                resolver
-                    .expected_for_grading(&conn, image)
-                    .map(|expected| (image.id, expected))
-            })
-            .collect::<Result<std::collections::HashMap<_, _>, _>>()
-            .map_err(AppError::db)?;
-        let planned_rotation_by_image = filter_images
-            .iter()
-            .map(|(image, _, _)| {
-                resolver
-                    .expected_framing(&conn, image)
-                    .map(|framing| (image.id, framing.and_then(|framing| framing.rotation_deg)))
-            })
-            .collect::<Result<std::collections::HashMap<_, _>, _>>()
-            .map_err(AppError::db)?;
+            let filter_images: Vec<_> = all_images
+                .into_iter()
+                .filter(|(img, _, _)| {
+                    img.target_id == target_image.target_id
+                        && psf_stacking::utils::filter_names_match(
+                            &img.filter_name,
+                            &target_image.filter_name,
+                        )
+                })
+                .collect();
+            let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(conn)
+                .map_err(AppError::db)?;
+            let expected_by_image = filter_images
+                .iter()
+                .map(|(image, _, _)| {
+                    resolver
+                        .expected_for_grading(conn, image)
+                        .map(|expected| (image.id, expected))
+                })
+                .collect::<Result<std::collections::HashMap<_, _>, _>>()
+                .map_err(AppError::db)?;
+            let planned_rotation_by_image = filter_images
+                .iter()
+                .map(|(image, _, _)| {
+                    resolver
+                        .expected_framing(conn, image)
+                        .map(|framing| (image.id, framing.and_then(|framing| framing.rotation_deg)))
+                })
+                .collect::<Result<std::collections::HashMap<_, _>, _>>()
+                .map_err(AppError::db)?;
 
-        let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
-            &conn,
-            &ctx.catalog().image_dir_paths,
-            filter_images.iter().map(|(image, _, _)| image),
-        )?;
+            let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
+                conn,
+                &ctx.catalog().image_dir_paths,
+                filter_images.iter().map(|(image, _, _)| image),
+            )?;
 
-        (
-            target_image,
-            filter_images,
-            target_name,
-            expected_by_image,
-            planned_rotation_by_image,
-            mapped_sources,
-        )
-    };
+            Ok::<_, AppError>((
+                target_image,
+                filter_images,
+                target_name,
+                expected_by_image,
+                planned_rotation_by_image,
+                mapped_sources,
+            ))
+        })
+        .await?;
 
     if all_filter_images.is_empty() {
         return Ok(Json(ApiResponse::success(

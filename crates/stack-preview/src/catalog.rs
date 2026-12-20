@@ -152,15 +152,22 @@ pub async fn resolve_astrometry_input(
     ctx: &Arc<dyn StackCatalog>,
     image_id: ImageId,
 ) -> Result<(PathBuf, Option<(f64, f64)>), psf_guard_api::error::AppError> {
-    let (image, file_only, target_name) =
-        psf_guard_core::image_artifacts::resolve_image_meta(ctx.catalog(), image_id)?;
-    let expected_target = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(psf_guard_api::error::AppError::db)?;
-        psf_guard_quality::acquisition_context::load(&conn, &image)
-            .map_err(psf_guard_api::error::AppError::db)?
-            .expected_for_grading()
-    };
+    let (image, file_only, target_name, expected_target) = ctx
+        .catalog()
+        .read(move |conn| {
+            let (image, file_only, target_name) =
+                psf_guard_core::image_artifacts::image_meta(conn, image_id)?;
+            let expected_target = psf_guard_quality::acquisition_context::load(conn, &image)
+                .map_err(psf_guard_api::error::AppError::db)?
+                .expected_for_grading();
+            Ok::<_, psf_guard_api::error::AppError>((
+                image,
+                file_only,
+                target_name,
+                expected_target,
+            ))
+        })
+        .await?;
     let catalog = Arc::clone(ctx);
     let fits_path = tokio::task::spawn_blocking(move || {
         catalog.find_frame_file(&image, &target_name, &file_only)

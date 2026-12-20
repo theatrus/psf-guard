@@ -23,7 +23,7 @@ pub async fn update_project_route(
     Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(req): Json<UpdateProjectRequest>,
 ) -> Result<Json<ApiResponse<Updated>>, AppError> {
-    crate::routes::scheduler::update_project(ctx, project_id, req)?;
+    crate::routes::scheduler::update_project(ctx, project_id, req).await?;
     Ok(Json(ApiResponse::success(Updated::YES)))
 }
 
@@ -143,17 +143,18 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
         crate::routes::scheduler::update_target_fields(&db, target_id, &req)
     };
 
-    let current_project = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        conn.query_row(
-            "SELECT projectid FROM target WHERE Id = ?",
-            [target_id],
-            |row| row.get::<_, ProjectId>(0),
-        )
-        .optional()
-        .map_err(AppError::db)?
-    };
+    let current_project = ctx
+        .catalog()
+        .read(move |conn| {
+            conn.query_row(
+                "SELECT projectid FROM target WHERE Id = ?",
+                [target_id],
+                |row| row.get::<_, ProjectId>(0),
+            )
+            .optional()
+            .map_err(AppError::db)
+        })
+        .await?;
     let Some(current_project) = current_project else {
         return Err(AppError::BadRequest(format!(
             "target {} not found",
@@ -164,11 +165,15 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
     // Naming the target's own project leaves it where it is, as before.
     let Some(project_id) = requested_project.filter(|project| *project != current_project) else {
         // One transaction, so a refused field change also leaves the name.
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let tx = conn.unchecked_transaction().map_err(AppError::db)?;
-        edit(&tx)?;
-        tx.commit().map_err(AppError::db)?;
+        ctx.catalog()
+            .write(move |conn| {
+                let tx = conn
+                    .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                    .map_err(AppError::db)?;
+                edit(&tx)?;
+                tx.commit().map_err(AppError::db)
+            })
+            .await?;
         return Ok(Json(ApiResponse::success(TargetUpdated {
             updated: true,
             images_moved: 0,
@@ -208,13 +213,14 @@ pub async fn merge_project_route<H: crate::host::CatalogHost>(
     Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(req): Json<MergeProjectRequest>,
 ) -> Result<Json<ApiResponse<MergeProjectResponse>>, AppError> {
-    let (targets_moved, images_moved) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        Database::new(&conn)
-            .merge_projects(project_id, req.into_project_id)
-            .map_err(|e| AppError::BadRequest(e.to_string()))?
-    };
+    let (targets_moved, images_moved) = ctx
+        .catalog()
+        .write(move |conn| {
+            Database::new(conn)
+                .merge_projects(project_id, req.into_project_id)
+                .map_err(|e| AppError::BadRequest(e.to_string()))
+        })
+        .await?;
     // The merged project's stacks follow it, or the stack sweep would take
     // them as a gone project's.
     let stack_ctx = ctx.0.clone();
@@ -272,15 +278,16 @@ pub async fn list_projects(
 
     // Keep this request on the small project table. The background file scan
     // already walks the images and supplies the latest capture date above.
-    let (projects, ambiguous_names) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
-        (
-            db.get_projects_for_navigation().map_err(AppError::db)?,
-            db.ambiguous_project_names().map_err(AppError::db)?,
-        )
-    };
+    let (projects, ambiguous_names) = ctx
+        .catalog()
+        .read(move |conn| {
+            let db = Database::new(conn);
+            Ok::<_, AppError>((
+                db.get_projects_for_navigation().map_err(AppError::db)?,
+                db.ambiguous_project_names().map_err(AppError::db)?,
+            ))
+        })
+        .await?;
     let projects = projects
         .into_iter()
         .filter(|(project, _)| {
@@ -357,14 +364,14 @@ pub async fn list_targets(
     };
 
     // Get ALL targets from database (not just those with files)
-    let targets = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
+    let targets = ctx
+        .catalog()
+        .read(move |conn| {
+            let db = Database::new(conn);
 
-        db.get_targets_with_images(project_id)
-            .map_err(AppError::db)?
-    };
+            db.get_targets_with_images(project_id).map_err(AppError::db)
+        })
+        .await?;
 
     let response: Vec<TargetResponse> = targets
         .into_iter()
@@ -410,12 +417,13 @@ pub async fn list_all_targets(
         (cache.targets_with_files.clone(), cache.has_initial_data)
     };
 
-    let targets = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
-        db.get_target_navigation().map_err(AppError::db)?
-    };
+    let targets = ctx
+        .catalog()
+        .read(move |conn| {
+            let db = Database::new(conn);
+            db.get_target_navigation().map_err(AppError::db)
+        })
+        .await?;
 
     let response = targets
         .into_iter()

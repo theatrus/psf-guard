@@ -46,6 +46,38 @@ impl std::ops::Deref for RouteCatalog {
     }
 }
 
+impl RouteCatalog {
+    /// Run `f` with the catalog and a connection that reads, on a blocking
+    /// thread. See [`psf_guard_core::catalog::CatalogStore::read_blocking`].
+    pub async fn read<T, E>(
+        &self,
+        f: impl Fn(&dyn OrganizedCatalog, &rusqlite::Connection) -> Result<T, E> + Send + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: psf_guard_core::catalog::StoreError + Send + 'static,
+    {
+        let catalog = Arc::clone(&self.0);
+        self.0.catalog().read(move |conn| f(&*catalog, conn)).await
+    }
+
+    /// Run `f` with the catalog and the writer connection, on a blocking
+    /// thread. See [`psf_guard_core::catalog::CatalogStore::write_blocking`].
+    pub async fn write<T, E>(
+        &self,
+        f: impl FnOnce(&dyn OrganizedCatalog, &mut rusqlite::Connection) -> Result<T, E>
+            + Send
+            + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: psf_guard_core::catalog::StoreError + Send + 'static,
+    {
+        let catalog = Arc::clone(&self.0);
+        self.0.catalog().write(move |conn| f(&*catalog, conn)).await
+    }
+}
+
 impl<S> axum::extract::FromRequestParts<Arc<S>> for RouteCatalog
 where
     S: crate::host::CatalogHost,
