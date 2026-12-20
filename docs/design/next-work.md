@@ -42,7 +42,7 @@ measured on `main` that day.
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
 | 13 | [One function for each command](#one-function-for-each-command) | Done (2026-12-16) |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Done (2026-12-16) |
-| 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Waits (2026-12-16): not to be started yet; needs a design first |
+| 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Design proposed (2026-12-20) in [database-access.md](database-access.md); waits for review before building |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; texts from Seiza and SQLite are still read |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Done (2026-12-16) |
 | 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Done (2026-12-15), except dividing the `settings` and `stacks` folders further |
@@ -1256,9 +1256,14 @@ lines.
 
 Proposed: several read-only connections and one writer for each database,
 reached through one function that runs the work off the async threads,
-and each domain's SQL in a module of its own. Before any change, check
-what Target Scheduler's own use of the same file allows: N.I.N.A. may
-have the database open while PSF Guard runs.
+and each domain's SQL in a module of its own.
+
+Proposed on 2026-12-20 in [How the server reaches a catalog](database-access.md):
+a `CatalogStore` for each catalog with one writer, read-only connections on
+catalogs that use write-ahead logging, and `read` and `write` functions that
+run the work off the async threads. Direct Target Scheduler access is
+deprecated, so the design does not plan for N.I.N.A. opening a catalog
+while PSF Guard runs.
 
 ### Typed errors where a caller chooses by the error
 
@@ -1616,14 +1621,17 @@ See [Rejection maps from PSF Guard](psf-studio.md#rejection-maps-from-psf-guard)
 
 - **Marking a defect on frames.** A dust shadow that moves between frames is
   marked on the affected frames, and the stack rejects it there.
-- **Open issues:** [#1219](https://github.com/theatrus/psf-guard/issues/1219),
+- **Issues:** [#1219](https://github.com/theatrus/psf-guard/issues/1219),
   [#1288](https://github.com/theatrus/psf-guard/issues/1288) and
-  [#1290](https://github.com/theatrus/psf-guard/issues/1290) are items 20
-  to 22 in the [order of work](#order-of-work);
+  [#1290](https://github.com/theatrus/psf-guard/issues/1290) were items 20
+  to 22 in the [order of work](#order-of-work), and all three are closed.
+  These stay open outside the plan:
   [#1047](https://github.com/theatrus/psf-guard/issues/1047), a generalized
-  mosaic stacker; and
+  mosaic stacker;
   [#945](https://github.com/theatrus/psf-guard/issues/945), a frame query
-  language.
+  language; and
+  [#309](https://github.com/theatrus/psf-guard/issues/309), samples
+  normalized to 0..1 instead of a 16-bit scale.
 - **Stacking each night apart.** Draft pull request
   [#1040](https://github.com/theatrus/psf-guard/pull/1040).
 
