@@ -38,12 +38,16 @@ pub fn detect_catalog_directory_layout(
     receive_root: &Path,
 ) -> Result<Option<DetectedDirectoryLayout>> {
     let started = std::time::Instant::now();
-    let connection = open_scheduler_connection_with_flags(
-        database_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-    )
-    .with_context(|| format!("opening catalog {} for layout detection", database_path))?;
-    let samples = catalog_layout_samples(&connection)?;
+    // The catalog may not be open yet while its settings change, so this
+    // reads the file directly, once, and closes it before the folder scan.
+    let samples = {
+        let connection = open_scheduler_connection_with_flags(
+            database_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )
+        .with_context(|| format!("opening catalog {} for layout detection", database_path))?;
+        catalog_layout_samples(&connection)?
+    };
     if samples.is_empty() {
         return Ok(None);
     }

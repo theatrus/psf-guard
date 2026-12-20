@@ -22,11 +22,11 @@
 //! after a new night only adds the new subs.
 
 use anyhow::{Context, Result};
+use psf_stacking::catalog_access::{CatalogAccess, CatalogSteps};
 use psf_stacking::db::Database;
 use psf_stacking::directory_tree::DirectoryTree;
 use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use psf_stacking::models::GradingStatus;
-use rusqlite::Connection;
 pub mod wbpp;
 
 use std::collections::{HashMap, HashSet};
@@ -473,43 +473,49 @@ pub struct ExportSummary {
 /// Select frames and resolve them to on-disk files. Pure planning — no
 /// filesystem writes — shared by the CLI and the server's archive stream.
 pub fn plan_export(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     image_dirs: &[String],
     options: &ExportOptions,
 ) -> Result<ExportPlan> {
     let dir_paths: Vec<&Path> = image_dirs.iter().map(Path::new).collect();
     let tree = DirectoryTree::build_multiple(&dir_paths).context("indexing image directories")?;
-    plan_export_in(conn, &tree, options)
+    plan_export_in(access, &tree, options)
 }
 
 /// [`plan_export`] against a directory tree already built, such as the
-/// server's cached one.
+/// server's cached one. The catalog is read in one step before the light
+/// headers, so no reader waits on storage.
 pub fn plan_export_in(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     tree: &DirectoryTree,
     options: &ExportOptions,
 ) -> Result<ExportPlan> {
-    let db = Database::new(conn);
-
-    let mut rows = db
-        .query_images(
-            Some(GradingStatus::Accepted),
-            options.project_filter.as_deref(),
-            options.target_filter.as_deref(),
-            None,
-        )
-        .context("querying accepted images")?;
-    if options.include_pending {
-        rows.extend(
-            db.query_images(
-                Some(GradingStatus::Pending),
+    let (rows, nights, mut matcher) = access.read_step(|conn| {
+        let db = Database::new(conn);
+        let mut rows = db
+            .query_images(
+                Some(GradingStatus::Accepted),
                 options.project_filter.as_deref(),
                 options.target_filter.as_deref(),
                 None,
             )
-            .context("querying pending images")?,
-        );
-    }
+            .context("querying accepted images")?;
+        if options.include_pending {
+            rows.extend(
+                db.query_images(
+                    Some(GradingStatus::Pending),
+                    options.project_filter.as_deref(),
+                    options.target_filter.as_deref(),
+                    None,
+                )
+                .context("querying pending images")?,
+            );
+        }
+        let nights = psf_stacking::calibration::Nights::load(conn);
+        // The library read once, and each calibration file checked once.
+        let matcher = psf_stacking::calibration::LightMatcher::load(conn, false)?;
+        Ok((rows, nights, matcher))
+    })?;
 
     let mut plan = ExportPlan::default();
     // Guard against two source files mapping onto one destination name
@@ -525,9 +531,6 @@ pub fn plan_export_in(
     let mut light_flat_sets: Vec<(usize, FlatSetKey)> = Vec::new();
     let mut flat_item_sets: Vec<(usize, FlatSetKey)> = Vec::new();
     let mut flat_changes = std::collections::BTreeSet::new();
-    let nights = psf_stacking::calibration::Nights::load(conn);
-    // The library read once, and each calibration file checked once.
-    let mut matcher = psf_stacking::calibration::LightMatcher::load(conn, false)?;
     let mut notes = SettingsNotes::default();
     // Calibration files matched but not found, once each however many
     // lights they serve.
@@ -1086,6 +1089,7 @@ pub fn write_wbpp_scripts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::Connection;
     use psf_stacking::ts_schema;
     use std::io::Write;
 

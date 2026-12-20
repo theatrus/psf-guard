@@ -35,7 +35,6 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, PixInsightSettings};
 use psf_guard_core::host::update_registry;
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_core::wbpp_options::QueuedRun;
 use psf_guard_core::wbpp_options::{WbppFiles, WbppOptions, WbppRun};
 use psf_guard_import::commands::export::wbpp::{WbppScriptSpec, OUTPUT_DIRECTORY};
@@ -1292,12 +1291,7 @@ async fn run(
     let plan_work_dir = work_dir.clone();
     let plan_output_dir = output_dir.clone();
     let (plan_summary, runner) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        let conn = open_scheduler_connection_with_flags(
-            &plan_ctx.catalog().database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| anyhow::anyhow!("opening {}: {e}", plan_ctx.catalog().database_path))?;
-        let plan = plan_export(&conn, &plan_ctx.catalog().image_dirs, &options)?;
+        let plan = plan_export(plan_ctx.catalog(), &plan_ctx.catalog().image_dirs, &options)?;
         let lights = plan
             .items
             .iter()

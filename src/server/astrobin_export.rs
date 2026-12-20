@@ -25,7 +25,6 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{AstroBinSettings, DbRegistry};
 use psf_guard_core::host::update_registry;
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_import::astrobin::{
     AstroBinDetail, AstroBinExport, AstroBinExportRequest, AstroBinFilterEntry, SeenFilter,
 };
@@ -190,7 +189,6 @@ async fn build(
     // lights that can't be calibrated; only they need the folder index.
     // Otherwise essentials answers from the catalog alone.
     let needs_tree = query.detail == AstroBinDetail::Full || request.exclude_uncalibrated;
-    let database_path = ctx.database_path.clone();
     let ctx = Arc::clone(&ctx.0);
     tokio::task::spawn_blocking(move || {
         // A cold folder index scans storage: off the async runtime.
@@ -199,12 +197,12 @@ async fn build(
             .transpose()
             .map_err(|error| anyhow::anyhow!("indexing image folders: {error}"))?;
         anyhow::ensure!(!stop.requested(), "the export preview was stopped");
-        let conn = open_scheduler_connection_with_flags(
-            &database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        psf_guard_import::astrobin::export(
+            &ctx.catalog,
+            directory_tree.as_deref(),
+            &filter_ids,
+            &request,
         )
-        .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
-        psf_guard_import::astrobin::export(&conn, directory_tree.as_deref(), &filter_ids, &request)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("export task: {error}")))?

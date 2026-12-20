@@ -12,7 +12,6 @@
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_import::commands::export::ExportSummary;
 use psf_stacking::concurrency::Stop;
 use serde::Serialize;
@@ -215,13 +214,8 @@ pub(crate) fn run_server_export(state: &Arc<AppState>, run: ExportRun, stop: &St
     let _person = state.begin_named_interactive_job(format!("an export from {}", job_ctx.name));
     let keep_going = || !stop.requested() && !state.shutdown.is_stopping();
     let run = || -> anyhow::Result<()> {
-        let conn = open_scheduler_connection_with_flags(
-            &job_ctx.database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| anyhow::anyhow!("opening {}: {e}", job_ctx.database_path))?;
         let tree = psf_guard_catalog::refresh::directory_tree(&*job_ctx)?;
-        let plan = plan_export_in(&conn, &tree, &options)?;
+        let plan = plan_export_in(&job_ctx.catalog, &tree, &options)?;
         anyhow::ensure!(
             keep_going(),
             "The export stopped before it placed any file."

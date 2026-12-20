@@ -13,6 +13,7 @@ use super::{
     ExternalMasterPolicy, LightNightSplit, LightNights, Nights, Rules, SettingKey, ValidDirection,
     MIN_MASTER_FRAMES,
 };
+use crate::catalog_access::{CatalogAccess, CatalogSteps};
 use crate::frame_headers::FrameMeta;
 use crate::ids::{ImageId, ProjectId};
 use anyhow::{Context, Result};
@@ -139,24 +140,27 @@ pub struct ProjectCalibrationGaps {
 
 /// Read every light of a project that is not already rejected and match it
 /// against the library as a stack would, keeping the ones a stack leaves
-/// out. One header read and one selection per light.
+/// out. One header read and one selection per light. The catalog is read in
+/// one step before the headers, so no reader waits on storage.
 pub fn project_calibration_gaps(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     project_id: ProjectId,
     directory_tree: &crate::directory_tree::DirectoryTree,
     nights_view: Option<LightNightSplit>,
 ) -> Result<ProjectCalibrationGaps> {
-    let db = crate::db::Database::new(conn);
-    let rows = db
-        .query_images_scoped(None, Some(project_id), None, None, 0)
-        .context("querying project lights")?;
-    let nights = Nights::load(conn);
-    // Lights are named by the night Images groups them in: their profile's
-    // rig's local noon.
-    let light_nights = LightNights::from_nights(conn, &nights, nights_view);
+    let (rows, light_nights, judge) = access.read_step(|conn| {
+        let rows = crate::db::Database::new(conn)
+            .query_images_scoped(None, Some(project_id), None, None, 0)
+            .context("querying project lights")?;
+        let nights = Nights::load(conn);
+        // Lights are named by the night Images groups them in: their
+        // profile's rig's local noon.
+        let light_nights = LightNights::from_nights(conn, &nights, nights_view);
+        // The library is read once, not once a light.
+        let judge = GapJudge::load(conn)?;
+        Ok((rows, light_nights, judge))
+    })?;
     let boundary = project_night_boundary(&rows, &light_nights);
-    // The library is read once, not once a light.
-    let judge = GapJudge::load(conn)?;
     let mut lights = Vec::new();
     let (mut checked, mut missing_files) = (0usize, 0usize);
     for (image, _project, _target) in &rows {
@@ -754,23 +758,27 @@ pub fn catalog_night_boundary(conn: &Connection) -> i64 {
 /// files exist. Rejected lights never reach a stack, so they are left out
 /// unless `include_rejected` is set.
 pub fn project_calibration_report(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     project_id: ProjectId,
     directory_tree: &crate::directory_tree::DirectoryTree,
     include_rejected: bool,
     nights_view: Option<LightNightSplit>,
 ) -> Result<ProjectCalibrationReport> {
-    let db = crate::db::Database::new(conn);
-    let rows = db
-        .query_images_scoped(None, Some(project_id), None, None, 0)
-        .context("querying project lights")?;
-
     // Bucket lights by (night, filter) and pick the median exposure of each
     // bucket as its representative. Lights take the nights Images groups
     // them by, their profile's rig's local noon (a project's lights share
-    // its profile); calibration frames their own rig's.
-    let rig_nights = Nights::load(conn);
-    let light_nights = LightNights::from_nights(conn, &rig_nights, nights_view);
+    // its profile); calibration frames their own rig's. The catalog is read
+    // in short steps between the header reads.
+    let (rows, rig_nights, light_nights, library) = access.read_step(|conn| {
+        let rows = crate::db::Database::new(conn)
+            .query_images_scoped(None, Some(project_id), None, None, 0)
+            .context("querying project lights")?;
+        let rig_nights = Nights::load(conn);
+        let light_nights = LightNights::from_nights(conn, &rig_nights, nights_view);
+        // The library is read once, not once a night and filter.
+        let library = LibrarySnapshot::load(conn)?;
+        Ok((rows, rig_nights, light_nights, library))
+    })?;
     let boundary = project_night_boundary(&rows, &light_nights);
     let frame_night = |frame: &CalibrationFrame| {
         frame
@@ -815,8 +823,6 @@ pub fn project_calibration_report(
 
     let mut keys: Vec<(String, String)> = buckets.keys().cloned().collect();
     keys.sort();
-    // The library is read once, not once a night and filter.
-    let library = LibrarySnapshot::load(conn)?;
     let flats: Vec<CalibrationFrame> = library.of_kind(CalibrationKind::Flat).cloned().collect();
     for key in keys {
         let mut lights = buckets.remove(&key).unwrap_or_default();
@@ -894,7 +900,8 @@ pub fn project_calibration_report(
             .filter_map(frame_night)
             .collect::<std::collections::HashSet<_>>()
             .len();
-        let external_masters = external_master_notes(conn, &meta, &selected)?;
+        let external_masters =
+            access.read_step(|conn| external_master_notes(conn, &meta, &selected))?;
         let flat_near_miss = if selected.flat.is_empty() {
             flat_near_miss_in(&flats, &meta, &rig_nights, &selected.rules)
         } else {

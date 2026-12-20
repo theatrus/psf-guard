@@ -179,18 +179,16 @@ fn unmeasured_frames(ctx: &dyn QualityCatalog) -> Option<Vec<(ImageId, TargetId)
         ctx.spatial_metrics(),
         &ctx.catalog().cache_dir_path,
     );
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        &ctx.catalog().database_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
-    let mut statement = connection
-        .prepare("SELECT Id, targetId, metadata FROM acquiredimage")
-        .ok()?;
-    let rows: Vec<(ImageId, TargetId, String)> = statement
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .ok()?
-        .collect::<rusqlite::Result<_>>()
+    let rows: Vec<(ImageId, TargetId, String)> = ctx
+        .catalog()
+        .read_blocking(|connection| {
+            let mut statement =
+                connection.prepare("SELECT Id, targetId, metadata FROM acquiredimage")?;
+            let rows = statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok::<_, anyhow::Error>(rows)
+        })
         .ok()?;
     Some(
         rows.into_iter()

@@ -24,7 +24,6 @@ use crate::route_catalog::SyncRouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::RemoteImageUploadPlacement;
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_import::commands::import::{self, ImportOptions, ImportOutcome};
 use psf_guard_import::remote_upload_response::MAX_IMAGE_BYTES;
 use psf_guard_import::remote_upload_response::{
@@ -349,7 +348,7 @@ async fn receive_image<S: RemoteUploadHost>(
         .map_err(|_| {
             AppError::Busy("another image import is already running for this database".into())
         })?;
-    let database_path = ctx.catalog().database_path.clone();
+    let catalog = ctx.catalog().clone();
     let database_id = ctx.catalog().id.clone();
     let directory_layout = UploadDirectoryLayout {
         placement: config.placement,
@@ -364,7 +363,7 @@ async fn receive_image<S: RemoteUploadHost>(
         publish_and_import(
             &UploadDestination {
                 database_id: &database_id,
-                database_path: &database_path,
+                catalog: &catalog,
                 upload_dir: &upload_dir,
                 registered_roots: &registered_roots,
                 directory_layout: &directory_layout,
@@ -443,7 +442,7 @@ struct UploadDirectoryLayout {
 /// folders, and whether a calibrated copy is paired with its raw frame.
 struct UploadDestination<'a> {
     database_id: &'a DatabaseId,
-    database_path: &'a str,
+    catalog: &'a psf_guard_core::catalog::Catalog,
     upload_dir: &'a Path,
     registered_roots: &'a [PathBuf],
     directory_layout: &'a UploadDirectoryLayout,
@@ -468,7 +467,7 @@ fn publish_and_import(
 ) -> Result<PublishedRemoteImage, AppError> {
     let UploadDestination {
         database_id,
-        database_path,
+        catalog,
         upload_dir,
         registered_roots,
         directory_layout,
@@ -482,15 +481,13 @@ fn publish_and_import(
         sha256,
         calibration_kind,
     } = uploaded;
-    let mut connection = open_scheduler_connection_with_flags(
-        database_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-    )
-    .map_err(AppError::db)?;
-    ensure_remote_upload_provenance_schema(&connection)?;
+    // Each step below holds the catalog's reader or writer only for its own
+    // queries: the hash check and the file copy between them hold neither.
+    catalog.write_blocking(|connection| ensure_remote_upload_provenance_schema(connection))?;
 
-    let existing_resolution =
-        find_resolution(&connection, registered_roots, &filename, &sha256, &frame)?;
+    let existing_resolution = catalog.read_blocking(|connection| {
+        find_resolution(connection, registered_roots, &filename, &sha256, &frame)
+    })?;
     if existing_resolution.is_some() && calibration_kind.is_some() {
         return Err(AppError::Conflict(format!(
             "{filename} is already registered as a light in this database"
@@ -502,7 +499,9 @@ fn publish_and_import(
     // (N.I.N.A. file patterns reuse names across targets), which imports.
     let mut admit_removed_name = false;
     if calibration_kind.is_none() && existing_resolution.is_none() {
-        match removed_light(&connection, &filename, frame.timestamp)? {
+        match catalog
+            .read_blocking(|connection| removed_light(connection, &filename, frame.timestamp))?
+        {
             RemovedLight::NotRemoved => {}
             RemovedLight::SameNameOnly => admit_removed_name = true,
             RemovedLight::Refused(refusal) => return Err(refusal),
@@ -515,9 +514,9 @@ fn publish_and_import(
     let registered_destination = match calibration_kind {
         None => match existing_resolution.as_ref() {
             Some(existing) => {
-                if let Some(path) =
-                    find_mapped_remote_image_file(&connection, registered_roots, existing, &sha256)?
-                {
+                if let Some(path) = catalog.read_blocking(|connection| {
+                    find_mapped_remote_image_file(connection, registered_roots, existing, &sha256)
+                })? {
                     Some(path)
                 } else if let Some(path) =
                     registered_receive_file(registered_roots, &existing.registered_path)
@@ -534,28 +533,32 @@ fn publish_and_import(
             }
             None => None,
         },
-        Some(kind) => find_registered_calibration_file(
-            &connection,
-            registered_roots,
-            &filename,
-            &sha256,
-            kind,
-            directory_layout.placement,
-        )?,
+        Some(kind) => catalog.read_blocking(|connection| {
+            find_registered_calibration_file(
+                connection,
+                registered_roots,
+                &filename,
+                &sha256,
+                kind,
+                directory_layout.placement,
+            )
+        })?,
     };
     let destination = if let Some(registered) = registered_destination {
         registered
     } else {
-        let relative = upload_relative_destination(
-            &connection,
-            &frame,
-            calibration_kind,
-            existing_resolution
-                .as_ref()
-                .map(|existing| &existing.resolution),
-            &filename,
-            directory_layout,
-        )?;
+        let relative = catalog.read_blocking(|connection| {
+            upload_relative_destination(
+                connection,
+                &frame,
+                calibration_kind,
+                existing_resolution
+                    .as_ref()
+                    .map(|existing| &existing.resolution),
+                &filename,
+                directory_layout,
+            )
+        })?;
         upload_dir.join(relative)
     };
     let (destination_root, destination) =
@@ -585,7 +588,9 @@ fn publish_and_import(
     // lookup but before these bytes finish publishing. Recheck at that boundary so the
     // ordinary import does not race a row that has just appeared.
     let resolution_after_publish = if calibration_kind.is_none() && existing_resolution.is_none() {
-        match find_resolution(&connection, registered_roots, &filename, &sha256, &frame) {
+        match catalog.read_blocking(|connection| {
+            find_resolution(connection, registered_roots, &filename, &sha256, &frame)
+        }) {
             Ok(resolution) => resolution,
             Err(error) => {
                 if !already_present && matches!(&error, AppError::Conflict(_)) {
@@ -607,25 +612,30 @@ fn publish_and_import(
         }
     } else {
         frame.path = destination.clone();
-        match import::import_frames(
-            &mut connection,
-            vec![frame.clone()],
-            &ImportOptions {
-                pair_derivatives,
-                admit_removed_names: admit_removed_name,
-                ..ImportOptions::default()
-            },
-        ) {
+        let imported = catalog.write_blocking(|connection| {
+            import::import_frames(
+                connection,
+                vec![frame.clone()],
+                &ImportOptions {
+                    pair_derivatives,
+                    admit_removed_names: admit_removed_name,
+                    ..ImportOptions::default()
+                },
+            )
+        });
+        match imported {
             Ok(outcome) => {
                 let accepted = if calibration_kind.is_none() {
-                    match light_import_outcome_is_accepted(
-                        &connection,
-                        registered_roots,
-                        &filename,
-                        &sha256,
-                        &frame,
-                        &outcome,
-                    ) {
+                    match catalog.read_blocking(|connection| {
+                        light_import_outcome_is_accepted(
+                            connection,
+                            registered_roots,
+                            &filename,
+                            &sha256,
+                            &frame,
+                            &outcome,
+                        )
+                    }) {
                         Ok(accepted) => accepted,
                         Err(error) => {
                             // A database/IO failure is indeterminate: keep the
@@ -655,7 +665,8 @@ fn publish_and_import(
                         // another: almost always a client pointed at the
                         // wrong database. Say which, so the operator can
                         // fix the plugin rather than wonder why nothing lands.
-                        let known = psf_stacking::calibration::known_rigs(&connection)
+                        let known = catalog
+                            .read_blocking(psf_stacking::calibration::known_rigs)
                             .map(|rigs| {
                                 rigs.iter()
                                     .map(|rig| rig.name.clone())
@@ -699,15 +710,18 @@ fn publish_and_import(
 
     let (frame_kind, resolution, calibration, light_mapping_changed) = match calibration_kind {
         None => {
-            let resolution =
-                find_resolution(&connection, registered_roots, &filename, &sha256, &frame)?
-                    .ok_or_else(|| {
-                        AppError::InternalError(
-                            "uploaded light was imported but cannot be resolved".into(),
-                        )
-                    })?;
-            let mapping_changed =
-                record_remote_image_file(&connection, &resolution, &destination, &sha256)?;
+            let (resolution, mapping_changed) = catalog.write_blocking(|connection| {
+                let resolution =
+                    find_resolution(connection, registered_roots, &filename, &sha256, &frame)?
+                        .ok_or_else(|| {
+                            AppError::InternalError(
+                                "uploaded light was imported but cannot be resolved".into(),
+                            )
+                        })?;
+                let mapping_changed =
+                    record_remote_image_file(connection, &resolution, &destination, &sha256)?;
+                Ok::<_, AppError>((resolution, mapping_changed))
+            })?;
             (
                 "light".to_string(),
                 Some(resolution.resolution),
@@ -716,13 +730,16 @@ fn publish_and_import(
             )
         }
         Some(kind) => {
-            let calibration = find_calibration_resolution(&connection, &destination, kind)?
-                .ok_or_else(|| {
-                    AppError::InternalError(
-                        "uploaded calibration frame was imported but cannot be resolved".into(),
-                    )
-                })?;
-            record_remote_calibration_file(&connection, &calibration, &destination, &sha256)?;
+            let calibration = catalog.write_blocking(|connection| {
+                let calibration = find_calibration_resolution(connection, &destination, kind)?
+                    .ok_or_else(|| {
+                        AppError::InternalError(
+                            "uploaded calibration frame was imported but cannot be resolved".into(),
+                        )
+                    })?;
+                record_remote_calibration_file(connection, &calibration, &destination, &sha256)?;
+                Ok::<_, AppError>(calibration)
+            })?;
             (kind.as_str().to_string(), None, Some(calibration), false)
         }
     };

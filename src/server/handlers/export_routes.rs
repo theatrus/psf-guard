@@ -39,21 +39,14 @@ pub async fn export_archive_route(
     )?;
     let wbpp_options = query.wbpp_options();
 
-    // Plan on a blocking thread: it queries the DB and reads each light's
-    // header. Files resolve through the cached directory tree, not a fresh
-    // walk. Use a DEDICATED read-only connection — the header reads take
-    // seconds on network storage, and holding the shared request-connection
-    // mutex for that long would block every other API call on this DB
-    // (same rule as the import job and the background file-check refresh).
+    // Plan on a blocking thread: it queries the catalog and reads each
+    // light's header, which takes seconds on network storage. Files resolve
+    // through the cached directory tree, not a fresh walk, and the planner
+    // holds no reader across the header reads.
     let plan_ctx = ctx.0.clone();
     let plan = tokio::task::spawn_blocking(move || {
-        let conn = open_scheduler_connection_with_flags(
-            &plan_ctx.database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| anyhow::anyhow!("opening {}: {e}", plan_ctx.database_path))?;
         let tree = psf_guard_catalog::refresh::directory_tree(&*plan_ctx)?;
-        plan_export_in(&conn, &tree, &options)
+        plan_export_in(&plan_ctx.catalog, &tree, &options)
     })
     .await
     .map_err(|e| AppError::InternalError(format!("export planning task: {e}")))?
@@ -284,18 +277,11 @@ pub async fn export_local_route(
     )?;
     let dry_run = req.dry_run;
 
-    // Plan + place on a blocking thread with a dedicated read-only
-    // connection (same rule as the zip stream: never hold the shared
-    // request-connection mutex through a directory walk).
+    // Plan and place on a blocking thread, as the zip stream does.
     let plan_ctx = ctx.0.clone();
     let summary = tokio::task::spawn_blocking(move || {
-        let conn = open_scheduler_connection_with_flags(
-            &plan_ctx.database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| anyhow::anyhow!("opening {}: {e}", plan_ctx.database_path))?;
         let tree = psf_guard_catalog::refresh::directory_tree(&*plan_ctx)?;
-        let plan = plan_export_in(&conn, &tree, &options)?;
+        let plan = plan_export_in(&plan_ctx.catalog, &tree, &options)?;
         let summary = execute_plan_with(
             &plan,
             std::path::Path::new(&dest),

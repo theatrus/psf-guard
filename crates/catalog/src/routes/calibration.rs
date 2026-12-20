@@ -10,7 +10,6 @@ use axum::{
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::read_image_meta;
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId};
 use psf_stacking::models::GradingStatus;
@@ -56,15 +55,10 @@ pub async fn get_project_calibration_report(
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::ProjectCalibrationReport>>, AppError> {
     let directory_tree = crate::refresh::directory_tree(&*ctx)
         .map_err(|error| AppError::InternalError(format!("indexing image folders: {error}")))?;
-    let database_path = ctx.catalog().database_path.clone();
+    let catalog = ctx.catalog().clone();
     let report = tokio::task::spawn_blocking(move || {
-        let conn = open_scheduler_connection_with_flags(
-            &database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
         psf_stacking::calibration::project_calibration_report(
-            &conn,
+            &catalog,
             project_id,
             &directory_tree,
             query.include_rejected,
@@ -77,8 +71,8 @@ pub async fn get_project_calibration_report(
     Ok(Json(ApiResponse::success(report)))
 }
 
-/// Read the project's lights against the library on a blocking thread, from
-/// a read-only connection, as the report does.
+/// Read the project's lights against the library on a blocking thread, as
+/// the report does.
 async fn project_calibration_gaps(
     ctx: &dyn OrganizedCatalog,
     project_id: ProjectId,
@@ -86,15 +80,10 @@ async fn project_calibration_gaps(
 ) -> Result<psf_stacking::calibration::ProjectCalibrationGaps, AppError> {
     let directory_tree = crate::refresh::directory_tree(ctx)
         .map_err(|error| AppError::InternalError(format!("indexing image folders: {error}")))?;
-    let database_path = ctx.catalog().database_path.clone();
+    let catalog = ctx.catalog().clone();
     tokio::task::spawn_blocking(move || {
-        let conn = open_scheduler_connection_with_flags(
-            &database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
         psf_stacking::calibration::project_calibration_gaps(
-            &conn,
+            &catalog,
             project_id,
             &directory_tree,
             nights,
@@ -185,15 +174,10 @@ pub async fn get_image_calibration(
     let light_night = image
         .acquired_date
         .map(|at| nights.night_of(image.profile_id.as_deref(), at));
-    let database_path = ctx.catalog().database_path.clone();
+    let catalog = ctx.catalog().clone();
     let explanation = tokio::task::spawn_blocking(move || {
-        let conn = open_scheduler_connection_with_flags(
-            &database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|error| anyhow::anyhow!("opening {database_path}: {error}"))?;
         let light = psf_stacking::frame_headers::read_frame_meta(&path);
-        psf_stacking::calibration::explain_calibration(&conn, &light)
+        catalog.read_blocking(|conn| psf_stacking::calibration::explain_calibration(conn, &light))
     })
     .await
     .map_err(|error| AppError::InternalError(format!("calibration explanation task: {error}")))?
