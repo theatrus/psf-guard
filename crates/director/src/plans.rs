@@ -23,6 +23,7 @@ use psf_guard_director_meta::{
     activation::Activation, catalog::SourceProject, framing::FramingDraft, plan::PlanDraft,
     profile::RigProfile, MAX_PLANS,
 };
+use psf_stacking::ids::ProjectId;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -58,7 +59,7 @@ struct PlanLink {
     rig: NamedIdentity,
     source_project_guid: Uuid,
     /// The row and name in that database, when the project still exists there.
-    source_row_id: Option<i64>,
+    source_row_id: Option<ProjectId>,
     source_name: Option<String>,
     /// Target Scheduler's project state there: 0 draft, 1 active, 2
     /// inactive, 3 closed; None when the row is gone.
@@ -125,10 +126,10 @@ fn rows_of<T>(
 }
 
 /// Per project row, its state and capture dates.
-fn project_facts(connection: &Connection) -> rusqlite::Result<BTreeMap<i64, ProjectFacts>> {
-    let mut facts: BTreeMap<i64, ProjectFacts> = BTreeMap::new();
+fn project_facts(connection: &Connection) -> rusqlite::Result<BTreeMap<ProjectId, ProjectFacts>> {
+    let mut facts: BTreeMap<ProjectId, ProjectFacts> = BTreeMap::new();
     for (id, state) in rows_of(connection, "SELECT Id, state FROM project", |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i32>>(1)?))
+        Ok((row.get::<_, ProjectId>(0)?, row.get::<_, Option<i32>>(1)?))
     })? {
         facts.entry(id).or_default().state = state;
     }
@@ -139,7 +140,7 @@ fn project_facts(connection: &Connection) -> rusqlite::Result<BTreeMap<i64, Proj
          WHERE a.acquireddate IS NOT NULL GROUP BY t.projectid",
         |row| {
             Ok((
-                row.get::<_, i64>(0)?,
+                row.get::<_, ProjectId>(0)?,
                 row.get::<_, Option<i64>>(1)?,
                 row.get::<_, Option<i64>>(2)?,
             ))
@@ -338,8 +339,8 @@ fn activation_due(
 /// Every target's frame counts, grouped by project row.
 fn target_progress(
     connection: &Connection,
-) -> rusqlite::Result<BTreeMap<i64, Vec<TargetProgress>>> {
-    let mut by_project: BTreeMap<i64, Vec<TargetProgress>> = BTreeMap::new();
+) -> rusqlite::Result<BTreeMap<ProjectId, Vec<TargetProgress>>> {
+    let mut by_project: BTreeMap<ProjectId, Vec<TargetProgress>> = BTreeMap::new();
     // `rotation` arrived with a later Target Scheduler schema.
     let rotation = if psf_stacking::ts_schema::has_column(connection, "target", "rotation") {
         "t.rotation"
@@ -389,7 +390,7 @@ fn target_progress(
                 _ => None,
             };
             Ok((
-                row.get::<_, i64>(0)?,
+                row.get::<_, ProjectId>(0)?,
                 TargetProgress {
                     name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                     desired: row.get(2)?,
@@ -438,7 +439,7 @@ pub struct Memo {
 /// A source project with a usable GUID.
 struct SourceRow {
     guid: Uuid,
-    row: i64,
+    row: ProjectId,
     name: Option<String>,
     profile: String,
 }
@@ -447,8 +448,8 @@ struct SourceRow {
 pub struct Contents {
     /// In row order.
     rows: Vec<SourceRow>,
-    targets: BTreeMap<i64, Vec<TargetProgress>>,
-    facts: BTreeMap<i64, ProjectFacts>,
+    targets: BTreeMap<ProjectId, Vec<TargetProgress>>,
+    facts: BTreeMap<ProjectId, ProjectFacts>,
     /// The newest frame's row.
     newest_frame: Option<i64>,
     /// Each project's planning-row fingerprint by project GUID, to compare
@@ -690,7 +691,7 @@ struct Import {
     /// The plan; for a new one, the id proposed for it.
     project: Uuid,
     new_plan: bool,
-    row: i64,
+    row: ProjectId,
     label: String,
     missing: Missing,
     /// A plan an import made and nobody has edited since: read again, it

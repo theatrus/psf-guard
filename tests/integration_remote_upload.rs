@@ -1,3 +1,4 @@
+use psf_stacking::ids::ProjectId;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -1714,7 +1715,8 @@ async fn a_light_of_a_deleted_project_is_refused_as_gone() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let project_id = body["data"]["resolution"]["project_id"].as_i64().unwrap();
+    let project_id: ProjectId =
+        serde_json::from_value(body["data"]["resolution"]["project_id"].clone()).unwrap();
 
     let connection = rusqlite::Connection::open(&fixture.database_a).unwrap();
     let plan = psf_guard_frames::commands::project_removal::plan(
@@ -1876,7 +1878,8 @@ async fn a_frame_that_only_shares_a_deleted_frames_name_imports() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let project_id = body["data"]["resolution"]["project_id"].as_i64().unwrap();
+    let project_id: ProjectId =
+        serde_json::from_value(body["data"]["resolution"]["project_id"].clone()).unwrap();
     let connection = rusqlite::Connection::open(&fixture.database_a).unwrap();
     let plan = psf_guard_frames::commands::project_removal::plan(
         &connection,

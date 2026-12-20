@@ -82,7 +82,7 @@ impl Catalog for DatabaseContext {
     fn after_project_removal(
         &self,
         connection: &rusqlite::Connection,
-        project_id: i64,
+        project_id: ProjectId,
         frames: &[psf_guard_frames::commands::project_removal::RemovedFrame],
     ) {
         psf_guard_catalog::project_removal::after_removal(self, connection, project_id, frames)

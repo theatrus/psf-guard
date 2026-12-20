@@ -15,6 +15,7 @@ use crate::error::Error;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use psf_stacking::directory_tree::DirectoryTree;
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use psf_stacking::ts_schema::has_column;
 use psf_stacking::ts_schema::table_exists;
 use rusqlite::{
@@ -251,8 +252,8 @@ pub fn removed_reject_capture_times(
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "RejectRemovalScope")]
 pub struct Scope {
-    pub project_id: Option<i64>,
-    pub target_id: Option<i64>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
 }
 
 /// What a removed file was to its frame.
@@ -280,10 +281,10 @@ pub struct PlannedFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "RejectRemovalFrame")]
 pub struct PlannedFrame {
-    pub image_id: i64,
+    pub image_id: ImageId,
     pub guid: String,
-    pub project_id: Option<i64>,
-    pub target_id: Option<i64>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
     pub exposure_id: Option<i64>,
     pub target_name: String,
     pub file_name: Option<String>,
@@ -332,10 +333,10 @@ pub struct PlanOptions<'a> {
 }
 
 struct RejectRow {
-    image_id: i64,
+    image_id: ImageId,
     guid: Option<String>,
-    project_id: Option<i64>,
-    target_id: Option<i64>,
+    project_id: Option<ProjectId>,
+    target_id: Option<TargetId>,
     exposure_id: Option<i64>,
     target_name: String,
     acquired_at: Option<i64>,
@@ -433,10 +434,10 @@ pub fn plan_with(
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     // A file two rows name belongs to both: it stays while the other row does.
-    let mut by_name: HashMap<String, Vec<i64>> = HashMap::new();
+    let mut by_name: HashMap<String, Vec<ImageId>> = HashMap::new();
     let mut every = conn.prepare("SELECT Id, IFNULL(metadata, '') FROM acquiredimage")?;
     for row in every.query_map([], |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        Ok((row.get::<_, ImageId>(0)?, row.get::<_, String>(1)?))
     })? {
         let (id, metadata) = row?;
         if let Some(name) = reject_archive::parse_filename_from_metadata(&metadata) {
@@ -456,7 +457,7 @@ pub fn plan_with(
         let file_name = reject_archive::parse_filename_from_metadata(&row.metadata);
         let skip = |plan: &mut RemovalPlan, row: &RejectRow, reason: String| {
             plan.skipped.push(SkippedFrame {
-                image_id: row.image_id,
+                image_id: row.image_id.into(),
                 guid: row.guid.clone(),
                 target_name: row.target_name.clone(),
                 file_name: file_name.clone(),
@@ -668,10 +669,10 @@ pub struct TrashedFile {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "RemovedRejectFrame")]
 pub struct RemovedFrame {
-    pub image_id: i64,
+    pub image_id: ImageId,
     pub guid: String,
-    pub project_id: Option<i64>,
-    pub target_id: Option<i64>,
+    pub project_id: Option<ProjectId>,
+    pub target_id: Option<TargetId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -836,7 +837,7 @@ pub fn apply_with(
                 });
             }
             Err(error) => report.failed.push(SkippedFrame {
-                image_id: frame.image_id,
+                image_id: frame.image_id.into(),
                 guid: Some(frame.guid.clone()),
                 target_name: frame.target_name.clone(),
                 file_name: frame.file_name.clone(),
@@ -1082,11 +1083,11 @@ pub fn forget_image_caches(cache_dir: &Path, frames: &[RemovedFrame]) -> usize {
     }
     // Keys open with the frame's row, project and target Ids, after a name
     // and version such as `annotated_v4_` when there is one.
-    let owners: HashSet<(i64, i64, i64)> = frames
+    let owners: HashSet<(ImageId, ProjectId, TargetId)> = frames
         .iter()
         .filter_map(|frame| Some((frame.image_id, frame.project_id?, frame.target_id?)))
         .collect();
-    let owner = |name: &str| -> Option<(i64, i64, i64)> {
+    let owner = |name: &str| -> Option<(ImageId, ProjectId, TargetId)> {
         let mut parts = name
             .split('_')
             .skip_while(|part| !part.chars().all(|c| c.is_ascii_digit()) || part.is_empty());
@@ -1220,6 +1221,19 @@ pub struct RestoredFrame {
     pub image_id: i64,
     pub project_id: Option<i64>,
     pub target_id: Option<i64>,
+}
+
+impl RestoredFrame {
+    /// The frame as cache cleanup keys it, or `None` when its stored id is
+    /// beyond i32: no frame row has such an id, so no cache file does.
+    pub fn as_removed(&self) -> Option<RemovedFrame> {
+        Some(RemovedFrame {
+            image_id: ImageId::try_from(self.image_id).ok()?,
+            guid: self.guid.clone(),
+            project_id: self.project_id.and_then(|id| ProjectId::try_from(id).ok()),
+            target_id: self.target_id.and_then(|id| TargetId::try_from(id).ok()),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -1394,7 +1408,7 @@ pub fn restore_with(
         if let Some(project) = tombstone
             .project_id
             .and_then(|id| i32::try_from(id).ok())
-            .map(psf_stacking::ids::ProjectId)
+            .map(ProjectId)
             && crate::commands::project_removal::project_removed_since(
                 conn,
                 project,
@@ -1888,10 +1902,17 @@ pub mod tests {
         let plan = plan(&c.conn, &c.images(), &options(&none, 7)).unwrap();
         let report = apply(&c.conn, &c.images(), &options(&none, 7), &plan.digest, 14).unwrap();
         assert_eq!(report.removed.len(), 2);
-        let project = crate::commands::project_removal::plan(&c.conn, 1, &none)
+        let project = crate::commands::project_removal::plan(&c.conn, ProjectId(1), &none)
             .unwrap()
             .unwrap();
-        crate::commands::project_removal::remove(&c.conn, 1, &project.digest, &none, NOW).unwrap();
+        crate::commands::project_removal::remove(
+            &c.conn,
+            ProjectId(1),
+            &project.digest,
+            &none,
+            NOW,
+        )
+        .unwrap();
         // A new project takes the deleted one's Id.
         c.conn
             .execute(
@@ -2248,10 +2269,10 @@ pub mod tests {
         let gone = forget_image_caches(
             cache,
             &[RemovedFrame {
-                image_id: 12,
+                image_id: ImageId(12),
                 guid: "g".into(),
-                project_id: Some(1),
-                target_id: Some(10),
+                project_id: Some(ProjectId(1)),
+                target_id: Some(TargetId(10)),
             }],
         );
         assert_eq!(gone, 7);

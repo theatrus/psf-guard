@@ -2532,7 +2532,7 @@ mod tests {
             ]
         };
         import_frames(&mut conn, files(), &ImportOptions::default()).unwrap();
-        let project: i64 = conn
+        let project: ProjectId = conn
             .query_row("SELECT Id FROM project", [], |row| row.get(0))
             .unwrap();
         let none = std::collections::BTreeSet::new();

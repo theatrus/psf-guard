@@ -51,7 +51,7 @@ pub trait Catalog: Send + Sync + 'static {
     fn after_project_removal(
         &self,
         connection: &rusqlite::Connection,
-        project_id: i64,
+        project_id: ProjectId,
         frames: &[psf_guard_frames::commands::project_removal::RemovedFrame],
     );
 }
@@ -122,7 +122,7 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     fn after_project_removal(
         &self,
         connection: &rusqlite::Connection,
-        project_id: i64,
+        project_id: ProjectId,
         frames: &[psf_guard_frames::commands::project_removal::RemovedFrame],
     ) {
         (**self).after_project_removal(connection, project_id, frames)

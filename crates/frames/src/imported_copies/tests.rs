@@ -1,4 +1,5 @@
 use super::*;
+use psf_stacking::ids::ImageId;
 
 const TS_PROFILE: &str = "ts-profile";
 const IMPORT_PROFILE: &str = "import-profile";
@@ -241,7 +242,7 @@ fn an_imported_copy_folds_into_target_schedulers_light() {
     };
     assert_eq!(
         (
-            project.id,
+            i64::from(project.id),
             project.name.as_str(),
             project.targets.as_slice()
         ),
@@ -551,7 +552,7 @@ fn only_imported_projects_a_merge_empties_are_deleted() {
     assert_eq!(
         plan.projects
             .iter()
-            .map(|project| project.id)
+            .map(|project| i64::from(project.id))
             .collect::<Vec<_>>(),
         [pair.import_project]
     );
@@ -657,6 +658,7 @@ fn a_target_an_earlier_merge_emptied_goes_too() {
     let catalog = &pair.catalog;
     let ts_light = catalog.count("SELECT Id FROM acquiredimage WHERE guid = 'ts-light'");
     let all = crate::renamed_lights::lights(&catalog.conn).unwrap();
+    let ts_light = ImageId::try_from(ts_light).unwrap();
     let kept = all.iter().find(|light| light.id == ts_light).unwrap();
     let copy = all.iter().find(|light| light.id != ts_light).unwrap();
     let removal = LightRemoval::new(&catalog.conn).unwrap();
@@ -677,7 +679,7 @@ fn a_target_an_earlier_merge_emptied_goes_too() {
     assert_eq!(
         plan.projects
             .iter()
-            .map(|project| project.id)
+            .map(|project| i64::from(project.id))
             .collect::<Vec<_>>(),
         [pair.import_project]
     );

@@ -14,6 +14,7 @@
 
 use super::require_pull_capable;
 use anyhow::{anyhow, Context, Result};
+use psf_stacking::ids::ProjectId;
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, ToSql, Transaction, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
@@ -2171,8 +2172,10 @@ fn apply_source_deletions(
         if live.contains(&deletion.guid) {
             continue;
         }
+        // An id beyond i32 names no Target Scheduler project.
         let ids = find
             .query_map([&deletion.guid], |row| row.get::<_, i64>(0))?
+            .filter_map(|id| id.map(|id| ProjectId::try_from(id).ok()).transpose())
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let id = match ids.as_slice() {
             [] => continue,
@@ -2226,11 +2229,7 @@ fn apply_source_deletions(
             }));
             continue;
         }
-        // An id beyond i32 names no Target Scheduler project, so no rejects.
-        let rejects = match i32::try_from(id) {
-            Ok(id) => project_removal::restorable_rejects(tx, psf_stacking::ids::ProjectId(id))?,
-            Err(_) => 0,
-        };
+        let rejects = project_removal::restorable_rejects(tx, id)?;
         if rejects > 0 {
             changes.push(keep(format!(
                 "it has {} here that Restore can bring back",
@@ -2315,7 +2314,7 @@ enum DeletionPhase<'a> {
 fn unmoved_target(
     src: &Connection,
     tx: &Transaction,
-    project_id: i64,
+    project_id: ProjectId,
 ) -> Result<Option<(String, i64)>> {
     if !psf_stacking::ts_schema::has_column(src, "target", "guid")
         || !psf_stacking::ts_schema::has_column(tx, "target", "guid")
@@ -2925,7 +2924,7 @@ mod tests {
                 .iter()
                 .map(|project| project.id)
                 .collect::<Vec<_>>(),
-            [7]
+            [ProjectId(7)]
         );
 
         let again = sync_pull(&src, &dest, &opts()).unwrap();

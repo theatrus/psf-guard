@@ -12,6 +12,7 @@
 
 use crate::commands::reject_archive;
 use anyhow::{Context, Result};
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use psf_stacking::ts_schema::has_column;
 use psf_stacking::ts_schema::table_exists;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -107,11 +108,7 @@ pub fn removed_project_guids(conn: &Connection) -> Result<BTreeSet<String>> {
 /// seconds), or its row is gone. Target Scheduler may give a deleted
 /// project's Id to a new project, so a deletion before `since` belongs to
 /// an earlier project and does not count.
-pub fn project_removed_since(
-    conn: &Connection,
-    project_id: psf_stacking::ids::ProjectId,
-    since: i64,
-) -> Result<bool> {
+pub fn project_removed_since(conn: &Connection, project_id: ProjectId, since: i64) -> Result<bool> {
     let present: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM project WHERE Id = ?1)",
         [project_id],
@@ -136,7 +133,7 @@ pub fn project_removed_since(
 #[ts(rename = "DeletedProject")]
 pub struct Deletion {
     pub id: i64,
-    pub project_id: i64,
+    pub project_id: ProjectId,
     pub name: String,
     pub removed_at: i64,
     pub frames: i64,
@@ -468,10 +465,7 @@ pub fn source_deletions(src: &Connection) -> Result<Vec<SourceDeletion>> {
 /// Rejects removed from the project, or from its targets, that Restore can
 /// still bring back: their saved rows were not purged and their files are
 /// not deleted.
-pub fn restorable_rejects(
-    conn: &Connection,
-    project_id: psf_stacking::ids::ProjectId,
-) -> Result<usize> {
+pub fn restorable_rejects(conn: &Connection, project_id: ProjectId) -> Result<usize> {
     if !table_exists(conn, "psf_guard_removed_image") {
         return Ok(0);
     }
@@ -497,7 +491,7 @@ pub fn restorable_rejects(
 /// among `reported`: frames reported to a collaboration.
 pub fn reported_rejects(
     conn: &Connection,
-    project_id: i64,
+    project_id: ProjectId,
     reported: &BTreeSet<String>,
 ) -> Result<usize> {
     if reported.is_empty() || !table_exists(conn, "psf_guard_removed_image") {
@@ -614,7 +608,7 @@ pub struct FrameCounts {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(rename = "ProjectRemovalPlan")]
 pub struct RemovalPlan {
-    pub project_id: i64,
+    pub project_id: ProjectId,
     pub name: String,
     pub guid: Option<String>,
     /// No other project in the catalog has this GUID. A duplicate GUID,
@@ -641,12 +635,12 @@ pub struct RemovalPlan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FrameRow {
-    id: i64,
+    id: ImageId,
     /// The frame's own project, which its cache keys use: another project's
     /// when the frame was recorded there on one of this project's targets.
-    project_id: i64,
+    project_id: ProjectId,
     guid: Option<String>,
-    target_id: Option<i64>,
+    target_id: Option<TargetId>,
     grade: i64,
     file_name: Option<String>,
     /// Capture time, Unix seconds.
@@ -656,9 +650,9 @@ struct FrameRow {
 /// A deleted frame, for the cache files the server deletes after it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RemovedFrame {
-    pub image_id: i64,
-    pub project_id: i64,
-    pub target_id: Option<i64>,
+    pub image_id: ImageId,
+    pub project_id: ProjectId,
+    pub target_id: Option<TargetId>,
 }
 
 /// How a removal ended.
@@ -681,7 +675,7 @@ pub enum Outcome {
 /// project. `protected` lists the frame GUIDs reported to a collaboration.
 pub fn plan(
     conn: &Connection,
-    project_id: i64,
+    project_id: ProjectId,
     protected: &BTreeSet<String>,
 ) -> Result<Option<RemovalPlan>> {
     let guid_column = has_column(conn, "project", "guid");
@@ -770,7 +764,7 @@ pub fn plan(
             let metadata: Option<String> = row.get(4)?;
             Ok(FrameRow {
                 id: row.get(0)?,
-                project_id: row.get::<_, Option<i64>>(5)?.unwrap_or(project_id),
+                project_id: row.get::<_, Option<ProjectId>>(5)?.unwrap_or(project_id),
                 guid: row
                     .get::<_, Option<String>>(1)?
                     .filter(|guid| !guid.is_empty()),
@@ -850,7 +844,7 @@ pub fn plan(
 /// that no longer matches deletes nothing.
 pub fn remove(
     conn: &Connection,
-    project_id: i64,
+    project_id: ProjectId,
     digest: &str,
     protected: &BTreeSet<String>,
     now: i64,

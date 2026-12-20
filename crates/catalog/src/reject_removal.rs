@@ -14,7 +14,7 @@
 //! between an image folder and its own trash, so the database-management
 //! gate, which guards client-named paths, does not apply.
 
-use psf_stacking::ids::ImageId;
+use psf_stacking::ids::{ProjectId, TargetId};
 use std::{collections::BTreeSet, marker::PhantomData, sync::Arc, time::Instant};
 
 use axum::{
@@ -32,7 +32,7 @@ use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::scheduler_connection::open_scheduler_connection;
 use psf_guard_frames::commands::reject_removal::{
     self, ApplyReport, PlanOptions, PurgeReport, RemovalPlan, RemovedBatch, RemovedEntry,
-    RemovedFrame, RestoreReport, RestoreSelection, Scope, Stage, TrashReport, Work,
+    RemovedFrame, RestoreReport, RestoreSelection, RestoredFrame, Scope, Stage, TrashReport, Work,
 };
 use psf_guard_frames::error::Error as FramesError;
 use psf_stacking::concurrency::{Priority, Stop};
@@ -41,9 +41,9 @@ use psf_stacking::concurrency::{Priority, Stop};
 #[serde(deny_unknown_fields)]
 pub struct PreviewRequest {
     #[serde(default)]
-    pub project_id: Option<i64>,
+    pub project_id: Option<ProjectId>,
     #[serde(default)]
-    pub target_id: Option<i64>,
+    pub target_id: Option<TargetId>,
     #[serde(default = "default_min_age")]
     pub min_age_days: u32,
 }
@@ -52,9 +52,9 @@ pub struct PreviewRequest {
 #[serde(deny_unknown_fields)]
 pub struct ApplyRequest {
     #[serde(default)]
-    pub project_id: Option<i64>,
+    pub project_id: Option<ProjectId>,
     #[serde(default)]
-    pub target_id: Option<i64>,
+    pub target_id: Option<TargetId>,
     pub min_age_days: u32,
     /// The preview's digest; Apply refuses when the rejects changed since.
     pub digest: String,
@@ -442,8 +442,8 @@ fn run<H: CatalogHost>(
 }
 
 fn plan_options<'a>(
-    project_id: Option<i64>,
-    target_id: Option<i64>,
+    project_id: Option<ProjectId>,
+    target_id: Option<TargetId>,
     min_age_days: u32,
     protected: &'a BTreeSet<String>,
 ) -> PlanOptions<'a> {
@@ -565,13 +565,11 @@ pub fn after_change<C: OrganizedCatalog + ?Sized>(
     }
     reject_removal::forget_image_caches(&context.catalog().cache_dir_path, frames);
     for frame in frames {
-        if let Ok(id) = ImageId::try_from(frame.image_id) {
-            psf_guard_quality::spatial_scan::invalidate_image_source(
-                context.spatial_metrics(),
-                &context.catalog().cache_dir_path,
-                id,
-            );
-        }
+        psf_guard_quality::spatial_scan::invalidate_image_source(
+            context.spatial_metrics(),
+            &context.catalog().cache_dir_path,
+            frame.image_id,
+        );
     }
     context.files().file_check_cache.write().unwrap().clear();
     let _ = crate::refresh::force_directory_tree_refresh(context);
@@ -597,12 +595,7 @@ fn restore_run<H: CatalogHost>(
         let restored: Vec<RemovedFrame> = report
             .restored
             .iter()
-            .map(|frame| RemovedFrame {
-                image_id: frame.image_id,
-                guid: frame.guid.clone(),
-                project_id: frame.project_id,
-                target_id: frame.target_id,
-            })
+            .filter_map(RestoredFrame::as_removed)
             .collect();
         after_change(ctx, &conn, &restored);
         report

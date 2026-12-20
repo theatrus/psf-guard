@@ -22,6 +22,7 @@ use psf_guard_core::scheduler_connection::{
     open_scheduler_connection, open_scheduler_connection_with_flags,
 };
 use psf_guard_frames::commands::project_removal;
+use psf_stacking::ids::ProjectId;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 
@@ -43,7 +44,7 @@ pub struct LinkedDatabase {
 
 #[derive(Clone, Debug, Serialize, ts_rs::TS)]
 pub struct LinkedProject {
-    id: i64,
+    id: ProjectId,
     name: String,
     /// Target Scheduler's state: 0 draft, 1 active, 2 inactive, 3 closed.
     state: Option<i64>,
@@ -103,7 +104,7 @@ struct Target {
     catalog: Uuid,
     guid: Uuid,
     context: Option<Arc<dyn Catalog>>,
-    row: Option<i64>,
+    row: Option<ProjectId>,
 }
 
 /// The plan's name and each database it links, read from the files.
@@ -243,7 +244,7 @@ fn read_link(
             context.catalog().database_path.as_str(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )?;
-        let row: Option<i64> = conn
+        let row: Option<ProjectId> = conn
             .query_row(
                 "SELECT Id FROM project WHERE lower(trim(guid)) = lower(?1) ORDER BY Id LIMIT 1",
                 [guid.to_string()],

@@ -331,12 +331,7 @@ pub(super) fn run_restore_removed(args: RestoreRemovedArgs) -> Result<()> {
     let restored: Vec<reject_removal::RemovedFrame> = report
         .restored
         .iter()
-        .map(|frame| reject_removal::RemovedFrame {
-            image_id: frame.image_id,
-            guid: frame.guid.clone(),
-            project_id: frame.project_id,
-            target_id: frame.target_id,
-        })
+        .filter_map(reject_removal::RestoredFrame::as_removed)
         .collect();
     reject_removal::forget_image_caches(
         &std::path::Path::new(&cache_dir).join(&entry.id),

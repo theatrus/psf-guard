@@ -19,6 +19,7 @@ use psf_guard_director_meta::{
     framing::{same_places, FramingDraft},
     plan::{Contribution, Goal, Objective, PlanDraft},
 };
+use psf_stacking::ids::ProjectId;
 use rusqlite::{OpenFlags, OptionalExtension};
 use std::{collections::BTreeSet, time::Duration};
 
@@ -183,7 +184,7 @@ fn read_rig(
     connection
         .busy_timeout(Duration::from_secs(1))
         .map_err(unreadable)?;
-    let row: Option<(i64, Option<String>, i64)> = connection
+    let row: Option<(ProjectId, Option<String>, i64)> = connection
         .query_row(
             "SELECT Id, name, IFNULL(state, 0) FROM project WHERE guid=?1",
             [source.to_string()],

@@ -19,6 +19,7 @@
 //! file name, so Target Scheduler's counts do not drop. It takes a copy's
 //! grade when it has none. Lights with different grades are left alone.
 
+use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -71,7 +72,7 @@ pub struct HeldCopies {
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "EmptyImportedProject")]
 pub struct EmptyProject {
-    pub id: i64,
+    pub id: ProjectId,
     pub name: String,
     pub targets: Vec<String>,
     pub exposure_plans: usize,
@@ -81,7 +82,7 @@ pub struct EmptyProject {
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "KeptImportedProject")]
 pub struct KeptProject {
-    pub id: i64,
+    pub id: ProjectId,
     pub name: String,
     pub reason: String,
 }
@@ -243,7 +244,7 @@ pub fn plan(conn: &Connection, keepers: &Keepers) -> Result<FoldPlan> {
     }
     plan.groups.sort_by_key(|group| group.kept.id);
     plan.held.sort_by_key(|held| held.kept.id);
-    let removed: HashSet<i64> = plan.removed().map(|light| light.id).collect();
+    let removed: HashSet<ImageId> = plan.removed().map(|light| light.id).collect();
     empty_imports(conn, &removed, keepers, &mut plan)?;
     plan.digest = digest(conn, &plan)?;
     Ok(plan)
@@ -251,9 +252,9 @@ pub fn plan(conn: &Connection, keepers: &Keepers) -> Result<FoldPlan> {
 
 /// A light's place, for counting what a project or target keeps.
 struct Place {
-    id: i64,
-    project_id: Option<i64>,
-    target_id: Option<i64>,
+    id: ImageId,
+    project_id: Option<ProjectId>,
+    target_id: Option<TargetId>,
 }
 
 fn guids_in(conn: &Connection, table: &str, column: &str) -> Result<HashSet<String>> {
@@ -277,7 +278,7 @@ fn guids_in(conn: &Connection, table: &str, column: &str) -> Result<HashSet<Stri
 /// or one of its targets.
 fn empty_imports(
     conn: &Connection,
-    removed: &HashSet<i64>,
+    removed: &HashSet<ImageId>,
     keepers: &Keepers,
     plan: &mut FoldPlan,
 ) -> Result<()> {
@@ -298,7 +299,7 @@ fn empty_imports(
         "SELECT Id, name, {project_guid}, {state} FROM project
          WHERE description LIKE ?1 ORDER BY Id"
     ))?;
-    let projects: Vec<(i64, String, Option<String>, Option<i64>)> = statement
+    let projects: Vec<(ProjectId, String, Option<String>, Option<i64>)> = statement
         .query_map([format!("{IMPORTED_PROJECT_MARKER}%")], |row| {
             Ok((
                 row.get(0)?,
@@ -325,8 +326,8 @@ fn empty_imports(
             .filter(|place| !removed.contains(&place.id))
             .collect()
     };
-    let mut lights_in_target: HashMap<i64, usize> = HashMap::new();
-    let mut lights_in_project: HashMap<i64, usize> = HashMap::new();
+    let mut lights_in_target: HashMap<TargetId, usize> = HashMap::new();
+    let mut lights_in_project: HashMap<ProjectId, usize> = HashMap::new();
     for place in &places {
         if let Some(target) = place.target_id {
             *lights_in_target.entry(target).or_default() += 1;
@@ -344,7 +345,7 @@ fn empty_imports(
         "SELECT Id, name, {target_guid} FROM target WHERE projectid = ?1 ORDER BY Id"
     ))?;
     let has_plans = table_exists(conn, "exposureplan");
-    let plans_of = |target: i64| -> Result<usize> {
+    let plans_of = |target: TargetId| -> Result<usize> {
         if !has_plans {
             return Ok(0);
         }
@@ -368,10 +369,10 @@ fn empty_imports(
     // Targets a merge took a light from, now or before: an empty target
     // that never lost one to a merge is left as it is.
     let merged_from = guids_in(conn, "psf_guard_merged_light", "target_guid")?;
-    let losing: HashSet<i64> = plan.removed().filter_map(|light| light.target_id).collect();
+    let losing: HashSet<TargetId> = plan.removed().filter_map(|light| light.target_id).collect();
     let lower = |guid: &Option<String>| guid.as_ref().map(|guid| guid.trim().to_lowercase());
     for (project_id, name, guid, state) in projects {
-        let targets: Vec<(i64, String, Option<String>)> = targets_of
+        let targets: Vec<(TargetId, String, Option<String>)> = targets_of
             .query_map([project_id], |row| {
                 Ok((
                     row.get(0)?,
@@ -380,7 +381,7 @@ fn empty_imports(
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let emptied = |(id, _, guid): &(i64, String, Option<String>)| {
+        let emptied = |(id, _, guid): &(TargetId, String, Option<String>)| {
             lights_in_target.get(id).copied().unwrap_or(0) == 0
                 && (losing.contains(id)
                     || lower(guid).is_some_and(|guid| merged_from.contains(&guid)))
@@ -449,7 +450,7 @@ fn digest(conn: &Connection, plan: &FoldPlan) -> Result<String> {
         hasher.update([0]);
         hasher.update(light.grade.to_le_bytes());
         hasher.update(light.exposure_id.unwrap_or(-1).to_le_bytes());
-        hasher.update(light.target_id.unwrap_or(-1).to_le_bytes());
+        hasher.update(light.target_id.unwrap_or(TargetId(-1)).to_le_bytes());
     };
     for group in &plan.groups {
         light(b'G', &group.kept);
@@ -480,7 +481,7 @@ fn digest(conn: &Connection, plan: &FoldPlan) -> Result<String> {
         let targets: Vec<i64> = statement
             .query_map([project.id], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        ids.push((b'P', project.id, targets.clone()));
+        ids.push((b'P', i64::from(project.id), targets.clone()));
         for target in targets {
             ids.push((b'E', target, plan_ids(target)?));
         }
