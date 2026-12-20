@@ -121,19 +121,12 @@ impl ListQuery {
             filter.within = Some(Arc::new(scope.sessions.clone()));
         }
         if let Some(group) = self.group.clone().filter(|group| !group.is_empty()) {
-            let path = ctx.catalog().database_path.clone();
-            let sessions = tokio::task::spawn_blocking(move || {
-                let conn =
-                    psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                        &path,
-                        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-                            | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-                    )?;
-                crate::flat_groups::group_sessions(&conn, &group)
-            })
-            .await
-            .map_err(joined)?
-            .map_err(AppError::db)?;
+            let sessions = ctx
+                .catalog()
+                .read(move |conn| {
+                    crate::flat_groups::group_sessions(conn, &group).map_err(AppError::db)
+                })
+                .await?;
             narrow_to_sessions(&mut filter, &sessions.unwrap_or_default());
         }
         Ok(filter)
@@ -371,25 +364,24 @@ pub async fn get_frame(
                 .cache()
                 .ensure_category_dir(psf_stacking::calibration::flat_groups::CACHE_CATEGORY)
                 .ok()
-                .map(|dir| (dir, ctx.catalog().database_path.clone()))
+                .map(|dir| (dir, ctx.catalog().clone()))
         })
         .flatten();
     let detail = tokio::task::spawn_blocking(move || {
         let mut detail = detail;
         detail.frame.frame.source_exists =
             roots.holds(std::path::Path::new(&detail.frame.frame.source_path));
-        if let Some((dir, path)) = dust_source
-            && let Ok(conn) = rusqlite::Connection::open_with_flags(
-                &path,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )
-        {
-            detail.session_dust = browse::frame_session_dust(
-                &conn,
-                &dir,
-                &detail.frame.frame.frame_uuid,
-                detail.measurement.as_ref(),
-            );
+        if let Some((dir, catalog)) = dust_source {
+            detail.session_dust = catalog
+                .read_blocking(|conn| {
+                    Ok::<_, anyhow::Error>(browse::frame_session_dust(
+                        conn,
+                        &dir,
+                        &detail.frame.frame.frame_uuid,
+                        detail.measurement.as_ref(),
+                    ))
+                })
+                .unwrap_or_default();
         }
         detail
     })

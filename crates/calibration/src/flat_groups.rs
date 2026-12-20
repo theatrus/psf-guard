@@ -19,7 +19,6 @@ use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::flat_groups::{self, job, metric, model, overrides, store};
 use psf_stacking::calibration::SettingKey;
 use psf_stacking::ids::ProjectId;
-use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -578,14 +577,6 @@ fn member_pairs(book: &model::Book, group: &[usize]) -> (Vec<MemberPairView>, Op
     (pairs, summary)
 }
 
-fn read_only(path: &str) -> Result<rusqlite::Connection, AppError> {
-    psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-    )
-    .map_err(AppError::db)
-}
-
 pub fn build_view(conn: &rusqlite::Connection) -> anyhow::Result<FlatGroupsView> {
     Ok(build_view_with_frames(conn)?.0)
 }
@@ -1072,13 +1063,11 @@ pub async fn get_session_place(
     ctx: RouteCatalog,
     Query(query): Query<PlaceQuery>,
 ) -> Result<Json<ApiResponse<SessionPlace>>, AppError> {
-    let path = ctx.catalog().database_path.clone();
-    let place = tokio::task::spawn_blocking(move || {
-        let conn = read_only(&path)?;
-        place_of(&conn, &query.session).map_err(AppError::db)
-    })
-    .await
-    .map_err(|error| AppError::InternalError(format!("placing a flat session: {error}")))??;
+    let session = query.session;
+    let place = ctx
+        .catalog()
+        .read(move |conn| place_of(conn, &session).map_err(AppError::db))
+        .await?;
     Ok(Json(ApiResponse::success(place)))
 }
 
@@ -1096,17 +1085,14 @@ pub async fn get_flat_groups<H: CalibrationHost>(
         }
         None => None,
     };
-    let path = ctx.catalog().database_path.clone();
-    let view = tokio::task::spawn_blocking(move || {
-        let conn = read_only(&path)?;
-        let view = build_view(&conn).map_err(AppError::db)?;
-        Ok::<_, AppError>(match scope {
-            Some(scope) => scoped(view, &scope.sessions),
-            None => view,
-        })
-    })
-    .await
-    .map_err(|error| AppError::InternalError(format!("reading flat groups: {error}")))??;
+    let view = ctx
+        .catalog()
+        .read(|conn| build_view(conn).map_err(AppError::db))
+        .await?;
+    let view = match scope {
+        Some(scope) => scoped(view, &scope.sessions),
+        None => view,
+    };
     Ok(Json(ApiResponse::success(view)))
 }
 
@@ -1208,8 +1194,9 @@ pub fn render_ratio(spec: &RatioSpec, output: &std::path::Path) -> anyhow::Resul
 }
 
 fn ratio_job(ctx: &dyn StackCatalog, query: &RatioQuery) -> Result<CalibrationPreview, AppError> {
-    let conn = read_only(&ctx.catalog().database_path)?;
-    let rows = store::load_responses(&conn).map_err(AppError::db)?;
+    let rows = ctx
+        .catalog()
+        .read_blocking(|conn| store::load_responses(conn).map_err(AppError::db))?;
     let find = |key: &str| {
         rows.iter()
             .find(|row| row.response_key == key)

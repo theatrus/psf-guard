@@ -32,7 +32,6 @@ use psf_stacking::concurrency::{ComputePool, Priority, Stop};
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId};
 use rayon::prelude::*;
-use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
@@ -376,15 +375,6 @@ pub fn tree_published<H: CalibrationHost>(
     }
 }
 
-fn read_only(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Connection> {
-    Ok(
-        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-        )?,
-    )
-}
-
 /// One pass: judge each project whose key or lights' files changed,
 /// writing the results after each so the Library sees them as they come.
 fn run_pass<H: CalibrationHost>(
@@ -399,11 +389,16 @@ fn run_pass<H: CalibrationHost>(
     else {
         return Ok(());
     };
-    let conn = read_only(path)?;
-    let keys = psf_stacking::calibration::health_keys(&conn)?;
+    // Each read is a step of its own, so no reader is held while headers
+    // are read.
+    let catalog = ctx.catalog();
     let tree = ctx.directory_tree()?;
-    let mut files =
-        psf_stacking::calibration::health_file_digests(&conn, &ctx.catalog().image_dirs, &tree)?;
+    let (keys, mut files) = catalog.read_blocking(|conn| -> anyhow::Result<_> {
+        Ok((
+            psf_stacking::calibration::health_keys(conn)?,
+            psf_stacking::calibration::health_file_digests(conn, &catalog.image_dirs, &tree)?,
+        ))
+    })?;
     let mut cache = read_cache(&ctx.catalog().cache_dir_path);
     let known = cache.projects.len();
     cache
@@ -429,7 +424,7 @@ fn run_pass<H: CalibrationHost>(
         return Ok(());
     }
     job.update(|status| status.progress = (0, stale.len()));
-    let library = HealthLibrary::load(&conn)?;
+    let library = catalog.read_blocking(HealthLibrary::load)?;
     // Header reads, mostly: little memory, so the core budget decides.
     let budget = psf_stacking::concurrency::plan_workers(
         None,
@@ -449,12 +444,14 @@ fn run_pass<H: CalibrationHost>(
         if state.shutdown().is_stopping() {
             break;
         }
-        let (lights, missing) = psf_stacking::calibration::project_lights(
-            &conn,
-            project,
-            &tree,
-            &library.light_nights(&conn),
-        )?;
+        let (lights, missing) = catalog.read_blocking(|conn| {
+            psf_stacking::calibration::project_lights(
+                conn,
+                project,
+                &tree,
+                &library.light_nights(conn),
+            )
+        })?;
         let judged = judge_project(
             &pool,
             &library,
@@ -535,11 +532,10 @@ fn judge_project(
 /// The kept results whose keys still match the catalog, the only ones
 /// shown, and whether some project has none that does.
 fn fresh(
-    path: &psf_guard_core::catalog::CatalogKey,
+    catalog: &psf_guard_core::catalog::Catalog,
     cache_dir: &FsPath,
 ) -> anyhow::Result<(BTreeMap<ProjectId, CachedHealth>, bool)> {
-    let conn = read_only(path)?;
-    let keys = psf_stacking::calibration::health_keys(&conn)?;
+    let keys = catalog.read_blocking(psf_stacking::calibration::health_keys)?;
     let projects = read_cache(cache_dir).projects;
     let behind = keys
         .iter()
@@ -577,9 +573,9 @@ async fn fresh_for<H: CalibrationHost>(
     state: &Arc<H>,
     ctx: &RouteCatalog,
 ) -> Result<BTreeMap<ProjectId, CachedHealth>, AppError> {
-    let path = ctx.catalog().key();
+    let catalog = ctx.catalog().clone();
     let cache_dir = ctx.catalog().cache_dir_path.clone();
-    let (fresh, behind) = tokio::task::spawn_blocking(move || fresh(&path, &cache_dir))
+    let (fresh, behind) = tokio::task::spawn_blocking(move || fresh(&catalog, &cache_dir))
         .await
         .map_err(|error| AppError::InternalError(format!("reading calibration health: {error}")))?
         .map_err(|error| {
@@ -720,11 +716,10 @@ pub async fn get_light_marks<H: CalibrationHost>(
     ctx: RouteCatalog,
     Query(query): Query<LightMarksQuery>,
 ) -> Result<Json<ApiResponse<LightMarksResponse>>, AppError> {
-    let path = ctx.catalog().key();
+    let catalog = ctx.catalog().clone();
     let cache_dir = ctx.catalog().cache_dir_path.clone();
     let (lights, stale_projects, behind) = tokio::task::spawn_blocking(move || {
-        let conn = read_only(&path)?;
-        let keys = psf_stacking::calibration::health_keys(&conn)?;
+        let keys = catalog.read_blocking(psf_stacking::calibration::health_keys)?;
         let projects = read_cache(&cache_dir).projects;
         let behind = keys
             .iter()
@@ -759,6 +754,7 @@ pub async fn get_light_marks<H: CalibrationHost>(
 mod tests {
     use super::*;
     use crate::test_host::TestHost;
+    use rusqlite::Connection;
 
     #[test]
     fn a_light_takes_its_worst_level_and_every_code() {

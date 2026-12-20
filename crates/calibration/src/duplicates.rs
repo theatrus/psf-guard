@@ -36,7 +36,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -59,9 +59,6 @@ use psf_stacking::concurrency::{plan_workers, Priority, Stop};
 pub const STAGE_FILES: &str = "checking_files";
 pub const STAGE_COPIES: &str = "comparing_copies";
 pub const STAGE_MERGING: &str = "merging";
-
-/// How long a repair waits for the catalog's write lock.
-const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Most exposures a change lists by name; the counts say the rest.
 const CHANGE_NAMES: usize = 20;
@@ -363,15 +360,6 @@ fn catalog_revision(conn: &Connection) -> rusqlite::Result<String> {
     )
 }
 
-fn open_read_only(path: &psf_guard_core::catalog::CatalogKey) -> rusqlite::Result<Connection> {
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(BUSY_TIMEOUT)?;
-    Ok(conn)
-}
-
 /// Start a run on the catalog's runner thread. A check requested while a
 /// check runs joins that check. Any other request while a run is active
 /// fails with a conflict.
@@ -547,11 +535,10 @@ fn plan<H: CalibrationHost>(
     // aside for it. A repair holds its own as well.
     let _person = (priority == Priority::Interactive)
         .then(|| state.begin_named_interactive_job(waited_for("check")));
-    let (snapshot, revision) = {
-        let conn = open_read_only(&ctx.catalog().key())?;
-        let revision = catalog_revision(&conn)?;
-        (calibration::duplicate_snapshot(&conn)?, revision)
-    };
+    let (snapshot, revision) = ctx.catalog().read_blocking(|conn| -> anyhow::Result<_> {
+        let revision = catalog_revision(conn)?;
+        Ok((calibration::duplicate_snapshot(conn)?, revision))
+    })?;
     let roots = ReadableRoots::of(ctx);
     let files = FileAccess::resolving(move |path| roots.holds(path).then(|| path.to_path_buf()));
     let budget = plan_workers(None, &state.worker_policy(), priority, None);
@@ -619,21 +606,19 @@ fn repair<H: CalibrationHost>(
         keep_plan(job, report, revision);
         return Ok(());
     }
-    let mut conn = Connection::open_with_flags(
-        &ctx.catalog().database_path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(BUSY_TIMEOUT)?;
     job.progress(STAGE_MERGING, 0, report.groups.len());
     let outcome = {
-        // A server stop waits for the commit or the rollback.
+        // A server stop waits for the commit or the rollback. A stop
+        // between groups ends the repair, so it may hold the writer.
         let _hold = state.shutdown().hold("a duplicate repair");
-        calibration::apply_duplicate_repair_with(
-            &mut conn,
-            &report,
-            &|done, total| job.progress(STAGE_MERGING, done, total),
-            job.stop.as_flag(),
-        )
+        ctx.catalog().write_blocking(|conn| {
+            Ok::<_, anyhow::Error>(calibration::apply_duplicate_repair_with(
+                conn,
+                &report,
+                &|done, total| job.progress(STAGE_MERGING, done, total),
+                job.stop.as_flag(),
+            ))
+        })?
     };
     let outcome = match outcome {
         Ok(outcome) => outcome,
@@ -777,12 +762,11 @@ pub async fn get_duplicates<H: CalibrationHost>(
     if status.state != "running"
         && let Some(made_from) = status.revision.clone()
     {
-        let path = ctx.catalog().key();
-        let now = tokio::task::spawn_blocking(move || {
-            open_read_only(&path).and_then(|conn| catalog_revision(&conn))
-        })
-        .await;
-        status.stale = matches!(now, Ok(Ok(now)) if now != made_from);
+        let now = ctx
+            .catalog()
+            .read(|conn| Ok::<_, anyhow::Error>(catalog_revision(conn)?))
+            .await;
+        status.stale = matches!(now, Ok(now) if now != made_from);
     }
     Json(ApiResponse::success(status))
 }

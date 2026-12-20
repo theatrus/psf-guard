@@ -20,7 +20,6 @@ use axum::{
 };
 use psf_guard_core::host::require_registry_path;
 use psf_stacking::ids::ImageId;
-use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -426,31 +425,19 @@ pub async fn catalog_rigs<H: CalibrationHost>(
     String,
     Vec<psf_stacking::calibration::RigListing>,
 )> {
-    let catalogs: Vec<(DatabaseId, String, String)> = state
+    let catalogs: Vec<psf_guard_core::catalog::Catalog> = state
         .all_databases()
         .iter()
-        .map(|ctx| {
-            (
-                ctx.catalog().id.clone(),
-                ctx.catalog().name.clone(),
-                ctx.catalog().database_path.clone(),
-            )
-        })
+        .map(|ctx| ctx.catalog().clone())
         .collect();
     tokio::task::spawn_blocking(move || {
         catalogs
             .into_iter()
-            .filter_map(|(id, name, path)| {
-                let conn =
-                    psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                        &path,
-                        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-                    )
-                    .ok()?;
-                match psf_stacking::calibration::rig_listing(&conn) {
-                    Ok(rigs) => Some((id, name, rigs)),
+            .filter_map(|catalog| {
+                match catalog.read_blocking(psf_stacking::calibration::rig_listing) {
+                    Ok(rigs) => Some((catalog.id.clone(), catalog.name.clone(), rigs)),
                     Err(error) => {
-                        tracing::debug!("listing rigs in {path}: {error:#}");
+                        tracing::debug!("listing rigs in {}: {error:#}", catalog.database_path);
                         None
                     }
                 }
