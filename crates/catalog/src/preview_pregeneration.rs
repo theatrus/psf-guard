@@ -27,7 +27,7 @@ use anyhow::Context;
 use rayon::prelude::*;
 use serde::Serialize;
 
-use crate::host::CatalogHost;
+use crate::image_previews::PreviewHost;
 use crate::preview_queue::{GenJob, GenKind};
 use crate::quality_catalog::QualityCatalog;
 use psf_guard_core::host::{ComputeBudget, InteractiveWork, ServerRuntime};
@@ -90,12 +90,9 @@ pub struct Pregeneration<H>(PhantomData<fn() -> H>);
 
 type Job<H> = CatalogJob<Pregeneration<H>>;
 
-/// The server that pre-generates previews: its preview settings, the
-/// pre-generation jobs, and how full each cache volume may get.
-pub trait PregenerationHost: CatalogHost {
-    /// The preview encoding, the colour default and the pre-generation
-    /// settings.
-    fn image_previews(&self) -> &crate::image_previews::ImagePreviews;
+/// The server that pre-generates previews: a [`PreviewHost`] with the
+/// pre-generation jobs and how full each cache volume may get.
+pub trait PregenerationHost: PreviewHost {
     /// The pre-generation jobs, one per catalog.
     fn pregeneration_jobs(
         &self,

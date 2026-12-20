@@ -1,64 +1,68 @@
 //! Handlers that refresh a database's file and folder caches and report their progress.
 
-use super::*;
+use crate::api::{CacheRefreshProgressResponse, DirectoryTreeResponse, FileCheckResponse};
+use crate::organized::RouteCatalog;
+use axum::Json;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
 
 pub async fn refresh_file_cache(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<FileCheckResponse>>, AppError> {
     tracing::info!("Manual cache refresh requested");
 
     // Check current refresh status; the refresh is this person's.
-    let refresh_status = psf_guard_catalog::refresh::request_cache_refresh(&*ctx);
+    let refresh_status = crate::refresh::request_cache_refresh(&*ctx);
 
     match refresh_status {
-        psf_guard_catalog::files::RefreshStatus::InProgressWait
-        | psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {
+        crate::files::RefreshStatus::InProgressWait
+        | crate::files::RefreshStatus::InProgressServeStale => {
             // A refresh is already in progress - wait for it to complete
             tracing::info!("Cache refresh already in progress, waiting for completion...");
 
             // Wait for the current refresh to complete by polling
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                let cache = ctx.files.file_check_cache.read().unwrap();
+                let cache = ctx.files().file_check_cache.read().unwrap();
                 if !cache.refresh_in_progress {
                     break;
                 }
             }
         }
-        psf_guard_catalog::files::RefreshStatus::NeedsRefresh => {
+        crate::files::RefreshStatus::NeedsRefresh => {
             // A refresh was needed and should have been started by ensure_cache_available
             tracing::info!("New cache refresh started, waiting for completion...");
 
             // Wait for completion
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                let cache = ctx.files.file_check_cache.read().unwrap();
+                let cache = ctx.files().file_check_cache.read().unwrap();
                 if !cache.refresh_in_progress {
                     break;
                 }
             }
         }
-        psf_guard_catalog::files::RefreshStatus::NotNeeded => {
+        crate::files::RefreshStatus::NotNeeded => {
             // Cache is fresh, but user requested refresh - force a new one
             tracing::info!("Cache is fresh but forced refresh requested");
 
             // Force a refresh by clearing cache and then starting refresh
             {
-                let mut cache = ctx.files.file_check_cache.write().unwrap();
+                let mut cache = ctx.files().file_check_cache.write().unwrap();
                 cache.clear();
             }
 
             // Now start refresh, as this person's
-            let refresh_status = psf_guard_catalog::refresh::request_cache_refresh(&*ctx);
+            let refresh_status = crate::refresh::request_cache_refresh(&*ctx);
             if matches!(
                 refresh_status,
-                psf_guard_catalog::files::RefreshStatus::InProgressWait
-                    | psf_guard_catalog::files::RefreshStatus::InProgressServeStale
+                crate::files::RefreshStatus::InProgressWait
+                    | crate::files::RefreshStatus::InProgressServeStale
             ) {
                 // Wait for completion
                 loop {
                     tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                    let cache = ctx.files.file_check_cache.read().unwrap();
+                    let cache = ctx.files().file_check_cache.read().unwrap();
                     if !cache.refresh_in_progress {
                         break;
                     }
@@ -68,7 +72,7 @@ pub async fn refresh_file_cache(
     }
 
     // Get final statistics after refresh completion
-    let cache = ctx.files.file_check_cache.read().unwrap();
+    let cache = ctx.files().file_check_cache.read().unwrap();
     let projects_with_files = cache
         .projects_with_files
         .values()
@@ -101,22 +105,22 @@ pub async fn refresh_file_cache(
 }
 
 pub async fn get_cache_refresh_progress(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<CacheRefreshProgressResponse>>, AppError> {
-    let progress_info = ctx.files.get_cache_refresh_progress();
+    let progress_info = ctx.files().get_cache_refresh_progress();
 
     let response = match progress_info {
         Some(progress) => {
             let stage_name = match progress.stage {
-                psf_guard_catalog::files::RefreshStage::Idle => "idle",
-                psf_guard_catalog::files::RefreshStage::InitializingDirectoryTree => {
+                crate::files::RefreshStage::Idle => "idle",
+                crate::files::RefreshStage::InitializingDirectoryTree => {
                     "initializing_directory_tree"
                 }
-                psf_guard_catalog::files::RefreshStage::LoadingProjects => "loading_projects",
-                psf_guard_catalog::files::RefreshStage::ProcessingProjects => "processing_projects",
-                psf_guard_catalog::files::RefreshStage::ProcessingTargets => "processing_targets",
-                psf_guard_catalog::files::RefreshStage::UpdatingCache => "updating_cache",
-                psf_guard_catalog::files::RefreshStage::Completed => "completed",
+                crate::files::RefreshStage::LoadingProjects => "loading_projects",
+                crate::files::RefreshStage::ProcessingProjects => "processing_projects",
+                crate::files::RefreshStage::ProcessingTargets => "processing_targets",
+                crate::files::RefreshStage::UpdatingCache => "updating_cache",
+                crate::files::RefreshStage::Completed => "completed",
             };
 
             CacheRefreshProgressResponse {
@@ -165,22 +169,22 @@ pub async fn get_cache_refresh_progress(
 }
 
 pub async fn refresh_directory_tree_cache(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<DirectoryTreeResponse>>, AppError> {
     tracing::info!("Directory tree cache refresh requested via singleton system");
 
     // Force directory tree refresh via singleton system (non-blocking)
-    let refresh_status = psf_guard_catalog::refresh::force_directory_tree_refresh(&*ctx);
+    let refresh_status = crate::refresh::force_directory_tree_refresh(&*ctx);
 
     match refresh_status {
-        psf_guard_catalog::files::RefreshStatus::InProgressWait
-        | psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {
+        crate::files::RefreshStatus::InProgressWait
+        | crate::files::RefreshStatus::InProgressServeStale => {
             tracing::info!("Directory tree refresh started via singleton system");
         }
-        psf_guard_catalog::files::RefreshStatus::NeedsRefresh => {
+        crate::files::RefreshStatus::NeedsRefresh => {
             tracing::info!("Directory tree refresh was needed and started");
         }
-        psf_guard_catalog::files::RefreshStatus::NotNeeded => {
+        crate::files::RefreshStatus::NotNeeded => {
             // This shouldn't happen since we cleared the cache, but handle it
             tracing::info!("Directory tree refresh not needed (unexpected)");
         }
@@ -194,7 +198,7 @@ pub async fn refresh_directory_tree_cache(
         total_directories: 0,
         age_seconds: 0,
         build_time_ms: 0, // Non-blocking, so no build time to report
-        root_directory: ctx.image_dirs.join(", "),
+        root_directory: ctx.catalog().image_dirs.join(", "),
     };
 
     tracing::info!(

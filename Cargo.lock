@@ -4680,6 +4680,7 @@ dependencies = [
  "psf-guard-api",
  "psf-guard-calibration",
  "psf-guard-core",
+ "psf-guard-director-core",
  "psf-guard-director-meta",
  "psf-guard-frames",
  "psf-guard-import",

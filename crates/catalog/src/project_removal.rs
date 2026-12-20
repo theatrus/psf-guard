@@ -8,7 +8,7 @@
 //! database management and an editor's account.
 
 use crate::host::CatalogHost;
-use crate::organized::{OrganizedCatalog, RouteOrganizedCatalog};
+use crate::organized::{OrganizedCatalog, RouteCatalog};
 use axum::extract::{Path, State};
 use axum::Json;
 use psf_guard_api::error::AppError;
@@ -133,7 +133,7 @@ fn planning_guid(plan: &project_removal::RemovalPlan) -> Option<Uuid> {
 
 /// Plan the deletion on a read-only connection.
 async fn read_plan(
-    ctx: &RouteOrganizedCatalog,
+    ctx: &RouteCatalog,
     project_id: i64,
     protected: BTreeSet<String>,
 ) -> Result<project_removal::RemovalPlan, AppError> {
@@ -168,7 +168,7 @@ async fn preview_of<H: CatalogHost>(
 /// `GET /api/db/{db}/projects/{project_id}/removal`
 pub async fn preview<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     Path((_db, project_id)): Path<(String, i64)>,
 ) -> Result<Json<ApiResponse<RemovalPreview>>, AppError> {
     let protected = protected(&*state).await?;
@@ -181,7 +181,7 @@ pub async fn preview<H: CatalogHost>(
 /// `POST /api/db/{db}/projects/{project_id}/removal` with `{digest}`.
 pub async fn remove<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     Path((_db, project_id)): Path<(String, i64)>,
     Json(request): Json<RemovalRequest>,
 ) -> Result<Json<ApiResponse<RemovalOutcome>>, AppError> {
@@ -307,7 +307,7 @@ pub fn after_removal<C: OrganizedCatalog + ?Sized>(
 /// `GET /api/db/{db}/deleted-projects`: deleted projects that syncs and
 /// imports leave out, newest first.
 pub async fn deleted(
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<Vec<project_removal::Deletion>>>, AppError> {
     let context = ctx.0.clone();
     let deletions = tokio::task::spawn_blocking(move || {
@@ -327,7 +327,7 @@ pub async fn deleted(
 /// import add the project back.
 pub async fn allow_back<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     Path((_db, id)): Path<(String, i64)>,
 ) -> Result<Json<ApiResponse<AllowedBack>>, AppError> {
     state.require_database_management()?;

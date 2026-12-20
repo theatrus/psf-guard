@@ -35,6 +35,7 @@ pub mod quality_scan_work;
 pub mod quality_scans;
 pub mod refresh;
 pub mod reject_removal;
+pub mod routes;
 pub mod sky_coverage;
 pub mod target_position;
 pub mod target_positions;

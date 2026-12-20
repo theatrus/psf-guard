@@ -12,7 +12,7 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{database_context::DatabaseContext, handlers, state::AppState};
+use psf_guard::server::{database_context::DatabaseContext, state::AppState};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -124,7 +124,9 @@ fn server() -> Server {
     let app = Router::new()
         .route(
             "/api/db/{db_id}/projects/{project_id}/calibration-report/rejects",
-            get(handlers::get_project_calibration_gaps).post(handlers::reject_uncalibrated_lights),
+            get(psf_guard_catalog::routes::calibration::get_project_calibration_gaps).post(
+                psf_guard_catalog::routes::calibration::reject_uncalibrated_lights::<AppState>,
+            ),
         )
         .with_state(state);
     Server {

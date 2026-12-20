@@ -1,9 +1,10 @@
-use super::{
-    canonical_image_roots, find_fits_file, find_fits_file_cached, mapped_file_sha256,
-    metadata_suffix_candidates, preview_cache_key, resolve_copy, resolve_mapped_remote_image_with,
-    with_copy, AppError, DatabaseContext, PreviewLook,
-};
+use super::{AppError, DatabaseContext};
 use psf_guard_catalog::files::RemoteArrival;
+use psf_guard_catalog::frame_files::{
+    canonical_image_roots, find_fits_file, find_fits_file_cached, mapped_file_sha256,
+    metadata_suffix_candidates, resolve_mapped_remote_image_with,
+};
+use psf_guard_catalog::image_artifacts::{preview_cache_key, resolve_copy, with_copy, PreviewLook};
 use psf_guard_catalog::quality_scan_work::quality_scan_source;
 use psf_stacking::models::AcquiredImage;
 use std::io::Write;

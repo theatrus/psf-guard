@@ -17,7 +17,6 @@ use psf_guard_stack_preview::catalog::StackCatalog;
 use psf_guard_stack_preview::host::{StackCatalogs, StackHost, StackUpkeep};
 use psf_guard_stack_preview::StackPreviewManager;
 use psf_guard_studio_pictures::host::{StudioFolders, StudioHost, StudioSignIn, StudioToken};
-use rusqlite::Connection;
 
 impl InteractiveWork for AppState {
     type Guard = InteractiveJobGuard;
@@ -333,35 +332,10 @@ impl StackCatalog for DatabaseContext {
     fn directory_tree(&self) -> anyhow::Result<Arc<psf_stacking::directory_tree::DirectoryTree>> {
         psf_guard_catalog::refresh::directory_tree(self)
     }
-    fn exposure_groups(
+    fn exposure_groups_cache(
         &self,
-        conn: &Connection,
-        project_id: i32,
-        mosaic: bool,
-    ) -> Result<
-        Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
-        psf_guard_api::error::AppError,
-    > {
-        psf_guard_core::exposure_groups::cached_groups(
-            &self.exposure_groups_cache,
-            conn,
-            project_id,
-            mosaic,
-        )
-    }
-    fn project_exposure_groups(
-        &self,
-        conn: &Connection,
-        project_id: i32,
-    ) -> Result<
-        Arc<psf_guard_core::exposure_groups::ProjectExposureGroups>,
-        psf_guard_api::error::AppError,
-    > {
-        psf_guard_core::exposure_groups::cached_project_groups(
-            &self.exposure_groups_cache,
-            conn,
-            project_id,
-        )
+    ) -> &Arc<std::sync::Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>> {
+        &self.exposure_groups_cache
     }
     fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
         &self.spatial_metrics
@@ -774,11 +748,13 @@ impl psf_guard_calibration::host::CalibrationHost for AppState {
     }
 }
 
-impl psf_guard_catalog::preview_pregeneration::PregenerationHost for AppState {
+impl psf_guard_catalog::image_previews::PreviewHost for AppState {
     fn image_previews(&self) -> &psf_guard_catalog::image_previews::ImagePreviews {
         &self.image_previews
     }
+}
 
+impl psf_guard_catalog::preview_pregeneration::PregenerationHost for AppState {
     fn pregeneration_jobs(
         &self,
     ) -> &psf_guard_core::job_line::catalog::CatalogJobs<

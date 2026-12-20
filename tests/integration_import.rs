@@ -15,7 +15,6 @@ use axum::routing::{get, post};
 use axum::Router;
 use http_body_util::BodyExt;
 use psf_guard::server::handlers;
-use psf_guard::server::scheduler;
 use psf_guard::server::state::AppState;
 use serde_json::Value;
 use tempfile::tempdir;
@@ -24,30 +23,45 @@ use tower::ServiceExt;
 fn build_app(state: Arc<AppState>) -> Router {
     use axum::routing::put;
     let db_routes: Router<Arc<AppState>> = Router::new()
-        .route("/stats/overall", get(handlers::get_overall_stats))
-        .route("/projects/overview", get(handlers::get_projects_overview))
-        .route("/targets/overview", get(handlers::get_targets_overview))
-        .route("/projects", get(handlers::list_projects))
+        .route(
+            "/stats/overall",
+            get(psf_guard_catalog::routes::overview::get_overall_stats),
+        )
+        .route(
+            "/projects/overview",
+            get(psf_guard_catalog::routes::overview::get_projects_overview),
+        )
+        .route(
+            "/targets/overview",
+            get(psf_guard_catalog::routes::overview::get_targets_overview),
+        )
+        .route(
+            "/projects",
+            get(psf_guard_catalog::routes::projects::list_projects),
+        )
         .route(
             "/projects/{project_id}",
-            put(handlers::update_project_route),
+            put(psf_guard_catalog::routes::projects::update_project_route),
         )
         .route(
             "/projects/{project_id}/merge",
-            post(handlers::merge_project_route),
+            post(psf_guard_catalog::routes::projects::merge_project_route::<AppState>),
         )
         .route(
             "/projects/{project_id}/scheduler",
-            get(scheduler::get_project_scheduler),
+            get(psf_guard_catalog::routes::scheduler::get_project_scheduler),
         )
-        .route("/targets/{target_id}", put(handlers::update_target_route))
+        .route(
+            "/targets/{target_id}",
+            put(psf_guard_catalog::routes::projects::update_target_route::<AppState>),
+        )
         .route(
             "/targets/{target_id}/exposure-plans",
-            post(scheduler::create_exposure_plan),
+            post(psf_guard_catalog::routes::scheduler::create_exposure_plan),
         )
         .route(
             "/exposure-plans/{plan_id}",
-            put(scheduler::update_exposure_plan),
+            put(psf_guard_catalog::routes::scheduler::update_exposure_plan),
         )
         .route(
             "/import",

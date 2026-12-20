@@ -1,6 +1,8 @@
 use super::*;
-use psf_guard_catalog::files::RemoteArrival;
-use psf_guard_core::db_registry::DbEntry;
+use crate::files::RemoteArrival;
+use crate::organized::RouteCatalog;
+use crate::routes::image_files::get_image_preview;
+use crate::test_host::{TestFileCatalog, TestHost};
 use psf_guard_core::preview_generation::GenerationState;
 use rusqlite::Connection;
 use std::io::Write;
@@ -34,8 +36,8 @@ fn write_header(path: &FsPath) {
 
 fn setup() -> (
     tempfile::TempDir,
-    Arc<AppState>,
-    Arc<DatabaseContext>,
+    Arc<TestHost>,
+    Arc<TestFileCatalog>,
     psf_stacking::models::AcquiredImage,
     PathBuf,
 ) {
@@ -68,34 +70,16 @@ fn setup() -> (
         .unwrap();
     drop(connection);
 
-    let state = Arc::new(
-        AppState::from_databases(
-            vec![DbEntry {
-                ts_sync: None,
-                id: "test".into(),
-                name: "Test".into(),
-                db_path: database_path.to_string_lossy().into_owned(),
-                image_dirs: vec![image_root.to_string_lossy().into_owned()],
-                reject_archive: None,
-                remote_image_upload: None,
-                export_dir: None,
-                process_dir: None,
-                studio_dir: None,
-                autoimport: None,
-                scan_rules: None,
-                analyze_new_frames: false,
-                pair_calibrated_copies: true,
-                scan_calibrated_copies: false,
-                processing_overrides: None,
-            }],
-            temp.path().join("cache").to_string_lossy().into_owned(),
-            psf_guard_catalog::image_previews::PregenerationConfig::default(),
-        )
-        .unwrap(),
+    let ctx = Arc::new(
+        TestFileCatalog::open(&database_path, &temp.path().join("cache"))
+            .with_images(vec![image_root.clone()]),
     );
-    let ctx = state.get_database("test").unwrap();
+    let state = Arc::new(TestHost::new_for_test(
+        Connection::open_in_memory().unwrap(),
+    ));
+    state.add_file_catalog(Arc::clone(&ctx));
     let image = {
-        let connection = ctx.db();
+        let connection = ctx.catalog.db();
         let connection = connection.lock().unwrap();
         Database::new(&connection)
             .get_images_by_ids(&[IMAGE_ID])
@@ -121,15 +105,15 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
         }]);
         let cache_path = if kind == "annotated" {
             artifact_cache_path(
-                &ctx,
+                &ctx.catalog,
                 "annotated",
                 &annotated_cache_key(&image, "arrived.fits", "screen", 1000, None),
-                state.image_previews.encoding(),
+                state.image_previews().encoding(),
             )
             .unwrap()
         } else {
             artifact_cache_path(
-                &ctx,
+                &ctx.catalog,
                 "previews",
                 &preview_cache_key(
                     &image,
@@ -139,17 +123,17 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
                         stretch: true,
                         midtone: 0.2,
                         shadow: -2.8,
-                        color: state.image_previews.color_default(),
+                        color: state.image_previews().color_default(),
                     },
                     None,
                 ),
-                state.image_previews.encoding(),
+                state.image_previews().encoding(),
             )
             .unwrap()
         };
         std::fs::write(&cache_path, b"cached image").unwrap();
         state
-            .image_previews
+            .image_previews()
             .queue
             .remember_completed_source_for_test(cache_path, &source);
         assert!(!ctx.files.delayed_source_is_stable(IMAGE_ID, &source));
@@ -167,7 +151,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
         };
         let status = status_for_item(
             &state,
-            &ctx,
+            &*ctx,
             &GenStatusItem {
                 image_id: IMAGE_ID,
                 copy: None,
@@ -187,7 +171,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
         assert!(canonical_roots.is_some());
         assert_eq!(
             ctx.files.delayed_file_probe(IMAGE_ID),
-            psf_guard_catalog::files::DelayedFileProbe::NotPending
+            crate::files::DelayedFileProbe::NotPending
         );
 
         let options = PreviewOptions {
@@ -202,7 +186,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
         let response = if kind == "annotated" {
             get_annotated_image(
                 State(Arc::clone(&state)),
-                DbContext(Arc::clone(&ctx)),
+                RouteCatalog(Arc::clone(&ctx) as Arc<dyn crate::organized::OrganizedCatalog>),
                 Path(("test".into(), IMAGE_ID)),
                 Query(options),
                 HeaderMap::new(),
@@ -212,7 +196,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
         } else {
             get_image_preview(
                 State(Arc::clone(&state)),
-                DbContext(Arc::clone(&ctx)),
+                RouteCatalog(Arc::clone(&ctx) as Arc<dyn crate::organized::OrganizedCatalog>),
                 Path(("test".into(), IMAGE_ID)),
                 Query(options),
                 HeaderMap::new(),
@@ -226,7 +210,7 @@ async fn validated_ready_status_makes_immediate_preview_and_annotated_gets_cache
 
 #[test]
 fn delayed_duplicate_descriptors_consume_one_probe_observation() {
-    use psf_guard_catalog::files::DelayedFileProbe;
+    use crate::files::DelayedFileProbe;
 
     let probes = HashMap::from([(IMAGE_ID, DelayedFileProbe::Probe)]);
     let mut consumed = std::collections::HashSet::new();

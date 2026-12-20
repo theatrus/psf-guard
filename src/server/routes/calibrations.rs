@@ -118,8 +118,9 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/calibrations/masters",
-            get(psf_guard_calibration::browser::list_masters::<AppState>)
-                .delete(handlers::clear_calibration_masters),
+            get(psf_guard_calibration::browser::list_masters::<AppState>).delete(
+                psf_guard_catalog::routes::calibration::clear_calibration_masters::<AppState>,
+            ),
         )
         .route(
             "/calibrations/masters/{master_uuid}/preview",
@@ -135,7 +136,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/projects/{project_id}/calibration-report",
-            get(handlers::get_project_calibration_report),
+            get(psf_guard_catalog::routes::calibration::get_project_calibration_report),
         )
         .route(
             "/projects/{project_id}/calibration-health",
@@ -151,6 +152,8 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/projects/{project_id}/calibration-report/rejects",
-            get(handlers::get_project_calibration_gaps).post(handlers::reject_uncalibrated_lights),
+            get(psf_guard_catalog::routes::calibration::get_project_calibration_gaps).post(
+                psf_guard_catalog::routes::calibration::reject_uncalibrated_lights::<AppState>,
+            ),
         )
 }

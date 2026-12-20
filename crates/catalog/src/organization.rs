@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::host::CatalogHost;
-use crate::organized::{OrganizedCatalog, RouteOrganizedCatalog};
+use crate::organized::{OrganizedCatalog, RouteCatalog};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::scheduler_connection::{
@@ -150,7 +150,7 @@ pub struct OrganizationTarget {
 }
 
 pub async fn destinations(
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<OrganizationDestinations>>, AppError> {
     let path = ctx.catalog().database_path.clone();
     let choices = tokio::task::spawn_blocking(move || {
@@ -208,7 +208,7 @@ fn destination_choices(conn: &Connection) -> Result<OrganizationDestinations, Ap
 }
 
 pub async fn preview(
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     Json(operation): Json<OrganizationOperation>,
 ) -> Result<Json<ApiResponse<OrganizationPreview>>, AppError> {
     let path = ctx.catalog().database_path.clone();
@@ -230,7 +230,7 @@ pub async fn preview(
 
 pub async fn apply<H: CatalogHost>(
     State(state): State<Arc<H>>,
-    ctx: RouteOrganizedCatalog,
+    ctx: RouteCatalog,
     Json(request): Json<OrganizationApplyRequest>,
 ) -> Result<Json<ApiResponse<OrganizationResult>>, AppError> {
     let context = ctx.0.clone();

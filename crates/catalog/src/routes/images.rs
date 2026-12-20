@@ -1,17 +1,44 @@
 //! Listing images and one image's details, and grading them.
 
-use super::*;
+use crate::api::*;
+use crate::files::FileCatalog;
+use crate::frame_files::*;
+use crate::image_artifacts::*;
+use crate::organized::{OrganizedCatalog, RouteCatalog};
+use crate::routes::{display_project_name, nights_view};
+use axum::{
+    extract::{Path, Query, State},
+    Json,
+};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
+use psf_guard_core::image_artifacts::*;
+use psf_stacking::db::Database;
+use psf_stacking::models::GradingStatus;
+use std::sync::Arc;
+
+/// The server that records grades: a grade changes which lights calibration
+/// health judges and which frames the automatic stacks use.
+pub trait GradingHost:
+    psf_guard_calibration::host::CalibrationHost + psf_guard_stack_preview::host::StackHost
+{
+}
+
+impl<H> GradingHost for H where
+    H: psf_guard_calibration::host::CalibrationHost + psf_guard_stack_preview::host::StackHost
+{
+}
 
 pub async fn get_images(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Query(params): Query<ImageQuery>,
 ) -> Result<Json<ApiResponse<Vec<ImageResponse>>>, AppError> {
-    use psf_guard_catalog::frame_shapes::{Candidate, SetupKey};
+    use crate::frame_shapes::{Candidate, SetupKey};
 
     // Read the catalog under the connection's lock, then let it go before
     // any file is touched for the frames' sizes.
     let (mut response, setups, candidates) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
@@ -62,7 +89,7 @@ pub async fn get_images(
             exposure_groups.insert(
                 project_id,
                 psf_guard_core::exposure_groups::cached_groups(
-                    &ctx.exposure_groups_cache,
+                    ctx.stack_catalog().exposure_groups_cache(),
                     &conn,
                     project_id,
                     params.mosaic,
@@ -79,7 +106,7 @@ pub async fn get_images(
         // Each light's observing night, split at its rig's local noon, so every
         // view groups and marks nights from this one answer.
         let light_nights = psf_guard_core::exposure_groups::cached_light_nights(
-            &ctx.exposure_groups_cache,
+            ctx.stack_catalog().exposure_groups_cache(),
             &conn,
             nights_view(params.nights.as_deref()),
         )?;
@@ -110,7 +137,7 @@ pub async fn get_images(
                     .and_then(|name| name.split(&['\\', '/'][..]).next_back())
                     .filter(|name| !name.is_empty());
                 if let Some(file_name) = file_name
-                    && !ctx.files.requires_delayed_file_identity(img.id)
+                    && !ctx.files().requires_delayed_file_identity(img.id)
                 {
                     let frames = candidates.entry(setup.clone()).or_default();
                     if frames.len() < 3 {
@@ -160,8 +187,8 @@ pub async fn get_images(
 
     // One header per camera setup, kept for the life of the server.
     let resolver_ctx = std::sync::Arc::clone(&ctx.0);
-    let sizes = psf_guard_catalog::frame_shapes::sizes_for(
-        &ctx.frame_shapes,
+    let sizes = crate::frame_shapes::sizes_for(
+        &ctx.files().frame_shapes,
         candidates,
         move |frame: &Candidate| {
             find_fits_file(
@@ -178,7 +205,7 @@ pub async fn get_images(
         image.frame_size = sizes
             .get(setup)
             .cloned()
-            .map(psf_guard_catalog::frame_shapes::FrameSize::for_viewer);
+            .map(crate::frame_shapes::FrameSize::for_viewer);
     }
 
     Ok(Json(ApiResponse::success(response)))
@@ -202,16 +229,15 @@ struct FrameStatistics {
     camera: Option<String>,
 }
 
-#[axum::debug_handler(state = Arc<AppState>)]
 pub async fn get_image(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, image_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<ImageResponse>>, AppError> {
     use psf_guard_quality::image_analysis::FitsImage;
 
     // Get image data from database first (before any async operations)
     let (image, proj_name, target_name, mut metadata, ambiguous_names, exposure_group) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
@@ -235,7 +261,7 @@ pub async fn get_image(
             .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
 
         let exposure_group = psf_guard_core::exposure_groups::cached_project_groups(
-            &ctx.exposure_groups_cache,
+            ctx.stack_catalog().exposure_groups_cache(),
             &conn,
             image.project_id,
         )?
@@ -253,13 +279,13 @@ pub async fn get_image(
     }; // Database connection is dropped here
 
     // Try to resolve the filesystem path for the FITS file
-    let delayed_probe = ctx.files.delayed_file_probe(image.id);
+    let delayed_probe = ctx.files().delayed_file_probe(image.id);
     let resolved_fits_path = if let Some(filename) = metadata["FileName"].as_str() {
         let file_only = filename.split(&['\\', '/'][..]).next_back();
-        if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Wait {
+        if delayed_probe == crate::files::DelayedFileProbe::Wait {
             None
         } else if let Some(file_only) = file_only {
-            let resolved = if delayed_probe == psf_guard_catalog::files::DelayedFileProbe::Probe {
+            let resolved = if delayed_probe == crate::files::DelayedFileProbe::Probe {
                 find_fits_file_cached_async(&ctx.0, &image, &target_name, file_only).await
             } else {
                 find_fits_file_async(&ctx.0, &image, &target_name, file_only).await
@@ -267,8 +293,8 @@ pub async fn get_image(
             // Detail metadata remains usable for a missing or ambiguous
             // source; preview generation-status carries the terminal message.
             resolved.ok().filter(|path| {
-                delayed_probe != psf_guard_catalog::files::DelayedFileProbe::Probe
-                    || ctx.files.delayed_source_is_stable(image.id, path)
+                delayed_probe != crate::files::DelayedFileProbe::Probe
+                    || ctx.files().delayed_source_is_stable(image.id, path)
             })
         } else {
             None
@@ -284,8 +310,8 @@ pub async fn get_image(
     // overscan; one header read tells which.
     let frame_size = match resolved_fits_path.clone() {
         Some(path) => tokio::task::spawn_blocking(move || {
-            psf_guard_catalog::frame_shapes::read_frame_size(&path)
-                .map(psf_guard_catalog::frame_shapes::FrameSize::for_viewer)
+            crate::frame_shapes::read_frame_size(&path)
+                .map(crate::frame_shapes::FrameSize::for_viewer)
         })
         .await
         .ok()
@@ -308,7 +334,7 @@ pub async fn get_image(
                 source_token,
             );
             (
-                ctx.cache_dir_path.join("stats").join(filename),
+                ctx.catalog().cache_dir_path.join("stats").join(filename),
                 source_token,
             )
         })
@@ -414,7 +440,7 @@ pub async fn get_image(
 
 /// A light's copies, each checked against the image folders.
 pub(super) async fn image_copies_on_disk(
-    ctx: &Arc<DatabaseContext>,
+    ctx: &Arc<dyn OrganizedCatalog>,
     image: &psf_stacking::models::AcquiredImage,
 ) -> Result<Vec<ImageCopy>, AppError> {
     let Some(guid) = image.guid.clone() else {
@@ -423,7 +449,7 @@ pub(super) async fn image_copies_on_disk(
     let ctx = Arc::clone(ctx);
     tokio::task::spawn_blocking(move || {
         let records = {
-            let connection = ctx.db();
+            let connection = ctx.catalog().db();
             let connection = connection.lock().map_err(AppError::db)?;
             psf_guard_frames::frame_derivatives::derivatives_for_light(&connection, &guid)
                 .map_err(|error| AppError::InternalError(format!("reading copies: {error:#}")))?
@@ -431,7 +457,7 @@ pub(super) async fn image_copies_on_disk(
         if records.is_empty() {
             return Ok(Vec::new());
         }
-        let tree = psf_guard_catalog::refresh::directory_tree(&*ctx).map_err(|error| {
+        let tree = crate::refresh::directory_tree(&*ctx).map_err(|error| {
             AppError::InternalError(format!("listing image folders: {error:#}"))
         })?;
         Ok(records
@@ -454,13 +480,13 @@ pub(super) async fn image_copies_on_disk(
     .map_err(|error| AppError::InternalError(format!("copy lookup failed: {error}")))?
 }
 
-pub async fn update_image_grade(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn update_image_grade<H: GradingHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db_id, image_id)): Path<(String, i32)>,
     Json(request): Json<UpdateGradeRequest>,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
     let db = Database::new(&conn);
 
@@ -473,7 +499,7 @@ pub async fn update_image_grade(
 
     db.update_grading_status(image_id, status, request.reason.as_deref())
         .map_err(AppError::db)?;
-    note_grade_changes(&state, &ctx, &db, &[image_id]);
+    note_grade_changes(&state, &*ctx, &db, &[image_id]);
 
     Ok(Json(ApiResponse::success(())))
 }
@@ -481,16 +507,16 @@ pub async fn update_image_grade(
 /// A grade change queues a refresh of the project's remembered stack
 /// previews, after the grading delay so an interactive pass settles first,
 /// and a calibration health pass.
-pub(super) fn note_grade_changes(
-    state: &Arc<AppState>,
-    ctx: &DatabaseContext,
+fn note_grade_changes<H: GradingHost>(
+    state: &Arc<H>,
+    ctx: &dyn OrganizedCatalog,
     db: &Database,
     image_ids: &[i32],
 ) {
     // A rejected light leaves the lights calibration health judges. The
     // pass works out only the projects whose key changed, and accepting a
     // light changes none.
-    psf_guard_calibration::health::request(state, &ctx.key());
+    psf_guard_calibration::health::request(state, &ctx.catalog().key());
     let projects: std::collections::HashSet<i32> = match db.get_images_by_ids(image_ids) {
         Ok(images) => images.into_iter().map(|image| image.project_id).collect(),
         Err(error) => {
@@ -498,8 +524,8 @@ pub(super) fn note_grade_changes(
             return;
         }
     };
-    state.jobs.auto_stacks.touch_projects(
-        &ctx.id,
+    state.auto_stacks().touch_projects(
+        &ctx.catalog().id,
         projects,
         psf_guard_stack_preview::automatic::RefreshReason::Grade,
     );
@@ -526,9 +552,9 @@ pub(super) fn grading_status_label(status: i32) -> &'static str {
 /// selection of thousands of frames was previously one HTTP round trip and
 /// one SQLite write transaction per image. Returns the grades it replaced
 /// so the client records undo state without fetching every image first.
-pub async fn batch_update_image_grades(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn batch_update_image_grades<H: GradingHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(request): Json<BatchGradeRequest>,
 ) -> Result<Json<ApiResponse<BatchGradeResponse>>, AppError> {
     const MAX_BATCH: usize = 20_000;
@@ -550,15 +576,15 @@ pub async fn batch_update_image_grades(
     }
 
     Ok(Json(ApiResponse::success(apply_grades(
-        &state, &ctx, &updates,
+        &state, &*ctx, &updates,
     )?)))
 }
 
 /// Write grades and return what they replaced, for undo; then refresh what
 /// depends on grades.
-pub(super) fn apply_grades(
-    state: &Arc<AppState>,
-    ctx: &DbContext,
+pub fn apply_grades<H: GradingHost>(
+    state: &Arc<H>,
+    ctx: &dyn OrganizedCatalog,
     updates: &[(i32, GradingStatus, Option<String>)],
 ) -> Result<BatchGradeResponse, AppError> {
     if updates.is_empty() {
@@ -567,7 +593,7 @@ pub(super) fn apply_grades(
             previous: Vec::new(),
         });
     }
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
     let db = Database::new(&conn);
 

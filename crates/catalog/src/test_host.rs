@@ -368,11 +368,13 @@ impl CatalogHost for TestHost {
     }
 }
 
-impl crate::preview_pregeneration::PregenerationHost for TestHost {
+impl crate::image_previews::PreviewHost for TestHost {
     fn image_previews(&self) -> &crate::image_previews::ImagePreviews {
         &self.image_previews
     }
+}
 
+impl crate::preview_pregeneration::PregenerationHost for TestHost {
     fn pregeneration_jobs(
         &self,
     ) -> &psf_guard_core::job_line::catalog::CatalogJobs<

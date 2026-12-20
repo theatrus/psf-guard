@@ -5,18 +5,28 @@ use crate::server::*;
 /// Routes under `/api/db/{db_id}`.
 pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/images", get(handlers::get_images))
+        .route(
+            "/images",
+            get(psf_guard_catalog::routes::images::get_images),
+        )
         .route(
             "/images/upload",
             post(psf_guard_sync::remote_upload::upload_image).layer(DefaultBodyLimit::max(
                 psf_guard_import::remote_upload_response::MAX_MULTIPART_BYTES,
             )),
         )
-        .route("/images/newest", get(handlers::get_newest_lights))
-        .route("/images/{image_id}", get(handlers::get_image))
+        .route(
+            "/images/newest",
+            get(psf_guard_catalog::routes::newest_lights::get_newest_lights),
+        )
+        .route(
+            "/images/{image_id}",
+            get(psf_guard_catalog::routes::images::get_image),
+        )
         .route(
             "/images/{image_id}/astrometry",
-            get(handlers::get_image_astrometry).post(handlers::solve_image_astrometry),
+            get(psf_guard_catalog::routes::astrometry::get_image_astrometry::<AppState>)
+                .post(psf_guard_catalog::routes::astrometry::solve_image_astrometry::<AppState>),
         )
         .route(
             "/images/{image_id}/rig",
@@ -24,47 +34,64 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/images/{image_id}/satellites",
-            get(handlers::get_image_satellites).post(handlers::predict_image_satellites),
+            get(psf_guard_catalog::routes::astrometry::get_image_satellites::<AppState>)
+                .post(psf_guard_catalog::routes::astrometry::predict_image_satellites::<AppState>),
         )
         .route(
             "/images/generation-status",
-            post(handlers::post_generation_status),
+            post(psf_guard_catalog::routes::annotated::post_generation_status::<AppState>),
         )
         .route(
             "/images/{image_id}/preview",
-            get(handlers::get_image_preview),
+            get(psf_guard_catalog::routes::image_files::get_image_preview::<AppState>),
         )
-        .route("/images/{image_id}/stars", get(handlers::get_image_stars))
-        .route("/images/{image_id}/window", get(handlers::get_image_window))
+        .route(
+            "/images/{image_id}/stars",
+            get(psf_guard_catalog::routes::image_files::get_image_stars),
+        )
+        .route(
+            "/images/{image_id}/window",
+            get(psf_guard_catalog::routes::image_files::get_image_window),
+        )
         .route(
             "/images/{image_id}/calibration",
-            get(handlers::get_image_calibration),
+            get(psf_guard_catalog::routes::calibration::get_image_calibration),
         )
         .route(
             "/images/{image_id}/annotated",
-            get(handlers::get_annotated_image),
+            get(psf_guard_catalog::routes::annotated::get_annotated_image::<AppState>),
         )
         .route(
             "/images/{image_id}/psf",
-            get(handlers::get_psf_visualization),
+            get(psf_guard_catalog::routes::annotated::get_psf_visualization),
         )
         .route(
             "/images/{image_id}/grade",
-            put(handlers::update_image_grade),
+            put(psf_guard_catalog::routes::images::update_image_grade::<AppState>),
         )
-        .route("/images/grade", post(handlers::batch_update_image_grades))
-        .route("/analysis/sequence", get(handlers::analyze_sequence))
+        .route(
+            "/images/grade",
+            post(psf_guard_catalog::routes::images::batch_update_image_grades::<AppState>),
+        )
+        .route(
+            "/analysis/sequence",
+            get(psf_guard_catalog::routes::sequence::analyze_sequence),
+        )
         .route(
             "/analysis/image/{image_id}",
-            get(handlers::get_image_quality),
+            get(psf_guard_catalog::routes::sequence::get_image_quality),
         )
         .route(
             "/analysis/spatial-scan",
-            post(handlers::start_spatial_scan).get(handlers::get_spatial_scan_progress),
+            post(psf_guard_catalog::routes::quality_scans::start_spatial_scan::<AppState>).get(
+                psf_guard_catalog::routes::quality_scans::get_spatial_scan_progress::<AppState>,
+            ),
         )
         .route(
             "/analysis/quality-scan",
-            post(handlers::start_spatial_scan).get(handlers::get_spatial_scan_progress),
+            post(psf_guard_catalog::routes::quality_scans::start_spatial_scan::<AppState>).get(
+                psf_guard_catalog::routes::quality_scans::get_spatial_scan_progress::<AppState>,
+            ),
         )
         .route(
             "/analysis/quality-backfill",

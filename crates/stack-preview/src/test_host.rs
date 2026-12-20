@@ -14,7 +14,7 @@ use std::time::Duration;
 use psf_guard_api::error::AppError;
 use psf_guard_core::catalog::{Catalog, CatalogConnection, StudioHome};
 use psf_guard_core::compute::{Compute, InteractiveJobGuard};
-use psf_guard_core::exposure_groups::{ProjectExposureGroups, ProjectExposureGroupsCache};
+use psf_guard_core::exposure_groups::ProjectExposureGroupsCache;
 use psf_guard_core::host::{
     ComputeBudget, InteractiveWork, PreviewQueue, ServerRuntime, ServerSettings,
 };
@@ -520,29 +520,10 @@ impl StackCatalog for TestCatalog {
             .collect::<Vec<_>>();
         Ok(Arc::new(DirectoryTree::build_multiple(&roots)?))
     }
-    fn exposure_groups(
+    fn exposure_groups_cache(
         &self,
-        conn: &Connection,
-        project_id: i32,
-        mosaic: bool,
-    ) -> Result<Arc<ProjectExposureGroups>, AppError> {
-        psf_guard_core::exposure_groups::cached_groups(
-            &self.exposure_groups_cache,
-            conn,
-            project_id,
-            mosaic,
-        )
-    }
-    fn project_exposure_groups(
-        &self,
-        conn: &Connection,
-        project_id: i32,
-    ) -> Result<Arc<ProjectExposureGroups>, AppError> {
-        psf_guard_core::exposure_groups::cached_project_groups(
-            &self.exposure_groups_cache,
-            conn,
-            project_id,
-        )
+    ) -> &Arc<std::sync::Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>> {
+        &self.exposure_groups_cache
     }
     fn spatial_metrics(&self) -> &psf_guard_quality::spatial_scan::SharedSpatialStore {
         &self.spatial_metrics

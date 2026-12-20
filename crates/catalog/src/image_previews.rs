@@ -153,3 +153,10 @@ impl ImagePreviews {
         *self.color_default.read().unwrap()
     }
 }
+
+/// The server that makes image previews: its preview settings and queue.
+pub trait PreviewHost: crate::host::CatalogHost {
+    /// The preview encoding, the colour default, the pre-generation
+    /// settings and the preview queue.
+    fn image_previews(&self) -> &ImagePreviews;
+}

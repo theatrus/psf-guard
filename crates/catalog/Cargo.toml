@@ -20,6 +20,7 @@ psf-guard-import = { path = "../import" }
 anyhow = "1.0"
 sha2 = "0.11"
 psf-guard-core = { path = "../core" }
+psf-guard-director-core = { path = "../director-core" }
 psf-guard-frames = { path = "../frames" }
 psf-guard-quality = { path = "../quality" }
 psf-guard-stack-preview = { path = "../stack-preview" }

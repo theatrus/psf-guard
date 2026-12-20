@@ -86,14 +86,14 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; the calibration modules are in the calibration crate; the catalog crate next |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; the calibration modules are in the calibration crate; the catalog crate holds the catalog's jobs and its per-catalog routes; the handlers that stay in the server are listed in step 5 |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
 
 | # | Item | Status |
 |---|---|---|
-| 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Started (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
+| 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Done (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Started (2026-12-19): row ids in `psf_stacking::ids`, used by the domain crates' public functions |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
@@ -821,10 +821,39 @@ steps:
    previews. `CatalogHost` did not grow, and the crate's test host needs
    no import support.
 5. **Routes:** `handlers` and `organization`. `organization` moved
-   (2026-12-19): its routes take a `RouteOrganizedCatalog`, and Apply
-   asks the host to refresh the automatic stacks. `OrganizedCatalog`
-   now builds on `StackedCatalog`, because a reorganized target's stack
-   previews move with it. The HTTP tests stay in the server.
+   (2026-12-19): its routes take a `RouteCatalog`, and Apply asks the
+   host to refresh the automatic stacks. `OrganizedCatalog` now builds
+   on `StackedCatalog`, because a reorganized target's stack previews
+   move with it. The HTTP tests stay in the server.
+   The per-catalog routes moved next, to `psf_guard_catalog::routes`:
+   newest lights, cache refreshes, sequence analysis, image previews,
+   stars and annotated images, the image list and grading, projects
+   and targets, the overview statistics, exposure plans and templates
+   (`scheduler`), a frame's plate solve and satellites, the calibration
+   reports, and quality scans. Each takes a `RouteCatalog` and, when it
+   needs the server, a `State<Arc<H>>` for the narrowest host trait:
+   `PreviewHost` for previews (the preview settings and queue, which
+   `PregenerationHost` builds on), `GradingHost` for grades (calibration
+   health and the automatic stacks), `CatalogHost` otherwise. Routes
+   that read only the stack catalog, such as plate solving, use
+   stack-preview's own `RouteCatalog`. Frame sizes moved into
+   `CatalogFiles`, and `StackCatalog` exposes its exposure-group cache.
+
+   These handlers stay in the server, because each saves server or
+   database settings, runs the server's per-database jobs, or manages
+   the server itself:
+   - `database_routes`: adding, opening and removing databases.
+   - `import_routes` and `quality_backfill_routes`: they start and stop
+     the per-database import and analysis jobs and save their settings
+     through `processing_settings`.
+   - `export_routes` and `sync_routes`: server exports and Target
+     Scheduler syncs, which run as server jobs.
+   - `astrometry_routes`: checking and installing plate-solving catalogs.
+   - `calibration_routes`: the calibrated-copy settings.
+   - `alert_routes`: the alert settings.
+
+   Moving one of these needs a host trait for the server's settings
+   store and its per-database jobs first.
 
 ### Split `crates/core` into domain crates
 

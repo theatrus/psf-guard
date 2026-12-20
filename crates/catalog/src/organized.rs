@@ -35,18 +35,18 @@ impl<T: OrganizedCatalog + ?Sized> OrganizedCatalog for Arc<T> {
     }
 }
 
-/// The catalog in a route's `{db_id}` segment, for routes that reorganize
-/// its rows.
-pub struct RouteOrganizedCatalog(pub Arc<dyn OrganizedCatalog>);
+/// The catalog in a route's `{db_id}` segment: its files, connection,
+/// organization lock and stacks.
+pub struct RouteCatalog(pub Arc<dyn OrganizedCatalog>);
 
-impl std::ops::Deref for RouteOrganizedCatalog {
+impl std::ops::Deref for RouteCatalog {
     type Target = dyn OrganizedCatalog;
     fn deref(&self) -> &Self::Target {
         &*self.0
     }
 }
 
-impl<S> axum::extract::FromRequestParts<Arc<S>> for RouteOrganizedCatalog
+impl<S> axum::extract::FromRequestParts<Arc<S>> for RouteCatalog
 where
     S: crate::host::CatalogHost,
 {

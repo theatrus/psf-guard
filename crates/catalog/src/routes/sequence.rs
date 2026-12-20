@@ -1,14 +1,22 @@
 //! Sequence analysis and per-image quality routes.
 
-use super::*;
+use crate::organized::RouteCatalog;
+use axum::extract::{Path, Query};
+use axum::Json;
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
+use psf_guard_quality::quality_merge::{
+    merge_astrometry_metrics, merge_photometric_signals, merge_spatial_metrics, stored_entry_for,
+    SolvedLight,
+};
+use psf_stacking::db::Database;
 
 // Sequence analysis handlers
 
-#[axum::debug_handler(state = Arc<AppState>)]
 pub async fn analyze_sequence(
-    ctx: DbContext,
-    Query(params): Query<psf_guard_catalog::api::SequenceAnalysisQuery>,
-) -> Result<Json<ApiResponse<psf_guard_catalog::api::SequenceAnalysisResponse>>, AppError> {
+    ctx: RouteCatalog,
+    Query(params): Query<crate::api::SequenceAnalysisQuery>,
+) -> Result<Json<ApiResponse<crate::api::SequenceAnalysisResponse>>, AppError> {
     use psf_guard_quality::sequence_analysis::{
         extract_light_metrics, QualityWeights, SequenceAnalyzer, SequenceAnalyzerConfig,
     };
@@ -28,7 +36,7 @@ pub async fn analyze_sequence(
     // scopes still score each target/filter group independently and only read
     // evidence already stored in metadata or caches.
     let (images_data, expected_by_image, planned_rotation_by_image, mapped_sources) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
@@ -93,7 +101,7 @@ pub async fn analyze_sequence(
 
         let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
-            &ctx.image_dir_paths,
+            &ctx.catalog().image_dir_paths,
             images_data.iter().map(|(image, _, _)| image),
         )?;
         (
@@ -106,7 +114,7 @@ pub async fn analyze_sequence(
 
     if images_data.is_empty() {
         return Ok(Json(ApiResponse::success(
-            psf_guard_catalog::api::SequenceAnalysisResponse {
+            crate::api::SequenceAnalysisResponse {
                 sequences: vec![],
                 target_filter_rollups: vec![],
             },
@@ -115,10 +123,13 @@ pub async fn analyze_sequence(
 
     // Extract metrics and group by filter. A prior quality scan supplies fresh
     // star/HFR measurements plus the spatial fields N.I.N.A. does not store.
-    psf_guard_quality::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
-    let spatial_store = ctx.spatial_metrics.clone();
-    let astrometry_cache_dir = ctx.cache_dir_path.clone();
-    let astrometry_evidence = ctx.astrometry_evidence.clone();
+    psf_guard_quality::spatial_scan::ensure_loaded(
+        ctx.spatial_metrics(),
+        &ctx.catalog().cache_dir_path,
+    );
+    let spatial_store = ctx.spatial_metrics().clone();
+    let astrometry_cache_dir = ctx.catalog().cache_dir_path.clone();
+    let astrometry_evidence = ctx.stack_catalog().astrometry_evidence().clone();
     let result = tokio::task::spawn_blocking(move || {
         let mut config = SequenceAnalyzerConfig::default();
         if let Some(gap) = session_gap {
@@ -234,9 +245,9 @@ pub async fn analyze_sequence(
     .await
     .map_err(|e| AppError::InternalError(format!("Analysis task failed: {}", e)))?;
 
-    let mut sequences: Vec<psf_guard_catalog::api::ScoredSequenceResponse> =
+    let mut sequences: Vec<crate::api::ScoredSequenceResponse> =
         result.0.into_iter().map(Into::into).collect();
-    let mut target_filter_rollups: Vec<psf_guard_catalog::api::TargetFilterRollupResponse> =
+    let mut target_filter_rollups: Vec<crate::api::TargetFilterRollupResponse> =
         result.1.into_iter().map(Into::into).collect();
     sequences.sort_by(|a, b| match (a.session_start, b.session_start) {
         (Some(left), Some(right)) => left
@@ -257,19 +268,18 @@ pub async fn analyze_sequence(
     });
 
     Ok(Json(ApiResponse::success(
-        psf_guard_catalog::api::SequenceAnalysisResponse {
+        crate::api::SequenceAnalysisResponse {
             sequences,
             target_filter_rollups,
         },
     )))
 }
 
-#[axum::debug_handler(state = Arc<AppState>)]
 pub async fn get_image_quality(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, image_id)): Path<(String, i32)>,
     Query(overrides): Query<psf_guard_quality::sequence_analysis::overrides::ScoringOverrideQuery>,
-) -> Result<Json<ApiResponse<psf_guard_catalog::api::ImageQualityContextResponse>>, AppError> {
+) -> Result<Json<ApiResponse<crate::api::ImageQualityContextResponse>>, AppError> {
     use psf_guard_quality::sequence_analysis::{
         extract_light_metrics, SequenceAnalyzer, SequenceAnalyzerConfig,
     };
@@ -283,7 +293,7 @@ pub async fn get_image_quality(
         planned_rotation_by_image,
         mapped_sources,
     ) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
@@ -335,7 +345,7 @@ pub async fn get_image_quality(
 
         let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
             &conn,
-            &ctx.image_dir_paths,
+            &ctx.catalog().image_dir_paths,
             filter_images.iter().map(|(image, _, _)| image),
         )?;
 
@@ -351,7 +361,7 @@ pub async fn get_image_quality(
 
     if all_filter_images.is_empty() {
         return Ok(Json(ApiResponse::success(
-            psf_guard_catalog::api::ImageQualityContextResponse {
+            crate::api::ImageQualityContextResponse {
                 image_id,
                 quality: None,
                 sequence_target_id: None,
@@ -366,10 +376,13 @@ pub async fn get_image_quality(
     let filter_name_for_task = filter_name.clone();
     let seq_target_id = target_image.target_id;
     let target_name_clone = target_name.clone();
-    psf_guard_quality::spatial_scan::ensure_loaded(&ctx.spatial_metrics, &ctx.cache_dir_path);
-    let spatial_store = ctx.spatial_metrics.clone();
-    let astrometry_cache_dir = ctx.cache_dir_path.clone();
-    let astrometry_evidence = ctx.astrometry_evidence.clone();
+    psf_guard_quality::spatial_scan::ensure_loaded(
+        ctx.spatial_metrics(),
+        &ctx.catalog().cache_dir_path,
+    );
+    let spatial_store = ctx.spatial_metrics().clone();
+    let astrometry_cache_dir = ctx.catalog().cache_dir_path.clone();
+    let astrometry_evidence = ctx.stack_catalog().astrometry_evidence().clone();
 
     let result = tokio::task::spawn_blocking(move || {
         let mut config = SequenceAnalyzerConfig::default();
@@ -427,7 +440,7 @@ pub async fn get_image_quality(
     for seq in &result {
         if let Some(quality) = seq.images.iter().find(|r| r.image_id == image_id) {
             return Ok(Json(ApiResponse::success(
-                psf_guard_catalog::api::ImageQualityContextResponse {
+                crate::api::ImageQualityContextResponse {
                     image_id,
                     quality: Some(quality.clone()),
                     sequence_target_id: Some(seq.target_id),
@@ -441,7 +454,7 @@ pub async fn get_image_quality(
 
     // Image was not in any scored sequence (too short, etc.)
     Ok(Json(ApiResponse::success(
-        psf_guard_catalog::api::ImageQualityContextResponse {
+        crate::api::ImageQualityContextResponse {
             image_id,
             quality: None,
             sequence_target_id: Some(seq_target_id),

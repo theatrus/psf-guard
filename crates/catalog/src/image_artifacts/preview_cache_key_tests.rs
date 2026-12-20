@@ -1,7 +1,8 @@
 use super::{
     annotated_cache_key, image_file_identity_cache_token, preview_cache_key, psf_multi_cache_key,
-    serve_cached_png, star_detection_cache_key, PreviewLook, PsfGridLook,
+    star_detection_cache_key, PreviewLook, PsfGridLook,
 };
+use psf_guard_core::image_artifacts::serve_cached_png;
 use psf_stacking::models::AcquiredImage;
 
 fn image() -> AcquiredImage {
@@ -87,8 +88,8 @@ fn pre_generation_warms_the_key_the_request_path_looks_up() {
             PreviewLook {
                 size: "screen",
                 stretch: true,
-                midtone: psf_guard_catalog::preview_pregeneration::MIDTONE,
-                shadow: psf_guard_catalog::preview_pregeneration::SHADOW,
+                midtone: crate::preview_pregeneration::MIDTONE,
+                shadow: crate::preview_pregeneration::SHADOW,
                 color,
             },
             None,

@@ -1,15 +1,27 @@
 //! Handlers for projects, targets and missing GUIDs.
 
-use super::*;
+use crate::api::*;
+use crate::files::StackedCatalog;
+use crate::organized::RouteCatalog;
+use crate::routes::display_project_name;
+use axum::{
+    extract::{Path, Query, State},
+    Json,
+};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::{ApiResponse, Updated};
+use psf_stacking::db::Database;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// `PUT /api/db/{db_id}/projects/{project_id}` — update scheduler fields.
 pub async fn update_project_route(
-    State(_state): State<Arc<AppState>>,
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(req): Json<UpdateProjectRequest>,
 ) -> Result<Json<ApiResponse<Updated>>, AppError> {
-    crate::server::scheduler::update_project(ctx, project_id, req)?;
+    crate::routes::scheduler::update_project(ctx, project_id, req)?;
     Ok(Json(ApiResponse::success(Updated::YES)))
 }
 
@@ -38,9 +50,9 @@ pub(super) fn guid_error(error: anyhow::Error) -> AppError {
 /// `GET /api/db/{db_id}/guids` — rows Target Scheduler's migration left
 /// without a GUID (see `ts_guids`). Read only.
 pub async fn missing_guids_route(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<GuidReport>>, AppError> {
-    let path = std::path::PathBuf::from(&ctx.database_path);
+    let path = std::path::PathBuf::from(&ctx.catalog().database_path);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<GuidReport> {
         let conn = psf_guard_frames::ts_guids::open_existing(&path, false)?;
         let tables = psf_guard_frames::ts_guids::missing_guids(&conn)?;
@@ -62,9 +74,9 @@ pub async fn missing_guids_route(
 /// path on its own connections, so the shared one stays free for the
 /// minutes a large copy over the network can take.
 pub async fn fill_guids_route(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<GuidFillReport>>, AppError> {
-    let path = std::path::PathBuf::from(&ctx.database_path);
+    let path = std::path::PathBuf::from(&ctx.catalog().database_path);
     let outcome =
         tokio::task::spawn_blocking(move || psf_guard_frames::ts_guids::fill_database(&path))
             .await
@@ -72,7 +84,7 @@ pub async fn fill_guids_route(
             .map_err(guid_error)?;
     let filled = psf_guard_frames::ts_guids::total_missing(&outcome.filled);
     if let Some(backup) = &outcome.backup {
-        tracing::info!(db = %ctx.id, filled, backup = %backup.display(), "filled missing Target Scheduler GUIDs");
+        tracing::info!(db = %ctx.catalog().id, filled, backup = %backup.display(), "filled missing Target Scheduler GUIDs");
     }
     Ok(Json(ApiResponse::success(GuidFillReport {
         tables: outcome.filled,
@@ -86,9 +98,9 @@ pub async fn fill_guids_route(
 /// rules of the Library's previewed move (see `organization::MoveTarget`):
 /// frames, exposure plans and stack previews go with the target, and a
 /// target with frames stays within its profile.
-pub async fn update_target_route(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn update_target_route<H: crate::host::CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db_id, target_id)): Path<(String, i32)>,
     Json(req): Json<UpdateTargetRequest>,
 ) -> Result<Json<ApiResponse<TargetUpdated>>, AppError> {
@@ -126,11 +138,11 @@ pub async fn update_target_route(
                 target_id
             )));
         }
-        crate::server::scheduler::update_target_fields(&db, target_id, &req)
+        crate::routes::scheduler::update_target_fields(&db, target_id, &req)
     };
 
     let current_project = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         conn.query_row(
             "SELECT projectid FROM target WHERE Id = ?",
@@ -150,7 +162,7 @@ pub async fn update_target_route(
     // Naming the target's own project leaves it where it is, as before.
     let Some(project_id) = requested_project.filter(|project| *project != current_project) else {
         // One transaction, so a refused field change also leaves the name.
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let tx = conn.unchecked_transaction().map_err(AppError::db)?;
         edit(&tx)?;
@@ -164,14 +176,12 @@ pub async fn update_target_route(
     // transaction, so a refused move leaves the name and fields unchanged.
     let context = ctx.0.clone();
     let moved = tokio::task::spawn_blocking(move || {
-        psf_guard_catalog::organization::move_target_to_project(
-            &*context, target_id, project_id, edit,
-        )
+        crate::organization::move_target_to_project(&*context, target_id, project_id, edit)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("target move: {error}")))??;
-    state.jobs.auto_stacks.touch_database(
-        &ctx.id,
+    state.refresh_automatic_stacks(
+        &ctx.catalog().id,
         psf_guard_stack_preview::automatic::RefreshReason::Sync,
     );
     Ok(Json(ApiResponse::success(TargetUpdated {
@@ -190,14 +200,14 @@ pub struct TargetUpdated {
 
 /// `POST /api/db/{db_id}/projects/{project_id}/merge` — merge this project's
 /// targets and images into another project, then delete it.
-pub async fn merge_project_route(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn merge_project_route<H: crate::host::CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(req): Json<MergeProjectRequest>,
 ) -> Result<Json<ApiResponse<MergeProjectResponse>>, AppError> {
     let (targets_moved, images_moved) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         Database::new(&conn)
             .merge_projects(project_id, req.into_project_id)
@@ -208,12 +218,12 @@ pub async fn merge_project_route(
     let stack_ctx = ctx.0.clone();
     let into = req.into_project_id;
     let _ = tokio::task::spawn_blocking(move || {
-        psf_guard_stack_preview::move_project_stacks(&stack_ctx, project_id, into)
+        psf_guard_stack_preview::move_project_stacks(stack_ctx.stack_catalog(), project_id, into)
     })
     .await;
     // Targets and frames changed projects: the cards of both are out of date.
-    state.jobs.auto_stacks.touch_database(
-        &ctx.id,
+    state.refresh_automatic_stacks(
+        &ctx.catalog().id,
         psf_guard_stack_preview::automatic::RefreshReason::Sync,
     );
     Ok(Json(ApiResponse::success(MergeProjectResponse {
@@ -223,27 +233,27 @@ pub async fn merge_project_route(
 }
 
 pub async fn list_projects(
-    ctx: DbContext,
-    Query(query): Query<psf_guard_catalog::api::ProjectListQuery>,
+    ctx: RouteCatalog,
+    Query(query): Query<crate::api::ProjectListQuery>,
 ) -> Result<Json<ApiResponse<Vec<ProjectResponse>>>, AppError> {
     tracing::debug!("Listing projects");
 
     // Ensure cache is available (start refresh if needed)
-    let refresh_status = psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
+    let refresh_status = crate::refresh::ensure_cache_available(&*ctx);
 
     match refresh_status {
-        psf_guard_catalog::files::RefreshStatus::InProgressWait => {
+        crate::files::RefreshStatus::InProgressWait => {
             // No initial data available, return loading status
             tracing::debug!("Cache empty, returning loading status");
             return Ok(Json(psf_guard_api::response::ApiResponse::loading()));
         }
-        psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {
+        crate::files::RefreshStatus::InProgressServeStale => {
             tracing::debug!("Serving stale data while refresh in progress");
         }
-        psf_guard_catalog::files::RefreshStatus::NotNeeded => {
+        crate::files::RefreshStatus::NotNeeded => {
             tracing::debug!("Cache is fresh");
         }
-        psf_guard_catalog::files::RefreshStatus::NeedsRefresh => {
+        crate::files::RefreshStatus::NeedsRefresh => {
             // This shouldn't happen since ensure_cache_available should have started refresh
             tracing::warn!("Unexpected NeedsRefresh status after ensure_cache_available");
         }
@@ -251,7 +261,7 @@ pub async fn list_projects(
 
     // Get file existence info from cache (may be stale, but that's okay)
     let (file_existence_map, latest_image_dates) = {
-        let cache = ctx.files.file_check_cache.read().unwrap();
+        let cache = ctx.files().file_check_cache.read().unwrap();
         (
             cache.projects_with_files.clone(),
             cache.project_latest_image_dates.clone(),
@@ -261,7 +271,7 @@ pub async fn list_projects(
     // Keep this request on the small project table. The background file scan
     // already walks the images and supplies the latest capture date above.
     let (projects, ambiguous_names) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
         (
@@ -304,7 +314,7 @@ pub async fn list_projects(
 
     // Get current status for response
     let api_status = {
-        let cache = ctx.files.file_check_cache.read().unwrap();
+        let cache = ctx.files().file_check_cache.read().unwrap();
         psf_guard_api::response::ApiRefreshStatus::from(cache.get_refresh_status())
     };
 
@@ -312,27 +322,27 @@ pub async fn list_projects(
 }
 
 pub async fn list_targets(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Path((_db_id, project_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<Vec<TargetResponse>>>, AppError> {
     tracing::debug!("Listing targets for project {}", project_id);
 
     // Ensure cache is available (start refresh if needed)
-    let refresh_status = psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
+    let refresh_status = crate::refresh::ensure_cache_available(&*ctx);
 
     match refresh_status {
-        psf_guard_catalog::files::RefreshStatus::InProgressWait => {
+        crate::files::RefreshStatus::InProgressWait => {
             // No initial data available, return loading status
             tracing::debug!("Target cache empty, returning loading status");
             return Ok(Json(psf_guard_api::response::ApiResponse::loading()));
         }
-        psf_guard_catalog::files::RefreshStatus::InProgressServeStale => {
+        crate::files::RefreshStatus::InProgressServeStale => {
             tracing::debug!("Serving stale target data while refresh in progress");
         }
-        psf_guard_catalog::files::RefreshStatus::NotNeeded => {
+        crate::files::RefreshStatus::NotNeeded => {
             tracing::debug!("Target cache is fresh");
         }
-        psf_guard_catalog::files::RefreshStatus::NeedsRefresh => {
+        crate::files::RefreshStatus::NeedsRefresh => {
             // This shouldn't happen since ensure_cache_available should have started refresh
             tracing::warn!("Unexpected NeedsRefresh status after ensure_cache_available");
         }
@@ -340,13 +350,13 @@ pub async fn list_targets(
 
     // Get file existence info from cache (may be stale, but that's okay)
     let file_existence_map: HashMap<i32, bool> = {
-        let cache = ctx.files.file_check_cache.read().unwrap();
+        let cache = ctx.files().file_check_cache.read().unwrap();
         cache.targets_with_files.clone()
     };
 
     // Get ALL targets from database (not just those with files)
     let targets = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
 
@@ -377,7 +387,7 @@ pub async fn list_targets(
 
     // Get current status for response
     let api_status = {
-        let cache = ctx.files.file_check_cache.read().unwrap();
+        let cache = ctx.files().file_check_cache.read().unwrap();
         psf_guard_api::response::ApiRefreshStatus::from(cache.get_refresh_status())
     };
 
@@ -385,21 +395,21 @@ pub async fn list_targets(
 }
 
 pub async fn list_all_targets(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<Vec<TargetNavigationResponse>>>, AppError> {
     tracing::debug!("Listing targets across all projects");
 
     // Start a cache refresh if needed, but do not hide the target rows while
     // the first file scan runs. Navigation itself needs only the target table.
-    psf_guard_catalog::refresh::ensure_cache_available(&*ctx);
+    crate::refresh::ensure_cache_available(&*ctx);
 
     let (file_existence_map, cache_ready): (HashMap<i32, bool>, bool) = {
-        let cache = ctx.files.file_check_cache.read().unwrap();
+        let cache = ctx.files().file_check_cache.read().unwrap();
         (cache.targets_with_files.clone(), cache.has_initial_data)
     };
 
     let targets = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
         db.get_target_navigation().map_err(AppError::db)?
@@ -418,7 +428,7 @@ pub async fn list_all_targets(
         .collect();
 
     let api_status = {
-        let cache = ctx.files.file_check_cache.read().unwrap();
+        let cache = ctx.files().file_check_cache.read().unwrap();
         psf_guard_api::response::ApiRefreshStatus::from(cache.get_refresh_status())
     };
 

@@ -58,7 +58,6 @@ pub struct DatabaseContext {
         Arc<Mutex<psf_guard_core::exposure_groups::ProjectExposureGroupsCache>>,
     /// Frame sizes by camera setup, for the grid's thumbnails. A setup's
     /// size does not change with the catalog, so a reopen keeps them.
-    pub(crate) frame_shapes: Arc<Mutex<psf_guard_catalog::frame_shapes::FrameShapes>>,
     pub(crate) organization_mutex: Arc<Mutex<()>>,
     /// What the catalog knows about its files: the folder index, file
     /// checks, and remote-upload verifications.
@@ -334,7 +333,6 @@ impl DatabaseContext {
             },
             server: ServerLink::default(),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
-            frame_shapes: Arc::new(Mutex::new(Default::default())),
             organization_mutex: Arc::new(Mutex::new(())),
             files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
@@ -410,7 +408,6 @@ impl DatabaseContext {
             },
             server: ServerLink::default(),
             exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
-            frame_shapes: Arc::new(Mutex::new(Default::default())),
             organization_mutex: Arc::new(Mutex::new(())),
             files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),
@@ -431,7 +428,6 @@ impl Clone for DatabaseContext {
             settings: self.settings.clone(),
             server: self.server.clone(),
             exposure_groups_cache: self.exposure_groups_cache.clone(),
-            frame_shapes: self.frame_shapes.clone(),
             organization_mutex: self.organization_mutex.clone(),
             files: self.files.clone(),
             astrometry_solve_mutex: self.astrometry_solve_mutex.clone(),

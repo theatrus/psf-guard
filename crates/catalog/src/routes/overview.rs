@@ -1,17 +1,25 @@
 //! The overview pages: projects, targets and overall statistics.
 
-use super::*;
+use crate::api::*;
+use crate::organized::RouteCatalog;
+use crate::routes::display_project_name;
+use axum::{extract::Query, Json};
+use psf_guard_api::error::AppError;
+use psf_guard_api::response::ApiResponse;
+use psf_stacking::db::Database;
+use psf_stacking::models::{OverallDesiredStats, ProjectDesiredStats};
+use std::collections::HashMap;
 
 // Overview API endpoints
 pub async fn get_projects_overview(
-    ctx: DbContext,
-    Query(query): Query<psf_guard_catalog::api::ProjectListQuery>,
+    ctx: RouteCatalog,
+    Query(query): Query<crate::api::ProjectListQuery>,
 ) -> Result<Json<ApiResponse<Vec<ProjectOverviewResponse>>>, AppError> {
     const RECENT_IMAGES_PER_PROJECT: usize = 6;
 
     tracing::debug!("Getting projects overview");
 
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
     let db = Database::new(&conn);
 
@@ -24,13 +32,13 @@ pub async fn get_projects_overview(
     .map_err(AppError::db)?;
     let navigation_metadata = db.get_project_navigation_metadata().map_err(AppError::db)?;
     let scheduling_flags =
-        crate::server::scheduler::project_scheduling_flags(&conn).map_err(AppError::db)?;
+        crate::routes::scheduler::project_scheduling_flags(&conn).map_err(AppError::db)?;
 
     let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
 
     // Get file existence map
     let file_existence_map: std::collections::HashMap<i32, bool> = {
-        let cache = ctx.files.file_check_cache.read().unwrap();
+        let cache = ctx.files().file_check_cache.read().unwrap();
         cache.projects_with_files.clone()
     };
     let mut recent_images_by_project: HashMap<i32, Vec<psf_stacking::models::RecentImageSummary>> =
@@ -136,7 +144,7 @@ pub async fn get_projects_overview(
 }
 
 pub async fn get_targets_overview(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<Vec<TargetOverviewResponse>>>, AppError> {
     tracing::debug!("Getting targets overview");
 
@@ -145,7 +153,7 @@ pub async fn get_targets_overview(
     // including a query pair per target; the Overview page asks for this and
     // the overall stats together, so a slow pass here blocked its own page.
     let (targets_data, mut spans, mut filters_by_target) = {
-        let conn = ctx.db();
+        let conn = ctx.catalog().db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
         (
@@ -158,7 +166,7 @@ pub async fn get_targets_overview(
 
     // Get file existence map
     let file_existence_map: std::collections::HashMap<i32, bool> = {
-        let cache = ctx.files.file_check_cache.read().unwrap();
+        let cache = ctx.files().file_check_cache.read().unwrap();
         cache.targets_with_files.clone()
     };
 
@@ -223,11 +231,11 @@ pub async fn get_targets_overview(
 }
 
 pub async fn get_overall_stats(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<OverallStatsResponse>>, AppError> {
     tracing::debug!("Getting overall statistics");
 
-    let conn = ctx.db();
+    let conn = ctx.catalog().db();
     let conn = conn.lock().map_err(AppError::db)?;
     let db = Database::new(&conn);
 
@@ -260,8 +268,10 @@ pub async fn get_overall_stats(
 
     // For now, we'll return empty recent activity - this could be enhanced later
     let recent_activity = Vec::new();
-    let night_boundary_seconds =
-        psf_guard_core::exposure_groups::cached_night_boundary(&ctx.exposure_groups_cache, &conn)?;
+    let night_boundary_seconds = psf_guard_core::exposure_groups::cached_night_boundary(
+        ctx.stack_catalog().exposure_groups_cache(),
+        &conn,
+    )?;
 
     let response = OverallStatsResponse {
         total_projects: stats.total_projects,
@@ -287,3 +297,30 @@ pub async fn get_overall_stats(
 
     Ok(Json(ApiResponse::success(response)))
 }
+
+/// A target's position as `RA 10h 30m 00.0s, Dec -20° 15' 00.0"`.
+fn format_coordinates(ra: Option<f64>, dec: Option<f64>) -> Option<String> {
+    match (ra, dec) {
+        (Some(ra_hours), Some(dec_deg)) => {
+            // Target Scheduler stores RA in decimal hours and Dec in degrees.
+            let ra_h = ra_hours.floor();
+            let ra_m = ((ra_hours - ra_h) * 60.0).floor();
+            let ra_s = ((ra_hours - ra_h) * 60.0 - ra_m) * 60.0;
+
+            let dec_sign = if dec_deg >= 0.0 { "+" } else { "-" };
+            let dec_abs = dec_deg.abs();
+            let dec_d = dec_abs.floor();
+            let dec_m = ((dec_abs - dec_d) * 60.0).floor();
+            let dec_s = ((dec_abs - dec_d) * 60.0 - dec_m) * 60.0;
+
+            Some(format!(
+                "RA {:02.0}h {:02.0}m {:04.1}s, Dec {}{:02.0}° {:02.0}' {:04.1}\"",
+                ra_h, ra_m, ra_s, dec_sign, dec_d, dec_m, dec_s
+            ))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod coordinate_format_tests;
