@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::test_host::TestHost;
-// Only the tests that run the stand-in rc-astro use these two.
+// Only the tests that run the stand-in rc-astro use the imports marked
+// `cfg(unix)`.
 #[cfg(unix)]
 use crate::color::identity::color_rc_astro_chain_ids;
 use crate::color::storage::{color_input_manifest_path, write_json_atomic};
@@ -10,10 +11,10 @@ use crate::color::tests::*;
 use crate::color::*;
 #[cfg(unix)]
 use psf_guard_workers::workers::Workers;
-// Only the tests that run the stand-in rc-astro use it.
+#[cfg(unix)]
+use psf_stacking::ids::DatabaseId;
 #[cfg(unix)]
 use psf_guard_workers::workers::rc_astro::RcAstroRunner;
-use psf_stacking::ids::DatabaseId;
 
 #[test]
 fn a_stopped_color_composition_stops_at_its_next_check() {
