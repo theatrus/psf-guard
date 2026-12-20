@@ -834,7 +834,8 @@ pub(super) fn run_fill_guids(cli: &GlobalArgs, dry_run: bool) -> Result<()> {
     } else if dry_run {
         println!("Dry run: {missing} rows would get a GUID.");
     } else {
-        let outcome = psf_guard_frames::ts_guids::fill_database(path)?;
+        let conn = psf_guard_frames::ts_guids::open_existing(path, true)?;
+        let outcome = psf_guard_frames::ts_guids::fill(&conn, path)?;
         if let Some(backup) = &outcome.backup {
             println!("Copied the database to {}", backup.display());
         }

@@ -42,15 +42,13 @@ pub fn image_meta(
 ) -> Result<(psf_stacking::models::AcquiredImage, String, String), AppError> {
     let db = Database::new(conn);
 
-    let image = db
-        .get_images_by_ids(&[image_id])
+    let image = psf_stacking::db::images::by_ids(&db, &[image_id])
         .map_err(AppError::db)?
         .into_iter()
         .next()
         .ok_or(AppError::NotFound)?;
 
-    let target = db
-        .get_targets_by_ids(&[image.target_id])
+    let target = psf_stacking::db::targets::by_ids(&db, &[image.target_id])
         .map_err(AppError::db)?
         .into_iter()
         .next()

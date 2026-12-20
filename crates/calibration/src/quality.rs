@@ -26,7 +26,6 @@ use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::{GradeOutcome, MeasureOutcome};
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
 use rayon::prelude::*;
-use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -35,12 +34,6 @@ use std::time::{Duration, Instant};
 /// How long the pass waits after the last calibration frame a remote client
 /// uploads.
 const UPLOAD_SETTLE: Duration = Duration::from_secs(2 * 60);
-
-/// How long the pass waits for the catalog's write lock before it stops for
-/// now. Short, as for the other background passes: a Sync apply or an
-/// upload may be saving frames into this file, and the next pass continues
-/// where this one left off.
-const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How often a pass looks again while interactive work runs.
 const YIELD_POLL: Duration = Duration::from_millis(250);
@@ -240,7 +233,7 @@ fn run_logged<H: CalibrationHost>(
     });
 }
 
-/// One pass on its own connection: measure, then grade.
+/// One pass: measure, then grade.
 fn run_pass<H: CalibrationHost>(
     state: &H,
     path: &psf_guard_core::catalog::CatalogKey,
@@ -256,15 +249,14 @@ fn run_pass<H: CalibrationHost>(
             ..Default::default()
         };
     });
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(BUSY_TIMEOUT)?;
-    if conn.is_readonly(rusqlite::MAIN_DB)? {
+    // A catalog closed since the job was queued has nothing to grade.
+    let Some(catalog) = state.catalog_with_key(path) else {
+        return Ok(Default::default());
+    };
+    if catalog.is_read_only() {
         return Ok(Default::default());
     }
-    let pending = psf_stacking::calibration::pending_measurements(&conn)?;
+    let pending = catalog.read_blocking(psf_stacking::calibration::pending_measurements)?;
     job.update(|progress| progress.to_measure = pending.len());
     let measured = if pending.is_empty() {
         MeasureOutcome::default()
@@ -299,7 +291,7 @@ fn run_pass<H: CalibrationHost>(
             psf_stacking::calibration::measure_frame(frame)
         };
         psf_stacking::calibration::measure_frames(
-            &conn,
+            &catalog,
             &pending,
             |frames| pool.install(|| frames.par_iter().map(measure).collect()),
             || !state.shutdown().is_stopping(),
@@ -314,7 +306,7 @@ fn run_pass<H: CalibrationHost>(
         progress.stage = Some("grading".into());
         progress.last_measured = Some(measured.clone());
     });
-    let graded = psf_stacking::calibration::grade_library(&conn)?;
+    let graded = psf_stacking::calibration::grade_library(&catalog)?;
     job.update(|progress| progress.last_graded = Some(graded.clone()));
     Ok((measured, graded))
 }
@@ -332,20 +324,13 @@ pub async fn get_progress<H: CalibrationHost>(
     axum::extract::State(state): axum::extract::State<Arc<H>>,
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<CalibrationQualityResponse>>, AppError> {
-    let path = ctx.catalog().database_path.clone();
-    let counts = tokio::task::spawn_blocking({
-        let path = path.clone();
-        move || {
-            let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                &path,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-            )?;
-            psf_stacking::calibration::quality_counts(&conn)
-        }
-    })
-    .await
-    .map_err(|error| AppError::InternalError(format!("counting calibration grades: {error}")))?
-    .map_err(|error| AppError::InternalError(format!("counting calibration grades: {error:#}")))?;
+    let counts = ctx
+        .catalog()
+        .read(psf_stacking::calibration::quality_counts)
+        .await
+        .map_err(|error| {
+            AppError::InternalError(format!("counting calibration grades: {error:#}"))
+        })?;
     Ok(Json(ApiResponse::success(CalibrationQualityResponse {
         progress: progress(&*state, &ctx.catalog().key()),
         counts,
@@ -358,6 +343,7 @@ mod tests {
     use crate::test_host::TestHost;
     use psf_guard_core::host::InteractiveWork;
     use psf_stacking::test_support::{noise, write_frame};
+    use rusqlite::Connection;
 
     /// A catalog with three steady darks and one that caught light.
     fn dark_catalog(root: &std::path::Path) -> String {
@@ -380,6 +366,13 @@ mod tests {
 
     fn test_state() -> TestHost {
         TestHost::new_for_test(Connection::open_in_memory().unwrap())
+    }
+
+    /// A test server with the catalog at `path` open.
+    fn state_on(path: &str) -> TestHost {
+        let state = test_state();
+        state.open_also(path).unwrap();
+        state
     }
 
     #[test]
@@ -408,7 +401,7 @@ mod tests {
         let path = dark_catalog(temp.path());
         let job = Job::default();
         let (measured, graded) = run_pass(
-            &test_state(),
+            &state_on(&path),
             &psf_guard_core::catalog::CatalogKey::of(&path),
             &job,
         )
@@ -421,7 +414,7 @@ mod tests {
 
         // The next pass has nothing to read and only grades.
         let (measured, graded) = run_pass(
-            &test_state(),
+            &state_on(&path),
             &psf_guard_core::catalog::CatalogKey::of(&path),
             &job,
         )
@@ -433,7 +426,7 @@ mod tests {
     fn a_pass_waits_while_interactive_work_runs() {
         let temp = tempfile::tempdir().unwrap();
         let path = dark_catalog(temp.path());
-        let state = Arc::new(test_state());
+        let state = Arc::new(state_on(&path));
         let job = Arc::new(Job::<TestHost>::default());
         let interactive = state.begin_interactive_job();
         let pass = {
@@ -462,7 +455,7 @@ mod tests {
     fn a_request_runs_the_pass_in_the_background() {
         let temp = tempfile::tempdir().unwrap();
         let path = dark_catalog(temp.path());
-        let state = Arc::new(test_state());
+        let state = Arc::new(state_on(&path));
         request(&state, &psf_guard_core::catalog::CatalogKey::of(&path));
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {

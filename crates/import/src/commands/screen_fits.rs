@@ -339,7 +339,7 @@ fn enrich_astrometry_for_regrade(
     let db = Database::new(&conn);
     let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(&conn)?;
     let mut by_basename: HashMap<String, Vec<RegradeAstrometryMatch>> = HashMap::new();
-    for (image, _, _) in db.query_images(None, None, None, None)? {
+    for (image, _, _) in psf_stacking::db::images::query(&db, None, None, None, None)? {
         let Some(filename) = serde_json::from_str::<serde_json::Value>(&image.metadata)
             .ok()
             .and_then(|metadata| metadata["FileName"].as_str().map(str::to_string))
@@ -597,7 +597,7 @@ fn apply_regrade(results: &[ScreenResult], db_arg: &str, options: &ScreenOptions
         return Ok(());
     }
 
-    db.batch_update_grading_status(&updates)?;
+    psf_stacking::db::grades::set_many(&db, &updates)?;
     println!("Applied {} rejections.", updates.len());
     Ok(())
 }

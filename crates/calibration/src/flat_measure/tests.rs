@@ -33,6 +33,7 @@ impl Library {
         scope: Scope,
         stop: &Stop,
     ) -> PassOutcome {
+        state.open_also(&self.path).unwrap();
         run_with(
             state,
             &psf_guard_core::catalog::CatalogKey::of(&self.path),
@@ -859,7 +860,7 @@ fn the_rig_a_page_shows_goes_first() {
     let last = library.a.clone().max(library.b.clone());
     let mut order: Vec<String> = Vec::new();
     flat_groups::job::run(flat_groups::job::Pass {
-        conn: &library.conn,
+        access: &library.conn,
         dir: &library.dir,
         scope: Scope::everything(),
         keep_going: &|| true,
@@ -886,7 +887,7 @@ fn a_pass_counts_the_rigs_after_this_one() {
     let library = library();
     let mut after: Vec<(String, usize)> = Vec::new();
     flat_groups::job::run(flat_groups::job::Pass {
-        conn: &library.conn,
+        access: &library.conn,
         dir: &library.dir,
         scope: Scope::everything(),
         keep_going: &|| true,
@@ -1049,6 +1050,7 @@ fn a_session_without_dust_is_not_read_every_pass() {
     let dir = root.join("responses");
     let state = test_state();
     let catalog = path.to_string_lossy().into_owned();
+    state.open_also(&catalog).unwrap();
     let pass = || {
         run_with(
             &state,

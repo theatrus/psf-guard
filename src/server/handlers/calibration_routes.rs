@@ -25,17 +25,13 @@ pub struct CalibratedCopiesRequest {
 pub async fn get_calibrated_copies(
     ctx: DbContext,
 ) -> Result<Json<ApiResponse<CalibratedCopiesResponse>>, AppError> {
-    let path = ctx.database_path.clone();
-    let counts = tokio::task::spawn_blocking(move || {
-        let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            &path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )?;
-        psf_guard_frames::frame_derivatives::pairing_counts(&conn)
-    })
-    .await
-    .map_err(|error| AppError::InternalError(format!("counting pairings: {error}")))?
-    .map_err(|error| AppError::InternalError(format!("counting pairings: {error:#}")))?;
+    let counts = ctx
+        .catalog
+        .read(psf_guard_frames::frame_derivatives::pairing_counts)
+        .await
+        .map_err(|error: anyhow::Error| {
+            AppError::InternalError(format!("counting pairings: {error:#}"))
+        })?;
     Ok(Json(ApiResponse::success(CalibratedCopiesResponse {
         pair: ctx.settings.pair_calibrated_copies.is_on(),
         scan_calibrated: ctx.settings.scan_calibrated_copies.is_on(),

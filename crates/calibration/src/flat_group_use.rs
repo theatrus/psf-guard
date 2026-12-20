@@ -38,7 +38,7 @@ use psf_stacking::concurrency::{ComputePool, Priority};
 use psf_stacking::frame_headers::FrameMeta;
 use psf_stacking::ids::{ImageId, ProjectId};
 use rayon::prelude::*;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -268,15 +268,6 @@ pub fn tally(
     (groups, matched)
 }
 
-fn read_only(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Connection> {
-    Ok(
-        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-        )?,
-    )
-}
-
 /// The catalog's projects, by id; none when it has no project table.
 fn project_ids(conn: &Connection) -> Vec<ProjectId> {
     conn.prepare("SELECT Id FROM project ORDER BY Id")
@@ -310,32 +301,41 @@ fn revision(conn: &Connection, ctx: &dyn StackCatalog) -> anyhow::Result<String>
         .collect())
 }
 
-/// Work the answer out. Blocking; for the background refresh only.
-fn work_out<H: CalibrationHost>(
-    state: &H,
+/// What [`work_out`] reads from the catalog.
+struct UseRead {
+    aliases: HashMap<String, String>,
+    frame_groups: crate::flat_groups::FrameGroups,
+    snapshot: LibrarySnapshot,
+    masters: Vec<psf_stacking::calibration::browse::RecordedLibraryMaster>,
+    names: HashMap<ProjectId, String>,
+    pending: usize,
+    unread: usize,
+    kept: Vec<(ProjectId, ImageId, FrameMeta)>,
+}
+
+/// The flat groups, the library and each project's lights with a kept
+/// header; `None` when the catalog has no flat groups.
+fn read_use(
     ctx: &dyn StackCatalog,
-) -> anyhow::Result<FlatGroupUseView> {
-    let conn = read_only(&ctx.catalog().key())?;
-    let (view, frame_groups) = crate::flat_groups::build_view_with_frames(&conn)?;
+    conn: &Connection,
+    tree: &psf_stacking::directory_tree::DirectoryTree,
+) -> anyhow::Result<Option<UseRead>> {
+    let (view, frame_groups) = crate::flat_groups::build_view_with_frames(conn)?;
     if !view.available {
-        return Ok(FlatGroupUseView {
-            computed: true,
-            ..FlatGroupUseView::default()
-        });
+        return Ok(None);
     }
     let aliases = crate::flat_groups::aliases_of(&view);
-    let snapshot = LibrarySnapshot::load(&conn)?;
-    let masters = browse::recorded_masters(&conn)?;
-    let names = crate::project_names(&conn);
-    let tree = ctx.directory_tree()?;
+    let snapshot = LibrarySnapshot::load(conn)?;
+    let masters = browse::recorded_masters(conn)?;
+    let names = crate::project_names(conn);
     // Lights' nights as Images names them, at the server's setting.
-    let nights = psf_stacking::calibration::LightNights::load(&conn, None);
+    let nights = psf_stacking::calibration::LightNights::load(conn, None);
     let mut pending = 0;
     let mut unread = 0;
     let mut kept: Vec<(ProjectId, ImageId, FrameMeta)> = Vec::new();
-    for project in project_ids(&conn) {
+    for project in project_ids(conn) {
         let (lights, missing) =
-            psf_stacking::calibration::project_lights(&conn, project, &tree, &nights)?;
+            psf_stacking::calibration::project_lights(conn, project, tree, &nights)?;
         unread += missing;
         let headers = crate::health::kept_headers(&ctx.catalog().cache_dir_path, project);
         for light in lights {
@@ -348,7 +348,44 @@ fn work_out<H: CalibrationHost>(
             }
         }
     }
-    drop(conn);
+    Ok(Some(UseRead {
+        aliases,
+        frame_groups,
+        snapshot,
+        masters,
+        names,
+        pending,
+        unread,
+        kept,
+    }))
+}
+
+/// Work the answer out. Blocking; for the background refresh only.
+fn work_out<H: CalibrationHost>(
+    state: &H,
+    ctx: &dyn StackCatalog,
+) -> anyhow::Result<FlatGroupUseView> {
+    let tree = ctx.directory_tree()?;
+    // The catalog's part in one read; lights are matched after it.
+    let Some(read) = ctx
+        .catalog()
+        .read_blocking(|conn| read_use(ctx, conn, &tree))?
+    else {
+        return Ok(FlatGroupUseView {
+            computed: true,
+            ..FlatGroupUseView::default()
+        });
+    };
+    let UseRead {
+        aliases,
+        frame_groups,
+        snapshot,
+        masters,
+        names,
+        pending,
+        unread,
+        kept,
+    } = read;
     let budget = psf_stacking::concurrency::plan_workers(
         None,
         &state.worker_policy(),
@@ -588,7 +625,7 @@ fn use_of_with<H: CalibrationHost>(
     ctx: &Arc<dyn StackCatalog>,
     work: Work<H>,
 ) -> anyhow::Result<FlatGroupUseView> {
-    let revision = revision(&read_only(&ctx.catalog().key())?, ctx)?;
+    let revision = ctx.catalog().read_blocking(|conn| revision(conn, ctx))?;
     let kept = kept(&**state, &ctx.catalog().key());
     if let Some((kept_revision, view)) = &kept
         && *kept_revision == revision
@@ -1088,7 +1125,7 @@ mod tests {
         let path = temp.join("catalog.sqlite");
         conn.execute("VACUUM INTO ?1", [path.to_string_lossy()])
             .unwrap();
-        let mut ctx = TestCatalog::new_for_test(Connection::open_in_memory().unwrap());
+        let mut ctx = TestCatalog::new_for_test(Connection::open(&path).unwrap());
         ctx.database_path = path.to_string_lossy().into_owned();
         ctx.cache_dir_path = temp.join("cache");
         let state = Arc::new(TestHost::new_for_test(

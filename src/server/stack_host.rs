@@ -503,8 +503,11 @@ impl psf_guard_sync::host::SchedulerSyncHost for AppState {
     ) {
         psf_guard_calibration::flat_measure::queue(self, catalog, scope);
     }
-    fn rig_state_at(catalog: &psf_guard_core::catalog::CatalogKey) -> Option<Self::RigState> {
-        psf_guard_calibration::flat_measure::rig_state_at(catalog)
+    fn rig_state_at(
+        &self,
+        catalog: &psf_guard_core::catalog::CatalogKey,
+    ) -> Option<Self::RigState> {
+        psf_guard_calibration::flat_measure::rig_state_at(self, catalog)
     }
     fn queue_synced_flat_measuring(
         self: &Arc<Self>,

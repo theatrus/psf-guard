@@ -4687,7 +4687,6 @@ dependencies = [
  "psf-guard-import",
  "psf-guard-quality",
  "psf-guard-stack-preview",
- "psf-guard-sync",
  "psf-stacking",
  "psf-studio-core",
  "rayon",

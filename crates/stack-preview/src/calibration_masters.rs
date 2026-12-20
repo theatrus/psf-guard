@@ -654,12 +654,12 @@ fn supplement_entry(
 ) {
     // Catalog provenance is optional: forgotten inputs can remove this row
     // while the historical master remains on disk. Never rebuild or re-record it.
-    let conn = ctx.catalog().db();
-    let Ok(conn) = conn.try_lock() else {
-        return;
-    };
     let path = psf_stacking::hosted::calibration_masters(ctx.catalog().calibration_root.as_path())
         .join(&entry.label);
+    // Optional details never wait for a busy catalog.
+    let Some(conn) = ctx.catalog().try_reader() else {
+        return;
+    };
     let row: Result<Option<(i64, String, String)>, _> = conn.query_row(
         "SELECT source_count, statistics_json, master_uuid FROM psf_guard_calibration_master WHERE cache_path = ?1",
         [path.to_string_lossy().as_ref()], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),

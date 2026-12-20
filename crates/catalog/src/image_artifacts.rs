@@ -174,14 +174,14 @@ pub fn resolve_copy<C: FileCatalog + ?Sized>(
     uuid: &str,
 ) -> Result<ResolvedCopy, AppError> {
     let guid = image.guid.as_deref().ok_or(AppError::NotFound)?;
-    let record = {
-        let connection = ctx.catalog().db();
-        let connection = connection.lock().map_err(AppError::db)?;
-        psf_guard_frames::frame_derivatives::record_by_uuid(&connection, uuid)
-            .map_err(|error| AppError::InternalError(format!("reading copy: {error:#}")))?
-    }
-    .filter(|record| record.acquired_image_guid == guid)
-    .ok_or(AppError::NotFound)?;
+    let record = ctx
+        .catalog()
+        .read_blocking(|connection| {
+            psf_guard_frames::frame_derivatives::record_by_uuid(connection, uuid)
+                .map_err(|error| AppError::InternalError(format!("reading copy: {error:#}")))
+        })?
+        .filter(|record| record.acquired_image_guid == guid)
+        .ok_or(AppError::NotFound)?;
     let tree = ctx
         .directory_tree()
         .map_err(|error| AppError::InternalError(format!("listing image folders: {error:#}")))?;
@@ -254,7 +254,7 @@ fn mapping_revision(
     image_dirs: &[PathBuf],
     image: &psf_stacking::models::AcquiredImage,
 ) -> Result<Option<String>, AppError> {
-    use psf_guard_sync::remote_upload::{resolve_mapped_light_file, MappedLightFile};
+    use psf_guard_frames::remote_mappings::{resolve_mapped_light_file, MappedLightFile};
 
     match resolve_mapped_light_file(conn, image_dirs, image)? {
         MappedLightFile::Absent => Ok(None),

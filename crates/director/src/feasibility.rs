@@ -21,7 +21,7 @@ use psf_guard_director_meta::{
     preferences::SchedulingValues,
     profile::{Limits, RigProfile},
 };
-use rusqlite::{OpenFlags, OptionalExtension};
+use rusqlite::OptionalExtension;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DEFAULT_NIGHTS: u32 = 7;
@@ -632,10 +632,7 @@ fn accepted_frames(
     context: &dyn Catalog,
     activated: &ActivatedRig,
 ) -> rusqlite::Result<BTreeMap<Uuid, BTreeMap<String, u32>>> {
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        FilePath::new(&context.catalog().database_path.as_str()),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+    let connection = context.catalog().reader();
     let panels: BTreeMap<Uuid, &str> = activated
         .targets
         .iter()

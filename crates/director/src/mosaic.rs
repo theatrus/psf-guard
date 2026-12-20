@@ -12,8 +12,8 @@ use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelSi
 use psf_guard_director_meta::framing::FramingDraft;
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
-use rusqlite::{OpenFlags, OptionalExtension};
-use std::{collections::BTreeMap, time::Duration};
+use rusqlite::OptionalExtension;
+use std::collections::BTreeMap;
 
 #[derive(Serialize, ts_rs::TS)]
 struct PanelProgress {
@@ -241,18 +241,6 @@ fn fallback_size(
         .or(panel)
 }
 
-fn open_catalog(context: &dyn Catalog) -> Result<rusqlite::Connection, Error> {
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        FilePath::new(&context.catalog().database_path.as_str()),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(StoreError::from)?;
-    connection
-        .busy_timeout(Duration::from_secs(2))
-        .map_err(StoreError::from)?;
-    Ok(connection)
-}
-
 /// The mosaic of project `id` as the rig databases hold it: its panels'
 /// targets, progress and stacks, and where each panel's frames were shot.
 pub fn collect(
@@ -294,25 +282,30 @@ pub fn collect_for(
         BTreeMap::new();
     let found = identified_catalogs(catalogs, instance_id);
     warnings.extend(found.duplicates.iter().cloned());
-    let mut measure = |rig: Uuid,
-                       context: &dyn Catalog,
-                       connection: &rusqlite::Connection,
-                       panel_id: &str,
-                       target_id: TargetId| {
+    // Measuring reads frame headers, so it runs with no reader held; it
+    // reads the catalog in steps of its own.
+    let mut measure = |rig: Uuid, context: &dyn Catalog, panel_id: &str, target_id: TargetId| {
         let Some(draft) = framing else {
             return Ok::<_, Error>(());
         };
         let key = (draft.rig_framing(rig).map(|_| rig), panel_id.to_owned());
         let size = fallback_size(draft, key.0, panel_id);
-        let geometry = super::measured::measure_target(context, connection, target_id, size)
-            .map_err(StoreError::from)?;
+        let geometry =
+            super::measured::measure_target(context, target_id, size).map_err(|error| {
+                tracing::error!("measuring mosaic panel {panel_id}: {error:#}");
+                Error::Internal
+            })?;
         if let Some(geometry) = geometry
             && measured
                 .get(&key)
                 .is_none_or(|(best, _)| rank(&geometry) > rank(best))
         {
-            let planned =
-                super::measured::planned_angle(connection, target_id).map_err(StoreError::from)?;
+            let planned = context.catalog().read_blocking(|connection| {
+                Ok::<_, Error>(
+                    super::measured::planned_angle(connection, target_id)
+                        .map_err(StoreError::from)?,
+                )
+            })?;
             measured.insert(key, (geometry, planned));
         }
         Ok(())
@@ -374,9 +367,7 @@ pub fn collect_for(
             }
             continue;
         };
-        let connection = open_catalog(context)?;
         for target in &activated.targets {
-            let row = target_row(&connection, target.target_guid).map_err(StoreError::from)?;
             // A plan summing several objectives is listed once.
             let plans: Vec<String> = activated
                 .plans
@@ -386,13 +377,17 @@ pub fn collect_for(
                 .collect::<std::collections::BTreeSet<_>>()
                 .into_iter()
                 .collect();
-            let progress = row
-                .as_ref()
-                .map(|(target_id, _)| progress(&connection, *target_id, &plans))
-                .transpose()
-                .map_err(StoreError::from)?;
+            let (row, progress) = context.catalog().read_blocking(|connection| {
+                let row = target_row(connection, target.target_guid).map_err(StoreError::from)?;
+                let progress = row
+                    .as_ref()
+                    .map(|(target_id, _)| progress(connection, *target_id, &plans))
+                    .transpose()
+                    .map_err(StoreError::from)?;
+                Ok::<_, Error>((row, progress))
+            })?;
             if let Some((target_id, _)) = &row {
-                measure(rig.id, context, &connection, &target.panel_id, *target_id)?;
+                measure(rig.id, context, &target.panel_id, *target_id)?;
             }
             panels.push(panel(
                 &rig,
@@ -430,22 +425,22 @@ pub fn collect_for(
         if linked.is_empty() {
             continue;
         }
-        let connection = match open_catalog(context) {
-            Ok(connection) => connection,
-            Err(_) => {
-                warnings.push(format!(
-                    "{}: its database could not be read.",
-                    binding.rig.name
-                ));
-                continue;
-            }
-        };
         for source in linked {
-            let targets = project_targets(&connection, source).map_err(StoreError::from)?;
-            let ids = linked_panel_ids(&connection, source, &targets)?;
-            for ((target_id, name, guid), panel_id) in targets.into_iter().zip(ids) {
-                let progress = target_progress(&connection, target_id).map_err(StoreError::from)?;
-                measure(binding.rig.id, context, &connection, &panel_id, target_id)?;
+            let listed = context.catalog().read_blocking(|connection| {
+                let targets = project_targets(connection, source).map_err(StoreError::from)?;
+                let ids = linked_panel_ids(connection, source, &targets)?;
+                targets
+                    .into_iter()
+                    .zip(ids)
+                    .map(|(target, panel_id)| {
+                        let progress =
+                            target_progress(connection, target.0).map_err(StoreError::from)?;
+                        Ok((target, panel_id, progress))
+                    })
+                    .collect::<Result<Vec<_>, Error>>()
+            })?;
+            for ((target_id, name, guid), panel_id, progress) in listed {
+                measure(binding.rig.id, context, &panel_id, target_id)?;
                 panels.push(panel(
                     &binding.rig,
                     context,

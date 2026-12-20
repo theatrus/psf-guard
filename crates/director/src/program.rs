@@ -29,7 +29,7 @@ use psf_guard_director_meta::{
     site_profile::RigSite,
     CatalogIdentity,
 };
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use std::{
     collections::BTreeMap,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -651,14 +651,8 @@ pub fn gather(
         .get(catalog_id)
         .cloned()
         .ok_or(Error::Missing)?;
-    let mut connection =
-        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            FilePath::new(&context.catalog().database_path.as_str()),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(StoreError::from)?;
-    connection.busy_timeout(Duration::from_secs(2))?;
-    let snapshot = connection.transaction()?;
+    let connection = context.catalog().reader();
+    let snapshot = connection.unchecked_transaction()?;
     let (configuration, preview_configuration) = match reported {
         Some(configuration) => (configuration, false),
         None => (

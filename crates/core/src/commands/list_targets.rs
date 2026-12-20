@@ -10,10 +10,10 @@ pub fn list_targets(conn: &Connection, project_identifier: &str) -> Result<()> {
     let project_id: ProjectId = if let Ok(id) = project_identifier.parse::<ProjectId>() {
         id
     } else {
-        db.find_project_id_by_name(project_identifier)?
+        psf_stacking::db::projects::id_by_name(&db, project_identifier)?
     };
 
-    let targets = db.get_targets_with_stats(project_id)?;
+    let targets = psf_stacking::db::targets::with_stats(&db, project_id)?;
 
     println!(
         "{:<10} {:<30} {:<10} {:<15} {:<15} {:<10} {:<10} {:<10}",

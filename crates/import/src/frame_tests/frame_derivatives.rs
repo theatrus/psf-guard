@@ -58,7 +58,7 @@ fn the_background_pass_pairs_copies_already_on_disk() {
 
     let files = vec![raw.clone(), calibrated.clone(), lookalike.clone()];
     let mut checked = HashMap::new();
-    let report = pair_files_on_disk(&mut conn, &files, &mut checked, || true).unwrap();
+    let report = pair_files_on_disk(&conn, &files, &mut checked, || true).unwrap();
     assert_eq!(report.paired, 1);
     assert_eq!(checked.len(), 1, "the lookalike is remembered as read");
     assert!(checked.contains_key(&lookalike));
@@ -72,7 +72,7 @@ fn the_background_pass_pairs_copies_already_on_disk() {
     assert!(records[0].size.is_some());
 
     // Nothing new on the next pass: no header is read again.
-    let again = pair_files_on_disk(&mut conn, &files, &mut checked, || true).unwrap();
+    let again = pair_files_on_disk(&conn, &files, &mut checked, || true).unwrap();
     assert_eq!(again, PairingReport::default());
     let lights: i64 = conn
         .query_row("SELECT COUNT(*) FROM acquiredimage", [], |row| row.get(0))
@@ -97,7 +97,7 @@ fn a_stopped_pass_reads_no_more_headers() {
 
     let mut checked = HashMap::new();
     let report = pair_files_on_disk(
-        &mut conn,
+        &conn,
         std::slice::from_ref(&calibrated),
         &mut checked,
         || false,
@@ -106,6 +106,6 @@ fn a_stopped_pass_reads_no_more_headers() {
     assert_eq!(report, PairingReport::default());
     assert!(checked.is_empty(), "no header was read");
     // The next pass pairs it.
-    let report = pair_files_on_disk(&mut conn, &[calibrated], &mut checked, || true).unwrap();
+    let report = pair_files_on_disk(&conn, &[calibrated], &mut checked, || true).unwrap();
     assert_eq!(report.paired, 1);
 }

@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use anyhow::Result;
 use psf_guard_core::catalog::{lock_recover, Catalog};
-use psf_guard_core::scheduler_connection::open_scheduler_connection;
 use psf_stacking::directory_tree::DirectoryTree;
 use rusqlite::Connection;
 
@@ -301,19 +300,15 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
             .set_stage(RefreshStage::LoadingProjects);
     }
 
-    // All refresh queries run on a dedicated connection so their (possibly
-    // slow — e.g. a network-mounted sqlite where every transaction pays
-    // lock round-trips) transactions never hold the shared request
-    // connection's mutex. API handlers keep answering while this walks the
-    // database; two readers coexist at the SQLite level.
-    let refresh_conn = open_scheduler_connection(&c.catalog().database_path)
-        .map_err(|e| anyhow::anyhow!("Opening refresh connection: {}", e))?;
-
-    let projects = {
-        let db = psf_stacking::db::Database::new(&refresh_conn);
-        db.get_projects_with_images()
-            .map_err(|e| anyhow::anyhow!("Failed to get projects: {}", e))?
-    };
+    // One short read per query, off the async threads: a network-mounted
+    // catalog makes each slow, and no reader is held between them.
+    let projects = c
+        .catalog()
+        .read(|conn| {
+            psf_stacking::db::projects::with_images(&psf_stacking::db::Database::new(conn))
+                .map_err(|e| anyhow::anyhow!("Failed to get projects: {}", e))
+        })
+        .await?;
 
     {
         let mut cache = c.files().file_check_cache.write().unwrap();
@@ -347,12 +342,19 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
 
         // One query per project; per-target tallies are grouped in memory
         // so the refresh never rescans the whole image table per target.
-        let images = {
-            let db = psf_stacking::db::Database::new(&refresh_conn);
-            db.get_images_by_project_id(project.id).map_err(|e| {
-                anyhow::anyhow!("Failed to get images for project {}: {}", project.id, e)
-            })?
-        };
+        let project_id = project.id;
+        let images = c
+            .catalog()
+            .read(move |conn| {
+                psf_stacking::db::images::by_project(
+                    &psf_stacking::db::Database::new(conn),
+                    project_id,
+                )
+                .map_err(|e| {
+                    anyhow::anyhow!("Failed to get images for project {}: {}", project_id, e)
+                })
+            })
+            .await?;
         if let Some(latest) = images
             .iter()
             .filter_map(|(image, _, _)| image.acquired_date)
@@ -678,6 +680,18 @@ async fn refresh_directory_tree_with_progress<C: CatalogRefresh + ?Sized>(
     }
 
     Ok(tree_result)
+}
+
+/// Rebuild the Library navigation after `change`, which the log names, on a
+/// read of its own. Call it once the change is committed: inside a write it
+/// would wait for that write on a catalog with the rollback journal.
+pub fn refresh_navigation_after<C: FileCatalog + ?Sized>(context: &C, change: &str) {
+    let refreshed = context
+        .catalog()
+        .read_blocking(|conn| context.files().refresh_organization_navigation(conn));
+    if let Err(error) = refreshed {
+        tracing::warn!(db = %context.catalog().id, "{change} succeeded but navigation refresh failed: {error}");
+    }
 }
 
 impl CatalogFiles {

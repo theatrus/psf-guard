@@ -1168,105 +1168,104 @@ pub(super) fn prepare_whole(
     let flat_star_masking = psf_stacking::calibration::flat_star_masking_enabled();
     let scoring = scoring_from_overrides(&request.scoring);
     let requested = request.image_ids.iter().copied().collect::<HashSet<_>>();
-    let (project_images, framing_by_image, mapped_sources, exposure_groups, mosaic, target_comets) = {
-        let conn = ctx.catalog().db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        let db = Database::new(&conn);
-        let exposure_groups = ctx.exposure_groups(&conn, project_id, request.mosaic)?;
-        let mosaic = if request.mosaic {
-            Some(
-                psf_guard_director::mosaic_scope::project_mosaic(&conn, project_id)?.ok_or_else(
-                    || AppError::BadRequest("This project has no mosaic panels".into()),
-                )?,
-            )
-        } else {
-            None
-        };
-        let images = db
-            .get_images_by_project_id(project_id)
-            .map_err(AppError::db)?;
-        if images.is_empty() {
-            return Err(AppError::BadRequest(format!(
-                "Project {project_id} has no images"
-            )));
-        }
-        let found = images
-            .iter()
-            .filter(|(image, _, _)| requested.contains(&image.id))
-            .count();
-        if found != requested.len() {
-            return Err(AppError::BadRequest(
-                "Every requested image must belong to the selected project".into(),
-            ));
-        }
-        if let Some(mosaic) = &mosaic
-            && images.iter().any(|(image, _, _)| {
-                requested.contains(&image.id)
-                    && !mosaic
-                        .panels
+    let (project_images, framing_by_image, mapped_sources, exposure_groups, mosaic, target_comets) =
+        ctx.catalog().read_blocking(|conn| {
+            let db = Database::new(conn);
+            let exposure_groups = ctx.exposure_groups(conn, project_id, request.mosaic)?;
+            let mosaic = if request.mosaic {
+                Some(
+                    psf_guard_director::mosaic_scope::project_mosaic(conn, project_id)?
+                        .ok_or_else(|| {
+                            AppError::BadRequest("This project has no mosaic panels".into())
+                        })?,
+                )
+            } else {
+                None
+            };
+            let images =
+                psf_stacking::db::images::by_project(&db, project_id).map_err(AppError::db)?;
+            if images.is_empty() {
+                return Err(AppError::BadRequest(format!(
+                    "Project {project_id} has no images"
+                )));
+            }
+            let found = images
+                .iter()
+                .filter(|(image, _, _)| requested.contains(&image.id))
+                .count();
+            if found != requested.len() {
+                return Err(AppError::BadRequest(
+                    "Every requested image must belong to the selected project".into(),
+                ));
+            }
+            if let Some(mosaic) = &mosaic
+                && images.iter().any(|(image, _, _)| {
+                    requested.contains(&image.id)
+                        && !mosaic
+                            .panels
+                            .iter()
+                            .any(|panel| panel.target_id == image.target_id)
+                })
+            {
+                return Err(AppError::BadRequest(
+                    "Every mosaic image must belong to a panel".into(),
+                ));
+            }
+            let selected_groups = images
+                .iter()
+                .filter(|(image, _, _)| requested.contains(&image.id))
+                .map(|(image, _, _)| (image.target_id, image.filter_name.clone()))
+                .collect::<HashSet<_>>();
+            let relevant = images
+                .into_iter()
+                .filter(|(image, _, _)| {
+                    selected_groups.contains(&(image.target_id, image.filter_name.clone()))
+                })
+                .collect::<Vec<_>>();
+            let mut resolver = FramingResolver::new(conn).map_err(AppError::db)?;
+            let framing = relevant
+                .iter()
+                .map(|(image, _, _)| {
+                    let expected = resolver.expected_for_grading(conn, image)?;
+                    let planned_rotation = resolver
+                        .expected_framing(conn, image)?
+                        .and_then(|framing| framing.rotation_deg);
+                    Ok((
+                        image.id,
+                        GradingFraming {
+                            expected,
+                            planned_rotation,
+                        },
+                    ))
+                })
+                .collect::<rusqlite::Result<HashMap<_, _>>>()
+                .map_err(AppError::db)?;
+            let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
+                conn,
+                ctx.catalog().image_dir_paths.as_slice(),
+                relevant.iter().map(|(image, _, _)| image),
+            )?;
+            let target_comets = if mosaic.is_some() {
+                HashMap::new()
+            } else {
+                target_comets(
+                    conn,
+                    comets,
+                    relevant
                         .iter()
-                        .any(|panel| panel.target_id == image.target_id)
-            })
-        {
-            return Err(AppError::BadRequest(
-                "Every mosaic image must belong to a panel".into(),
-            ));
-        }
-        let selected_groups = images
-            .iter()
-            .filter(|(image, _, _)| requested.contains(&image.id))
-            .map(|(image, _, _)| (image.target_id, image.filter_name.clone()))
-            .collect::<HashSet<_>>();
-        let relevant = images
-            .into_iter()
-            .filter(|(image, _, _)| {
-                selected_groups.contains(&(image.target_id, image.filter_name.clone()))
-            })
-            .collect::<Vec<_>>();
-        let mut resolver = FramingResolver::new(&conn).map_err(AppError::db)?;
-        let framing = relevant
-            .iter()
-            .map(|(image, _, _)| {
-                let expected = resolver.expected_for_grading(&conn, image)?;
-                let planned_rotation = resolver
-                    .expected_framing(&conn, image)?
-                    .and_then(|framing| framing.rotation_deg);
-                Ok((
-                    image.id,
-                    GradingFraming {
-                        expected,
-                        planned_rotation,
-                    },
-                ))
-            })
-            .collect::<rusqlite::Result<HashMap<_, _>>>()
-            .map_err(AppError::db)?;
-        let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
-            &conn,
-            ctx.catalog().image_dir_paths.as_slice(),
-            relevant.iter().map(|(image, _, _)| image),
-        )?;
-        let target_comets = if mosaic.is_some() {
-            HashMap::new()
-        } else {
-            target_comets(
-                &conn,
-                comets,
-                relevant
-                    .iter()
-                    .map(|(image, _, _)| image.target_id)
-                    .collect::<HashSet<_>>(),
-            )?
-        };
-        (
-            relevant,
-            framing,
-            mapped_sources,
-            exposure_groups,
-            mosaic,
-            target_comets,
-        )
-    };
+                        .map(|(image, _, _)| image.target_id)
+                        .collect::<HashSet<_>>(),
+                )?
+            };
+            Ok::<_, AppError>((
+                relevant,
+                framing,
+                mapped_sources,
+                exposure_groups,
+                mosaic,
+                target_comets,
+            ))
+        })?;
 
     let quality = quality_results(
         ctx,
@@ -1524,16 +1523,13 @@ pub(super) fn prepare_whole(
         let mut uncalibrated: Vec<(i32, String)> = Vec::new();
         if !frames.is_empty() && fingerprinted {
             let directory_tree = ctx.directory_tree().map_err(AppError::db)?;
-            // The shared connection is held only to read the library: the
-            // header reads below go to storage, which a busy server makes
-            // slow, and every other request waits on that connection.
+            // The library is read in one step: the header reads below go to
+            // storage, which a busy server makes slow, and hold no reader.
             if matcher.is_none() {
-                let conn = ctx.catalog().db();
-                let conn = conn.lock().map_err(AppError::db)?;
-                matcher = Some(
-                    psf_stacking::calibration::LightMatcher::load(&conn, exclude_uncalibrated)
-                        .map_err(AppError::db)?,
-                );
+                matcher = Some(ctx.catalog().read_blocking(|conn| {
+                    psf_stacking::calibration::LightMatcher::load(conn, exclude_uncalibrated)
+                        .map_err(AppError::db)
+                })?);
             }
             let matcher = matcher.as_mut().expect("the library was read above");
             let gaps = group_calibration != psf_stacking::calibration::CalibrationMode::Off

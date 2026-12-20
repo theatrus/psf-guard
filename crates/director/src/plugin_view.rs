@@ -177,7 +177,7 @@ pub async fn get<S: Host>(
     let answer = async {
         let service = enabled(&state)?;
         let catalog = state.get_database(&slug).ok_or(Error::Missing)?;
-        let (identity, _) = rig_profile::file_identity(&service, catalog).await?;
+        let identity = rig_profile::file_identity(&service, catalog).await?;
         let instance = service.instance_id;
         let catalogs: Vec<_> = state.all_databases();
         let orbits = super::comet_track::CometOrbits::load(state.astrometry());

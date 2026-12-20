@@ -14,7 +14,7 @@ use psf_guard_core::db_registry::PeerEntry;
 use psf_guard_director_core::priority::Scope;
 use psf_guard_director_meta::preferences::ResolvedScheduling;
 use psf_stacking::ids::DatabaseId;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use std::collections::BTreeSet;
 
 pub fn routes<S: Host>() -> Router<Arc<S>> {
@@ -222,27 +222,21 @@ async fn run<S: Host>(
         .filter(|limit| !defaults.sources.contains_key(limit.field))
         .map(|limit| limit.label)
         .collect();
-    let path = context.catalog().database_path.clone();
+    let catalog = context.catalog().clone();
     let applying = expected.clone();
     // The rig database is read, and written, with nothing of the store held.
     let outcome = tokio::task::spawn_blocking(
         move || -> Result<Result<(Planned, bool), String>, ActivationError> {
             match applying {
                 None => {
-                    let connection = match read_only(&path) {
-                        Ok(connection) => connection,
-                        Err(message) => return Ok(Err(message)),
-                    };
+                    let connection = catalog.reader();
                     Ok(Ok((
                         plan(&connection, &defaults, &follows, &skipped)?,
                         false,
                     )))
                 }
                 Some(expected) => {
-                    let mut connection = match activation::open_rig(&path) {
-                        Ok(connection) => connection,
-                        Err(message) => return Ok(Err(message)),
-                    };
+                    let mut connection = catalog.writer();
                     let tx = match activation::begin_rig(&mut connection) {
                         Ok(tx) => tx,
                         Err(message) => return Ok(Err(message)),
@@ -317,18 +311,6 @@ async fn run<S: Host>(
         push,
         warnings,
     })))
-}
-
-fn read_only(path: &str) -> Result<Connection, String> {
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        std::path::Path::new(path),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|error| format!("Its database could not be read: {error}."))?;
-    connection
-        .busy_timeout(std::time::Duration::from_secs(2))
-        .map_err(|error| format!("Its database could not be read: {error}."))?;
-    Ok(connection)
 }
 
 /// Every project's limits against what it resolves to: a plan's project its

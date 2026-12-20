@@ -53,8 +53,7 @@ fn catalog(temp: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
     )
     .unwrap();
     {
-        let connection = ctx.db();
-        let connection = connection.lock().unwrap();
+        let connection = ctx.writer();
         connection
             .execute_batch(
                 "INSERT INTO project (Id, profileId, name, isMosaic, flatsHandling)

@@ -11,7 +11,7 @@ use axum::{
     http::HeaderMap,
     Json,
 };
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use uuid::Uuid;
 
@@ -23,7 +23,6 @@ use crate::remote_sync::{authenticated_catalog, require_catalog};
 use crate::route_catalog::SyncRouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_stacking::ids::DatabaseId;
 
 fn bad(message: &str) -> AppError {
@@ -464,7 +463,7 @@ pub async fn director_exchange<C: SyncCatalog + ?Sized>(
     results: Vec<AcknowledgeResult>,
 ) -> Result<(usize, usize, Vec<Decision>, Vec<Decision>), AppError> {
     validate_scope(&snapshot.scope, &*ctx)?;
-    database_task(ctx.catalog().database_path.clone(), true, move |conn| {
+    ctx.catalog().write(move |conn| {
         let now = chrono::Utc::now().timestamp();
         let scope = snapshot.scope.clone();
         let received = store_snapshot(conn, &snapshot, now)?;
@@ -486,25 +485,6 @@ pub async fn director_exchange<C: SyncCatalog + ?Sized>(
         }
         Ok((received, acknowledged, decisions, retired))
     }).await
-}
-
-async fn database_task<T: Send + 'static>(
-    database_path: String,
-    write: bool,
-    task: impl FnOnce(&mut Connection) -> Result<T, AppError> + Send + 'static,
-) -> Result<T, AppError> {
-    tokio::task::spawn_blocking(move || {
-        let flags = if write {
-            OpenFlags::SQLITE_OPEN_READ_WRITE
-        } else {
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-        };
-        let mut conn =
-            open_scheduler_connection_with_flags(&database_path, flags).map_err(AppError::db)?;
-        task(&mut conn)
-    })
-    .await
-    .map_err(|_| AppError::InternalError("flat-history database task failed".into()))?
 }
 
 fn audit<S: RemoteSyncHost + ?Sized, T>(
@@ -543,10 +523,10 @@ pub async fn snapshot<S: RemoteSyncHost>(
     let scope = request.scope.clone();
     let result = async {
         validate_scope(&scope, &*ctx)?;
-        let received = database_task(ctx.catalog().database_path.clone(), true, move |conn| {
-            store_snapshot(conn, &request, chrono::Utc::now().timestamp())
-        })
-        .await?;
+        let received = ctx
+            .catalog()
+            .write(move |conn| store_snapshot(conn, &request, chrono::Utc::now().timestamp()))
+            .await?;
         Ok(Json(ApiResponse::success(SnapshotResponse {
             catalog_id: scope.catalog_id.clone(),
             origin_id: scope.origin_id.clone(),
@@ -575,10 +555,10 @@ pub async fn pending<S: RemoteSyncHost>(
     let scope = request.scope.clone();
     let result = async {
         validate_scope(&scope, &*ctx)?;
-        let decisions = database_task(ctx.catalog().database_path.clone(), false, move |conn| {
-            pending_decisions(conn, &request)
-        })
-        .await?;
+        let decisions = ctx
+            .catalog()
+            .read(move |conn| pending_decisions(conn, &request))
+            .await?;
         Ok(Json(ApiResponse::success(PendingResponse {
             catalog_id: scope.catalog_id.clone(),
             origin_id: scope.origin_id.clone(),
@@ -607,10 +587,10 @@ pub async fn acknowledge<S: RemoteSyncHost>(
     let scope = request.scope.clone();
     let result = async {
         validate_scope(&scope, &*ctx)?;
-        let acknowledged = database_task(ctx.catalog().database_path.clone(), true, move |conn| {
-            acknowledge_records(conn, &request, chrono::Utc::now().timestamp())
-        })
-        .await?;
+        let acknowledged = ctx
+            .catalog()
+            .write(move |conn| acknowledge_records(conn, &request, chrono::Utc::now().timestamp()))
+            .await?;
         Ok(Json(ApiResponse::success(AcknowledgeResponse {
             catalog_id: scope.catalog_id.clone(),
             origin_id: scope.origin_id.clone(),
@@ -633,22 +613,21 @@ pub async fn list<S: SchedulerSyncHost>(
     SyncRouteCatalog(ctx): SyncRouteCatalog<S>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ApiResponse<HistoryList>>, AppError> {
-    database_task(ctx.catalog().database_path.clone(), false, move |conn| {
-        list_records(conn, &query)
-    })
-    .await
-    .map(ApiResponse::success)
-    .map(Json)
+    ctx.catalog()
+        .read(move |conn| list_records(conn, &query))
+        .await
+        .map(ApiResponse::success)
+        .map(Json)
 }
 
 pub async fn invalidate<S: SchedulerSyncHost>(
     SyncRouteCatalog(ctx): SyncRouteCatalog<S>,
     Json(request): Json<InvalidateRequest>,
 ) -> Result<Json<ApiResponse<InvalidateResponse>>, AppError> {
-    let invalidated = database_task(ctx.catalog().database_path.clone(), true, move |conn| {
-        invalidate_records(conn, &request, chrono::Utc::now().timestamp())
-    })
-    .await?;
+    let invalidated = ctx
+        .catalog()
+        .write(move |conn| invalidate_records(conn, &request, chrono::Utc::now().timestamp()))
+        .await?;
     Ok(Json(ApiResponse::success(InvalidateResponse {
         invalidated,
     })))

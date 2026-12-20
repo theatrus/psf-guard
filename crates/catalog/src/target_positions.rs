@@ -11,11 +11,11 @@
 
 use axum::{extract::State, http::StatusCode, Json};
 use psf_stacking::ids::TargetId;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::marker::PhantomData;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::host::CatalogHost;
 use crate::target_position::{
@@ -26,9 +26,6 @@ use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::concurrency::Stop;
-
-/// How long a read waits for a writer before it fails.
-const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Where a catalog's target position check or move stands.
 #[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
@@ -351,15 +348,6 @@ fn run<H: CatalogHost>(
     );
 }
 
-fn open_read_only(path: &psf_guard_core::catalog::CatalogKey) -> rusqlite::Result<Connection> {
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(BUSY_TIMEOUT)?;
-    Ok(conn)
-}
-
 /// The targets that have lights, in id order.
 fn targets_with_lights(conn: &Connection) -> rusqlite::Result<Vec<TargetId>> {
     let mut query = conn.prepare(
@@ -413,17 +401,21 @@ fn sort_misplaced(report: &mut TargetPositionsReport) {
     });
 }
 
-/// Measure every target with lights, on a connection of the job's own.
+/// Measure every target with lights, each on a read of its own.
 fn check<H: CatalogHost>(ctx: &dyn StackCatalog, job: &Job<H>, stop: &Stop) -> Result<(), Ended> {
-    let conn = open_read_only(&ctx.catalog().key())?;
-    let targets = targets_with_lights(&conn)?;
+    let targets = ctx
+        .catalog()
+        .read_blocking(|conn| targets_with_lights(conn).map_err(AppError::db))?;
     job.update(|status| status.total = targets.len());
     let mut report = TargetPositionsReport::default();
     for (done, target_id) in targets.into_iter().enumerate() {
         if stop.requested() {
             return Err(Ended::Stopped);
         }
-        if let Some(preview) = measure_one(&conn, ctx, target_id)? {
+        if let Some(preview) = ctx
+            .catalog()
+            .read_blocking(|conn| measure_one(conn, ctx, target_id))?
+        {
             tally(&mut report, preview);
         }
         job.update(|status| status.done = done + 1);
@@ -445,7 +437,6 @@ fn move_targets<H: CatalogHost>(
     stop: &Stop,
     targets: &[TargetMove],
 ) -> Result<(), Ended> {
-    let reader = open_read_only(&ctx.catalog().key())?;
     job.update(|status| status.total = targets.len());
     let run = job.status().run;
     let mut moved = MovedTargets {
@@ -459,7 +450,10 @@ fn move_targets<H: CatalogHost>(
             result = Err(Ended::Stopped);
             break;
         }
-        let current = match measure_one(&reader, ctx, target.target_id) {
+        let current = match ctx
+            .catalog()
+            .read_blocking(|conn| measure_one(conn, ctx, target.target_id))
+        {
             Ok(current) => current,
             Err(error) => {
                 result = Err(error.into());
@@ -479,15 +473,8 @@ fn move_targets<H: CatalogHost>(
         };
         let applied = {
             let _write = state.shutdown().hold("moving a target");
-            let conn = ctx.catalog().db();
-            let conn = match conn.lock() {
-                Ok(conn) => conn,
-                Err(error) => {
-                    result = Err(Ended::Failed(error.to_string()));
-                    break;
-                }
-            };
-            crate::target_position::apply(&conn, current, &request)
+            ctx.catalog()
+                .write_blocking(|conn| crate::target_position::apply(conn, current, &request))
         };
         match applied {
             Ok(Some(MoveOutcome::Moved {

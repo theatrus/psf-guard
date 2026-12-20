@@ -43,7 +43,8 @@ pub async fn analyze_sequence(
 
             let target_ids = match (params.target_id, params.project_id, params.all_projects) {
                 (Some(target_id), None, false) => {
-                    let targets = db.get_targets_by_ids(&[target_id]).map_err(AppError::db)?;
+                    let targets = psf_stacking::db::targets::by_ids(&db, &[target_id])
+                        .map_err(AppError::db)?;
                     if targets.is_empty() {
                         return Err(AppError::BadRequest(format!(
                             "Target {} not found",
@@ -53,7 +54,7 @@ pub async fn analyze_sequence(
                     Some(std::collections::HashSet::from([target_id]))
                 }
                 (None, Some(project_id), false) => Some(
-                    db.get_targets_with_images(project_id)
+                    psf_stacking::db::targets::with_images(&db, project_id)
                         .map_err(AppError::db)?
                         .into_iter()
                         .map(|(target, _, _, _)| target.id)
@@ -73,9 +74,15 @@ pub async fn analyze_sequence(
             let mut images_data = Vec::new();
             let mut expected_by_image = std::collections::HashMap::new();
             let mut planned_rotation_by_image = std::collections::HashMap::new();
-            let all_images = db
-                .query_images_scoped(None, params.project_id, params.target_id, None, 0)
-                .map_err(AppError::db)?;
+            let all_images = psf_stacking::db::images::query_scoped(
+                &db,
+                None,
+                params.project_id,
+                params.target_id,
+                None,
+                0,
+            )
+            .map_err(AppError::db)?;
             for image in all_images.into_iter().filter(|(image, _, _)| {
                 target_ids
                     .as_ref()
@@ -298,20 +305,26 @@ pub async fn get_image_quality(
         .read(move |ctx, conn| {
             let db = Database::new(conn);
 
-            let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
+            let images =
+                psf_stacking::db::images::by_ids(&db, &[image_id]).map_err(AppError::db)?;
             let target_image = images.into_iter().next().ok_or(AppError::NotFound)?;
 
             // Get target name
-            let targets = db
-                .get_targets_by_ids(&[target_image.target_id])
+            let targets = psf_stacking::db::targets::by_ids(&db, &[target_image.target_id])
                 .map_err(AppError::db)?;
             let target = targets.into_iter().next().ok_or(AppError::NotFound)?;
             let target_name = target.name.clone();
 
             // Get all images for the same target + filter
-            let all_images = db
-                .query_images_scoped(None, None, Some(target_image.target_id), None, 0)
-                .map_err(AppError::db)?;
+            let all_images = psf_stacking::db::images::query_scoped(
+                &db,
+                None,
+                None,
+                Some(target_image.target_id),
+                None,
+                0,
+            )
+            .map_err(AppError::db)?;
 
             let filter_images: Vec<_> = all_images
                 .into_iter()

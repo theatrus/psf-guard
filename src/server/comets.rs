@@ -37,8 +37,7 @@ pub async fn get_target_comet(
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
         let catalog = catalog(&state);
-        let conn = ctx.db();
-        let conn = conn.lock().map_err(AppError::db)?;
+        let conn = ctx.catalog.reader();
         Ok::<_, AppError>(target_comet(
             &conn,
             catalog.as_deref().map_err(String::as_str),
@@ -91,14 +90,14 @@ pub async fn set_target_comet(
                 )
             }
         };
-        let conn = ctx.db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        store_mark(&conn, target_id, comet.as_deref())?;
-        Ok::<_, AppError>(target_comet(
-            &conn,
-            catalog.as_deref().map_err(String::as_str),
-            target_id,
-        )?)
+        ctx.catalog.write_blocking(|conn| {
+            store_mark(conn, target_id, comet.as_deref())?;
+            Ok::<_, AppError>(target_comet(
+                conn,
+                catalog.as_deref().map_err(String::as_str),
+                target_id,
+            )?)
+        })
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))??;
@@ -114,14 +113,14 @@ pub async fn forget_target_comet(
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
         let catalog = catalog(&state);
-        let conn = ctx.db();
-        let conn = conn.lock().map_err(AppError::db)?;
-        forget_mark(&conn, target_id)?;
-        Ok::<_, AppError>(target_comet(
-            &conn,
-            catalog.as_deref().map_err(String::as_str),
-            target_id,
-        )?)
+        ctx.catalog.write_blocking(|conn| {
+            forget_mark(conn, target_id)?;
+            Ok::<_, AppError>(target_comet(
+                conn,
+                catalog.as_deref().map_err(String::as_str),
+                target_id,
+            )?)
+        })
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))??;

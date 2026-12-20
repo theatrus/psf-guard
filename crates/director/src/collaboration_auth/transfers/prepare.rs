@@ -21,9 +21,9 @@ pub async fn context<S: Host>(
     let catalog = state
         .get_database(&selection.catalog)
         .ok_or(Error::Missing)?;
-    let path = catalog.catalog().database_path.clone();
+    let reading = catalog.catalog().clone();
     let instance = service.instance_id;
-    let identity = blocking(move || identity_of(instance, &path)).await?;
+    let identity = blocking(move || identity_of(instance, &reading)).await?;
     let (rig, source, import_id, digest) = (
         b.rig_id,
         b.source().map_err(Error::from)?,
@@ -55,11 +55,7 @@ fn rows(
     import: &PreparedImport,
     selection: &Selection,
 ) -> Result<Vec<evidence::SelectedRow>, Failure> {
-    let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.catalog().database_path.as_str(),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .map_err(|_| invalid())?;
+    let conn = catalog.catalog().reader();
     let rows = evidence::selected_rows(&conn, &selection.image_guids)?;
     let links = associations(&conn, import.import_id()).map_err(|_| invalid())?;
     if links.is_empty() {
@@ -161,17 +157,17 @@ pub fn manifest(
     stopping: impl Fn() -> bool,
 ) -> Result<Manifest, Failure> {
     let rows = rows(catalog, import, &request.selection)?;
-    let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.catalog().database_path.as_str(),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .map_err(|_| invalid())?;
-    let library = LibrarySnapshot::load(&conn).map_err(|_| invalid())?;
-    let links = associations(&conn, import.import_id()).map_err(|_| invalid())?;
+    // The catalog is read before the frames, and the reader given back:
+    // the header reads below can be slow on network storage.
+    let (library, links, nights) = {
+        let conn = catalog.catalog().reader();
+        let library = LibrarySnapshot::load(&conn).map_err(|_| invalid())?;
+        let links = associations(&conn, import.import_id()).map_err(|_| invalid())?;
+        (library, links, calibration::Nights::load(&conn))
+    };
     let tree = catalog
         .get_directory_tree()
         .map_err(|_| held("Image folders are unavailable"))?;
-    let nights = calibration::Nights::load(&conn);
     let mut associations = Vec::new();
     let mut calibration_sets = BTreeMap::new();
     let mut files = BTreeMap::new();
@@ -217,8 +213,9 @@ pub fn manifest(
             ));
         }
         let selected = library.select(&light);
-        let gap = calibration::calibration_gap(&conn, &light, &selected, &nights)
-            .map_err(|_| invalid())?;
+        let gap =
+            calibration::calibration_gap(&catalog.catalog().reader(), &light, &selected, &nights)
+                .map_err(|_| invalid())?;
         if request.output.is_none() && gap.is_some() && calibration::exclude_uncalibrated_enabled()
         {
             return Err(held(
@@ -354,17 +351,14 @@ pub fn source_versions(
     catalog: &dyn Catalog,
     selection: &Selection,
 ) -> Result<BTreeMap<Uuid, String>, Failure> {
-    let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.catalog().database_path.as_str(),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .map_err(|_| invalid())?;
     let mut versions = BTreeMap::new();
     for ids in selection
         .image_guids
         .chunks(psf_guard_director_interop::collaboration::MAX_REPORT_FRAMES)
     {
-        for (guid, (image, target, _)) in evidence::selected_rows(&conn, ids)? {
+        // Each chunk's rows in one read; the file stamps hold no reader.
+        let rows = evidence::selected_rows(&catalog.catalog().reader(), ids)?;
+        for (guid, (image, target, _)) in rows {
             if let Ok(source) =
                 evidence::saved_path(catalog, &image, &target).and_then(|path| stamp(&path))
             {

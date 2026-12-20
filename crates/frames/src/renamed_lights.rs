@@ -1017,13 +1017,24 @@ pub fn repair_database(
     protected: &BTreeSet<String>,
 ) -> Result<RepairOutcome> {
     let mut conn = crate::ts_guids::open_existing(path, true)?;
+    repair_on(&mut conn, path, finder, protected)
+}
+
+/// [`repair_database`] on `conn`, a connection to the file at `path` that
+/// can write, such as the server's writer.
+pub fn repair_on(
+    conn: &mut rusqlite::Connection,
+    path: &std::path::Path,
+    finder: &FileFinder,
+    protected: &BTreeSet<String>,
+) -> Result<RepairOutcome> {
     if conn.is_readonly(rusqlite::MAIN_DB)? {
         anyhow::bail!(
             "{} is read only here; nothing was copied or changed",
             path.display()
         );
     }
-    let report = plan(&conn, finder, protected)?;
+    let report = plan(conn, finder, protected)?;
     if report.pairs.is_empty() {
         return Ok(RepairOutcome {
             outcome: MergeOutcome {
@@ -1034,7 +1045,7 @@ pub fn repair_database(
         });
     }
     let backup = crate::ts_guids::backup_beside_as(path, "renamed-merge")?;
-    let outcome = merge(&mut conn, finder, protected)?;
+    let outcome = merge(conn, finder, protected)?;
     Ok(RepairOutcome {
         outcome,
         backup: Some(backup),

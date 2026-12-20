@@ -21,6 +21,8 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use psf_stacking::catalog_access::{CatalogAccess, CatalogSteps};
+
 /// The tables Target Scheduler's migration 22 gave a `guid` column.
 pub const GUID_TABLES: [&str; 6] = [
     "project",
@@ -78,9 +80,8 @@ pub fn total_missing(gaps: &[GuidGap]) -> u64 {
 /// how many each table got. Rows that already have a GUID are not touched.
 /// The transaction takes its write lock up front, so a writer already at
 /// work (N.I.N.A., a refresh) is waited for rather than failed against.
-pub fn fill_missing_guids(conn: &mut Connection) -> Result<Vec<GuidGap>> {
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
+pub fn fill_missing_guids(conn: &Connection) -> Result<Vec<GuidGap>> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
         .context("start the GUID fill")?;
     let mut filled = Vec::new();
     for table in GUID_TABLES {
@@ -129,13 +130,6 @@ pub fn open_existing(path: &Path, writable: bool) -> Result<Connection> {
         .with_context(|| format!("open {}", path.display()))?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     Ok(conn)
-}
-
-/// Whether this process can write the database file.
-pub fn is_writable(path: &Path) -> bool {
-    open_existing(path, true)
-        .and_then(|conn| Ok(!conn.is_readonly(rusqlite::MAIN_DB)?))
-        .unwrap_or(false)
 }
 
 /// Copy the database beside itself through SQLite's online backup, so a
@@ -203,25 +197,25 @@ pub struct FillOutcome {
     pub backup: Option<PathBuf>,
 }
 
-/// The whole repair on a database file: refuse a file this process cannot
-/// write before copying anything, copy it, then fill. Runs on its own
-/// connections, so a server's shared connection stays free meanwhile.
-pub fn fill_database(path: &Path) -> Result<FillOutcome> {
-    let mut conn = open_existing(path, true)?;
-    if conn.is_readonly(rusqlite::MAIN_DB)? {
+/// The whole repair on the catalog at `path`: refuse a catalog this process
+/// cannot write before copying anything, copy the file, then fill. The
+/// copy reads the file on a connection of its own, so `access` is free
+/// while it runs, which can take minutes over a network.
+pub fn fill(access: &dyn CatalogAccess, path: &Path) -> Result<FillOutcome> {
+    if access.is_read_only() {
         anyhow::bail!(
             "{} is read only here; nothing was copied or changed",
             path.display()
         );
     }
-    if total_missing(&missing_guids(&conn)?) == 0 {
+    if total_missing(&access.read_step(missing_guids)?) == 0 {
         return Ok(FillOutcome {
             filled: Vec::new(),
             backup: None,
         });
     }
     let backup = backup_beside(path)?;
-    let filled = fill_missing_guids(&mut conn)?;
+    let filled = access.write_step(fill_missing_guids)?;
     Ok(FillOutcome {
         filled,
         backup: Some(backup),
@@ -260,8 +254,8 @@ mod tests {
 
     #[test]
     fn fills_only_empty_rows_with_distinct_lowercase_guids() {
-        let mut conn = catalog();
-        let filled = fill_missing_guids(&mut conn).unwrap();
+        let conn = catalog();
+        let filled = fill_missing_guids(&conn).unwrap();
         assert_eq!(total_missing(&filled), 5);
         assert_eq!(total_missing(&missing_guids(&conn).unwrap()), 0);
         let kept: String = conn
@@ -283,16 +277,16 @@ mod tests {
             .iter()
             .all(|guid| uuid::Uuid::parse_str(guid).is_ok() && guid == &guid.to_lowercase()));
         // A second run finds nothing to do.
-        assert_eq!(total_missing(&fill_missing_guids(&mut conn).unwrap()), 0);
+        assert_eq!(total_missing(&fill_missing_guids(&conn).unwrap()), 0);
     }
 
     #[test]
     fn leaves_a_database_from_before_schema_22_alone() {
-        let mut conn = Connection::open_in_memory().unwrap();
+        let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE project (Id INTEGER PRIMARY KEY, name TEXT);")
             .unwrap();
         assert!(missing_guids(&conn).unwrap().is_empty());
-        assert!(fill_missing_guids(&mut conn).unwrap().is_empty());
+        assert!(fill_missing_guids(&conn).unwrap().is_empty());
     }
 
     #[test]
@@ -330,11 +324,12 @@ mod tests {
             .unwrap()
             .flatten()
             .all(|entry| !entry.file_name().to_string_lossy().ends_with(".partial")));
-        let outcome = fill_database(&path).unwrap();
+        let fill_now = || fill(&open_existing(&path, true).unwrap(), &path);
+        let outcome = fill_now().unwrap();
         assert_eq!(total_missing(&outcome.filled), 1);
         assert!(outcome.backup.is_some());
         // Nothing left: no copy, nothing filled.
-        let again = fill_database(&path).unwrap();
+        let again = fill_now().unwrap();
         assert!(again.backup.is_none() && again.filled.is_empty());
     }
 
@@ -343,8 +338,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("nope.sqlite");
         assert!(open_existing(&missing, false).is_err());
-        assert!(fill_database(&missing).is_err());
+        assert!(open_existing(&missing, true).is_err());
         assert!(!missing.exists());
-        assert!(!is_writable(&missing));
     }
 }

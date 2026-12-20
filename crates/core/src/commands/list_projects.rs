@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 pub fn list_projects(conn: &Connection) -> Result<()> {
     let db = Database::new(conn);
-    let projects = db.get_all_projects()?;
+    let projects = psf_stacking::db::projects::all(&db)?;
 
     println!(
         "{:<10} {:<30} {:<20} {:<40}",

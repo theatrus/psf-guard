@@ -2,8 +2,8 @@
 
 This record describes how the server, its jobs and the CLI open and use a
 catalog's SQLite file. It is item 15 of the
-[next work](next-work.md#how-the-server-reaches-a-database). Steps 1 and 2
-of the [order of work](#order-of-work) are built; steps 3 and 4 are not.
+[next work](next-work.md#how-the-server-reaches-a-database). All four
+steps of the [order of work](#order-of-work) are built.
 
 ## Who opens a catalog
 
@@ -27,9 +27,9 @@ A deprecated direct registration is opened the same way as any catalog, as
 it has been since #1076. When direct access is removed, nothing in this
 design changes.
 
-## How it works today
+## How it worked before the store
 
-Measured on 2026-12-20:
+Measured on 2026-12-20, before step 1:
 
 - Each catalog has one long-lived connection behind a `Mutex`
   (`CatalogConnection`, reached through `Catalog::db()`). Every request
@@ -159,7 +159,7 @@ behind the same handles.
 
 Each step is one pull request, and each leaves the server working.
 
-Steps 1 and 2 are built. A rollback-journal catalog's read-write lock is
+All four steps are built. A rollback-journal catalog's read-write lock is
 `parking_lot::RwLock`, so a read that arrives while a write waits goes
 after the write on every platform.
 
@@ -172,7 +172,9 @@ after the write on every platform.
 4. Split `psf_stacking::db::Database` by subject, then move each domain's SQL
    behind the handles.
 
-Remove `Catalog::db()` after step 3. `with_db` is gone.
+`Catalog::db()` and `with_db` are gone. See
+[What step 3 built](#what-step-3-built) and
+[What step 4 built](#what-step-4-built).
 
 The exposure groups cache compares revisions from SQLite's `data_version`
 and `total_changes`, which SQLite counts on each connection. With readers,
@@ -183,6 +185,91 @@ A file renamed over a catalog that keeps write-ahead logging is read
 through the old file's `-wal` and `-shm`, which stay beside it. This
 happened with the single writer too, and needs its own fix: close every
 connection to the old file before opening the new one.
+
+## What step 3 built
+
+Every job and route, the Director and sync reach a registered catalog
+through its store. Code that runs on a blocking thread uses these:
+
+| Function | Gives | Use |
+|---|---|---|
+| `Catalog::reader()` | a guard on a read-only connection | several reads that share one view |
+| `Catalog::try_reader()` | the guard, or `None` when every reader is in use or a write holds the gate | a status line that polls, such as the job line or Live |
+| `Catalog::writer()` | a guard on the writer | a write that runs in its own transaction, or several catalogs written in one apply |
+| `read_blocking(f)`, `write_blocking(f)` | runs `f` on a reader or the writer | one short step |
+
+`Catalog::is_read_only()` reports whether the file opened read-only, so a
+write can be refused before it starts.
+
+Code shared with the CLI takes `&dyn CatalogAccess` from
+`psf_stacking::catalog_access`. The server passes the catalog; the CLI and
+tests pass a `Connection`. `CatalogSteps` adds `read_step` and `write_step`,
+which run a closure on a reader or the writer.
+
+Rules for this code:
+
+- **Read first, then do the slow work.** Header reads, folder scans, file
+  copies and hashing run with no guard held. A calibration report, an
+  export plan, an AstroBin export, a remote upload, mosaic measuring and a
+  transfer manifest each read the rows they need in one step, then work
+  on files. On the rollback journal a held reader keeps the gate shared,
+  so a reader held across slow work makes every write wait.
+- **Write in short steps.** Each write runs in its own transaction on the
+  writer and ends before the next file is read.
+- **Nesting.** A write inside a write panics, because the writer's mutex is
+  already held on that thread. A read inside a write runs without taking
+  the gate again. A read inside a read opens one more reader for the inner
+  read, so it never waits on its own thread.
+- **Busy timeout.** Code does not change the busy timeout on a pooled
+  connection, because the change would outlive the guard. Plan activation
+  shortens the writer's timeout while it runs in the background, and
+  restores it when its `RigConnection` drops.
+
+Activation holds every planned catalog's writer until all of them commit,
+so the digests it records agree. It takes the transfer lock first, which
+also serializes sync applies, so two activations never wait on each other's
+writers.
+
+A sync holds one side as `SyncSide`: a registered catalog's reader (the
+source) or writer (the destination), or a file it opened itself, such as
+Target Scheduler's own file or a peer's snapshot. The run holds them for
+its whole transaction, so the fingerprint a preview recorded and the rows
+it applies come from one view. A Target Scheduler sync takes the writer
+only around the sync itself. Reading the deletion rules before it and
+forgetting deleted projects after it reach the catalog from other
+threads, and on the rollback journal a held writer would make those
+reads wait for this thread. A bundle is exported on one reader. A
+received bundle borrows any table definitions it lacks from the
+destination catalog's reader. The guards take off a stop's progress
+handler when they are dropped, so it never stays on a pooled connection.
+
+These open their own connection: Target Scheduler's file for a rig in step
+with it (take values, Target Scheduler levers and Target Scheduler sync),
+the copy that activation plans on when the catalog cannot be written,
+backup copies (including a transfer preview's copy of its source), the
+Director's own store, a catalog the server has not opened, and the CLI.
+
+## What step 4 built
+
+`psf_stacking::db::Database` is now a small handle: a connection and the
+optional Target Scheduler columns it has (`SchemaCapabilities`), with only
+`new` and `with_transaction`. Its queries are free functions that take the
+handle, in one module per subject:
+
+| Module | Queries |
+|---|---|
+| `db::projects` | projects for the Library and navigation, finding one by name, renaming and merging |
+| `db::targets` | targets with their frames and statistics, renaming, the Target Scheduler fields PSF Guard edits |
+| `db::images` | frames by project, by id or by a query, and changes to their metadata |
+| `db::grades` | setting and resetting `gradingStatus` and its reject reason |
+| `db::stats` | the Overview's counts, captured and desired |
+
+The proposal's typed handles are the store's guards. A `CatalogReader`
+gives a read-only connection, so a write in a read fails. A
+`CatalogWriter` gives the one writer. The calibration, quality, frames,
+sync and Director crates keep the SQL for their own tables in their own
+modules, and each function takes a connection from one of these guards,
+or a `&dyn CatalogAccess` where the CLI shares the code.
 
 ## How to check it
 

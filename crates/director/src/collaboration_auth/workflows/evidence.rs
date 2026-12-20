@@ -239,9 +239,9 @@ pub async fn candidates<S: Host>(
     observing_night: Option<&str>,
 ) -> Result<Value, Failure> {
     let catalog = state.get_database(slug).ok_or(Error::Missing)?;
-    let path = catalog.catalog().database_path.clone();
+    let reading = catalog.catalog().clone();
     let instance = service.instance_id;
-    let identity = blocking(move || identity_of(instance, &path)).await?;
+    let identity = blocking(move || identity_of(instance, &reading)).await?;
     let source = b.source().map_err(Error::from)?;
     let rig = b.rig_id;
     let import = service
@@ -260,8 +260,7 @@ pub async fn candidates<S: Host>(
         .await?;
     let (start, end) = night_bounds(observing_night.unwrap_or(import.night()))?;
     blocking(move||{
-        let conn=psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(catalog.catalog().database_path.as_str(),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_|held())?;
-        conn.busy_timeout(Duration::from_secs(2)).map_err(|_|held())?;
+        let conn = catalog.catalog().reader();
         let links=associations(&conn,import_id).map_err(|_|held())?;
         let tail=if links.is_empty() { "JOIN target t ON t.Id=ai.targetId WHERE ai.gradingStatus=1 AND ai.guid IS NOT NULL AND ai.acquireddate>=?1 AND ai.acquireddate<?2 ORDER BY ai.acquireddate,ai.Id LIMIT 4097" }
             else { "JOIN target t ON t.Id=ai.targetId WHERE ai.gradingStatus=1 AND ai.guid IS NOT NULL AND ai.acquireddate>=?1 AND ai.acquireddate<?2 AND EXISTS(SELECT 1 FROM psf_guard_collaboration_plan p WHERE p.import_id=?3 AND p.target_guid=t.guid COLLATE NOCASE) ORDER BY ai.acquireddate,ai.Id LIMIT 4097" };
@@ -324,8 +323,8 @@ pub async fn review<S: Host>(
         .get_database(&selection.catalog)
         .ok_or(Error::Missing)?;
     let instance = service.instance_id;
-    let path = catalog.catalog().database_path.clone();
-    let identity = blocking(move || identity_of(instance, &path)).await?;
+    let reading = catalog.catalog().clone();
+    let identity = blocking(move || identity_of(instance, &reading)).await?;
     let import_id = selection.import_id;
     let rig = b.rig_id;
     let source = b.source().map_err(Error::from)?;
@@ -414,13 +413,7 @@ pub fn frames(
     import: &PreparedImport,
     selection: &Selection,
 ) -> Result<CatalogFrames, Failure> {
-    let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        catalog.catalog().database_path.as_str(),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .map_err(|_| held())?;
-    conn.busy_timeout(Duration::from_secs(2))
-        .map_err(|_| held())?;
+    let conn = catalog.catalog().reader();
     let links = associations(&conn, import.import_id()).map_err(|_| held())?;
     let rows = selected_rows(&conn, &selection.image_guids)?;
     drop(conn);

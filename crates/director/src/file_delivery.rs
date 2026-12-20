@@ -521,11 +521,7 @@ pub async fn retry_pending<S: Host>(state: &Arc<S>, slug: &DatabaseId) -> anyhow
         return Ok(());
     };
     let endpoint = format!("ts:{slug}");
-    let catalog = identity_of(
-        service.instance_id,
-        context.catalog().database_path.as_str(),
-    )
-    .id;
+    let catalog = identity_of(service.instance_id, context.catalog()).id;
     let pending = service
         .clone()
         .query(move |store| {

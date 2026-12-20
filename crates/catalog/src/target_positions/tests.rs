@@ -5,6 +5,7 @@ use psf_guard_stack_preview::test_host::TestCatalog;
 use psf_stacking::ids::{ImageId, TargetId};
 use rusqlite::params;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Where the misplaced target's frames solve, and where it is stored.
 const FRAMES: SkyPosition = SkyPosition {

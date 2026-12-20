@@ -33,7 +33,7 @@ pub fn update_grade(
     }
 
     // Update the grading status
-    db.update_grading_status(image_id, status, reason.as_deref())?;
+    psf_stacking::db::grades::set(&db, image_id, status, reason.as_deref())?;
 
     println!(
         "Successfully updated image {} to status: {}",

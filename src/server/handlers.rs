@@ -29,7 +29,6 @@ use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_catalog::api::*;
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_sync::scheduler_sync::*;
 use psf_stacking::db::Database;
 

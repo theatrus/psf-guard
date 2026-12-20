@@ -261,24 +261,17 @@ fn merge_rig_views(
 /// The N.I.N.A. profiles each open catalog's frames record, as (database
 /// name, profile id, frames). A catalog that cannot be read lists none.
 async fn catalog_profiles(state: &Arc<AppState>) -> Vec<(String, String, usize)> {
-    let catalogs: Vec<(String, String)> = state
+    let catalogs: Vec<(String, psf_guard_core::catalog::Catalog)> = state
         .all_databases()
         .iter()
-        .map(|ctx| (ctx.name.clone(), ctx.database_path.clone()))
+        .map(|ctx| (ctx.name.clone(), ctx.catalog.clone()))
         .collect();
     tokio::task::spawn_blocking(move || {
         let mut listed = Vec::new();
-        for (name, path) in catalogs {
-            let Ok(conn) =
-                psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-                    &path,
-                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-                        | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-                )
-            else {
-                continue;
-            };
-            let rows = conn
+        for (name, catalog) in catalogs {
+            let path = &catalog.database_path;
+            let rows = catalog
+                .reader()
                 .prepare(
                     "SELECT profileId, COUNT(*) FROM acquiredimage \
                      WHERE profileId IS NOT NULL AND profileId <> '' GROUP BY profileId",

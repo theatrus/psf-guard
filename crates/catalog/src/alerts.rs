@@ -265,15 +265,8 @@ struct CatalogMark {
     plans: (i64, i64, i64),
 }
 
-fn open_read_only(ctx: &dyn StackedCatalog) -> rusqlite::Result<rusqlite::Connection> {
-    psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        &ctx.catalog().database_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-}
-
 fn catalog_mark(ctx: &dyn StackedCatalog) -> Option<CatalogMark> {
-    let conn = open_read_only(ctx).ok()?;
+    let conn = ctx.catalog().reader();
     let frames = conn
         .query_row(
             "SELECT COUNT(*), COALESCE(MAX(Id), 0), COALESCE(MAX(acquireddate), 0),
@@ -374,7 +367,7 @@ fn check_catalog(
     now: i64,
     looked: Looked<'_>,
 ) -> anyhow::Result<Vec<Alert>> {
-    let conn = open_read_only(ctx)?;
+    let conn = ctx.catalog().reader();
     let mut alerts = Vec::new();
     if !settings.frames_turning_bad.on {
         memory.bad.clear();
@@ -433,8 +426,7 @@ fn check_frames(
     let db = Database::new(conn);
     let mut alerts = Vec::new();
     for (project_id, targets) in targets_by_project {
-        let images: Vec<_> = db
-            .get_images_by_project_id(project_id)?
+        let images: Vec<_> = psf_stacking::db::images::by_project(&db, project_id)?
             .into_iter()
             .filter(|(image, _, _)| targets.contains(&image.target_id))
             .collect();

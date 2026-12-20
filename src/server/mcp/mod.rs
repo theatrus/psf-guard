@@ -2306,7 +2306,7 @@ async fn capture_times(
         let db = psf_stacking::db::Database::new(conn);
         let mut captures = std::collections::HashMap::new();
         for chunk in ids.chunks(500) {
-            for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {
+            for image in psf_stacking::db::images::by_ids(&db, chunk).map_err(AppError::db)? {
                 captures.insert(
                     image.id,
                     stacks::Capture {

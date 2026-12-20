@@ -47,8 +47,7 @@ pub async fn start_spatial_scan<H: CatalogHost>(
         let found = ctx
             .catalog()
             .read(move |conn| {
-                Database::new(conn)
-                    .get_targets_by_ids(&[target_id])
+                psf_stacking::db::targets::by_ids(&Database::new(conn), &[target_id])
                     .map_err(AppError::db)
             })
             .await?;
@@ -84,9 +83,15 @@ pub async fn get_spatial_scan_progress<H: CatalogHost>(
         let images = ctx
             .catalog()
             .read(move |conn| {
-                Database::new(conn)
-                    .query_images_scoped(None, None, Some(target_id), None, 0)
-                    .map_err(AppError::db)
+                psf_stacking::db::images::query_scoped(
+                    &Database::new(conn),
+                    None,
+                    None,
+                    Some(target_id),
+                    None,
+                    0,
+                )
+                .map_err(AppError::db)
             })
             .await?;
         let mut total_frames = 0usize;

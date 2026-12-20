@@ -40,6 +40,7 @@
 //! reads them for frames imported before, as the server's frame-sites job.
 
 use super::rules::{rules_for_rig, LightNightSplit};
+use crate::catalog_access::{CatalogAccess, CatalogSteps};
 use crate::frame_headers::{parse_fits_datetime, FrameMeta};
 use crate::ts_schema::table_exists;
 use anyhow::Result;
@@ -1013,25 +1014,24 @@ pub fn away_frames_due(conn: &Connection) -> bool {
 /// keeping what earlier chunks committed. A write lands only on a row an
 /// import has not rewritten since it was read.
 pub fn backfill_frame_sites(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     hooks: SiteBackfill<'_>,
 ) -> Result<SiteBackfillOutcome> {
-    backfill_with(conn, hooks, SITE_FLUSH_EVERY)
+    backfill_with(access, hooks, SITE_FLUSH_EVERY)
 }
 
-fn backfill_with(
-    conn: &Connection,
-    hooks: SiteBackfill<'_>,
-    flush_every: Duration,
-) -> Result<SiteBackfillOutcome> {
+/// The frames whose site is still to be read: id, rig, file, capture time
+/// and whether it was never read. `None` when the catalog keeps no sites.
+type PendingSites = Vec<(i64, String, String, Option<i64>, bool)>;
+
+fn pending_sites(conn: &Connection, now: i64) -> Result<Option<PendingSites>> {
     if !super::schema_exists(conn)
         || !table_exists(conn, "psf_guard_rig_site")
         || !frame_columns_exist(conn)
     {
-        return Ok(SiteBackfillOutcome::default());
+        return Ok(None);
     }
-    let now = chrono::Utc::now().timestamp();
-    let pending: Vec<(i64, String, String, Option<i64>, bool)> = conn
+    let pending = conn
         .prepare(
             "SELECT id, rig_uuid, source_path, captured_at, site_read_at IS NULL
              FROM psf_guard_calibration_frame
@@ -1048,6 +1048,18 @@ fn backfill_with(
             ))
         })?
         .collect::<rusqlite::Result<_>>()?;
+    Ok(Some(pending))
+}
+
+fn backfill_with(
+    access: &dyn CatalogAccess,
+    hooks: SiteBackfill<'_>,
+    flush_every: Duration,
+) -> Result<SiteBackfillOutcome> {
+    let now = chrono::Utc::now().timestamp();
+    let Some(pending) = access.read_step(|conn| pending_sites(conn, now))? else {
+        return Ok(SiteBackfillOutcome::default());
+    };
     let mut outcome = SiteBackfillOutcome {
         pending: pending.len(),
         ..Default::default()
@@ -1090,14 +1102,14 @@ fn backfill_with(
         let writes: Vec<ReadFrame> = std::mem::take(&mut held).into_iter().chain(read).collect();
         let mut tries = 0;
         let chunk_placed = loop {
-            match write_chunk(conn, &writes, now) {
+            match access.write_step(|conn| Ok(write_chunk(conn, &writes, now)?)) {
                 Ok(chunk_placed) => break Some(chunk_placed),
                 Err(error) if is_busy(&error) && tries + 1 < COMMIT_TRIES => {
                     std::thread::sleep(COMMIT_WAIT * 2u32.pow(tries));
                     tries += 1;
                 }
                 Err(error) => {
-                    outcome.error = Some(format!("{error}"));
+                    outcome.error = Some(format!("{error:#}"));
                     break None;
                 }
             }
@@ -1132,11 +1144,11 @@ fn backfill_with(
         } else {
             // Only frames already marked away, still unreadable: most
             // likely deleted. They wait another week.
-            match write_chunk(conn, &held, now) {
+            match access.write_step(|conn| Ok(write_chunk(conn, &held, now)?)) {
                 Ok(_) => outcome.unreadable += held.len(),
                 Err(error) => {
                     outcome.done = 0;
-                    outcome.error = Some(format!("{error}"));
+                    outcome.error = Some(format!("{error:#}"));
                 }
             }
         }
@@ -1149,10 +1161,12 @@ fn backfill_with(
     Ok(outcome)
 }
 
-fn is_busy(error: &rusqlite::Error) -> bool {
+/// Whether a step failed because another connection held the catalog. With
+/// the server's one writer that is another process, such as a backup.
+fn is_busy(error: &anyhow::Error) -> bool {
     matches!(
-        error,
-        rusqlite::Error::SqliteFailure(failure, _)
+        error.downcast_ref::<rusqlite::Error>(),
+        Some(rusqlite::Error::SqliteFailure(failure, _))
             if matches!(
                 failure.code,
                 rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
@@ -1533,7 +1547,7 @@ mod tests {
         scope: super::super::flat_groups::job::Scope,
     ) -> super::super::flat_groups::job::PassOutcome {
         super::super::flat_groups::job::run(super::super::flat_groups::job::Pass {
-            conn,
+            access: conn,
             dir,
             scope,
             keep_going: &|| true,

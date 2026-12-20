@@ -706,14 +706,7 @@ async fn seed_recipes(
     }
     let catalog_id = catalog.catalog().id.clone();
     let templates = blocking(move || {
-        let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            catalog.catalog().database_path.as_str(),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .map_err(StoreError::from)
-        .map_err(Error::from)?;
-        conn.busy_timeout(Duration::from_secs(2))
-            .map_err(StoreError::from)?;
+        let conn = catalog.catalog().reader();
         // The rig's own N.I.N.A. profile: another profile's template of the
         // same filter is not this rig's to shoot with.
         plan::rig_templates(&conn, &catalog_id).map(|(templates, _)| templates)

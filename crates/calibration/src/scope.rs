@@ -34,7 +34,7 @@ use psf_stacking::concurrency::{ComputePool, Priority};
 use psf_stacking::frame_headers::FrameMeta;
 use psf_stacking::ids::{ImageId, ProjectId};
 use rayon::prelude::*;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::marker::PhantomData;
@@ -151,8 +151,9 @@ impl<H: CalibrationHost> CatalogWork for ScopeWork<H> {
     ) {
         match item {
             Item::Refresh(project, ctx) => {
-                let outcome = read_only(&ctx.catalog().key())
-                    .and_then(|conn| revision(&conn, job, &ctx, project))
+                let outcome = ctx
+                    .catalog()
+                    .read_blocking(|conn| revision(conn, job, &ctx, project))
                     .and_then(|revision| work_out(state, job, &ctx, project, revision));
                 if let Err(error) = outcome {
                     tracing::warn!("Could not work out project {project}'s calibration: {error:#}");
@@ -212,15 +213,6 @@ fn working_lock<H: CalibrationHost>(job: &Job<H>, project: ProjectId) -> Arc<Mut
     // Locks no one holds or waits for go, so the map stays small.
     queue.working.retain(|_, lock| Arc::strong_count(lock) > 1);
     Arc::clone(queue.working.entry(project).or_default())
-}
-
-fn read_only(path: &psf_guard_core::catalog::CatalogKey) -> anyhow::Result<Connection> {
-    Ok(
-        psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-        )?,
-    )
 }
 
 fn read_count<H: CalibrationHost>(job: &Job<H>, project: ProjectId) -> usize {
@@ -401,12 +393,12 @@ fn work_out<H: CalibrationHost>(
     {
         return Ok(scope);
     }
-    let conn = read_only(&ctx.catalog().key())?;
     let tree = ctx.directory_tree()?;
-    // Lights' nights as Images names them, at the server's setting.
-    let nights = psf_stacking::calibration::LightNights::load(&conn, None);
-    let (lights, missing) =
-        psf_stacking::calibration::project_lights(&conn, project, &tree, &nights)?;
+    let (lights, missing) = ctx.catalog().read_blocking(|conn| {
+        // Lights' nights as Images names them, at the server's setting.
+        let nights = psf_stacking::calibration::LightNights::load(conn, None);
+        psf_stacking::calibration::project_lights(conn, project, &tree, &nights)
+    })?;
     let headers = crate::health::kept_headers(&ctx.catalog().cache_dir_path, project);
     let read = job.queue().read.get(&project).cloned().unwrap_or_default();
     let (metas, unread, wanted) = light_headers(&lights, &headers, &read);
@@ -414,7 +406,9 @@ fn work_out<H: CalibrationHost>(
     if !wanted.is_empty() {
         start_reading(state, &ctx.catalog().key(), project, wanted);
     }
-    let mut scope = project_scope::project_scope(&conn, project, &metas, missing + unread)?;
+    let mut scope = ctx.catalog().read_blocking(|conn| {
+        project_scope::project_scope(conn, project, &metas, missing + unread)
+    })?;
     scope.pending = pending;
     scope.revision = revision.clone();
     let scope = Arc::new(scope);
@@ -445,9 +439,9 @@ pub fn scope_of<H: CalibrationHost>(
     project: ProjectId,
 ) -> anyhow::Result<Arc<ProjectScope>> {
     let job = job(&**state, &ctx.catalog().key());
-    let conn = read_only(&ctx.catalog().key())?;
-    let revision = revision(&conn, &job, ctx, project)?;
-    drop(conn);
+    let revision = ctx
+        .catalog()
+        .read_blocking(|conn| revision(conn, &job, ctx, project))?;
     match kept(&job, project) {
         Some((kept_revision, scope)) if kept_revision == revision => {
             // Still waiting on headers: keep their read going, or start it

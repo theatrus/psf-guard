@@ -308,7 +308,7 @@ pub fn resolve_mapped_remote_image_with<C: FileCatalog + ?Sized>(
     canonical_roots: &[PathBuf],
     hash_file: impl FnOnce(&FsPath) -> Result<String, AppError>,
 ) -> Result<Option<PathBuf>, AppError> {
-    use psf_guard_sync::remote_upload::{resolve_mapped_light_file, MappedLightFile};
+    use psf_guard_frames::remote_mappings::{resolve_mapped_light_file, MappedLightFile};
 
     let mapping = ctx
         .catalog()

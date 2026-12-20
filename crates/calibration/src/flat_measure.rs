@@ -38,13 +38,14 @@ use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use psf_guard_core::job_text::{joined, plural};
 use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
+use psf_guard_stack_preview::host::StackCatalogs;
 use psf_stacking::calibration::flat_groups::{
     self,
     job::{PassOutcome, Progress, Rigs, Scope, Workers},
 };
 use psf_stacking::calibration::rules::RuleBook;
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -80,9 +81,6 @@ const POLL: Duration = Duration::from_millis(250);
 
 /// The longest nap of the runner while it waits for a retry.
 const NAP_MAX: Duration = Duration::from_secs(1);
-
-/// How long a pass waits for the catalog's write lock.
-const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The retry key for work on every rig.
 const EVERY_RIG: &str = "*";
@@ -650,16 +648,24 @@ fn run_with<H: CalibrationHost>(
     dir: &Path,
     find_light: &dyn Fn(&str) -> Option<PathBuf>,
 ) -> anyhow::Result<PassOutcome> {
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(BUSY_TIMEOUT)?;
-    if conn.is_readonly(rusqlite::MAIN_DB)? || !flat_groups::store::tables_exist(&conn) {
+    // A catalog closed since the job was queued has nothing to measure.
+    let Some(catalog) = state.catalog_with_key(path) else {
+        return Ok(Default::default());
+    };
+    if catalog.is_read_only() {
         return Ok(Default::default());
     }
-    let names: HashMap<String, String> = flat_rigs(&conn)?.into_iter().collect();
-    let workers = PriorityWorkers::new(state, "", largest_flat_pixels(&conn), job);
+    let Some((names, largest)) = catalog.read_blocking(|conn| -> anyhow::Result<_> {
+        if !flat_groups::store::tables_exist(conn) {
+            return Ok(None);
+        }
+        let names: HashMap<String, String> = flat_rigs(conn)?.into_iter().collect();
+        Ok(Some((names, largest_flat_pixels(conn))))
+    })?
+    else {
+        return Ok(Default::default());
+    };
+    let workers = PriorityWorkers::new(state, "", largest, job);
     let keep_going = || !state.shutdown().is_stopping() && !stop.requested();
     let yield_now = || workers.yield_now();
     let goes_first = |rig: &str| watched_in(job, rig);
@@ -679,7 +685,7 @@ fn run_with<H: CalibrationHost>(
         });
     };
     flat_groups::job::run(flat_groups::job::Pass {
-        conn: &conn,
+        access: &catalog,
         dir,
         scope: scope.clone(),
         keep_going: &keep_going,
@@ -731,9 +737,10 @@ const RIG_LIST_TTL: Duration = Duration::from_secs(60);
 /// A catalog's rigs, and when they were read.
 type RigList = (Instant, BTreeSet<String>);
 
-/// Whether the catalog at `path` records this rig. Read on a connection of
-/// its own, at most every [`RIG_LIST_TTL`], with the queue unlocked.
+/// Whether the catalog at `path` records this rig. Read at most every
+/// [`RIG_LIST_TTL`], with the queue unlocked.
 fn catalog_has_rig<H: CalibrationHost>(
+    state: &H,
     job: &Job<H>,
     path: &psf_guard_core::catalog::CatalogKey,
     rig: &str,
@@ -744,19 +751,15 @@ fn catalog_has_rig<H: CalibrationHost>(
     {
         return rigs.contains(rig);
     }
-    let rigs: BTreeSet<String> = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .and_then(|conn| {
-        conn.busy_timeout(BUSY_TIMEOUT)?;
-        let mut statement = conn.prepare("SELECT rig_uuid FROM psf_guard_rig")?;
-        let rigs: BTreeSet<String> = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rigs)
-    })
-    .unwrap_or_default();
+    let rigs: BTreeSet<String> = state
+        .read_at(path, |conn| {
+            let mut statement = conn.prepare("SELECT rig_uuid FROM psf_guard_rig")?;
+            let rigs: BTreeSet<String> = statement
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rigs)
+        })
+        .unwrap_or_default();
     let known = rigs.contains(rig);
     job.queue().known_rigs = Some((now, rigs));
     known
@@ -774,7 +777,7 @@ pub fn watch<H: CalibrationHost>(
     rig: &str,
 ) {
     let job = job(&**state, path);
-    if !catalog_has_rig(&job, path, rig) {
+    if !catalog_has_rig(&**state, &job, path, rig) {
         return;
     }
     let now = Instant::now();
@@ -922,8 +925,8 @@ pub fn rigs_of_frames(conn: &Connection, frame_uuids: &[String]) -> Rigs {
 
 /// Per rig, a digest of its raw calibration frames as flat measuring sees
 /// them: which frames, their files, kinds, times, and what keeps them out.
-/// Read on a connection of its own ([`rig_state_at`]), never the request
-/// connection: it scans the whole library.
+/// Read off the request path ([`rig_state_at`]): it scans the whole
+/// library.
 pub type RigState = BTreeMap<String, String>;
 
 /// The catalog's [`RigState`], or `None` when it cannot be read.
@@ -979,15 +982,15 @@ pub fn rig_state(conn: &Connection) -> Option<RigState> {
     )
 }
 
-/// The [`RigState`] of the catalog at `path`, read on its own connection.
-pub fn rig_state_at(path: &psf_guard_core::catalog::CatalogKey) -> Option<RigState> {
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
-    conn.busy_timeout(BUSY_TIMEOUT).ok()?;
-    rig_state(&conn)
+/// The [`RigState`] of the catalog at `path`. Blocks.
+pub fn rig_state_at<H: StackCatalogs>(
+    state: &H,
+    path: &psf_guard_core::catalog::CatalogKey,
+) -> Option<RigState> {
+    state
+        .read_at(path, |conn| Ok(rig_state(conn)))
+        .ok()
+        .flatten()
 }
 
 /// The rigs whose frames differ between two states: added, gone or
@@ -1014,7 +1017,10 @@ pub fn queue_change<H: CalibrationHost>(
     before: Option<&RigState>,
     lights: bool,
 ) {
-    let mut scope = Scope::flats(changed_rigs(before, rig_state_at(path).as_ref()));
+    let mut scope = Scope::flats(changed_rigs(
+        before,
+        rig_state_at(state.as_ref(), path).as_ref(),
+    ));
     if !scope.flats.is_empty() {
         // New frames record their sites as they come; any whose header
         // could not be read then is read by the frame-sites job.

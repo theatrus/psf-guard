@@ -305,8 +305,12 @@ pub fn local_bundle(
     include_thumbnails: bool,
     optional: crate::bundle::OptionalTables,
 ) -> Result<CatalogBundle> {
-    crate::bundle::export_bundle(
+    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
         database_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    crate::bundle::export_bundle(
+        &connection,
         catalog_id,
         operation,
         reviewed_only,
@@ -319,7 +323,7 @@ pub fn local_bundle(
 /// local sync engine can read, borrowing DDL from `template_path` for any
 /// table the peer left out.
 pub fn materialize(bundle: &CatalogBundle, into: &Path, template_path: &Path) -> Result<()> {
-    crate::bundle::materialize_bundle(into, template_path, bundle)
+    crate::bundle::materialize_bundle(into, crate::bundle::Template::File(template_path), bundle)
 }
 
 /// Headers PSF Guard sends as a sync client. A PSF Guard catalog stores rows

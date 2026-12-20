@@ -401,9 +401,14 @@ fn pending_images<H: PregenerationHost>(
     // The store opens the file again when it was replaced under it, so a
     // pass after a replacement still runs.
     let images = ctx.catalog().read_blocking(|conn| {
-        psf_stacking::db::Database::new(conn)
-            .query_images(None, None, None, None)
-            .context("listing images for preview pre-generation")
+        psf_stacking::db::images::query(
+            &psf_stacking::db::Database::new(conn),
+            None,
+            None,
+            None,
+            None,
+        )
+        .context("listing images for preview pre-generation")
     })?;
     // Only frames an earlier pass missed need the index, so a pass with
     // none builds no index.
@@ -592,8 +597,7 @@ fn image_rows(
 ) -> anyhow::Result<std::collections::HashMap<ImageId, AcquiredImage>> {
     let ids: Vec<ImageId> = batch.iter().map(|image| image.image_id).collect();
     let rows = ctx.catalog().read_blocking(|conn| {
-        psf_stacking::db::Database::new(conn)
-            .get_images_by_ids(&ids)
+        psf_stacking::db::images::by_ids(&psf_stacking::db::Database::new(conn), &ids)
             .context("reading images for preview pre-generation")
     })?;
     Ok(rows.into_iter().map(|row| (row.id, row)).collect())

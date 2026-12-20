@@ -108,11 +108,7 @@ pub fn current(
         let Some(binding) = store.catalog_rig(identity.id)? else {
             continue;
         };
-        let conn = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-            catalog.catalog().database_path.as_str(),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )?;
-        conn.busy_timeout(std::time::Duration::from_secs(2))?;
+        let conn = catalog.catalog().reader();
         let exists: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
             [TABLE],

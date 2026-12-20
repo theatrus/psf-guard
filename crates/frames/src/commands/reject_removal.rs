@@ -14,6 +14,7 @@ use crate::commands::reject_archive;
 use crate::error::Error;
 use anyhow::{bail, Context, Result};
 use base64::Engine;
+use psf_stacking::catalog_access::{CatalogAccess, CatalogSteps};
 use psf_stacking::directory_tree::DirectoryTree;
 use psf_stacking::ids::{ImageId, ProjectId, TargetId};
 use psf_stacking::ts_schema::has_column;
@@ -371,25 +372,40 @@ pub fn plan(
 }
 
 /// [`plan`], saying where it stands and stopping when asked, with
-/// [`Error::Stopped`].
-pub fn plan_with(
+/// [`Error::Stopped`]. Dating the rejects is one write; the rest reads.
+pub fn plan_with<A: CatalogAccess + ?Sized>(
+    access: &A,
+    image_dirs: &[String],
+    options: &PlanOptions<'_>,
+    work: &Work<'_>,
+) -> Result<RemovalPlan, Error> {
+    access
+        .write_step(|conn| {
+            if !has_column(conn, "acquiredimage", "guid")
+                || !has_column(conn, "acquiredimage", "gradingStatus")
+            {
+                anyhow::bail!(
+                    "This database's Target Scheduler schema has no image GUIDs; removal needs them to restore frames."
+                );
+            }
+            // Stamp new rejects with the preview's clock, so the stamps and
+            // the cutoff below share one reading.
+            psf_stacking::db::record_rejection_times_at(conn, options.now)
+                .context("dating rejected frames")
+        })
+        .map_err(Error::from_step)?;
+    access
+        .read_step(|conn| Ok(plan_dated(conn, image_dirs, options, work)?))
+        .map_err(Error::from_step)
+}
+
+/// The plan, once the rejects are dated.
+fn plan_dated(
     conn: &Connection,
     image_dirs: &[String],
     options: &PlanOptions<'_>,
     work: &Work<'_>,
 ) -> Result<RemovalPlan, Error> {
-    if !has_column(conn, "acquiredimage", "guid")
-        || !has_column(conn, "acquiredimage", "gradingStatus")
-    {
-        return Err(anyhow::anyhow!(
-            "This database's Target Scheduler schema has no image GUIDs; removal needs them to restore frames."
-        )
-        .into());
-    }
-    // Stamp new rejects with the preview's clock, so the stamps and the
-    // cutoff below share one reading.
-    psf_stacking::db::record_rejection_times_at(conn, options.now)
-        .context("dating rejected frames")?;
     let exposure = if has_column(conn, "acquiredimage", "exposureId") {
         "ai.exposureId"
     } else {
@@ -799,19 +815,19 @@ pub fn apply(
 /// [`apply`], saying where it stands. A stop while it checks changes
 /// nothing ([`Error::Stopped`]); one while it moves files ends after the frame in
 /// hand, with the frames removed so far and `stopped` set.
-pub fn apply_with(
-    conn: &Connection,
+pub fn apply_with<A: CatalogAccess + ?Sized>(
+    access: &A,
     image_dirs: &[String],
     options: &PlanOptions<'_>,
     expected_digest: &str,
     retention_days: u32,
     work: &Work<'_>,
 ) -> Result<ApplyReport, Error> {
-    let current = plan_with(conn, image_dirs, options, work)?;
+    let current = plan_with(access, image_dirs, options, work)?;
     if current.digest != expected_digest {
         return Err(Error::StaleRemovalPlan);
     }
-    ensure_schema(conn)?;
+    access.write_step(ensure_schema).map_err(Error::from_step)?;
     let batch_id = new_batch_id(options.now);
     let trash_until = options.now + i64::from(retention_days) * DAY;
     let mut report = ApplyReport {
@@ -825,7 +841,19 @@ pub fn apply_with(
             break;
         }
         (work.progress)(Stage::Moving, index, current.frames.len());
-        match remove_one(conn, image_dirs, &batch_id, frame, options.now, trash_until) {
+        let removed = access
+            .write_step(|conn| {
+                Ok(remove_one(
+                    conn,
+                    image_dirs,
+                    &batch_id,
+                    frame,
+                    options.now,
+                    trash_until,
+                ))
+            })
+            .map_err(Error::from_step)?;
+        match removed {
             Ok(trashed) => {
                 report.files_moved += trashed.len();
                 report.bytes += trashed.iter().map(|file| file.bytes).sum::<u64>();
@@ -846,8 +874,13 @@ pub fn apply_with(
         }
     }
     if !report.removed.is_empty() {
-        psf_stacking::db::reconcile_accepted_counts(conn)?;
-        psf_stacking::db::record_rejection_times(conn)?;
+        access
+            .write_step(|conn| {
+                psf_stacking::db::reconcile_accepted_counts(conn)?;
+                psf_stacking::db::record_rejection_times(conn)?;
+                Ok(())
+            })
+            .map_err(Error::from_step)?;
     }
     Ok(report)
 }
@@ -1356,13 +1389,13 @@ pub fn restore(conn: &Connection, selection: &RestoreSelection) -> Result<Restor
 
 /// [`restore`], saying where it stands, and stopping after the frame in
 /// hand when asked.
-pub fn restore_with(
-    conn: &Connection,
+pub fn restore_with<A: CatalogAccess + ?Sized>(
+    access: &A,
     selection: &RestoreSelection,
     work: &Work<'_>,
 ) -> Result<RestoreReport> {
     let mut report = RestoreReport::default();
-    let tombstones = tombstones(conn, selection)?;
+    let tombstones = access.read_step(|conn| tombstones(conn, selection))?;
     let total = tombstones.len();
     for (index, tombstone) in tombstones.into_iter().enumerate() {
         if work.stopped() {
@@ -1370,211 +1403,212 @@ pub fn restore_with(
             break;
         }
         (work.progress)(Stage::Restoring, index, total);
-        let fail = |report: &mut RestoreReport, reason: String| {
-            report.failed.push(SkippedFrame {
-                image_id: tombstone.image_id,
-                guid: Some(tombstone.guid.clone()),
-                target_name: String::new(),
-                file_name: tombstone.file_name.clone(),
-                reason,
-            })
-        };
-        if tombstone.purged {
-            fail(&mut report, "its saved rows were purged".into());
-            continue;
-        }
-        if tombstone.files_deleted_at.is_some() && !tombstone.files.is_empty() {
-            fail(
-                &mut report,
-                "its files were deleted when the trash was emptied".into(),
-            );
-            continue;
-        }
-        let present: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM acquiredimage WHERE guid = ?1)",
-            [&tombstone.guid],
-            |row| row.get(0),
-        )?;
-        if present {
-            fail(
-                &mut report,
-                "the catalog has a frame with its GUID again".into(),
-            );
-            continue;
-        }
-        // A project deleted after this frame was removed may have given its
-        // Id to a new project, which the frame must not join.
-        // An id beyond i32 names no Target Scheduler project.
-        if let Some(project) = tombstone
-            .project_id
-            .and_then(|id| i32::try_from(id).ok())
-            .map(ProjectId)
-            && crate::commands::project_removal::project_removed_since(
-                conn,
-                project,
-                tombstone.removed_at,
-            )?
-        {
-            fail(
-                &mut report,
-                "its project is no longer in the catalog".into(),
-            );
-            continue;
-        }
-        // Files first, each to its old place or a free name beside it.
-        let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-        let mut placed: HashMap<PathBuf, PathBuf> = HashMap::new();
-        let mut problem = None;
-        for file in &tombstone.files {
-            let destination = if file.original.exists() {
-                reject_archive::unique_restore_dest(&file.original)
-            } else {
-                file.original.clone()
-            };
-            if let Err(error) = move_file(&file.trash, &destination) {
-                problem = Some(format!(
-                    "{} could not come back from the trash: {error}",
-                    file.original.display()
-                ));
-                break;
-            }
-            if destination != file.original {
-                report.renamed.push(destination.display().to_string());
-            }
-            moved.push((file.trash.clone(), destination.clone()));
-            placed.insert(file.original.clone(), destination);
-        }
-        if let Some(problem) = problem {
-            // Each pair is (trash, where it went), so this puts them back in the trash.
-            let mut problems = move_back(&moved);
-            problems.insert(0, problem);
-            fail(&mut report, problems.join("; "));
-            continue;
-        }
-        let committed = (|| -> Result<i64> {
-            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-            let rows = &tombstone.rows;
-            let free: bool = !tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM acquiredimage WHERE Id = ?1)",
-                [tombstone.image_id],
-                |row| row.get::<_, bool>(0),
-            )?;
-            // The frame returns to its target as the catalog has it now. A
-            // target merge records the destination in the tombstone, and a
-            // target move or project merge changes the target's project.
-            let saved_target = rows
-                .acquiredimage
-                .iter()
-                .find(|(column, _)| column.eq_ignore_ascii_case("targetId"))
-                .and_then(|(_, value)| value.as_i64());
-            let target_id = tombstone.target_id.or(saved_target);
-            let current_project: Option<i64> = match target_id {
-                Some(target_id) => tx
-                    .query_row(
-                        "SELECT projectid FROM target WHERE Id = ?1",
-                        [target_id],
-                        |row| row.get::<_, Option<i64>>(0),
-                    )
-                    .optional()?
-                    .flatten(),
-                None => None,
-            };
-            let mut overrides = vec![("Id", free.then_some(SqlValue::Integer(tombstone.image_id)))];
-            if let (Some(target), Some(project)) = (target_id, current_project) {
-                overrides.push(("targetId", Some(SqlValue::Integer(target))));
-                overrides.push(("projectId", Some(SqlValue::Integer(project))));
-            }
-            let id = insert_row(&tx, "acquiredimage", &rows.acquiredimage, &overrides)?;
-            for thumbnail in &rows.imagedata {
-                insert_row(
-                    &tx,
-                    "imagedata",
-                    thumbnail,
-                    &[
-                        ("Id", None),
-                        ("acquiredimageid", Some(SqlValue::Integer(id))),
-                    ],
-                )?;
-            }
-            if !rows.frame_derivative.is_empty() {
-                crate::frame_derivatives::ensure_schema(&tx)?;
-                for record in &rows.frame_derivative {
-                    insert_row(&tx, "psf_guard_frame_derivative", record, &[])?;
-                }
-            }
-            if let Some(upload) = &rows.remote_image_file
-                && table_exists(&tx, "psf_guard_remote_image_file")
-            {
-                let path = upload
-                    .get("source_path")
-                    .and_then(Json::as_str)
-                    .map(PathBuf::from)
-                    .and_then(|path| placed.get(&path).cloned().or(Some(path)));
-                insert_row(
-                    &tx,
-                    "psf_guard_remote_image_file",
-                    upload,
-                    &[
-                        ("acquiredimage_id", Some(SqlValue::Integer(id))),
-                        (
-                            "source_path",
-                            path.map(|path| SqlValue::Text(path.display().to_string())),
-                        ),
-                    ],
-                )?;
-            }
-            if let Some(archive) = &rows.archive {
-                reject_archive::ensure_archive_schema(&tx)?;
-                let path = archive
-                    .get("archive_path")
-                    .and_then(Json::as_str)
-                    .map(PathBuf::from)
-                    .and_then(|path| placed.get(&path).cloned().or(Some(path)));
-                insert_row(
-                    &tx,
-                    "psf_guard_archive",
-                    archive,
-                    &[
-                        ("acquired_image_id", Some(SqlValue::Integer(id))),
-                        (
-                            "archive_path",
-                            path.map(|path| SqlValue::Text(path.display().to_string())),
-                        ),
-                    ],
-                )?;
-            }
-            if let Some(rejected_at) = tombstone.rejected_at {
-                tx.execute(
-                    "INSERT OR REPLACE INTO psf_guard_rejected_at (acquired_image_guid, rejected_at) VALUES (?1, ?2)",
-                    params![tombstone.guid, rejected_at],
-                )
-                .ok();
-            }
-            tx.execute(
-                "DELETE FROM psf_guard_removed_image WHERE acquired_image_guid = ?1",
-                [&tombstone.guid],
-            )?;
-            tx.commit()?;
-            Ok(id)
-        })();
-        match committed {
-            Ok(id) => report.restored.push(RestoredFrame {
-                guid: tombstone.guid.clone(),
-                image_id: id,
-                project_id: tombstone.project_id,
-                target_id: tombstone.target_id,
-            }),
-            Err(error) => {
-                let mut problems = move_back(&moved);
-                problems.insert(0, format!("its rows could not come back: {error:#}"));
-                fail(&mut report, problems.join("; "));
-            }
-        }
+        access.write_step(|conn| restore_one(conn, tombstone, &mut report))?;
     }
     if !report.restored.is_empty() {
-        psf_stacking::db::reconcile_accepted_counts(conn)?;
+        access.write_step(psf_stacking::db::reconcile_accepted_counts)?;
     }
     Ok(report)
+}
+
+/// Put one removed frame back: its files, then its rows. A frame that
+/// cannot come back goes on the report's failed list.
+fn restore_one(conn: &Connection, tombstone: Tombstone, report: &mut RestoreReport) -> Result<()> {
+    let fail = |report: &mut RestoreReport, reason: String| {
+        report.failed.push(SkippedFrame {
+            image_id: tombstone.image_id,
+            guid: Some(tombstone.guid.clone()),
+            target_name: String::new(),
+            file_name: tombstone.file_name.clone(),
+            reason,
+        })
+    };
+    if tombstone.purged {
+        fail(report, "its saved rows were purged".into());
+        return Ok(());
+    }
+    if tombstone.files_deleted_at.is_some() && !tombstone.files.is_empty() {
+        fail(
+            report,
+            "its files were deleted when the trash was emptied".into(),
+        );
+        return Ok(());
+    }
+    let present: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM acquiredimage WHERE guid = ?1)",
+        [&tombstone.guid],
+        |row| row.get(0),
+    )?;
+    if present {
+        fail(report, "the catalog has a frame with its GUID again".into());
+        return Ok(());
+    }
+    // A project deleted after this frame was removed may have given its
+    // Id to a new project, which the frame must not join.
+    // An id beyond i32 names no Target Scheduler project.
+    if let Some(project) = tombstone
+        .project_id
+        .and_then(|id| i32::try_from(id).ok())
+        .map(ProjectId)
+        && crate::commands::project_removal::project_removed_since(
+            conn,
+            project,
+            tombstone.removed_at,
+        )?
+    {
+        fail(report, "its project is no longer in the catalog".into());
+        return Ok(());
+    }
+    // Files first, each to its old place or a free name beside it.
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut placed: HashMap<PathBuf, PathBuf> = HashMap::new();
+    let mut problem = None;
+    for file in &tombstone.files {
+        let destination = if file.original.exists() {
+            reject_archive::unique_restore_dest(&file.original)
+        } else {
+            file.original.clone()
+        };
+        if let Err(error) = move_file(&file.trash, &destination) {
+            problem = Some(format!(
+                "{} could not come back from the trash: {error}",
+                file.original.display()
+            ));
+            break;
+        }
+        if destination != file.original {
+            report.renamed.push(destination.display().to_string());
+        }
+        moved.push((file.trash.clone(), destination.clone()));
+        placed.insert(file.original.clone(), destination);
+    }
+    if let Some(problem) = problem {
+        // Each pair is (trash, where it went), so this puts them back in the trash.
+        let mut problems = move_back(&moved);
+        problems.insert(0, problem);
+        fail(report, problems.join("; "));
+        return Ok(());
+    }
+    let committed = (|| -> Result<i64> {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        let rows = &tombstone.rows;
+        let free: bool = !tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM acquiredimage WHERE Id = ?1)",
+            [tombstone.image_id],
+            |row| row.get::<_, bool>(0),
+        )?;
+        // The frame returns to its target as the catalog has it now. A
+        // target merge records the destination in the tombstone, and a
+        // target move or project merge changes the target's project.
+        let saved_target = rows
+            .acquiredimage
+            .iter()
+            .find(|(column, _)| column.eq_ignore_ascii_case("targetId"))
+            .and_then(|(_, value)| value.as_i64());
+        let target_id = tombstone.target_id.or(saved_target);
+        let current_project: Option<i64> = match target_id {
+            Some(target_id) => tx
+                .query_row(
+                    "SELECT projectid FROM target WHERE Id = ?1",
+                    [target_id],
+                    |row| row.get::<_, Option<i64>>(0),
+                )
+                .optional()?
+                .flatten(),
+            None => None,
+        };
+        let mut overrides = vec![("Id", free.then_some(SqlValue::Integer(tombstone.image_id)))];
+        if let (Some(target), Some(project)) = (target_id, current_project) {
+            overrides.push(("targetId", Some(SqlValue::Integer(target))));
+            overrides.push(("projectId", Some(SqlValue::Integer(project))));
+        }
+        let id = insert_row(&tx, "acquiredimage", &rows.acquiredimage, &overrides)?;
+        for thumbnail in &rows.imagedata {
+            insert_row(
+                &tx,
+                "imagedata",
+                thumbnail,
+                &[
+                    ("Id", None),
+                    ("acquiredimageid", Some(SqlValue::Integer(id))),
+                ],
+            )?;
+        }
+        if !rows.frame_derivative.is_empty() {
+            crate::frame_derivatives::ensure_schema(&tx)?;
+            for record in &rows.frame_derivative {
+                insert_row(&tx, "psf_guard_frame_derivative", record, &[])?;
+            }
+        }
+        if let Some(upload) = &rows.remote_image_file
+            && table_exists(&tx, "psf_guard_remote_image_file")
+        {
+            let path = upload
+                .get("source_path")
+                .and_then(Json::as_str)
+                .map(PathBuf::from)
+                .and_then(|path| placed.get(&path).cloned().or(Some(path)));
+            insert_row(
+                &tx,
+                "psf_guard_remote_image_file",
+                upload,
+                &[
+                    ("acquiredimage_id", Some(SqlValue::Integer(id))),
+                    (
+                        "source_path",
+                        path.map(|path| SqlValue::Text(path.display().to_string())),
+                    ),
+                ],
+            )?;
+        }
+        if let Some(archive) = &rows.archive {
+            reject_archive::ensure_archive_schema(&tx)?;
+            let path = archive
+                .get("archive_path")
+                .and_then(Json::as_str)
+                .map(PathBuf::from)
+                .and_then(|path| placed.get(&path).cloned().or(Some(path)));
+            insert_row(
+                &tx,
+                "psf_guard_archive",
+                archive,
+                &[
+                    ("acquired_image_id", Some(SqlValue::Integer(id))),
+                    (
+                        "archive_path",
+                        path.map(|path| SqlValue::Text(path.display().to_string())),
+                    ),
+                ],
+            )?;
+        }
+        if let Some(rejected_at) = tombstone.rejected_at {
+            tx.execute(
+                "INSERT OR REPLACE INTO psf_guard_rejected_at (acquired_image_guid, rejected_at) VALUES (?1, ?2)",
+                params![tombstone.guid, rejected_at],
+            )
+            .ok();
+        }
+        tx.execute(
+            "DELETE FROM psf_guard_removed_image WHERE acquired_image_guid = ?1",
+            [&tombstone.guid],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    })();
+    match committed {
+        Ok(id) => report.restored.push(RestoredFrame {
+            guid: tombstone.guid.clone(),
+            image_id: id,
+            project_id: tombstone.project_id,
+            target_id: tombstone.target_id,
+        }),
+        Err(error) => {
+            let mut problems = move_back(&moved);
+            problems.insert(0, format!("its rows could not come back: {error:#}"));
+            fail(report, problems.join("; "));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -1635,20 +1669,25 @@ pub fn empty_trash(conn: &Connection, now: i64) -> Result<TrashReport> {
 
 /// [`empty_trash`], saying where it stands, and stopping after the frame in
 /// hand when asked.
-pub fn empty_trash_with(conn: &Connection, now: i64, work: &Work<'_>) -> Result<TrashReport> {
+pub fn empty_trash_with<A: CatalogAccess + ?Sized>(
+    access: &A,
+    now: i64,
+    work: &Work<'_>,
+) -> Result<TrashReport> {
     let mut report = TrashReport::default();
-    if !table_exists(conn, "psf_guard_removed_image") {
-        return Ok(report);
-    }
-    let due: Vec<(String, String)> = {
+    let due: Vec<(String, String)> = access.read_step(|conn| {
+        if !table_exists(conn, "psf_guard_removed_image") {
+            return Ok(Vec::new());
+        }
         let mut statement = conn.prepare(
             "SELECT acquired_image_guid, files_json FROM psf_guard_removed_image
              WHERE files_deleted_at IS NULL AND trash_until <= ?1",
         )?;
-        statement
+        let due = statement
             .query_map([now], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?
-    };
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(due)
+    })?;
     let mut emptied_dirs: BTreeSet<PathBuf> = BTreeSet::new();
     let total = due.len();
     for (index, (guid, files)) in due.into_iter().enumerate() {
@@ -1679,10 +1718,13 @@ pub fn empty_trash_with(conn: &Connection, now: i64, work: &Work<'_>) -> Result<
             }
         }
         if !kept {
-            conn.execute(
-                "UPDATE psf_guard_removed_image SET files_deleted_at = ?2 WHERE acquired_image_guid = ?1",
-                params![guid, now],
-            )?;
+            access.write_step(|conn| {
+                conn.execute(
+                    "UPDATE psf_guard_removed_image SET files_deleted_at = ?2 WHERE acquired_image_guid = ?1",
+                    params![guid, now],
+                )?;
+                Ok(())
+            })?;
             report.frames += 1;
         }
     }

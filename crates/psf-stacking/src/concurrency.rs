@@ -189,6 +189,26 @@ impl Stop {
         let _ = connection.progress_handler(LOOK_EVERY, Some(move || stop.requested()));
     }
 
+    /// Run `work` on `connection` with this stop able to interrupt it, as
+    /// [`Stop::interrupts`] does, then take the stop off the connection,
+    /// also when `work` panics. Use it on a connection that outlives the
+    /// work, such as a catalog's shared writer.
+    pub fn interrupting<T>(
+        &self,
+        connection: &mut rusqlite::Connection,
+        work: impl FnOnce(&mut rusqlite::Connection) -> T,
+    ) -> T {
+        self.interrupts(connection);
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut *connection)));
+        // Taking the handler off cannot fail in a way that matters here.
+        let _ = connection.progress_handler(0, None::<fn() -> bool>);
+        match result {
+            Ok(value) => value,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
     /// The flag itself, for code that checks an `&AtomicBool`.
     pub fn as_flag(&self) -> &AtomicBool {
         &self.0

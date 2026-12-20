@@ -2331,8 +2331,7 @@ fn project_lookup(
         let Some(ctx) = state.get_database(&db_id) else {
             continue;
         };
-        let conn = ctx.db();
-        let Ok(conn) = conn.try_lock() else {
+        let Some(conn) = ctx.catalog.try_reader() else {
             continue;
         };
         let project = conn

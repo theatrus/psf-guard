@@ -255,9 +255,7 @@ fn catalog() -> Catalog {
         .named("obs", "Observatory")
         .with_images(vec![images]);
     ctx.catalog
-        .db()
-        .lock()
-        .unwrap()
+        .writer()
         .execute_batch(
             "INSERT INTO project (Id, profileId, name, isMosaic, flatsHandling)
                  VALUES (1, 'p', 'Autumn', 0, 0);
@@ -273,9 +271,7 @@ impl Catalog {
     fn add_frame(&self, id: i32, captured: i64, rejected: bool) {
         self.ctx
             .catalog
-            .db()
-            .lock()
-            .unwrap()
+            .writer()
             .execute(
                 "INSERT INTO acquiredimage
                     (Id, projectId, targetId, acquireddate, filtername, gradingStatus,
@@ -479,9 +475,7 @@ fn goals_are_read_from_the_exposure_plans() {
     catalog
         .ctx
         .catalog
-        .db()
-        .lock()
-        .unwrap()
+        .writer()
         .execute_batch(
             "INSERT INTO exposuretemplate (Id, profileId, name, filtername, gain, offset,
                  bin, readoutmode, twilightlevel, moonavoidanceenabled,
@@ -495,7 +489,7 @@ fn goals_are_read_from_the_exposure_plans() {
                         (10, 'p', 600, 30, 0, 0, 2, 5, 0);",
         )
         .unwrap();
-    let conn = open_read_only(&catalog.ctx).unwrap();
+    let conn = catalog.ctx.catalog.reader();
     let goals = target_goals(&conn).unwrap();
     assert_eq!(
         goals,

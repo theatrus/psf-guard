@@ -1213,8 +1213,11 @@ pub const MAX_HEADERS_PER_PASS: usize = 2_000;
 /// so a pass reads only what is new or changed. Files the catalog already
 /// knows (lights by name, recorded copies) are dropped before any header is
 /// read.
-pub fn pair_files_on_disk(
-    conn: &mut Connection,
+///
+/// The catalog is read once before the headers and written once after, on
+/// `access`, so no connection is held while headers are read.
+pub fn pair_files_on_disk<A: psf_stacking::catalog_access::CatalogAccess + ?Sized>(
+    access: &A,
     files: &[std::path::PathBuf],
     checked: &mut HashMap<std::path::PathBuf, FileStamp>,
     keep_going: impl Fn() -> bool,
@@ -1231,10 +1234,16 @@ pub fn pair_files_on_disk(
     if files.is_empty() {
         return Ok(PairingReport::default());
     }
-    if !catalog_has_guids(conn) {
+    use psf_stacking::catalog_access::CatalogSteps;
+    let Some(known) = access.read_step(|conn| {
+        if !catalog_has_guids(conn) {
+            return Ok(None);
+        }
+        crate::known_files::known_files(conn, &files).map(Some)
+    })?
+    else {
         return Ok(PairingReport::default());
-    }
-    let known = crate::known_files::known_files(conn, &files)?;
+    };
     let fresh: Vec<&std::path::PathBuf> = files
         .iter()
         .filter(|path| !known.contains(*path))
@@ -1261,10 +1270,13 @@ pub fn pair_files_on_disk(
     if copies.is_empty() {
         return Ok(PairingReport::default());
     }
-    let tx = conn.transaction()?;
-    let lights = catalog_lights(&tx)?;
-    let (report, unmatched) = pair_into_catalog(&tx, &copies, &lights)?;
-    tx.commit()?;
+    let (report, unmatched) = access.write_step(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        let lights = catalog_lights(&tx)?;
+        let paired = pair_into_catalog(&tx, &copies, &lights)?;
+        tx.commit()?;
+        Ok(paired)
+    })?;
     // Recorded copies drop out by name next time. The rest stay unpaired
     // until their light or their file changes.
     for index in unmatched {

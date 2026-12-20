@@ -691,14 +691,14 @@ pub fn move_rejects(
     let db = Database::new(conn);
     let archive_table_known = archive_table_exists(conn);
 
-    let images = db
-        .query_images(
-            Some(GradingStatus::Rejected),
-            options.project_filter.as_deref(),
-            options.target_filter.as_deref(),
-            None,
-        )
-        .context("querying rejected images")?;
+    let images = psf_stacking::db::images::query(
+        &db,
+        Some(GradingStatus::Rejected),
+        options.project_filter.as_deref(),
+        options.target_filter.as_deref(),
+        None,
+    )
+    .context("querying rejected images")?;
 
     let mut summary = MoveRejectsSummary {
         planned: images.len(),

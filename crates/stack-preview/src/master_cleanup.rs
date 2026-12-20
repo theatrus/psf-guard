@@ -169,22 +169,19 @@ pub fn lru_candidates(ctx: &Catalog, now: SystemTime) -> Vec<MasterCandidate> {
 /// `None` when nothing may be removed: the catalog cannot record a master
 /// again, cannot be read, or records none of the files here.
 fn masters_in_folder(ctx: &Catalog, folder: &Path) -> Option<Vec<(PathBuf, RecordedMasterFile)>> {
-    {
-        // The shared connection says whether a removed master could be
-        // recorded again; it is only borrowed when free.
-        let connection = ctx.db();
-        let connection = connection.try_lock().ok()?;
-        if !calibration::master_catalog_rebuilds(&connection) {
-            return None;
-        }
+    // A removed master must be one the catalog can record again.
+    if ctx.is_read_only() {
+        return None;
     }
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        &ctx.database_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
-    let records = match calibration::recorded_master_files(&connection) {
-        Ok(records) => records,
+    let read = ctx.read_blocking(|connection| -> anyhow::Result<_> {
+        if !calibration::master_catalog_rebuilds(connection) {
+            return Ok(None);
+        }
+        Ok(Some(calibration::recorded_master_files(connection)?))
+    });
+    let records = match read {
+        Ok(Some(records)) => records,
+        Ok(None) => return None,
         Err(error) => {
             tracing::warn!(db = %ctx.id, "Not cleaning calibration masters: {error}");
             return None;
@@ -449,8 +446,7 @@ mod tests {
         let frame = images.join("dark-001.fits");
         std::fs::write(&frame, "frame").unwrap();
         {
-            let connection = ctx.db();
-            let connection = connection.lock().unwrap();
+            let connection = ctx.writer();
             calibration::ensure_schema(&connection).unwrap();
             connection
                 .execute(

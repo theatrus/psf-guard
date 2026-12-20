@@ -250,9 +250,10 @@ async fn waiting_projects_count_with_the_profile_the_plugin_runs_in() {
     .unwrap();
     let path = a.f._dir.path().join("rig.sqlite");
 
-    let read = psf_guard_director::ts_snapshot::read(path.to_str().unwrap(), None)
-        .unwrap()
-        .unwrap();
+    let read =
+        psf_guard_director::ts_snapshot::read(&rusqlite::Connection::open(&path).unwrap(), None)
+            .unwrap()
+            .unwrap();
 
     assert_eq!(read.snapshot.profile_id, "profile-a");
     assert_eq!(read.snapshot.projects.len(), 3);
@@ -286,7 +287,7 @@ async fn the_profile_the_plugin_reports_beats_the_larger_profile() {
     }
     let path = a.f._dir.path().join("rig.sqlite");
     let read = |reported: Option<&str>| {
-        psf_guard_director::ts_snapshot::read(path.to_str().unwrap(), reported)
+        psf_guard_director::ts_snapshot::read(&rusqlite::Connection::open(&path).unwrap(), reported)
             .unwrap()
             .unwrap()
     };
@@ -490,9 +491,10 @@ async fn the_real_profiles_preferences_beat_the_waiting_profiles() {
     .unwrap();
     let path = a.f._dir.path().join("rig.sqlite");
 
-    let read = psf_guard_director::ts_snapshot::read(path.to_str().unwrap(), None)
-        .unwrap()
-        .unwrap();
+    let read =
+        psf_guard_director::ts_snapshot::read(&rusqlite::Connection::open(&path).unwrap(), None)
+            .unwrap()
+            .unwrap();
 
     assert_eq!(read.snapshot.profile_id, "profile-a");
     assert!(read.snapshot.preferences.park_on_wait);

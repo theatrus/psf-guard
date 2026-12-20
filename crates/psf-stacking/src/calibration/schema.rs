@@ -275,21 +275,28 @@ pub struct HeaderBackfillOutcome {
 pub fn backfill_readout_mode_names(
     conn: &Connection,
     keep_going: impl Fn() -> bool,
+    progress: impl FnMut(usize, usize),
+) -> Result<HeaderBackfillOutcome> {
+    backfill_readout_mode_names_in_steps(
+        || pending_readout_modes(conn),
+        |verdicts, outcome| record_readout_modes(conn, verdicts, outcome),
+        keep_going,
+        progress,
+    )
+}
+
+/// [`backfill_readout_mode_names`] with each database step its own call:
+/// `pending` reads the frames to check, and `record` writes one chunk's
+/// verdicts. Headers are read between them, with no connection held.
+pub fn backfill_readout_mode_names_in_steps(
+    pending: impl FnOnce() -> Result<Option<Vec<(i64, String)>>>,
+    mut record: impl FnMut(&[(i64, Option<String>)], &mut HeaderBackfillOutcome) -> Result<()>,
+    keep_going: impl Fn() -> bool,
     mut progress: impl FnMut(usize, usize),
 ) -> Result<HeaderBackfillOutcome> {
-    if !schema_supports_current_reads(conn) {
+    let Some(pending) = pending()? else {
         return Ok(HeaderBackfillOutcome::default());
-    }
-    // A row with a numeric readout mode came from a numeric header, which
-    // can never yield a name; a row already given a verdict is done.
-    let pending: Vec<(i64, String)> = conn
-        .prepare(
-            "SELECT id, source_path FROM psf_guard_calibration_frame
-             WHERE readout_mode_name IS NULL AND readout_mode IS NULL
-             ORDER BY id",
-        )?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    };
     let mut outcome = HeaderBackfillOutcome {
         pending: pending.len(),
         ..Default::default()
@@ -309,30 +316,63 @@ pub fn backfill_readout_mode_names(
                 (*id, Some(meta.readout_mode_name.unwrap_or_default()))
             })
             .collect();
-        let tx = conn.unchecked_transaction()?;
-        {
-            let mut update = tx.prepare(
-                "UPDATE psf_guard_calibration_frame SET readout_mode_name = ?1 WHERE id = ?2",
-            )?;
-            for (id, verdict) in &verdicts {
-                match verdict {
-                    Some(name) => {
-                        update.execute(rusqlite::params![name, id])?;
-                        if name.is_empty() {
-                            outcome.nameless += 1;
-                        } else {
-                            outcome.named += 1;
-                        }
-                    }
-                    None => outcome.unreadable += 1,
-                }
-            }
-        }
-        tx.commit()?;
+        record(&verdicts, &mut outcome)?;
         handled += chunk.len();
         progress(handled, pending.len());
     }
     Ok(outcome)
+}
+
+/// The frames whose readout mode's name is still unknown, by id with their
+/// file, or `None` when the catalog's schema has no calibration frames yet.
+pub fn pending_readout_modes(conn: &Connection) -> Result<Option<Vec<(i64, String)>>> {
+    if !schema_supports_current_reads(conn) {
+        return Ok(None);
+    }
+    // A row with a numeric readout mode came from a numeric header, which
+    // can never yield a name; a row already given a verdict is done.
+    let pending = conn
+        .prepare(
+            "SELECT id, source_path FROM psf_guard_calibration_frame
+             WHERE readout_mode_name IS NULL AND readout_mode IS NULL
+             ORDER BY id",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(Some(pending))
+}
+
+/// Write one chunk's verdicts in one transaction, and count them.
+pub fn record_readout_modes(
+    conn: &Connection,
+    verdicts: &[(i64, Option<String>)],
+    outcome: &mut HeaderBackfillOutcome,
+) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    let mut counted = HeaderBackfillOutcome::default();
+    {
+        let mut update = tx.prepare(
+            "UPDATE psf_guard_calibration_frame SET readout_mode_name = ?1 WHERE id = ?2",
+        )?;
+        for (id, verdict) in verdicts {
+            match verdict {
+                Some(name) => {
+                    update.execute(rusqlite::params![name, id])?;
+                    if name.is_empty() {
+                        counted.nameless += 1;
+                    } else {
+                        counted.named += 1;
+                    }
+                }
+                None => counted.unreadable += 1,
+            }
+        }
+    }
+    tx.commit()?;
+    outcome.named += counted.named;
+    outcome.nameless += counted.nameless;
+    outcome.unreadable += counted.unreadable;
+    Ok(())
 }
 
 fn add_is_master_column(conn: &Connection) -> Result<bool> {

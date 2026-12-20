@@ -39,8 +39,7 @@ fn catalog(temp: &std::path::Path) -> (Arc<TestHost>, Arc<TestFileCatalog>) {
     write_fits(&images.join("frame.fits"));
     let ctx = TestFileCatalog::open(&database, &temp.join("cache")).with_images(vec![images]);
     {
-        let connection = ctx.catalog.db();
-        let connection = connection.lock().unwrap();
+        let connection = ctx.catalog.writer();
         connection
             .execute_batch(
                 "INSERT INTO project (Id, profileId, name, isMosaic, flatsHandling)
@@ -176,9 +175,7 @@ fn a_batch_writes_under_the_key_of_the_current_row() {
     assert_eq!(pending.len(), 1);
 
     ctx.catalog
-        .db()
-        .lock()
-        .unwrap()
+        .writer()
         .execute(
             "UPDATE acquiredimage SET metadata = ?1 WHERE Id = 1",
             [r#"{"FileName": "C:\\lights\\frame.fits", "StarCount": 412, "HFR": 2.1}"#],

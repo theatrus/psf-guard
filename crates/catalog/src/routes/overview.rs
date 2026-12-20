@@ -25,16 +25,18 @@ pub async fn get_projects_overview(
 
         // Every project, or with `with_frames` only those with captured frames.
         let projects = if query.with_frames {
-            db.get_projects_with_images_and_profile_info()
+            psf_stacking::db::projects::with_images_and_profile(&db)
         } else {
-            db.get_projects_with_profile_info()
+            psf_stacking::db::projects::with_profile(&db)
         }
         .map_err(AppError::db)?;
-        let navigation_metadata = db.get_project_navigation_metadata().map_err(AppError::db)?;
+        let navigation_metadata =
+            psf_stacking::db::projects::navigation_metadata(&db).map_err(AppError::db)?;
         let scheduling_flags =
             crate::routes::scheduler::project_scheduling_flags(conn).map_err(AppError::db)?;
 
-        let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
+        let ambiguous_names =
+            psf_stacking::db::projects::ambiguous_names(&db).map_err(AppError::db)?;
 
         // Get file existence map
         let file_existence_map: std::collections::HashMap<ProjectId, bool> = {
@@ -45,8 +47,7 @@ pub async fn get_projects_overview(
             ProjectId,
             Vec<psf_stacking::models::RecentImageSummary>,
         > = HashMap::new();
-        for image in db
-            .get_recent_images_by_project(RECENT_IMAGES_PER_PROJECT)
+        for image in psf_stacking::db::images::recent_by_project(&db, RECENT_IMAGES_PER_PROJECT)
             .map_err(AppError::db)?
         {
             recent_images_by_project
@@ -60,24 +61,21 @@ pub async fn get_projects_overview(
         for project_with_profile in projects {
             let project = &project_with_profile.project;
             // Get detailed stats for this project
-            let stats = db
-                .get_project_overview_stats(project.id)
-                .map_err(AppError::db)?;
+            let stats =
+                psf_stacking::db::stats::project_overview(&db, project.id).map_err(AppError::db)?;
 
             // Get desired values for this project
-            let desired_stats =
-                db.get_project_desired_stats(project.id)
-                    .unwrap_or(ProjectDesiredStats {
-                        total_desired: 0,
-                        total_acquired: 0,
-                        total_accepted: 0,
-                        rejected_count: 0,
-                        filters_used: vec![],
-                    });
+            let desired_stats = psf_stacking::db::stats::project_desired(&db, project.id)
+                .unwrap_or(ProjectDesiredStats {
+                    total_desired: 0,
+                    total_acquired: 0,
+                    total_accepted: 0,
+                    rejected_count: 0,
+                    filters_used: vec![],
+                });
 
-            let target_count = db
-                .get_target_count_for_project(project.id)
-                .map_err(AppError::db)?;
+            let target_count =
+                psf_stacking::db::stats::target_count(&db, project.id).map_err(AppError::db)?;
 
             // Get basic file statistics (simplified for performance)
             let files_found = if file_existence_map
@@ -161,10 +159,9 @@ pub async fn get_targets_overview(
         .read(|conn| {
             let db = Database::new(conn);
             Ok::<_, AppError>((
-                db.get_all_targets_with_desired_stats()
-                    .map_err(AppError::db)?,
-                db.get_acquisition_spans().map_err(AppError::db)?,
-                db.get_filters_by_target().map_err(AppError::db)?,
+                psf_stacking::db::stats::targets_desired(&db).map_err(AppError::db)?,
+                psf_stacking::db::targets::acquisition_spans(&db).map_err(AppError::db)?,
+                psf_stacking::db::targets::filters(&db).map_err(AppError::db)?,
             ))
         })
         .await?;
@@ -243,12 +240,11 @@ pub async fn get_overall_stats(
     ctx.read(move |ctx, conn| {
         let db = Database::new(conn);
 
-        let stats = db.get_overall_statistics().map_err(AppError::db)?;
+        let stats = psf_stacking::db::stats::overall(&db).map_err(AppError::db)?;
 
         // Get overall desired statistics
-        let desired_stats = db
-            .get_overall_desired_statistics()
-            .unwrap_or(OverallDesiredStats {
+        let desired_stats =
+            psf_stacking::db::stats::overall_desired(&db).unwrap_or(OverallDesiredStats {
                 total_desired: 0,
                 total_acquired: 0,
                 total_accepted: 0,

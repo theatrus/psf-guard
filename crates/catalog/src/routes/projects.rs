@@ -54,14 +54,13 @@ pub(super) fn guid_error(error: anyhow::Error) -> AppError {
 pub async fn missing_guids_route(
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<GuidReport>>, AppError> {
-    let path = std::path::PathBuf::from(&ctx.catalog().database_path);
+    let catalog = ctx.catalog().clone();
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<GuidReport> {
-        let conn = psf_guard_frames::ts_guids::open_existing(&path, false)?;
-        let tables = psf_guard_frames::ts_guids::missing_guids(&conn)?;
+        let tables = catalog.read_blocking(psf_guard_frames::ts_guids::missing_guids)?;
         Ok(GuidReport {
             missing: psf_guard_frames::ts_guids::total_missing(&tables),
             tables,
-            writable: psf_guard_frames::ts_guids::is_writable(&path),
+            writable: !catalog.is_read_only(),
         })
     })
     .await
@@ -73,17 +72,20 @@ pub async fn missing_guids_route(
 /// `POST /api/db/{db_id}/guids/fill` — copy the database beside itself, then
 /// give every row without a GUID a new one. An editor's repair of catalog
 /// rows; the copy goes beside the configured file. Runs off the request
-/// path on its own connections, so the shared one stays free for the
-/// minutes a large copy over the network can take.
+/// path; the copy reads the file on a connection of its own, so the
+/// catalog stays free for the minutes a large copy over the network can
+/// take.
 pub async fn fill_guids_route(
     ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<GuidFillReport>>, AppError> {
-    let path = std::path::PathBuf::from(&ctx.catalog().database_path);
-    let outcome =
-        tokio::task::spawn_blocking(move || psf_guard_frames::ts_guids::fill_database(&path))
-            .await
-            .map_err(|error| AppError::InternalError(error.to_string()))?
-            .map_err(guid_error)?;
+    let catalog = ctx.catalog().clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        let path = std::path::PathBuf::from(&catalog.database_path);
+        psf_guard_frames::ts_guids::fill(&catalog, &path)
+    })
+    .await
+    .map_err(|error| AppError::InternalError(error.to_string()))?
+    .map_err(guid_error)?;
     let filled = psf_guard_frames::ts_guids::total_missing(&outcome.filled);
     if let Some(backup) = &outcome.backup {
         tracing::info!(db = %ctx.catalog().id, filled, backup = %backup.display(), "filled missing Target Scheduler GUIDs");
@@ -133,7 +135,7 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
     let edit = move |conn: &rusqlite::Connection| -> Result<(), AppError> {
         let db = Database::new(conn);
         if let Some(name) = &name
-            && !db.rename_target(target_id, name).map_err(AppError::db)?
+            && !psf_stacking::db::targets::rename(&db, target_id, name).map_err(AppError::db)?
         {
             return Err(AppError::BadRequest(format!(
                 "target {} not found",
@@ -216,8 +218,7 @@ pub async fn merge_project_route<H: crate::host::CatalogHost>(
     let (targets_moved, images_moved) = ctx
         .catalog()
         .write(move |conn| {
-            Database::new(conn)
-                .merge_projects(project_id, req.into_project_id)
+            psf_stacking::db::projects::merge(&Database::new(conn), project_id, req.into_project_id)
                 .map_err(|e| AppError::BadRequest(e.to_string()))
         })
         .await?;
@@ -283,8 +284,8 @@ pub async fn list_projects(
         .read(move |conn| {
             let db = Database::new(conn);
             Ok::<_, AppError>((
-                db.get_projects_for_navigation().map_err(AppError::db)?,
-                db.ambiguous_project_names().map_err(AppError::db)?,
+                psf_stacking::db::projects::for_navigation(&db).map_err(AppError::db)?,
+                psf_stacking::db::projects::ambiguous_names(&db).map_err(AppError::db)?,
             ))
         })
         .await?;
@@ -369,7 +370,7 @@ pub async fn list_targets(
         .read(move |conn| {
             let db = Database::new(conn);
 
-            db.get_targets_with_images(project_id).map_err(AppError::db)
+            psf_stacking::db::targets::with_images(&db, project_id).map_err(AppError::db)
         })
         .await?;
 
@@ -421,7 +422,7 @@ pub async fn list_all_targets(
         .catalog()
         .read(move |conn| {
             let db = Database::new(conn);
-            db.get_target_navigation().map_err(AppError::db)
+            psf_stacking::db::targets::navigation(&db).map_err(AppError::db)
         })
         .await?;
 

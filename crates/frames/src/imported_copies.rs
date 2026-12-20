@@ -608,6 +608,17 @@ pub fn repair_database(
     keepers: &Keepers,
 ) -> Result<RepairOutcome> {
     let mut conn = crate::ts_guids::open_existing(path, true)?;
+    repair_on(&mut conn, path, digest, keepers)
+}
+
+/// [`repair_database`] on `conn`, a connection to the file at `path` that
+/// can write, such as the server's writer.
+pub fn repair_on(
+    conn: &mut rusqlite::Connection,
+    path: &std::path::Path,
+    digest: Option<&str>,
+    keepers: &Keepers,
+) -> Result<RepairOutcome> {
     if conn.is_readonly(rusqlite::MAIN_DB)? {
         anyhow::bail!(
             "{} is read only here; nothing was copied or changed",
@@ -618,7 +629,7 @@ pub fn repair_database(
     // matches the preview: a catalog that changed is neither copied nor
     // changed.
     let mut backup = None;
-    let outcome = fold_with(&mut conn, digest, keepers, || {
+    let outcome = fold_with(conn, digest, keepers, || {
         backup = Some(crate::ts_guids::backup_beside_as(path, "imported-copies")?);
         Ok(())
     })?;

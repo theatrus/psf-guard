@@ -100,7 +100,8 @@ pub trait SchedulerSyncHost: ServerSettings {
     fn grade_synced_calibration(self: &Arc<Self>, catalog: &psf_guard_core::catalog::CatalogKey);
     /// The catalog's calibration frames by rig; `None` when they cannot be
     /// read. Blocks.
-    fn rig_state_at(catalog: &psf_guard_core::catalog::CatalogKey) -> Option<Self::RigState>;
+    fn rig_state_at(&self, catalog: &psf_guard_core::catalog::CatalogKey)
+        -> Option<Self::RigState>;
     /// Queues flat measuring of `scope` in the catalog.
     fn queue_flat_measuring(
         self: &Arc<Self>,

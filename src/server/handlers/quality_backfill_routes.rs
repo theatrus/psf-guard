@@ -10,8 +10,7 @@ pub async fn start_quality_backfill_route(
     let target_ids = ctx
         .read(|conn| {
             Ok::<_, AppError>(
-                Database::new(conn)
-                    .get_all_targets_with_project_info()
+                psf_stacking::db::targets::with_project_info(&Database::new(conn))
                     .map_err(AppError::db)?
                     .into_iter()
                     .map(|target| target.target.id)

@@ -17,6 +17,7 @@ use super::{
     schema_supports_current_reads, CalibrationChoiceCounts, CalibrationFrame, CalibrationKind,
     CalibrationSyncCounts, Nights,
 };
+use crate::catalog_access::{CatalogAccess, CatalogSteps};
 use anyhow::{Context, Result};
 use rusqlite::types::Value;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
@@ -381,8 +382,10 @@ pub fn measure_frame(frame: &PendingFrame) -> FrameMeasurement {
 /// a restart or a lock held by the capture software loses little.
 /// `progress` hears how many of them are done, and `keep_going` is asked
 /// before each batch, so a server stop ends the pass at a commit.
+/// Each chunk's measurements are written in one write step, with no
+/// connection held while frames are read.
 pub fn measure_frames(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     pending: &[PendingFrame],
     mut measure: impl FnMut(&[PendingFrame]) -> Vec<FrameMeasurement>,
     keep_going: impl Fn() -> bool,
@@ -405,7 +408,7 @@ pub fn measure_frames(
             chunk.len()
         );
         let results: Vec<(&PendingFrame, FrameMeasurement)> = chunk.iter().zip(measured).collect();
-        record_measurements(conn, &results, &mut outcome)?;
+        access.write_step(|conn| record_measurements(conn, &results, &mut outcome))?;
         done += chunk.len();
         progress(done, pending.len());
     }
@@ -505,19 +508,27 @@ struct Measured {
 /// whose darks all caught light is still caught by a clean set from another
 /// night. Flats are judged within their session: one night, rig, filter,
 /// rotation and sensor mode.
-pub fn grade_library(conn: &Connection) -> Result<GradeOutcome> {
-    if !grades_here(conn) {
+///
+/// Reads in one step, judges with no connection held, and stores the
+/// grades in a write step.
+pub fn grade_library(access: &dyn CatalogAccess) -> Result<GradeOutcome> {
+    let Some((measured, nights)) = access.read_step(|conn| {
+        if !grades_here(conn) {
+            return Ok(None);
+        }
+        Ok(Some((load_measured(conn)?, Nights::load(conn))))
+    })?
+    else {
         return Ok(GradeOutcome::default());
-    }
-    let measured = load_measured(conn)?;
+    };
     let judged = seiza_calibration::library::grade(
         measured
             .iter()
             .map(|entry| (&entry.frame, &entry.measurement)),
         &super::rules::rule_book(),
-        &Nights::load(conn),
+        &nights,
     );
-    store_grades(conn, &measured, &judged)
+    access.write_step(|conn| store_grades(conn, &measured, &judged))
 }
 
 fn load_measured(conn: &Connection) -> Result<Vec<Measured>> {

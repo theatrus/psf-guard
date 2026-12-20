@@ -107,8 +107,7 @@ fn light_with_copies(
     let mut light = image("D:\\pictures\\LIGHT\\frame_0115.fits", "B");
     light.guid = Some("light-guid".into());
     {
-        let connection = ctx.db();
-        let connection = connection.lock().unwrap();
+        let connection = ctx.writer();
         ensure_schema(&connection).unwrap();
         for (uuid, path, kind, steps) in [
             (
@@ -224,8 +223,7 @@ fn a_light_whose_own_file_is_calibrated_is_measured_as_calibrated() {
     let (ctx, mut light, _, calibrated, _) = light_with_copies(&temp);
     light.metadata = serde_json::json!({ "FileName": "frame_0115_c.fits" }).to_string();
     {
-        let connection = ctx.db();
-        let connection = connection.lock().unwrap();
+        let connection = ctx.writer();
         connection
             .execute(
                 "UPDATE psf_guard_frame_derivative SET primary_source = 1
@@ -251,8 +249,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
     let new_path = image_root.join("new/repeated.fits");
 
     let old_revision = {
-        let connection = ctx.db();
-        let connection = connection.lock().unwrap();
+        let connection = ctx.writer();
         connection
             .execute_batch(
                 "INSERT INTO project (Id, profileId, name, isMosaic, flatsHandling, guid)
@@ -287,9 +284,11 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
                 [old_path.to_string_lossy().as_ref()],
             )
             .unwrap();
-        let images = psf_stacking::db::Database::new(&connection)
-            .get_images_by_ids(&[ImageId(42)])
-            .unwrap();
+        let images = psf_stacking::db::images::by_ids(
+            &psf_stacking::db::Database::new(&connection),
+            &[ImageId(42)],
+        )
+        .unwrap();
         psf_guard_frames::remote_mappings::mapped_light_sources(
             &connection,
             &ctx.image_dir_paths,
@@ -347,8 +346,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
         1
     );
     {
-        let connection = ctx.db();
-        let connection = connection.lock().unwrap();
+        let connection = ctx.writer();
         connection
             .execute(
                 "UPDATE acquiredimage SET metadata = ?1 WHERE Id = 42",
@@ -370,8 +368,7 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
         0
     );
     let stored: String = {
-        let connection = ctx.db();
-        let connection = connection.lock().unwrap();
+        let connection = ctx.writer();
         connection
             .query_row(
                 "SELECT metadata FROM acquiredimage WHERE Id = 42",
@@ -402,8 +399,7 @@ fn durable_upload_mapping_wins_after_restart_and_rejects_changed_bytes() {
     let metadata = serde_json::json!({ "FileName": r"C:\remote\repeated.fits" });
 
     {
-        let connection = ctx.db();
-        let connection = connection.lock().unwrap();
+        let connection = ctx.writer();
         connection
             .execute_batch(
                 "INSERT INTO project (Id, profileId, name, isMosaic, flatsHandling, guid)
@@ -521,10 +517,8 @@ fn durable_upload_mapping_wins_after_restart_and_rejects_changed_bytes() {
 
     std::fs::write(&mapped, b"mapped upload without identity headers").unwrap();
     {
-        let connection = restarted.db();
-        connection
-            .lock()
-            .unwrap()
+        restarted
+            .writer()
             .execute(
                 "UPDATE acquiredimage SET guid = 'replacement-guid' WHERE Id = 42",
                 [],
@@ -542,8 +536,7 @@ fn durable_upload_mapping_wins_after_restart_and_rejects_changed_bytes() {
         other => panic!("stale provenance allowed basename fallback: {other:?}"),
     }
     let mapping_count: i64 = {
-        let connection = restarted.db();
-        let connection = connection.lock().unwrap();
+        let connection = restarted.writer();
         connection
             .query_row(
                 "SELECT COUNT(*) FROM psf_guard_remote_image_file WHERE acquiredimage_id = 42",

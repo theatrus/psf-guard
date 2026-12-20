@@ -20,7 +20,7 @@ pub fn show_images(conn: &Connection, ids_str: &str) -> Result<()> {
     }
 
     // Get images by IDs
-    let images = db.get_images_by_ids(&ids)?;
+    let images = psf_stacking::db::images::by_ids(&db, &ids)?;
 
     if images.is_empty() {
         println!("No images found with the provided IDs.");

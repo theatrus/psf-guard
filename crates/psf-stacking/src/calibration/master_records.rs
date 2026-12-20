@@ -190,12 +190,12 @@ pub struct RecordedMasterFile {
     pub rebuildable: bool,
 }
 
-/// What the cleanup may do to a catalog's masters, if anything: nothing on
-/// a read-only catalog or one a newer build wrote, since there a missing
-/// master cannot be recorded again and would not be rebuilt.
+/// Whether the cleanup may remove a catalog's masters: not from one a
+/// newer build wrote, since there a missing master cannot be recorded again
+/// and would not be rebuilt. The caller also checks that the catalog can be
+/// written; `conn` may be a read-only reader.
 pub fn master_catalog_rebuilds(conn: &Connection) -> bool {
-    !conn.is_readonly(rusqlite::MAIN_DB).unwrap_or(true)
-        && recorded_schema_version(conn).is_ok_and(|version| version <= CALIBRATION_SCHEMA_VERSION)
+    recorded_schema_version(conn).is_ok_and(|version| version <= CALIBRATION_SCHEMA_VERSION)
 }
 
 /// Every master the catalog records, with its source key and whether its

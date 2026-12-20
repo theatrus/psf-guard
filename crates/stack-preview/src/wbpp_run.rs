@@ -35,7 +35,6 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, PixInsightSettings};
 use psf_guard_core::host::update_registry;
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_core::wbpp_options::QueuedRun;
 use psf_guard_core::wbpp_options::{WbppFiles, WbppOptions, WbppRun};
 use psf_guard_import::commands::export::wbpp::{WbppScriptSpec, OUTPUT_DIRECTORY};
@@ -617,15 +616,11 @@ fn publish_and_record(
     if outcome.state == "complete"
         && let Some(project_id) = project_id
         && let Ok(name) = publish_folder_name(folder)
+        && let Err(error) = ctx.catalog().write_blocking(|conn| {
+            psf_guard_core::exposure_groups::remember_process_folder(conn, project_id, &name)
+        })
     {
-        let conn = ctx.catalog().db();
-        if let Ok(mut conn) = conn.lock()
-            && let Err(error) = psf_guard_core::exposure_groups::remember_process_folder(
-                &mut conn, project_id, &name,
-            )
-        {
-            tracing::warn!("remembering the process folder for project {project_id}: {error:?}");
-        }
+        tracing::warn!("remembering the process folder for project {project_id}: {error:?}");
     }
     update(store, |progress| progress.publish = Some(outcome));
 }
@@ -1149,8 +1144,7 @@ async fn prepare<H: StackHost>(
             let import_ctx = job_ctx.clone();
             let taken = tokio::task::spawn_blocking(move || {
                 let target = {
-                    let conn = import_ctx.catalog().db();
-                    let conn = conn.lock().map_err(|error| error.to_string())?;
+                    let conn = import_ctx.catalog().reader();
                     crate::wbpp_stacks::run_target(&conn, project_id, target_id)?
                 };
                 crate::wbpp_stacks::import_masters(&import_ctx, project_id, target, &import_output)
@@ -1296,12 +1290,7 @@ async fn run(
     let plan_work_dir = work_dir.clone();
     let plan_output_dir = output_dir.clone();
     let (plan_summary, runner) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        let conn = open_scheduler_connection_with_flags(
-            &plan_ctx.catalog().database_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| anyhow::anyhow!("opening {}: {e}", plan_ctx.catalog().database_path))?;
-        let plan = plan_export(&conn, &plan_ctx.catalog().image_dirs, &options)?;
+        let plan = plan_export(plan_ctx.catalog(), &plan_ctx.catalog().image_dirs, &options)?;
         let lights = plan
             .items
             .iter()
@@ -1879,8 +1868,7 @@ pub async fn import_wbpp_stacks<H: StackHost>(
     tokio::task::spawn_blocking(move || {
         let _protected = protected;
         let target = {
-            let conn = ctx.catalog().db();
-            let conn = conn.lock().map_err(|error| error.to_string())?;
+            let conn = ctx.catalog().reader();
             crate::wbpp_stacks::run_target(&conn, project_id, target_id)?
         };
         crate::wbpp_stacks::import_masters(&ctx, project_id, target, &output_dir)

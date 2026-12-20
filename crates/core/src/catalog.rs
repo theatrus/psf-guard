@@ -56,16 +56,6 @@ impl Catalog {
         }
     }
 
-    /// Hand out the shared connection, first reopening it if the database
-    /// file has been replaced on disk since it was opened.
-    ///
-    /// Prefer [`Catalog::read`] and [`Catalog::write`], which run the work
-    /// off the async threads, or their blocking forms on a job's thread.
-    pub fn db(&self) -> Arc<Mutex<Connection>> {
-        self.store.ensure_fresh(&self.id, &self.database_path);
-        Arc::clone(&self.store.conn)
-    }
-
     /// Open the database file again whatever its identity, and clear what
     /// the reopen hooks clear.
     pub fn reopen(&self) {
@@ -114,6 +104,39 @@ impl Catalog {
         f: impl Fn(&Connection) -> Result<T, E>,
     ) -> Result<T, E> {
         self.store.read_blocking(&self.id, &self.database_path, f)
+    }
+
+    /// A reader held on this thread until dropped, for a job that runs many
+    /// queries between other work. Prefer [`Catalog::read_blocking`]. The
+    /// reader cannot cross an `.await`, and a read on it is not retried
+    /// after a corruption error.
+    pub fn reader(&self) -> CatalogReader<'_> {
+        self.store.ensure_fresh(&self.id, &self.database_path);
+        self.store.reader(&self.database_path)
+    }
+
+    /// The writer held on this thread until dropped, for a few quick
+    /// statements where a closure does not fit, such as a test's setup.
+    /// Prefer [`Catalog::write_blocking`]. Every other write waits while it
+    /// is held, so hold it for no slow work.
+    pub fn writer(&self) -> CatalogWriter<'_> {
+        self.store.ensure_fresh(&self.id, &self.database_path);
+        self.store.writer()
+    }
+
+    /// A read connection when one is free at once, or `None`. For work that
+    /// skips a catalog rather than wait, such as a status line built on an
+    /// async thread. Use it only for a quick query.
+    pub fn try_reader(&self) -> Option<CatalogReader<'_>> {
+        self.store.ensure_fresh(&self.id, &self.database_path);
+        self.store.try_reader(&self.database_path)
+    }
+
+    /// Whether the catalog cannot be written, as on read-only storage.
+    /// Ask this rather than a connection in a read: every reader is
+    /// read-only.
+    pub fn is_read_only(&self) -> bool {
+        self.store.read_only.load(Ordering::Acquire)
     }
 
     /// Write on this thread, which may wait. A function that reads before it
@@ -201,6 +224,24 @@ impl StoreError for psf_guard_api::error::AppError {
     }
 }
 
+impl psf_stacking::catalog_access::CatalogAccess for Catalog {
+    fn read_dyn(
+        &self,
+        step: &mut dyn FnMut(&Connection) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.read_blocking(psf_stacking::catalog_access::shared_step(step))
+    }
+    fn write_dyn(
+        &self,
+        step: &mut dyn FnMut(&Connection) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.write_blocking(|conn| step(conn))
+    }
+    fn is_read_only(&self) -> bool {
+        Catalog::is_read_only(self)
+    }
+}
+
 /// The read-only connections a store's reads share, opened when first
 /// needed, at most `limit` of them. A read that finds none free waits for
 /// one rather than opening another.
@@ -230,9 +271,15 @@ impl Readers {
     }
 
     /// A free reader, waiting for one when all `limit` are in use, or
-    /// `None` when the store has no readers or one cannot be opened.
-    fn take(&self, database_path: &str) -> Option<Reader<'_>> {
-        if self.limit == 0 {
+    /// `None` when the store has no readers or one cannot be opened. A
+    /// `nested` read, on a thread that already holds one, opens one more
+    /// rather than wait, since the readers in use may all wait for it; the
+    /// extra one closes when it comes back. That holds for a store without
+    /// readers too.
+    fn take(&self, database_path: &str, nested: bool) -> Option<Reader<'_>> {
+        // A store without readers reads on its writer, which the outer read
+        // already holds: a nested read gets a connection of its own.
+        if self.limit == 0 && !nested {
             return None;
         }
         let mut state = lock_recover(&self.state);
@@ -244,7 +291,7 @@ impl Readers {
                     generation: state.generation,
                 });
             }
-            if state.open < self.limit {
+            if state.open < self.limit || nested {
                 state.open += 1;
                 let generation = state.generation;
                 drop(state);
@@ -269,6 +316,24 @@ impl Readers {
                 .wait(state)
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
         }
+    }
+
+    /// A free reader without waiting: an idle one, or a new one while fewer
+    /// than `limit` are open. `None` when every reader is in use.
+    fn try_take(&self, database_path: &str, nested: bool) -> Option<Reader<'_>> {
+        let mut state = lock_recover(&self.state);
+        if let Some(conn) = state.idle.pop() {
+            return Some(Reader {
+                readers: self,
+                conn: Some(conn),
+                generation: state.generation,
+            });
+        }
+        if state.open >= self.limit && !nested {
+            return None;
+        }
+        drop(state);
+        self.take(database_path, nested)
     }
 
     /// Close the idle readers on the old file; the ones in use close when
@@ -306,6 +371,12 @@ impl Reader<'_> {
             .as_ref()
             .expect("a reader holds its connection until dropped")
     }
+
+    fn connection_mut(&mut self) -> &mut Connection {
+        self.conn
+            .as_mut()
+            .expect("a reader holds its connection until dropped")
+    }
 }
 
 impl Drop for Reader<'_> {
@@ -314,7 +385,7 @@ impl Drop for Reader<'_> {
             return;
         };
         let mut state = lock_recover(&self.readers.state);
-        if state.generation == self.generation {
+        if state.generation == self.generation && state.open <= self.readers.limit {
             state.idle.push(conn);
         } else {
             state.open -= 1;
@@ -324,26 +395,192 @@ impl Drop for Reader<'_> {
     }
 }
 
-/// SQLite's `query_only` setting, on while a read runs on the writer
-/// connection, so a write in a read fails as it will on a read-only
-/// connection. Dropping it turns the setting off again, also when the read
-/// panics.
-struct QueryOnly<'a>(&'a Connection);
+/// A read held on this thread: a reader from the pool, or the writer with
+/// SQLite's `query_only` setting on, so a write in a read fails as it will
+/// on a read-only connection. It cannot move to another thread, so it
+/// cannot be held across an `.await` in a spawned task. Dropping it gives
+/// the reader back, also when the read panics.
+pub struct CatalogReader<'a> {
+    conn: ReadConnection<'a>,
+    /// Whether [`CatalogReader::wait_at_most`] changed the busy timeout,
+    /// which the drop puts back.
+    shortened: bool,
+    _gate: Option<parking_lot::RwLockReadGuard<'a, ()>>,
+    _held: HeldMark,
+}
 
-impl<'a> QueryOnly<'a> {
-    fn on(conn: &'a Connection) -> Self {
-        if let Err(error) = conn.pragma_update(None, "query_only", true) {
-            tracing::warn!("could not make a catalog read query-only: {error}");
-        }
-        Self(conn)
+impl CatalogReader<'_> {
+    /// Wait at most `wait` for another process's lock on the file, instead
+    /// of the store's usual minute, until this read ends. For a page that
+    /// lists many catalogs and reports a locked one rather than waiting.
+    pub fn wait_at_most(&mut self, wait: std::time::Duration) -> rusqlite::Result<()> {
+        self.busy_timeout(wait)?;
+        self.shortened = true;
+        Ok(())
     }
 }
 
-impl Drop for QueryOnly<'_> {
+enum ReadConnection<'a> {
+    Pooled(Reader<'a>),
+    Writer(std::sync::MutexGuard<'a, Connection>),
+}
+
+impl std::ops::Deref for CatalogReader<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        match &self.conn {
+            ReadConnection::Pooled(reader) => reader.connection(),
+            ReadConnection::Writer(conn) => conn,
+        }
+    }
+}
+
+/// Put a connection the store keeps back as the next holder expects it:
+/// roll back a transaction left open (a forgotten `Transaction`, or a
+/// `BEGIN` with no `COMMIT`), and take off a progress handler, such as a
+/// stop that interrupts a sync.
+fn release(conn: &mut Connection) {
+    if !conn.is_autocommit()
+        && let Err(error) = conn.execute_batch("ROLLBACK")
+    {
+        tracing::error!("could not roll back a transaction left open on the catalog: {error}");
+    }
+    if let Err(error) = conn.progress_handler(0, None::<fn() -> bool>) {
+        tracing::error!("could not take a progress handler off the catalog: {error}");
+    }
+}
+
+impl std::ops::DerefMut for CatalogReader<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        match &mut self.conn {
+            ReadConnection::Pooled(reader) => reader.connection_mut(),
+            ReadConnection::Writer(conn) => conn,
+        }
+    }
+}
+
+impl Drop for CatalogReader<'_> {
     fn drop(&mut self) {
-        if let Err(error) = self.0.pragma_update(None, "query_only", false) {
+        release(self);
+        if self.shortened
+            && let Err(error) = crate::scheduler_connection::configure_scheduler_busy_timeout(self)
+        {
+            tracing::error!("could not restore a catalog read's lock wait: {error}");
+        }
+        if let ReadConnection::Writer(conn) = &self.conn
+            && let Err(error) = conn.pragma_update(None, "query_only", false)
+        {
             tracing::error!("could not end a catalog read's query-only setting: {error}");
         }
+    }
+}
+
+/// The catalog's writer, held by [`Catalog::writer`]. The connection is
+/// given back before the gate, as the fields drop in order.
+pub struct CatalogWriter<'a> {
+    conn: std::sync::MutexGuard<'a, Connection>,
+    _gate: Option<parking_lot::RwLockWriteGuard<'a, ()>>,
+    _held: HeldMark,
+}
+
+impl Drop for CatalogWriter<'_> {
+    fn drop(&mut self) {
+        release(&mut self.conn);
+    }
+}
+
+impl std::ops::Deref for CatalogWriter<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+impl std::ops::DerefMut for CatalogWriter<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+}
+
+/// The reads and writes this thread holds on one store, so a nested one
+/// can avoid waiting for itself.
+#[derive(Clone, Copy, Default)]
+struct Held {
+    reads: u32,
+    writes: u32,
+}
+
+thread_local! {
+    static HELD: std::cell::RefCell<Vec<(usize, Held)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl Held {
+    fn of(store: &CatalogStore) -> Self {
+        let key = store.key();
+        HELD.with(|held| {
+            held.borrow()
+                .iter()
+                .find(|(store, _)| *store == key)
+                .map_or_else(Self::default, |(_, held)| *held)
+        })
+    }
+}
+
+/// Counts one read or write on this thread while it lives.
+struct HeldMark {
+    store: usize,
+    write: bool,
+    _not_send: std::marker::PhantomData<*const ()>,
+}
+
+impl HeldMark {
+    fn read(store: &CatalogStore) -> Self {
+        Self::count(store.key(), false)
+    }
+    fn write(store: &CatalogStore) -> Self {
+        Self::count(store.key(), true)
+    }
+    fn count(store: usize, write: bool) -> Self {
+        HELD.with(|held| {
+            let mut held = held.borrow_mut();
+            let index = match held.iter().position(|(key, _)| *key == store) {
+                Some(index) => index,
+                None => {
+                    held.push((store, Held::default()));
+                    held.len() - 1
+                }
+            };
+            let counts = &mut held[index].1;
+            if write {
+                counts.writes += 1;
+            } else {
+                counts.reads += 1;
+            }
+        });
+        Self {
+            store,
+            write,
+            _not_send: std::marker::PhantomData,
+        }
+    }
+}
+
+impl Drop for HeldMark {
+    fn drop(&mut self) {
+        HELD.with(|held| {
+            let mut held = held.borrow_mut();
+            if let Some(index) = held.iter().position(|(key, _)| *key == self.store) {
+                let counts = &mut held[index].1;
+                if self.write {
+                    counts.writes -= 1;
+                } else {
+                    counts.reads -= 1;
+                }
+                if counts.reads == 0 && counts.writes == 0 {
+                    held.swap_remove(index);
+                }
+            }
+        });
     }
 }
 
@@ -370,10 +607,17 @@ pub struct CatalogStore {
     /// arrives while a write waits goes after the write, so a steady run of
     /// reads cannot hold a write off.
     rollback_journal: Arc<AtomicBool>,
+    /// Whether the writer cannot write, as on read-only storage. Read when
+    /// the writer opens, so asking never waits for a write.
+    read_only: Arc<AtomicBool>,
     gate: Arc<parking_lot::RwLock<()>>,
     fingerprint: Arc<Mutex<Option<FileFingerprint>>>,
     reopen_lock: Arc<Mutex<()>>,
     on_reopen: Arc<RwLock<Vec<ReopenHook>>>,
+}
+
+fn writer_is_read_only(conn: &Connection) -> bool {
+    conn.is_readonly(rusqlite::MAIN_DB).unwrap_or(true)
 }
 
 impl CatalogStore {
@@ -392,12 +636,18 @@ impl CatalogStore {
         Self {
             readers: Arc::new(Readers::new(readers)),
             rollback_journal: Arc::new(AtomicBool::new(rollback_journal)),
+            read_only: Arc::new(AtomicBool::new(writer_is_read_only(&conn))),
             gate: Arc::default(),
             conn: Arc::new(Mutex::new(conn)),
             fingerprint: Arc::new(Mutex::new(fingerprint_path(database_path))),
             reopen_lock: Arc::new(Mutex::new(())),
             on_reopen: Arc::default(),
         }
+    }
+
+    /// Which store this is, the same for every clone.
+    fn key(&self) -> usize {
+        Arc::as_ptr(&self.gate) as usize
     }
 
     /// Run `hook` each time the store opens the file again, such as
@@ -414,18 +664,7 @@ impl CatalogStore {
         f: impl Fn(&Connection) -> Result<T, E>,
     ) -> Result<T, E> {
         self.ensure_fresh(id, database_path);
-        let run = || {
-            if let Some(reader) = self.readers.take(database_path) {
-                let _gate = self
-                    .rollback_journal
-                    .load(Ordering::Acquire)
-                    .then(|| self.gate.read());
-                return f(reader.connection());
-            }
-            let conn = lock_recover(&self.conn);
-            let _query_only = QueryOnly::on(&conn);
-            f(&conn)
-        };
+        let run = || f(&self.reader(database_path));
         match run() {
             Err(error) if error.is_corruption() => {
                 tracing::warn!(
@@ -445,14 +684,7 @@ impl CatalogStore {
         f: impl FnOnce(&mut Connection) -> Result<T, E>,
     ) -> Result<T, E> {
         self.ensure_fresh(id, database_path);
-        let result = {
-            let _gate = self
-                .rollback_journal
-                .load(Ordering::Acquire)
-                .then(|| self.gate.write());
-            let mut conn = lock_recover(&self.conn);
-            f(&mut conn)
-        };
+        let result = f(&mut self.writer());
         if let Err(error) = &result
             && error.is_corruption()
         {
@@ -460,6 +692,109 @@ impl CatalogStore {
             self.reopen(id, database_path);
         }
         result
+    }
+
+    /// The writer on this thread, held until dropped. On the rollback
+    /// journal it holds the gate exclusively, unless this thread already
+    /// reads, when SQLite's busy timeout orders the write instead.
+    fn writer(&self) -> CatalogWriter<'_> {
+        let held = Held::of(self);
+        assert!(
+            held.writes == 0,
+            "a write inside a write on the same catalog would wait for itself"
+        );
+        let rollback = self.rollback_journal.load(Ordering::Acquire);
+        if rollback && held.reads > 0 {
+            tracing::warn!(
+                "a write inside a read on a rollback-journal catalog; SQLite's busy timeout orders it"
+            );
+        }
+        let gate = (rollback && held.reads == 0).then(|| self.gate.write());
+        CatalogWriter {
+            conn: lock_recover(&self.conn),
+            _gate: gate,
+            _held: HeldMark::write(self),
+        }
+    }
+
+    /// A reader on this thread, held until dropped: a pooled read-only
+    /// connection, or the writer with `query_only` on when the store has
+    /// none. On the rollback journal it holds the gate shared.
+    ///
+    /// A read inside a read on the same thread never waits for a reader to
+    /// come back, and passes a write that waits for the gate, since the
+    /// outer read would hold both up.
+    fn reader(&self, database_path: &str) -> CatalogReader<'_> {
+        let held = Held::of(self);
+        let nested = held.reads > 0;
+        if let Some(reader) = self.readers.take(database_path, nested) {
+            let gate =
+                (self.rollback_journal.load(Ordering::Acquire) && held.writes == 0).then(|| {
+                    if nested {
+                        self.gate.read_recursive()
+                    } else {
+                        self.gate.read()
+                    }
+                });
+            return CatalogReader {
+                conn: ReadConnection::Pooled(reader),
+                shortened: false,
+                _gate: gate,
+                _held: HeldMark::read(self),
+            };
+        }
+        assert!(
+            held.writes == 0,
+            "a read inside a write on a catalog without readers would wait for itself"
+        );
+        let conn = lock_recover(&self.conn);
+        if let Err(error) = conn.pragma_update(None, "query_only", true) {
+            tracing::warn!("could not make a catalog read query-only: {error}");
+        }
+        CatalogReader {
+            conn: ReadConnection::Writer(conn),
+            shortened: false,
+            _gate: None,
+            _held: HeldMark::read(self),
+        }
+    }
+
+    /// [`Self::reader`] when one is free at once; `None` when the read would
+    /// wait for a reader, the gate or the writer.
+    fn try_reader(&self, database_path: &str) -> Option<CatalogReader<'_>> {
+        let held = Held::of(self);
+        let nested = held.reads > 0;
+        if self.readers.limit > 0 {
+            let reader = self.readers.try_take(database_path, nested)?;
+            let gate = if self.rollback_journal.load(Ordering::Acquire) && held.writes == 0 {
+                Some(if nested {
+                    self.gate.try_read_recursive()?
+                } else {
+                    self.gate.try_read()?
+                })
+            } else {
+                None
+            };
+            return Some(CatalogReader {
+                conn: ReadConnection::Pooled(reader),
+                shortened: false,
+                _gate: gate,
+                _held: HeldMark::read(self),
+            });
+        }
+        if held.writes > 0 {
+            return None;
+        }
+        let conn = self.conn.try_lock().ok()?;
+        if let Err(error) = conn.pragma_update(None, "query_only", true) {
+            tracing::warn!("could not make a catalog read query-only: {error}");
+        }
+        Some(CatalogReader {
+            conn: ReadConnection::Writer(conn),
+            shortened: false,
+            _gate: None,
+            _held: HeldMark::read(self),
+        })
     }
 
     /// Swap in `new_conn` and run the reopen hooks while it is locked. The
@@ -470,6 +805,8 @@ impl CatalogStore {
             crate::catalog_journal::current(&new_conn) == crate::catalog_journal::Journal::Rollback,
             Ordering::Release,
         );
+        self.read_only
+            .store(writer_is_read_only(&new_conn), Ordering::Release);
         self.readers.forget();
         *conn = new_conn;
         for hook in self.on_reopen.read().unwrap().iter() {
@@ -1005,6 +1342,99 @@ mod tests {
             .map(|(revision, _)| revision);
         assert!(before.is_some() && after.is_some());
         assert!(before != after, "the write left the revision unchanged");
+    }
+
+    #[test]
+    fn a_read_inside_a_read_opens_one_more_reader_rather_than_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "DELETE", 1);
+        let inner = catalog
+            .read_blocking(|_| Ok::<_, AppError>(count(&catalog)))
+            .unwrap();
+        assert_eq!(inner, 0);
+        // The extra reader closed when it came back.
+        assert_eq!(lock_recover(&catalog.store.readers.state).open, 1);
+    }
+
+    #[test]
+    fn a_try_read_skips_a_busy_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "WAL", 1);
+        let held = std::thread::scope(|scope| {
+            let (taken, take) = std::sync::mpsc::channel();
+            let (release, wait) = std::sync::mpsc::channel::<()>();
+            let catalog = &catalog;
+            let holder = scope.spawn(move || {
+                let reader = catalog.reader();
+                taken.send(()).unwrap();
+                wait.recv().unwrap();
+                drop(reader);
+            });
+            take.recv().unwrap();
+            let busy = catalog.try_reader().is_none();
+            release.send(()).unwrap();
+            holder.join().unwrap();
+            busy
+        });
+        assert!(held, "the only reader was in use");
+        assert!(catalog.try_reader().is_some(), "the reader came back");
+    }
+
+    #[test]
+    fn a_read_inside_a_read_on_a_store_without_readers_does_not_wait_for_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "DELETE", 0);
+        let outer = catalog.reader();
+        assert_eq!(count(&catalog), 0);
+        drop(outer);
+        assert_eq!(lock_recover(&catalog.store.readers.state).open, 0);
+    }
+
+    #[test]
+    fn a_write_inside_a_read_on_the_rollback_journal_does_not_wait_for_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "DELETE", 2);
+        catalog
+            .read_blocking(|_| {
+                catalog.write_blocking(|conn| {
+                    conn.execute("INSERT INTO note (text) VALUES ('inside')", [])
+                        .map_err(AppError::db)
+                })
+            })
+            .unwrap();
+        assert_eq!(count(&catalog), 1);
+    }
+
+    #[test]
+    fn a_read_inside_a_write_runs_on_a_reader() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "DELETE", 2);
+        let seen = catalog
+            .write_blocking(|_| Ok::<_, AppError>(count(&catalog)))
+            .unwrap();
+        assert_eq!(seen, 0);
+    }
+
+    #[test]
+    fn a_held_reader_reads_and_cannot_write() {
+        for readers in [0, 2] {
+            // A folder each: Windows cannot delete a file a catalog has open.
+            let dir = tempfile::tempdir().unwrap();
+            let catalog = catalog_on(dir.path(), "WAL", readers);
+            {
+                let reader = catalog.reader();
+                assert!(reader
+                    .execute("INSERT INTO note (text) VALUES ('no')", [])
+                    .is_err());
+            }
+            catalog
+                .write_blocking(|conn| {
+                    conn.execute("INSERT INTO note (text) VALUES ('yes')", [])
+                        .map_err(AppError::db)
+                })
+                .unwrap();
+            assert!(count(&catalog) >= 1);
+        }
     }
 
     #[test]

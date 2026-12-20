@@ -270,8 +270,7 @@ fn historical_catalog_does_not_need_current_catalog_rows_or_a_database_lock() {
         .unwrap()
         .contains("revision=revision-old"));
     assert!(entry.fits_url.as_deref().unwrap().contains(&master.id));
-    let db = fixture.ctx.db();
-    let _lock = db.lock().unwrap();
+    let _lock = fixture.ctx.writer();
     let catalog = super::catalog(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
     assert!(
         catalog.masters[0].available,
@@ -288,9 +287,8 @@ fn optional_provenance_is_reported_without_recreating_forgotten_catalog_rows() {
         flat_master: Some(master.label),
         ..Default::default()
     });
-    let db = fixture.ctx.db();
     {
-        let conn = db.lock().unwrap();
+        let conn = fixture.ctx.writer();
         conn.execute_batch("CREATE TABLE psf_guard_calibration_master (master_uuid TEXT, cache_path TEXT, source_count INTEGER, statistics_json TEXT)").unwrap();
         conn.execute(
             "INSERT INTO psf_guard_calibration_master VALUES ('library-b', ?1, 8, ?2)",
@@ -316,8 +314,9 @@ fn optional_provenance_is_reported_without_recreating_forgotten_catalog_rows() {
         entry.sources.is_none(),
         "a catalog that never recorded the frames has no span"
     );
-    db.lock()
-        .unwrap()
+    fixture
+        .ctx
+        .writer()
         .execute("DELETE FROM psf_guard_calibration_master", [])
         .unwrap();
     let after = catalog(fixture.state.as_ref(), &fixture.ctx, &source).unwrap();
@@ -327,9 +326,9 @@ fn optional_provenance_is_reported_without_recreating_forgotten_catalog_rows() {
         after.masters[0].library_id, None,
         "a forgotten record has no link"
     );
-    let count: i64 = db
-        .lock()
-        .unwrap()
+    let count: i64 = fixture
+        .ctx
+        .reader()
         .query_row(
             "SELECT COUNT(*) FROM psf_guard_calibration_master",
             [],
@@ -349,8 +348,7 @@ fn a_master_reports_the_temperatures_and_nights_of_its_source_frames() {
         ..Default::default()
     });
     {
-        let db = fixture.ctx.db();
-        let conn = db.lock().unwrap();
+        let conn = fixture.ctx.writer();
         conn.execute_batch(
             "CREATE TABLE psf_guard_calibration_master (master_uuid TEXT, cache_path TEXT,
                  source_count INTEGER, source_frame_uuids TEXT, statistics_json TEXT);

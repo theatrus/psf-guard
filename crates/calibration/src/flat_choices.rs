@@ -16,29 +16,15 @@ use axum::extract::State;
 use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::calibration::flat_groups::{
     self, job::Rigs, job::Scope, model, override_store, overrides,
 };
 use psf_stacking::ids::ImageId;
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
-
-fn open(ctx: &dyn StackCatalog, write: bool) -> Result<Connection, AppError> {
-    let flags = if write {
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI
-    } else {
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI
-    };
-    let conn = open_scheduler_connection_with_flags(&ctx.catalog().database_path, flags)
-        .map_err(AppError::db)?;
-    conn.busy_timeout(std::time::Duration::from_secs(10))
-        .map_err(AppError::db)?;
-    Ok(conn)
-}
 
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
@@ -202,15 +188,15 @@ pub async fn put_group_override<H: CalibrationHost>(
     Json(request): Json<GroupOverrideRequest>,
 ) -> Result<Json<ApiResponse<GroupOverrideResponse>>, AppError> {
     state.require_database_management()?;
-    let context = Arc::clone(&ctx.0);
-    let (row, rig) = blocking(move || {
-        let conn = open(&context, true)?;
-        let (row, rig) = group_override_row(&conn, &request)?;
-        override_store::set_group_override(&conn, &row)
-            .map_err(|error| AppError::BadRequest(error.to_string()))?;
-        Ok((row, rig))
-    })
-    .await?;
+    let (row, rig) = ctx
+        .catalog()
+        .write(move |conn| {
+            let (row, rig) = group_override_row(conn, &request)?;
+            override_store::set_group_override(conn, &row)
+                .map_err(|error| AppError::BadRequest(error.to_string()))?;
+            Ok::<_, AppError>((row, rig))
+        })
+        .await?;
     // The groups and changes are worked out again on the next read; the
     // rig's lights are asked again only where a change moved, and health
     // is judged again. No flat is measured again, nothing is regraded.
@@ -559,22 +545,24 @@ pub async fn put_light_choices<H: CalibrationHost>(
             }),
         _ => None,
     };
-    let context = Arc::clone(&ctx.0);
-    let response = blocking(move || {
-        let conn = open(&context, true)?;
-        let offered = match one_light {
-            Some(path) => Some(
-                psf_stacking::calibration::offered_flat_changes(
-                    &conn,
-                    &psf_stacking::frame_headers::read_frame_meta(&path),
-                )
-                .map_err(AppError::db)?,
-            ),
-            None => None,
-        };
-        apply_light_choices(&conn, &request, offered.as_ref())
-    })
-    .await?;
+    // The light's header is read before the write, with no lock held.
+    let one_light = match one_light {
+        Some(path) => {
+            Some(blocking(move || Ok(psf_stacking::frame_headers::read_frame_meta(&path))).await?)
+        }
+        None => None,
+    };
+    let response = ctx
+        .catalog()
+        .write(move |conn| {
+            let offered = one_light
+                .as_ref()
+                .map(|meta| psf_stacking::calibration::offered_flat_changes(conn, meta))
+                .transpose()
+                .map_err(AppError::db)?;
+            apply_light_choices(conn, &request, offered.as_ref())
+        })
+        .await?;
     if response.without_guid > 0 && response.lights == 0 {
         return Err(AppError::BadRequest(
             "these lights have no GUID to keep a choice under; give them GUIDs first".into(),
@@ -726,12 +714,10 @@ pub async fn post_light_choice_options(
     ctx: RouteCatalog,
     Json(request): Json<LightChoiceOptionsRequest>,
 ) -> Result<Json<ApiResponse<LightChoiceOptions>>, AppError> {
-    let context = Arc::clone(&ctx.0);
-    let options = blocking(move || {
-        let conn = open(&context, false)?;
-        light_choice_options(&conn, &request.image_ids)
-    })
-    .await?;
+    let options = ctx
+        .catalog()
+        .read(move |conn| light_choice_options(conn, &request.image_ids))
+        .await?;
     Ok(Json(ApiResponse::success(options)))
 }
 

@@ -11,6 +11,7 @@ use super::{
     flat_groups, overscan, quality, CalibrationFrame, CalibrationKind, Rules, MASTER_CACHE_VERSION,
     MIN_MASTER_FRAMES, THIN_MASTER_FRAMES,
 };
+use crate::catalog_access::{CatalogAccess, CatalogSteps};
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use seiza_calibration::library::{FlatAttempt, FlatRetry, FlatRetryAction, FlatRetryPolicy};
@@ -47,7 +48,7 @@ impl BuiltMaster {
 /// the change, and is 1 away from it. Written beside the master it comes
 /// from, keyed by both, and reused.
 pub(super) fn corrected_flat_master(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     master_root: &Path,
     master: &BuiltMaster,
     correction: &flat_groups::FlatCorrection,
@@ -79,13 +80,15 @@ pub(super) fn corrected_flat_master(
         note_master_used(&path);
         return Ok((built, note));
     }
-    let catalog = conn
-        .path()
-        .map(PathBuf::from)
-        .context("the catalog has no file")?;
+    let (catalog, rows) = access.read_step(|conn| {
+        Ok((
+            conn.path().map(PathBuf::from),
+            flat_groups::store::load_responses(conn)?,
+        ))
+    })?;
+    let catalog = catalog.context("the catalog has no file")?;
     let dir = flat_groups::response_dir(&catalog)
         .context("no measured flat responses are kept for this catalog")?;
-    let rows = flat_groups::store::load_responses(conn)?;
     let row = |key: &str| rows.iter().find(|row| row.response_key == key).cloned();
     let before = row(&correction.before_response).context("the change's before session is gone")?;
     let after = row(&correction.after_response).context("the change's after session is gone")?;
@@ -196,7 +199,7 @@ pub(super) struct AdoptedMaster {
 /// replacing the file re-adopts it and everything downstream re-keys. The
 /// original is never written to.
 pub(super) fn adopt_external_master(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     root: &Path,
     kind: CalibrationKind,
     frame: &CalibrationFrame,
@@ -253,13 +256,7 @@ pub(super) fn adopt_external_master(
     };
 
     if path.exists() {
-        let recorded_version: Option<i64> = conn
-            .query_row(
-                "SELECT cache_version FROM psf_guard_calibration_master WHERE cache_path = ?1",
-                [path.to_string_lossy().as_ref()],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let recorded_version = access.read_step(|conn| recorded_cache_version(conn, &path))?;
         let file_valid = crate::image_io::open_linear_frame(&path)
             .and_then(|copy| copy.validate_master_kind(expected_kind))
             .is_ok();
@@ -333,22 +330,24 @@ pub(super) fn adopt_external_master(
     std::fs::create_dir_all(root)?;
     seiza_fits::write_f32_image(&path, image.width, image.height, pixels, &headers)
         .with_context(|| format!("writing {}", path.display()))?;
-    record_master(
-        conn,
-        kind,
-        frames,
-        &source_hash,
-        &path,
-        RecordedMaster {
-            exposure_seconds: exposure,
-            statistics: serde_json::json!({
-                "external": true,
-                "source": source_name,
-                "rescaled_from_unit_range": rescaled,
-            }),
-        },
-        MasterInputs::default(),
-    )?;
+    access.write_step(|conn| {
+        record_master(
+            conn,
+            kind,
+            frames,
+            &source_hash,
+            &path,
+            RecordedMaster {
+                exposure_seconds: exposure,
+                statistics: serde_json::json!({
+                    "external": true,
+                    "source": source_name,
+                    "rescaled_from_unit_range": rescaled,
+                }),
+            },
+            MasterInputs::default(),
+        )
+    })?;
     let scale_note = if rescaled {
         ", placed on the 16-bit scale from 0..1"
     } else {
@@ -459,7 +458,7 @@ impl BuiltAttempt {
 /// what it subtracts.
 #[derive(Clone, Copy)]
 pub(super) struct MasterBuildContext<'a, 'b> {
-    pub(super) conn: &'a Connection,
+    pub(super) access: &'a dyn CatalogAccess,
     pub(super) root: &'a Path,
     pub(super) kind: CalibrationKind,
     pub(super) inputs: &'a MasterInputs<'b>,
@@ -476,7 +475,7 @@ fn build_master_once(
     allow_memo: bool,
 ) -> Result<Option<BuiltAttempt>> {
     let MasterBuildContext {
-        conn,
+        access,
         root,
         kind,
         inputs,
@@ -502,7 +501,7 @@ fn build_master_once(
     // who chose to use one anyway. It leaves out what grading would mark
     // poor: a dark past the rig's stray-light limit, counted, as grading
     // counts it, in the quietest dark's pixel spread.
-    let screen = match quality::index_of(conn, frames) {
+    let screen = match access.read_step(|conn| quality::index_of(conn, frames)) {
         Ok(index) => seiza_calibration::library::dark_level_screening(kind, frames, &index),
         Err(error) => {
             tracing::warn!("reading dark grades: {error:#}; screening every dark");
@@ -531,7 +530,9 @@ fn build_master_once(
     // every flat again only to reach the same replacement.
     if kind == CalibrationKind::Flat
         && allow_memo
-        && let Some(stability) = recorded_flat_stability(conn, &path, frames, true)
+        && let Some(stability) = read_or_none(access, |conn| {
+            recorded_flat_stability(conn, &path, frames, true)
+        })
     {
         return Ok(Some(BuiltAttempt {
             master: BuiltMaster {
@@ -553,13 +554,7 @@ fn build_master_once(
             CalibrationKind::Dark | CalibrationKind::DarkFlat => "DARK",
             CalibrationKind::Flat => "FLAT",
         };
-        let recorded_version: Option<i64> = conn
-            .query_row(
-                "SELECT cache_version FROM psf_guard_calibration_master WHERE cache_path = ?1",
-                [path.to_string_lossy().as_ref()],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let recorded_version = access.read_step(|conn| recorded_cache_version(conn, &path))?;
         // The version is what makes the cache honest: a master written by an
         // older generation is not the artifact this build would produce from
         // the same sources, so it is a miss, not a hit. Files predating
@@ -572,11 +567,13 @@ fn build_master_once(
         // (see [`FLAT_STABILITY_VERSION`]); either rebuilds once so the
         // check runs again, without disturbing the other kinds.
         let judged = kind != CalibrationKind::Flat
-            || recorded_master_statistics(conn, &path).is_some_and(|statistics| {
-                statistics["flat_stability"]["version"]
-                    .as_u64()
-                    .is_some_and(|version| version >= u64::from(FLAT_STABILITY_VERSION))
-            });
+            || read_or_none(access, |conn| recorded_master_statistics(conn, &path)).is_some_and(
+                |statistics| {
+                    statistics["flat_stability"]["version"]
+                        .as_u64()
+                        .is_some_and(|version| version >= u64::from(FLAT_STABILITY_VERSION))
+                },
+            );
         let row_current = recorded_version == Some(i64::from(MASTER_CACHE_VERSION)) && judged;
         let file_valid = crate::image_io::open_linear_frame(&path)
             .and_then(|frame| frame.validate_master_kind(expected_kind))
@@ -591,30 +588,36 @@ fn build_master_once(
                 );
             }
             let masking_statistics = if flat_star_masking {
-                cached_flat_masking_statistics(conn, &path).and_then(|statistics| {
-                    let statistics = statistics
-                        .context("cached star-masked flat is missing coverage statistics")?;
-                    anyhow::ensure!(
-                        statistics.options == seiza_stacking::FlatStarMaskingOptions::default()
-                            && statistics.minimum_clean_samples
-                                >= statistics.options.minimum_clean_samples
-                            && statistics.maximum_clean_samples >= statistics.minimum_clean_samples
-                            && statistics.maximum_clean_samples <= frames.len(),
-                        "cached star-masked flat has invalid coverage statistics"
-                    );
-                    Ok(Some(statistics))
-                })
+                access
+                    .read_step(|conn| cached_flat_masking_statistics(conn, &path))
+                    .and_then(|statistics| {
+                        let statistics = statistics
+                            .context("cached star-masked flat is missing coverage statistics")?;
+                        anyhow::ensure!(
+                            statistics.options == seiza_stacking::FlatStarMaskingOptions::default()
+                                && statistics.minimum_clean_samples
+                                    >= statistics.options.minimum_clean_samples
+                                && statistics.maximum_clean_samples
+                                    >= statistics.minimum_clean_samples
+                                && statistics.maximum_clean_samples <= frames.len(),
+                            "cached star-masked flat has invalid coverage statistics"
+                        );
+                        Ok(Some(statistics))
+                    })
             } else {
                 Ok(None)
             };
             match masking_statistics {
                 Ok(statistics) => {
                     note_master_used(&path);
-                    let stability_note = cached_stability_note(conn, &path);
+                    let stability_note =
+                        read_or_none(access, |conn| cached_stability_note(conn, &path));
                     // A kept-but-unstable flat must not pass as a sound
                     // fallback for another set: its record says how its
                     // frames disagreed, and that judgement stands.
-                    let stability = recorded_flat_stability(conn, &path, frames, false);
+                    let stability = read_or_none(access, |conn| {
+                        recorded_flat_stability(conn, &path, frames, false)
+                    });
                     return Ok(Some(BuiltAttempt {
                         master: BuiltMaster {
                             path,
@@ -819,7 +822,8 @@ fn build_master_once(
         statistics["thin_below"] = THIN_MASTER_FRAMES.into();
     }
     if kind == CalibrationKind::Flat
-        && let Some(verdict) = quality::flat_set_verdict(conn, &combined)
+        && let Some(verdict) =
+            read_or_none(access, |conn| quality::flat_set_verdict(conn, &combined))
     {
         statistics["frame_quality"] = verdict;
     }
@@ -1023,27 +1027,35 @@ fn publish_master(
             statistics["flat_stability"] =
                 flat_stability_json(stability, &used, false, note.as_deref());
         }
-        record_master(
-            context.conn,
-            context.kind,
-            &used,
-            &staged.source_hash,
-            &master.path,
-            RecordedMaster {
-                exposure_seconds: staged.exposure_seconds,
-                statistics,
-            },
-            MasterInputs {
-                bias: None,
-                dark: None,
-                bias_dependency: context.inputs.bias_dependency,
-                dark_dependency: context.inputs.dark_dependency,
-            },
-        )?;
+        context.access.write_step(|conn| {
+            record_master(
+                conn,
+                context.kind,
+                &used,
+                &staged.source_hash,
+                &master.path,
+                RecordedMaster {
+                    exposure_seconds: staged.exposure_seconds,
+                    statistics,
+                },
+                MasterInputs {
+                    bias: None,
+                    dark: None,
+                    bias_dependency: context.inputs.bias_dependency,
+                    dark_dependency: context.inputs.dark_dependency,
+                },
+            )
+        })?;
     } else if let Some(note) = &note {
-        patch_flat_stability(context.conn, &master.master_uuid, |stability| {
-            stability["note"] = serde_json::Value::String(note.clone());
+        let patched = context.access.write_step(|conn| {
+            patch_flat_stability(conn, &master.master_uuid, |stability| {
+                stability["note"] = serde_json::Value::String(note.clone());
+            });
+            Ok(())
         });
+        if let Err(error) = patched {
+            tracing::warn!("could not record the flat stability note: {error:#}");
+        }
     }
     master.stability_note = note;
     Ok(master)
@@ -1091,23 +1103,25 @@ fn set_aside_master(context: &MasterBuildContext<'_, '_>, attempt: BuiltAttempt)
     };
     let mut statistics = staged.statistics;
     statistics["flat_stability"] = flat_stability_json(&stability, &used, true, None);
-    if let Err(error) = record_master(
-        context.conn,
-        context.kind,
-        &used,
-        &staged.source_hash,
-        &master.path,
-        RecordedMaster {
-            exposure_seconds: staged.exposure_seconds,
-            statistics,
-        },
-        MasterInputs {
-            bias: None,
-            dark: None,
-            bias_dependency: context.inputs.bias_dependency,
-            dark_dependency: context.inputs.dark_dependency,
-        },
-    ) {
+    if let Err(error) = context.access.write_step(|conn| {
+        record_master(
+            conn,
+            context.kind,
+            &used,
+            &staged.source_hash,
+            &master.path,
+            RecordedMaster {
+                exposure_seconds: staged.exposure_seconds,
+                statistics,
+            },
+            MasterInputs {
+                bias: None,
+                dark: None,
+                bias_dependency: context.inputs.bias_dependency,
+                dark_dependency: context.inputs.dark_dependency,
+            },
+        )
+    }) {
         tracing::warn!("could not record the flat-set judgement: {error:#}");
     }
 }
@@ -1164,6 +1178,26 @@ pub(super) fn append_warning(warning: &mut Option<String>, note: impl Into<Strin
         Some(previous) => format!("{previous}. {note}"),
         None => note,
     });
+}
+
+/// A quick read whose answer may be missing; a failed step reads as
+/// missing too.
+fn read_or_none<T>(
+    access: &dyn CatalogAccess,
+    read: impl Fn(&Connection) -> Option<T>,
+) -> Option<T> {
+    access.read_step(|conn| Ok(read(conn))).ok().flatten()
+}
+
+/// The cache version recorded with the master at `path`, if any.
+fn recorded_cache_version(conn: &Connection, path: &Path) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT cache_version FROM psf_guard_calibration_master WHERE cache_path = ?1",
+            [path.to_string_lossy().as_ref()],
+            |row| row.get(0),
+        )
+        .optional()?)
 }
 
 /// Edit the `flat_stability` object in a recorded master's statistics. A

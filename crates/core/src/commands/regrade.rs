@@ -113,7 +113,8 @@ fn handle_reset(
     println!("  Reset mode: {}", reset_mode);
 
     if dry_run {
-        let count = db.count_images_to_reset(
+        let count = psf_stacking::db::grades::count_to_reset(
+            db,
             reset_mode,
             cutoff_timestamp,
             project_filter.as_deref(),
@@ -121,7 +122,8 @@ fn handle_reset(
         )?;
         println!("  Would reset {} images to pending status", count);
     } else {
-        let affected = db.reset_grading_status(
+        let affected = psf_stacking::db::grades::reset(
+            db,
             reset_mode,
             cutoff_timestamp,
             project_filter.as_deref(),
@@ -144,7 +146,8 @@ fn perform_statistical_grading(
     println!("\nPerforming statistical analysis...");
 
     // Get all images in date range
-    let all_images = db.query_images(
+    let all_images = psf_stacking::db::images::query(
+        db,
         None,
         project_filter.as_deref(),
         target_filter.as_deref(),
@@ -193,7 +196,7 @@ fn perform_statistical_grading(
                     .collect();
 
                 // Apply updates
-                db.batch_update_grading_status(&updates)?;
+                psf_stacking::db::grades::set_many(db, &updates)?;
                 println!("  Applied {} rejections", updates.len());
             }
         }

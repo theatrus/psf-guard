@@ -367,23 +367,27 @@ type ActiveCounts = HashMap<String, (u64, u32)>;
 /// has no count, and is tried again on the next poll.
 async fn active_projects(
     kept: &Mutex<ActiveCounts>,
-    paths: Vec<(DatabaseId, String)>,
+    catalogs: Vec<(DatabaseId, psf_guard_core::catalog::Catalog)>,
 ) -> HashMap<DatabaseId, u32> {
     let now = now_ms();
     let mut counts = HashMap::new();
     let mut stale = Vec::new();
     if let Ok(mut kept) = kept.lock() {
         // Forget databases no longer registered.
-        kept.retain(|path, _| paths.iter().any(|(_, registered)| registered == path));
-        for (id, path) in paths {
+        kept.retain(|path, _| {
+            catalogs
+                .iter()
+                .any(|(_, registered)| registered.database_path == *path)
+        });
+        for (id, catalog) in catalogs {
             match kept
-                .get(&path)
+                .get(&catalog.database_path)
                 .filter(|(at, _)| now.saturating_sub(*at) < ACTIVE_PROJECTS_KEPT_MS)
             {
                 Some((_, count)) => {
                     counts.insert(id, *count);
                 }
-                None => stale.push((id, path)),
+                None => stale.push((id, catalog)),
             }
         }
     }
@@ -393,9 +397,9 @@ async fn active_projects(
     let read = tokio::task::spawn_blocking(move || {
         stale
             .into_iter()
-            .map(|(id, path)| {
-                let count = count_active(&path);
-                (id, path, count)
+            .map(|(id, catalog)| {
+                let count = count_active(&catalog);
+                (id, catalog.database_path, count)
             })
             .collect::<Vec<_>>()
     })
@@ -415,17 +419,10 @@ async fn active_projects(
     counts
 }
 
-fn count_active(path: &str) -> Option<u32> {
-    let connection = psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .ok()?;
-    // Live polls every few seconds: a database another writer holds is left
-    // without a count rather than waited on.
-    connection
-        .busy_timeout(std::time::Duration::from_millis(250))
-        .ok()?;
+fn count_active(catalog: &psf_guard_core::catalog::Catalog) -> Option<u32> {
+    // Live polls every few seconds: a catalog whose readers are all in use,
+    // or that a write holds, is left without a count rather than waited on.
+    let connection = catalog.try_reader()?;
     let count: i64 = connection
         .query_row("SELECT COUNT(*) FROM project WHERE state=1", [], |row| {
             row.get(0)
@@ -699,14 +696,9 @@ pub async fn statuses<S: Host>(
 ) -> Result<Json<ApiResponse<Vec<RigStatusView>>>, Error> {
     let catalogs = registered(&state)?;
     let service = enabled(&state)?;
-    let paths = catalogs
+    let counted = catalogs
         .iter()
-        .map(|catalog| {
-            (
-                catalog.catalog().id.clone(),
-                catalog.catalog().database_path.clone(),
-            )
-        })
+        .map(|catalog| (catalog.catalog().id.clone(), catalog.catalog().clone()))
         .collect();
     let rigs_and_extras = async {
         let rigs = service.clone().live_rigs(catalogs.clone()).await?;
@@ -715,7 +707,7 @@ pub async fn statuses<S: Host>(
         Ok::<_, Error>((rigs, extras))
     };
     let (mut active, rigs_and_extras) = tokio::join!(
-        active_projects(&service.live_table.active_projects, paths),
+        active_projects(&service.live_table.active_projects, counted),
         rigs_and_extras
     );
     let (rigs, extras) = rigs_and_extras?;
@@ -903,15 +895,32 @@ mod active_project_tests {
         // server's own connection open.
         db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))
             .unwrap();
-        let missing = dir.path().join("missing.sqlite");
+        let catalog = |name: &str, path: &std::path::Path| {
+            let path = path.to_string_lossy().into_owned();
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            psf_guard_core::catalog::Catalog {
+                id: name.into(),
+                name: name.into(),
+                store: psf_guard_core::catalog::CatalogStore::with_readers(conn, &path, 1),
+                database_path: path,
+                image_dirs: Vec::new(),
+                image_dir_paths: Vec::new(),
+                cache_dir_path: dir.path().join("cache"),
+                stack_root: dir.path().join("stacks"),
+                calibration_root: dir.path().join("calibration"),
+                studio_home: Default::default(),
+            }
+        };
+        // A file with no project table has no count.
+        let empty = dir.path().join("empty.sqlite");
         let kept = Mutex::new(ActiveCounts::new());
         let paths = vec![
-            ("rig".into(), path.to_string_lossy().into_owned()),
-            ("missing".into(), missing.to_string_lossy().into_owned()),
+            ("rig".into(), catalog("rig", &path)),
+            ("empty".into(), catalog("empty", &empty)),
         ];
         let counts = active_projects(&kept, paths.clone()).await;
         assert_eq!(counts.get("rig"), Some(&2));
-        assert_eq!(counts.get("missing"), None);
+        assert_eq!(counts.get("empty"), None);
         // The count is kept; a file that could not be read is not.
         db.execute("UPDATE project SET state=1 WHERE Id=3", [])
             .unwrap();

@@ -29,7 +29,6 @@ use crate::organized::{OrganizedCatalog, RouteCatalog};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
-use psf_guard_core::scheduler_connection::open_scheduler_connection;
 use psf_guard_frames::commands::reject_removal::{
     self, ApplyReport, PlanOptions, PurgeReport, RemovalPlan, RemovedBatch, RemovedEntry,
     RemovedFrame, RestoreReport, RestoreSelection, RestoredFrame, Scope, Stage, TrashReport, Work,
@@ -479,9 +478,8 @@ fn preview_run<H: CatalogHost>(
     protected: &BTreeSet<String>,
     work: &Work<'_>,
 ) -> Result<bool, Ended> {
-    let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
     let plan = reject_removal::plan_with(
-        &conn,
+        ctx.catalog(),
         &ctx.catalog().image_dirs,
         &plan_options(
             request.project_id,
@@ -514,9 +512,8 @@ fn remove_run<H: CatalogHost>(
     );
     let applied = {
         let _guard = ctx.organization_lock().lock().map_err(failed)?;
-        let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
         let applied = reject_removal::apply_with(
-            &conn,
+            ctx.catalog(),
             &ctx.catalog().image_dirs,
             &options,
             &request.digest,
@@ -524,16 +521,16 @@ fn remove_run<H: CatalogHost>(
             work,
         );
         if let Ok(report) = &applied {
-            after_change(ctx, &conn, &report.removed);
+            after_change(ctx, &report.removed);
         }
         applied
     };
     let report = match applied {
         Ok(report) => report,
         Err(FramesError::StaleRemovalPlan) => {
-            let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
-            let fresh = reject_removal::plan_with(&conn, &ctx.catalog().image_dirs, &options, work)
-                .map_err(ended)?;
+            let fresh =
+                reject_removal::plan_with(ctx.catalog(), &ctx.catalog().image_dirs, &options, work)
+                    .map_err(ended)?;
             job.update(|status| {
                 status.plan = Some(fresh);
                 status.changed = true;
@@ -567,11 +564,8 @@ fn remove_run<H: CatalogHost>(
 
 /// What the server holds about frames that left or came back: their cache
 /// files and pixel evidence, the file lookups, and the navigation counts.
-pub fn after_change<C: OrganizedCatalog + ?Sized>(
-    context: &C,
-    conn: &rusqlite::Connection,
-    frames: &[RemovedFrame],
-) {
+/// Call it after the change is committed, outside any write.
+pub fn after_change<C: OrganizedCatalog + ?Sized>(context: &C, frames: &[RemovedFrame]) {
     if frames.is_empty() {
         return;
     }
@@ -585,9 +579,7 @@ pub fn after_change<C: OrganizedCatalog + ?Sized>(
     }
     context.files().file_check_cache.write().unwrap().clear();
     let _ = crate::refresh::force_directory_tree_refresh(context);
-    if let Err(error) = context.files().refresh_organization_navigation(conn) {
-        tracing::warn!(db = %context.catalog().id, "Reject removal succeeded but navigation refresh failed: {error}");
-    }
+    crate::refresh::refresh_navigation_after(context, "Reject removal");
 }
 
 /// Put removed frames back while their files are still in the trash.
@@ -600,8 +592,7 @@ fn restore_run<H: CatalogHost>(
 ) -> Result<bool, Ended> {
     let report = {
         let _guard = ctx.organization_lock().lock().map_err(failed)?;
-        let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
-        let report = reject_removal::restore_with(&conn, selection, work).map_err(ended)?;
+        let report = reject_removal::restore_with(ctx.catalog(), selection, work).map_err(ended)?;
         // A restored frame can come back under a new row Id; whatever the
         // cache holds under that Id belongs to no one.
         let restored: Vec<RemovedFrame> = report
@@ -609,7 +600,7 @@ fn restore_run<H: CatalogHost>(
             .iter()
             .filter_map(RestoredFrame::as_removed)
             .collect();
-        after_change(ctx, &conn, &restored);
+        after_change(ctx, &restored);
         report
     };
     if !report.restored.is_empty() {
@@ -638,8 +629,7 @@ fn empty_run<H: CatalogHost>(
     job: &Job<H>,
     work: &Work<'_>,
 ) -> Result<bool, Ended> {
-    let conn = open_scheduler_connection(&ctx.catalog().database_path).map_err(failed)?;
-    let report = reject_removal::empty_trash_with(&conn, now(), work).map_err(ended)?;
+    let report = reject_removal::empty_trash_with(ctx.catalog(), now(), work).map_err(ended)?;
     let finished = !report.stopped;
     let run = job.status().run;
     job.update(|status| {
@@ -706,18 +696,17 @@ pub async fn removed(
     ctx: RouteCatalog,
     Query(query): Query<RemovedQuery>,
 ) -> Result<Json<ApiResponse<RemovedView>>, AppError> {
-    let path = ctx.catalog().database_path.clone();
-    let view = tokio::task::spawn_blocking(move || {
-        let conn = open_scheduler_connection(&path).map_err(AppError::db)?;
-        let batches = reject_removal::batches(&conn).map_err(AppError::db)?;
-        let frames = match &query.batch {
-            Some(batch) => reject_removal::removed(&conn, Some(batch)).map_err(AppError::db)?,
-            None => Vec::new(),
-        };
-        Ok::<_, AppError>(RemovedView { batches, frames })
-    })
-    .await
-    .map_err(|error| AppError::InternalError(format!("reject removal: {error}")))??;
+    let view = ctx
+        .catalog()
+        .read(move |conn| {
+            let batches = reject_removal::batches(conn).map_err(AppError::db)?;
+            let frames = match &query.batch {
+                Some(batch) => reject_removal::removed(conn, Some(batch)).map_err(AppError::db)?,
+                None => Vec::new(),
+            };
+            Ok::<_, AppError>(RemovedView { batches, frames })
+        })
+        .await?;
     Ok(Json(ApiResponse::success(view)))
 }
 
@@ -764,13 +753,12 @@ pub async fn purge(
     request: Option<Json<PurgeRequest>>,
 ) -> Result<Json<ApiResponse<PurgeReport>>, AppError> {
     let request = request.map(|Json(request)| request).unwrap_or_default();
-    let path = ctx.catalog().database_path.clone();
-    let report = tokio::task::spawn_blocking(move || {
-        let conn = open_scheduler_connection(&path).map_err(AppError::db)?;
-        reject_removal::purge(&conn, request.batch_id.as_deref(), now())
-            .map_err(|error| AppError::InternalError(format!("{error:#}")))
-    })
-    .await
-    .map_err(|error| AppError::InternalError(format!("reject removal: {error}")))??;
+    let report = ctx
+        .catalog()
+        .write(move |conn| {
+            reject_removal::purge(conn, request.batch_id.as_deref(), now())
+                .map_err(|error| AppError::InternalError(format!("{error:#}")))
+        })
+        .await?;
     Ok(Json(ApiResponse::success(report)))
 }

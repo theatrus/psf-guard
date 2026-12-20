@@ -122,13 +122,14 @@ pub fn sync_grades_in_transaction(
     let src_db = Database::new(src);
     let dest_db = Database::new(tx);
 
-    let src_rows = src_db.query_images(
+    let src_rows = psf_stacking::db::images::query(
+        &src_db,
         opts.status_filter,
         opts.project_filter.as_deref(),
         opts.target_filter.as_deref(),
         None,
     )?;
-    let dest_rows = dest_db.query_images(None, None, None, None)?;
+    let dest_rows = psf_stacking::db::images::query(&dest_db, None, None, None, None)?;
 
     let mut summary = SyncSummary::default();
 

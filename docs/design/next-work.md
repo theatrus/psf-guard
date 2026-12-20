@@ -42,7 +42,7 @@ measured on `main` that day.
 | 12 | [Remove leftovers](#remove-leftovers) | Done (2026-12-15); the commands' printed output is not changed |
 | 13 | [One function for each command](#one-function-for-each-command) | Done (2026-12-16) |
 | 14 | [A router and handlers for each part of the API](#a-router-and-handlers-for-each-part-of-the-api) | Done (2026-12-16) |
-| 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Steps 1 and 2 built (2026-12-20): handlers read and write off the async threads, and reads share read-only connections; see [database-access.md](database-access.md). Steps 3 and 4 remain |
+| 15 | [How the server reaches a database](#how-the-server-reaches-a-database) | Done (2026-12-20): handlers read and write off the async threads, reads share read-only connections, jobs, routes, the Director and sync use the catalog's store instead of their own connections, and the catalog queries are split into modules by subject; see [database-access.md](database-access.md) |
 | 16 | [Typed errors where a caller chooses by the error](#typed-errors-where-a-caller-chooses-by-the-error) | Done (2026-12-16) where PSF Guard's own errors were read as text; texts from Seiza and SQLite are still read |
 | 17 | [Group the server's shared state](#group-the-servers-shared-state) | Done (2026-12-16) |
 | 18 | [Group the browser's components and styles by page](#group-the-browsers-components-and-styles-by-page) | Done (2026-12-15), except dividing the `settings` and `stacks` folders further |
@@ -54,7 +54,7 @@ generated.
 |---|---|---|
 | 19 | [Generate the planner's API types](#generate-the-planners-api-types) | Done (2026-12-17) |
 | 20 | [Fix every target's position at once](#fix-every-targets-position-at-once) ([#1219](https://github.com/theatrus/psf-guard/issues/1219)) | Done (2026-12-17); backported to 0.16 |
-| 21 | [Calibration limits that suit the frame's level](#calibration-limits-that-suit-the-frames-level) ([#1288](https://github.com/theatrus/psf-guard/issues/1288)) | Done (2026-12-17): each finding gives the number it was compared with, and a dark may drift a few sample steps before it is graded for stray light; 0.16 needs a `seiza-calibration` 0.13 patch release for both |
+| 21 | [Calibration limits that suit the frame's level](#calibration-limits-that-suit-the-frames-level) ([#1288](https://github.com/theatrus/psf-guard/issues/1288)) | Done (2026-12-17): each finding gives the number it was compared with, and a dark may drift a few sample steps before it is graded for stray light; backported to 0.16 on Seiza 0.73 ([#1298](https://github.com/theatrus/psf-guard/pull/1298), [#1317](https://github.com/theatrus/psf-guard/pull/1317)) |
 | 22 | [Very large libraries](#very-large-libraries) ([#1290](https://github.com/theatrus/psf-guard/issues/1290)) | Done (2026-12-17) for Images: lights read in pages, cards drawn near the view; backported to 0.16 |
 
 The fifth round, proposed on 2026-12-17: the rig and planning issues filed
@@ -67,13 +67,13 @@ later items read the same project and rig settings. See
 | 23 | [List projects that have no frames](#list-projects-that-have-no-frames) ([#1307](https://github.com/theatrus/psf-guard/issues/1307)) | Done (2026-12-17); backported to 0.16 |
 | 24 | [Smart exposure order on each project](#smart-exposure-order-on-each-project) ([#1306](https://github.com/theatrus/psf-guard/issues/1306)) | Done (2026-12-18) for the project routes and `update_project`; backported to 0.16. The issue stays open: the rig scheduling part did not reproduce |
 | 25 | [Target Scheduler templates in Firefox](#target-scheduler-templates-in-firefox) ([#1300](https://github.com/theatrus/psf-guard/issues/1300)) | Done (2026-12-18), with a Firefox test in CI; backported to 0.16 |
-| 26 | [Rig cards on Rigs › Live](#rig-cards-on-rigs--live) ([#1320](https://github.com/theatrus/psf-guard/issues/1320)) | Done (2026-12-18): cards show the values the plugins and the newest light's metadata record; cooler power is left out, since no plugin reports it, and the offset from a fresh pixel solve is not shown yet |
-| 27 | [Show whether changes reached each rig](#show-whether-changes-reached-each-rig) ([#1308](https://github.com/theatrus/psf-guard/issues/1308), [#1309](https://github.com/theatrus/psf-guard/issues/1309)) | Done (2026-12-18): Live lists the problems, `get_live` returns each rig's `reach`, and `remove_pairing` removes a pairing. Plan edits made outside an activation or rig scheduling do not count as waiting changes |
-| 28 | [Flats handling for every project on a rig](#flats-handling-for-every-project-on-a-rig) ([#1305](https://github.com/theatrus/psf-guard/issues/1305)) | Done (2026-12-18): flats handling is a scheduling default at every scope, compared and applied like the others. An MCP client with write access may save scheduling defaults. Cadences match Target Scheduler's days (1, 2, 3, 5, 7, 10, 14) |
-| 29 | [Dither intervals for each filter](#dither-intervals-for-each-filter) ([#1301](https://github.com/theatrus/psf-guard/issues/1301)) | Done (2026-12-18): library templates carry **Dither every**, activation writes and matches it, recipes carry the rig template's interval while the Director Session dithers, and forecasts count dithers per filter as the plugin does. The plugin's own check stays with theatrus/psf-guard-director-nina-plugin#105 |
-| 30 | [Each rig's own overheads in night forecasts](#each-rigs-own-overheads-in-night-forecasts) ([#1304](https://github.com/theatrus/psf-guard/issues/1304)) | Done (2026-12-18): forecast timings at global, site and rig scope, used by both forecast engines and by hours owed, with autofocus runs; the night's panel lists the times used. Reusing measured times waits for item 31 |
+| 26 | [Rig cards on Rigs › Live](#rig-cards-on-rigs--live) ([#1320](https://github.com/theatrus/psf-guard/issues/1320)) | Done (2026-12-18): cards show the values the plugins and the newest light's metadata record; cooler power is left out, since no plugin reports it, and the offset from a fresh pixel solve is not shown yet; backported to 0.16 in [#1328](https://github.com/theatrus/psf-guard/pull/1328) |
+| 27 | [Show whether changes reached each rig](#show-whether-changes-reached-each-rig) ([#1308](https://github.com/theatrus/psf-guard/issues/1308), [#1309](https://github.com/theatrus/psf-guard/issues/1309)) | Done (2026-12-18): Live lists the problems, `get_live` returns each rig's `reach`, and `remove_pairing` removes a pairing. Plan edits made outside an activation or rig scheduling do not count as waiting changes; backported to 0.16 in [#1330](https://github.com/theatrus/psf-guard/pull/1330); the pairing problems from #1309 are a new feature and stay in 0.17 |
+| 28 | [Flats handling for every project on a rig](#flats-handling-for-every-project-on-a-rig) ([#1305](https://github.com/theatrus/psf-guard/issues/1305)) | Done (2026-12-18): flats handling is a scheduling default at every scope, compared and applied like the others. An MCP client with write access may save scheduling defaults. Cadences match Target Scheduler's days (1, 2, 3, 5, 7, 10, 14); backported to 0.16 in [#1332](https://github.com/theatrus/psf-guard/pull/1332) |
+| 29 | [Dither intervals for each filter](#dither-intervals-for-each-filter) ([#1301](https://github.com/theatrus/psf-guard/issues/1301)) | Done (2026-12-18): library templates carry **Dither every**, activation writes and matches it, recipes carry the rig template's interval while the Director Session dithers, and forecasts count dithers per filter as the plugin does. The plugin's own check stays with theatrus/psf-guard-director-nina-plugin#105; backported to 0.16 in [#1334](https://github.com/theatrus/psf-guard/pull/1334) |
+| 30 | [Each rig's own overheads in night forecasts](#each-rigs-own-overheads-in-night-forecasts) ([#1304](https://github.com/theatrus/psf-guard/issues/1304)) | Done (2026-12-18): forecast timings at global, site and rig scope, used by both forecast engines and by hours owed, with autofocus runs; the night's panel lists the times used. Reusing measured times waits for item 31; backported to 0.16 in [#1337](https://github.com/theatrus/psf-guard/pull/1337) |
 | 31 | [The night's plan beside what was captured](#the-nights-plan-beside-what-was-captured) ([#1303](https://github.com/theatrus/psf-guard/issues/1303)) | Done (2026-12-18): forecasts saved per rig and night before dusk; night details list planned beside captured by target and filter and grade, and the time between exposures, split by a Director rig's reported steps. Reusing measured step times as forecast timings is left open |
-| 32 | [Correct a panel's planned angle after capture](#correct-a-panels-planned-angle-after-capture) ([#1302](https://github.com/theatrus/psf-guard/issues/1302)) | Done (2026-12-18): reproduced; a locked panel can plan its target at the angle its frames were shot at |
+| 32 | [Correct a panel's planned angle after capture](#correct-a-panels-planned-angle-after-capture) ([#1302](https://github.com/theatrus/psf-guard/issues/1302)) | Done (2026-12-18): reproduced; a locked panel can plan its target at the angle its frames were shot at; backported to 0.16 in [#1340](https://github.com/theatrus/psf-guard/pull/1340) |
 
 The sixth round, proposed on 2026-12-18: an issue filed that day. See
 [Act on many calibration frames at once](#act-on-many-calibration-frames-at-once).
@@ -86,7 +86,7 @@ The seventh round, asked for on 2026-12-18.
 
 | # | Item | Status |
 |---|---|---|
-| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Started (2026-12-19): design for sync, calibration and catalog crates, in that order; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; the calibration modules are in the calibration crate; the catalog crate holds the catalog's jobs and its per-catalog routes; the handlers that stay in the server are listed in step 5 |
+| 34 | [Divide the server into Guard and sync crates](#divide-the-server-into-guard-and-sync-crates) | Done (2026-12-20): sync, calibration and catalog crates; the route extractors share core's `database_id`; pairing, the bundle, the sync client, transfer previews, the Target Scheduler sync run, scheduled Target Scheduler syncs, peer sync, the remote sync routes, flat-history exchange and remote upload are in the sync crate; the calibration modules are in the calibration crate; the catalog crate holds the catalog's jobs and its per-catalog routes, and no longer depends on sync; the handlers that stay in the server, and why, are listed in step 5 |
 
 The eighth round, asked for on 2026-12-19: the structural work, done in
 this order after item 10's last step.
@@ -95,7 +95,7 @@ this order after item 10's last step.
 |---|---|---|
 | 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Done (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Done (2026-12-19): row ids and `DatabaseId` in `psf_stacking::ids`, carried through models, routes, caches, jobs and MCP; `StackTarget` for stack groups; the stacking engine and director-core keep plain numbers |
-| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors. The server's sync markers move with item 34 |
+| 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors; the sync markers moved into the sync crate with item 34 and are checked only there |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
 | 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Done (2026-12-19): the server's Studio state and routes are in `crates/studio-pictures`; `CLAUDE.md` lists the crates PSF Studio builds |
 
@@ -170,7 +170,7 @@ types against a schema in CI. `schemars` is already a dependency, for the MCP
 server. Start with one area, such as the mosaic and stack responses, and
 decide from that whether to convert the rest.
 
-Started on 2026-12-15. The mosaic types and `SkyPreview` are generated from
+Started on 2026-12-15 and done on 2026-12-16 for every type in `src/api/types/`. The mosaic types and `SkyPreview` are generated from
 the Rust types with `ts-rs` into `static/src/generated/api/mosaic.ts`, and a
 test fails when the file differs from the Rust types.
 [Generated API types](../../static/README.md#generated-api-types) explains
@@ -502,7 +502,7 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       `scheduler_sync_run`, and `run_server_export` in `export_job`.
       Other modules now reach `handlers` only to mount its routes and for
       a few response types.
-   5. Started on 2026-12-18: the route handlers become generic and
+   5. Started on 2026-12-18 and done on 2026-12-19: the route handlers become generic and
       `stack_preview` (61,600 lines) moves to its own crate. Done: server
       timers run through `crate::schedule::every`, and the scoring
       defaults in force and the scoring overrides a request sends are in
@@ -744,8 +744,9 @@ steps:
    it. `frame_files` reads a catalog through the crate's `FileCatalog`
    trait (the catalog, its files and its directory tree), which the
    server implements for `DatabaseContext`. It reads remote-upload
-   mappings through the sync crate, so the catalog crate depends on sync
-   for now; moving those reads to the frames crate is a follow-up. Still
+   mappings through the frames crate's `remote_mappings` (moved there
+   from sync on 2026-12-20), so the catalog crate does not depend on
+   sync. Still
    in the server: building and publishing the directory tree, and the
    file-cache refresh, which start jobs.
 2. **Work with no server state** (done 2026-12-19): the sky coverage map
@@ -852,8 +853,9 @@ steps:
    - `calibration_routes`: the calibrated-copy settings.
    - `alert_routes`: the alert settings.
 
-   Moving one of these needs a host trait for the server's settings
-   store and its per-database jobs first.
+   These stay: each needs the server's settings store or its
+   per-database jobs, and a host trait for those would only pass the
+   server through.
 
 ### Split `crates/core` into domain crates
 
@@ -986,7 +988,7 @@ functions, with variants a caller can act on, and the API maps it to an
 `AppError` in one place. Functions inside a crate may keep `String` or
 `anyhow` errors where no caller chooses by them.
 
-Started on 2026-12-19:
+Started and done on 2026-12-19:
 
 - `psf_guard_frames::error::Error` replaces the HTTP `AppError` in the
   comet target and remote mapping functions, and the `Stopped` and
@@ -1005,9 +1007,12 @@ or import crates, so neither needs an error type yet. The server does
 choose by five markers of its own sync code: `PreviewStopped` and
 `StaleSyncPreview` (`scheduler_sync_run`), `SyncSnapshotContention` and
 `SnapshotStopped` (`sync_preview`), and `LiveDestinationCatalogAccess`
-(`remote_sync`). They become the sync crate's error type when item 34
-moves that code into it. `sqlite_copy::Cancelled` stays a public marker
-because Target Scheduler sync uses it for its own stops.
+(`remote_sync`). Item 34 moved them, and every check of them, into the
+sync crate (`scheduler_sync_run`, `previews` and `bundle`), which turns
+them into HTTP answers itself. No caller outside the crate chooses by
+them, so they stay markers inside the crate and the sync crate has no
+public error type (checked 2026-12-20). `sqlite_copy::Cancelled` stays a
+public marker because Target Scheduler sync uses it for its own stops.
 
 ### Small traits between the crates
 
@@ -1338,7 +1343,7 @@ A `code` would serve them too when those answers change.
 together, such as the registry, the caches and the jobs, into types with
 their own methods.
 
-Started on 2026-12-16. `AppState` has 34 fields, 5 of them locks. The
+Started and done on 2026-12-16. `AppState` had 34 fields, 5 of them locks. The
 groups are in `src/server/state/groups.rs`:
 
 | Field | Has |

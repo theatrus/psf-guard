@@ -20,6 +20,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use psf_stacking::catalog_access::{CatalogAccess, CatalogSteps};
 use psf_stacking::directory_tree::DirectoryTree;
 use psf_stacking::hosted::{catalog_night_boundary, night_of};
 use psf_stacking::models::{AcquiredImage, GradingStatus};
@@ -636,19 +637,40 @@ pub struct AstroBinExport {
 /// leaves out lights that cannot be calibrated: each light's header is read
 /// and judged as a stack judges it.
 pub fn export(
-    conn: &Connection,
+    access: &dyn CatalogAccess,
     directory_tree: Option<&DirectoryTree>,
     default_filter_ids: &BTreeMap<String, u32>,
     request: &AstroBinExportRequest,
 ) -> Result<AstroBinExport> {
-    let filter_ids = FilterIdResolver::new(
-        load_filter_entries(conn).context("reading the catalog's filter map")?,
-        default_filter_ids.clone(),
-    );
-    let db = psf_stacking::db::Database::new(conn);
-    let rows = db
-        .query_images_scoped(None, request.project_id, request.target_id, None, 0)
+    // Everything the export needs from the catalog, read in one step before
+    // the light headers, so no reader waits on storage.
+    let (filter_entries, rows, boundary, judge, library) = access.read_step(|conn| {
+        let filter_entries =
+            load_filter_entries(conn).context("reading the catalog's filter map")?;
+        let rows = psf_stacking::db::images::query_scoped(
+            &psf_stacking::db::Database::new(conn),
+            None,
+            request.project_id,
+            request.target_id,
+            None,
+            0,
+        )
         .context("querying lights")?;
+        // Nights split where the whole catalog is quiet, as the Sky view's
+        // do, so one target's rows agree with every other's.
+        let boundary = catalog_night_boundary(conn).context("reading capture times")?;
+        let judge = (request.exclude_uncalibrated && directory_tree.is_some())
+            .then(|| psf_stacking::calibration::GapJudge::load(conn))
+            .transpose()
+            .context("reading the calibration library")?;
+        // The library is read once, not once a night and filter.
+        let library = (request.detail == AstroBinDetail::Full && directory_tree.is_some())
+            .then(|| psf_stacking::calibration::LibrarySnapshot::load(conn))
+            .transpose()
+            .context("reading the calibration library")?;
+        Ok((filter_entries, rows, boundary, judge, library))
+    })?;
+    let filter_ids = FilterIdResolver::new(filter_entries, default_filter_ids.clone());
 
     let scope = rows
         .first()
@@ -677,19 +699,13 @@ pub fn export(
         }
     }
 
-    // Nights split where the whole catalog is quiet, as the Sky view's do,
-    // so one target's rows agree with every other's.
-    let boundary = catalog_night_boundary(conn).context("reading capture times")?;
-
     let mut notes = Vec::new();
     // A light a stack would leave out was never integrated, so it does not
     // count toward the acquisition either.
     let mut uncalibrated_lights = 0usize;
     if request.exclude_uncalibrated {
-        match directory_tree {
-            Some(tree) => {
-                let judge = psf_stacking::calibration::GapJudge::load(conn)
-                    .context("reading the calibration library")?;
+        match directory_tree.zip(judge.as_ref()) {
+            Some((tree, judge)) => {
                 let mut kept = Vec::with_capacity(basenames.len());
                 let mut example = None;
                 for (frame, basename) in basenames {
@@ -731,9 +747,9 @@ pub fn export(
     let mut lights_missing_files = 0usize;
     let mut extras = NightFilterExtrasMap::new();
     if request.detail == AstroBinDetail::Full {
-        match directory_tree {
-            Some(tree) => {
-                let (found, missing) = night_filter_extras(conn, tree, &basenames, boundary)?;
+        match directory_tree.zip(library.as_ref()) {
+            Some((tree, library)) => {
+                let (found, missing) = night_filter_extras(library, tree, &basenames, boundary);
                 extras = found;
                 lights_missing_files = missing;
             }
@@ -783,11 +799,11 @@ pub fn export(
 /// file is missing the walk moves outward so one lost file does not blank a
 /// night. Returns the extras and how many lights had no file at all.
 fn night_filter_extras(
-    conn: &Connection,
+    library: &psf_stacking::calibration::LibrarySnapshot,
     tree: &DirectoryTree,
     frames: &[(AstroBinFrame, Option<String>)],
     boundary: i64,
-) -> Result<(NightFilterExtrasMap, usize)> {
+) -> (NightFilterExtrasMap, usize) {
     // (capture time, file basename) per night and filter.
     type Lights<'a> = Vec<(i64, Option<&'a str>)>;
     let mut groups: BTreeMap<(String, String), Lights> = BTreeMap::new();
@@ -800,9 +816,6 @@ fn night_filter_extras(
 
     let mut extras = NightFilterExtrasMap::new();
     let mut missing = 0usize;
-    // The library is read once, not once a night and filter.
-    let library = psf_stacking::calibration::LibrarySnapshot::load(conn)
-        .context("reading the calibration library")?;
     for (key, mut lights) in groups {
         lights.sort();
         let middle = lights.len() / 2;
@@ -830,7 +843,7 @@ fn night_filter_extras(
             },
         );
     }
-    Ok((extras, missing))
+    (extras, missing)
 }
 
 /// A file-name-safe stem from a target or project name.

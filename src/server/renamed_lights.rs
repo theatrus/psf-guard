@@ -21,7 +21,6 @@ use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_core::scheduler_connection::open_scheduler_connection;
 use psf_guard_frames::commands::reject_removal::RemovedFrame;
 use psf_guard_frames::renamed_lights::{self, FileFinder, HeldPair, RenamedPair};
 
@@ -91,8 +90,7 @@ pub async fn report(
     let protected = protected(&state).await?;
     let ctx = Arc::clone(&ctx.0);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<RenamedLightsReport> {
-        let path = std::path::Path::new(&ctx.database_path);
-        let writable = psf_guard_frames::ts_guids::is_writable(path);
+        let writable = !ctx.catalog.is_read_only();
         let missing_folders = missing_folders(&ctx);
         if !missing_folders.is_empty() {
             return Ok(RenamedLightsReport {
@@ -102,8 +100,10 @@ pub async fn report(
                 missing_folders,
             });
         }
-        let conn = psf_guard_frames::ts_guids::open_existing(path, false)?;
-        let report = renamed_lights::plan(&conn, &finder(&ctx, false)?, &protected)?;
+        let finder = finder(&ctx, false)?;
+        let report = ctx
+            .catalog
+            .read_blocking(|conn| renamed_lights::plan(conn, &finder, &protected))?;
         Ok(RenamedLightsReport {
             pairs: report.pairs,
             held: report.held,
@@ -139,11 +139,14 @@ pub async fn merge(
                 .organization_mutex
                 .lock()
                 .map_err(|_| anyhow::anyhow!("the catalog's organization lock is poisoned"))?;
-            renamed_lights::repair_database(
-                std::path::Path::new(&ctx.database_path),
-                &finder,
-                &protected,
-            )?
+            ctx.catalog.write_blocking(|conn| {
+                renamed_lights::repair_on(
+                    conn,
+                    std::path::Path::new(&ctx.database_path),
+                    &finder,
+                    &protected,
+                )
+            })?
         };
         let removed: Vec<RemovedFrame> = repaired
             .outcome
@@ -158,8 +161,7 @@ pub async fn merge(
             })
             .collect();
         if !removed.is_empty() {
-            let conn = open_scheduler_connection(&ctx.database_path)?;
-            psf_guard_catalog::reject_removal::after_change(&*ctx, &conn, &removed);
+            psf_guard_catalog::reject_removal::after_change(&*ctx, &removed);
         }
         Ok(RenamedLightsMerged {
             merged: repaired.outcome.merged,

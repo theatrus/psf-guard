@@ -24,7 +24,6 @@ use crate::route_catalog::SyncRouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::RemoteImageUploadPlacement;
-use psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags;
 use psf_guard_import::commands::import::{self, ImportOptions, ImportOutcome};
 use psf_guard_import::remote_upload_response::MAX_IMAGE_BYTES;
 use psf_guard_import::remote_upload_response::{
@@ -349,7 +348,7 @@ async fn receive_image<S: RemoteUploadHost>(
         .map_err(|_| {
             AppError::Busy("another image import is already running for this database".into())
         })?;
-    let database_path = ctx.catalog().database_path.clone();
+    let catalog = ctx.catalog().clone();
     let database_id = ctx.catalog().id.clone();
     let directory_layout = UploadDirectoryLayout {
         placement: config.placement,
@@ -364,7 +363,7 @@ async fn receive_image<S: RemoteUploadHost>(
         publish_and_import(
             &UploadDestination {
                 database_id: &database_id,
-                database_path: &database_path,
+                catalog: &catalog,
                 upload_dir: &upload_dir,
                 registered_roots: &registered_roots,
                 directory_layout: &directory_layout,
@@ -443,7 +442,7 @@ struct UploadDirectoryLayout {
 /// folders, and whether a calibrated copy is paired with its raw frame.
 struct UploadDestination<'a> {
     database_id: &'a DatabaseId,
-    database_path: &'a str,
+    catalog: &'a psf_guard_core::catalog::Catalog,
     upload_dir: &'a Path,
     registered_roots: &'a [PathBuf],
     directory_layout: &'a UploadDirectoryLayout,
@@ -468,7 +467,7 @@ fn publish_and_import(
 ) -> Result<PublishedRemoteImage, AppError> {
     let UploadDestination {
         database_id,
-        database_path,
+        catalog,
         upload_dir,
         registered_roots,
         directory_layout,
@@ -482,15 +481,14 @@ fn publish_and_import(
         sha256,
         calibration_kind,
     } = uploaded;
-    let mut connection = open_scheduler_connection_with_flags(
-        database_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-    )
-    .map_err(AppError::db)?;
-    ensure_remote_upload_provenance_schema(&connection)?;
+    // Each step below holds the catalog's reader or writer only for its own
+    // queries: the hash check and the file copy between them hold neither.
+    catalog.write_blocking(|connection| ensure_remote_upload_provenance_schema(connection))?;
 
-    let existing_resolution =
-        find_resolution(&connection, registered_roots, &filename, &sha256, &frame)?;
+    // A lookup removes a mapping it finds stale, so it runs on the writer.
+    let existing_resolution = catalog.write_blocking(|connection| {
+        find_resolution(connection, registered_roots, &filename, &sha256, &frame)
+    })?;
     if existing_resolution.is_some() && calibration_kind.is_some() {
         return Err(AppError::Conflict(format!(
             "{filename} is already registered as a light in this database"
@@ -502,7 +500,9 @@ fn publish_and_import(
     // (N.I.N.A. file patterns reuse names across targets), which imports.
     let mut admit_removed_name = false;
     if calibration_kind.is_none() && existing_resolution.is_none() {
-        match removed_light(&connection, &filename, frame.timestamp)? {
+        match catalog
+            .read_blocking(|connection| removed_light(connection, &filename, frame.timestamp))?
+        {
             RemovedLight::NotRemoved => {}
             RemovedLight::SameNameOnly => admit_removed_name = true,
             RemovedLight::Refused(refusal) => return Err(refusal),
@@ -515,9 +515,9 @@ fn publish_and_import(
     let registered_destination = match calibration_kind {
         None => match existing_resolution.as_ref() {
             Some(existing) => {
-                if let Some(path) =
-                    find_mapped_remote_image_file(&connection, registered_roots, existing, &sha256)?
-                {
+                if let Some(path) = catalog.write_blocking(|connection| {
+                    find_mapped_remote_image_file(connection, registered_roots, existing, &sha256)
+                })? {
                     Some(path)
                 } else if let Some(path) =
                     registered_receive_file(registered_roots, &existing.registered_path)
@@ -534,28 +534,32 @@ fn publish_and_import(
             }
             None => None,
         },
-        Some(kind) => find_registered_calibration_file(
-            &connection,
-            registered_roots,
-            &filename,
-            &sha256,
-            kind,
-            directory_layout.placement,
-        )?,
+        Some(kind) => catalog.read_blocking(|connection| {
+            find_registered_calibration_file(
+                connection,
+                registered_roots,
+                &filename,
+                &sha256,
+                kind,
+                directory_layout.placement,
+            )
+        })?,
     };
     let destination = if let Some(registered) = registered_destination {
         registered
     } else {
-        let relative = upload_relative_destination(
-            &connection,
-            &frame,
-            calibration_kind,
-            existing_resolution
-                .as_ref()
-                .map(|existing| &existing.resolution),
-            &filename,
-            directory_layout,
-        )?;
+        let relative = catalog.read_blocking(|connection| {
+            upload_relative_destination(
+                connection,
+                &frame,
+                calibration_kind,
+                existing_resolution
+                    .as_ref()
+                    .map(|existing| &existing.resolution),
+                &filename,
+                directory_layout,
+            )
+        })?;
         upload_dir.join(relative)
     };
     let (destination_root, destination) =
@@ -585,7 +589,9 @@ fn publish_and_import(
     // lookup but before these bytes finish publishing. Recheck at that boundary so the
     // ordinary import does not race a row that has just appeared.
     let resolution_after_publish = if calibration_kind.is_none() && existing_resolution.is_none() {
-        match find_resolution(&connection, registered_roots, &filename, &sha256, &frame) {
+        match catalog.write_blocking(|connection| {
+            find_resolution(connection, registered_roots, &filename, &sha256, &frame)
+        }) {
             Ok(resolution) => resolution,
             Err(error) => {
                 if !already_present && matches!(&error, AppError::Conflict(_)) {
@@ -607,25 +613,30 @@ fn publish_and_import(
         }
     } else {
         frame.path = destination.clone();
-        match import::import_frames(
-            &mut connection,
-            vec![frame.clone()],
-            &ImportOptions {
-                pair_derivatives,
-                admit_removed_names: admit_removed_name,
-                ..ImportOptions::default()
-            },
-        ) {
+        let imported = catalog.write_blocking(|connection| {
+            import::import_frames(
+                connection,
+                vec![frame.clone()],
+                &ImportOptions {
+                    pair_derivatives,
+                    admit_removed_names: admit_removed_name,
+                    ..ImportOptions::default()
+                },
+            )
+        });
+        match imported {
             Ok(outcome) => {
                 let accepted = if calibration_kind.is_none() {
-                    match light_import_outcome_is_accepted(
-                        &connection,
-                        registered_roots,
-                        &filename,
-                        &sha256,
-                        &frame,
-                        &outcome,
-                    ) {
+                    match catalog.read_blocking(|connection| {
+                        light_import_outcome_is_accepted(
+                            connection,
+                            registered_roots,
+                            &filename,
+                            &sha256,
+                            &frame,
+                            &outcome,
+                        )
+                    }) {
                         Ok(accepted) => accepted,
                         Err(error) => {
                             // A database/IO failure is indeterminate: keep the
@@ -655,7 +666,8 @@ fn publish_and_import(
                         // another: almost always a client pointed at the
                         // wrong database. Say which, so the operator can
                         // fix the plugin rather than wonder why nothing lands.
-                        let known = psf_stacking::calibration::known_rigs(&connection)
+                        let known = catalog
+                            .read_blocking(psf_stacking::calibration::known_rigs)
                             .map(|rigs| {
                                 rigs.iter()
                                     .map(|rig| rig.name.clone())
@@ -699,15 +711,18 @@ fn publish_and_import(
 
     let (frame_kind, resolution, calibration, light_mapping_changed) = match calibration_kind {
         None => {
-            let resolution =
-                find_resolution(&connection, registered_roots, &filename, &sha256, &frame)?
-                    .ok_or_else(|| {
-                        AppError::InternalError(
-                            "uploaded light was imported but cannot be resolved".into(),
-                        )
-                    })?;
-            let mapping_changed =
-                record_remote_image_file(&connection, &resolution, &destination, &sha256)?;
+            let (resolution, mapping_changed) = catalog.write_blocking(|connection| {
+                let resolution =
+                    find_resolution(connection, registered_roots, &filename, &sha256, &frame)?
+                        .ok_or_else(|| {
+                            AppError::InternalError(
+                                "uploaded light was imported but cannot be resolved".into(),
+                            )
+                        })?;
+                let mapping_changed =
+                    record_remote_image_file(connection, &resolution, &destination, &sha256)?;
+                Ok::<_, AppError>((resolution, mapping_changed))
+            })?;
             (
                 "light".to_string(),
                 Some(resolution.resolution),
@@ -716,13 +731,16 @@ fn publish_and_import(
             )
         }
         Some(kind) => {
-            let calibration = find_calibration_resolution(&connection, &destination, kind)?
-                .ok_or_else(|| {
-                    AppError::InternalError(
-                        "uploaded calibration frame was imported but cannot be resolved".into(),
-                    )
-                })?;
-            record_remote_calibration_file(&connection, &calibration, &destination, &sha256)?;
+            let calibration = catalog.write_blocking(|connection| {
+                let calibration = find_calibration_resolution(connection, &destination, kind)?
+                    .ok_or_else(|| {
+                        AppError::InternalError(
+                            "uploaded calibration frame was imported but cannot be resolved".into(),
+                        )
+                    })?;
+                record_remote_calibration_file(connection, &calibration, &destination, &sha256)?;
+                Ok::<_, AppError>(calibration)
+            })?;
             (kind.as_str().to_string(), None, Some(calibration), false)
         }
     };
@@ -1266,24 +1284,6 @@ fn cleanup_published_file(root: &Path, destination: &Path, expected_sha256: &str
     if constant_time_eq(actual_sha256.as_bytes(), expected_sha256.as_bytes()) {
         let _ = std::fs::remove_file(destination);
     }
-}
-
-fn metadata_is_link(metadata: &std::fs::Metadata) -> bool {
-    metadata.file_type().is_symlink() || is_reparse_point(metadata)
-}
-
-/// Whether Windows marks the entry as a reparse point, such as a junction,
-/// which `is_symlink` does not report.
-#[cfg(windows)]
-fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt as _;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
-
-#[cfg(not(windows))]
-fn is_reparse_point(_metadata: &std::fs::Metadata) -> bool {
-    false
 }
 
 pub(super) fn upload_directory_component(value: &str, fallback: &str) -> String {
@@ -1871,127 +1871,6 @@ fn validate_remote_image_file_mapping(
         )
         .map_err(AppError::db)?;
     Ok(MappingValidation::Stale(mapping))
-}
-
-fn load_remote_image_file_mapping(
-    connection: &rusqlite::Connection,
-    image_id: i64,
-) -> Result<Option<RemoteImageFileMapping>, AppError> {
-    use rusqlite::OptionalExtension as _;
-
-    connection
-        .query_row(
-            "SELECT acquiredimage_guid, acquiredimage_identity, source_path, source_sha256
-             FROM psf_guard_remote_image_file
-             WHERE acquiredimage_id = ?1",
-            [image_id],
-            |row| {
-                Ok(RemoteImageFileMapping {
-                    acquiredimage_guid: row.get(0)?,
-                    acquiredimage_identity: row.get(1)?,
-                    source_path: row.get(2)?,
-                    source_sha256: row.get(3)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(AppError::db)
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum MappedLightFile {
-    Absent,
-    Invalid,
-    Missing {
-        artifact_revision: String,
-    },
-    Ready {
-        path: PathBuf,
-        sha256: String,
-        artifact_revision: String,
-    },
-}
-
-/// Resolve upload provenance for a scheduler image without hashing its file.
-/// GUID presence is exact: a NULL mapping can only match a currently NULL
-/// scheduler GUID, and legacy rows must retain their stored capture identity.
-pub fn resolve_mapped_light_file(
-    connection: &rusqlite::Connection,
-    registered_roots: &[PathBuf],
-    image: &psf_stacking::models::AcquiredImage,
-) -> Result<MappedLightFile, AppError> {
-    if !psf_stacking::ts_schema::table_exists(connection, "psf_guard_remote_image_file") {
-        return Ok(MappedLightFile::Absent);
-    }
-    let Some(mapping) = load_remote_image_file_mapping(connection, i64::from(image.id))? else {
-        return Ok(MappedLightFile::Absent);
-    };
-    if !mapping_matches_image(&mapping, image) {
-        return Ok(MappedLightFile::Invalid);
-    };
-    let stored_path = Path::new(&mapping.source_path);
-    if !stored_path_is_registered(registered_roots, stored_path) {
-        return Ok(MappedLightFile::Invalid);
-    }
-    let artifact_revision = remote_mapping_artifact_revision(&mapping);
-    match validated_existing_mapped_file(registered_roots, stored_path)? {
-        Some(path) => Ok(MappedLightFile::Ready {
-            path,
-            sha256: mapping.source_sha256.clone(),
-            artifact_revision,
-        }),
-        None => Ok(MappedLightFile::Missing { artifact_revision }),
-    }
-}
-
-fn validated_existing_mapped_file(
-    registered_roots: &[PathBuf],
-    stored_path: &Path,
-) -> Result<Option<PathBuf>, AppError> {
-    for root in registered_roots {
-        let Ok(canonical_root) = dunce::canonicalize(root) else {
-            continue;
-        };
-        let relative = stored_path
-            .strip_prefix(&canonical_root)
-            .or_else(|_| stored_path.strip_prefix(root));
-        let Ok(relative) = relative else {
-            continue;
-        };
-        let mut current = canonical_root.clone();
-        for component in relative.components() {
-            let std::path::Component::Normal(segment) = component else {
-                return Ok(None);
-            };
-            current.push(segment);
-            let metadata = match std::fs::symlink_metadata(&current) {
-                Ok(metadata) => metadata,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                Err(error) => {
-                    return Err(AppError::InternalError(format!(
-                        "checking mapped image path {}: {error}",
-                        current.display()
-                    )));
-                }
-            };
-            if metadata_is_link(&metadata) {
-                return Err(AppError::Conflict(
-                    "mapped image path contains a symbolic link or junction".into(),
-                ));
-            }
-        }
-        let canonical_file = dunce::canonicalize(stored_path).map_err(|error| {
-            AppError::InternalError(format!(
-                "resolving mapped image file {}: {error}",
-                stored_path.display()
-            ))
-        })?;
-        return Ok(
-            (canonical_file.is_file() && canonical_file.starts_with(&canonical_root))
-                .then_some(canonical_file),
-        );
-    }
-    Ok(None)
 }
 
 fn record_remote_image_file(

@@ -52,7 +52,7 @@ impl ServerLink {
 /// All per-database state for the running server.
 pub struct DatabaseContext {
     /// The slug, name and file, the folders, and the connection. The
-    /// context dereferences to it, so `ctx.id` and `ctx.db()` read it.
+    /// context dereferences to it, so `ctx.id` and `ctx.read(...)` reach it.
     pub catalog: psf_guard_core::catalog::Catalog,
     /// The catalog's settings from the registry and Settings.
     pub settings: CatalogSettings,
@@ -486,8 +486,7 @@ mod tests {
         let mut ctx = DatabaseContext::new_for_test(Connection::open(&path).unwrap());
         ctx.database_path = path.to_string_lossy().into_owned();
         let before = {
-            let db = ctx.db();
-            let conn = db.lock().unwrap();
+            let conn = ctx.writer();
             psf_guard_core::exposure_groups::cached_project_groups(
                 &ctx.exposure_groups_cache,
                 &conn,
@@ -498,8 +497,7 @@ mod tests {
         let shared = ctx.clone();
         ctx.reopen();
         let after = {
-            let db = shared.db();
-            let conn = db.lock().unwrap();
+            let conn = shared.writer();
             psf_guard_core::exposure_groups::cached_project_groups(
                 &shared.exposure_groups_cache,
                 &conn,
@@ -662,8 +660,7 @@ mod tests {
     // Windows (`-D warnings`) doesn't see it as dead code.
     #[cfg(unix)]
     fn read_project(ctx: &DatabaseContext) -> String {
-        let conn = ctx.db();
-        let guard = lock_recover(&conn);
+        let guard = ctx.writer();
         guard
             .query_row("SELECT name FROM project WHERE Id = 1", [], |r| r.get(0))
             .unwrap()
@@ -674,16 +671,14 @@ mod tests {
     /// returning false is a precise, deterministic signal that the connection
     /// was reopened.
     fn plant_probe(ctx: &DatabaseContext) {
-        let conn = ctx.db();
-        let guard = lock_recover(&conn);
+        let guard = ctx.writer();
         guard
             .execute_batch("CREATE TEMP TABLE _reopen_probe(x)")
             .unwrap();
     }
 
     fn probe_survives(ctx: &DatabaseContext) -> bool {
-        let conn = ctx.db();
-        let guard = lock_recover(&conn);
+        let guard = ctx.writer();
         let n: i64 = guard
             .query_row(
                 "SELECT count(*) FROM sqlite_temp_master WHERE type='table' AND name='_reopen_probe'",
@@ -932,8 +927,7 @@ mod tests {
 
         // A real write through our connection (as a grade update would do).
         {
-            let conn = ctx.db();
-            let guard = lock_recover(&conn);
+            let guard = ctx.writer();
             guard
                 .execute("INSERT INTO project (Id, name) VALUES (2, 'WRITTEN')", [])
                 .unwrap();
@@ -946,8 +940,7 @@ mod tests {
         );
         // And the write is visible, i.e. we're still on the same live DB.
         let count: i64 = {
-            let conn = ctx.db();
-            let guard = lock_recover(&conn);
+            let guard = ctx.writer();
             guard
                 .query_row("SELECT count(*) FROM project", [], |r| r.get(0))
                 .unwrap()
