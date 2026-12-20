@@ -4727,6 +4727,7 @@ dependencies = [
  "image",
  "imageproc",
  "libc",
+ "parking_lot",
  "psf-guard-api",
  "psf-guard-director-core",
  "psf-guard-director-interop",

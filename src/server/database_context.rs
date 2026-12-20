@@ -21,6 +21,10 @@ use psf_guard_core::scheduler_connection::open_scheduler_connection;
 use psf_guard_core::catalog::lock_recover;
 use psf_stacking::ids::DatabaseId;
 
+/// The most read-only connections a catalog's reads share. A machine with
+/// fewer cores gets one for each core.
+const CATALOG_READERS: usize = 4;
+
 /// A weak link from a database context to the server that serves it, so
 /// work the context finishes on its own, such as a directory refresh, can
 /// reach that server's jobs without keeping the server alive.
@@ -306,7 +310,15 @@ impl DatabaseContext {
             cache_dir_path.join(psf_stacking::calibration::flat_groups::CACHE_CATEGORY),
         );
 
-        let store = psf_guard_core::catalog::CatalogStore::new(conn, &db_path);
+        // Reads share a few read-only connections; the exposure groups'
+        // cache then reads revisions on one connection of its own.
+        let readers = std::thread::available_parallelism()
+            .map_or(1, |cores| cores.get())
+            .min(CATALOG_READERS);
+        let store = psf_guard_core::catalog::CatalogStore::with_readers(conn, &db_path, readers);
+        let exposure_groups_cache = Arc::new(Mutex::new(
+            psf_guard_core::exposure_groups::ProjectExposureGroupsCache::watching(&db_path),
+        ));
         Ok(Self {
             catalog: psf_guard_core::catalog::Catalog {
                 id,
@@ -333,7 +345,7 @@ impl DatabaseContext {
                 scan_calibrated_copies: psf_stacking::concurrency::LiveSetting::new(false),
             },
             server: ServerLink::default(),
-            exposure_groups_cache: Arc::new(Mutex::new(Default::default())),
+            exposure_groups_cache,
             organization_mutex: Arc::new(Mutex::new(())),
             files: CatalogFiles::new(),
             astrometry_solve_mutex: Arc::new(TokioMutex::new(())),

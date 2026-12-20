@@ -3,7 +3,8 @@
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use psf_stacking::ids::DatabaseId;
 use rusqlite::Connection;
@@ -200,6 +201,129 @@ impl StoreError for psf_guard_api::error::AppError {
     }
 }
 
+/// The read-only connections a store's reads share, opened when first
+/// needed, at most `limit` of them. A read that finds none free waits for
+/// one rather than opening another.
+struct Readers {
+    limit: usize,
+    state: Mutex<ReaderState>,
+    returned: Condvar,
+}
+
+#[derive(Default)]
+struct ReaderState {
+    idle: Vec<Connection>,
+    /// Connections open now, idle or in use.
+    open: usize,
+    /// Counts reopens of the file, so a connection to the old file closes
+    /// when it comes back.
+    generation: u64,
+}
+
+impl Readers {
+    fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            state: Mutex::default(),
+            returned: Condvar::new(),
+        }
+    }
+
+    /// A free reader, waiting for one when all `limit` are in use, or
+    /// `None` when the store has no readers or one cannot be opened.
+    fn take(&self, database_path: &str) -> Option<Reader<'_>> {
+        if self.limit == 0 {
+            return None;
+        }
+        let mut state = lock_recover(&self.state);
+        loop {
+            if let Some(conn) = state.idle.pop() {
+                return Some(Reader {
+                    readers: self,
+                    conn: Some(conn),
+                    generation: state.generation,
+                });
+            }
+            if state.open < self.limit {
+                state.open += 1;
+                let generation = state.generation;
+                drop(state);
+                return match open_reader(database_path) {
+                    Ok(conn) => Some(Reader {
+                        readers: self,
+                        conn: Some(conn),
+                        generation,
+                    }),
+                    Err(error) => {
+                        tracing::warn!(
+                            "could not open a reader on {database_path}: {error}; reading on the writer"
+                        );
+                        lock_recover(&self.state).open -= 1;
+                        self.returned.notify_one();
+                        None
+                    }
+                };
+            }
+            state = self
+                .returned
+                .wait(state)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+
+    /// Close the idle readers on the old file; the ones in use close when
+    /// they come back.
+    fn forget(&self) {
+        let mut state = lock_recover(&self.state);
+        state.open -= state.idle.len();
+        state.idle.clear();
+        state.generation += 1;
+        drop(state);
+        self.returned.notify_all();
+    }
+}
+
+fn open_reader(database_path: &str) -> rusqlite::Result<Connection> {
+    crate::scheduler_connection::open_scheduler_connection_with_flags(
+        database_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+            | rusqlite::OpenFlags::SQLITE_OPEN_URI
+            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+}
+
+/// A reader in use. It goes back to the store when dropped, also when the
+/// read panics.
+struct Reader<'a> {
+    readers: &'a Readers,
+    conn: Option<Connection>,
+    generation: u64,
+}
+
+impl Reader<'_> {
+    fn connection(&self) -> &Connection {
+        self.conn
+            .as_ref()
+            .expect("a reader holds its connection until dropped")
+    }
+}
+
+impl Drop for Reader<'_> {
+    fn drop(&mut self) {
+        let Some(conn) = self.conn.take() else {
+            return;
+        };
+        let mut state = lock_recover(&self.readers.state);
+        if state.generation == self.generation {
+            state.idle.push(conn);
+        } else {
+            state.open -= 1;
+        }
+        drop(state);
+        self.readers.returned.notify_one();
+    }
+}
+
 /// SQLite's `query_only` setting, on while a read runs on the writer
 /// connection, so a write in a read fails as it will on a read-only
 /// connection. Dropping it turns the setting off again, also when the read
@@ -237,15 +361,38 @@ type ReopenHook = Box<dyn Fn() + Send + Sync>;
 #[derive(Clone)]
 pub struct CatalogStore {
     conn: Arc<Mutex<Connection>>,
+    /// Read-only connections that reads share; none for a store without
+    /// readers.
+    readers: Arc<Readers>,
+    /// Whether the file keeps the rollback journal. There a read holds the
+    /// gate shared and a write holds it alone, so a write waits for the
+    /// reads in PSF Guard instead of for SQLite's busy timeout. A read that
+    /// arrives while a write waits goes after the write, so a steady run of
+    /// reads cannot hold a write off.
+    rollback_journal: Arc<AtomicBool>,
+    gate: Arc<parking_lot::RwLock<()>>,
     fingerprint: Arc<Mutex<Option<FileFingerprint>>>,
     reopen_lock: Arc<Mutex<()>>,
     on_reopen: Arc<RwLock<Vec<ReopenHook>>>,
 }
 
 impl CatalogStore {
-    /// The store of `conn`, opened on the file at `database_path`.
+    /// The store of `conn`, opened on the file at `database_path`, which
+    /// runs reads on `conn` too.
     pub fn new(conn: Connection, database_path: &str) -> Self {
+        Self::with_readers(conn, database_path, 0)
+    }
+
+    /// The store of `conn`, opened on the file at `database_path`, which
+    /// runs reads on up to `readers` read-only connections of their own,
+    /// opened when first needed.
+    pub fn with_readers(conn: Connection, database_path: &str, readers: usize) -> Self {
+        let rollback_journal =
+            crate::catalog_journal::current(&conn) == crate::catalog_journal::Journal::Rollback;
         Self {
+            readers: Arc::new(Readers::new(readers)),
+            rollback_journal: Arc::new(AtomicBool::new(rollback_journal)),
+            gate: Arc::default(),
             conn: Arc::new(Mutex::new(conn)),
             fingerprint: Arc::new(Mutex::new(fingerprint_path(database_path))),
             reopen_lock: Arc::new(Mutex::new(())),
@@ -268,6 +415,13 @@ impl CatalogStore {
     ) -> Result<T, E> {
         self.ensure_fresh(id, database_path);
         let run = || {
+            if let Some(reader) = self.readers.take(database_path) {
+                let _gate = self
+                    .rollback_journal
+                    .load(Ordering::Acquire)
+                    .then(|| self.gate.read());
+                return f(reader.connection());
+            }
             let conn = lock_recover(&self.conn);
             let _query_only = QueryOnly::on(&conn);
             f(&conn)
@@ -292,6 +446,10 @@ impl CatalogStore {
     ) -> Result<T, E> {
         self.ensure_fresh(id, database_path);
         let result = {
+            let _gate = self
+                .rollback_journal
+                .load(Ordering::Acquire)
+                .then(|| self.gate.write());
             let mut conn = lock_recover(&self.conn);
             f(&mut conn)
         };
@@ -304,9 +462,15 @@ impl CatalogStore {
         result
     }
 
-    /// Swap in `new_conn` and run the reopen hooks while it is locked.
+    /// Swap in `new_conn` and run the reopen hooks while it is locked. The
+    /// readers on the old file close as they come back.
     fn install(&self, new_conn: Connection) {
         let mut conn = lock_recover(&self.conn);
+        self.rollback_journal.store(
+            crate::catalog_journal::current(&new_conn) == crate::catalog_journal::Journal::Rollback,
+            Ordering::Release,
+        );
+        self.readers.forget();
         *conn = new_conn;
         for hook in self.on_reopen.read().unwrap().iter() {
             hook();
@@ -514,15 +678,23 @@ mod tests {
     use psf_guard_api::error::AppError;
 
     fn store_on(dir: &std::path::Path) -> Catalog {
+        catalog_on(dir, "DELETE", 0)
+    }
+
+    /// A catalog in `dir` with one table, keeping `journal`, whose reads
+    /// share `readers` read-only connections.
+    fn catalog_on(dir: &std::path::Path, journal: &str, readers: usize) -> Catalog {
         let path = dir.join("catalog.sqlite");
         let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", journal).unwrap();
         conn.execute_batch("CREATE TABLE note (id INTEGER PRIMARY KEY, text TEXT);")
             .unwrap();
+        crate::scheduler_connection::configure_scheduler_busy_timeout(&conn).unwrap();
         let path = path.to_str().unwrap().to_owned();
         Catalog {
             id: "test".into(),
             name: "Test".into(),
-            store: CatalogStore::new(conn, &path),
+            store: CatalogStore::with_readers(conn, &path, readers),
             database_path: path,
             image_dirs: Vec::new(),
             image_dir_paths: Vec::new(),
@@ -627,6 +799,212 @@ mod tests {
                     .map_err(AppError::db)
             })
             .unwrap();
+    }
+
+    fn count(catalog: &Catalog) -> i64 {
+        catalog
+            .read_blocking(|conn| {
+                conn.query_row("SELECT COUNT(*) FROM note", [], |row| row.get(0))
+                    .map_err(AppError::db)
+            })
+            .unwrap()
+    }
+
+    /// Run `f` while another thread holds a read open until `f` returns.
+    fn with_a_read_open(catalog: &Catalog, f: impl FnOnce()) {
+        let (opened, open) = std::sync::mpsc::channel();
+        let (done, finish) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                catalog
+                    .read_blocking(|_| {
+                        opened.send(()).unwrap();
+                        let _ = finish.recv_timeout(std::time::Duration::from_secs(10));
+                        Ok::<_, AppError>(())
+                    })
+                    .unwrap();
+            });
+            open.recv().unwrap();
+            f();
+            let _ = done.send(());
+        });
+    }
+
+    #[test]
+    fn reads_run_together_on_their_own_connections() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "WAL", 2);
+        // With one connection the second read would wait for the first,
+        // which waits for the second to finish: the read would never end.
+        with_a_read_open(&catalog, || assert_eq!(count(&catalog), 0));
+    }
+
+    #[test]
+    fn a_read_runs_while_a_write_is_open_on_write_ahead_logging() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "WAL", 2);
+        let (writing, written) = std::sync::mpsc::channel();
+        let (read, finish) = std::sync::mpsc::channel::<i64>();
+        let catalog = &catalog;
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                catalog
+                    .write_blocking(|conn| {
+                        let tx = conn.transaction().map_err(AppError::db)?;
+                        tx.execute("INSERT INTO note (text) VALUES ('open')", [])
+                            .map_err(AppError::db)?;
+                        writing.send(()).unwrap();
+                        // The read sees the file before this commit.
+                        assert_eq!(
+                            finish.recv_timeout(std::time::Duration::from_secs(10)),
+                            Ok(0)
+                        );
+                        tx.commit().map_err(AppError::db)
+                    })
+                    .unwrap();
+            });
+            written.recv().unwrap();
+            read.send(count(catalog)).unwrap();
+        });
+        assert_eq!(count(catalog), 1);
+    }
+
+    #[test]
+    fn a_write_waits_for_the_reads_on_the_rollback_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = &catalog_on(dir.path(), "DELETE", 2);
+        let wrote = &AtomicBool::new(false);
+        let (opened, open) = std::sync::mpsc::channel();
+        let (done, finish) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                catalog
+                    .read_blocking(|_| {
+                        opened.send(()).unwrap();
+                        let _ = finish.recv_timeout(std::time::Duration::from_secs(10));
+                        Ok::<_, AppError>(())
+                    })
+                    .unwrap();
+            });
+            open.recv().unwrap();
+            scope.spawn(move || {
+                catalog
+                    .write_blocking(|conn| {
+                        conn.execute("INSERT INTO note (text) VALUES ('after')", [])
+                            .map_err(AppError::db)
+                    })
+                    .unwrap();
+                wrote.store(true, Ordering::SeqCst);
+            });
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(!wrote.load(Ordering::SeqCst), "the write ran during a read");
+            done.send(()).unwrap();
+        });
+        assert!(wrote.load(Ordering::SeqCst));
+        assert_eq!(count(catalog), 1);
+    }
+
+    #[test]
+    fn a_read_that_arrives_while_a_write_waits_goes_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = &catalog_on(dir.path(), "DELETE", 2);
+        let wrote = &AtomicBool::new(false);
+        let (opened, open) = std::sync::mpsc::channel();
+        let (done, finish) = std::sync::mpsc::channel::<()>();
+        let (seen, saw) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                catalog
+                    .read_blocking(|_| {
+                        opened.send(()).unwrap();
+                        let _ = finish.recv_timeout(std::time::Duration::from_secs(10));
+                        Ok::<_, AppError>(())
+                    })
+                    .unwrap();
+            });
+            open.recv().unwrap();
+            scope.spawn(move || {
+                catalog
+                    .write_blocking(|conn| {
+                        wrote.store(true, Ordering::SeqCst);
+                        conn.execute("INSERT INTO note (text) VALUES ('first')", [])
+                            .map_err(AppError::db)
+                    })
+                    .unwrap();
+            });
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            scope.spawn(move || {
+                let rows = count(catalog);
+                seen.send((wrote.load(Ordering::SeqCst), rows)).unwrap();
+            });
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            done.send(()).unwrap();
+        });
+        assert_eq!(
+            saw.recv().unwrap(),
+            (true, 1),
+            "the later read ran ahead of the waiting write"
+        );
+    }
+
+    /// On the rollback journal. A file renamed over a catalog that keeps
+    /// write-ahead logging is read through the old file's log, which stays
+    /// beside it, with readers or without.
+    #[cfg(unix)]
+    #[test]
+    fn readers_follow_a_replaced_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "DELETE", 2);
+        assert_eq!(count(&catalog), 0);
+        let other = tempfile::tempdir().unwrap();
+        let replacement = catalog_on(other.path(), "DELETE", 0);
+        replacement
+            .write_blocking(|conn| {
+                conn.execute("INSERT INTO note (text) VALUES ('new')", [])
+                    .map_err(AppError::db)
+            })
+            .unwrap();
+        drop(replacement);
+        std::fs::rename(
+            other.path().join("catalog.sqlite"),
+            dir.path().join("catalog.sqlite"),
+        )
+        .unwrap();
+        assert_eq!(count(&catalog), 1);
+    }
+
+    #[test]
+    fn a_cache_watching_the_file_sees_a_write_on_any_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = catalog_on(dir.path(), "WAL", 2);
+        let cache = Mutex::new(
+            crate::exposure_groups::ProjectExposureGroupsCache::watching(&catalog.database_path),
+        );
+        let boundary = |catalog: &Catalog| {
+            catalog
+                .read_blocking(|conn| crate::exposure_groups::cached_night_boundary(&cache, conn))
+                .unwrap()
+        };
+        boundary(&catalog);
+        let before = cache
+            .lock()
+            .unwrap()
+            .night_boundary
+            .map(|(revision, _)| revision);
+        catalog
+            .write_blocking(|conn| {
+                conn.execute("INSERT INTO note (text) VALUES ('changed')", [])
+                    .map_err(AppError::db)
+            })
+            .unwrap();
+        boundary(&catalog);
+        let after = cache
+            .lock()
+            .unwrap()
+            .night_boundary
+            .map(|(revision, _)| revision);
+        assert!(before.is_some() && after.is_some());
+        assert!(before != after, "the write left the revision unchanged");
     }
 
     #[test]
