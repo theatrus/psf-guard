@@ -123,7 +123,7 @@ pub async fn upload<S: Host>(
         .await?
         .ok_or_else(|| AppError::Forbidden(NOT_REGISTERED.into()))?;
     let answer = state
-        .receive_director_image(database.catalog().id.as_str(), headers, multipart)
+        .receive_director_image(&database.catalog().id, headers, multipart)
         .await?;
     Ok(super::pairing::no_store(answer))
 }

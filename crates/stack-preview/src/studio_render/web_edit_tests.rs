@@ -22,6 +22,7 @@ use psf_guard_core::auth_registry::{AccessRole, TokenScope};
 use psf_guard_studio_pictures::studio_documents::{
     FileUse, NewDocument, Saved, StudioDocuments, HISTORY_ROLE, SAVED_FROM_WEB,
 };
+use psf_stacking::ids::DatabaseId;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::studio::{tree_rows, Document, Row, TreeFolds};
 
@@ -74,7 +75,7 @@ impl Server {
         state
             .registry
             .set_path(Some(temp.path().join("config.json")));
-        let ctx = state.get_database("test").unwrap();
+        let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
         Self {
             _temp: temp,
             state,
@@ -106,7 +107,7 @@ impl Server {
         let answer = web_edit::tree_route(
             State(self.state.clone()),
             RouteCatalog(self.ctx.clone()),
-            RoutePath(("test".to_string(), id.to_string())),
+            RoutePath((DatabaseId::from("test"), id.to_string())),
             Query(query),
         )
         .await?;
@@ -117,7 +118,7 @@ impl Server {
         let answer = web_edit::edit_route(
             State(self.state.clone()),
             RouteCatalog(self.ctx.clone()),
-            RoutePath(("test".to_string(), id.to_string())),
+            RoutePath((DatabaseId::from("test"), id.to_string())),
             Json(EditRequest { base, commands }),
         )
         .await?;
@@ -144,7 +145,7 @@ impl Server {
             State(self.state.clone()),
             RouteCatalog(self.ctx.clone()),
             access,
-            RoutePath(("test".to_string(), id.to_string())),
+            RoutePath((DatabaseId::from("test"), id.to_string())),
             Json(SaveRequest {
                 draft: draft.to_string(),
                 base_revision,
@@ -1046,7 +1047,7 @@ fn a_scratch_server_is_given_real_stacks_and_a_picture() {
         &latest_path(&stack_root, ProjectId(1)),
         &LatestStackPreviews {
             schema_version: 2,
-            database_id: database,
+            database_id: database.as_str().into(),
             project_id: ProjectId(1),
             updated_unix_seconds: 1,
             groups,

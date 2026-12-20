@@ -29,6 +29,7 @@ use crate::server::{extract::DbContext, state::AppState};
 use api::{Caller, Reply};
 use psf_guard_api::error::AppError;
 use psf_guard_stack_preview::{LatestStackPreviews, StackGroupStatus, StackPreviewJob};
+use psf_stacking::ids::DatabaseId;
 
 mod api;
 mod stacks;
@@ -803,7 +804,7 @@ impl PsfGuardMcp {
     async fn stack_job(
         &self,
         ctx: &RequestContext<RoleServer>,
-        db: &str,
+        db: &DatabaseId,
         project_id: ProjectId,
         job_id: &str,
     ) -> Result<StackPreviewJob, CallToolResult> {

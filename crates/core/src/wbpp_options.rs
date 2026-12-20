@@ -2,6 +2,7 @@
 //! and the server queues: how the run treats its frames and what it
 //! integrates. The export module writes the run's scripts from them.
 
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, TargetId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -192,7 +193,7 @@ pub struct StartWbppRunRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueuedRun {
     pub id: String,
-    pub db_id: String,
+    pub db_id: DatabaseId,
     /// Display label ("project Bubble"), as the run will show it.
     pub scope: String,
     pub project_id: Option<ProjectId>,

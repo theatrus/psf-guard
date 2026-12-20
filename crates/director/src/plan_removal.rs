@@ -22,6 +22,7 @@ use psf_guard_core::scheduler_connection::{
     open_scheduler_connection, open_scheduler_connection_with_flags,
 };
 use psf_guard_frames::commands::project_removal;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
@@ -31,7 +32,7 @@ use std::collections::BTreeSet;
 pub struct LinkedDatabase {
     /// The project's GUID, which the delete keys its digest by.
     source_project_guid: Uuid,
-    catalog_slug: Option<String>,
+    catalog_slug: Option<DatabaseId>,
     catalog_name: Option<String>,
     /// The Target Scheduler database this catalog copies from, which keeps
     /// the project.
@@ -440,7 +441,7 @@ async fn delete_now<S: Host>(
         .await?;
         match outcome {
             Ok(project_removal::Outcome::Removed { .. } | project_removal::Outcome::Missing) => {
-                state.refresh_stacks_after_sync(context.catalog().id.as_str());
+                state.refresh_stacks_after_sync(&context.catalog().id);
                 deleted.push(context.catalog().name.clone());
                 gone.push((target.catalog, target.guid));
             }

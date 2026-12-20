@@ -111,6 +111,7 @@ pub struct UpkeepStatus {
 
 impl<H: CatalogHost> CatalogWork for CatalogUpkeep<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = UpkeepStatus;
     type Item = Item;
@@ -121,7 +122,12 @@ impl<H: CatalogHost> CatalogWork for CatalogUpkeep<H> {
     /// stops.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("catalog upkeep");
 
-    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<Item> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<Item> {
         if std::mem::take(&mut queue.indexes) {
             return Step::Run(Item::Indexes);
         }
@@ -134,7 +140,13 @@ impl<H: CatalogHost> CatalogWork for CatalogUpkeep<H> {
         }
     }
 
-    fn run(state: &Arc<H>, path: &str, job: &Job<H>, item: Item, stop: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        path: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        item: Item,
+        stop: &Stop,
+    ) {
         let keep_going = || !stop.requested() && !state.shutdown().is_stopping();
         match item {
             Item::Indexes => {
@@ -376,7 +388,14 @@ mod tests {
             }),
             ..Queue::default()
         };
-        let mut next = || CatalogUpkeep::<TestHost>::next(&state, "c", &mut queue, Instant::now());
+        let mut next = || {
+            CatalogUpkeep::<TestHost>::next(
+                &state,
+                &psf_guard_core::catalog::CatalogKey::of("c"),
+                &mut queue,
+                Instant::now(),
+            )
+        };
         assert!(matches!(next(), Step::Run(Item::Indexes)));
         assert!(matches!(next(), Step::Run(Item::ReadoutModes)));
         assert!(matches!(next(), Step::Run(Item::Pairing(_))));

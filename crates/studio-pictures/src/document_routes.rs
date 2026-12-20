@@ -31,13 +31,14 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::auth_registry::unix_now;
 use psf_guard_core::catalog::StudioHome;
+use psf_stacking::ids::DatabaseId;
 
 /// The catalog a Studio picture route names in its `{db_id}` path segment:
 /// its slug and the Studio folder Settings chose for it. The route answers
 /// 404 when no open catalog has that slug, and 400 when the route was
 /// mounted without a `{db_id}` segment.
 pub struct StudioCatalog {
-    pub id: String,
+    pub id: DatabaseId,
     pub home: StudioHome,
 }
 
@@ -162,7 +163,7 @@ pub fn saved_response(saved: Saved) -> Response {
 pub async fn record_route<S: StudioHost>(
     State(state): State<Arc<S>>,
     ctx: StudioCatalog,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     match with_store(&state, &ctx, Access::Read, move |store| store.record(&id)).await? {
         Some(record) => Ok(Json(ApiResponse::success(record)).into_response()),
@@ -174,7 +175,7 @@ pub async fn record_route<S: StudioHost>(
 pub async fn revision_route<S: StudioHost>(
     State(state): State<Arc<S>>,
     ctx: StudioCatalog,
-    Path((_db, id, revision)): Path<(String, String, u32)>,
+    Path((_db, id, revision)): Path<(DatabaseId, String, u32)>,
 ) -> Result<Response, AppError> {
     match with_store(&state, &ctx, Access::Read, move |store| {
         store.revision(&id, revision)
@@ -193,7 +194,7 @@ pub async fn save_route<S: StudioHost>(
     State(state): State<Arc<S>>,
     ctx: StudioCatalog,
     access: Option<Extension<RequestAccess>>,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Json(save): Json<Save>,
 ) -> Result<Response, AppError> {
     let by = saved_by(access);
@@ -212,7 +213,7 @@ pub async fn export_route<S: StudioHost>(
     State(state): State<Arc<S>>,
     ctx: StudioCatalog,
     access: Option<Extension<RequestAccess>>,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Json(export): Json<NewExport>,
 ) -> Result<Response, AppError> {
     let by = saved_by(access);
@@ -239,7 +240,7 @@ pub struct Rename {
 pub async fn rename_route<S: StudioHost>(
     State(state): State<Arc<S>>,
     ctx: StudioCatalog,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Json(rename): Json<Rename>,
 ) -> Result<Response, AppError> {
     match with_store(&state, &ctx, Access::Write, move |store| {
@@ -258,7 +259,7 @@ pub async fn rename_route<S: StudioHost>(
 pub async fn delete_route<S: StudioHost>(
     State(state): State<Arc<S>>,
     ctx: StudioCatalog,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     let deleted = id.clone();
     if with_store(&state, &ctx, Access::Write, move |store| {
@@ -281,7 +282,7 @@ pub async fn delete_route<S: StudioHost>(
 pub async fn file_route<S: StudioHost>(
     State(state): State<Arc<S>>,
     ctx: StudioCatalog,
-    Path((_db, sha)): Path<(String, String)>,
+    Path((_db, sha)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     let store = store(&*state, &ctx)?;
     let path = store
@@ -314,7 +315,7 @@ pub async fn file_route<S: StudioHost>(
 pub async fn upload_route<S: StudioHost>(
     State(state): State<Arc<S>>,
     ctx: StudioCatalog,
-    Path((_db, sha)): Path<(String, String)>,
+    Path((_db, sha)): Path<(DatabaseId, String)>,
     body: Body,
 ) -> Result<Response, AppError> {
     // Refused before the body is read, and again when the file is kept.

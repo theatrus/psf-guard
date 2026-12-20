@@ -5,6 +5,7 @@ use crate::color::prepare::resolve_color_calibration;
 use crate::color::tests::*;
 use crate::color::*;
 use crate::color_calibration;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId, StackTarget};
 
 fn rc_astro_schema(tool: &str) -> seiza_stacking::ExternalToolSchema {
@@ -52,7 +53,7 @@ fn a_channels_tools_key_on_its_own_stack_with_the_ids_its_card_uses() {
     };
     let schemas = BTreeMap::from([(Sii, vec![("bxt".to_string(), rc_astro_schema("bxt"))])]);
     let tools = |processing: &StackColorProcessing, sources: &[StackColorSource]| {
-        channel_tools("db", processing, sources, &schemas).unwrap()
+        channel_tools(&DatabaseId::from("db"), processing, sources, &schemas).unwrap()
     };
     let before = narrowband("oiii-1");
     let plain = tools(&processing(false), &before);
@@ -61,7 +62,7 @@ fn a_channels_tools_key_on_its_own_stack_with_the_ids_its_card_uses() {
     let sii = &before[2];
     let card_key = crate::stretch::mono_source_key(&sii.job_id, sii.group_index);
     let card_deconvolution = crate::stretch::deconvolution_cache_id(
-        "db",
+        &DatabaseId::from("db"),
         &card_key,
         &sii.artifact_revision,
         &deconvolution,
@@ -71,7 +72,7 @@ fn a_channels_tools_key_on_its_own_stack_with_the_ids_its_card_uses() {
     assert_eq!(
         plain.rc_astro_chains[&Sii],
         crate::rc_astro::rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             &card_key,
             &sii.artifact_revision,
             &bxt,
@@ -130,7 +131,7 @@ fn prepared_inputs_key_on_the_processed_channels_only_when_there_are_tools() {
     let protection = BTreeMap::new();
     let id = |processed: &BTreeMap<StackColorRole, String>| {
         color_input_cache_id(
-            "db",
+            &DatabaseId::from("db"),
             ProjectId(2),
             StackTarget(3),
             &processing,
@@ -183,7 +184,7 @@ fn a_color_build_with_its_own_steps_keeps_the_job_id_it_had_before_providers() {
     let written = serde_json::to_string(&request.processing).unwrap();
     assert!(written.contains(r#""provider":"bxt""#), "{written}");
     let id = color_job_id(&ColorJobIdentity {
-        database_id: "db",
+        database_id: &DatabaseId::from("db"),
         project_id: ProjectId(1),
         request: &request,
         label: "RGB",
@@ -245,7 +246,7 @@ fn rc_astro_on_the_color_channels_changes_the_job_id_only_when_set() {
     assert!(encoded.get("color_rc_astro").is_none());
     let id = |color_rc_astro_id| {
         color_job_id(&ColorJobIdentity {
-            database_id: "db",
+            database_id: &DatabaseId::from("db"),
             project_id: ProjectId(1),
             request: &request,
             label: "RGB",
@@ -285,7 +286,7 @@ fn the_job_id_follows_the_tools_and_whether_they_come_from_the_cards() {
             input_sources: BTreeMap::new(),
         };
         color_job_id(&ColorJobIdentity {
-            database_id: "db",
+            database_id: &DatabaseId::from("db"),
             project_id: ProjectId(3),
             request: &request,
             label: "RGB",
@@ -388,7 +389,7 @@ fn the_cache_key_follows_color_calibration_settings_and_basis() {
     let protection = BTreeMap::new();
     let id = |request: &StackColorRequest, basis: Option<&StackColorCalibrationBasis>| {
         color_job_id(&ColorJobIdentity {
-            database_id: "db",
+            database_id: &DatabaseId::from("db"),
             project_id: ProjectId(3),
             request,
             label: "RGB",
@@ -481,7 +482,7 @@ fn color_input_cache_identity_ignores_stretch_edits() {
         });
     let protection = BTreeMap::new();
     let first_id = color_input_cache_id(
-        "db",
+        &DatabaseId::from("db"),
         ProjectId(2),
         StackTarget(3),
         &first,
@@ -491,7 +492,7 @@ fn color_input_cache_identity_ignores_stretch_edits() {
     )
     .unwrap();
     let changed_stretch_id = color_input_cache_id(
-        "db",
+        &DatabaseId::from("db"),
         ProjectId(2),
         StackTarget(3),
         &changed_stretch,
@@ -509,7 +510,7 @@ fn color_input_cache_identity_ignores_stretch_edits() {
     assert_eq!(
         first_id,
         color_input_cache_id(
-            "db",
+            &DatabaseId::from("db"),
             ProjectId(2),
             StackTarget(3),
             &reduced,
@@ -526,7 +527,7 @@ fn color_input_cache_identity_ignores_stretch_edits() {
         .unwrap()
         .amount = 0.5;
     let changed_linear_id = color_input_cache_id(
-        "db",
+        &DatabaseId::from("db"),
         ProjectId(2),
         StackTarget(3),
         &changed_linear,
@@ -546,7 +547,7 @@ fn color_input_cache_identity_ignores_stretch_edits() {
         },
     )]);
     let changed_protection_id = color_input_cache_id(
-        "db",
+        &DatabaseId::from("db"),
         ProjectId(2),
         StackTarget(3),
         &changed_stretch,

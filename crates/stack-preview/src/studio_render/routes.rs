@@ -43,6 +43,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::preview_generation::GenerationState;
 use psf_stacking::concurrency::Priority;
+use psf_stacking::ids::DatabaseId;
 use psf_studio_core::studio::{Document, Place};
 
 /// Who a request is from, for a row of work it started: "this computer"
@@ -126,7 +127,7 @@ pub(crate) fn parse_place(text: Option<&str>) -> Result<Place, AppError> {
 /// not found, and the page posts it again.
 fn wanted<S: StackHost>(
     state: &S,
-    database_id: &str,
+    database_id: &DatabaseId,
     document_id: &str,
     revision: Option<u32>,
     draft: Option<&str>,
@@ -237,13 +238,13 @@ pub async fn render_route<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Query(query): Query<RenderQuery>,
 ) -> Result<Response, AppError> {
     let place = parse_place(query.place.as_deref())?;
     let wanted = wanted(
         state.as_ref(),
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &id,
         query.revision,
         query.draft.as_deref(),
@@ -279,14 +280,14 @@ pub async fn render_status_route<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Query(query): Query<RenderQuery>,
 ) -> Result<Json<ApiResponse<RenderStatus>>, AppError> {
     let manages = manages(&access, state.as_ref());
     let place = parse_place(query.place.as_deref())?;
     let wanted = wanted(
         state.as_ref(),
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &id,
         query.revision,
         query.draft.as_deref(),
@@ -424,7 +425,7 @@ fn batch_status<S: StackHost>(
     };
     let wanted = match wanted(
         state.as_ref(),
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &item.document_id,
         item.revision,
         item.draft.as_deref(),
@@ -525,7 +526,7 @@ pub async fn render_draft_route<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Json(body): Json<DraftRender>,
 ) -> Result<Response, AppError> {
     let place = parse_place(body.place.as_deref())?;
@@ -539,7 +540,7 @@ pub async fn render_draft_route<S: StackHost>(
         let line = &job_state.stack_previews().studio_renders;
         // The picture must be there before its draft is kept.
         super::picture::load(job_state.as_ref(), &job_ctx, &id, &Wanted::Newest)?;
-        let draft = line.keep_draft(job_ctx.catalog().id.as_str(), &id, Draft::new(document));
+        let draft = line.keep_draft(&job_ctx.catalog().id, &id, Draft::new(document));
         let sha = draft.sha.clone();
         let asked = line.ask(
             &job_state,
@@ -615,13 +616,13 @@ pub async fn export_route<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Json(body): Json<ExportRequest>,
 ) -> Result<Response, AppError> {
     let place = parse_place(body.place.as_deref())?;
     let wanted = wanted(
         state.as_ref(),
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &id,
         body.revision,
         body.draft.as_deref(),
@@ -669,14 +670,14 @@ pub async fn export_status_route<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
     access: Option<Extension<RequestAccess>>,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Query(query): Query<ExportRequest>,
 ) -> Result<Response, AppError> {
     let manages = manages(&access, state.as_ref());
     let place = parse_place(query.place.as_deref())?;
     let wanted = wanted(
         state.as_ref(),
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &id,
         query.revision,
         query.draft.as_deref(),
@@ -706,13 +707,13 @@ pub async fn export_status_route<S: StackHost>(
 pub async fn export_file_route<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db, id)): Path<(String, String)>,
+    Path((_db, id)): Path<(DatabaseId, String)>,
     Query(query): Query<ExportRequest>,
 ) -> Result<Response, AppError> {
     let place = parse_place(query.place.as_deref())?;
     let wanted = wanted(
         state.as_ref(),
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &id,
         query.revision,
         query.draft.as_deref(),

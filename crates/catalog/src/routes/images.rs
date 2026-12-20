@@ -14,6 +14,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::image_artifacts::*;
 use psf_stacking::db::Database;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId};
 use psf_stacking::models::GradingStatus;
 use std::sync::Arc;
@@ -232,7 +233,7 @@ struct FrameStatistics {
 
 pub async fn get_image(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
 ) -> Result<Json<ApiResponse<ImageResponse>>, AppError> {
     use psf_guard_quality::image_analysis::FitsImage;
 
@@ -484,7 +485,7 @@ pub(super) async fn image_copies_on_disk(
 pub async fn update_image_grade<H: GradingHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
     Json(request): Json<UpdateGradeRequest>,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     let conn = ctx.catalog().db();

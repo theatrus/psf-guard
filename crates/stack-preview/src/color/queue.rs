@@ -15,6 +15,7 @@ use crate::catalog::StackCatalog;
 use crate::host::StackHost;
 use psf_guard_api::error::AppError;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -43,7 +44,7 @@ fn takes_quick_lane<S: StackHost>(state: &S, prepared: &PreparedColorJob) -> boo
 
 /// The composition a request is while it is prepared, under `job_id`.
 pub(crate) fn preparing_color_job(
-    database_id: &str,
+    database_id: &DatabaseId,
     project_id: ProjectId,
     request: &StackColorRequest,
     job_id: String,
@@ -60,7 +61,7 @@ pub(crate) fn preparing_color_job(
         automatic: false,
         schema_version: 1,
         job_id,
-        database_id: database_id.to_string(),
+        database_id: database_id.clone(),
         project_id,
         target_id: request.target_id,
         target_name: String::new(),
@@ -176,7 +177,7 @@ pub(crate) fn start_prepared_color<S: StackHost>(
         )));
     }
     let origin = super::super::journal::JournaledStackJob::color(
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         project_id,
         request,
         Some(&response.job_id),
@@ -367,7 +368,7 @@ impl<S: StackHost> super::super::LineWork for ColorWork<S> {
 struct ColorRequest {
     /// The id the composition was listed under when it was previewed.
     job_id: String,
-    database_id: String,
+    database_id: DatabaseId,
     project_id: ProjectId,
     request: StackColorRequest,
 }

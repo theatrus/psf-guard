@@ -97,6 +97,10 @@ impl Settling {
 pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// The server the work runs on.
     type Host: LineHost;
+    /// What a runner is kept under: the catalog's id, the
+    /// [`CatalogKey`](crate::catalog::CatalogKey) of its database file, or a
+    /// fixed name for a job that has one runner.
+    type Key: Clone + Eq + std::hash::Hash + std::fmt::Display + Send + Sync + 'static;
     /// The pending work: merged requests and retries.
     type Queue: Default + Send;
     /// Progress and results for the status routes, apart from the queue.
@@ -116,7 +120,7 @@ pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// checks whether grading is running.
     fn next(
         state: &Self::Host,
-        catalog: &str,
+        catalog: &Self::Key,
         queue: &mut Self::Queue,
         now: Instant,
     ) -> Step<Self::Item>;
@@ -128,7 +132,7 @@ pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// requested outside server shutdown.
     fn run(
         state: &Arc<Self::Host>,
-        catalog: &str,
+        catalog: &Self::Key,
         job: &CatalogJob<Self>,
         item: Self::Item,
         stop: &Stop,
@@ -145,7 +149,7 @@ pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// the runner thread exits.
     fn next_while_paused(
         _state: &Self::Host,
-        _catalog: &str,
+        _catalog: &Self::Key,
         _queue: &mut Self::Queue,
         _now: Instant,
     ) -> Step<Self::Item> {
@@ -170,7 +174,7 @@ pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// rely on it. A job
     /// that hands its results to another job requests that job here, once
     /// per batch of items.
-    fn after_queue_empty(_state: &Arc<Self::Host>, _catalog: &str) {}
+    fn after_queue_empty(_state: &Arc<Self::Host>, _catalog: &Self::Key) {}
 
     /// The runner thread panicked or could not start. Clear the running
     /// state from the queue and the status, and record the error. It runs
@@ -351,9 +355,12 @@ impl<W: CatalogWork> CatalogJob<W> {
     }
 }
 
+/// Each catalog's job of one kind, by the work's key.
+type JobsByKey<W> = HashMap<<W as CatalogWork>::Key, Arc<CatalogJob<W>>>;
+
 /// The jobs of one kind, one per catalog.
 pub struct CatalogJobs<W: CatalogWork> {
-    jobs: LazyLock<Mutex<HashMap<String, Arc<CatalogJob<W>>>>>,
+    jobs: LazyLock<Mutex<JobsByKey<W>>>,
 }
 
 impl<W: CatalogWork> Default for CatalogJobs<W> {
@@ -369,44 +376,62 @@ impl<W: CatalogWork> CatalogJobs<W> {
         }
     }
 
-    /// The job of the catalog at path `catalog`, created when missing.
-    pub fn job(&self, catalog: &str) -> Arc<CatalogJob<W>> {
-        Arc::clone(
-            self.jobs
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .entry(catalog.to_string())
-                .or_default(),
-        )
+    /// The catalog's job, created when missing. Like a map lookup, it takes
+    /// the key or a borrowed form of it.
+    pub fn job<Q>(&self, catalog: &Q) -> Arc<CatalogJob<W>>
+    where
+        W::Key: std::borrow::Borrow<Q>,
+        Q: std::hash::Hash + Eq + ToOwned<Owned = W::Key> + ?Sized,
+    {
+        let mut jobs = self
+            .jobs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(job) = jobs.get(catalog) {
+            return Arc::clone(job);
+        }
+        Arc::clone(jobs.entry(catalog.to_owned()).or_default())
     }
 
     /// Change the catalog's queue with `edit` and return its result. Then
     /// start a runner thread when none exists and the queue has work. An
     /// existing runner thread reads the change at its next step. No thread
     /// starts during server shutdown.
-    pub fn request<R>(
+    pub fn request<R, Q>(
         &self,
         state: &Arc<W::Host>,
-        catalog: &str,
+        catalog: &Q,
         edit: impl FnOnce(&mut W::Queue) -> R,
-    ) -> R {
+    ) -> R
+    where
+        W::Key: std::borrow::Borrow<Q>,
+        Q: std::hash::Hash + Eq + ToOwned<Owned = W::Key> + ?Sized,
+    {
         self.change(state, catalog, |queued| edit(&mut queued.queue))
     }
 
     /// End a pause of the catalog's job, and start a runner thread when its
     /// queue has work. Returns false when the job was not paused.
-    pub fn resume(&self, state: &Arc<W::Host>, catalog: &str) -> bool {
+    pub fn resume<Q>(&self, state: &Arc<W::Host>, catalog: &Q) -> bool
+    where
+        W::Key: std::borrow::Borrow<Q>,
+        Q: std::hash::Hash + Eq + ToOwned<Owned = W::Key> + ?Sized,
+    {
         self.change(state, catalog, |queued| std::mem::take(&mut queued.paused))
     }
 
     /// Change the catalog's job under its lock, then start a runner thread
     /// when none exists and the job has work it may run.
-    fn change<R>(
+    fn change<R, Q>(
         &self,
         state: &Arc<W::Host>,
-        catalog: &str,
+        catalog: &Q,
         edit: impl FnOnce(&mut Queued<W::Queue>) -> R,
-    ) -> R {
+    ) -> R
+    where
+        W::Key: std::borrow::Borrow<Q>,
+        Q: std::hash::Hash + Eq + ToOwned<Owned = W::Key> + ?Sized,
+    {
         let job = self.job(catalog);
         let (result, start) = {
             let mut queued = job.lock();
@@ -427,7 +452,7 @@ impl<W: CatalogWork> CatalogJobs<W> {
         };
         if start {
             let (state, catalog, runner_job) =
-                (Arc::clone(state), catalog.to_string(), Arc::clone(&job));
+                (Arc::clone(state), catalog.to_owned(), Arc::clone(&job));
             // Work a runner starts on the async runtime, such as queueing a
             // scan, needs a runtime on its thread.
             let runtime = state.runtime();
@@ -445,8 +470,12 @@ impl<W: CatalogWork> CatalogJobs<W> {
         result
     }
 
-    /// The job of the catalog at path `catalog`, if one was created.
-    pub fn existing(&self, catalog: &str) -> Option<Arc<CatalogJob<W>>> {
+    /// The catalog's job, if one was created.
+    pub fn existing<Q>(&self, catalog: &Q) -> Option<Arc<CatalogJob<W>>>
+    where
+        W::Key: std::borrow::Borrow<Q>,
+        Q: std::hash::Hash + Eq + ToOwned<Owned = W::Key> + ?Sized,
+    {
         self.jobs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -454,8 +483,8 @@ impl<W: CatalogWork> CatalogJobs<W> {
             .cloned()
     }
 
-    /// The paths of every catalog that has a job of this kind.
-    pub fn catalogs(&self) -> Vec<String> {
+    /// The key of every catalog that has a job of this kind.
+    pub fn catalogs(&self) -> Vec<W::Key> {
         self.jobs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -483,7 +512,7 @@ impl<W: CatalogWork> Drop for PanicGuard<'_, W> {
 /// sleeps while queued work is not due, and exits when the queue is empty,
 /// when the job is paused with nothing a person asked for, or when the
 /// server shuts down.
-fn run_queue<W: CatalogWork>(state: &Arc<W::Host>, catalog: &str, job: &CatalogJob<W>) {
+fn run_queue<W: CatalogWork>(state: &Arc<W::Host>, catalog: &W::Key, job: &CatalogJob<W>) {
     let mut guard = PanicGuard { job, exited: false };
     loop {
         let (item, stop) = {
@@ -540,6 +569,7 @@ fn run_queue<W: CatalogWork>(state: &Arc<W::Host>, catalog: &str, job: &CatalogJ
 mod tests {
     use super::*;
     use crate::job_line::testing::TestHost;
+    use psf_stacking::ids::DatabaseId;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static RUNS: AtomicUsize = AtomicUsize::new(0);
@@ -548,6 +578,7 @@ mod tests {
     struct Counting;
 
     impl CatalogWork for Counting {
+        type Key = DatabaseId;
         type Host = TestHost;
         type Queue = Vec<u32>;
         type Status = Vec<u32>;
@@ -555,11 +586,11 @@ mod tests {
         const RUNNER: &'static str = "counting";
         const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("counting");
 
-        fn next(_: &TestHost, _: &str, queue: &mut Vec<u32>, _: Instant) -> Step<u32> {
+        fn next(_: &TestHost, _: &DatabaseId, queue: &mut Vec<u32>, _: Instant) -> Step<u32> {
             queue.pop().map_or(Step::Exit, Step::Run)
         }
 
-        fn run(_: &Arc<TestHost>, _: &str, job: &CatalogJob<Self>, item: u32, stop: &Stop) {
+        fn run(_: &Arc<TestHost>, _: &DatabaseId, job: &CatalogJob<Self>, item: u32, stop: &Stop) {
             assert!(!stop.requested());
             RUNS.fetch_add(1, Ordering::SeqCst);
             job.update(|done| done.push(item));
@@ -576,9 +607,11 @@ mod tests {
     fn a_catalog_runner_runs_each_item_then_exits() {
         let state = Arc::new(TestHost::default());
         for item in [1, 2, 3] {
-            COUNTING.request(&state, "catalog.sqlite", |queue| queue.push(item));
+            COUNTING.request(&state, &DatabaseId::from("catalog.sqlite"), |queue| {
+                queue.push(item)
+            });
         }
-        let job = COUNTING.job("catalog.sqlite");
+        let job = COUNTING.job(&DatabaseId::from("catalog.sqlite"));
         for _ in 0..200 {
             if !job.queue().has_runner() {
                 break;
@@ -608,6 +641,7 @@ mod tests {
     struct Sleeper;
 
     impl CatalogWork for Sleeper {
+        type Key = DatabaseId;
         type Host = TestHost;
         /// When the queued number is due.
         type Queue = Option<(Instant, u32)>;
@@ -616,7 +650,7 @@ mod tests {
         const RUNNER: &'static str = "sleeper";
         const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-        fn next(_: &TestHost, _: &str, queue: &mut Self::Queue, now: Instant) -> Step<u32> {
+        fn next(_: &TestHost, _: &DatabaseId, queue: &mut Self::Queue, now: Instant) -> Step<u32> {
             match *queue {
                 None => Step::Exit,
                 Some((due, _)) if now < due => Step::Sleep(due - now),
@@ -627,7 +661,7 @@ mod tests {
             }
         }
 
-        fn run(_: &Arc<TestHost>, _: &str, job: &CatalogJob<Self>, item: u32, _: &Stop) {
+        fn run(_: &Arc<TestHost>, _: &DatabaseId, job: &CatalogJob<Self>, item: u32, _: &Stop) {
             job.update(|done| done.push(item));
         }
 
@@ -637,6 +671,7 @@ mod tests {
     struct RuntimeCheck;
 
     impl CatalogWork for RuntimeCheck {
+        type Key = DatabaseId;
         type Host = TestHost;
         type Queue = bool;
         /// Whether the run found an async runtime.
@@ -645,7 +680,7 @@ mod tests {
         const RUNNER: &'static str = "runtime-check";
         const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-        fn next(_: &TestHost, _: &str, queue: &mut bool, _: Instant) -> Step<()> {
+        fn next(_: &TestHost, _: &DatabaseId, queue: &mut bool, _: Instant) -> Step<()> {
             if std::mem::take(queue) {
                 Step::Run(())
             } else {
@@ -653,7 +688,7 @@ mod tests {
             }
         }
 
-        fn run(_: &Arc<TestHost>, _: &str, job: &CatalogJob<Self>, (): (), _: &Stop) {
+        fn run(_: &Arc<TestHost>, _: &DatabaseId, job: &CatalogJob<Self>, (): (), _: &Stop) {
             let found = tokio::runtime::Handle::try_current().is_ok();
             job.update(|status| *status = Some(found));
         }
@@ -670,11 +705,13 @@ mod tests {
         // A sync runner thread, say, raises the request: no runtime there.
         let (requester_state, requester_jobs) = (Arc::clone(&state), Arc::clone(&jobs));
         std::thread::spawn(move || {
-            requester_jobs.request(&requester_state, "c", |queue| *queue = true)
+            requester_jobs.request(&requester_state, &DatabaseId::from("c"), |queue| {
+                *queue = true
+            })
         })
         .join()
         .unwrap();
-        let job = jobs.job("c");
+        let job = jobs.job(&DatabaseId::from("c"));
         let started = Instant::now();
         while job.status().is_none() {
             assert!(
@@ -691,14 +728,16 @@ mod tests {
         let jobs = CatalogJobs::<Sleeper>::new();
         let state = Arc::new(TestHost::default());
         // Due in an hour: the runner sleeps.
-        jobs.request(&state, "c", |queue| {
+        jobs.request(&state, &DatabaseId::from("c"), |queue| {
             *queue = Some((Instant::now() + Duration::from_secs(3600), 1))
         });
         std::thread::sleep(Duration::from_millis(50));
         // Due now: the runner wakes and runs it at once.
         let started = Instant::now();
-        jobs.request(&state, "c", |queue| *queue = Some((Instant::now(), 2)));
-        let job = jobs.job("c");
+        jobs.request(&state, &DatabaseId::from("c"), |queue| {
+            *queue = Some((Instant::now(), 2))
+        });
+        let job = jobs.job(&DatabaseId::from("c"));
         while job.status().is_empty() {
             assert!(
                 started.elapsed() < Duration::from_millis(500),
@@ -746,6 +785,7 @@ mod tests {
     }
 
     impl CatalogWork for Held {
+        type Key = DatabaseId;
         type Host = TestHost;
         type Queue = HeldQueue;
         type Status = Vec<u32>;
@@ -753,14 +793,14 @@ mod tests {
         const RUNNER: &'static str = "held";
         const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-        fn next(_: &TestHost, _: &str, queue: &mut HeldQueue, _: Instant) -> Step<u32> {
+        fn next(_: &TestHost, _: &DatabaseId, queue: &mut HeldQueue, _: Instant) -> Step<u32> {
             let item = queue.person.pop().or_else(|| queue.automatic.pop());
             item.map_or(Step::Exit, Step::Run)
         }
 
         fn next_while_paused(
             _: &TestHost,
-            _: &str,
+            _: &DatabaseId,
             queue: &mut HeldQueue,
             _: Instant,
         ) -> Step<u32> {
@@ -775,7 +815,7 @@ mod tests {
             !queue.person.is_empty()
         }
 
-        fn run(_: &Arc<TestHost>, _: &str, job: &CatalogJob<Self>, item: u32, _: &Stop) {
+        fn run(_: &Arc<TestHost>, _: &DatabaseId, job: &CatalogJob<Self>, item: u32, _: &Stop) {
             job.update(|done| done.push(item));
         }
 
@@ -794,26 +834,31 @@ mod tests {
     fn a_pause_holds_automatic_work_until_resume() {
         let jobs = CatalogJobs::<Held>::new();
         let state = Arc::new(TestHost::default());
-        let job = jobs.job("c");
+        let job = jobs.job(&DatabaseId::from("c"));
         assert!(job.pause());
         assert!(!job.pause(), "the job is paused already");
 
-        jobs.request(&state, "c", |queue| queue.automatic.push(1));
+        jobs.request(&state, &DatabaseId::from("c"), |queue| {
+            queue.automatic.push(1)
+        });
         assert!(!job.queue().has_runner(), "a paused job starts nothing");
 
         // A person's work still runs.
-        jobs.request(&state, "c", |queue| queue.person.push(2));
+        jobs.request(&state, &DatabaseId::from("c"), |queue| queue.person.push(2));
         wait_for("the person's item runs", || {
             job.status() == [2] && !job.queue().has_runner()
         });
         assert_eq!(job.queue().automatic, [1], "the automatic item is kept");
 
-        assert!(jobs.resume(&state, "c"));
+        assert!(jobs.resume(&state, &DatabaseId::from("c")));
         wait_for("the automatic item runs after Resume", || {
             job.status() == [2, 1]
         });
         assert!(!job.is_paused());
-        assert!(!jobs.resume(&state, "c"), "the job was not paused");
+        assert!(
+            !jobs.resume(&state, &DatabaseId::from("c")),
+            "the job was not paused"
+        );
     }
 
     #[test]
@@ -828,10 +873,10 @@ mod tests {
         // A runner that sleeps until its item is due exits at once.
         let jobs = CatalogJobs::<Sleeper>::new();
         let state = Arc::new(TestHost::default());
-        jobs.request(&state, "c", |queue| {
+        jobs.request(&state, &DatabaseId::from("c"), |queue| {
             *queue = Some((Instant::now() + Duration::from_secs(3600), 1))
         });
-        let sleeping = jobs.job("c");
+        let sleeping = jobs.job(&DatabaseId::from("c"));
         assert!(sleeping.queue().has_runner());
         assert!(sleeping.pause());
         wait_for("the paused runner exits", || !sleeping.queue().has_runner());

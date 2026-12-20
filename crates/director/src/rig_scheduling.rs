@@ -13,6 +13,7 @@ use crate::Host;
 use psf_guard_core::db_registry::PeerEntry;
 use psf_guard_director_core::priority::Scope;
 use psf_guard_director_meta::preferences::ResolvedScheduling;
+use psf_stacking::ids::DatabaseId;
 use rusqlite::{Connection, OpenFlags};
 use std::collections::BTreeSet;
 
@@ -47,7 +48,7 @@ struct ProjectChange {
 #[ts(rename = "DirectorRigScheduling")]
 pub struct Report {
     rig: NamedIdentity,
-    catalog_slug: String,
+    catalog_slug: DatabaseId,
     catalog_name: String,
     /// Projects whose limits differ, each with what changes.
     projects: Vec<ProjectChange>,

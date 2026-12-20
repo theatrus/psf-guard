@@ -27,6 +27,7 @@ use crate::host::{PeerSyncHost, SyncCatalog as _};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, PeerEntry};
+use psf_stacking::ids::DatabaseId;
 
 /// A peer as the browser sees it: everything but the key.
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -310,7 +311,7 @@ pub async fn check_peer<S: PeerSyncHost>(
 /// omitted field can never write more than the caller asked for.
 pub async fn sync_with_peer<S: PeerSyncHost>(
     State(state): State<Arc<S>>,
-    Path(db_id): Path<String>,
+    Path(db_id): Path<DatabaseId>,
     Json(request): Json<RemoteSyncRequest>,
 ) -> Result<Json<ApiResponse<RemoteSyncResult>>, AppError> {
     let context = state.sync_catalog(&db_id).ok_or(AppError::NotFound)?;
@@ -332,7 +333,7 @@ pub async fn sync_with_peer<S: PeerSyncHost>(
     let preview = request.dry_run.then(|| {
         state.peer_sync_previews().start(
             state.as_ref(),
-            context_id.clone(),
+            context_id.to_string(),
             format!("Previewing a sync with {}", peer.name),
         )
     });
@@ -382,7 +383,7 @@ pub async fn sync_with_peer<S: PeerSyncHost>(
     let sync = sync_remote(RemoteSyncOptions {
         direction,
         local_path: std::path::PathBuf::from(&database_path),
-        local_id: context_id.clone(),
+        local_id: context_id.to_string(),
         peer_url: peer.base_url.clone(),
         peer_token: peer.token.clone(),
         peer_catalog: peer.catalog_id.clone(),

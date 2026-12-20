@@ -139,18 +139,19 @@ pub async fn stop_route(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use psf_stacking::ids::DatabaseId;
 
     #[test]
     fn an_incoming_preview_works_on_its_catalog_and_stops_by_its_key() {
         let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
         let previews = Previews::default();
-        let key = psf_guard_sync::remote_sync::incoming_key("home", "rig");
+        let key = psf_guard_sync::remote_sync::incoming_key(&DatabaseId::from("home"), "rig");
         let run = previews
             .incoming
             .start(&state, key.clone(), "Previewing a sync from rig");
         let other = previews.incoming.start(
             &state,
-            psf_guard_sync::remote_sync::incoming_key("home", "away"),
+            psf_guard_sync::remote_sync::incoming_key(&DatabaseId::from("home"), "away"),
             "Previewing a sync from away",
         );
         let running = previews.running();

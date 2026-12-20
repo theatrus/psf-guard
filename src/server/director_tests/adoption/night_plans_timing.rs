@@ -17,6 +17,7 @@
 use super::*;
 use psf_guard_director_core::priority::Scope;
 use psf_guard_director_meta::site_forecast::{ForecastHour, ForecastProvider, SiteForecast};
+use psf_stacking::ids::DatabaseId;
 
 /// 2026-09-25 00:00 UTC, 17:00 the day before in Los Angeles.
 const START_MS: u64 = 1_790_294_400_000;
@@ -227,7 +228,7 @@ pub(super) async fn rigs() -> Rigs {
         .await,
     ];
     for rig in 0..RIGS {
-        let slug = format!("rig{rig}");
+        let slug = DatabaseId::from(format!("rig{rig}"));
         let path = rigs._dir.path().join(format!("{slug}.sqlite"));
         rig_database(&path, rig);
         let context = crate::server::database_context::DatabaseContext::new(

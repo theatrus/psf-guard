@@ -15,6 +15,7 @@ use super::{StackPreviewJob, StackPreviewRequest};
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
 use psf_guard_core::wbpp_options::StartWbppRunRequest;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -76,7 +77,7 @@ impl StopRecord {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum JournaledStackJob {
     Mono {
-        database_id: String,
+        database_id: DatabaseId,
         project_id: ProjectId,
         automatic: bool,
         request: Box<StackPreviewRequest>,
@@ -97,7 +98,7 @@ pub enum JournaledStackJob {
         running: bool,
     },
     Color {
-        database_id: String,
+        database_id: DatabaseId,
         project_id: ProjectId,
         automatic: bool,
         request: Box<StackColorRequest>,
@@ -114,7 +115,7 @@ pub enum JournaledStackJob {
     /// stack. It comes back under the id the browser polls with, so a page
     /// left open finds it again.
     Processing {
-        database_id: String,
+        database_id: DatabaseId,
         project_id: ProjectId,
         /// The stack build and channel group it processes.
         job_id: String,
@@ -158,7 +159,7 @@ impl JournaledStackJob {
     /// A mono build, with the method it was given pinned so a restart
     /// rebuilds the same job even if the server's method has changed.
     pub fn mono(
-        database_id: &str,
+        database_id: &DatabaseId,
         project_id: ProjectId,
         request: &StackPreviewRequest,
         job: &StackPreviewJob,
@@ -167,7 +168,7 @@ impl JournaledStackJob {
         let mut request = request.clone();
         request.method = Some(job.method.unwrap_or_default());
         Self::Mono {
-            database_id: database_id.to_string(),
+            database_id: database_id.clone(),
             project_id,
             automatic,
             request: Box::new(request),
@@ -181,7 +182,7 @@ impl JournaledStackJob {
     /// A mono build as a person asked for it, before it is prepared: the
     /// method is the one the server has when it is prepared.
     pub fn requested(
-        database_id: &str,
+        database_id: &DatabaseId,
         project_id: ProjectId,
         request: &StackPreviewRequest,
         split: bool,
@@ -189,7 +190,7 @@ impl JournaledStackJob {
         automatic: bool,
     ) -> Self {
         Self::Mono {
-            database_id: database_id.to_string(),
+            database_id: database_id.clone(),
             project_id,
             automatic,
             request: Box::new(request.clone()),
@@ -201,14 +202,14 @@ impl JournaledStackJob {
     }
 
     pub fn color(
-        database_id: &str,
+        database_id: &DatabaseId,
         project_id: ProjectId,
         request: &StackColorRequest,
         job_id: Option<&str>,
         automatic: bool,
     ) -> Self {
         Self::Color {
-            database_id: database_id.to_string(),
+            database_id: database_id.clone(),
             project_id,
             automatic,
             request: Box::new(request.clone()),
@@ -296,7 +297,7 @@ impl JournaledStackJob {
 /// An automatic refresh still settling, due at a wall-clock time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JournaledRefresh {
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: Option<ProjectId>,
     pub reason: RefreshReason,
     pub due_unix: i64,
@@ -305,7 +306,7 @@ pub struct JournaledRefresh {
 /// A WBPP run waiting, or cut off while it ran.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JournaledWbppRun {
-    pub db_id: String,
+    pub db_id: DatabaseId,
     pub request: StartWbppRunRequest,
     /// It was running when the journal was written.
     #[serde(default)]

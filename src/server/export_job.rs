@@ -122,6 +122,7 @@ pub(crate) struct Queue {
 
 impl CatalogWork for Exports {
     type Host = AppState;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = ();
     type Item = ExportRun;
@@ -129,7 +130,12 @@ impl CatalogWork for Exports {
     /// A stop ends the export before its next file.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("export");
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: Instant) -> Step<ExportRun> {
+    fn next(
+        _: &AppState,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<ExportRun> {
         match queue.pending.take() {
             Some(run) => {
                 queue.current = Some(Arc::clone(&run.ctx.jobs.export_job));
@@ -142,7 +148,13 @@ impl CatalogWork for Exports {
         }
     }
 
-    fn run(state: &Arc<AppState>, _: &str, _: &CatalogJob<Self>, run: ExportRun, stop: &Stop) {
+    fn run(
+        state: &Arc<AppState>,
+        _: &psf_guard_core::catalog::CatalogKey,
+        _: &CatalogJob<Self>,
+        run: ExportRun,
+        stop: &Stop,
+    ) {
         run_server_export(state, run, stop);
     }
 

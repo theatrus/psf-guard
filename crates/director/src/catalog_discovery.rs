@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::Host;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 use sha2::{Digest, Sha256};
@@ -98,7 +99,7 @@ impl Evidence {
 #[derive(Serialize, ts_rs::TS)]
 #[ts(rename = "DirectorDiscovery")]
 pub struct Discovery {
-    catalog_slug: String,
+    catalog_slug: DatabaseId,
     catalog_name: String,
     catalog_identity: Option<psf_guard_director_meta::CatalogIdentity>,
     // An optimistic-preview token, not a catalog identity or execution authority.
@@ -144,7 +145,7 @@ impl IntoResponse for DiscoveryError {
 
 pub async fn discover<S: Host>(
     State(state): State<Arc<S>>,
-    axum::extract::Path(slug): axum::extract::Path<String>,
+    axum::extract::Path(slug): axum::extract::Path<DatabaseId>,
 ) -> Result<Json<ApiResponse<Discovery>>, DiscoveryError> {
     let service = enabled(&state)?;
     let catalog = state

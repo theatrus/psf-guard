@@ -44,7 +44,7 @@ pub fn spawn_import_job_with_trigger<H: ImportHost>(
         return false;
     };
     // The import replaces a preview under way: it was asked for after it.
-    state.import_previews().stop(&ctx.catalog().id);
+    state.import_previews().stop(ctx.catalog().id.as_str());
     job::set_trigger(ctx.import_job(), claim, trigger);
     tracing::info!(
         "Import queued for db={} ({} director{})",
@@ -87,7 +87,7 @@ fn start_import_preview<H: ImportHost>(
     let Some((claim, run)) = job::try_begin_preview(ctx.import_job(), dirs.clone(), || {
         state
             .import_previews()
-            .start(&**state, ctx.catalog().id.clone(), label)
+            .start(&**state, ctx.catalog().id.to_string(), label)
     }) else {
         return false;
     };

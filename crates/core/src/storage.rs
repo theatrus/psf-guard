@@ -35,6 +35,7 @@ pub use psf_stacking::hosted::{
 };
 
 use crate::config::{FolderSource, StorageConfig, StorageKind, StorageRoots};
+use psf_stacking::ids::DatabaseId;
 
 /// The folders `kind` owns below each database's slug folder. The cache
 /// owns everything the other two do not.
@@ -103,7 +104,7 @@ pub struct StartupStorage {
     /// One line per folder moved or kept back.
     pub notes: Vec<StorageNote>,
     /// Calibration master folders that moved, per database slug.
-    pub calibration_moves: Vec<(String, PathBuf, PathBuf)>,
+    pub calibration_moves: Vec<(DatabaseId, PathBuf, PathBuf)>,
 }
 
 /// Work out the folders to run with and carry out the moves Settings asked

@@ -97,7 +97,7 @@ struct Shot {
 #[ts(rename = "DirectorActivationRig")]
 struct RigReport {
     rig: NamedIdentity,
-    catalog_slug: Option<String>,
+    catalog_slug: Option<DatabaseId>,
     catalog_name: String,
     profile_id: Option<String>,
     changes: Vec<Change>,
@@ -385,6 +385,7 @@ struct RigCatalog {
     context: Arc<dyn Catalog>,
 }
 use crate::host::Catalog;
+use psf_stacking::ids::DatabaseId;
 
 async fn execute<S: Host>(
     state: Arc<S>,
@@ -896,7 +897,7 @@ async fn execute_guarded<S: Host>(
                         scheduling: &scheduling,
                         collaboration: assignment,
                         sync_plugin_paired: sync_plugin_paired(&catalog.context),
-                        reported_profile: sync_plugin::reported_profile(catalog.context.catalog().id.as_str()),
+                        reported_profile: sync_plugin::reported_profile(&catalog.context.catalog().id),
                     },
                 );
                 match outcome {
@@ -1299,7 +1300,7 @@ async fn execute_guarded<S: Host>(
         // row.
         let mut answered = std::collections::BTreeSet::new();
         for rig in report.rigs.iter_mut().filter(|rig| rig.applied) {
-            let (Some(push), Some(slug)) = (rig.push.as_mut(), rig.catalog_slug.as_deref()) else {
+            let (Some(push), Some(slug)) = (rig.push.as_mut(), rig.catalog_slug.as_ref()) else {
                 continue;
             };
             if let Some(delivery) = push.ts_sync.clone() {
@@ -1557,7 +1558,7 @@ pub async fn send_planning<S: Host>(state: &S, context: &dyn Catalog, peer: &Pee
     match state
         .push_planning(
             PathBuf::from(&context.catalog().database_path.as_str()),
-            context.catalog().id.clone(),
+            context.catalog().id.to_string(),
             peer,
         )
         .await

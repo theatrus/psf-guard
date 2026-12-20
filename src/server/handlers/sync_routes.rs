@@ -3,6 +3,7 @@
 
 use super::*;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 
 /// `POST /api/databases/{db_id}/sync` — preview or run one safe scheduler
 /// database sync. The path database is the local working copy. A pull reads
@@ -10,7 +11,7 @@ use psf_stacking::concurrency::Stop;
 /// updates planning settings in the peer.
 pub async fn sync_database_route(
     State(state): State<Arc<AppState>>,
-    Path(db_id): Path<String>,
+    Path(db_id): Path<DatabaseId>,
     Json(req): Json<SchedulerSyncRequest>,
 ) -> Result<Json<ApiResponse<SchedulerSyncResponse>>, AppError> {
     let _apply_guard = if req.dry_run {
@@ -26,7 +27,7 @@ pub async fn sync_database_route(
 /// Rig`.
 fn sync_preview_label(state: &AppState, request: &SchedulerSyncRequest) -> String {
     let peer = state
-        .get_database(&request.peer_db_id)
+        .get_database(request.peer_db_id.as_str())
         .map(|peer| peer.name.clone())
         .unwrap_or_else(|| request.peer_db_id.clone());
     match request.kind {
@@ -40,7 +41,7 @@ fn sync_preview_label(state: &AppState, request: &SchedulerSyncRequest) -> Strin
 /// the returned opaque preview ID.
 pub async fn preview_sync_database_route(
     State(state): State<Arc<AppState>>,
-    Path(db_id): Path<String>,
+    Path(db_id): Path<DatabaseId>,
     Json(mut request): Json<SchedulerSyncRequest>,
 ) -> Result<Json<ApiResponse<SchedulerSyncPreviewResponse>>, AppError> {
     request.dry_run = true;
@@ -48,7 +49,7 @@ pub async fn preview_sync_database_route(
     // A newer preview from this database's page stops this one.
     let run = state.jobs.previews.sync.start(
         state.as_ref(),
-        db_id.clone(),
+        db_id.to_string(),
         sync_preview_label(&state, &request),
     );
     let replaced = |run: &psf_guard_core::job_line::latest::LatestRun<String>| {
@@ -138,7 +139,7 @@ pub async fn preview_sync_database_route(
 
 pub async fn get_sync_database_preview_route(
     State(state): State<Arc<AppState>>,
-    Path((db_id, preview_id)): Path<(String, String)>,
+    Path((db_id, preview_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<SchedulerSyncPreviewResponse>>, AppError> {
     let record = state
         .transfers
@@ -157,7 +158,7 @@ pub async fn get_sync_database_preview_route(
 
 pub async fn delete_sync_database_preview_route(
     State(state): State<Arc<AppState>>,
-    Path((db_id, preview_id)): Path<(String, String)>,
+    Path((db_id, preview_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<bool>>, AppError> {
     let deleted = state
         .transfers
@@ -173,7 +174,7 @@ pub async fn delete_sync_database_preview_route(
 /// operator has no way to see or act on it.
 pub async fn list_sync_database_previews_route(
     State(state): State<Arc<AppState>>,
-    Path(db_id): Path<String>,
+    Path(db_id): Path<DatabaseId>,
 ) -> Result<Json<ApiResponse<Vec<SchedulerSyncPreviewListEntry>>>, AppError> {
     let records = state
         .transfers
@@ -199,7 +200,7 @@ pub async fn list_sync_database_previews_route(
 /// without the remote client re-uploading its bundle.
 pub async fn refresh_sync_database_preview_route(
     State(state): State<Arc<AppState>>,
-    Path((db_id, preview_id)): Path<(String, String)>,
+    Path((db_id, preview_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<SchedulerSyncPreviewResponse>>, AppError> {
     // Refresh rewrites a record an apply may be claiming: same lock as apply.
     let _apply_guard = state.transfers.apply_lock.lock().await;
@@ -243,7 +244,7 @@ pub async fn refresh_sync_database_preview_route(
 /// Apply one unexpired preview after proving that neither catalog changed.
 pub async fn apply_sync_database_preview_route(
     State(state): State<Arc<AppState>>,
-    Path((db_id, preview_id)): Path<(String, String)>,
+    Path((db_id, preview_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<SchedulerSyncResponse>>, AppError> {
     let _apply_guard = state.transfers.apply_lock.lock().await;
     let record = state

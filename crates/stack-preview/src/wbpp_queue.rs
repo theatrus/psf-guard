@@ -19,6 +19,7 @@ use psf_guard_core::job_line::{
 };
 use psf_guard_core::wbpp_options::StartWbppRunRequest;
 use psf_stacking::concurrency::{Priority, Stop};
+use psf_stacking::ids::DatabaseId;
 use std::marker::PhantomData;
 
 pub struct WbppQueue<H> {
@@ -52,7 +53,7 @@ impl<H: StackHost> DispatchRules<H> for WbppLine<H> {
 
 /// The key a database's masters copy holds: the database's queued runs are
 /// blocked by it.
-fn database_key(db_id: &str) -> String {
+fn database_key(db_id: &DatabaseId) -> String {
     format!("wbpp-database:{db_id}")
 }
 
@@ -70,7 +71,7 @@ impl<H: StackHost> WbppQueue<H> {
     pub fn push(
         &self,
         state: &Arc<H>,
-        db_id: &str,
+        db_id: &DatabaseId,
         scope: String,
         request: StartWbppRunRequest,
         now: i64,
@@ -79,7 +80,7 @@ impl<H: StackHost> WbppQueue<H> {
         self.submit(
             QueuedRun {
                 id: id.clone(),
-                db_id: db_id.to_string(),
+                db_id: db_id.clone(),
                 scope,
                 project_id: request.project_id,
                 target_id: request.target_id,
@@ -127,7 +128,7 @@ impl<H: StackHost> WbppQueue<H> {
 
     /// Block the database's queued runs until the returned hold is dropped:
     /// a run must not start while the database copies masters.
-    pub fn hold_database(&self, db_id: &str) -> KeyHold {
+    pub fn hold_database(&self, db_id: &DatabaseId) -> KeyHold {
         self.line.hold_key(database_key(db_id))
     }
 
@@ -139,11 +140,11 @@ impl<H: StackHost> WbppQueue<H> {
 
     /// Take one database's queued run out of the line. `None` when the run
     /// belongs to another database, or already started.
-    pub fn remove(&self, db_id: &str, id: &str) -> Option<QueuedRun> {
+    pub fn remove(&self, db_id: &DatabaseId, id: &str) -> Option<QueuedRun> {
         let theirs = self
             .line
             .journal_of::<QueuedRun>(id)
-            .is_some_and(|run| run.db_id == db_id);
+            .is_some_and(|run| run.db_id == *db_id);
         if !theirs {
             return None;
         }
@@ -170,7 +171,7 @@ impl<H: StackHost> WbppQueue<H> {
     /// target, so a second click does not queue it twice.
     pub fn find_same(
         &self,
-        db_id: &str,
+        db_id: &DatabaseId,
         request: &StartWbppRunRequest,
     ) -> Option<QueuedRunSummary> {
         self.summaries_for(db_id).into_iter().find(|entry| {
@@ -179,7 +180,7 @@ impl<H: StackHost> WbppQueue<H> {
     }
 
     /// One database's queued runs with their place in the whole line.
-    pub fn summaries_for(&self, db_id: &str) -> Vec<QueuedRunSummary> {
+    pub fn summaries_for(&self, db_id: &DatabaseId) -> Vec<QueuedRunSummary> {
         self.all()
             .into_iter()
             .filter(|(run_db, _)| run_db == db_id)
@@ -194,7 +195,7 @@ impl<H: StackHost> WbppQueue<H> {
     }
 
     /// Every queued run, with its database and place in the line.
-    pub fn all(&self) -> Vec<(String, QueuedRunSummary)> {
+    pub fn all(&self) -> Vec<(DatabaseId, QueuedRunSummary)> {
         self.ordered()
             .into_iter()
             .enumerate()
@@ -278,36 +279,54 @@ mod tests {
         // PixInsight is busy, so nothing starts.
         let _pixinsight = state.wbpp_queue().try_reserve_pixinsight().unwrap();
         let queue = &state.wbpp_queue();
-        let (a, first) = queue.push(&state, "alpha", "Sh2 86".into(), request(ProjectId(1)), 10);
-        let (b, second) = queue.push(&state, "beta", "M31".into(), request(ProjectId(7)), 11);
+        let (a, first) = queue.push(
+            &state,
+            &DatabaseId::from("alpha"),
+            "Sh2 86".into(),
+            request(ProjectId(1)),
+            10,
+        );
+        let (b, second) = queue.push(
+            &state,
+            &DatabaseId::from("beta"),
+            "M31".into(),
+            request(ProjectId(7)),
+            11,
+        );
         let (_c, third) = queue.push(
             &state,
-            "alpha",
+            &DatabaseId::from("alpha"),
             "NGC 6820".into(),
             request(ProjectId(2)),
             12,
         );
         assert_eq!((first, second, third), (1, 2, 3));
-        let alpha = queue.summaries_for("alpha");
+        let alpha = queue.summaries_for(&DatabaseId::from("alpha"));
         assert_eq!(alpha.len(), 2);
         assert_eq!((alpha[0].position, alpha[1].position), (1, 3));
         assert_eq!(alpha[1].scope, "NGC 6820");
-        assert!(queue.find_same("alpha", &request(ProjectId(2))).is_some());
+        assert!(queue
+            .find_same(&DatabaseId::from("alpha"), &request(ProjectId(2)))
+            .is_some());
         assert!(
-            queue.find_same("alpha", &request(ProjectId(7))).is_none(),
+            queue
+                .find_same(&DatabaseId::from("alpha"), &request(ProjectId(7)))
+                .is_none(),
             "beta's run"
         );
 
         assert!(
-            queue.remove("beta", &a).is_none(),
+            queue.remove(&DatabaseId::from("beta"), &a).is_none(),
             "an id belongs to its database"
         );
         assert_eq!(
-            queue.remove("beta", &b).map(|run| run.scope),
+            queue
+                .remove(&DatabaseId::from("beta"), &b)
+                .map(|run| run.scope),
             Some("M31".into())
         );
         assert_eq!(
-            queue.summaries_for("alpha")[1].position,
+            queue.summaries_for(&DatabaseId::from("alpha"))[1].position,
             2,
             "the line closes up"
         );
@@ -320,9 +339,27 @@ mod tests {
         let state = test_state();
         let _pixinsight = state.wbpp_queue().try_reserve_pixinsight().unwrap();
         let queue = &state.wbpp_queue();
-        let (first, _) = queue.push(&state, "a", "project 1".into(), request(ProjectId(1)), 1);
-        let (second, _) = queue.push(&state, "b", "project 2".into(), request(ProjectId(2)), 2);
-        let (third, _) = queue.push(&state, "a", "project 3".into(), request(ProjectId(3)), 3);
+        let (first, _) = queue.push(
+            &state,
+            &DatabaseId::from("a"),
+            "project 1".into(),
+            request(ProjectId(1)),
+            1,
+        );
+        let (second, _) = queue.push(
+            &state,
+            &DatabaseId::from("b"),
+            "project 2".into(),
+            request(ProjectId(2)),
+            2,
+        );
+        let (third, _) = queue.push(
+            &state,
+            &DatabaseId::from("a"),
+            "project 3".into(),
+            request(ProjectId(3)),
+            3,
+        );
         assert!(queue.move_to(&third, 0));
         let order = queue
             .all()
@@ -350,8 +387,20 @@ mod tests {
         drop(pixinsight);
         let _pixinsight = queue.try_reserve_pixinsight().unwrap();
 
-        let (first, _) = queue.push(&state, "a", "project 1".into(), request(ProjectId(1)), 1);
-        let (second, _) = queue.push(&state, "a", "project 2".into(), request(ProjectId(2)), 2);
+        let (first, _) = queue.push(
+            &state,
+            &DatabaseId::from("a"),
+            "project 1".into(),
+            request(ProjectId(1)),
+            1,
+        );
+        let (second, _) = queue.push(
+            &state,
+            &DatabaseId::from("a"),
+            "project 2".into(),
+            request(ProjectId(2)),
+            2,
+        );
         let taken = queue.take(&first).unwrap();
         queue.line.remove(&first);
         queue.push_front(taken);
@@ -367,10 +416,22 @@ mod tests {
     async fn a_database_copying_masters_blocks_only_its_own_runs() {
         let state = test_state();
         let queue = &state.wbpp_queue();
-        let copying = queue.hold_database("a");
+        let copying = queue.hold_database(&DatabaseId::from("a"));
         let pixinsight = queue.try_reserve_pixinsight().unwrap();
-        let (blocked, _) = queue.push(&state, "a", "project 1".into(), request(ProjectId(1)), 1);
-        let (other, _) = queue.push(&state, "b", "project 2".into(), request(ProjectId(2)), 2);
+        let (blocked, _) = queue.push(
+            &state,
+            &DatabaseId::from("a"),
+            "project 1".into(),
+            request(ProjectId(1)),
+            1,
+        );
+        let (other, _) = queue.push(
+            &state,
+            &DatabaseId::from("b"),
+            "project 2".into(),
+            request(ProjectId(2)),
+            2,
+        );
         drop(pixinsight);
         // The dispatcher passes over a's run and starts b's, which fails at
         // once: the test server has no PixInsight.

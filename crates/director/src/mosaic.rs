@@ -10,6 +10,7 @@ use crate::Host;
 use psf_guard_core::sky_preview::SkyPreview;
 use psf_guard_director_core::framing::{MeasuredGeometry, MeasuredSource, PanelSize};
 use psf_guard_director_meta::framing::FramingDraft;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use rusqlite::{OpenFlags, OptionalExtension};
 use std::{collections::BTreeMap, time::Duration};
@@ -26,7 +27,7 @@ struct PanelProgress {
 struct MosaicPanel {
     panel_id: String,
     rig: NamedIdentity,
-    catalog_slug: Option<String>,
+    catalog_slug: Option<DatabaseId>,
     catalog_name: String,
     /// The target's GUID; a row made by hand in an old schema may have none.
     target_guid: Option<Uuid>,
@@ -284,7 +285,7 @@ pub fn collect_for(
         layout_revision.is_some_and(|revision| revision > activation.framing_revision)
     });
     // One stack index read per rig database, however many panels it owns.
-    let mut stacks: BTreeMap<String, std::collections::HashMap<StackTarget, Vec<SkyPreview>>> =
+    let mut stacks: BTreeMap<DatabaseId, std::collections::HashMap<StackTarget, Vec<SkyPreview>>> =
         BTreeMap::new();
     let mut panels = Vec::new();
     let mut warnings = Vec::new();

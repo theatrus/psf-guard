@@ -43,6 +43,7 @@ const DEFAULT_NIGHTS: u32 = 7;
 // Summaries count darkness as feasibility does: the Sun below −12°, on
 // the same step. Each runtime's schedule applies its own rule.
 use super::feasibility::{DARK_BELOW_DEGREES, STEP_MS};
+use psf_stacking::ids::DatabaseId;
 /// Milliseconds in `seconds`, a timing the preferences checked.
 fn timing_ms(seconds: f64) -> u64 {
     (seconds.max(0.0) * 1000.0).round() as u64
@@ -283,7 +284,7 @@ pub struct View {
     /// The rig databases the plans read, by registry id: a change to one
     /// of them changes the plans.
     #[serde(skip)]
-    catalogs: Vec<String>,
+    catalogs: Vec<DatabaseId>,
 }
 
 #[derive(Serialize, ts_rs::TS)]
@@ -300,7 +301,7 @@ struct Assumptions {
 #[derive(Serialize, ts_rs::TS)]
 struct RigNights {
     rig: NamedIdentity,
-    catalog_slug: String,
+    catalog_slug: DatabaseId,
     catalog_name: String,
     /// The planning site the rig names, whose marks it shares.
     planning_site: Option<NamedIdentity>,
@@ -546,7 +547,7 @@ struct RigInput {
     /// The Target Scheduler projects of the plans activated on the rig: all
     /// Director can run.
     activated: BTreeSet<Uuid>,
-    catalog_slug: String,
+    catalog_slug: DatabaseId,
     catalog_name: String,
     profile: RigProfile,
     placed: RigSite,
@@ -1091,7 +1092,7 @@ async fn compute<S: Host>(
     // the shared pool.
     let read_ms = started.elapsed().as_millis();
     let (inputs, mut warnings) = gathered;
-    let catalogs: Vec<String> = inputs
+    let catalogs: Vec<DatabaseId> = inputs
         .iter()
         .map(|input| input.catalog_slug.clone())
         .collect();

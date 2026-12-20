@@ -342,7 +342,7 @@ pub fn plan(
     for entry in &registry.databases {
         let path = PathBuf::from(&entry.db_path);
         let mut record = CatalogRecord {
-            id: entry.id.clone(),
+            id: entry.id.to_string(),
             name: entry.name.clone(),
             db_path: entry.db_path.clone(),
             image_dirs: entry.image_dirs.clone(),
@@ -382,7 +382,7 @@ pub fn plan(
                     bytes: sqlite_copy::size_on_disk(&path),
                     source: path,
                     archive_path,
-                    catalog_id: Some(entry.id.clone()),
+                    catalog_id: Some(entry.id.to_string()),
                     redacts: Vec::new(),
                 });
             } else {

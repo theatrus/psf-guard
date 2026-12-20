@@ -19,6 +19,7 @@ use psf_guard_quality::astrometry::AstrometryEvidenceCache;
 use psf_guard_quality::quality_merge::matching_pixel_analysis;
 use psf_guard_stack_preview::catalog::{RouteCatalog, StackCatalog};
 use psf_stacking::db::Database;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, TargetId};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -519,7 +520,7 @@ fn current_preview(
 /// target's solved frames place it, and what a move would change.
 pub async fn get_preview(
     ctx: RouteCatalog,
-    AxumPath((_db, target_id)): AxumPath<(String, TargetId)>,
+    AxumPath((_db, target_id)): AxumPath<(DatabaseId, TargetId)>,
 ) -> Result<Json<ApiResponse<TargetPositionPreview>>, AppError> {
     let context = ctx.0.clone();
     let preview = tokio::task::spawn_blocking(move || current_preview(&*context, target_id))
@@ -532,7 +533,7 @@ pub async fn get_preview(
 /// stored and measured positions the preview showed.
 pub async fn move_target(
     ctx: RouteCatalog,
-    AxumPath((_db, target_id)): AxumPath<(String, TargetId)>,
+    AxumPath((_db, target_id)): AxumPath<(DatabaseId, TargetId)>,
     Json(request): Json<MoveRequest>,
 ) -> Result<Json<ApiResponse<MoveOutcome>>, AppError> {
     let context = ctx.0.clone();

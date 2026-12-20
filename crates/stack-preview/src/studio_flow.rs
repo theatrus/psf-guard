@@ -10,6 +10,7 @@ use axum::response::IntoResponse;
 
 use crate::color::{StackColorProcessing, StackColorRole};
 use psf_guard_studio_pictures::processing_setups::{ProcessingSetupKind, ProcessingSetupRecord};
+use psf_stacking::ids::DatabaseId;
 use psf_studio_core::studio::{
     color_setup_from_document, document_from_color_setup, Document, StudioError,
 };
@@ -65,7 +66,7 @@ pub fn processing_from_document(document: &Document) -> Result<StackColorProcess
 pub async fn processing_route<S: psf_guard_studio_pictures::host::StudioHost>(
     axum::extract::State(state): axum::extract::State<std::sync::Arc<S>>,
     ctx: psf_guard_studio_pictures::document_routes::StudioCatalog,
-    axum::extract::Path((_db, id)): axum::extract::Path<(String, String)>,
+    axum::extract::Path((_db, id)): axum::extract::Path<(DatabaseId, String)>,
 ) -> Result<axum::response::Response, psf_guard_api::error::AppError> {
     let text = psf_guard_studio_pictures::document_routes::with_store(
         &state,

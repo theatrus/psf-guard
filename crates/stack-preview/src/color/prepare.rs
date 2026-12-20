@@ -22,6 +22,7 @@ use super::{
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
 use psf_guard_api::error::AppError;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId};
 use psf_studio_core::color::StackColorRole;
 use seiza_background::ProtectedRegion;
@@ -331,7 +332,7 @@ pub(crate) fn prepare_color_job(
             ));
         }
         let (comet, plan) = comet::plan(
-            ctx.catalog().id.as_str(),
+            &ctx.catalog().id,
             workers,
             target,
             &sources,
@@ -420,14 +421,7 @@ pub(crate) fn prepare_color_job(
     } = request
         .processing
         .as_ref()
-        .map(|processing| {
-            channel_tools(
-                ctx.catalog().id.as_str(),
-                processing,
-                &sources,
-                &rc_astro_schemas,
-            )
-        })
+        .map(|processing| channel_tools(&ctx.catalog().id, processing, &sources, &rc_astro_schemas))
         .transpose()?
         .unwrap_or_default();
     let processed_channels = processed_channel_ids(&deconvolution_ids, &rc_astro_chains);
@@ -436,7 +430,7 @@ pub(crate) fn prepare_color_job(
         .as_ref()
         .map(|processing| {
             color_input_cache_id(
-                ctx.catalog().id.as_str(),
+                &ctx.catalog().id,
                 project_id,
                 request.target_id,
                 processing,
@@ -479,7 +473,7 @@ pub(crate) fn prepare_color_job(
     ) {
         (Some(config), Some(input_id)) => ColorRcAstroPlan {
             chain: color_rc_astro_chain_ids(
-                ctx.catalog().id.as_str(),
+                &ctx.catalog().id,
                 input_id,
                 color_channel_roles(request.kind, request.palette),
                 config,
@@ -521,7 +515,7 @@ pub(crate) fn prepare_color_job(
             ))
             .map_err(|error| AppError::InternalError(error.to_string()))?;
             let nebula_chain = super::super::rc_astro::rc_astro_chain_ids(
-                ctx.catalog().id.as_str(),
+                &ctx.catalog().id,
                 &format!("narrowband-stars:{nebula_input}"),
                 &nebula_input,
                 &config,
@@ -545,7 +539,7 @@ pub(crate) fn prepare_color_job(
                             super::super::rc_astro::normalize_against_schemas(config, &schemas)
                                 .map_err(AppError::BadRequest)?;
                         let chain = super::super::rc_astro::rc_astro_chain_ids(
-                            ctx.catalog().id.as_str(),
+                            &ctx.catalog().id,
                             &format!("rgb-star-preparation:{input_id}"),
                             input_id,
                             &config,
@@ -568,7 +562,7 @@ pub(crate) fn prepare_color_job(
             };
             let rgb_chain = if calibration.is_some() {
                 super::super::rc_astro::rc_astro_chain_ids(
-                    ctx.catalog().id.as_str(),
+                    &ctx.catalog().id,
                     // The chain reads the calibrated color picture, which
                     // Seiza's color composition makes.
                     &format!(
@@ -614,7 +608,7 @@ pub(crate) fn prepare_color_job(
             .collect();
     }
     let base_job_id = color_job_id(&ColorJobIdentity {
-        database_id: ctx.catalog().id.as_str(),
+        database_id: &ctx.catalog().id,
         project_id,
         request: &request,
         label: &label,
@@ -851,7 +845,7 @@ pub(crate) fn reference_camera(ctx: &dyn StackCatalog, image_id: ImageId) -> Opt
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
     /// Each frame's camera, by database and frame.
-    type Cameras = HashMap<(String, ImageId), Option<String>>;
+    type Cameras = HashMap<(DatabaseId, ImageId), Option<String>>;
     static CAMERAS: LazyLock<Mutex<Cameras>> = LazyLock::new(Default::default);
     let key = (ctx.catalog().id.clone(), image_id);
     if let Some(known) = CAMERAS

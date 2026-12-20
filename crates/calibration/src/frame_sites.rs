@@ -169,13 +169,19 @@ type Job<H> = CatalogJob<FrameSites<H>>;
 
 impl<H: CalibrationHost> CatalogWork for FrameSites<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = FrameSitesStatus;
     type Item = ();
     const RUNNER: &'static str = "frame-sites";
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("frame sites");
 
-    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<()> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        now: Instant,
+    ) -> Step<()> {
         let step = queue.next_step(now);
         if step == Step::Run(()) {
             queue.running = true;
@@ -183,7 +189,13 @@ impl<H: CalibrationHost> CatalogWork for FrameSites<H> {
         step
     }
 
-    fn run(state: &Arc<H>, path: &str, job: &Job<H>, (): (), stop: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        path: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        (): (),
+        stop: &Stop,
+    ) {
         run_logged(
             state,
             &psf_guard_core::catalog::CatalogKey::from_registry(path),

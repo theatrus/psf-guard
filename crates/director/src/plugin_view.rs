@@ -8,6 +8,7 @@ use psf_guard_director_core::program::Configuration;
 use psf_guard_director_meta::{
     client::Client, equipment_report::EquipmentReport, profile::CameraDefaults, workload::Policy,
 };
+use psf_stacking::ids::DatabaseId;
 use std::collections::BTreeMap;
 
 #[derive(Serialize, ts_rs::TS)]
@@ -167,7 +168,7 @@ fn program_state(
 
 pub async fn get<S: Host>(
     State(state): State<Arc<S>>,
-    Path(slug): Path<String>,
+    Path(slug): Path<DatabaseId>,
     Extension(access): Extension<RequestAccess>,
 ) -> Response {
     if let Err(response) = pairing::operator(&access) {

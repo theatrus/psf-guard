@@ -43,6 +43,7 @@ use psf_stacking::calibration::browse::{
     RecordedLibraryMaster, SessionPage, SessionPageAt, MIN_COMPARE_FLATS,
 };
 use psf_stacking::calibration::{CalibrationFrameSummary, CalibrationKind, FrameSpan};
+use psf_stacking::ids::DatabaseId;
 use render::{ExtraOutput, FrameSize, FrameStretch, FrameView, RenderSpec, SessionSource};
 
 /// Preview requests one status poll may carry.
@@ -352,7 +353,7 @@ pub async fn list_sessions<H: CalibrationHost>(
 /// measurement and findings, and its session's numbers beside its own.
 pub async fn get_frame(
     ctx: RouteCatalog,
-    Path((_db_id, frame_uuid)): Path<(String, String)>,
+    Path((_db_id, frame_uuid)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<FrameDetail>>, AppError> {
     let detail = {
         let conn = ctx.catalog().db();
@@ -597,7 +598,7 @@ async fn answer_preview(
 pub async fn get_frame_preview<H: CalibrationHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, frame_uuid)): Path<(String, String)>,
+    Path((_db_id, frame_uuid)): Path<(DatabaseId, String)>,
     Query(query): Query<FramePreviewQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
@@ -1017,7 +1018,7 @@ fn master_job(
 pub async fn get_master_preview<H: CalibrationHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, master_uuid)): Path<(String, String)>,
+    Path((_db_id, master_uuid)): Path<(DatabaseId, String)>,
     Query(display): Query<DisplayOptions>,
 ) -> Result<Response, AppError> {
     let master = recorded_master(&ctx, &master_uuid)?;
@@ -1039,7 +1040,7 @@ pub async fn get_master_preview<H: CalibrationHost>(
 /// file as it is.
 pub async fn download_master_fits(
     ctx: RouteCatalog,
-    Path((_db_id, master_uuid)): Path<(String, String)>,
+    Path((_db_id, master_uuid)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     let master = recorded_master(&ctx, &master_uuid)?;
     let label = label_of(&master);
@@ -1056,7 +1057,7 @@ pub async fn download_master_fits(
 /// file that route downloads, for the inspector's pointer readout.
 pub async fn read_master_window(
     ctx: RouteCatalog,
-    Path((_db_id, master_uuid)): Path<(String, String)>,
+    Path((_db_id, master_uuid)): Path<(DatabaseId, String)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     let master = recorded_master(&ctx, &master_uuid)?;

@@ -3,6 +3,7 @@
 //! stack previews take any `StackHost` rather than the server's whole state.
 
 use crate::catalog::StackCatalog;
+use psf_stacking::ids::DatabaseId;
 use std::sync::Arc;
 
 /// The server, as stack previews see it: the builds, refreshes and
@@ -50,7 +51,7 @@ pub trait StackCatalogs: Send + Sync + 'static {
     /// Every open catalog.
     fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>>;
     /// The open catalog with slug `id`.
-    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>>;
+    fn catalog(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>>;
 }
 
 /// The server's other work that stack previews check or start.

@@ -29,6 +29,7 @@ use super::{
     latest_path, LatestStackPreviewGroup, LatestStackPreviews, StackGroupStatus, StackJobState,
     StackPreviewManager,
 };
+use psf_stacking::ids::DatabaseId;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 
@@ -61,7 +62,7 @@ pub(super) struct Looks(tokio::sync::Mutex<()>);
 /// A re-apply waiting for its turn, or queued as a run.
 #[derive(Debug, Clone)]
 pub(super) struct Reapply {
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     /// The channel's target, and the channel as people read it, for the
     /// header while the re-apply waits.
@@ -91,7 +92,11 @@ pub(super) enum RunOutcome {
 }
 
 /// One channel of one project, whatever revision its stack is at.
-fn channel_key(database_id: &str, project_id: ProjectId, group: &StackGroupStatus) -> String {
+fn channel_key(
+    database_id: &DatabaseId,
+    project_id: ProjectId,
+    group: &StackGroupStatus,
+) -> String {
     channel_of(
         database_id,
         project_id,
@@ -115,7 +120,7 @@ fn scope_channel(scope: &super::processing_queue::ProcessingScope) -> String {
 }
 
 fn channel_of(
-    database_id: &str,
+    database_id: &DatabaseId,
     project_id: ProjectId,
     target_id: StackTarget,
     filter: &str,
@@ -311,7 +316,7 @@ pub(super) fn after_build<S: StackHost>(
     let manager = state.stack_previews();
     let mut added = false;
     for (previous, current) in replaced {
-        let channel = channel_key(ctx.catalog().id.as_str(), project_id, &current.group);
+        let channel = channel_key(&ctx.catalog().id, project_id, &current.group);
         let current_key = source_key(&current.job_id, current.group.index);
         let previous_key = source_key(&previous.job_id, previous.group.index);
         // Read what the previous card shows before its own re-apply, if it
@@ -841,7 +846,7 @@ pub fn turned_off<S: StackHost>(state: &Arc<S>) {
 /// A re-apply the job journal brought back as a run.
 pub(super) fn restored<S: StackHost>(
     state: &Arc<S>,
-    database_id: &str,
+    database_id: &DatabaseId,
     project_id: ProjectId,
     source: &StretchSource,
     request: StackViewProcessingRequest,
@@ -851,7 +856,7 @@ pub(super) fn restored<S: StackHost>(
     state.stack_previews().record_reapply(
         scope_channel(&source.scope),
         Reapply {
-            database_id: database_id.into(),
+            database_id: database_id.clone(),
             project_id,
             target_id: Some(source.scope.target_id),
             label: source.scope.label(),

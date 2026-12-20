@@ -20,6 +20,7 @@ use crate::host::CatalogHost;
 use crate::quality_catalog::QualityCatalog;
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, TargetId};
 use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
@@ -55,6 +56,7 @@ pub struct Queue {
 
 impl<H: CatalogHost> CatalogWork for Arrivals<H> {
     type Host = H;
+    type Key = DatabaseId;
     type Queue = Queue;
     type Status = ();
     type Item = ();
@@ -62,7 +64,7 @@ impl<H: CatalogHost> CatalogWork for Arrivals<H> {
     /// It reads the catalog and queues a scan; the scan holds shutdown.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<()> {
+    fn next(_: &H, _: &DatabaseId, queue: &mut Queue, now: Instant) -> Step<()> {
         if let Some(at) = queue.retry_at {
             if now < at {
                 return Step::Sleep(at - now);
@@ -73,7 +75,7 @@ impl<H: CatalogHost> CatalogWork for Arrivals<H> {
         queue.arrivals.step(now, SETTLE, None)
     }
 
-    fn run(state: &Arc<H>, database_id: &str, job: &Job<H>, (): (), _: &Stop) {
+    fn run(state: &Arc<H>, database_id: &DatabaseId, job: &Job<H>, (): (), _: &Stop) {
         queue_scan(state, database_id, job);
     }
 
@@ -89,7 +91,7 @@ impl<H: CatalogHost> CatalogWork for Arrivals<H> {
 /// Frames arrived in a database. Cheap: the scan is queued later, if the
 /// database asks for it, and the alerts check once arrivals settle, if an
 /// alert is on.
-pub fn note_arrival<H: CatalogHost>(state: &Arc<H>, database_id: &str) {
+pub fn note_arrival<H: CatalogHost>(state: &Arc<H>, database_id: &DatabaseId) {
     state.note_catalog_change(database_id);
     // One job per database id.
     state
@@ -113,7 +115,7 @@ pub fn note_start<H: CatalogHost>(state: &Arc<H>) {
 /// Queue the database-wide analysis for the targets that hold unmeasured
 /// frames not tried in the last day. A database that is scanning already,
 /// or whose catalog cannot be read now, is looked at again after [`RETRY`].
-fn queue_scan<H: CatalogHost>(state: &Arc<H>, database_id: &str, job: &Job<H>) {
+fn queue_scan<H: CatalogHost>(state: &Arc<H>, database_id: &DatabaseId, job: &Job<H>) {
     let Some(ctx) = state.quality_catalog(database_id) else {
         return;
     };
@@ -240,7 +242,12 @@ mod tests {
         let start = Instant::now();
         let mut queue = Queue::default();
         let next = |queue: &mut Queue, now| {
-            Arrivals::<crate::test_host::TestHost>::next(&state, "db", queue, now)
+            Arrivals::<crate::test_host::TestHost>::next(
+                &state,
+                &DatabaseId::from("db"),
+                queue,
+                now,
+            )
         };
         assert_eq!(next(&mut queue, start), Step::Exit);
         queue.arrivals.touch(start);

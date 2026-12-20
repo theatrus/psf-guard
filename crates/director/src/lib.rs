@@ -36,7 +36,7 @@ pub mod equipment_report;
 pub mod feasibility;
 pub mod file_delivery;
 
-pub async fn retry_ts_planning<S: Host>(state: &Arc<S>, slug: &str) -> anyhow::Result<()> {
+pub async fn retry_ts_planning<S: Host>(state: &Arc<S>, slug: &DatabaseId) -> anyhow::Result<()> {
     file_delivery::retry_pending(state, slug).await
 }
 
@@ -118,6 +118,7 @@ pub mod program;
 pub mod remote_push;
 pub mod rig_availability;
 pub mod ts_levers;
+use psf_stacking::ids::DatabaseId;
 pub use remote_push::{peer_reached, resends_under_way};
 pub mod rig_profile;
 pub mod rig_reach;
@@ -1224,7 +1225,7 @@ async fn attach_project<S: Host>(
 #[derive(ts_rs::TS)]
 #[ts(rename = "DirectorDetachRequest")]
 struct DetachRequest {
-    catalog_slug: String,
+    catalog_slug: DatabaseId,
     source_project_guid: Uuid,
     /// The name for the plan the project gets back; its own name, as a rule.
     name: String,

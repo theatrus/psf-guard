@@ -15,6 +15,7 @@ use psf_guard_sync::scheduler_sync::{
     connection_fingerprint, fingerprint_queries, planning_destination_fingerprint,
     ts_planning_request, SchedulerSyncKind,
 };
+use psf_stacking::ids::DatabaseId;
 use rusqlite::{params_from_iter, types::Value, Connection, OptionalExtension};
 use std::path::PathBuf;
 
@@ -32,12 +33,12 @@ pub struct Preview {
 }
 
 /// Forgets a staged transfer: database slug, then transfer ID.
-type Discard = Box<dyn Fn(&str, &str) + Send + Sync>;
+type Discard = Box<dyn Fn(&DatabaseId, &str) + Send + Sync>;
 
 /// Remove staged transfers unless a durable activation record owns them.
 pub struct Staged {
     discard: Discard,
-    previews: Vec<(String, String)>,
+    previews: Vec<(DatabaseId, String)>,
 }
 
 impl Staged {
@@ -47,9 +48,9 @@ impl Staged {
             previews: Vec::new(),
         }
     }
-    pub fn track(&mut self, slug: &str, push: &Push) {
+    pub fn track(&mut self, slug: &DatabaseId, push: &Push) {
         if let Some(id) = push.ts_sync.as_ref().and_then(|d| d.preview_id.as_ref()) {
-            self.previews.push((slug.into(), id.clone()));
+            self.previews.push((slug.clone(), id.clone()));
         }
     }
     pub fn recorded(&mut self, approved: &[String]) {
@@ -360,7 +361,7 @@ pub fn prepare(
         let result = SchedulerSyncResponse {
             kind: SchedulerSyncKind::PushPlanning,
             dry_run: true,
-            source_db_id: context.catalog().id.clone(),
+            source_db_id: context.catalog().id.to_string(),
             destination_db_id: endpoint,
             exposuretemplate: (&summary.exposuretemplate).into(),
             project: (&summary.project).into(),
@@ -396,7 +397,7 @@ pub fn prepare(
 
 /// Freeze the actual projected rows only after the activation digest matches.
 /// A preview/check creates no files; Apply stages this before committing locally.
-pub fn stage<S: Host>(state: &S, context: &str, push: &mut Push) -> anyhow::Result<()> {
+pub fn stage<S: Host>(state: &S, context: &DatabaseId, push: &mut Push) -> anyhow::Result<()> {
     let Some(file) = &push.ts_file else {
         return Ok(());
     };
@@ -457,17 +458,17 @@ async fn send_inner<S: Host>(
         ts_sync: Some(delivery.clone()),
     };
     let send = async {
-        if automatic && (state.shutdown().is_stopping() || state.ts_sync_stopped(context.catalog().id.as_str())) {
+        if automatic && (state.shutdown().is_stopping() || state.ts_sync_stopped(&context.catalog().id)) {
             return Err("TS planning delivery was stopped.".into());
         }
         let current = service.clone().query(move |store| Ok(store.activation(waiting.project)?.is_some_and(|a| a.revision == waiting.revision))).await
             .map_err(|e| format!("Could not check the activation: {e:?}"))?;
         if !current { return Err("A newer activation replaced this delivery. Refresh the plan.".into()); }
-        let connected = state.get_database(context.catalog().id.as_str()).filter(|c| is_current(c, &delivery))
+        let connected = state.get_database(&context.catalog().id).filter(|c| is_current(c, &delivery))
             .ok_or("This TS connection was removed or changed. Preview and activate again.")?;
         let preview_id = delivery.preview_id.as_ref().ok_or("TS was unavailable in the activation preview. Preview and activate again before sending planning.")?;
         let destination = PathBuf::from(&connected.ts_sync().unwrap().source_path);
-        state.send_ts_planning(context.catalog().id.as_str(), &push.peer_id, preview_id, destination).await
+        state.send_ts_planning(&context.catalog().id, &push.peer_id, preview_id, destination).await
     }.await;
     match send {
         Ok(result) => {
@@ -502,7 +503,7 @@ async fn send_inner<S: Host>(
         && push.applied
         && let Some(id) = delivery.preview_id
     {
-        state.discard_ts_planning(context.catalog().id.as_str(), &id);
+        state.discard_ts_planning(&context.catalog().id, &id);
     }
     if let Err(error) = recorded {
         tracing::warn!(?error, "Could not record TS activation delivery");
@@ -512,7 +513,7 @@ async fn send_inner<S: Host>(
 
 /// The ordinary TS sync job retries approved deliveries on its existing
 /// on-open/change/schedule settings. It never grants approval to a new export.
-pub async fn retry_pending<S: Host>(state: &Arc<S>, slug: &str) -> anyhow::Result<()> {
+pub async fn retry_pending<S: Host>(state: &Arc<S>, slug: &DatabaseId) -> anyhow::Result<()> {
     let Ok(service) = writable(state) else {
         return Ok(());
     };

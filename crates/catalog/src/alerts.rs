@@ -60,6 +60,7 @@ const MEMORY_FILE: &str = "alerts-state.json";
 
 use psf_guard_core::alert_message::*;
 use psf_guard_core::alert_settings::*;
+use psf_stacking::ids::DatabaseId;
 
 // ----------------------------------------------------------------------
 // The job
@@ -75,7 +76,7 @@ type Job<H> = CatalogJob<Alerts<H>>;
 /// job for each database.
 pub trait AlertHost: CatalogHost + psf_guard_stack_preview::host::StackHost {
     /// The catalog listed as `id`, if the server serves it.
-    fn stacked_catalog(&self, id: &str) -> Option<Arc<dyn StackedCatalog>>;
+    fn stacked_catalog(&self, id: &DatabaseId) -> Option<Arc<dyn StackedCatalog>>;
     /// Every catalog the server serves.
     fn stacked_catalogs(&self) -> Vec<Arc<dyn StackedCatalog>>;
     /// The alerts jobs, one per database.
@@ -101,6 +102,7 @@ pub struct Queue {
 
 impl<H: AlertHost> CatalogWork for Alerts<H> {
     type Host = H;
+    type Key = DatabaseId;
     type Queue = Queue;
     type Status = ();
     type Item = Check;
@@ -109,11 +111,11 @@ impl<H: AlertHost> CatalogWork for Alerts<H> {
     /// memory, atomically.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<Check> {
+    fn next(_: &H, _: &DatabaseId, queue: &mut Queue, now: Instant) -> Step<Check> {
         next_check(queue, now)
     }
 
-    fn run(state: &Arc<H>, database_id: &str, job: &Job<H>, check: Check, stop: &Stop) {
+    fn run(state: &Arc<H>, database_id: &DatabaseId, job: &Job<H>, check: Check, stop: &Stop) {
         let settings = current();
         if !settings.catalog_alerts_on() {
             // Nothing to send: the runner exits, and turning an alert on
@@ -223,7 +225,7 @@ fn next_check(queue: &mut Queue, now: Instant) -> Step<Check> {
 
 /// Frames arrived in a database, or its scores changed. Cheap: the check
 /// runs once changes settle, and only while an alert is on.
-pub fn note_change<H: AlertHost>(state: &Arc<H>, database_id: &str) {
+pub fn note_change<H: AlertHost>(state: &Arc<H>, database_id: &DatabaseId) {
     if !current().catalog_alerts_on() {
         return;
     }
@@ -242,7 +244,7 @@ pub fn note_start<H: AlertHost>(state: &Arc<H>) {
 
 /// Start the regular look of one database while an alert is on: one the
 /// server serves from now on.
-pub fn note_database<H: AlertHost>(state: &Arc<H>, database_id: &str) {
+pub fn note_database<H: AlertHost>(state: &Arc<H>, database_id: &DatabaseId) {
     if !current().catalog_alerts_on() {
         return;
     }
@@ -615,7 +617,8 @@ fn link(
     query: &str,
 ) -> Option<String> {
     let address = settings.server_address.as_deref()?;
-    let db = url::form_urlencoded::byte_serialize(ctx.catalog().id.as_bytes()).collect::<String>();
+    let db = url::form_urlencoded::byte_serialize(ctx.catalog().id.as_str().as_bytes())
+        .collect::<String>();
     Some(format!("{address}/#/{page}?db={db}&{query}"))
 }
 

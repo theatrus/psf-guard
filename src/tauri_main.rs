@@ -806,6 +806,7 @@ fn is_configuration_valid(state: tauri::State<ServerState>) -> Result<bool, Stri
 mod tests {
     use super::*;
     use psf_guard_core::db_registry::CURRENT_SCHEMA_VERSION;
+    use psf_stacking::ids::DatabaseId;
     use tempfile::tempdir;
 
     fn registry_with_root(root: &Path) -> DbRegistry {
@@ -814,7 +815,7 @@ mod tests {
             processing_defaults: Default::default(),
             databases: vec![DbEntry {
                 ts_sync: None,
-                id: "test".to_string(),
+                id: DatabaseId::from("test"),
                 name: "Test".to_string(),
                 db_path: root.join("catalog.sqlite").display().to_string(),
                 image_dirs: vec![root.display().to_string()],

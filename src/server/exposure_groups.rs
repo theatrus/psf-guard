@@ -8,10 +8,11 @@ use psf_stacking::ids::ProjectId;
 
 use super::extract::DbContext;
 use psf_guard_core::exposure_groups::{load_settings, save_settings, ProjectProcessingSettings};
+use psf_stacking::ids::DatabaseId;
 
 pub async fn get_project_settings(
     ctx: DbContext,
-    Path((_db, project_id)): Path<(String, ProjectId)>,
+    Path((_db, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectProcessingSettings>>, AppError> {
     let conn = ctx.db();
     let conn = conn.lock().map_err(AppError::db)?;
@@ -22,7 +23,7 @@ pub async fn get_project_settings(
 
 pub async fn update_project_settings(
     ctx: DbContext,
-    Path((_db, project_id)): Path<(String, ProjectId)>,
+    Path((_db, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(settings): Json<ProjectProcessingSettings>,
 ) -> Result<Json<ApiResponse<ProjectProcessingSettings>>, AppError> {
     let conn = ctx.db();

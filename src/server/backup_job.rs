@@ -548,6 +548,7 @@ pub(crate) struct PendingRun {
 
 impl CatalogWork for Backups {
     type Host = AppState;
+    type Key = String;
     type Queue = Queue;
     type Status = ();
     type Item = PendingRun;
@@ -555,11 +556,16 @@ impl CatalogWork for Backups {
     /// Each run holds the server's stop itself, labelled as a backup.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &AppState, _: &str, queue: &mut Queue, _: std::time::Instant) -> Step<PendingRun> {
+    fn next(
+        _: &AppState,
+        _: &String,
+        queue: &mut Queue,
+        _: std::time::Instant,
+    ) -> Step<PendingRun> {
         queue.pending.take().map_or(Step::Exit, Step::Run)
     }
 
-    fn run(state: &Arc<AppState>, _: &str, _: &CatalogJob<Self>, run: PendingRun, stop: &Stop) {
+    fn run(state: &Arc<AppState>, _: &String, _: &CatalogJob<Self>, run: PendingRun, stop: &Stop) {
         if run.stopped {
             stop.request();
         }

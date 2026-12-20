@@ -4,6 +4,7 @@ use crate::Host;
 use psf_guard_director_meta::transfer::{
     Destination, FileDelivery, Job, State as TransferState, TransferPolicy,
 };
+use psf_stacking::ids::DatabaseId;
 use workflows::evidence::{self, Selection};
 pub mod prepare;
 pub mod worker;
@@ -104,7 +105,7 @@ pub struct Package {
     pub agent_id: String,
     pub project: String,
     pub label: String,
-    pub catalog: String,
+    pub catalog: DatabaseId,
     pub manifest: Value,
     pub guard: String,
     pub artifacts: Vec<Artifact>,

@@ -14,6 +14,7 @@ use psf_guard_core::db_registry::PeerEntry;
 use psf_guard_director_meta::activation::{
     Activation, RemotePush, MAX_PEER_NAME_CHARS, MAX_PUSH_ERROR_CHARS,
 };
+use psf_stacking::ids::DatabaseId;
 use std::collections::BTreeSet;
 use tokio::task::JoinHandle;
 
@@ -227,7 +228,7 @@ impl Drop for Claim {
 pub fn peer_reached<S: Host>(
     state: &Arc<S>,
     peer_id: &str,
-) -> Option<JoinHandle<Vec<(String, bool)>>> {
+) -> Option<JoinHandle<Vec<(DatabaseId, bool)>>> {
     let service = writable(state).ok()?;
     let claim = Claim::take(&service, peer_id)?;
     // A push under way finishes before the server stops: the peer may be
@@ -268,7 +269,7 @@ async fn resend<S: Host>(
     state: Arc<S>,
     service: Arc<Service>,
     peer_id: &str,
-) -> Vec<(String, bool)> {
+) -> Vec<(DatabaseId, bool)> {
     let Some(peer) = state
         .registered_peers()
         .into_iter()

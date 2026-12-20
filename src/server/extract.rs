@@ -14,6 +14,7 @@ use axum::http::StatusCode;
 
 use crate::server::database_context::DatabaseContext;
 use crate::server::state::AppState;
+use psf_stacking::ids::DatabaseId;
 
 /// Resolves the `{db_id}` path param to a live `DatabaseContext`. 404 if the
 /// slug isn't configured; 400 if the route was wired without a `{db_id}`
@@ -38,17 +39,17 @@ impl Deref for DbContext {
 /// state, or what a module that takes any host is given.
 pub trait DatabaseLookup {
     /// The open database with this slug.
-    fn get_database(&self, slug: &str) -> Option<Arc<DatabaseContext>>;
+    fn get_database(&self, slug: &DatabaseId) -> Option<Arc<DatabaseContext>>;
 }
 
 impl DatabaseLookup for AppState {
-    fn get_database(&self, slug: &str) -> Option<Arc<DatabaseContext>> {
+    fn get_database(&self, slug: &DatabaseId) -> Option<Arc<DatabaseContext>> {
         AppState::get_database(self, slug)
     }
 }
 
 impl<T: DatabaseLookup + ?Sized> DatabaseLookup for Arc<T> {
-    fn get_database(&self, slug: &str) -> Option<Arc<DatabaseContext>> {
+    fn get_database(&self, slug: &DatabaseId) -> Option<Arc<DatabaseContext>> {
         T::get_database(self, slug)
     }
 }

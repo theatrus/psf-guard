@@ -37,6 +37,7 @@ use psf_stacking::calibration::overscan::{OverscanLevel, RigOverscan, SensorRegi
 use psf_stacking::calibration::rig_filters::RigFilters;
 use psf_stacking::calibration::rules::{self, FieldSpec, RuleValues, SettingKey};
 use psf_stacking::calibration::{DarkChoice, ExternalMasterPolicy};
+use psf_stacking::ids::DatabaseId;
 use psf_studio_core::filter_sets::{filter_choices, FilterChoices, FilterSets};
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -92,7 +93,7 @@ pub struct RigSettingsView {
     pub databases: Vec<String>,
     /// The same databases by id, in the same order, so Settings › Rigs can
     /// link each catalog to the calibration rigs it records.
-    pub database_ids: Vec<String>,
+    pub database_ids: Vec<DatabaseId>,
     /// Calibration frames those databases hold from it.
     pub frames: usize,
     /// Its own values; a key not listed inherits.
@@ -420,8 +421,12 @@ async fn rig_views<H: CalibrationHost>(
 /// rigs). A catalog that cannot be read lists none.
 pub async fn catalog_rigs<H: CalibrationHost>(
     state: &Arc<H>,
-) -> Vec<(String, String, Vec<psf_stacking::calibration::RigListing>)> {
-    let catalogs: Vec<(String, String, String)> = state
+) -> Vec<(
+    DatabaseId,
+    String,
+    Vec<psf_stacking::calibration::RigListing>,
+)> {
+    let catalogs: Vec<(DatabaseId, String, String)> = state
         .all_databases()
         .iter()
         .map(|ctx| {
@@ -459,7 +464,11 @@ pub async fn catalog_rigs<H: CalibrationHost>(
 /// Merges each catalog's rigs by UUID, keeping the catalogs that record a
 /// rig by name and by id, then adds the rigs with values of their own.
 fn merge_rig_views(
-    listed: Vec<(String, String, Vec<psf_stacking::calibration::RigListing>)>,
+    listed: Vec<(
+        DatabaseId,
+        String,
+        Vec<psf_stacking::calibration::RigListing>,
+    )>,
     settings: Option<&CalibrationSettings>,
 ) -> Vec<RigSettingsView> {
     let mut views: BTreeMap<String, RigSettingsView> = BTreeMap::new();
@@ -934,7 +943,7 @@ pub async fn update_rig_filters<H: CalibrationHost>(
 /// frame, so a stack built before its rig's filters were set has them too.
 pub async fn get_image_rig(
     ctx: RouteCatalog,
-    Path((_db_id, image_id)): Path<(String, ImageId)>,
+    Path((_db_id, image_id)): Path<(DatabaseId, ImageId)>,
 ) -> Result<Json<ApiResponse<ImageRig>>, AppError> {
     let (path, _) =
         psf_guard_stack_preview::catalog::resolve_astrometry_input(&ctx.stack_catalog(), image_id)

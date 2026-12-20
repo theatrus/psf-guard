@@ -15,6 +15,7 @@ use psf_guard_studio_pictures::document_routes::{
     create_route, list_route, ListQuery, StudioCatalog,
 };
 use psf_guard_studio_pictures::studio_documents::{NewDocument, StudioDocuments};
+use psf_stacking::ids::DatabaseId;
 
 fn new_document() -> NewDocument {
     serde_json::from_value(serde_json::json!({
@@ -42,7 +43,7 @@ fn server(folder: &std::path::Path) -> (Arc<AppState>, Arc<DatabaseContext>) {
         rusqlite::Connection::open_in_memory().unwrap(),
     ));
     state.registry.set_path(Some(folder.join("config.json")));
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     (state, ctx)
 }
 
@@ -112,7 +113,7 @@ async fn the_default_folder_is_made_by_the_first_save() {
     let (state, ctx) = server(folder.path());
     let default = psf_guard_studio_pictures::studio_home::default_folder(
         &folder.path().join("config.json"),
-        "test",
+        &DatabaseId::from("test"),
     )
     .unwrap();
     assert!(list(&state, &ctx).await.is_ok());

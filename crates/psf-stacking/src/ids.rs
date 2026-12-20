@@ -192,6 +192,161 @@ impl ts_rs::TS for StackTarget {
     }
 }
 
+/// The id of a catalog in the database registry: the slug its URLs use.
+/// It serializes as the plain string.
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct DatabaseId(String);
+
+impl DatabaseId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+impl std::fmt::Display for DatabaseId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::str::FromStr for DatabaseId {
+    type Err = std::convert::Infallible;
+    fn from_str(id: &str) -> Result<Self, Self::Err> {
+        Ok(Self::new(id))
+    }
+}
+
+impl From<String> for DatabaseId {
+    fn from(id: String) -> Self {
+        Self(id)
+    }
+}
+
+impl From<&str> for DatabaseId {
+    fn from(id: &str) -> Self {
+        Self::new(id)
+    }
+}
+
+impl From<DatabaseId> for String {
+    fn from(id: DatabaseId) -> Self {
+        id.0
+    }
+}
+
+impl AsRef<str> for DatabaseId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A catalog's derived files live in a folder named by its id.
+impl AsRef<std::path::Path> for DatabaseId {
+    fn as_ref(&self) -> &std::path::Path {
+        std::path::Path::new(&self.0)
+    }
+}
+
+/// Lets a map keyed by `DatabaseId` be looked up with a `&str`.
+impl std::borrow::Borrow<str> for DatabaseId {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl PartialEq<str> for DatabaseId {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for DatabaseId {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl PartialEq<String> for DatabaseId {
+    fn eq(&self, other: &String) -> bool {
+        &self.0 == other
+    }
+}
+
+impl PartialEq<DatabaseId> for str {
+    fn eq(&self, other: &DatabaseId) -> bool {
+        self == other.0
+    }
+}
+
+impl PartialEq<DatabaseId> for &str {
+    fn eq(&self, other: &DatabaseId) -> bool {
+        *self == other.0
+    }
+}
+
+impl PartialEq<DatabaseId> for String {
+    fn eq(&self, other: &DatabaseId) -> bool {
+        *self == other.0
+    }
+}
+
+impl ts_rs::TS for DatabaseId {
+    type WithoutGenerics = Self;
+    type OptionInnerType = Self;
+    fn name(_: &ts_rs::Config) -> String {
+        String::from("string")
+    }
+    fn inline(cfg: &ts_rs::Config) -> String {
+        <Self as ts_rs::TS>::name(cfg)
+    }
+}
+
+/// Described as a plain string, as on the wire.
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for DatabaseId {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        <String as schemars::JsonSchema>::schema_name()
+    }
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        <String as schemars::JsonSchema>::json_schema(generator)
+    }
+}
+
+impl rusqlite::ToSql for DatabaseId {
+    fn to_sql(&self, assign: rusqlite::types::Assign) -> rusqlite::Result<()> {
+        self.0.as_str().to_sql(assign)
+    }
+}
+
+impl rusqlite::types::FromSql for DatabaseId {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        String::column_result(value).map(Self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

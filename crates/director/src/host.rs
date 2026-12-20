@@ -11,6 +11,7 @@ use psf_guard_quality::star_detection::plugin_snapshot::{
 };
 use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -185,7 +186,7 @@ pub trait Host:
     /// the planner.
     fn director(&self) -> Option<&Arc<Service>>;
     /// The database served under `slug`.
-    fn get_database(&self, slug: &str) -> Option<Arc<dyn Catalog>>;
+    fn get_database(&self, slug: &DatabaseId) -> Option<Arc<dyn Catalog>>;
     /// Every database the server serves. The list is read even after a
     /// thread panicked while changing it.
     fn all_databases(&self) -> Vec<Arc<dyn Catalog>>;
@@ -206,18 +207,21 @@ pub trait Host:
     /// The Sync plugins that last reached a database, by rig.
     fn sync_contacts_for(
         &self,
-        catalog_id: &str,
+        catalog_id: &DatabaseId,
     ) -> std::collections::BTreeMap<String, psf_guard_sync::sync_plugin::SyncContact>;
     /// The live Target Scheduler sync of database `slug`, when one is
     /// running.
-    fn sync_live(&self, slug: &str, now_ms: u64)
-        -> Option<psf_guard_sync::sync_sequence::SyncLive>;
+    fn sync_live(
+        &self,
+        slug: &DatabaseId,
+        now_ms: u64,
+    ) -> Option<psf_guard_sync::sync_sequence::SyncLive>;
     /// Whether the person stopped the Target Scheduler sync of database
     /// `slug`.
-    fn ts_sync_stopped(&self, slug: &str) -> bool;
+    fn ts_sync_stopped(&self, slug: &DatabaseId) -> bool;
     /// Mark database `slug`'s automatic stacks for a refresh, because a
     /// sync changed the catalog.
-    fn refresh_stacks_after_sync(&self, slug: &str);
+    fn refresh_stacks_after_sync(&self, slug: &DatabaseId);
     /// Start a night plan computation under `key`, listed in the job line
     /// as `label`. A person's computation holds the interactive guard.
     fn start_night_plan(&self, key: String, label: String, person: bool) -> Self::NightPlanRun;
@@ -227,14 +231,14 @@ pub trait Host:
     /// and the decisions it made and retired.
     fn flat_history_exchange(
         &self,
-        slug: &str,
+        slug: &DatabaseId,
         snapshot: psf_guard_core::flat_history::SnapshotRequest,
         results: Vec<psf_guard_core::flat_history::AcknowledgeResult>,
     ) -> impl Future<Output = Result<FlatExchange, AppError>> + Send;
     /// Take a frame a rig's Director plugin uploads into database `slug`.
     fn receive_director_image(
         self: &Arc<Self>,
-        slug: &str,
+        slug: &DatabaseId,
         headers: axum::http::HeaderMap,
         multipart: axum::extract::Multipart,
     ) -> impl Future<Output = Result<UploadAnswer, AppError>> + Send;
@@ -267,20 +271,20 @@ pub trait Host:
     /// previewed, and `result` the preview. Returns the transfer's ID.
     fn stage_ts_planning(
         &self,
-        slug: &str,
+        slug: &DatabaseId,
         copy: &rusqlite::Connection,
         fingerprint: String,
         result: SchedulerSyncResponse,
     ) -> anyhow::Result<String>;
     /// Forget a staged planning transfer.
-    fn discard_ts_planning(&self, slug: &str, transfer: &str);
+    fn discard_ts_planning(&self, slug: &DatabaseId, transfer: &str);
     /// Write a staged planning transfer into the Target Scheduler file
     /// `destination`, for the endpoint `peer_id`. It first compares, and
     /// writes only when the file needs a change. The error explains what
     /// to do.
     fn send_ts_planning(
         self: &Arc<Self>,
-        slug: &str,
+        slug: &DatabaseId,
         peer_id: &str,
         transfer: &str,
         destination: PathBuf,
@@ -295,7 +299,7 @@ impl<H: Host> Host for Arc<H> {
     fn director(&self) -> Option<&Arc<Service>> {
         (**self).director()
     }
-    fn get_database(&self, slug: &str) -> Option<Arc<dyn Catalog>> {
+    fn get_database(&self, slug: &DatabaseId) -> Option<Arc<dyn Catalog>> {
         (**self).get_database(slug)
     }
     fn all_databases(&self) -> Vec<Arc<dyn Catalog>> {
@@ -324,21 +328,21 @@ impl<H: Host> Host for Arc<H> {
     }
     fn sync_contacts_for(
         &self,
-        catalog_id: &str,
+        catalog_id: &DatabaseId,
     ) -> std::collections::BTreeMap<String, psf_guard_sync::sync_plugin::SyncContact> {
         (**self).sync_contacts_for(catalog_id)
     }
     fn sync_live(
         &self,
-        slug: &str,
+        slug: &DatabaseId,
         now_ms: u64,
     ) -> Option<psf_guard_sync::sync_sequence::SyncLive> {
         (**self).sync_live(slug, now_ms)
     }
-    fn ts_sync_stopped(&self, slug: &str) -> bool {
+    fn ts_sync_stopped(&self, slug: &DatabaseId) -> bool {
         (**self).ts_sync_stopped(slug)
     }
-    fn refresh_stacks_after_sync(&self, slug: &str) {
+    fn refresh_stacks_after_sync(&self, slug: &DatabaseId) {
         (**self).refresh_stacks_after_sync(slug)
     }
     fn start_night_plan(&self, key: String, label: String, person: bool) -> Self::NightPlanRun {
@@ -349,7 +353,7 @@ impl<H: Host> Host for Arc<H> {
     }
     fn flat_history_exchange(
         &self,
-        slug: &str,
+        slug: &DatabaseId,
         snapshot: psf_guard_core::flat_history::SnapshotRequest,
         results: Vec<psf_guard_core::flat_history::AcknowledgeResult>,
     ) -> impl Future<Output = Result<FlatExchange, AppError>> + Send {
@@ -357,7 +361,7 @@ impl<H: Host> Host for Arc<H> {
     }
     fn receive_director_image(
         self: &Arc<Self>,
-        slug: &str,
+        slug: &DatabaseId,
         headers: axum::http::HeaderMap,
         multipart: axum::extract::Multipart,
     ) -> impl Future<Output = Result<UploadAnswer, AppError>> + Send {
@@ -387,19 +391,19 @@ impl<H: Host> Host for Arc<H> {
     }
     fn stage_ts_planning(
         &self,
-        slug: &str,
+        slug: &DatabaseId,
         copy: &rusqlite::Connection,
         fingerprint: String,
         result: SchedulerSyncResponse,
     ) -> anyhow::Result<String> {
         (**self).stage_ts_planning(slug, copy, fingerprint, result)
     }
-    fn discard_ts_planning(&self, slug: &str, transfer: &str) {
+    fn discard_ts_planning(&self, slug: &DatabaseId, transfer: &str) {
         (**self).discard_ts_planning(slug, transfer)
     }
     fn send_ts_planning(
         self: &Arc<Self>,
-        slug: &str,
+        slug: &DatabaseId,
         peer_id: &str,
         transfer: &str,
         destination: PathBuf,

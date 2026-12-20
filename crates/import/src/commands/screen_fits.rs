@@ -380,7 +380,9 @@ fn enrich_astrometry_for_regrade(
                 .or_else(|| registry.find_by_path(&db_path.to_string_lossy()))
         })
         .map(|entry| entry.id.clone())
-        .unwrap_or_else(|| psf_guard_core::slug::compute_default_slug(&db_path.to_string_lossy()));
+        .unwrap_or_else(|| {
+            psf_guard_core::slug::compute_default_slug(&db_path.to_string_lossy()).into()
+        });
     let prediction_cache = Path::new(&options.cache_dir).join(database_slug);
     // Match first so the progress denominator reflects real solve work, then
     // solve the unambiguous matches serially (solving is memory-heavy).

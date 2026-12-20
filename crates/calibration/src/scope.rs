@@ -108,6 +108,7 @@ pub enum Item {
 
 impl<H: CalibrationHost> CatalogWork for ScopeWork<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = ();
     type Item = Item;
@@ -118,7 +119,12 @@ impl<H: CalibrationHost> CatalogWork for ScopeWork<H> {
 
     /// Refreshes go first, so a scope follows the headers read so far.
     /// Header reads no view has asked for in [`IDLE_STOP`] are dropped.
-    fn next(_: &H, _: &str, queue: &mut Queue, now: Instant) -> Step<Item> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        now: Instant,
+    ) -> Step<Item> {
         if let Some((project, ctx)) = queue.refreshes.pop_front() {
             return Step::Run(Item::Refresh(project, ctx));
         }
@@ -136,7 +142,13 @@ impl<H: CalibrationHost> CatalogWork for ScopeWork<H> {
         Step::Run(Item::Read { project, lights })
     }
 
-    fn run(state: &Arc<H>, path: &str, job: &Job<H>, item: Item, _: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        path: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        item: Item,
+        _: &Stop,
+    ) {
         match item {
             Item::Refresh(project, ctx) => {
                 let outcome = read_only(&ctx.catalog().key())
@@ -559,7 +571,14 @@ mod tests {
         );
         queue.refreshing.insert(ProjectId(7));
         queue.refreshes.push_back((ProjectId(7), ctx));
-        let next = |queue: &mut Queue, now| ScopeWork::<TestHost>::next(&state, "c", queue, now);
+        let next = |queue: &mut Queue, now| {
+            ScopeWork::<TestHost>::next(
+                &state,
+                &psf_guard_core::catalog::CatalogKey::of("c"),
+                queue,
+                now,
+            )
+        };
         assert!(matches!(
             next(&mut queue, start),
             Step::Run(Item::Refresh(ProjectId(7), _))

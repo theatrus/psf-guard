@@ -5,6 +5,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
+use psf_stacking::ids::DatabaseId;
 use rusqlite::Connection;
 
 /// A catalog as every part of PSF Guard reads it: its slug, name and file,
@@ -12,7 +13,7 @@ use rusqlite::Connection;
 #[derive(Clone)]
 pub struct Catalog {
     /// The slug the URLs use.
-    pub id: String,
+    pub id: DatabaseId,
     pub name: String,
     pub database_path: String,
     /// The image folders as Settings lists them.
@@ -161,7 +162,7 @@ impl CatalogConnection {
     /// opened. One `stat` on the common unchanged path; the open runs
     /// without holding the connection lock, so queries keep running on the
     /// old connection until the swap.
-    fn ensure_fresh(&self, id: &str, database_path: &str) {
+    fn ensure_fresh(&self, id: &DatabaseId, database_path: &str) {
         let current = fingerprint_path(database_path);
         // Identity unchanged (or unstattable / non-unix, both `None`).
         if *lock_recover(&self.fingerprint) == current {
@@ -202,7 +203,7 @@ impl CatalogConnection {
     /// Reopen the connection whatever the file's identity (after a
     /// corruption-class error). Holds the reopen lock across the open,
     /// which no query takes.
-    fn reopen(&self, id: &str, database_path: &str) {
+    fn reopen(&self, id: &DatabaseId, database_path: &str) {
         let _reopen = lock_recover(&self.reopen_lock);
         match crate::scheduler_connection::open_scheduler_connection(database_path) {
             Ok(new_conn) => {
@@ -304,7 +305,7 @@ impl CatalogKey {
     /// The key of an in-memory test catalog with slug `slug`: one per slug,
     /// since in-memory catalogs have no file.
     #[doc(hidden)]
-    pub fn in_memory(slug: &str) -> Self {
+    pub fn in_memory(slug: &DatabaseId) -> Self {
         Self(format!(":memory:{slug}"))
     }
 
@@ -373,6 +374,9 @@ mod tests {
 
     #[test]
     fn in_memory_catalogs_are_apart() {
-        assert_ne!(CatalogKey::in_memory("a"), CatalogKey::in_memory("b"));
+        assert_ne!(
+            CatalogKey::in_memory(&DatabaseId::from("a")),
+            CatalogKey::in_memory(&DatabaseId::from("b"))
+        );
     }
 }

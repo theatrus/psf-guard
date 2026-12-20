@@ -828,7 +828,7 @@ mod studio_data {
     fn pictures(setup: &Setup) -> Pictures {
         let folder = psf_guard_studio_pictures::studio_home::default_folder(
             &setup.locations.registry,
-            "imaging-rig",
+            &"imaging-rig".into(),
         )
         .unwrap();
         let store = StudioDocuments::at(folder);

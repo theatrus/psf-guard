@@ -32,6 +32,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
+use psf_stacking::ids::DatabaseId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -485,7 +486,7 @@ fn copy_into_place(source: &Path, path: &Path) -> Result<()> {
 impl StudioDocuments {
     /// The documents of `database`, beside the database registry at
     /// `registry_path`.
-    pub fn for_database(registry_path: &Path, database: &str) -> Result<Self> {
+    pub fn for_database(registry_path: &Path, database: &DatabaseId) -> Result<Self> {
         Ok(Self {
             root: crate::studio_home::default_folder(registry_path, database)?,
         })
@@ -974,7 +975,11 @@ mod tests {
     }
 
     fn store(folder: &tempfile::TempDir) -> StudioDocuments {
-        StudioDocuments::for_database(&folder.path().join("config.json"), "main").unwrap()
+        StudioDocuments::for_database(
+            &folder.path().join("config.json"),
+            &DatabaseId::from("main"),
+        )
+        .unwrap()
     }
 
     fn put_file(store: &StudioDocuments, bytes: &[u8]) -> String {
@@ -1592,8 +1597,8 @@ mod tests {
     #[test]
     fn a_database_id_cannot_leave_the_folder() {
         let registry = Path::new("/srv/psf-guard/config.json");
-        assert!(StudioDocuments::for_database(registry, "../x").is_err());
-        assert!(StudioDocuments::for_database(registry, "").is_err());
-        assert!(StudioDocuments::for_database(registry, "db-1a2b").is_ok());
+        assert!(StudioDocuments::for_database(registry, &DatabaseId::from("../x")).is_err());
+        assert!(StudioDocuments::for_database(registry, &DatabaseId::from("")).is_err());
+        assert!(StudioDocuments::for_database(registry, &DatabaseId::from("db-1a2b")).is_ok());
     }
 }

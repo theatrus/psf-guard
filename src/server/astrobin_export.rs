@@ -215,7 +215,7 @@ pub async fn get_astrobin_export(
 ) -> Result<Json<ApiResponse<AstroBinExport>>, AppError> {
     let run = state.jobs.previews.export.start(
         state.as_ref(),
-        ctx.id.clone(),
+        ctx.id.to_string(),
         format!("Previewing an AstroBin export from {}", ctx.name),
     );
     let export = build(&state, &ctx, query, run.stop().clone()).await;

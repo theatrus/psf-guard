@@ -2,6 +2,7 @@
 
 use super::*;
 use psf_guard_core::host::require_registry_path;
+use psf_stacking::ids::DatabaseId;
 
 /// List all configured databases. Used by the frontend to populate the DB
 /// switcher and resolve the default `?db=` value.
@@ -170,8 +171,11 @@ mod studio_folder_rename_tests {
         );
         state.registry.set_path(Some(registry.clone()));
         state.access.set_database_management(true);
-        let studio =
-            psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
+        let studio = psf_guard_studio_pictures::studio_home::default_folder(
+            &registry,
+            &DatabaseId::from("old"),
+        )
+        .unwrap();
         std::fs::create_dir_all(studio.join("files")).unwrap();
         std::fs::write(studio.join("files").join("a".repeat(64)), b"pixels").unwrap();
         (state, registry)
@@ -181,7 +185,12 @@ mod studio_folder_rename_tests {
         state: &Arc<AppState>,
         request: UpdateDatabaseRequest,
     ) -> Result<Json<ApiResponse<DatabaseSummary>>, AppError> {
-        update_database_route(State(state.clone()), Path("old".to_string()), Json(request)).await
+        update_database_route(
+            State(state.clone()),
+            Path(DatabaseId::from("old")),
+            Json(request),
+        )
+        .await
     }
 
     fn registry_entry(registry: &std::path::Path) -> psf_guard_core::db_registry::DbEntry {
@@ -194,8 +203,16 @@ mod studio_folder_rename_tests {
     async fn a_rename_that_fails_leaves_the_studio_folder_under_the_old_id() {
         let folder = tempfile::tempdir().unwrap();
         let (state, registry) = server(folder.path());
-        let old = psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
-        let new = psf_guard_studio_pictures::studio_home::default_folder(&registry, "new").unwrap();
+        let old = psf_guard_studio_pictures::studio_home::default_folder(
+            &registry,
+            &DatabaseId::from("old"),
+        )
+        .unwrap();
+        let new = psf_guard_studio_pictures::studio_home::default_folder(
+            &registry,
+            &DatabaseId::from("new"),
+        )
+        .unwrap();
         // The new slug is fine, but the database file cannot be opened, so
         // the save fails after the request was checked.
         let failed = rename(
@@ -220,8 +237,16 @@ mod studio_folder_rename_tests {
     async fn a_rename_that_is_saved_takes_the_studio_folder_with_it() {
         let folder = tempfile::tempdir().unwrap();
         let (state, registry) = server(folder.path());
-        let old = psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
-        let new = psf_guard_studio_pictures::studio_home::default_folder(&registry, "new").unwrap();
+        let old = psf_guard_studio_pictures::studio_home::default_folder(
+            &registry,
+            &DatabaseId::from("old"),
+        )
+        .unwrap();
+        let new = psf_guard_studio_pictures::studio_home::default_folder(
+            &registry,
+            &DatabaseId::from("new"),
+        )
+        .unwrap();
         let Json(renamed) = rename(
             &state,
             UpdateDatabaseRequest {
@@ -237,7 +262,11 @@ mod studio_folder_rename_tests {
         assert!(new.join("files").join("a".repeat(64)).is_file());
         assert!(!old.exists());
         assert_eq!(
-            state.get_database("new").unwrap().studio_home.chosen(),
+            state
+                .get_database(&DatabaseId::from("new"))
+                .unwrap()
+                .studio_home
+                .chosen(),
             None
         );
     }
@@ -246,9 +275,17 @@ mod studio_folder_rename_tests {
     async fn a_studio_folder_that_cannot_follow_is_kept_as_the_chosen_one() {
         let folder = tempfile::tempdir().unwrap();
         let (state, registry) = server(folder.path());
-        let old = psf_guard_studio_pictures::studio_home::default_folder(&registry, "old").unwrap();
+        let old = psf_guard_studio_pictures::studio_home::default_folder(
+            &registry,
+            &DatabaseId::from("old"),
+        )
+        .unwrap();
         // A folder is already where the renamed one would go.
-        let new = psf_guard_studio_pictures::studio_home::default_folder(&registry, "new").unwrap();
+        let new = psf_guard_studio_pictures::studio_home::default_folder(
+            &registry,
+            &DatabaseId::from("new"),
+        )
+        .unwrap();
         std::fs::create_dir_all(&new).unwrap();
         let Json(renamed) = rename(
             &state,
@@ -268,7 +305,11 @@ mod studio_folder_rename_tests {
         );
         assert!(old.join("files").join("a".repeat(64)).is_file());
         assert_eq!(
-            state.get_database("new").unwrap().studio_home.chosen(),
+            state
+                .get_database(&DatabaseId::from("new"))
+                .unwrap()
+                .studio_home
+                .chosen(),
             Some(old)
         );
     }
@@ -328,7 +369,7 @@ pub async fn add_database_route(
 /// allowed; the cache directory move is queued for B5.
 pub async fn update_database_route(
     State(state): State<Arc<AppState>>,
-    Path(db_id): Path<String>,
+    Path(db_id): Path<DatabaseId>,
     Json(req): Json<UpdateDatabaseRequest>,
 ) -> Result<Json<ApiResponse<DatabaseSummary>>, AppError> {
     use psf_guard_core::db_registry::DbRegistry;
@@ -352,7 +393,11 @@ pub async fn update_database_route(
     .map_err(|e| AppError::BadRequest(e.to_string()))?;
 
     // Pull the entry back out (post-rename) so we can rebuild the context.
-    let new_id = req.slug.clone().unwrap_or_else(|| db_id.clone());
+    let new_id = req
+        .slug
+        .clone()
+        .map(DatabaseId::from)
+        .unwrap_or_else(|| db_id.clone());
     let layout_chosen = apply_connection_updates(&mut reg, &new_id, &previous_entry, &req)?;
     scan_remote_image_layout(&mut reg, &new_id, &previous_entry, &req, layout_chosen).await?;
     apply_folder_and_import_updates(&mut reg, &new_id, &req)?;
@@ -410,11 +455,11 @@ pub async fn update_database_route(
 /// The registry entry with this id, after `DbRegistry::update` renamed it.
 fn registry_entry_mut<'a>(
     reg: &'a mut psf_guard_core::db_registry::DbRegistry,
-    id: &str,
+    id: &DatabaseId,
 ) -> Result<&'a mut psf_guard_core::db_registry::DbEntry, AppError> {
     reg.databases
         .iter_mut()
-        .find(|entry| entry.id == id)
+        .find(|entry| entry.id == *id)
         .ok_or(AppError::InternalError(
             "registry update lost the entry".into(),
         ))
@@ -426,7 +471,7 @@ fn registry_entry_mut<'a>(
 fn check_database_update(
     state: &AppState,
     registry_path: &std::path::Path,
-    db_id: &str,
+    db_id: &DatabaseId,
     previous_entry: &psf_guard_core::db_registry::DbEntry,
     req: &UpdateDatabaseRequest,
 ) -> Result<(), AppError> {
@@ -454,7 +499,7 @@ fn check_database_update(
 /// remote uploads, which a catalog scan in the same save must not override.
 fn apply_connection_updates(
     reg: &mut psf_guard_core::db_registry::DbRegistry,
-    new_id: &str,
+    new_id: &DatabaseId,
     previous_entry: &psf_guard_core::db_registry::DbEntry,
     req: &UpdateDatabaseRequest,
 ) -> Result<bool, AppError> {
@@ -482,7 +527,7 @@ fn apply_connection_updates(
 /// the update changed what the layout depends on, or asked for a rescan.
 async fn scan_remote_image_layout(
     reg: &mut psf_guard_core::db_registry::DbRegistry,
-    new_id: &str,
+    new_id: &DatabaseId,
     previous_entry: &psf_guard_core::db_registry::DbEntry,
     req: &UpdateDatabaseRequest,
     layout_chosen: bool,
@@ -565,7 +610,7 @@ fn absolute_folder_or_none(value: &str, label: &str) -> Result<Option<String>, A
 /// and the scan rules of a database update.
 fn apply_folder_and_import_updates(
     reg: &mut psf_guard_core::db_registry::DbRegistry,
-    new_id: &str,
+    new_id: &DatabaseId,
     req: &UpdateDatabaseRequest,
 ) -> Result<(), AppError> {
     if let Some(export_dir) = req.export_dir.as_ref() {
@@ -607,8 +652,8 @@ fn apply_folder_and_import_updates(
 struct DatabaseRename<'a> {
     registry_path: &'a std::path::Path,
     previous_entry: &'a psf_guard_core::db_registry::DbEntry,
-    old_id: &'a str,
-    new_id: &'a str,
+    old_id: &'a DatabaseId,
+    new_id: &'a DatabaseId,
 }
 
 /// Puts the updated database's context in place of the old one, after the
@@ -873,7 +918,7 @@ pub(super) fn reset_catalog_directory_layout(
 /// `{removed: true}` even on first-call (idempotent on the surface).
 pub async fn remove_database_route(
     State(state): State<Arc<AppState>>,
-    Path(db_id): Path<String>,
+    Path(db_id): Path<DatabaseId>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
     use psf_guard_core::db_registry::DbRegistry;
     use psf_guard_director::rig_removal::RemovalError;

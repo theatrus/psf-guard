@@ -31,6 +31,7 @@ use crate::catalog::StackCatalog;
 use crate::host::{StackCatalogs, StackHost, StackUpkeep};
 use crate::StackPreviewManager;
 use psf_guard_studio_pictures::host::StudioHost;
+use psf_stacking::ids::DatabaseId;
 
 /// The jobs a test server keeps.
 #[derive(Default)]
@@ -59,7 +60,7 @@ impl TestRegistry {
 }
 
 pub struct TestHost {
-    pub databases: RwLock<HashMap<String, Arc<TestCatalog>>>,
+    pub databases: RwLock<HashMap<DatabaseId, Arc<TestCatalog>>>,
     pub jobs: TestJobs,
     pub work: Compute,
     pub shutdown: Arc<Shutdown>,
@@ -100,7 +101,7 @@ impl TestHost {
         }
     }
 
-    pub fn get_database(&self, id: &str) -> Option<Arc<TestCatalog>> {
+    pub fn get_database(&self, id: &DatabaseId) -> Option<Arc<TestCatalog>> {
         self.databases.read().unwrap().get(id).cloned()
     }
 
@@ -287,11 +288,11 @@ impl StudioHost for TestHost {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn refuse_studio_write_during_move(&self, _database: &str) -> Result<(), AppError> {
+    fn refuse_studio_write_during_move(&self, _database: &DatabaseId) -> Result<(), AppError> {
         Ok(())
     }
 
-    fn studio_folder(&self, database: &str, home: &StudioHome) -> Result<PathBuf, AppError> {
+    fn studio_folder(&self, database: &DatabaseId, home: &StudioHome) -> Result<PathBuf, AppError> {
         if let Some(folder) = home.chosen()
             && !folder.is_dir()
         {
@@ -311,12 +312,12 @@ impl StudioHost for TestHost {
         .map_err(|error| AppError::BadRequest(error.to_string()))
     }
 
-    fn studio_home(&self, database: &str) -> Option<StudioHome> {
+    fn studio_home(&self, database: &DatabaseId) -> Option<StudioHome> {
         self.get_database(database)
             .map(|ctx| ctx.studio_home.clone())
     }
 
-    fn forget_studio_renders(&self, database: &str, document_id: &str) {
+    fn forget_studio_renders(&self, database: &DatabaseId, document_id: &str) {
         if let Some(ctx) = self.get_database(database) {
             crate::studio_render::sweep::forget(&ctx.cache_dir_path, document_id);
         }
@@ -331,7 +332,7 @@ impl StackCatalogs for TestHost {
             .collect()
     }
 
-    fn catalog(&self, id: &str) -> Option<Arc<dyn StackCatalog>> {
+    fn catalog(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>> {
         self.get_database(id)
             .map(|catalog| catalog as Arc<dyn StackCatalog>)
     }
@@ -389,7 +390,7 @@ impl TestCatalog {
     pub fn new_for_test(conn: Connection) -> Self {
         let root = PathBuf::from("/tmp/psf-guard-test");
         Self::with_catalog(Catalog {
-            id: "test".to_string(),
+            id: DatabaseId::from("test"),
             name: "Test".to_string(),
             database_path: ":memory:".to_string(),
             image_dirs: vec![],
@@ -406,7 +407,7 @@ impl TestCatalog {
     /// frames below `image_dirs` and keeping its cache, stacks and masters
     /// in a folder named `id` below `storage`.
     pub fn new(
-        id: String,
+        id: DatabaseId,
         name: String,
         database_path: String,
         image_dirs: Vec<String>,

@@ -22,6 +22,7 @@ use super::inputs::load_source_frame;
 use super::tools::ColorStep;
 use super::*;
 use crate::host::StackHost;
+use psf_stacking::ids::DatabaseId;
 
 /// What a color build joins for a comet picture.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
@@ -172,7 +173,7 @@ pub(super) fn comet_stacks(
 /// The comet picture for `sources`: the comet stack beside each, the
 /// moment the comets move to (the reference role's), and the star removals.
 pub(super) fn plan(
-    database_id: &str,
+    database_id: &DatabaseId,
     workers: &psf_guard_workers::workers::Workers,
     target: &TargetSources,
     sources: &[StackColorSource],

@@ -10,6 +10,7 @@ use psf_guard_director_core::{
     visibility::{Horizon, Site},
 };
 use psf_guard_director_meta::profile::{Limits, Reported, RigMode, RigProfile, SkyQuality, Source};
+use psf_stacking::ids::DatabaseId;
 use rusqlite::{Connection, OpenFlags};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -165,7 +166,7 @@ fn view(
 
 pub async fn get<S: Host>(
     State(state): State<Arc<S>>,
-    Path(slug): Path<String>,
+    Path(slug): Path<DatabaseId>,
 ) -> Result<Json<ApiResponse<ProfileView>>, Error> {
     let service = enabled(&state)?;
     let catalog = state.get_database(&slug).ok_or(Error::Missing)?;
@@ -193,7 +194,7 @@ pub async fn get<S: Host>(
 
 pub async fn put<S: Host>(
     State(state): State<Arc<S>>,
-    Path(slug): Path<String>,
+    Path(slug): Path<DatabaseId>,
     Json(edit): Json<Edit>,
 ) -> Result<Json<ApiResponse<ProfileView>>, Error> {
     let service = enabled(&state)?;

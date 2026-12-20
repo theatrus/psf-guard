@@ -7,6 +7,7 @@ use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_stack_preview::catalog::RouteCatalog;
+use psf_stacking::ids::DatabaseId;
 use std::sync::Arc;
 
 /// Summarize PSF Guard's calibration library in this scheduler database.
@@ -48,7 +49,7 @@ pub async fn get_calibration_library_details(
 pub async fn forget_calibration_frame<H: CalibrationHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db_id, frame_uuid)): Path<(String, String)>,
+    Path((_db_id, frame_uuid)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<psf_stacking::calibration::CalibrationMutationOutcome>>, AppError> {
     let conn = ctx.catalog().db();
     let mut conn = conn.lock().map_err(AppError::db)?;

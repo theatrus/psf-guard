@@ -47,6 +47,7 @@ const LINEAR_WHITE_PERCENTILE: f64 = 0.999;
 pub(super) const SEIZA_STRETCH_OUTPUT_VERSION: &str = seiza_stretch::OUTPUT_VERSION;
 
 // Deconvolution and the cache of its results are shared with PSF Studio.
+use psf_stacking::ids::DatabaseId;
 use psf_studio_core::tools::deconvolution::deconvolution_fits_path;
 pub use psf_studio_core::tools::deconvolution::StackDeconvolutionResult;
 pub(crate) use psf_studio_core::tools::deconvolution::{
@@ -154,13 +155,13 @@ pub(super) fn deconvolution_version() -> String {
 }
 
 pub(crate) fn deconvolution_cache_id(
-    database_id: &str,
+    database_id: &DatabaseId,
     source_key: &str,
     source_revision: &str,
     config: &DeconvolutionConfig,
 ) -> Result<String, AppError> {
     psf_studio_core::tools::deconvolution::deconvolution_cache_id(
-        database_id,
+        database_id.as_str(),
         source_key,
         source_revision,
         config,
@@ -1035,7 +1036,7 @@ impl From<PrepareError> for AppError {
 
 async fn prepare_run<S: StackHost>(
     state: &Arc<S>,
-    database_id: &str,
+    database_id: &DatabaseId,
     source_key: &str,
     source_revision: &str,
     calibration_source: Option<&super::color_calibration::StackCalibrationSource>,
@@ -1095,7 +1096,7 @@ async fn prepare_run<S: StackHost>(
             AppError::InternalError(format!("Failed to encode stretch request: {error}"))
         })?;
     let mut hasher = Sha256::new();
-    hasher.update(database_id.as_bytes());
+    hasher.update(database_id.as_str().as_bytes());
     hasher.update(source_key.as_bytes());
     hasher.update(source_revision.as_bytes());
     hasher.update(STRETCH_CACHE_VERSION.to_le_bytes());
@@ -1142,7 +1143,7 @@ async fn prepare_run<S: StackHost>(
 
 pub(super) async fn apply_to_fits<S: StackHost>(
     state: Arc<S>,
-    database_id: String,
+    database_id: DatabaseId,
     stack_root: PathBuf,
     source: StretchSource,
     request: StackViewProcessingRequest,
@@ -1286,7 +1287,7 @@ pub(super) async fn apply_to_fits<S: StackHost>(
 
 /// The database a stack belongs to and the folder its runs are kept in.
 struct StackLocation {
-    database_id: String,
+    database_id: DatabaseId,
     stack_root: PathBuf,
 }
 
@@ -1447,7 +1448,7 @@ async fn restore_processing<S: StackHost>(
     validate_request(&request).map_err(NotRestored::Skip)?;
     let prepared = prepare_run(
         state,
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &source.key,
         &source.revision,
         source.calibration.as_ref(),
@@ -1504,7 +1505,7 @@ async fn restore_processing<S: StackHost>(
     if reapply {
         super::reapply::restored(
             state,
-            ctx.catalog().id.as_str(),
+            &ctx.catalog().id,
             project_id,
             &source,
             prepared.request(),
@@ -1582,7 +1583,7 @@ pub(super) async fn start_reapply<S: StackHost>(
     validate_request(&request)?;
     let prepared = prepare_run(
         state,
-        ctx.catalog().id.as_str(),
+        &ctx.catalog().id,
         &source.key,
         &source.revision,
         source.calibration.as_ref(),
@@ -2224,7 +2225,7 @@ impl RunLog {
 /// Everything a processing run needs, written down as it joins the line.
 #[derive(Serialize, Deserialize)]
 struct ProcessingSpec {
-    database_id: String,
+    database_id: DatabaseId,
     stack_root: PathBuf,
     identity: StretchIdentity,
     source_path: PathBuf,
@@ -2316,7 +2317,7 @@ impl<S: StackHost> super::LineWork for ProcessingWork<S> {
 }
 
 fn build_stretch_preview(
-    database_id: &str,
+    database_id: &DatabaseId,
     identity: &StretchIdentity,
     deconvolution_requested: bool,
     rendered: RenderedVariant,
@@ -2655,7 +2656,7 @@ fn render_fits_variant<S: StackHost>(
 
 pub async fn get_stack_stretch_image(
     ctx: RouteCatalog,
-    Path((_db_id, stretch_id)): Path<(String, String)>,
+    Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
     validate_job_id(&stretch_id)?;
@@ -2716,7 +2717,7 @@ fn processed_fits_path(
 
 pub async fn download_stack_stretch_fits(
     ctx: RouteCatalog,
-    Path((_db_id, stretch_id)): Path<(String, String)>,
+    Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     let (path, label) = processed_fits_path(ctx.catalog().stack_root.as_path(), &stretch_id)?;
     let file = tokio::fs::File::open(&path)
@@ -2749,7 +2750,7 @@ pub async fn download_stack_stretch_fits(
 /// the file that route downloads, for the inspector's pointer readout.
 pub async fn read_stack_stretch_window(
     ctx: RouteCatalog,
-    Path((_db_id, stretch_id)): Path<(String, String)>,
+    Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     let (path, _) = processed_fits_path(ctx.catalog().stack_root.as_path(), &stretch_id)?;
@@ -2759,7 +2760,7 @@ pub async fn read_stack_stretch_window(
 /// GET /api/db/{db}/stack-previews/stretch/{id}/stars
 pub async fn get_stack_stretch_stars_image(
     ctx: RouteCatalog,
-    Path((_db_id, stretch_id)): Path<(String, String)>,
+    Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
     validate_job_id(&stretch_id)?;
@@ -2793,7 +2794,7 @@ pub async fn get_stack_stretch_stars_image(
 /// GET /api/db/{db}/stack-previews/stretch/{id}/stars-fits
 pub async fn download_stack_stretch_stars_fits(
     ctx: RouteCatalog,
-    Path((_db_id, stretch_id)): Path<(String, String)>,
+    Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&stretch_id)?;
     let manifest = std::fs::read(stretch_manifest_path(
@@ -3108,7 +3109,7 @@ mod tests {
             request,
         };
         let preview = build_stretch_preview(
-            "db",
+            &DatabaseId::from("db"),
             &identity,
             false,
             RenderedVariant {
@@ -3642,10 +3643,14 @@ mod tests {
     #[test]
     fn deconvolution_cache_identity_is_independent_of_display_stretch() {
         let config = DeconvolutionConfig::conservative(3.1);
-        let first = deconvolution_cache_id("db", "mono:job:0", "revision", &config).unwrap();
-        let second = deconvolution_cache_id("db", "mono:job:0", "revision", &config).unwrap();
+        let first =
+            deconvolution_cache_id(&DatabaseId::from("db"), "mono:job:0", "revision", &config)
+                .unwrap();
+        let second =
+            deconvolution_cache_id(&DatabaseId::from("db"), "mono:job:0", "revision", &config)
+                .unwrap();
         let changed = deconvolution_cache_id(
-            "db",
+            &DatabaseId::from("db"),
             "mono:job:0",
             "revision",
             &DeconvolutionConfig {
@@ -3747,9 +3752,16 @@ mod tests {
             let state = Arc::new(TestHost::new_for_test(
                 rusqlite::Connection::open_in_memory().unwrap(),
             ));
-            prepare_run(&state, "db", "mono:job:0", "rev", calibration, request)
-                .await
-                .unwrap()
+            prepare_run(
+                &state,
+                &DatabaseId::from("db"),
+                "mono:job:0",
+                "rev",
+                calibration,
+                request,
+            )
+            .await
+            .unwrap()
         }
         let mono = id(None, request.clone()).await;
         assert!(mono.color_calibration.is_none());

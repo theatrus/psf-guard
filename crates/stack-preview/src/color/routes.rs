@@ -26,6 +26,7 @@ use axum::Json;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::file_body::file_body;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
@@ -99,7 +100,7 @@ pub(crate) fn load_persisted_color_job(
 pub async fn get_stack_color_catalog<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<StackColorCatalog>>, AppError> {
     let latest = load_latest_stacks(&ctx, project_id)?;
     let sources = collect_sources(ctx.catalog().stack_root.as_path(), &latest);
@@ -131,7 +132,7 @@ pub async fn get_stack_color_catalog<S: StackHost>(
 pub async fn start_stack_color<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id)): Path<(String, ProjectId)>,
+    Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(request): Json<StackColorRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<StackColorJob>>), AppError> {
     validate_request(&request)?;
@@ -147,7 +148,7 @@ pub async fn start_stack_color<S: StackHost>(
 pub async fn get_stack_color_job<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db_id, project_id, job_id)): Path<(String, ProjectId, String)>,
+    Path((_db_id, project_id, job_id)): Path<(DatabaseId, ProjectId, String)>,
 ) -> Result<Json<ApiResponse<StackColorJob>>, AppError> {
     super::super::validate_job_id(&job_id)?;
     if let Some(job) = state.stack_previews().get_color(&job_id) {
@@ -172,7 +173,7 @@ pub async fn get_stack_color_job<S: StackHost>(
 
 pub async fn get_stack_color_image(
     ctx: RouteCatalog,
-    Path((_db_id, job_id)): Path<(String, String)>,
+    Path((_db_id, job_id)): Path<(DatabaseId, String)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
     super::super::validate_job_id(&job_id)?;
@@ -190,14 +191,14 @@ pub async fn get_stack_color_image(
 pub async fn get_stack_color_continuum_artifact<S: StackHost>(
     State(state): State<Arc<S>>,
     ctx: RouteCatalog,
-    Path((_db, job, role, kind)): Path<(String, String, String, String)>,
+    Path((_db, job, role, kind)): Path<(DatabaseId, String, String, String)>,
 ) -> Result<Response, AppError> {
     emission::artifact(&state, ctx, job, role, kind).await
 }
 
 pub async fn download_stack_color_fits(
     ctx: RouteCatalog,
-    Path((_db_id, job_id)): Path<(String, String)>,
+    Path((_db_id, job_id)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     super::super::validate_job_id(&job_id)?;
     let manifest = std::fs::read(color_manifest_path(
@@ -224,7 +225,7 @@ pub async fn download_stack_color_fits(
 /// when no channel has a solved frame.
 pub async fn get_stack_color_solution(
     ctx: RouteCatalog,
-    Path((_db_id, job_id)): Path<(String, String)>,
+    Path((_db_id, job_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<Option<crate::sky::StackSolution>>>, AppError> {
     super::super::validate_job_id(&job_id)?;
     let context = Arc::clone(&ctx.stack_catalog());
@@ -248,7 +249,7 @@ pub async fn get_stack_color_solution(
 /// FITS, for the inspector's pointer readout.
 pub async fn read_stack_color_window(
     ctx: RouteCatalog,
-    Path((_db_id, job_id)): Path<(String, String)>,
+    Path((_db_id, job_id)): Path<(DatabaseId, String)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
     super::super::validate_job_id(&job_id)?;

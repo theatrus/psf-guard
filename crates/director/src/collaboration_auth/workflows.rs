@@ -5,6 +5,7 @@ use psf_guard_director_interop::{
     collaboration,
     workflow::{self, Night, Settings},
 };
+use psf_stacking::ids::DatabaseId;
 pub mod evidence;
 
 /// `{"binding": …}`: the connection with the settings just saved.
@@ -135,7 +136,7 @@ enum Input {
     },
     ReportCandidates {
         import_id: Uuid,
-        catalog: String,
+        catalog: DatabaseId,
         #[serde(default)]
         #[ts(optional = nullable)]
         observing_night: Option<String>,

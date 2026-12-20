@@ -4,19 +4,20 @@
 use axum::extract::{FromRequestParts, RawPathParams};
 use axum::http::request::Parts;
 use axum::http::StatusCode;
+use psf_stacking::ids::DatabaseId;
 
 /// The slug in the matched route's `{db_id}` segment. A route mounted
 /// without that segment is answered 400.
 pub async fn database_id<S: Send + Sync>(
     parts: &mut Parts,
     state: &S,
-) -> Result<String, (StatusCode, String)> {
+) -> Result<DatabaseId, (StatusCode, String)> {
     let raw = RawPathParams::from_request_parts(parts, state)
         .await
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     raw.iter()
         .find(|(key, _)| *key == "db_id")
-        .map(|(_, value)| value.to_string())
+        .map(|(_, value)| DatabaseId::from(value))
         .ok_or((
             StatusCode::BAD_REQUEST,
             "route is missing required {db_id} segment".to_string(),
@@ -32,7 +33,7 @@ mod tests {
     async fn answer(uri: &str) -> (StatusCode, String) {
         async fn handler(mut parts: Parts) -> (StatusCode, String) {
             match database_id(&mut parts, &()).await {
-                Ok(id) => (StatusCode::OK, id),
+                Ok(id) => (StatusCode::OK, id.into_string()),
                 Err(refusal) => refusal,
             }
         }

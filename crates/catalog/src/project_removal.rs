@@ -19,6 +19,7 @@ use psf_guard_core::scheduler_connection::{
 };
 use psf_guard_director_meta::merge::SourcePlan;
 use psf_guard_frames::commands::{project_removal, reject_removal};
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -170,7 +171,7 @@ async fn preview_of<H: CatalogHost>(
 pub async fn preview<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db, project_id)): Path<(String, ProjectId)>,
+    Path((_db, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<RemovalPreview>>, AppError> {
     let protected = protected(&*state).await?;
     let plan = read_plan(&ctx, project_id, protected).await?;
@@ -183,7 +184,7 @@ pub async fn preview<H: CatalogHost>(
 pub async fn remove<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db, project_id)): Path<(String, ProjectId)>,
+    Path((_db, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(request): Json<RemovalRequest>,
 ) -> Result<Json<ApiResponse<RemovalOutcome>>, AppError> {
     state.require_database_management()?;
@@ -325,7 +326,7 @@ pub async fn deleted(
 pub async fn allow_back<H: CatalogHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    Path((_db, id)): Path<(String, i64)>,
+    Path((_db, id)): Path<(DatabaseId, i64)>,
 ) -> Result<Json<ApiResponse<AllowedBack>>, AppError> {
     state.require_database_management()?;
     let context = ctx.0.clone();

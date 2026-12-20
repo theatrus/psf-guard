@@ -5,6 +5,7 @@
 use super::*;
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ImageId;
 
 /// Whether every channel reached a state the job cannot improve on. A channel
@@ -41,7 +42,7 @@ pub(super) fn cancel_unfinished_groups(job: &mut StackPreviewJob) {
 /// failing the job; that group falls back to its own exposure.
 pub(super) fn reference_anchors<S: StackHost>(
     state: &Arc<S>,
-    database_id: &str,
+    database_id: &DatabaseId,
     groups: &[PreparedGroup],
     peers: &[PreparedFrame],
 ) -> HashMap<usize, Option<(bool, &'static str)>> {
@@ -380,7 +381,7 @@ pub(super) enum GroupOutcome {
 /// Everything a group build needs from the job that owns it: where it writes,
 /// how the caller asked for it, and how it is told to stop.
 pub(super) struct GroupJob<'a> {
-    database_id: &'a str,
+    database_id: &'a DatabaseId,
     job_id: &'a str,
     stack_root: &'a FsPath,
     calibration_root: &'a FsPath,
@@ -541,7 +542,7 @@ pub(super) fn run_group<S: StackHost>(
     };
     let place = channel::CheckpointPlace {
         stack_root,
-        database_id,
+        database_id: database_id.as_str(),
         identity: &identity,
     };
     let resumed = channel::resume_checkpoint(
@@ -833,7 +834,7 @@ pub(super) struct CardEvents<'a, S: StackHost> {
     /// The running image, for a channel this server stacks.
     pub(super) live: Option<live::Publisher<'a, S>>,
     pub(super) stack_root: &'a FsPath,
-    pub(super) database_id: &'a str,
+    pub(super) database_id: &'a DatabaseId,
     pub(super) identity: integrate::CheckpointIdentity,
     /// The frames the card listed before the channel started, such as those
     /// the build left out. A worker that takes the channel over after
@@ -869,7 +870,7 @@ impl<S: StackHost> integrate::ChannelEvents for CardEvents<'_, S> {
     fn checkpoint_unusable(&mut self, why: &str) {
         resume::discard(
             self.stack_root,
-            self.database_id,
+            self.database_id.as_str(),
             self.identity.target_id,
             &self.identity.filter_name,
             self.identity.exposure_group_key.as_deref(),

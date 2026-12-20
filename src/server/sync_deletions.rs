@@ -8,6 +8,7 @@ use psf_guard_api::error::AppError;
 use uuid::Uuid;
 
 use crate::server::state::AppState;
+use psf_stacking::ids::DatabaseId;
 
 /// What keeps a sync into catalog `db_slug` (or into a Target Scheduler
 /// file, with no slug) from deleting a project its source deleted: frames
@@ -16,7 +17,7 @@ use crate::server::state::AppState;
 /// project.
 pub(crate) async fn sync_deletion_rules(
     state: &AppState,
-    db_slug: Option<&str>,
+    db_slug: Option<&DatabaseId>,
 ) -> Result<psf_guard_sync::commands::sync::SourceDeletionRules, AppError> {
     let mut rules = psf_guard_sync::commands::sync::SourceDeletionRules {
         protected_frames: psf_guard_catalog::planning::PlanningLinks::reported_image_guids(state)
@@ -47,7 +48,11 @@ pub(crate) async fn sync_deletion_rules(
 /// Library deletes. Runs after the sync's transaction commits. A failure is
 /// logged; the plan then still links a project that is gone, as after a
 /// Delete project whose Planning step failed.
-pub(crate) async fn forget_synced_deletions(state: &Arc<AppState>, db_id: &str, guids: &[String]) {
+pub(crate) async fn forget_synced_deletions(
+    state: &Arc<AppState>,
+    db_id: &DatabaseId,
+    guids: &[String],
+) {
     let Some(service) = state.director.clone() else {
         return;
     };

@@ -114,6 +114,7 @@ pub enum Item {
 
 impl<H: CatalogHost> CatalogWork for QualityScans<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = ();
     type Item = Item;
@@ -123,7 +124,12 @@ impl<H: CatalogHost> CatalogWork for QualityScans<H> {
     /// what was measured.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<Item> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<Item> {
         if let Some(step) = next_person_scan(queue) {
             return step;
         }
@@ -152,7 +158,13 @@ impl<H: CatalogHost> CatalogWork for QualityScans<H> {
         }
     }
 
-    fn run(state: &Arc<H>, _: &str, job: &Job<H>, item: Item, stop: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        _: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        item: Item,
+        stop: &Stop,
+    ) {
         match item {
             Item::Scan(scan) => run_person_scan(state, scan, stop),
             Item::Target(target) => run_analysis_target(state, job, target, stop),
@@ -176,7 +188,12 @@ impl<H: CatalogHost> CatalogWork for QualityScans<H> {
     }
 
     /// A pause holds the analysis; a person's scans still run.
-    fn next_while_paused(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<Item> {
+    fn next_while_paused(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<Item> {
         next_person_scan(queue).unwrap_or_else(|| {
             queue.analysis_running = false;
             queue.running_ctx = None;

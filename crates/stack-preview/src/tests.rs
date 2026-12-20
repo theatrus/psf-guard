@@ -111,6 +111,7 @@ fn a_record_without_an_exposure_reads_as_zero() {
 use super::*;
 use crate::test_host::TestCatalog;
 use crate::test_host::TestHost;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId, StackTarget, TargetId};
 use psf_stacking::stacking::{StackWeighting, SOURCE_ORIENTATION_NAME};
 
@@ -803,7 +804,7 @@ fn color_waits_while_another_build_still_stacks_the_target() {
     assert!(manager.insert(waiting));
     assert!(manager.insert(completed_job("done-green", vec![ready_group(42, "G", 0)])));
 
-    let database = "db-test";
+    let database = &DatabaseId::from("db-test");
     let still =
         |target| manager.target_still_building(database, ProjectId(7), target, "done-green");
     assert!(
@@ -2250,7 +2251,7 @@ async fn live_preview_requests_are_not_cached_or_served_from_the_finished_previe
     std::fs::write(preview_path(cache.path(), &job, 0), b"finished image").unwrap();
     for is_live in [true, false] {
         let response = get_stack_preview_image(
-            RouteCatalog(state.get_database("test").unwrap()),
+            RouteCatalog(state.get_database(&DatabaseId::from("test")).unwrap()),
             Path(("test".into(), job.clone(), 0)),
             Query(StackPreviewImageQuery {
                 live: is_live,
@@ -2329,7 +2330,7 @@ fn mtf_request(midtone: f64) -> stretch::StackViewProcessingRequest {
 }
 
 fn r_source(state: &Arc<TestHost>, job_id: &str) -> stretch::StretchSource {
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     stack_processing_source(state, &ctx, job_id, 0).unwrap()
 }
 
@@ -2339,7 +2340,7 @@ async fn apply_and_wait(
     job_id: &str,
     request: stretch::StackViewProcessingRequest,
 ) -> String {
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     match stretch::apply_to_fits(
         Arc::clone(state),
         ctx.id.clone(),
@@ -2365,7 +2366,7 @@ async fn apply_and_wait(
 /// What the stack's card shows: its own processing, or the previous
 /// revision's while it is made again.
 fn shown(state: &Arc<TestHost>, job_id: &str) -> Option<stretch::StackStretchPreview> {
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     let source = r_source(state, job_id);
     stretch::selected_or_carried(
         &state.jobs.stack_previews,
@@ -2396,7 +2397,7 @@ fn publish(
 ) -> MovedCards {
     let job = stack_on_disk(cache, job_id, revision);
     let moved = persist_latest_groups(cache, &job).unwrap();
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     reapply::after_build(state, &ctx, ProjectId(7), moved.clone(), personal);
     moved
 }
@@ -2527,7 +2528,7 @@ async fn a_color_build_following_the_cards_records_them_and_goes_out_of_date_whe
         persist_latest_groups(cache.path(), &job).unwrap();
     }
     apply_and_wait(&state, &red, deconvolved(2.0)).await;
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     // The latest stacks are read against the project's exposure groups.
     {
         let db = ctx.db();
@@ -2672,7 +2673,7 @@ async fn a_refreshed_stack_gets_its_processing_again_and_shows_the_old_meanwhile
     // The selection carried: a reload of the card restores it, and the
     // old card keeps its own.
     let source = r_source(&state, &second);
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     assert_eq!(
         stretch::selected_processing(&ctx.stack_root, &source.key, &source.revision)
             .unwrap()
@@ -2772,7 +2773,7 @@ async fn a_persons_own_apply_replaces_the_reapply() {
     let automatic = the_automatic_run(&state).unwrap();
 
     // Other settings: the re-apply stops and theirs runs.
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     let theirs = stretch::apply_to_fits(
         Arc::clone(&state),
         ctx.id.clone(),
@@ -2829,7 +2830,7 @@ async fn the_same_request_takes_the_queued_reapply_over() {
     })
     .await;
     let automatic = the_automatic_run(&state).unwrap();
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     let theirs = stretch::apply_to_fits(
         Arc::clone(&state),
         ctx.id.clone(),
@@ -2888,7 +2889,7 @@ async fn a_failed_reapply_keeps_the_old_result_and_is_not_tried_again() {
     .await;
 
     // The card moving to that stack again starts nothing.
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     reapply::after_build(&state, &ctx, ProjectId(7), moved, false);
     assert_eq!(state.jobs.stack_previews.reapply_count(), 0);
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
@@ -3017,7 +3018,11 @@ async fn an_automatic_reapply_waits_in_line_for_builds_of_its_target() {
     // A build of the same target waits in the line, holding its key.
     state.jobs.stack_previews.hold_place(
         "later",
-        vec![channel_key("test", ProjectId(7), StackTarget(42))],
+        vec![channel_key(
+            &DatabaseId::from("test"),
+            ProjectId(7),
+            StackTarget(42),
+        )],
         false,
     );
     let second = "2".repeat(64);
@@ -3309,7 +3314,7 @@ async fn start_reapply_again(
     request: stretch::StackViewProcessingRequest,
     still_wanted: bool,
 ) -> Result<stretch::ReapplyStart, String> {
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     stretch::start_reapply(
         state,
         &ctx,
@@ -3400,7 +3405,7 @@ async fn a_reapply_starting_late_keeps_a_persons_revert() {
     let cache = tempfile::tempdir().unwrap();
     let (state, _, _person) = waiting_reapply(cache.path()).await;
     // The person reverts, as the DELETE route does.
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     let source = r_source(&state, &"2".repeat(64));
     reapply::replaced_by_person(&state, &source, None);
     stretch::clear_selected_processing(&ctx.stack_root, &source.key, &source.revision).unwrap();
@@ -3559,7 +3564,7 @@ fn a_preview_rendered_from_the_fits_matches_the_one_the_build_rendered() {
 fn only_a_finished_stack_with_an_older_preview_renders_again() {
     let cache = tempfile::tempdir().unwrap();
     let state = state_on_disk(cache.path(), None);
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     let job_id = "3".repeat(64);
     let job = stack_on_disk(cache.path(), &job_id, "rev-1");
     let mut group = job.groups[0].clone();
@@ -4361,7 +4366,7 @@ async fn a_stop_keeps_a_build_being_prepared_and_a_cancel_drops_it() {
 /// A Build of the stack `job_id`, as the request's preparation hands it
 /// over before the cache is consulted.
 fn build_again(state: &Arc<TestHost>, cache: &FsPath, job_id: &str) -> Started {
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     let mut public = completed_job(job_id, vec![ready_group(42, "R", 1)]);
     public.database_id = "test".into();
     public.state = StackJobState::Queued;
@@ -4427,7 +4432,7 @@ async fn build_renders_an_older_preview_again_from_the_fits_and_keeps_the_stack(
     assert!(first.cached.is_none());
     // The channel stays Ready, so its processing and FITS stay reachable.
     assert_eq!(first.job.groups[0].state, StackGroupState::Ready);
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     assert!(stack_processing_source(&state, &ctx, &job_id, 0).is_ok());
     let activity = mono_activity(&first.job);
     assert_eq!(activity.detail, "Waiting to render preview");
@@ -4588,7 +4593,7 @@ async fn a_refresh_that_finds_a_targets_channels_built_composes_its_first_color_
     use color::StackColorRole::{Blue, Green, Red};
     let cache = tempfile::tempdir().unwrap();
     let state = state_with_project(cache.path());
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     // The composition stays queued while the test looks at it.
     let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
@@ -4643,7 +4648,7 @@ async fn a_refresh_that_finds_a_targets_channels_built_composes_its_first_color_
 async fn a_refresh_that_renders_a_finished_build_again_gives_it_the_color_pipeline() {
     let cache = tempfile::tempdir().unwrap();
     let state = state_with_project(cache.path());
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
     let refresh = automatic_refresh(&state);
@@ -4674,7 +4679,7 @@ fn fail_color_job(state: &TestHost, job_id: &str) {
 async fn a_first_color_preview_that_failed_is_not_tried_again_by_each_refresh() {
     let cache = tempfile::tempdir().unwrap();
     let state = state_with_project(cache.path());
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     // The compositions stay queued while the test looks at them.
     let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
@@ -4725,7 +4730,7 @@ async fn a_first_color_preview_that_failed_is_not_tried_again_by_each_refresh() 
 async fn a_refresh_tries_again_a_failed_recomposition_of_an_existing_color_preview() {
     let cache = tempfile::tempdir().unwrap();
     let state = state_with_project(cache.path());
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     let busy = state.jobs.stack_previews.line.reserve_main().await;
     let channels = rgb_channels_on_disk(cache.path());
     let refresh = automatic_refresh(&state);
@@ -4773,7 +4778,7 @@ async fn a_refresh_tries_again_a_failed_recomposition_of_an_existing_color_previ
 async fn an_automatic_render_leaves_a_persons_build_and_its_color_defaults_as_they_were() {
     let cache = tempfile::tempdir().unwrap();
     let state = state_with_project(cache.path());
-    let ctx = state.get_database("test").unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
     let job_id = "3".repeat(64);
     let mut job = stack_on_disk(cache.path(), &job_id, "rev-1");
     job.groups[0].preview_stretch_version = Some("0.2.2".into());
@@ -5171,7 +5176,7 @@ mod processing_runs {
         tools: &[&str],
         select: bool,
     ) -> Result<stretch::StretchApplyOutcome, AppError> {
-        let ctx = state.get_database("test").unwrap();
+        let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
         let source = stack_processing_source(state, &ctx, job_id, 0).unwrap();
         stretch::apply_to_fits(
             Arc::clone(state),
@@ -5258,7 +5263,7 @@ mod processing_runs {
             vec!["bxt", "nxt", "nxt"]
         );
         // The selection the person made before the restart now shows it.
-        let ctx = after.get_database("test").unwrap();
+        let ctx = after.get_database(&DatabaseId::from("test")).unwrap();
         let source = stack_processing_source(&after, &ctx, &job_id, 0).unwrap();
         let selected =
             stretch::selected_processing(&ctx.stack_root, &source.key, &source.revision).unwrap();
@@ -5487,7 +5492,7 @@ fn a_channel_s_card_keeps_the_frames_it_listed_before_the_stack_began() {
         index: 0,
         live: None,
         stack_root: root.path(),
-        database_id: "db-test",
+        database_id: &DatabaseId::from("db-test"),
         identity: integrate::CheckpointIdentity {
             target_id: 42,
             filter_name: "Ha".into(),
@@ -5526,7 +5531,7 @@ fn a_channel_s_card_keeps_the_frames_it_listed_before_the_stack_began() {
         index: 0,
         live: None,
         stack_root: root.path(),
-        database_id: "db-test",
+        database_id: &DatabaseId::from("db-test"),
         identity: integrate::CheckpointIdentity {
             target_id: 42,
             filter_name: "Ha".into(),

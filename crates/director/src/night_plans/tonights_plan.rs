@@ -10,6 +10,7 @@ use super::*;
 use crate::Host;
 use psf_guard_core::alert_message::{self, Alert, AlertKey};
 use psf_guard_core::alert_settings::{self, AlertSettings};
+use psf_stacking::ids::DatabaseId;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -79,7 +80,7 @@ impl Memory {
     }
 }
 
-fn memory_path<S: Host>(state: &S, catalog_slug: &str) -> Option<PathBuf> {
+fn memory_path<S: Host>(state: &S, catalog_slug: &DatabaseId) -> Option<PathBuf> {
     Some(
         state
             .get_database(catalog_slug)?

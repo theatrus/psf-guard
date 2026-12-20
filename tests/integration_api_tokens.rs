@@ -445,7 +445,7 @@ async fn mcp_endpoint_serves_tools_behind_the_token_and_checks_write_per_tool() 
 
     let databases = client.tool("list_databases", json!({})).await;
     assert_ne!(databases["isError"], true, "{databases}");
-    assert!(tool_text(&databases).contains(&db_id));
+    assert!(tool_text(&databases).contains(db_id.as_str()));
 
     let jobs = client.tool("get_jobs", json!({ "database": db_id })).await;
     assert_ne!(jobs["isError"], true, "{jobs}");
@@ -482,7 +482,10 @@ async fn mcp_endpoint_serves_tools_behind_the_token_and_checks_write_per_tool() 
 
     let missing = client.tool("get_jobs", json!({ "database": "nope" })).await;
     assert_eq!(missing["isError"], true);
-    assert!(tool_text(&missing).contains(&db_id), "names the known ids");
+    assert!(
+        tool_text(&missing).contains(db_id.as_str()),
+        "names the known ids"
+    );
 
     let denied = client
         .tool(

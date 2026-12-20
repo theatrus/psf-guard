@@ -1,5 +1,6 @@
 use super::activation::{activated, Activated};
 use super::*;
+use psf_stacking::ids::DatabaseId;
 
 /// 2026-09-25 00:00 UTC, 17:00 the day before in Los Angeles.
 const START_MS: u64 = 1_790_294_400_000;
@@ -1589,7 +1590,7 @@ async fn a_rig_near_dusk_gets_its_plan_for_tonight_once() {
     // The night is remembered beside the rig's database, so the next look,
     // and a server started again, send nothing more.
     let memory = state
-        .get_database("rig")
+        .get_database(&DatabaseId::from("rig"))
         .unwrap()
         .catalog()
         .cache_dir_path

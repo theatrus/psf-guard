@@ -1,8 +1,9 @@
 use super::*;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use serde_json::json;
 
-fn no_projects(_: &str, _: TargetId) -> Option<ProjectId> {
+fn no_projects(_: &DatabaseId, _: TargetId) -> Option<ProjectId> {
     None
 }
 
@@ -173,7 +174,7 @@ fn a_build_being_prepared_is_running_and_stoppable() {
 
 #[test]
 fn each_row_links_to_the_view_of_its_work() {
-    let projects = |db: &str, target: TargetId| match (db, target.get()) {
+    let projects = |db: &DatabaseId, target: TargetId| match (db.as_str(), target.get()) {
         ("db-a", 42) => Some(ProjectId(4)),
         ("db-a", 9) => Some(ProjectId(2)),
         _ => None,
@@ -221,7 +222,10 @@ fn each_row_links_to_the_view_of_its_work() {
         &projects,
     );
     for row in idle {
-        assert_eq!(row.link, Some(RowLink::view(LinkView::Grid, "db-a")));
+        assert_eq!(
+            row.link,
+            Some(RowLink::view(LinkView::Grid, &DatabaseId::from("db-a")))
+        );
     }
 }
 
@@ -454,7 +458,11 @@ fn processing_runs_are_listed_in_the_stack_line() {
     assert_eq!(rows[0].queue, Some(RowQueue::Stack));
     assert_eq!(
         rows[0].link,
-        Some(stacks_link("db-a", ProjectId(1), Some(StackTarget(42))))
+        Some(stacks_link(
+            &DatabaseId::from("db-a"),
+            ProjectId(1),
+            Some(StackTarget(42))
+        ))
     );
     // A queued run shows what it waits for, and leaves the line like a
     // build.
@@ -590,14 +598,21 @@ fn automatic_work_that_paused_is_listed_as_waiting_after_running_work() {
     assert_eq!(rows[3].scope, "Askar · Bravo");
     assert_eq!(rows[3].detail, "Waiting for the quality analysis of Askar");
     assert_eq!(rows[3].percent, None);
-    assert_eq!(rows[3].link, Some(stacks_link("db-a", ProjectId(3), None)));
+    assert_eq!(
+        rows[3].link,
+        Some(stacks_link(&DatabaseId::from("db-a"), ProjectId(3), None))
+    );
     assert_eq!(rows[3].hint.as_deref(), Some("Restacks M44 · Ha"));
     assert_eq!(rows[3].remaining.as_deref(), Some("1 channel to stack"));
     assert_eq!(rows[3].control, None, "waiting work resumes on its own");
     assert_eq!(rows[4].detail, "Waiting to start");
     assert_eq!(
         rows[4].link,
-        Some(stacks_link("db-a", ProjectId(3), Some(StackTarget(9))))
+        Some(stacks_link(
+            &DatabaseId::from("db-a"),
+            ProjectId(3),
+            Some(StackTarget(9))
+        ))
     );
 }
 
@@ -651,7 +666,7 @@ fn flat_measuring_is_automatic_with_its_rig_progress_pause_and_link() {
     assert_eq!(
         row.link,
         Some(
-            RowLink::view(LinkView::Calibration, "astro")
+            RowLink::view(LinkView::Calibration, &DatabaseId::from("astro"))
                 .param("calKind", "flat")
                 .param("calRig", "c925")
         )
@@ -876,7 +891,10 @@ fn duplicate_checks_and_repairs_show_their_stage() {
     assert!(!rows[0].automatic);
     assert_eq!(
         rows[0].link,
-        Some(RowLink::view(LinkView::Calibration, "ultracat").param("calDupes", "true"))
+        Some(
+            RowLink::view(LinkView::Calibration, &DatabaseId::from("ultracat"))
+                .param("calDupes", "true")
+        )
     );
     let repairing = row_list(&with_db(DatabaseState {
         duplicates: edited(&checking, |status| {
@@ -1686,7 +1704,7 @@ fn calibration_grading_is_listed_once_it_measures_frames() {
     assert!(rows[0].background && rows[0].automatic);
     assert_eq!(
         rows[0].link,
-        Some(RowLink::view(LinkView::Calibration, "a"))
+        Some(RowLink::view(LinkView::Calibration, &DatabaseId::from("a")))
     );
     // While a person's work runs, the row waits for it.
     let mut snapshot = with_db(DatabaseState {
@@ -1729,7 +1747,7 @@ fn calibration_health_is_listed_once_its_pass_has_projects_to_judge() {
     assert!(rows[0].background);
     assert_eq!(
         rows[0].link,
-        Some(RowLink::view(LinkView::Calibration, "a"))
+        Some(RowLink::view(LinkView::Calibration, &DatabaseId::from("a")))
     );
 }
 
@@ -1748,7 +1766,7 @@ fn light_header_reads_are_a_persons_row_with_their_count() {
     assert_eq!(rows[0].key, "headers:a");
     assert_eq!(
         rows[0].link,
-        Some(RowLink::view(LinkView::Calibration, "a"))
+        Some(RowLink::view(LinkView::Calibration, &DatabaseId::from("a")))
     );
 }
 
@@ -1866,7 +1884,11 @@ fn a_move_of_studio_files_is_a_row_that_stops_only_while_it_copies() {
         stop_requested,
     };
     let snapshot = |running| Snapshot {
-        studio_moves: vec![("astro".to_string(), "Observatory".to_string(), running)],
+        studio_moves: vec![(
+            DatabaseId::from("astro"),
+            "Observatory".to_string(),
+            running,
+        )],
         ..Snapshot::default()
     };
     let rows = row_list(&snapshot(running(MoveStage::Copying, false)));

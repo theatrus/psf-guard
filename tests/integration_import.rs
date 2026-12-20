@@ -564,7 +564,7 @@ async fn the_newest_import_request_replaces_a_preview_and_stop_rolls_back() {
         }
     };
     // Hold the import lock, so each run waits where it can be replaced.
-    let ctx = state.get_database(&slug).unwrap();
+    let ctx = state.get_database(slug.as_str()).unwrap();
     let hold = ctx.jobs.image_import_mutex.clone().lock_owned().await;
 
     assert!(import(true).await);

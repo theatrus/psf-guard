@@ -115,14 +115,14 @@ pub fn plan_items(registry_path: &Path, entry: &DbEntry) -> Vec<PlanItem> {
         }
     };
     records.sort_by(|left, right| left.id.cmp(&right.id));
-    let archive = archive_folder(&entry.id);
+    let archive = archive_folder(entry.id.as_str());
     let item = |role, kind, source: PathBuf, archive_path: String| PlanItem {
         role,
         kind,
         bytes: size(&source),
         source,
         archive_path,
-        catalog_id: Some(entry.id.clone()),
+        catalog_id: Some(entry.id.to_string()),
         redacts: Vec::new(),
     };
     let mut items = Vec::new();

@@ -3,6 +3,7 @@
 //! catalog's own types are in `psf_guard_catalog::api`.
 
 use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, TargetId};
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +23,7 @@ pub struct ServerInfo {
 /// Summary of one configured database, returned by `GET /api/databases`.
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct DatabaseSummary {
-    pub id: String,
+    pub id: DatabaseId,
     pub name: String,
     pub database_path: String,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -25,7 +25,7 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 /// `/api/db/{id}/...` and cache directories.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DbEntry {
-    pub id: String,
+    pub id: DatabaseId,
     pub name: String,
     pub db_path: String,
     /// External TS file retained after importing an owned working catalog.
@@ -654,7 +654,7 @@ pub struct DbRegistry {
     /// Hint for the UI: which DB was last interacted with. Optional; the
     /// merged-overview UI ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub active_db_id: Option<String>,
+    pub active_db_id: Option<DatabaseId>,
     /// Process-global Seiza catalog configuration shared by every database.
     /// Additive within registry v2: an absent block lets Seiza search its
     /// standard environment, executable-adjacent, and platform data paths.
@@ -1023,6 +1023,7 @@ pub use psf_stacking::calibration::settings::{CalibrationSettings, RigCalibratio
 
 /// How the quality scan detects stars, by rig: see [`psf_guard_quality::star_detection`].
 pub use psf_guard_quality::star_detection::{RigStarDetectionEntry, StarDetectionSettings};
+use psf_stacking::ids::DatabaseId;
 
 /// What the export dialog starts from. The dialog still offers every layout
 /// on each export; this only seeds the choice.
@@ -1240,7 +1241,7 @@ impl DbRegistry {
 
         let mut reg = DbRegistry::default();
         if let Some(db_path) = v1.database_path.filter(|s| !s.trim().is_empty()) {
-            let slug = compute_default_slug(&db_path);
+            let slug = DatabaseId::from(compute_default_slug(&db_path));
             let name = PathBuf::from(&db_path)
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
@@ -1283,9 +1284,14 @@ impl DbRegistry {
         Ok(())
     }
 
-    /// Find an entry by slug.
-    pub fn find(&self, id: &str) -> Option<&DbEntry> {
-        self.databases.iter().find(|d| d.id == id)
+    /// Find an entry by slug: a database id, or text such as a command's
+    /// argument.
+    pub fn find<I>(&self, id: &I) -> Option<&DbEntry>
+    where
+        I: ?Sized,
+        DatabaseId: PartialEq<I>,
+    {
+        self.databases.iter().find(|d| d.id == *id)
     }
 
     /// Find an entry whose `db_path` canonicalizes to the same file as the
@@ -1349,7 +1355,7 @@ impl DbRegistry {
     /// Returns whether the slug itself changed (so callers can rename cache dirs).
     pub fn update(
         &mut self,
-        id: &str,
+        id: &DatabaseId,
         new_name: Option<String>,
         new_slug: Option<String>,
         new_db_path: Option<String>,
@@ -1366,8 +1372,8 @@ impl DbRegistry {
                         slug
                     ));
                 }
-                if self.active_db_id.as_deref() == Some(id) {
-                    self.active_db_id = Some(slug.clone());
+                if self.active_db_id.as_ref() == Some(id) {
+                    self.active_db_id = Some(slug.as_str().into());
                 }
                 true
             } else {
@@ -1380,11 +1386,11 @@ impl DbRegistry {
         let entry = self
             .databases
             .iter_mut()
-            .find(|d| d.id == id)
+            .find(|d| d.id == *id)
             .ok_or_else(|| anyhow::anyhow!("no database with slug '{}'", id))?;
 
         if let Some(slug) = new_slug {
-            entry.id = slug;
+            entry.id = slug.into();
         }
         if let Some(name) = new_name {
             entry.name = name;
@@ -1399,10 +1405,10 @@ impl DbRegistry {
     }
 
     /// Remove an entry by slug. Returns Ok(true) if anything was removed.
-    pub fn remove(&mut self, id: &str) -> Result<bool> {
+    pub fn remove(&mut self, id: &DatabaseId) -> Result<bool> {
         let before = self.databases.len();
-        self.databases.retain(|d| d.id != id);
-        if self.active_db_id.as_deref() == Some(id) {
+        self.databases.retain(|d| d.id != *id);
+        if self.active_db_id.as_ref() == Some(id) {
             self.active_db_id = None;
         }
         Ok(self.databases.len() < before)
@@ -1410,25 +1416,25 @@ impl DbRegistry {
 
     /// Return a slug not currently in use. Tries the supplied seed first,
     /// then appends `-2`, `-3`, ... as needed.
-    pub fn unique_slug(&self, seed: String) -> String {
+    pub fn unique_slug(&self, seed: String) -> DatabaseId {
         if !self.databases.iter().any(|d| d.id == seed) {
-            return seed;
+            return seed.into();
         }
         for i in 2..u32::MAX {
             let candidate = format!("{}-{}", seed, i);
             if !self.databases.iter().any(|d| d.id == candidate) {
-                return candidate;
+                return candidate.into();
             }
         }
         // Astronomically unlikely.
-        format!("{}-x", seed)
+        format!("{}-x", seed).into()
     }
 
     fn dedup_and_validate(&mut self) -> Result<()> {
         let mut seen = std::collections::HashSet::new();
         let mut dedup = Vec::with_capacity(self.databases.len());
         for entry in self.databases.drain(..) {
-            if entry.id.is_empty() || validate_slug(&entry.id).is_err() {
+            if validate_slug(entry.id.as_str()).is_err() {
                 tracing::warn!(
                     "Skipping config entry with invalid slug '{}' (db={})",
                     entry.id,
@@ -1518,7 +1524,7 @@ mod tests {
         let path = dir.path().join("registry.json");
         std::fs::write(&path, r#"{"schema_version":2,"databases":[{"id":"old","name":"Old","db_path":"old.sqlite"}],"processing_defaults":{"analyze_new_frames":true,"pair_calibrated_copies":false,"scan_calibrated_copies":true}}"#).unwrap();
         let mut registry = DbRegistry::load_or_init(&path).unwrap();
-        let old = registry.find("old").unwrap();
+        let old = registry.find(&DatabaseId::from("old")).unwrap();
         assert!(!old.analyze_new_frames);
         assert!(old.pair_calibrated_copies);
         assert!(!old.scan_calibrated_copies);
@@ -1710,11 +1716,11 @@ mod tests {
         assert_eq!(reg.schema_version, 2);
         assert_eq!(reg.databases.len(), 1);
         let entry = &reg.databases[0];
-        assert!(entry.id.starts_with("db-"));
+        assert!(entry.id.as_str().starts_with("db-"));
         assert_eq!(entry.db_path, db_path.to_string_lossy());
         assert_eq!(entry.image_dirs.len(), 1);
         // Active hint defaults to the migrated entry.
-        assert_eq!(reg.active_db_id.as_deref(), Some(entry.id.as_str()));
+        assert_eq!(reg.active_db_id.as_ref(), Some(&entry.id));
         // Backup file written.
         assert!(path.with_extension("json.bak").exists());
         // Round-trip: re-read should now look like v2.
@@ -2168,12 +2174,16 @@ mod tests {
         reg.add("B".into(), "/tmp/b.sqlite".into(), vec![], Some("b".into()))
             .unwrap();
         // Rename b -> c
-        let renamed = reg.update("b", None, Some("c".into()), None, None).unwrap();
+        let renamed = reg
+            .update(&DatabaseId::from("b"), None, Some("c".into()), None, None)
+            .unwrap();
         assert!(renamed);
-        assert!(reg.find("c").is_some());
-        assert!(reg.find("b").is_none());
+        assert!(reg.find(&DatabaseId::from("c")).is_some());
+        assert!(reg.find(&DatabaseId::from("b")).is_none());
         // Collision: c -> a should fail
-        assert!(reg.update("c", None, Some("a".into()), None, None).is_err());
+        assert!(reg
+            .update(&DatabaseId::from("c"), None, Some("a".into()), None, None)
+            .is_err());
     }
 
     #[test]
@@ -2182,7 +2192,7 @@ mod tests {
         reg.add("A".into(), "/tmp/a.sqlite".into(), vec![], Some("a".into()))
             .unwrap();
         reg.active_db_id = Some("a".into());
-        assert!(reg.remove("a").unwrap());
+        assert!(reg.remove(&DatabaseId::from("a")).unwrap());
         assert!(reg.active_db_id.is_none());
     }
 

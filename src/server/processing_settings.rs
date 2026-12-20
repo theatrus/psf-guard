@@ -6,12 +6,13 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, ProcessingDefaults, ProcessingOverrides};
 use psf_guard_core::host::require_registry_path;
+use psf_stacking::ids::DatabaseId;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 #[derive(Serialize)]
 pub struct DatabaseProcessing {
-    id: String,
+    id: DatabaseId,
     name: String,
     overrides: ProcessingOverrides,
     effective: ProcessingDefaults,
@@ -44,7 +45,7 @@ fn snapshot(registry: &DbRegistry) -> ProcessingSettings {
 #[serde(deny_unknown_fields)]
 pub struct UpdateProcessing {
     /// Absent edits shared defaults; present edits only this registration.
-    pub(crate) database_id: Option<String>,
+    pub(crate) database_id: Option<DatabaseId>,
     /// Only included fields change. JSON null restores inheritance.
     pub(crate) values: std::collections::BTreeMap<String, Option<bool>>,
 }
@@ -180,7 +181,7 @@ mod tests {
     }
     fn change(database: Option<&str>, values: &[(&str, Option<bool>)]) -> UpdateProcessing {
         UpdateProcessing {
-            database_id: database.map(String::from),
+            database_id: database.map(DatabaseId::from),
             values: values
                 .iter()
                 .map(|(key, value)| (key.to_string(), *value))
@@ -197,13 +198,13 @@ mod tests {
         .await
         .unwrap();
         assert!(state
-            .get_database("legacy")
+            .get_database(&DatabaseId::from("legacy"))
             .unwrap()
             .settings
             .pair_calibrated_copies
             .is_on());
         assert!(!state
-            .get_database("inherited")
+            .get_database(&DatabaseId::from("inherited"))
             .unwrap()
             .settings
             .pair_calibrated_copies
@@ -215,7 +216,7 @@ mod tests {
         .await
         .unwrap();
         assert!(state
-            .get_database("inherited")
+            .get_database(&DatabaseId::from("inherited"))
             .unwrap()
             .settings
             .pair_calibrated_copies
@@ -229,14 +230,19 @@ mod tests {
         .unwrap();
         let path = require_registry_path(&state).unwrap();
         let registry = DbRegistry::load_or_init(&path).unwrap();
-        let legacy = registry.find("legacy").unwrap();
+        let legacy = registry.find(&DatabaseId::from("legacy")).unwrap();
         assert!(!legacy.pair_calibrated_copies);
         assert_eq!(legacy.processing_overrides().pair_calibrated_copies, None);
         assert_eq!(
             legacy.processing_overrides().analyze_new_frames,
             Some(false)
         );
-        assert!(registry.find("inherited").unwrap().pair_calibrated_copies);
+        assert!(
+            registry
+                .find(&DatabaseId::from("inherited"))
+                .unwrap()
+                .pair_calibrated_copies
+        );
         let restarted = AppState::from_databases(
             registry.databases,
             path.parent()
@@ -248,13 +254,13 @@ mod tests {
         )
         .unwrap();
         assert!(!restarted
-            .get_database("legacy")
+            .get_database(&DatabaseId::from("legacy"))
             .unwrap()
             .settings
             .pair_calibrated_copies
             .is_on());
         assert!(restarted
-            .get_database("inherited")
+            .get_database(&DatabaseId::from("inherited"))
             .unwrap()
             .settings
             .pair_calibrated_copies
@@ -301,7 +307,9 @@ mod tests {
         b.unwrap();
         let response = super::super::handlers::update_calibrated_copies(
             State(state.clone()),
-            super::super::extract::DbContext(state.get_database("inherited").unwrap()),
+            super::super::extract::DbContext(
+                state.get_database(&DatabaseId::from("inherited")).unwrap(),
+            ),
             Json(super::super::handlers::CalibratedCopiesRequest {
                 pair: Some(true),
                 scan_calibrated: None,
@@ -320,20 +328,20 @@ mod tests {
         assert!(!registry.processing_defaults.scan_calibrated_copies);
         assert_eq!(
             registry
-                .find("inherited")
+                .find(&DatabaseId::from("inherited"))
                 .unwrap()
                 .processing_overrides()
                 .pair_calibrated_copies,
             Some(true)
         );
         assert!(state
-            .get_database("inherited")
+            .get_database(&DatabaseId::from("inherited"))
             .unwrap()
             .settings
             .pair_calibrated_copies
             .is_on());
         assert!(!state
-            .get_database("inherited")
+            .get_database(&DatabaseId::from("inherited"))
             .unwrap()
             .settings
             .scan_calibrated_copies

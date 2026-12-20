@@ -7,6 +7,7 @@ pub const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
 /// The largest upload request body: one frame plus room for its form fields.
 pub const MAX_MULTIPART_BYTES: usize = MAX_IMAGE_BYTES as usize + 1024 * 1024;
 
+use psf_stacking::ids::DatabaseId;
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -27,7 +28,7 @@ pub struct RemoteCalibrationResolution {
 
 #[derive(Debug, Serialize)]
 pub struct RemoteImageUploadResponse {
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub filename: String,
     pub bytes: u64,
     pub sha256: String,

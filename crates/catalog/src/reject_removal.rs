@@ -205,6 +205,7 @@ pub struct PendingRun {
 
 impl<H: CatalogHost> CatalogWork for RejectRemoval<H> {
     type Host = H;
+    type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = RemovalJobStatus;
     type Item = PendingRun;
@@ -212,11 +213,22 @@ impl<H: CatalogHost> CatalogWork for RejectRemoval<H> {
     /// Each run registers its own shutdown hold, labelled with its action.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &H, _: &str, queue: &mut Queue, _: Instant) -> Step<PendingRun> {
+    fn next(
+        _: &H,
+        _: &psf_guard_core::catalog::CatalogKey,
+        queue: &mut Queue,
+        _: Instant,
+    ) -> Step<PendingRun> {
         queue.pending.take().map_or(Step::Exit, Step::Run)
     }
 
-    fn run(state: &Arc<H>, _: &str, job: &Job<H>, pending: PendingRun, stop: &Stop) {
+    fn run(
+        state: &Arc<H>,
+        _: &psf_guard_core::catalog::CatalogKey,
+        job: &Job<H>,
+        pending: PendingRun,
+        stop: &Stop,
+    ) {
         let _runtime = pending.runtime.enter();
         run(
             state,

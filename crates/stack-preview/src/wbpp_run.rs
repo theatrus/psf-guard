@@ -46,6 +46,7 @@ use psf_guard_import::pixinsight::{
     self, detect, display_plan, Detection, DisplayPlan, OutputFile, PixInsightInstall,
 };
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 
 /// How many log lines the status carries.
 const LOG_TAIL: usize = 40;
@@ -401,7 +402,7 @@ pub fn run_root(
     settings_runs_dir: Option<&str>,
     export_dir: Option<&Path>,
     stack_root: &Path,
-    db_id: &str,
+    db_id: &DatabaseId,
 ) -> PathBuf {
     if let Some(root) = requested.map(str::trim).filter(|root| !root.is_empty()) {
         return PathBuf::from(root).join(db_id);
@@ -923,7 +924,7 @@ fn group_alive(pid: u32) -> bool {
 /// starts beside it.
 pub(crate) fn record_cut_off<H: StackHost>(
     state: &Arc<H>,
-    db_id: &str,
+    db_id: &DatabaseId,
     request: &StartWbppRunRequest,
     pid: Option<u32>,
 ) {
@@ -968,7 +969,7 @@ pub(crate) fn record_cut_off<H: StackHost>(
 /// the first one when PixInsight is free.
 pub(crate) fn restore_queue<H: StackHost>(
     state: &Arc<H>,
-    runs: Vec<(String, StartWbppRunRequest)>,
+    runs: Vec<(DatabaseId, StartWbppRunRequest)>,
 ) {
     let now = chrono::Utc::now().timestamp();
     for (db_id, request) in runs {
@@ -1544,7 +1545,7 @@ pub async fn dismiss_wbpp_run<H: StackHost>(
 pub async fn remove_queued_wbpp_run<H: StackHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    AxumPath((_db_id, queue_id)): AxumPath<(String, String)>,
+    AxumPath((_db_id, queue_id)): AxumPath<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<WbppRunStatusResponse>>, AppError> {
     if state
         .wbpp_queue()
@@ -1564,7 +1565,7 @@ pub async fn remove_queued_wbpp_run<H: StackHost>(
 /// A WBPP run under way, for the header's queue.
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct WbppActiveRun {
-    pub db_id: String,
+    pub db_id: DatabaseId,
     pub db_name: String,
     pub scope: String,
     /// What the run stacks, so the header can link to it.
@@ -1580,7 +1581,7 @@ pub struct WbppActiveRun {
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct WbppQueuedActivity {
-    pub db_id: String,
+    pub db_id: DatabaseId,
     pub db_name: String,
     #[serde(flatten)]
     pub run: psf_guard_core::wbpp_options::QueuedRunSummary,
@@ -1604,10 +1605,10 @@ pub async fn get_wbpp_activity<H: StackHost>(
 /// The WBPP runs under way and queued, on every database.
 pub fn wbpp_activity<H: StackHost>(state: &H) -> WbppActivity {
     let databases = state.all_databases();
-    let name_of = |db_id: &str| {
+    let name_of = |db_id: &DatabaseId| {
         databases
             .iter()
-            .find(|ctx| ctx.catalog().id == db_id)
+            .find(|ctx| ctx.catalog().id == *db_id)
             .map(|ctx| ctx.catalog().name.clone())
             .unwrap_or_else(|| db_id.to_string())
     };
@@ -1798,7 +1799,7 @@ fn file_below(work_dir: &Path, requested: &str) -> Result<PathBuf, AppError> {
 pub async fn get_wbpp_run_file<H: StackHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    AxumPath((_db_id, requested)): AxumPath<(String, String)>,
+    AxumPath((_db_id, requested)): AxumPath<(DatabaseId, String)>,
 ) -> Result<axum::response::Response, AppError> {
     let work_dir = {
         let s = ctx.0.wbpp_run().read().unwrap();
@@ -1850,7 +1851,7 @@ pub struct ImportWbppStacksRequest {
 pub async fn import_wbpp_stacks<H: StackHost>(
     State(state): State<Arc<H>>,
     ctx: RouteCatalog,
-    AxumPath((_db_id, project_id)): AxumPath<(String, ProjectId)>,
+    AxumPath((_db_id, project_id)): AxumPath<(DatabaseId, ProjectId)>,
     Json(request): Json<ImportWbppStacksRequest>,
 ) -> Result<Json<ApiResponse<crate::wbpp_stacks::WbppImport>>, AppError> {
     let (output_dir, last_target) = {
@@ -2335,20 +2336,32 @@ mod tests {
                 Some("/srv/runs"),
                 Some(export),
                 cache,
-                "db-1"
+                &DatabaseId::from("db-1")
             ),
             PathBuf::from("/data/runs/db-1")
         );
         assert_eq!(
-            run_root(None, Some("/srv/runs"), Some(export), cache, "db-1"),
+            run_root(
+                None,
+                Some("/srv/runs"),
+                Some(export),
+                cache,
+                &DatabaseId::from("db-1")
+            ),
             PathBuf::from("/srv/runs/db-1")
         );
         assert_eq!(
-            run_root(Some(""), None, Some(export), cache, "db-1"),
+            run_root(
+                Some(""),
+                None,
+                Some(export),
+                cache,
+                &DatabaseId::from("db-1")
+            ),
             PathBuf::from("/mnt/nas/exports/wbpp")
         );
         assert_eq!(
-            run_root(None, None, None, cache, "db-1"),
+            run_root(None, None, None, cache, &DatabaseId::from("db-1")),
             PathBuf::from("/var/cache/psf-guard/db-1/wbpp")
         );
     }

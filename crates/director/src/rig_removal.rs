@@ -6,6 +6,7 @@
 use super::*;
 use crate::Host;
 use psf_guard_director_meta::rig_removal::{RemovalBlocker, RigRemoval};
+use psf_stacking::ids::DatabaseId;
 
 #[derive(Serialize, ts_rs::TS)]
 #[ts(rename = "DirectorRigRemovalReview")]
@@ -16,7 +17,7 @@ pub struct Review {
 
 pub async fn preview<S: Host>(
     State(state): State<Arc<S>>,
-    Path(slug): Path<String>,
+    Path(slug): Path<DatabaseId>,
 ) -> Result<Json<ApiResponse<Review>>, Error> {
     let service = enabled(&state)?;
     let catalog = state.get_database(&slug).ok_or(Error::Missing)?;

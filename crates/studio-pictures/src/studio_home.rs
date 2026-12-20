@@ -39,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use crate::studio_documents::{
     is_unfinished_save, is_unfinished_upload, valid_id, valid_sha256, FILES_FOLDER,
 };
+use psf_stacking::ids::DatabaseId;
 
 /// The folder beside the registry that holds each database's default
 /// Studio folder.
@@ -47,9 +48,10 @@ pub const DEFAULT_FOLDER_NAME: &str = "studio-documents";
 /// The most conflicting files a preview lists by path.
 const LISTED_CONFLICTS: usize = 20;
 
-fn check_database_id(database: &str) -> Result<()> {
-    if database.is_empty()
-        || !database
+fn check_database_id(database: &DatabaseId) -> Result<()> {
+    let id = database.as_str();
+    if id.is_empty()
+        || !id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     {
@@ -65,7 +67,7 @@ fn registry_folder(registry_path: &Path) -> Result<&Path> {
 }
 
 /// Where a database's Studio files are kept when no folder was chosen.
-pub fn default_folder(registry_path: &Path, database: &str) -> Result<PathBuf> {
+pub fn default_folder(registry_path: &Path, database: &DatabaseId) -> Result<PathBuf> {
     check_database_id(database)?;
     Ok(registry_folder(registry_path)?
         .join(DEFAULT_FOLDER_NAME)
@@ -75,7 +77,7 @@ pub fn default_folder(registry_path: &Path, database: &str) -> Result<PathBuf> {
 /// The folder in use: the chosen one, or the default.
 pub fn folder_in_use(
     registry_path: &Path,
-    database: &str,
+    database: &DatabaseId,
     chosen: Option<&Path>,
 ) -> Result<PathBuf> {
     match chosen {
@@ -85,7 +87,7 @@ pub fn folder_in_use(
 }
 
 /// Where the journal of a database's move is kept.
-pub fn journal_path(registry_path: &Path, database: &str) -> Result<PathBuf> {
+pub fn journal_path(registry_path: &Path, database: &DatabaseId) -> Result<PathBuf> {
     check_database_id(database)?;
     Ok(registry_folder(registry_path)?
         .join(DEFAULT_FOLDER_NAME)
@@ -749,21 +751,26 @@ mod tests {
     fn the_default_folder_is_beside_the_registry_and_a_chosen_one_wins() {
         let registry = Path::new("/srv/psf-guard/config.json");
         assert_eq!(
-            default_folder(registry, "main").unwrap(),
+            default_folder(registry, &DatabaseId::from("main")).unwrap(),
             Path::new("/srv/psf-guard/studio-documents/main")
         );
         assert_eq!(
-            folder_in_use(registry, "main", None).unwrap(),
+            folder_in_use(registry, &DatabaseId::from("main"), None).unwrap(),
             Path::new("/srv/psf-guard/studio-documents/main")
         );
         assert_eq!(
-            folder_in_use(registry, "main", Some(Path::new("/tank/studio"))).unwrap(),
+            folder_in_use(
+                registry,
+                &DatabaseId::from("main"),
+                Some(Path::new("/tank/studio"))
+            )
+            .unwrap(),
             Path::new("/tank/studio")
         );
-        assert!(default_folder(registry, "../x").is_err());
-        assert!(journal_path(registry, "").is_err());
+        assert!(default_folder(registry, &DatabaseId::from("../x")).is_err());
+        assert!(journal_path(registry, &DatabaseId::from("")).is_err());
         assert_eq!(
-            journal_path(registry, "main").unwrap(),
+            journal_path(registry, &DatabaseId::from("main")).unwrap(),
             Path::new("/srv/psf-guard/studio-documents/main.move.jsonl")
         );
     }

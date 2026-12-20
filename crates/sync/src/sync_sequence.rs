@@ -5,6 +5,7 @@
 use std::{collections::HashMap, sync::Mutex};
 
 use psf_guard_api::error::AppError;
+use psf_stacking::ids::DatabaseId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -161,7 +162,7 @@ impl SequenceReport {
 /// The newest sequence report per database ID.
 #[derive(Default)]
 pub struct SyncSequenceStatuses {
-    latest: Mutex<HashMap<String, SequenceStatus>>,
+    latest: Mutex<HashMap<DatabaseId, SequenceStatus>>,
 }
 
 impl SyncSequenceStatuses {
@@ -169,7 +170,7 @@ impl SyncSequenceStatuses {
     /// late retry from a finished run never replaces the current one. Once
     /// the stored report is stale, any report replaces it, so a plugin whose
     /// clock moved back is not locked out.
-    pub fn record(&self, catalog_id: &str, status: SequenceStatus) -> bool {
+    pub fn record(&self, catalog_id: &DatabaseId, status: SequenceStatus) -> bool {
         let mut latest = self
             .latest
             .lock()
@@ -183,7 +184,7 @@ impl SyncSequenceStatuses {
         true
     }
 
-    pub fn get(&self, catalog_id: &str) -> Option<SequenceStatus> {
+    pub fn get(&self, catalog_id: &DatabaseId) -> Option<SequenceStatus> {
         self.latest
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -264,21 +265,45 @@ mod tests {
     fn an_older_report_never_replaces_a_newer_one() {
         let statuses = SyncSequenceStatuses::default();
         let session = Uuid::new_v4();
-        assert!(statuses.record("rig", report(session, 200).into_status(1).unwrap()));
-        assert!(!statuses.record("rig", report(session, 100).into_status(2).unwrap()));
-        assert_eq!(statuses.get("rig").unwrap().reported_at_ms, 200);
+        assert!(statuses.record(
+            &DatabaseId::from("rig"),
+            report(session, 200).into_status(1).unwrap()
+        ));
+        assert!(!statuses.record(
+            &DatabaseId::from("rig"),
+            report(session, 100).into_status(2).unwrap()
+        ));
+        assert_eq!(
+            statuses
+                .get(&DatabaseId::from("rig"))
+                .unwrap()
+                .reported_at_ms,
+            200
+        );
         // A late report from an earlier run never replaces the current one.
         let earlier = Uuid::new_v4();
-        assert!(!statuses.record("rig", report(earlier, 150).into_status(3).unwrap()));
-        assert_eq!(statuses.get("rig").unwrap().session_id, session);
+        assert!(!statuses.record(
+            &DatabaseId::from("rig"),
+            report(earlier, 150).into_status(3).unwrap()
+        ));
+        assert_eq!(
+            statuses.get(&DatabaseId::from("rig")).unwrap().session_id,
+            session
+        );
         let next = Uuid::new_v4();
-        assert!(statuses.record("rig", report(next, 300).into_status(4).unwrap()));
-        assert_eq!(statuses.get("rig").unwrap().session_id, next);
+        assert!(statuses.record(
+            &DatabaseId::from("rig"),
+            report(next, 300).into_status(4).unwrap()
+        ));
+        assert_eq!(
+            statuses.get(&DatabaseId::from("rig")).unwrap().session_id,
+            next
+        );
         // Once the stored report is stale, an older clock is accepted.
         let late = report(Uuid::new_v4(), 10)
             .into_status(4 + MIN_FRESH_MS + 1)
             .unwrap();
-        assert!(statuses.record("rig", late));
-        assert!(statuses.get("other").is_none());
+        assert!(statuses.record(&DatabaseId::from("rig"), late));
+        assert!(statuses.get(&DatabaseId::from("other")).is_none());
     }
 }

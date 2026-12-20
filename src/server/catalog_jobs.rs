@@ -13,6 +13,7 @@ use crate::server::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::job_line::catalog::{CatalogJobs, CatalogWork};
+use psf_stacking::ids::DatabaseId;
 
 #[derive(Default)]
 pub struct CatalogJobRegistry {
@@ -57,7 +58,10 @@ impl CatalogJobRegistry {
     /// Pause `job` for the database `ctx`. Returns false when it was paused
     /// already.
     pub(crate) fn pause(&self, job: PausableJob, ctx: &DatabaseContext) -> bool {
-        fn pause<W: CatalogWork>(jobs: &CatalogJobs<W>, catalog: &str) -> bool {
+        fn pause<W: CatalogWork<Key = psf_guard_core::catalog::CatalogKey>>(
+            jobs: &CatalogJobs<W>,
+            catalog: &psf_guard_core::catalog::CatalogKey,
+        ) -> bool {
             jobs.job(catalog).pause()
         }
         let catalog = ctx.key();
@@ -88,7 +92,10 @@ impl CatalogJobRegistry {
 
     /// Whether `job` is paused for the database `ctx`.
     pub(crate) fn paused(&self, job: PausableJob, ctx: &DatabaseContext) -> bool {
-        fn paused<W: CatalogWork>(jobs: &CatalogJobs<W>, catalog: &str) -> bool {
+        fn paused<W: CatalogWork<Key = psf_guard_core::catalog::CatalogKey>>(
+            jobs: &CatalogJobs<W>,
+            catalog: &psf_guard_core::catalog::CatalogKey,
+        ) -> bool {
             jobs.existing(catalog).is_some_and(|job| job.is_paused())
         }
         let catalog = ctx.key();
@@ -124,7 +131,7 @@ pub async fn get_paused(
 pub async fn post_pause(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-    Path((_db_id, job)): Path<(String, PausableJob)>,
+    Path((_db_id, job)): Path<(DatabaseId, PausableJob)>,
 ) -> Json<ApiResponse<bool>> {
     Json(ApiResponse::success(state.jobs.catalogs.pause(job, &ctx)))
 }
@@ -134,7 +141,7 @@ pub async fn post_pause(
 pub async fn post_resume(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
-    Path((_db_id, job)): Path<(String, PausableJob)>,
+    Path((_db_id, job)): Path<(DatabaseId, PausableJob)>,
 ) -> Json<ApiResponse<bool>> {
     Json(ApiResponse::success(
         state.jobs.catalogs.resume(&state, job, &ctx),
@@ -191,20 +198,25 @@ mod tests {
     fn each_server_state_has_its_own_catalog_jobs() {
         let first = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
         let second = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
-        first.jobs.catalogs.calibration.health.job("catalog.sqlite");
+        first
+            .jobs
+            .catalogs
+            .calibration
+            .health
+            .job(&psf_guard_core::catalog::CatalogKey::of("catalog.sqlite"));
         assert!(first
             .jobs
             .catalogs
             .calibration
             .health
-            .existing("catalog.sqlite")
+            .existing(&psf_guard_core::catalog::CatalogKey::of("catalog.sqlite"))
             .is_some());
         assert!(second
             .jobs
             .catalogs
             .calibration
             .health
-            .existing("catalog.sqlite")
+            .existing(&psf_guard_core::catalog::CatalogKey::of("catalog.sqlite"))
             .is_none());
     }
 }

@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use crate::bundle::{seal, BundleTable, CatalogBundle, SyncOperation, WireValue, WireValueKind};
 
 use crate::sync_plugin::*;
+use psf_stacking::ids::DatabaseId;
 
 /// How an export treats rows on PSF Guard's waiting profile for the plugin
 /// asking: `None` when they go out as they are, else the profile to give
@@ -27,7 +28,7 @@ impl WaitingRows {
     pub fn for_export(
         headers: &HeaderMap,
         operation: SyncOperation,
-        catalog_id: &str,
+        catalog_id: &DatabaseId,
     ) -> Option<Self> {
         (operation != SyncOperation::PushGrades
             && !plugin_supports(headers, PLUGIN_WAITING_PROFILE_CAPABILITY))
@@ -38,7 +39,7 @@ impl WaitingRows {
     }
 
     /// Rewrite the bundle's waiting rows, and log what that did.
-    pub fn place(&self, bundle: &mut CatalogBundle, catalog_id: &str) -> anyhow::Result<()> {
+    pub fn place(&self, bundle: &mut CatalogBundle, catalog_id: &DatabaseId) -> anyhow::Result<()> {
         let plugin_version = &self.plugin_version;
         match place_waiting_rows(bundle, self.reported.as_deref())? {
             Placement::Placed(profile) => tracing::info!(

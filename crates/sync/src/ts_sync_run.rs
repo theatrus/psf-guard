@@ -20,6 +20,7 @@ use psf_guard_core::{
     db_registry::{DbEntry, DbRegistry},
     ts_sync_settings::Settings,
 };
+use psf_stacking::ids::DatabaseId;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -38,7 +39,7 @@ pub struct Job {
     pub waiting_for: Option<String>,
     pub started_at: i64,
     pub id: String,
-    pub catalog_id: Option<String>,
+    pub catalog_id: Option<DatabaseId>,
     pub name: String,
     pub running: bool,
     pub automatic: bool,
@@ -67,7 +68,7 @@ impl Manager {
     pub fn begin(
         &self,
         key: String,
-        catalog_id: Option<String>,
+        catalog_id: Option<DatabaseId>,
         name: String,
         automatic: bool,
     ) -> Option<Job> {
@@ -449,7 +450,7 @@ pub(crate) fn due(
 pub fn spawn<S: TsSyncHost>(state: Arc<S>) {
     // When each database's files were last seen, and when a sync was last
     // tried, across runs.
-    let observed: Arc<Mutex<HashMap<String, (Stamp, Instant)>>> = Arc::default();
+    let observed: Arc<Mutex<HashMap<DatabaseId, (Stamp, Instant)>>> = Arc::default();
     psf_guard_core::schedule::every(
         &state,
         "Target Scheduler sync",
@@ -470,7 +471,7 @@ pub fn spawn<S: TsSyncHost>(state: Arc<S>) {
 /// Queue a sync for each database whose Target Scheduler connection is due.
 fn queue_due_syncs<S: TsSyncHost>(
     state: &Arc<S>,
-    observed: &mut HashMap<String, (Stamp, Instant)>,
+    observed: &mut HashMap<DatabaseId, (Stamp, Instant)>,
 ) {
     let Some(path) = state.registry_path() else {
         return;
@@ -501,13 +502,13 @@ fn queue_due_syncs<S: TsSyncHost>(
             continue;
         }
         if let Some(job) = state.ts_sync_jobs().begin(
-            entry.id.clone(),
+            entry.id.to_string(),
             Some(entry.id.clone()),
             entry.name.clone(),
             true,
         ) {
             observed.insert(entry.id.clone(), (current, now));
-            let runner = entry.id.clone();
+            let runner = entry.id.to_string();
             queue_work(
                 state,
                 &runner,
@@ -603,6 +604,7 @@ pub struct Item {
 
 impl<S: TsSyncHost> CatalogWork for TsSyncWork<S> {
     type Host = S;
+    type Key = String;
     type Queue = Queue<S>;
     type Status = ();
     type Item = Item;
@@ -611,7 +613,7 @@ impl<S: TsSyncHost> CatalogWork for TsSyncWork<S> {
     /// what it is.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(_: &S, _: &str, queue: &mut Queue<S>, _: Instant) -> Step<Item> {
+    fn next(_: &S, _: &String, queue: &mut Queue<S>, _: Instant) -> Step<Item> {
         queue.current = None;
         match (queue.pending.take(), queue.runtime.clone()) {
             (Some(work), Some(runtime)) => {
@@ -624,7 +626,7 @@ impl<S: TsSyncHost> CatalogWork for TsSyncWork<S> {
 
     fn run(
         state: &Arc<S>,
-        _: &str,
+        _: &String,
         _: &CatalogJob<Self>,
         item: Item,
         _: &psf_stacking::concurrency::Stop,
@@ -716,7 +718,7 @@ fn run_sync<S: TsSyncHost>(
         },
     );
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let captures = synchronize(state, job_id, &entry.db_path, settings);
+        let captures = synchronize(state, &entry.id, &entry.db_path, settings);
         if captures
             .as_ref()
             .is_err_and(|e| e.is::<psf_guard_backup::sqlite_copy::Cancelled>())
@@ -725,7 +727,7 @@ fn run_sync<S: TsSyncHost>(
         }
         // Grade conflicts and capture errors do not revoke a separate,
         // already reviewed planning delivery.
-        current_settings(&**state, job_id, &entry.db_path, settings)?;
+        current_settings(&**state, &entry.id, &entry.db_path, settings)?;
         let planning = runtime.block_on(state.retry_ts_planning(&entry.id));
         if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job_id) {
             return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
@@ -745,17 +747,17 @@ fn run_sync<S: TsSyncHost>(
 /// removed or now joins another file or catalog.
 pub fn current_settings<S: TsSyncHost>(
     state: &S,
-    job: &str,
+    database: &DatabaseId,
     catalog: &str,
     settings: &Settings,
 ) -> Result<Settings> {
-    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job) {
+    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(database.as_str()) {
         return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
     }
     let entry = state
         .registry_path()
         .and_then(|p| DbRegistry::load_or_init(&p).ok())
-        .and_then(|r| r.find(job).cloned())
+        .and_then(|r| r.find(database).cloned())
         .context("The TS sync connection was removed while the job was running.")?;
     let current = entry
         .ts_sync
@@ -767,26 +769,31 @@ pub fn current_settings<S: TsSyncHost>(
 
 fn synchronize<S: TsSyncHost>(
     state: &Arc<S>,
-    job: &str,
+    database: &DatabaseId,
     catalog: &str,
     settings: &Settings,
 ) -> Result<()> {
     let temporary = tempfile::tempdir()?;
     let copied = temporary.path().join("source.sqlite");
-    snapshot(&**state, job, Path::new(&settings.source_path), &copied)?;
+    snapshot(
+        &**state,
+        database.as_str(),
+        Path::new(&settings.source_path),
+        &copied,
+    )?;
     state
         .ts_sync_jobs()
-        .update(job, |j| j.stage = "syncing".into());
+        .update(database.as_str(), |j| j.stage = "syncing".into());
     let snapshot = Connection::open_with_flags(copied, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut local = psf_guard_core::scheduler_connection::open_scheduler_connection(catalog)?;
-    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job) {
+    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(database.as_str()) {
         return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
     }
     let _sync_guard = state.transfer_apply_lock().blocking_lock();
-    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(job) {
+    if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(database.as_str()) {
         return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
     }
-    let current = current_settings(&**state, job, catalog, settings)?;
+    let current = current_settings(&**state, database, catalog, settings)?;
     let writer = if current.writeback {
         Some(
             psf_guard_core::scheduler_connection::open_scheduler_connection_with_flags(
@@ -810,9 +817,9 @@ fn synchronize<S: TsSyncHost>(
     let runtime = state.runtime();
     let deletions = match (&runtime, carries_deletions) {
         (Some(runtime), true) => runtime
-            .block_on(state.deletion_rules(Some(job)))
+            .block_on(state.deletion_rules(Some(database)))
             .unwrap_or_else(|error| {
-                tracing::warn!(db = %job, "TS sync could not read Planning; holding project deletions: {}", error.message());
+                tracing::warn!(db = %database, "TS sync could not read Planning; holding project deletions: {}", error.message());
                 crate::commands::sync::SourceDeletionRules {
                     held: Some("Planning could not be read to check for collaborations; a later sync tries again".into()),
                     ..Default::default()
@@ -831,14 +838,14 @@ fn synchronize<S: TsSyncHost>(
     if !report.deleted_project_guids.is_empty()
         && let Some(runtime) = &runtime
     {
-        runtime.block_on(state.forget_synced_deletions(job, &report.deleted_project_guids));
+        runtime.block_on(state.forget_synced_deletions(database, &report.deleted_project_guids));
     }
-    if let Some(context) = state.sync_catalog(job) {
+    if let Some(context) = state.sync_catalog(database) {
         context.register_remote_image_arrivals(&report.arrivals);
         context.ensure_cache_available();
         if report.inserted > 0 || report.updated > 0 {
-            state.note_synced_arrival(job);
-            state.refresh_stacks_after_sync(job);
+            state.note_synced_arrival(database);
+            state.refresh_stacks_after_sync(database);
             state.queue_flat_measuring(
                 &context.catalog().key(),
                 psf_stacking::calibration::flat_groups::job::Scope::everything(),
@@ -848,7 +855,7 @@ fn synchronize<S: TsSyncHost>(
     let conflicts = report.conflicts;
     state
         .ts_sync_jobs()
-        .update(job, |j| j.report = Some(report));
+        .update(database.as_str(), |j| j.report = Some(report));
     if let Some(error) = write_error {
         anyhow::bail!("Captures were imported, but the TS file could not be opened for grade writeback: {error}");
     }

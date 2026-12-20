@@ -8,6 +8,7 @@ use super::queue::ColorStop;
 use super::tools::ColorStep;
 use super::*;
 use crate::host::StackHost;
+use psf_stacking::ids::DatabaseId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "StackColorStars")]
@@ -522,7 +523,7 @@ pub(super) fn separation_artifacts_exist(
 }
 
 fn separation_result(
-    database_id: &str,
+    database_id: &DatabaseId,
     chain: &[String],
     config: &super::super::rc_astro::RcAstroProcessing,
     result: super::super::rc_astro::StackRcAstroResult,
@@ -1093,7 +1094,7 @@ mod tests {
             });
             ids.insert(
                 color_job_id(&ColorJobIdentity {
-                    database_id: "db",
+                    database_id: &DatabaseId::from("db"),
                     project_id: ProjectId(1),
                     request: &request,
                     label: "SHO",
@@ -1138,7 +1139,7 @@ mod tests {
         .map(|choice| {
             request.stars = choice;
             color_job_id(&ColorJobIdentity {
-                database_id: "db",
+                database_id: &DatabaseId::from("db"),
                 project_id: ProjectId(1),
                 request: &request,
                 label: "SHO",
@@ -1388,8 +1389,15 @@ mod tests {
         .unwrap();
         let (nebula, rgb, schemas) = resolved.unwrap();
         assert_eq!(nebula, rgb);
-        let default_key =
-            rc_astro_chain_ids("db", "linear", "first", &nebula, &schemas, None).unwrap();
+        let default_key = rc_astro_chain_ids(
+            &DatabaseId::from("db"),
+            "linear",
+            "first",
+            &nebula,
+            &schemas,
+            None,
+        )
+        .unwrap();
         let explicit: RcAstroProcessing = serde_json::from_value(serde_json::json!({"steps":[{"tool":"sxt","parameters":{"overlap":0.2,"stars":true,"unscreen":false}}]})).unwrap();
         assert_eq!(
             separation_config(Some(&explicit), &schemas).unwrap(),
@@ -1423,11 +1431,27 @@ mod tests {
             resolve(&Workers::default(), &target(true, true), &mut request).unwrap();
         let (nebula, rgb, _) = resolved.unwrap();
         assert_ne!(
-            rc_astro_chain_ids("db", "linear", "first", &nebula, &schemas, None).unwrap(),
+            rc_astro_chain_ids(
+                &DatabaseId::from("db"),
+                "linear",
+                "first",
+                &nebula,
+                &schemas,
+                None
+            )
+            .unwrap(),
             default_key
         );
         assert_eq!(
-            rc_astro_chain_ids("db", "linear", "first", &rgb, &schemas, None).unwrap(),
+            rc_astro_chain_ids(
+                &DatabaseId::from("db"),
+                "linear",
+                "first",
+                &rgb,
+                &schemas,
+                None
+            )
+            .unwrap(),
             default_key
         );
     }
@@ -1464,7 +1488,7 @@ mod tests {
             super::super::super::rc_astro::schemas_for(&Workers::default(), &preparation_config)
                 .unwrap();
         let preparation_chain = super::super::super::rc_astro::rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             "rgb-prepare",
             "first",
             &preparation_config,
@@ -1480,11 +1504,21 @@ mod tests {
                 chain: preparation_chain,
             }),
             nebula_chain: super::super::super::rc_astro::rc_astro_chain_ids(
-                "db", "nebula", "first", &config, &schemas, None,
+                &DatabaseId::from("db"),
+                "nebula",
+                "first",
+                &config,
+                &schemas,
+                None,
             )
             .unwrap(),
             rgb_chain: super::super::super::rc_astro::rc_astro_chain_ids(
-                "db", "rgb", "first", &config, &schemas, None,
+                &DatabaseId::from("db"),
+                "rgb",
+                "first",
+                &config,
+                &schemas,
+                None,
             )
             .unwrap(),
             config,
@@ -1679,7 +1713,7 @@ mod tests {
             seiza_stacking::ExternalParameterValue::Float(0.3),
         );
         tuned.rgb_chain = super::super::super::rc_astro::rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             "rgb",
             "first",
             &rgb_config,
@@ -1711,7 +1745,7 @@ mod tests {
             seiza_stacking::ExternalParameterValue::Float(0.25),
         );
         tuned.nebula_chain = super::super::super::rc_astro::rc_astro_chain_ids(
-            "db",
+            &DatabaseId::from("db"),
             "nebula",
             "first",
             &tuned.config,

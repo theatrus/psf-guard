@@ -82,6 +82,7 @@ use psf_guard_api::error::AppError;
 // Shared with PSF Studio.
 use calibrate::RGB_ROLES;
 use inputs::cached_color_inputs;
+use psf_stacking::ids::DatabaseId;
 pub use psf_studio_core::color::{StackBackgroundExtraction, StackColorRole};
 
 const STACK_COLOR_CACHE_VERSION: u32 = 18;
@@ -523,7 +524,7 @@ pub struct StackColorJob {
     #[serde(default)]
     pub automatic: bool,
     pub job_id: String,
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     pub target_id: StackTarget,
     pub target_name: String,
@@ -679,7 +680,7 @@ pub struct StackColorTargetAvailability {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct LatestStackColorPreviews {
     schema_version: u32,
-    database_id: String,
+    database_id: DatabaseId,
     project_id: ProjectId,
     updated_unix_seconds: i64,
     pub(crate) jobs: Vec<StackColorJob>,
@@ -728,7 +729,7 @@ fn stars_removed_from_rgb(resolved: &BTreeMap<StackColorRole, StackColorRcAstroR
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct StackColorCatalog {
     pub schema_version: u32,
-    pub database_id: String,
+    pub database_id: DatabaseId,
     pub project_id: ProjectId,
     pub targets: Vec<StackColorTargetAvailability>,
     pub jobs: Vec<StackColorJob>,

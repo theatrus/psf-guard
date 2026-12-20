@@ -31,6 +31,7 @@ use psf_guard_import::remote_upload_response::{
     RemoteCalibrationResolution, RemoteImageResolution, RemoteImageUploadResponse,
 };
 use psf_stacking::calibration::{self, CalibrationKind};
+use psf_stacking::ids::DatabaseId;
 use std::sync::Arc;
 
 /// How long an upload waits for another import into the same database.
@@ -120,7 +121,7 @@ enum Caller {
 /// Log an upload with a valid credential, so the Live page can show it.
 fn record_upload<S: RemoteUploadHost>(
     state: &S,
-    catalog_id: &str,
+    catalog_id: &DatabaseId,
     action: crate::remote_audit::AuditAction,
     result: &Result<Json<ApiResponse<RemoteImageUploadResponse>>, AppError>,
 ) {
@@ -159,7 +160,7 @@ fn record_upload<S: RemoteUploadHost>(
         }
     };
     state.remote_audit().record(
-        catalog_id,
+        catalog_id.as_str(),
         action,
         outcome,
         AuditRecord {
@@ -441,7 +442,7 @@ struct UploadDirectoryLayout {
 /// are written to and how they are laid out there, the database's image
 /// folders, and whether a calibrated copy is paired with its raw frame.
 struct UploadDestination<'a> {
-    database_id: &'a str,
+    database_id: &'a DatabaseId,
     database_path: &'a str,
     upload_dir: &'a Path,
     registered_roots: &'a [PathBuf],
@@ -727,7 +728,7 @@ fn publish_and_import(
     };
     Ok(PublishedRemoteImage {
         response: RemoteImageUploadResponse {
-            database_id: database_id.to_string(),
+            database_id: database_id.clone(),
             filename,
             bytes,
             sha256,
@@ -2217,7 +2218,10 @@ fn sha256_file(path: &Path) -> Result<String, AppError> {
     Ok(encode_digest(hasher.finalize()))
 }
 
-fn require_database_identity(headers: &HeaderMap, database_id: &str) -> Result<(), AppError> {
+fn require_database_identity(
+    headers: &HeaderMap,
+    database_id: &DatabaseId,
+) -> Result<(), AppError> {
     let echoed = headers
         .get(DATABASE_ID_HEADER)
         .and_then(|value| value.to_str().ok())

@@ -23,6 +23,7 @@ use psf_guard_director_meta::{
     activation::Activation, catalog::SourceProject, framing::FramingDraft, plan::PlanDraft,
     profile::RigProfile, MAX_PLANS,
 };
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use std::{
@@ -54,7 +55,7 @@ struct TargetProgress {
 #[derive(Serialize, ts_rs::TS)]
 #[ts(rename = "DirectorPlanLink")]
 struct PlanLink {
-    catalog_slug: String,
+    catalog_slug: DatabaseId,
     catalog_name: String,
     rig: NamedIdentity,
     source_project_guid: Uuid,

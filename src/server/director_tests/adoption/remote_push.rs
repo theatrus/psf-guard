@@ -6,6 +6,7 @@ use super::*;
 use axum::routing::{get, post};
 use psf_guard_core::db_registry::{DbEntry, DbRegistry, PeerEntry, RemoteImageUploadConfig};
 use psf_guard_sync::remote_sync;
+use psf_stacking::ids::DatabaseId;
 
 const TOKEN: &str = "observatory-key-long-enough-to-pass";
 
@@ -451,7 +452,7 @@ async fn a_resend_runs_once_per_peer_and_only_where_rig_databases_may_be_written
         .unwrap()
         .await
         .unwrap();
-    assert_eq!(tried, vec![("rig".to_string(), false)]);
+    assert_eq!(tried, vec![("rig".into(), false)]);
     let record = last(&a).await;
     assert_eq!(record["pushes"][0]["applied"], false);
     assert!(record["pushes"][0]["attempted_at_ms"].as_u64().unwrap() >= before);
@@ -584,7 +585,7 @@ async fn a_peer_pull_deletes_only_what_its_preview_listed() {
         async move {
             psf_guard_sync::peers::sync_with_peer(
                 axum::extract::State(state),
-                axum::extract::Path("rig".to_string()),
+                axum::extract::Path(DatabaseId::from("rig")),
                 axum::Json(serde_json::from_value(body).unwrap()),
             )
             .await

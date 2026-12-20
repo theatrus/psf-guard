@@ -4,6 +4,7 @@
 use super::*;
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ProjectId;
 
 /// Cross-database view of stack builds still in flight. The manager is
@@ -69,7 +70,7 @@ pub fn stack_activity<S: StackHost>(state: &Arc<S>, planning: RefreshPlanning) -
 /// to start at the scheduler's next look.
 pub(super) fn automatic_work_waits_for<S: StackHost>(
     state: &S,
-    database_id: &str,
+    database_id: &DatabaseId,
     reapply: bool,
 ) -> Option<String> {
     let manager = state.stack_previews();
@@ -185,7 +186,7 @@ pub(super) fn name_scheduled<S: StackHost>(
     // Soonest first: a later refresh whose channels an earlier one of the
     // same database already restacks would find nothing left, so it is not
     // listed either.
-    let mut claimed: HashSet<(String, String)> = HashSet::new();
+    let mut claimed: HashSet<(DatabaseId, String)> = HashSet::new();
     scheduled
         .into_iter()
         .filter_map(|refresh| {
@@ -238,7 +239,7 @@ pub(super) fn name_scheduled<S: StackHost>(
             ScheduledRefreshView {
                 database_name: ctx
                     .map(|ctx| ctx.catalog().name.clone())
-                    .unwrap_or_else(|| refresh.database_id.clone()),
+                    .unwrap_or_else(|| refresh.database_id.to_string()),
                 database_id: refresh.database_id,
                 project_id: refresh.project_id,
                 project_name,
@@ -254,7 +255,7 @@ pub(super) fn name_scheduled<S: StackHost>(
 
 #[derive(Debug, Deserialize)]
 pub struct ScheduledRefreshRequest {
-    pub database_id: String,
+    pub database_id: DatabaseId,
     #[serde(default)]
     pub project_id: Option<ProjectId>,
 }
