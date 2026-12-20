@@ -492,17 +492,18 @@ pub fn plan_export_in(
 ) -> Result<ExportPlan> {
     let (rows, nights, mut matcher) = access.read_step(|conn| {
         let db = Database::new(conn);
-        let mut rows = db
-            .query_images(
-                Some(GradingStatus::Accepted),
-                options.project_filter.as_deref(),
-                options.target_filter.as_deref(),
-                None,
-            )
-            .context("querying accepted images")?;
+        let mut rows = psf_stacking::db::images::query(
+            &db,
+            Some(GradingStatus::Accepted),
+            options.project_filter.as_deref(),
+            options.target_filter.as_deref(),
+            None,
+        )
+        .context("querying accepted images")?;
         if options.include_pending {
             rows.extend(
-                db.query_images(
+                psf_stacking::db::images::query(
+                    &db,
                     Some(GradingStatus::Pending),
                     options.project_filter.as_deref(),
                     options.target_filter.as_deref(),

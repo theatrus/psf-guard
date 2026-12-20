@@ -149,9 +149,15 @@ pub fn project_calibration_gaps(
     nights_view: Option<LightNightSplit>,
 ) -> Result<ProjectCalibrationGaps> {
     let (rows, light_nights, judge) = access.read_step(|conn| {
-        let rows = crate::db::Database::new(conn)
-            .query_images_scoped(None, Some(project_id), None, None, 0)
-            .context("querying project lights")?;
+        let rows = crate::db::images::query_scoped(
+            &crate::db::Database::new(conn),
+            None,
+            Some(project_id),
+            None,
+            None,
+            0,
+        )
+        .context("querying project lights")?;
         let nights = Nights::load(conn);
         // Lights are named by the night Images groups them in: their
         // profile's rig's local noon.
@@ -770,9 +776,15 @@ pub fn project_calibration_report(
     // its profile); calibration frames their own rig's. The catalog is read
     // in short steps between the header reads.
     let (rows, rig_nights, light_nights, library) = access.read_step(|conn| {
-        let rows = crate::db::Database::new(conn)
-            .query_images_scoped(None, Some(project_id), None, None, 0)
-            .context("querying project lights")?;
+        let rows = crate::db::images::query_scoped(
+            &crate::db::Database::new(conn),
+            None,
+            Some(project_id),
+            None,
+            None,
+            0,
+        )
+        .context("querying project lights")?;
         let rig_nights = Nights::load(conn);
         let light_nights = LightNights::from_nights(conn, &rig_nights, nights_view);
         // The library is read once, not once a night and filter.

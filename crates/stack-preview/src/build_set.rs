@@ -1182,9 +1182,8 @@ pub(super) fn prepare_whole(
             } else {
                 None
             };
-            let images = db
-                .get_images_by_project_id(project_id)
-                .map_err(AppError::db)?;
+            let images =
+                psf_stacking::db::images::by_project(&db, project_id).map_err(AppError::db)?;
             if images.is_empty() {
                 return Err(AppError::BadRequest(format!(
                     "Project {project_id} has no images"

@@ -827,9 +827,15 @@ pub fn project_lights(
     directory_tree: &crate::directory_tree::DirectoryTree,
     nights: &super::LightNights,
 ) -> Result<(Vec<ProjectLight>, usize)> {
-    let rows = crate::db::Database::new(conn)
-        .query_images_scoped(None, Some(project_id), None, None, 0)
-        .context("querying project lights")?;
+    let rows = crate::db::images::query_scoped(
+        &crate::db::Database::new(conn),
+        None,
+        Some(project_id),
+        None,
+        None,
+        0,
+    )
+    .context("querying project lights")?;
     let mut lights = Vec::new();
     let mut missing = 0;
     for (image, _project, _target) in rows {

@@ -81,8 +81,7 @@ fn setup() -> (
     state.add_file_catalog(Arc::clone(&ctx));
     let image = {
         let connection = ctx.catalog.writer();
-        Database::new(&connection)
-            .get_images_by_ids(&[IMAGE_ID])
+        psf_stacking::db::images::by_ids(&Database::new(&connection), &[IMAGE_ID])
             .unwrap()
             .pop()
             .unwrap()

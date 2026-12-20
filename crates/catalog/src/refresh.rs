@@ -305,8 +305,7 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
     let projects = c
         .catalog()
         .read(|conn| {
-            psf_stacking::db::Database::new(conn)
-                .get_projects_with_images()
+            psf_stacking::db::projects::with_images(&psf_stacking::db::Database::new(conn))
                 .map_err(|e| anyhow::anyhow!("Failed to get projects: {}", e))
         })
         .await?;
@@ -347,11 +346,13 @@ pub async fn refresh_file_caches<C: CatalogRefresh + ?Sized>(
         let images = c
             .catalog()
             .read(move |conn| {
-                psf_stacking::db::Database::new(conn)
-                    .get_images_by_project_id(project_id)
-                    .map_err(|e| {
-                        anyhow::anyhow!("Failed to get images for project {}: {}", project_id, e)
-                    })
+                psf_stacking::db::images::by_project(
+                    &psf_stacking::db::Database::new(conn),
+                    project_id,
+                )
+                .map_err(|e| {
+                    anyhow::anyhow!("Failed to get images for project {}: {}", project_id, e)
+                })
             })
             .await?;
         if let Some(latest) = images

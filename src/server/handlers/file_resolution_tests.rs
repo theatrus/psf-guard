@@ -284,9 +284,11 @@ fn remapped_upload_cannot_commit_stale_star_metadata() {
                 [old_path.to_string_lossy().as_ref()],
             )
             .unwrap();
-        let images = psf_stacking::db::Database::new(&connection)
-            .get_images_by_ids(&[ImageId(42)])
-            .unwrap();
+        let images = psf_stacking::db::images::by_ids(
+            &psf_stacking::db::Database::new(&connection),
+            &[ImageId(42)],
+        )
+        .unwrap();
         psf_guard_frames::remote_mappings::mapped_light_sources(
             &connection,
             &ctx.image_dir_paths,

@@ -217,9 +217,10 @@ pub async fn post_generation_status<H: PreviewHost>(
         ctx.catalog()
             .read(move |conn| {
                 let db = Database::new(conn);
-                let images = db.get_images_by_ids(&ids).map_err(AppError::db)?;
+                let images = psf_stacking::db::images::by_ids(&db, &ids).map_err(AppError::db)?;
                 let target_ids: Vec<TargetId> = images.iter().map(|i| i.target_id).collect();
-                let targets = db.get_targets_by_ids(&target_ids).map_err(AppError::db)?;
+                let targets =
+                    psf_stacking::db::targets::by_ids(&db, &target_ids).map_err(AppError::db)?;
                 let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
                     conn,
                     &image_dirs,

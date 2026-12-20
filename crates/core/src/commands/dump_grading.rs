@@ -29,7 +29,8 @@ pub fn dump_grading_results(
         None
     };
 
-    let results = db.query_images(
+    let results = psf_stacking::db::images::query(
+        &db,
         status,
         project_filter.as_deref(),
         target_filter.as_deref(),

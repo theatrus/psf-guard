@@ -426,8 +426,7 @@ fn check_frames(
     let db = Database::new(conn);
     let mut alerts = Vec::new();
     for (project_id, targets) in targets_by_project {
-        let images: Vec<_> = db
-            .get_images_by_project_id(project_id)?
+        let images: Vec<_> = psf_stacking::db::images::by_project(&db, project_id)?
             .into_iter()
             .filter(|(image, _, _)| targets.contains(&image.target_id))
             .collect();

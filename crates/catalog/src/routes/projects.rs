@@ -135,7 +135,7 @@ pub async fn update_target_route<H: crate::host::CatalogHost>(
     let edit = move |conn: &rusqlite::Connection| -> Result<(), AppError> {
         let db = Database::new(conn);
         if let Some(name) = &name
-            && !db.rename_target(target_id, name).map_err(AppError::db)?
+            && !psf_stacking::db::targets::rename(&db, target_id, name).map_err(AppError::db)?
         {
             return Err(AppError::BadRequest(format!(
                 "target {} not found",
@@ -218,8 +218,7 @@ pub async fn merge_project_route<H: crate::host::CatalogHost>(
     let (targets_moved, images_moved) = ctx
         .catalog()
         .write(move |conn| {
-            Database::new(conn)
-                .merge_projects(project_id, req.into_project_id)
+            psf_stacking::db::projects::merge(&Database::new(conn), project_id, req.into_project_id)
                 .map_err(|e| AppError::BadRequest(e.to_string()))
         })
         .await?;
@@ -285,8 +284,8 @@ pub async fn list_projects(
         .read(move |conn| {
             let db = Database::new(conn);
             Ok::<_, AppError>((
-                db.get_projects_for_navigation().map_err(AppError::db)?,
-                db.ambiguous_project_names().map_err(AppError::db)?,
+                psf_stacking::db::projects::for_navigation(&db).map_err(AppError::db)?,
+                psf_stacking::db::projects::ambiguous_names(&db).map_err(AppError::db)?,
             ))
         })
         .await?;
@@ -371,7 +370,7 @@ pub async fn list_targets(
         .read(move |conn| {
             let db = Database::new(conn);
 
-            db.get_targets_with_images(project_id).map_err(AppError::db)
+            psf_stacking::db::targets::with_images(&db, project_id).map_err(AppError::db)
         })
         .await?;
 
@@ -423,7 +422,7 @@ pub async fn list_all_targets(
         .catalog()
         .read(move |conn| {
             let db = Database::new(conn);
-            db.get_target_navigation().map_err(AppError::db)
+            psf_stacking::db::targets::navigation(&db).map_err(AppError::db)
         })
         .await?;
 

@@ -25,14 +25,16 @@ pub fn filter_rejected_files(
 
     // Get images - if statistical analysis enabled, get all; otherwise just rejected
     let all_images = if perform_statistical {
-        db.query_images(
+        psf_stacking::db::images::query(
+            &db,
             None, // Get all statuses for statistical analysis
             project_filter.as_deref(),
             target_filter.as_deref(),
             None,
         )?
     } else {
-        db.query_images(
+        psf_stacking::db::images::query(
+            &db,
             Some(GradingStatus::Rejected),
             project_filter.as_deref(),
             target_filter.as_deref(),

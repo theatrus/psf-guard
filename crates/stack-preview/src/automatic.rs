@@ -1135,8 +1135,7 @@ fn plan_refresh_mode(
         return Ok(None);
     }
     let (images, exposure_groups) = ctx.catalog().read_blocking(|conn| {
-        let images = Database::new(conn)
-            .get_images_by_project_id(project_id)
+        let images = psf_stacking::db::images::by_project(&Database::new(conn), project_id)
             .map_err(AppError::db)?;
         let groups = ctx.exposure_groups(conn, project_id, mosaic)?;
         Ok::<_, AppError>((images, groups))

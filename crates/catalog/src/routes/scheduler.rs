@@ -698,19 +698,19 @@ pub fn update_target_fields(
     if req.rotation.is_some_and(|value| !value.is_finite()) {
         return Err(AppError::BadRequest("rotation must be finite".into()));
     }
-    let changed = db
-        .update_target_scheduler_fields(
-            target_id,
-            &psf_stacking::db::TargetSchedulerFields {
-                active: req.active,
-                ra_hours: req.ra_hours,
-                dec_degrees: req.dec_degrees,
-                epoch_code: req.epoch_code,
-                rotation: req.rotation,
-                roi: req.roi,
-            },
-        )
-        .map_err(AppError::db)?;
+    let changed = psf_stacking::db::targets::update_scheduler_fields(
+        db,
+        target_id,
+        &psf_stacking::db::TargetSchedulerFields {
+            active: req.active,
+            ra_hours: req.ra_hours,
+            dec_degrees: req.dec_degrees,
+            epoch_code: req.epoch_code,
+            rotation: req.rotation,
+            roi: req.roi,
+        },
+    )
+    .map_err(AppError::db)?;
     if !changed {
         return Err(AppError::BadRequest(format!(
             "target {target_id} not found"

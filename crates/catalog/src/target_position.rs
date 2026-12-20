@@ -331,12 +331,18 @@ pub fn read_rows(
     let Some((name, stored)) = stored_target(conn, target_id).map_err(AppError::db)? else {
         return Ok(None);
     };
-    let images: Vec<_> = Database::new(conn)
-        .query_images_scoped(None, None, Some(target_id), None, 0)
-        .map_err(AppError::db)?
-        .into_iter()
-        .map(|(image, _, _)| image)
-        .collect();
+    let images: Vec<_> = psf_stacking::db::images::query_scoped(
+        &Database::new(conn),
+        None,
+        None,
+        Some(target_id),
+        None,
+        0,
+    )
+    .map_err(AppError::db)?
+    .into_iter()
+    .map(|(image, _, _)| image)
+    .collect();
     let mapped =
         psf_guard_frames::remote_mappings::mapped_light_sources(conn, image_roots, &images)?;
     Ok(Some(TargetRows {

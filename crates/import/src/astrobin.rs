@@ -647,9 +647,15 @@ pub fn export(
     let (filter_entries, rows, boundary, judge, library) = access.read_step(|conn| {
         let filter_entries =
             load_filter_entries(conn).context("reading the catalog's filter map")?;
-        let rows = psf_stacking::db::Database::new(conn)
-            .query_images_scoped(None, request.project_id, request.target_id, None, 0)
-            .context("querying lights")?;
+        let rows = psf_stacking::db::images::query_scoped(
+            &psf_stacking::db::Database::new(conn),
+            None,
+            request.project_id,
+            request.target_id,
+            None,
+            0,
+        )
+        .context("querying lights")?;
         // Nights split where the whole catalog is quiet, as the Sky view's
         // do, so one target's rows agree with every other's.
         let boundary = catalog_night_boundary(conn).context("reading capture times")?;

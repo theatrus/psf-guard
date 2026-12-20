@@ -43,7 +43,8 @@ pub async fn get_images(
         .read(move |ctx, conn| {
             let db = Database::new(conn);
 
-            let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
+            let ambiguous_names =
+                psf_stacking::db::projects::ambiguous_names(&db).map_err(AppError::db)?;
 
             // Convert status string to GradingStatus enum
             let status_filter = params.status.as_ref().and_then(|s| match s.as_str() {
@@ -62,29 +63,29 @@ pub async fn get_images(
                 .filter(|name| !name.is_empty());
             let images = match filter_name {
                 // The scoped query cannot filter by filter name, so page after it.
-                Some(wanted) => db
-                    .query_images_scoped(
-                        status_filter,
-                        params.project_id,
-                        params.target_id,
-                        None,
-                        0,
-                    )
-                    .map_err(AppError::db)?
-                    .into_iter()
-                    .filter(|(image, _, _)| image.filter_name.eq_ignore_ascii_case(wanted))
-                    .skip(offset)
-                    .take(limit)
-                    .collect(),
-                None => db
-                    .query_images_scoped(
-                        status_filter,
-                        params.project_id,
-                        params.target_id,
-                        Some(limit),
-                        offset,
-                    )
-                    .map_err(AppError::db)?,
+                Some(wanted) => psf_stacking::db::images::query_scoped(
+                    &db,
+                    status_filter,
+                    params.project_id,
+                    params.target_id,
+                    None,
+                    0,
+                )
+                .map_err(AppError::db)?
+                .into_iter()
+                .filter(|(image, _, _)| image.filter_name.eq_ignore_ascii_case(wanted))
+                .skip(offset)
+                .take(limit)
+                .collect(),
+                None => psf_stacking::db::images::query_scoped(
+                    &db,
+                    status_filter,
+                    params.project_id,
+                    params.target_id,
+                    Some(limit),
+                    offset,
+                )
+                .map_err(AppError::db)?,
             };
 
             let mut exposure_groups = std::collections::HashMap::new();
@@ -250,16 +251,24 @@ pub async fn get_image(
         .read(move |ctx, conn| {
             let db = Database::new(conn);
 
-            let ambiguous_names = db.ambiguous_project_names().map_err(AppError::db)?;
+            let ambiguous_names =
+                psf_stacking::db::projects::ambiguous_names(&db).map_err(AppError::db)?;
 
-            let images = db.get_images_by_ids(&[image_id]).map_err(AppError::db)?;
+            let images =
+                psf_stacking::db::images::by_ids(&db, &[image_id]).map_err(AppError::db)?;
 
             let image = images.into_iter().next().ok_or(AppError::NotFound)?;
 
             // Get project and target names
-            let scoped_images = db
-                .query_images_scoped(None, Some(image.project_id), Some(image.target_id), None, 0)
-                .map_err(AppError::db)?;
+            let scoped_images = psf_stacking::db::images::query_scoped(
+                &db,
+                None,
+                Some(image.project_id),
+                Some(image.target_id),
+                None,
+                0,
+            )
+            .map_err(AppError::db)?;
 
             let (_, proj_name, target_name) = scoped_images
                 .into_iter()
@@ -504,7 +513,7 @@ pub async fn update_image_grade<H: GradingHost>(
             _ => return Err(AppError::BadRequest("Invalid status".to_string())),
         };
 
-        db.update_grading_status(image_id, status, request.reason.as_deref())
+        psf_stacking::db::grades::set(&db, image_id, status, request.reason.as_deref())
             .map_err(AppError::db)?;
         note_grade_changes(&state, ctx, &db, &[image_id]);
 
@@ -526,13 +535,14 @@ fn note_grade_changes<H: GradingHost>(
     // pass works out only the projects whose key changed, and accepting a
     // light changes none.
     psf_guard_calibration::health::request(state, &ctx.catalog().key());
-    let projects: std::collections::HashSet<ProjectId> = match db.get_images_by_ids(image_ids) {
-        Ok(images) => images.into_iter().map(|image| image.project_id).collect(),
-        Err(error) => {
-            tracing::warn!("could not find the projects of regraded images: {error}");
-            return;
-        }
-    };
+    let projects: std::collections::HashSet<ProjectId> =
+        match psf_stacking::db::images::by_ids(db, image_ids) {
+            Ok(images) => images.into_iter().map(|image| image.project_id).collect(),
+            Err(error) => {
+                tracing::warn!("could not find the projects of regraded images: {error}");
+                return;
+            }
+        };
     state.auto_stacks().touch_projects(
         &ctx.catalog().id,
         projects,
@@ -621,7 +631,7 @@ fn write_grades<H: GradingHost>(
     let ids: Vec<ImageId> = updates.iter().map(|(id, _, _)| *id).collect();
     let mut previous = Vec::with_capacity(ids.len());
     for chunk in ids.chunks(500) {
-        for image in db.get_images_by_ids(chunk).map_err(AppError::db)? {
+        for image in psf_stacking::db::images::by_ids(&db, chunk).map_err(AppError::db)? {
             previous.push(BatchGradeEntry {
                 image_id: image.id,
                 status: grading_status_label(image.grading_status).to_string(),
@@ -630,8 +640,7 @@ fn write_grades<H: GradingHost>(
         }
     }
 
-    db.batch_update_grading_status(updates)
-        .map_err(AppError::db)?;
+    psf_stacking::db::grades::set_many(&db, updates).map_err(AppError::db)?;
     let changed: Vec<ImageId> = previous.iter().map(|entry| entry.image_id).collect();
     note_grade_changes(state, ctx, &db, &changed);
 

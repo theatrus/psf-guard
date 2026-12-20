@@ -217,43 +217,43 @@ pub fn scan_target<H: CatalogHost>(
     // absolute grading, though the solver may still use FITS hints.
     // One target's rows, read on the runner thread; the request that queued
     // the scan does not wait for them.
-    let (candidates, mapped_sources) =
-        ctx.catalog().read_blocking(|conn| {
-            let db = Database::new(conn);
+    let (candidates, mapped_sources) = ctx.catalog().read_blocking(|conn| {
+        let db = Database::new(conn);
 
-            let targets = db
-                .get_targets_by_ids(&[req.target_id])
-                .map_err(AppError::db)?;
-            let target = targets.into_iter().next().ok_or_else(|| {
-                AppError::BadRequest(format!("Target {} not found", req.target_id))
-            })?;
-            let target_name = target.name.clone();
+        let targets =
+            psf_stacking::db::targets::by_ids(&db, &[req.target_id]).map_err(AppError::db)?;
+        let target = targets
+            .into_iter()
+            .next()
+            .ok_or_else(|| AppError::BadRequest(format!("Target {} not found", req.target_id)))?;
+        let target_name = target.name.clone();
 
-            let all_images = db
-                .query_images_scoped(None, None, Some(req.target_id), None, 0)
+        let all_images =
+            psf_stacking::db::images::query_scoped(&db, None, None, Some(req.target_id), None, 0)
                 .map_err(AppError::db)?;
 
-            let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(conn)
+        let mut resolver = psf_guard_quality::acquisition_context::FramingResolver::new(conn)
+            .map_err(AppError::db)?;
+        let mut candidates = Vec::new();
+        for (img, _, _) in all_images.into_iter().filter(|(img, _, _)| {
+            img.target_id == req.target_id
+                && req
+                    .filter_name
+                    .as_ref()
+                    .is_none_or(|f| psf_stacking::utils::filter_names_match(&img.filter_name, f))
+        }) {
+            let expected = resolver
+                .expected_for_grading(conn, &img)
                 .map_err(AppError::db)?;
-            let mut candidates = Vec::new();
-            for (img, _, _) in all_images.into_iter().filter(|(img, _, _)| {
-                img.target_id == req.target_id
-                    && req.filter_name.as_ref().is_none_or(|f| {
-                        psf_stacking::utils::filter_names_match(&img.filter_name, f)
-                    })
-            }) {
-                let expected = resolver
-                    .expected_for_grading(conn, &img)
-                    .map_err(AppError::db)?;
-                candidates.push((img, target_name.clone(), expected));
-            }
-            let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
-                conn,
-                &ctx.catalog().image_dir_paths,
-                candidates.iter().map(|(image, _, _)| image),
-            )?;
-            Ok::<_, AppError>((candidates, mapped_sources))
-        })?;
+            candidates.push((img, target_name.clone(), expected));
+        }
+        let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
+            conn,
+            &ctx.catalog().image_dir_paths,
+            candidates.iter().map(|(image, _, _)| image),
+        )?;
+        Ok::<_, AppError>((candidates, mapped_sources))
+    })?;
 
     // Keep the union of spatial, astrometry, and satellite work. One side may
     // already be cached while another still needs computation.
@@ -784,7 +784,8 @@ pub fn fill_missing_star_metadata(
                 .iter()
                 .map(|(image_id, _, _, _)| *image_id)
                 .collect::<Vec<_>>();
-            let images = Database::new(&transaction).get_images_by_ids(&image_ids)?;
+            let images =
+                psf_stacking::db::images::by_ids(&Database::new(&transaction), &image_ids)?;
             let mapped_sources = psf_guard_frames::remote_mappings::mapped_light_sources(
                 &transaction,
                 &ctx.catalog().image_dir_paths,
@@ -799,7 +800,9 @@ pub fn fill_missing_star_metadata(
                     {
                         continue;
                     }
-                    match db.update_image_metadata_if_unchanged(*image_id, expected, updated) {
+                    match psf_stacking::db::images::update_metadata_if_unchanged(
+                        &db, *image_id, expected, updated,
+                    ) {
                         Ok(true) => filled += 1,
                         Ok(false) => {} // concurrent writer wins; skip quietly
                         Err(e) => {

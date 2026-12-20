@@ -389,8 +389,7 @@ async fn refresh_result_grades(
         .catalog()
         .read(move |conn| {
             Ok::<_, AppError>(
-                Database::new(conn)
-                    .get_images_by_ids(&image_ids)
+                psf_stacking::db::images::by_ids(&Database::new(conn), &image_ids)
                     .map_err(AppError::db)?
                     .into_iter()
                     .map(|image| (image.id, image.grading_status))
@@ -552,8 +551,7 @@ fn prepare_search(
             .collect::<Vec<_>>();
         let images = ctx.catalog().read_blocking(|conn| {
             Ok::<_, AppError>(
-                Database::new(conn)
-                    .get_images_by_ids(&ids)
+                psf_stacking::db::images::by_ids(&Database::new(conn), &ids)
                     .map_err(AppError::db)?
                     .into_iter()
                     .map(|image| (image.id, image))
