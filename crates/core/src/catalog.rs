@@ -1417,8 +1417,9 @@ mod tests {
 
     #[test]
     fn a_held_reader_reads_and_cannot_write() {
-        let dir = tempfile::tempdir().unwrap();
         for readers in [0, 2] {
+            // A folder each: Windows cannot delete a file a catalog has open.
+            let dir = tempfile::tempdir().unwrap();
             let catalog = catalog_on(dir.path(), "WAL", readers);
             {
                 let reader = catalog.reader();
@@ -1433,7 +1434,6 @@ mod tests {
                 })
                 .unwrap();
             assert!(count(&catalog) >= 1);
-            std::fs::remove_file(dir.path().join("catalog.sqlite")).ok();
         }
     }
 
