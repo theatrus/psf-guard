@@ -247,11 +247,38 @@ pub fn validate_bundle_within(bundle: &CatalogBundle, max_rows: usize) -> Result
     Ok(())
 }
 
+/// Where a materialized bundle borrows the definition of a table it left
+/// out: the destination catalog, or a file.
+#[derive(Clone, Copy)]
+pub enum Template<'a> {
+    Catalog(&'a psf_guard_core::catalog::Catalog),
+    File(&'a FsPath),
+}
+
+impl Template<'_> {
+    fn path(&self) -> &FsPath {
+        match self {
+            Self::Catalog(catalog) => FsPath::new(&catalog.database_path),
+            Self::File(path) => path,
+        }
+    }
+
+    fn open(&self) -> anyhow::Result<crate::scheduler_sync_run::SyncSide<'_>> {
+        Ok(match self {
+            Self::Catalog(catalog) => crate::scheduler_sync_run::SyncSide::Read(catalog.reader()),
+            Self::File(path) => crate::scheduler_sync_run::SyncSide::File(
+                open_scheduler_connection_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
+            ),
+        })
+    }
+}
+
 pub fn materialize_bundle(
     path: &FsPath,
-    template_path: &FsPath,
+    template_source: Template<'_>,
     bundle: &CatalogBundle,
 ) -> anyhow::Result<()> {
+    let template_path = template_source.path();
     let mut connection = Connection::open(path)?;
     // The snapshot is scratch state: on a crash it is discarded and the
     // client re-uploads, so buying durability with fsyncs is pure waste.
@@ -274,16 +301,15 @@ pub fn materialize_bundle(
             // engine to read, so borrow the destination's own DDL. One
             // connection serves every miss.
             if template.is_none() {
-                template = Some(
-                    open_scheduler_connection_with_flags(
-                        template_path,
-                        OpenFlags::SQLITE_OPEN_READ_ONLY,
-                    )
-                    .with_context(|| LiveDestinationCatalogAccess {
-                        path: template_path.to_path_buf(),
-                        table: (*table_name).to_string(),
-                    })?,
-                );
+                template =
+                    Some(
+                        template_source
+                            .open()
+                            .with_context(|| LiveDestinationCatalogAccess {
+                                path: template_path.to_path_buf(),
+                                table: (*table_name).to_string(),
+                            })?,
+                    );
             }
             let template = template.as_ref().expect("template connection is open");
             create_empty_table_from_template(&transaction, template, table_name).with_context(
@@ -440,15 +466,13 @@ fn wire_to_sqlite(value: &WireValue) -> anyhow::Result<Value> {
 }
 
 pub fn export_bundle(
-    database_path: &FsPath,
+    connection: &Connection,
     catalog_id: &str,
     operation: SyncOperation,
     reviewed_only: bool,
     include_thumbnails: bool,
     optional: OptionalTables,
 ) -> anyhow::Result<CatalogBundle> {
-    let connection =
-        open_scheduler_connection_with_flags(database_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let schema_version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     anyhow::ensure!(
         schema_version >= 22,
@@ -479,9 +503,9 @@ pub fn export_bundle(
         } else {
             None
         };
-        let mut table = read_bundle_table(&connection, name, where_clause)?;
+        let mut table = read_bundle_table(connection, name, where_clause)?;
         if *name == "acquiredimage" {
-            send_source_file_names(&connection, &mut table)?;
+            send_source_file_names(connection, &mut table)?;
         }
         // Bound the export the same way we bound an import. A merge pulls
         // every acquiredimage row and every imagedata blob, so an unbounded
@@ -512,7 +536,7 @@ pub fn export_bundle(
             // A receiver matches projects by GUID, so a row without a
             // valid UUID tells it nothing.
             let mut table = read_bundle_columns(
-                &connection,
+                connection,
                 name,
                 Some(PROJECT_TOMBSTONE_COLUMNS),
                 Some("project_guid IS NOT NULL"),
@@ -535,7 +559,7 @@ pub fn export_bundle(
                 psf_guard_frames::commands::template_removal::STANDING
             );
             let mut table = read_bundle_columns(
-                &connection,
+                connection,
                 name,
                 Some(TEMPLATE_TOMBSTONE_COLUMNS),
                 Some(&standing),
@@ -550,7 +574,7 @@ pub fn export_bundle(
             });
             table
         } else {
-            read_bundle_table(&connection, name, None)?
+            read_bundle_table(connection, name, None)?
         };
         row_count = row_count.saturating_add(table.rows.len());
         anyhow::ensure!(

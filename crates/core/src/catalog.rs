@@ -371,6 +371,12 @@ impl Reader<'_> {
             .as_ref()
             .expect("a reader holds its connection until dropped")
     }
+
+    fn connection_mut(&mut self) -> &mut Connection {
+        self.conn
+            .as_mut()
+            .expect("a reader holds its connection until dropped")
+    }
 }
 
 impl Drop for Reader<'_> {
@@ -429,20 +435,33 @@ impl std::ops::Deref for CatalogReader<'_> {
     }
 }
 
-/// Roll back a transaction left open on a connection the store keeps, so
-/// the next holder starts outside one. A forgotten `Transaction`, or a
-/// `BEGIN` with no `COMMIT`, would otherwise outlive its guard.
-fn end_open_transaction(conn: &Connection) {
+/// Put a connection the store keeps back as the next holder expects it:
+/// roll back a transaction left open (a forgotten `Transaction`, or a
+/// `BEGIN` with no `COMMIT`), and take off a progress handler, such as a
+/// stop that interrupts a sync.
+fn release(conn: &mut Connection) {
     if !conn.is_autocommit()
         && let Err(error) = conn.execute_batch("ROLLBACK")
     {
         tracing::error!("could not roll back a transaction left open on the catalog: {error}");
     }
+    if let Err(error) = conn.progress_handler(0, None::<fn() -> bool>) {
+        tracing::error!("could not take a progress handler off the catalog: {error}");
+    }
+}
+
+impl std::ops::DerefMut for CatalogReader<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        match &mut self.conn {
+            ReadConnection::Pooled(reader) => reader.connection_mut(),
+            ReadConnection::Writer(conn) => conn,
+        }
+    }
 }
 
 impl Drop for CatalogReader<'_> {
     fn drop(&mut self) {
-        end_open_transaction(self);
+        release(self);
         if self.shortened
             && let Err(error) = crate::scheduler_connection::configure_scheduler_busy_timeout(self)
         {
@@ -466,7 +485,7 @@ pub struct CatalogWriter<'a> {
 
 impl Drop for CatalogWriter<'_> {
     fn drop(&mut self) {
-        end_open_transaction(&self.conn);
+        release(&mut self.conn);
     }
 }
 

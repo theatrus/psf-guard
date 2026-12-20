@@ -129,29 +129,85 @@ pub fn grade_label(status: i32) -> &'static str {
     }
 }
 
-pub fn open_scheduler_sync_connections(
-    source_path: &FsPath,
-    destination_path: &FsPath,
-) -> anyhow::Result<(rusqlite::Connection, rusqlite::Connection)> {
+/// One side of a sync: a registered catalog's reader or writer, or a file
+/// the sync opened itself, such as Target Scheduler's own file or a peer's
+/// snapshot. A catalog is never opened a second time, so its writer stays
+/// the only one.
+pub enum SyncSide<'a> {
+    Read(psf_guard_core::catalog::CatalogReader<'a>),
+    Write(psf_guard_core::catalog::CatalogWriter<'a>),
+    File(rusqlite::Connection),
+}
+
+impl std::ops::Deref for SyncSide<'_> {
+    type Target = rusqlite::Connection;
+    fn deref(&self) -> &rusqlite::Connection {
+        match self {
+            Self::Read(reader) => reader,
+            Self::Write(writer) => writer,
+            Self::File(connection) => connection,
+        }
+    }
+}
+
+impl std::ops::DerefMut for SyncSide<'_> {
+    fn deref_mut(&mut self) -> &mut rusqlite::Connection {
+        match self {
+            Self::Read(reader) => reader,
+            Self::Write(writer) => writer,
+            Self::File(connection) => connection,
+        }
+    }
+}
+
+/// The registered catalog whose file is `path`, if `id` names one.
+fn catalog_at<S: SchedulerSyncHost>(
+    state: &S,
+    id: &str,
+    path: &FsPath,
+) -> Option<psf_guard_core::catalog::Catalog> {
+    let catalog = state.sync_catalog(&DatabaseId::from(id))?.catalog().clone();
+    let canonical = |path: &FsPath| std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
+    (canonical(FsPath::new(&catalog.database_path)) == canonical(path)).then_some(catalog)
+}
+
+/// The source to read and the destination to write: a registered catalog
+/// through its store, any other file opened here.
+pub fn open_sync_sides<'a>(
+    source: (&FsPath, Option<&'a psf_guard_core::catalog::Catalog>),
+    destination: (&FsPath, Option<&'a psf_guard_core::catalog::Catalog>),
+) -> anyhow::Result<(SyncSide<'a>, SyncSide<'a>)> {
     use rusqlite::OpenFlags;
 
-    let source =
-        open_scheduler_connection_with_flags(source_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    let (source_path, source_catalog) = source;
+    let source = match source_catalog {
+        Some(catalog) => SyncSide::Read(catalog.reader()),
+        None => SyncSide::File(
+            open_scheduler_connection_with_flags(source_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .with_context(|| {
+                    format!(
+                        "opening source scheduler database {}",
+                        source_path.display()
+                    )
+                })?,
+        ),
+    };
+    let (destination_path, destination_catalog) = destination;
+    let destination = match destination_catalog {
+        Some(catalog) => SyncSide::Write(catalog.writer()),
+        None => SyncSide::File(
+            open_scheduler_connection_with_flags(
+                destination_path,
+                OpenFlags::SQLITE_OPEN_READ_WRITE,
+            )
             .with_context(|| {
                 format!(
-                    "opening source scheduler database {}",
-                    source_path.display()
+                    "opening destination scheduler database {}",
+                    destination_path.display()
                 )
-            })?;
-    let destination =
-        open_scheduler_connection_with_flags(destination_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
-            .with_context(|| {
-            format!(
-                "opening destination scheduler database {}",
-                destination_path.display()
-            )
-        })?;
-
+            })?,
+        ),
+    };
     Ok((source, destination))
 }
 
@@ -298,6 +354,8 @@ pub async fn execute_scheduler_sync_paths<S: SchedulerSyncHost>(
         None
     };
 
+    let source_catalog = catalog_at(state.as_ref(), &source_id, &source_path);
+    let destination_catalog_store = catalog_at(state.as_ref(), &destination_id, &destination_path);
     let response = tokio::task::spawn_blocking(move || -> anyhow::Result<SyncRun> {
         let source_canon =
             std::fs::canonicalize(&source_path).unwrap_or_else(|_| source_path.clone());
@@ -308,8 +366,10 @@ pub async fn execute_scheduler_sync_paths<S: SchedulerSyncHost>(
             "The two configured entries point to the same database file."
         );
 
-        let (mut source, mut destination) =
-            open_scheduler_sync_connections(&source_path, &destination_path)?;
+        let (mut source, mut destination) = open_sync_sides(
+            (&source_path, source_catalog.as_ref()),
+            (&destination_path, destination_catalog_store.as_ref()),
+        )?;
         let preview_stop = guard_mode.preview_stop().cloned();
         if let Some(stop) = &preview_stop {
             stop.interrupts(&mut source);

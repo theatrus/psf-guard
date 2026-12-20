@@ -2,9 +2,8 @@
 
 This record describes how the server, its jobs and the CLI open and use a
 catalog's SQLite file. It is item 15 of the
-[next work](next-work.md#how-the-server-reaches-a-database). Steps 1 and 2
-of the [order of work](#order-of-work) are built. Step 3 is built except for
-sync; step 4 is not.
+[next work](next-work.md#how-the-server-reaches-a-database). Steps 1 to 3
+of the [order of work](#order-of-work) are built; step 4 is not.
 
 ## Who opens a catalog
 
@@ -160,7 +159,7 @@ behind the same handles.
 
 Each step is one pull request, and each leaves the server working.
 
-Steps 1 and 2 are built, and step 3 except for sync. A rollback-journal catalog's read-write lock is
+Steps 1 to 3 are built. A rollback-journal catalog's read-write lock is
 `parking_lot::RwLock`, so a read that arrives while a write waits goes
 after the write on every platform.
 
@@ -188,12 +187,8 @@ connection to the old file before opening the new one.
 
 ## What step 3 built
 
-Every job and route outside sync, and the Director, reach a registered
-catalog through its store. Sync still opens a catalog by its path: the
-destination of a Target Scheduler pull, the catalog a bundle is exported
-from or borrows table definitions from, and the catalog a remote sync
-applies to. Moving these is the rest of step 3. A sync apply checks its
-`Stop` between steps, so it may hold the writer across them. Code that runs on a blocking thread uses these:
+Every job and route, the Director and sync reach a registered catalog
+through its store. Code that runs on a blocking thread uses these:
 
 | Function | Gives | Use |
 |---|---|---|
@@ -234,10 +229,24 @@ so the digests it records agree. It takes the transfer lock first, which
 also serializes sync applies, so two activations never wait on each other's
 writers.
 
-Besides sync, these open their own connection: Target Scheduler's file
-for a rig in step with it (take values and Target Scheduler levers), the
-copy that activation plans on when the catalog cannot be written, the
-backup copy, the Director's own store, and the CLI.
+A sync holds one side as `SyncSide`: a registered catalog's reader (the
+source) or writer (the destination), or a file it opened itself, such as
+Target Scheduler's own file or a peer's snapshot. The run holds them for
+its whole transaction, so the fingerprint a preview recorded and the rows
+it applies come from one view. A Target Scheduler sync takes the writer
+only around the sync itself. Reading the deletion rules before it and
+forgetting deleted projects after it reach the catalog from other
+threads, and on the rollback journal a held writer would make those
+reads wait for this thread. A bundle is exported on one reader. A
+received bundle borrows any table definitions it lacks from the
+destination catalog's reader. The guards take off a stop's progress
+handler when they are dropped, so it never stays on a pooled connection.
+
+These open their own connection: Target Scheduler's file for a rig in step
+with it (take values, Target Scheduler levers and Target Scheduler sync),
+the copy that activation plans on when the catalog cannot be written,
+backup copies (including a transfer preview's copy of its source), the
+Director's own store, a catalog the server has not opened, and the CLI.
 
 ## How to check it
 

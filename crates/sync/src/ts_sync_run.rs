@@ -785,7 +785,6 @@ fn synchronize<S: TsSyncHost>(
         .ts_sync_jobs()
         .update(database.as_str(), |j| j.stage = "syncing".into());
     let snapshot = Connection::open_with_flags(copied, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut local = psf_guard_core::scheduler_connection::open_scheduler_connection(catalog)?;
     if state.shutdown().is_stopping() || state.ts_sync_jobs().stopped(database.as_str()) {
         return Err(psf_guard_backup::sqlite_copy::Cancelled.into());
     }
@@ -831,8 +830,23 @@ fn synchronize<S: TsSyncHost>(
         },
         (_, false) => Default::default(),
     };
-    let report =
-        crate::ts_sync::synchronize_with(&mut local, &snapshot, destination.as_mut(), &deletions)?;
+    // The catalog's writer is held for the sync alone: reading the deletion
+    // rules above and forgetting deleted projects below reach the catalog
+    // from other threads.
+    let report = match state.sync_catalog(database) {
+        Some(context) => crate::ts_sync::synchronize_with(
+            &mut context.catalog().writer(),
+            &snapshot,
+            destination.as_mut(),
+            &deletions,
+        )?,
+        None => crate::ts_sync::synchronize_with(
+            &mut psf_guard_core::scheduler_connection::open_scheduler_connection(catalog)?,
+            &snapshot,
+            destination.as_mut(),
+            &deletions,
+        )?,
+    };
     // Planning forgets each project the sync deleted, as after Delete
     // project in the Library. This runner thread waits for it.
     if !report.deleted_project_guids.is_empty()

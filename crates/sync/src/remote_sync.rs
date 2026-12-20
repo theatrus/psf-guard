@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 use crate::bundle::{
     digest_hex, error_has_live_destination_catalog_access, export_bundle, materialize_bundle,
-    require_protocol, validate_bundle, CatalogBundle, OptionalTables, SyncOperation,
+    require_protocol, validate_bundle, CatalogBundle, OptionalTables, SyncOperation, Template,
     FRAME_DERIVATIVES_CAPABILITY, PROJECT_TOMBSTONES_CAPABILITY, PROTOCOL_VERSION,
     TEMPLATE_TOMBSTONES_CAPABILITY,
 };
@@ -544,10 +544,10 @@ async fn create_preview_inner<S: RemoteSyncHost>(
         .source_snapshot_path_for_file(&snapshot_file)
         .map_err(internal)?;
     let materialize_path = snapshot_path.clone();
-    let template_path = destination_path.clone();
+    let template = catalog.catalog().clone();
     let bundle = request.bundle;
     if let Err(error) = tokio::task::spawn_blocking(move || {
-        materialize_bundle(&materialize_path, &template_path, &bundle)
+        materialize_bundle(&materialize_path, Template::Catalog(&template), &bundle)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("bundle task failed: {error}")))?
@@ -907,9 +907,11 @@ pub async fn create_export<S: RemoteSyncHost>(
             },
         );
     };
+    let exporting = catalog.catalog().clone();
     let bundle = match tokio::task::spawn_blocking(move || {
+        // One reader, so the bundle is one consistent view of the catalog.
         let mut bundle = export_bundle(
-            &database_path,
+            &exporting.reader(),
             catalog_id.as_str(),
             operation,
             reviewed_only,
@@ -1369,7 +1371,7 @@ mod tests {
         Connection::open(&template).unwrap();
 
         let started = std::time::Instant::now();
-        materialize_bundle(&path, &template, &bundle).unwrap();
+        materialize_bundle(&path, Template::File(&template), &bundle).unwrap();
         let elapsed = started.elapsed();
 
         let connection = Connection::open(&path).unwrap();
@@ -1402,7 +1404,7 @@ mod tests {
         let template = temp_snapshot("rollback-template");
         Connection::open(&template).unwrap();
 
-        let error = materialize_bundle(&path, &template, &bundle).unwrap_err();
+        let error = materialize_bundle(&path, Template::File(&template), &bundle).unwrap_err();
         assert!(
             error.to_string().to_lowercase().contains("unique"),
             "unexpected error: {error:#}"
@@ -1590,7 +1592,7 @@ mod tests {
         // Thumbnails dominate bundle size; a merge export leaves them out
         // unless the client opts in.
         let lean = export_bundle(
-            &path,
+            &Connection::open(&path).unwrap(),
             "cat",
             SyncOperation::Merge,
             false,
@@ -1602,7 +1604,7 @@ mod tests {
         assert_eq!(lean.tables["acquiredimage"].rows.len(), 1);
 
         let full = export_bundle(
-            &path,
+            &Connection::open(&path).unwrap(),
             "cat",
             SyncOperation::Merge,
             false,
@@ -1614,7 +1616,7 @@ mod tests {
 
         // A catalog with no pairing records sends none, even when asked.
         let asked = export_bundle(
-            &path,
+            &Connection::open(&path).unwrap(),
             "cat",
             SyncOperation::Merge,
             false,
@@ -1640,7 +1642,7 @@ mod tests {
             .unwrap();
         drop(connection);
         let lean = export_bundle(
-            &path,
+            &Connection::open(&path).unwrap(),
             "cat",
             SyncOperation::Merge,
             false,
@@ -1650,7 +1652,7 @@ mod tests {
         .unwrap();
         assert!(!lean.tables.contains_key("psf_guard_frame_derivative"));
         let paired = export_bundle(
-            &path,
+            &Connection::open(&path).unwrap(),
             "cat",
             SyncOperation::Merge,
             false,
@@ -1661,7 +1663,7 @@ mod tests {
         assert_eq!(paired.tables["psf_guard_frame_derivative"].rows.len(), 1);
         validate_bundle(&paired).unwrap();
         let staged = path.with_extension("staged.sqlite");
-        materialize_bundle(&staged, &path, &paired).unwrap();
+        materialize_bundle(&staged, Template::File(&path), &paired).unwrap();
         let staged_connection = Connection::open(&staged).unwrap();
         assert_eq!(
             psf_guard_frames::frame_derivatives::derivatives_for_light(&staged_connection, "ig")
@@ -1713,7 +1715,7 @@ mod tests {
         drop(connection);
 
         let lean = export_bundle(
-            &path,
+            &Connection::open(&path).unwrap(),
             "cat",
             SyncOperation::PushPlanning,
             false,
@@ -1723,7 +1725,7 @@ mod tests {
         .unwrap();
         assert!(!lean.tables.contains_key(TEMPLATE_TOMBSTONES_TABLE));
         let bundle = export_bundle(
-            &path,
+            &Connection::open(&path).unwrap(),
             "cat",
             SyncOperation::PushPlanning,
             false,
@@ -1747,7 +1749,7 @@ mod tests {
         validate_bundle(&bundle).unwrap();
 
         let staged = path.with_extension("staged.sqlite");
-        materialize_bundle(&staged, &path, &bundle).unwrap();
+        materialize_bundle(&staged, Template::File(&path), &bundle).unwrap();
         let rig_path = temp_snapshot("deleted-templates-rig");
         drop(scheduler(&rig_path));
         let source = Connection::open(&staged).unwrap();
@@ -1799,7 +1801,7 @@ mod tests {
         drop(connection);
         let template_names = |operation| {
             let bundle = export_bundle(
-                &path,
+                &Connection::open(&path).unwrap(),
                 "cat",
                 operation,
                 false,
@@ -2049,7 +2051,7 @@ mod tests {
         use psf_guard_import::frame_tests::renamed_lights::{relinked_with_source, OLD_NAME};
         let (catalog, _source, _) = relinked_with_source();
         let bundle = export_bundle(
-            &catalog.db,
+            &Connection::open(&catalog.db).unwrap(),
             "catalog",
             SyncOperation::Merge,
             false,
