@@ -36,6 +36,27 @@ pub trait ImportHost: CatalogHost + psf_guard_calibration::host::CalibrationHost
     fn import_previews(&self) -> &LatestRequests<String>;
     /// Every open catalog, for the automatic import.
     fn import_catalogs(&self) -> Vec<Arc<dyn ImportCatalog>>;
+    /// The open catalog `id`, for the import routes.
+    fn import_catalog(&self, id: &psf_stacking::ids::DatabaseId) -> Option<Arc<dyn ImportCatalog>>;
+}
+
+/// The catalog in a route's `{db_id}` segment, for the import routes: 404
+/// when no open catalog has that slug.
+pub struct ImportRouteCatalog(pub Arc<dyn ImportCatalog>);
+
+impl<S: ImportHost> axum::extract::FromRequestParts<Arc<S>> for ImportRouteCatalog {
+    type Rejection = (axum::http::StatusCode, String);
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &Arc<S>,
+    ) -> Result<Self, Self::Rejection> {
+        let db_id = psf_guard_core::route_database::database_id(parts, state).await?;
+        state.import_catalog(&db_id).map(Self).ok_or((
+            axum::http::StatusCode::NOT_FOUND,
+            format!("unknown database: {db_id}"),
+        ))
+    }
 }
 
 /// The import jobs of one server, one runner per catalog, and the

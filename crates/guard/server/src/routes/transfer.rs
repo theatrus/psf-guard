@@ -1,6 +1,7 @@
 //! Imports, exports, AstroBin exports and stacking runs in another program.
 
 use crate::*;
+use psf_guard_catalog::routes::{export, import};
 
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
@@ -20,17 +21,23 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route(
             "/import",
-            post(handlers::start_import_route).get(handlers::get_import_progress),
+            post(import::start_import_route::<AppState>).get(import::get_import_progress),
         )
-        .route("/import/stop", post(handlers::stop_import_route))
+        .route("/import/stop", post(import::stop_import_route::<AppState>))
         .route(
             "/calibrated-copies",
             get(handlers::get_calibrated_copies).put(handlers::update_calibrated_copies),
         )
-        .route("/autoimport", get(handlers::get_autoimport_status))
-        .route("/autoimport/run", post(handlers::run_autoimport_now))
-        .route("/import/folders", get(handlers::get_import_folders))
-        .route("/export", get(handlers::export_archive_route))
+        .route(
+            "/autoimport",
+            get(import::get_autoimport_status::<AppState>),
+        )
+        .route(
+            "/autoimport/run",
+            post(import::run_autoimport_now::<AppState>),
+        )
+        .route("/import/folders", get(import::get_import_folders))
+        .route("/export", get(export::export_archive_route))
         .route(
             "/astrobin-export",
             get(astrobin_export::get_astrobin_export),
@@ -69,13 +76,17 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/wbpp/runs/current/files/{*path}",
             get(psf_guard_stack_preview::wbpp_run::get_wbpp_run_file),
         )
-        .route("/export/local", post(handlers::export_local_route))
+        .route(
+            "/export/local",
+            post(export::export_local_route::<AppState>),
+        )
         .route(
             "/export/server",
-            post(handlers::start_server_export_route).get(handlers::get_server_export_progress),
+            post(export::start_server_export_route::<AppState>)
+                .get(export::get_server_export_progress),
         )
         .route(
             "/export/server/stop",
-            post(handlers::stop_server_export_route),
+            post(export::stop_server_export_route::<AppState>),
         )
 }

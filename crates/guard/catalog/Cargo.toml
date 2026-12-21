@@ -32,6 +32,10 @@ seiza-image-io.workspace = true
 seiza-stars.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 axum = { version = "0.8", features = ["multipart", "macros"] }
+# Zip downloads of an export.
+async_zip = { version = "0.0.19", features = ["tokio"] }
+# Resolves the folders an import request names against the image roots.
+dunce = "1"
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
@@ -46,6 +50,7 @@ reqwest = { version = "0.13.5", default-features = false, features = [
     "gzip",
 ] }
 ts-rs = { workspace = true }
+tokio-util = { version = "0.7", features = ["io"] }
 tracing = "0.1"
 
 [target.'cfg(windows)'.dependencies]

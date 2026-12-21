@@ -9,14 +9,51 @@
 //! (reflink-or-copy of every planned file) → `scripts` (WBPP runner) →
 //! `complete` / `error`.
 
-use crate::databases::database_context::DatabaseContext;
-use crate::state::AppState;
-use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Step};
+use psf_guard_core::job_line::catalog::{CatalogJob, CatalogJobs, CatalogWork, Step};
 use psf_guard_import::commands::export::ExportSummary;
 use psf_stacking::concurrency::Stop;
+use psf_stacking::ids::DatabaseId;
 use serde::Serialize;
+use std::marker::PhantomData;
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
+
+/// A catalog that exports read: its files and directory tree, its export
+/// record, and the folder the operator set for exports.
+pub trait ExportCatalog: crate::refresh::CatalogRefresh {
+    /// The newest export from this catalog.
+    fn export_job(&self) -> &SharedExportJob;
+    /// The folder exports into the server's export folder go to, when the
+    /// operator set one.
+    fn export_dir(&self) -> Option<&std::path::Path>;
+}
+
+/// The server that runs exports, one runner per catalog.
+pub trait ExportHost: crate::host::CatalogHost {
+    /// The export runners, one per catalog.
+    fn exports(&self) -> &CatalogJobs<Exports<Self>>;
+    /// The open catalog `id`, for the export routes.
+    fn export_catalog(&self, id: &DatabaseId) -> Option<Arc<dyn ExportCatalog>>;
+}
+
+/// The catalog in a route's `{db_id}` segment, for the export routes: 404
+/// when no open catalog has that slug.
+pub struct ExportRouteCatalog(pub Arc<dyn ExportCatalog>);
+
+impl<S: ExportHost> axum::extract::FromRequestParts<Arc<S>> for ExportRouteCatalog {
+    type Rejection = (axum::http::StatusCode, String);
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &Arc<S>,
+    ) -> Result<Self, Self::Rejection> {
+        let db_id = psf_guard_core::route_database::database_id(parts, state).await?;
+        state.export_catalog(&db_id).map(Self).ok_or((
+            axum::http::StatusCode::NOT_FOUND,
+            format!("unknown database: {db_id}"),
+        ))
+    }
+}
 
 /// Progress of the (singleton per-DB) export job.
 #[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
@@ -100,8 +137,8 @@ pub fn progress_snapshot(store: &RwLock<ExportJobStore>) -> ExportJobProgress {
 }
 
 /// An export to run, until its runner takes it.
-pub(crate) struct ExportRun {
-    pub ctx: Arc<DatabaseContext>,
+pub struct ExportRun {
+    pub ctx: Arc<dyn ExportCatalog>,
     pub dest: std::path::PathBuf,
     pub options: psf_guard_import::commands::export::ExportOptions,
     pub placement: psf_guard_import::commands::export::Placement,
@@ -110,17 +147,17 @@ pub(crate) struct ExportRun {
 }
 
 /// Exports into the server's export folders, one runner per database.
-pub(crate) struct Exports;
+pub struct Exports<H>(PhantomData<fn() -> H>);
 
 #[derive(Default)]
-pub(crate) struct Queue {
-    pub(crate) pending: Option<ExportRun>,
+pub struct Queue {
+    pub pending: Option<ExportRun>,
     /// The record of the export under way, so a failed runner ends it.
     current: Option<SharedExportJob>,
 }
 
-impl CatalogWork for Exports {
-    type Host = AppState;
+impl<H: ExportHost> CatalogWork for Exports<H> {
+    type Host = H;
     type Key = psf_guard_core::catalog::CatalogKey;
     type Queue = Queue;
     type Status = ();
@@ -130,14 +167,14 @@ impl CatalogWork for Exports {
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = Some("export");
 
     fn next(
-        _: &AppState,
+        _: &H,
         _: &psf_guard_core::catalog::CatalogKey,
         queue: &mut Queue,
         _: Instant,
     ) -> Step<ExportRun> {
         match queue.pending.take() {
             Some(run) => {
-                queue.current = Some(Arc::clone(&run.ctx.jobs.export_job));
+                queue.current = Some(Arc::clone(run.ctx.export_job()));
                 Step::Run(run)
             }
             None => {
@@ -148,7 +185,7 @@ impl CatalogWork for Exports {
     }
 
     fn run(
-        state: &Arc<AppState>,
+        state: &Arc<H>,
         _: &psf_guard_core::catalog::CatalogKey,
         _: &CatalogJob<Self>,
         run: ExportRun,
@@ -166,7 +203,7 @@ impl CatalogWork for Exports {
             queue
                 .pending
                 .take()
-                .map(|run| Arc::clone(&run.ctx.jobs.export_job))
+                .map(|run| Arc::clone(run.ctx.export_job()))
         });
         if let Some(store) = failed {
             finish(&store, Some("The export stopped unexpectedly.".into()));
@@ -175,17 +212,17 @@ impl CatalogWork for Exports {
 }
 
 /// Stop the database's export before its next file. False when none runs.
-pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
-    if !progress_snapshot(&ctx.jobs.export_job).running {
+pub fn stop<H: ExportHost>(state: &H, ctx: &dyn ExportCatalog) -> bool {
+    if !progress_snapshot(ctx.export_job()).running {
         return false;
     }
-    match state.jobs.catalogs.exports.existing(&ctx.key()) {
+    match state.exports().existing(&ctx.catalog().key()) {
         Some(job) => {
             job.stop(|queue| {
                 // An export its runner has not taken yet never starts.
                 if let Some(run) = queue.pending.take() {
                     finish(
-                        &run.ctx.jobs.export_job,
+                        run.ctx.export_job(),
                         Some("The export stopped before it started.".into()),
                     );
                 }
@@ -199,7 +236,7 @@ pub fn stop(state: &AppState, ctx: &DatabaseContext) -> bool {
 /// An export on the database's export runner: plan it, place its files,
 /// and write the outside stacking runner when the layout asks for one. It is a person's
 /// work, which automatic work waits for. Stop ends it before the next file.
-pub(crate) fn run_server_export(state: &Arc<AppState>, run: ExportRun, stop: &Stop) {
+fn run_server_export<H: ExportHost>(state: &Arc<H>, run: ExportRun, stop: &Stop) {
     use psf_guard_import::commands::export::{execute_plan_until, plan_export_in};
 
     let ExportRun {
@@ -210,12 +247,13 @@ pub(crate) fn run_server_export(state: &Arc<AppState>, run: ExportRun, stop: &St
         files,
         wbpp_options,
     } = run;
-    let job_store = Arc::clone(&job_ctx.jobs.export_job);
-    let _person = state.begin_named_interactive_job(format!("an export from {}", job_ctx.name));
-    let keep_going = || !stop.requested() && !state.shutdown.is_stopping();
+    let job_store = Arc::clone(job_ctx.export_job());
+    let _person =
+        state.begin_named_interactive_job(format!("an export from {}", job_ctx.catalog().name));
+    let keep_going = || !stop.requested() && !state.shutdown().is_stopping();
     let run = || -> anyhow::Result<()> {
-        let tree = psf_guard_catalog::refresh::directory_tree(&*job_ctx)?;
-        let plan = plan_export_in(&job_ctx.catalog, &tree, &options)?;
+        let tree = crate::refresh::directory_tree(&*job_ctx)?;
+        let plan = plan_export_in(job_ctx.catalog(), &tree, &options)?;
         anyhow::ensure!(
             keep_going(),
             "The export stopped before it placed any file."
@@ -260,7 +298,7 @@ pub(crate) fn run_server_export(state: &Arc<AppState>, run: ExportRun, stop: &St
         }
         tracing::info!(
             "Server export db={}: planned={} reflinked={} copied={} symlinked={} referenced={} skipped={} missing={} uncalibrated={} without_flats={} errors={} -> {}",
-            job_ctx.id,
+            job_ctx.catalog().id,
             summary.planned,
             summary.reflinked,
             summary.copied,

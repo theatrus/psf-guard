@@ -119,6 +119,40 @@ pub(super) fn require_added_image_dirs_exist(
     Ok(())
 }
 
+/// Filesystem-safe stem for a managed database file, derived from the
+/// user-facing name (`My Rig!` → `my-rig`).
+fn sanitize_file_stem(name: &str) -> String {
+    let mut stem: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    while stem.contains("--") {
+        stem = stem.replace("--", "-");
+    }
+    let stem = stem.trim_matches('-').to_string();
+    if stem.is_empty() {
+        "database".to_string()
+    } else {
+        stem
+    }
+}
+
+/// First non-existing `<base>/<stem>[-N].sqlite`.
+fn unique_db_file(base: &std::path::Path, stem: &str) -> std::path::PathBuf {
+    let candidate = base.join(format!("{stem}.sqlite"));
+    if !candidate.exists() {
+        return candidate;
+    }
+    for n in 2.. {
+        let candidate = base.join(format!("{stem}-{n}.sqlite"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    unreachable!()
+}
+
 #[cfg(test)]
 mod added_image_dir_tests {
     use super::require_added_image_dirs_exist;

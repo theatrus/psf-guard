@@ -844,13 +844,9 @@ steps:
    database settings, runs the server's per-database jobs, or manages
    the server itself:
    - `database_routes`: adding, opening and removing databases.
-   - `import_routes` and `quality_backfill_routes`: they start and stop
-     the per-database import and analysis jobs and save their settings
-     through the settings crate's `processing::save`.
-   - `export_routes`: server exports, which run as server jobs.
-
-   Syncs between the server's databases and their previews moved to the
-   sync crate's `database_sync`, behind `DatabaseSyncHost`.
+   - `quality_backfill_routes`: it starts and stops the per-database
+     analysis job and saves its setting through the settings crate's
+     `processing::save`.
    - `astrometry_routes`: checking and installing plate-solving catalogs.
    - `calibration_routes`: the calibrated-copy settings.
    - `alert_routes`: the alert settings.
@@ -858,6 +854,11 @@ steps:
    These stay: each needs the server's settings store or its
    per-database jobs, and a host trait for those would only pass the
    server through.
+
+   Syncs between the server's databases and their previews moved to the
+   sync crate's `database_sync`, behind `DatabaseSyncHost`. Imports and
+   exports moved to the catalog crate's `routes::import` and
+   `routes::export`, behind `ImportHost` and `ExportHost`.
 
 ### Split `crates/guard/core` into domain crates
 

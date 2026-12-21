@@ -118,7 +118,7 @@ pub struct CatalogJobRecords {
     /// The newest import or import preview (see `psf_guard_catalog::import_job`).
     pub import_job: psf_guard_catalog::import_job::SharedImportJob,
     /// The newest export (see `server::export_job`).
-    pub export_job: crate::export_job::SharedExportJob,
+    pub export_job: psf_guard_catalog::export_job::SharedExportJob,
     /// The newest outside stacking run (see `server::wbpp_run`).
     pub wbpp_run: psf_guard_stack_preview::wbpp_run::SharedWbppRun,
     /// The database-wide quality analysis.
