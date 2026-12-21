@@ -8,9 +8,7 @@ publish = false
 description = "What PSF Guard's server, command line and planner build on: catalogs, imports, grading, image analysis and astrometry"
 
 [dependencies]
-psf-guard-director-core = { path = "../../director/core", features = ["ts"] }
 psf-guard-director-meta = { path = "../../director/meta", features = ["ts"] }
-psf-guard-director-interop = { path = "../../director/interop" }
 clap = { version = "4", features = ["derive"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1.0", features = ["derive", "rc"] }

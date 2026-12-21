@@ -12,7 +12,6 @@ psf-guard-api = { path = "../api" }
 thiserror = "2"
 psf-guard-core = { path = "../core" }
 psf-guard-quality = { path = "../quality" }
-psf-guard-director-meta = { path = "../../director/meta", features = ["ts"] }
 psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }
 psf-studio-core = { path = "../../shared/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
 seiza.workspace = true
