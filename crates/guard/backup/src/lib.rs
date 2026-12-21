@@ -12,6 +12,7 @@
 //! module. See `docs/BACKUPS.md`.
 
 pub mod command;
+pub mod job;
 pub mod secrets;
 pub mod sqlite_copy;
 pub mod studio;

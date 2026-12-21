@@ -80,6 +80,7 @@ psf-guard-calibration = { path = "../calibration", features = ["test-support"] }
 psf-guard-catalog = { path = "../catalog", features = ["test-support"] }
 psf-stacking = { path = "../../shared/psf-stacking", features = ["test-support"] }
 psf-guard-core = { path = "../core", features = ["test-support"] }
+psf-guard-backup = { path = "../backup", features = ["test-support"] }
 psf-guard-quality = { path = "../quality", features = ["test-support"] }
 psf-guard-workers = { path = "../workers", features = ["test-support"] }
 psf-guard-frames = { path = "../frames", features = ["test-support"] }

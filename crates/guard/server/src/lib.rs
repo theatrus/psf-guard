@@ -1,6 +1,5 @@
 pub mod api;
 pub mod astrobin_export;
-pub mod backup_job;
 pub mod databases;
 pub mod export_job;
 pub mod handlers;
@@ -190,7 +189,7 @@ fn check_management_needs_a_login(
 pub fn api_router(state: Arc<AppState>) -> Router {
     let api_routes = routes::server_routes()
         .nest("/director/v1", psf_guard_director::routes())
-        .merge(backup_job::routes())
+        .merge(psf_guard_backup::job::routes::<AppState>())
         .nest("/workers/v1", workers::routes::worker_routes())
         .merge(workers::routes::settings_routes())
         .nest("/db/{db_id}", routes::database_routes())
@@ -479,7 +478,7 @@ async fn run_server_internal(
     psf_guard_catalog::autoimport::spawn(Arc::clone(&state));
     psf_guard_sync::ts_sync_run::spawn(Arc::clone(&state));
     // Periodic backups, when Settings turned them on.
-    crate::backup_job::spawn(Arc::clone(&state));
+    psf_guard_backup::job::spawn(Arc::clone(&state));
     psf_guard_director::spawn_collaboration(Arc::clone(&state));
     psf_guard_director::spawn_site_forecasts(&state);
     psf_guard_director::spawn_night_plan_refresh(&state);

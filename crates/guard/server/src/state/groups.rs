@@ -124,7 +124,7 @@ pub struct Jobs {
     pub workers: crate::workers::Workers,
     /// Backups from Settings and on a schedule: the run under way and the
     /// last one.
-    pub backups: crate::backup_job::BackupManager,
+    pub backups: psf_guard_backup::job::BackupManager,
     /// Target Scheduler imports and the automatic copies of a catalog's
     /// file.
     pub ts_sync: psf_guard_sync::ts_sync_run::Manager,

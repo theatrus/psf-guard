@@ -1,8 +1,18 @@
-use super::*;
+use crate::state::AppState;
 use axum::body::Body;
 use axum::http::Request;
+use axum::http::StatusCode;
+use chrono::Utc;
+use psf_guard_backup::job::*;
+use psf_guard_backup::Trigger;
 use psf_guard_core::auth_registry::{AccessRole, AuthRegistry, AuthTokenRecord, AuthUserRecord};
+use psf_guard_core::backup_settings::{self, BackupScope, BackupSettings};
+use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_core::job_line::catalog::CatalogWork;
 use rusqlite::Connection;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 use tower::ServiceExt;
 
 struct Fixture {
@@ -78,14 +88,7 @@ fn wait_for_the_run(state: &AppState) -> LastRun {
     // The run's end shows in memory before `remember` writes it to disk, and
     // `remember` holds `saving` until the file is written. Taking the lock
     // waits for that write, so a restarted manager reads the finished run.
-    drop(
-        state
-            .jobs
-            .backups
-            .saving
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
-    );
+    state.jobs.backups.wait_for_saved_state();
     state.jobs.backups.last_run().expect("a recorded run")
 }
 
@@ -120,7 +123,7 @@ fn a_run_without_a_folder_makes_an_archive_to_download() {
     let name = last.file_name.unwrap();
     let downloads = fixture.root.join("cache").join(DOWNLOADS_FOLDER);
     assert_eq!(files_in(&downloads), vec![name.clone()]);
-    let view = overview(&fixture.state, &fixture.registry).unwrap();
+    let view = overview(&*fixture.state, &fixture.registry).unwrap();
     assert_eq!(view.backups.len(), 1);
     assert_eq!(view.backups[0].location, Location::Downloads);
     assert_eq!(
@@ -275,7 +278,7 @@ fn a_due_schedule_runs_once_then_waits_for_its_next_slot() {
     assert!(next > now.timestamp());
     assert!(next <= now.timestamp() + 2 * 86_400);
     // The listing finds it in the schedule's folder.
-    let view = overview(&fixture.state, &fixture.registry).unwrap();
+    let view = overview(&*fixture.state, &fixture.registry).unwrap();
     assert_eq!(view.backups.len(), 1);
     assert_eq!(view.backups[0].location, Location::Destination);
 }
@@ -584,15 +587,15 @@ fn a_download_older_than_a_day_goes_without_another_download() {
     let fixture = fixture(1);
     let registry = DbRegistry::load_or_init(&fixture.registry).unwrap();
     let plan = psf_guard_backup::plan(
-        &locations(&fixture.state, fixture.registry.clone()),
+        &locations(&*fixture.state, fixture.registry.clone()),
         &registry,
         BackupScope::Meta,
         true,
     );
-    std::fs::create_dir_all(downloads_folder(&fixture.state)).unwrap();
+    std::fs::create_dir_all(downloads_folder(&*fixture.state)).unwrap();
     let old = psf_guard_backup::write(
         &plan,
-        &downloads_folder(&fixture.state),
+        &downloads_folder(&*fixture.state),
         Trigger::Manual,
         Utc::now() - chrono::Duration::days(3),
         &psf_guard_backup::Hooks::quiet(),
@@ -600,7 +603,7 @@ fn a_download_older_than_a_day_goes_without_another_download() {
     .unwrap();
     // The server keeps running: the schedule ticks, Settings looks.
     tick(&fixture.state, Utc::now());
-    overview(&fixture.state, &fixture.registry).unwrap();
+    overview(&*fixture.state, &fixture.registry).unwrap();
     assert!(!old.path.exists(), "a three-day-old download is still kept");
 }
 
@@ -696,7 +699,7 @@ async fn an_api_token_cannot_download_an_archive_with_secrets_or_schedule_one() 
         },
     );
     let registry = DbRegistry::load_or_init(&fixture.registry).unwrap();
-    let locations = locations(state, fixture.registry.clone());
+    let locations = locations(&**state, fixture.registry.clone());
     let with_secrets = psf_guard_backup::write(
         &psf_guard_backup::plan(&locations, &registry, BackupScope::Meta, true),
         &folder,
@@ -807,43 +810,6 @@ fn a_stopped_or_failed_run_is_remembered_across_a_restart() {
         .expect("the last run survives a restart");
     assert_eq!(last.outcome, Outcome::Stopped);
     assert_eq!(last.trigger, Trigger::Schedule);
-}
-
-#[test]
-fn remembered_state_is_not_visible_before_its_file_is_saved() {
-    let fixture = fixture(1);
-    let manager = Arc::new(BackupManager::default());
-    manager.load_state(&fixture.registry);
-    // Hold the writer just before it saves, after it changes the state.
-    let path = manager.state_path.write().unwrap();
-    let (changed, changed_rx) = std::sync::mpsc::channel();
-    let writer = Arc::clone(&manager);
-    let writing = std::thread::spawn(move || {
-        writer.remember(|inner| {
-            inner.held_since = Some(1234);
-            changed.send(()).unwrap();
-        });
-    });
-    changed_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    let (visible, visible_rx) = std::sync::mpsc::channel();
-    let reader = Arc::clone(&manager);
-    let reading = std::thread::spawn(move || {
-        let held = reader.inner.lock().unwrap().held_since;
-        visible.send(held).unwrap();
-    });
-    let early = visible_rx.recv_timeout(Duration::from_millis(100));
-    // Always release and join the workers before asserting, even on failure.
-    drop(path);
-    writing.join().unwrap();
-    reading.join().unwrap();
-    assert!(
-        matches!(early, Err(std::sync::mpsc::RecvTimeoutError::Timeout)),
-        "the new state became visible before its file was saved: {early:?}"
-    );
-    assert_eq!(visible_rx.recv().unwrap(), Some(1234));
-    let restarted = BackupManager::default();
-    restarted.load_state(&fixture.registry);
-    assert_eq!(restarted.inner.lock().unwrap().held_since, Some(1234));
 }
 
 #[test]
@@ -963,7 +929,7 @@ async fn no_one_downloads_an_archive_with_secrets_or_an_unreadable_manifest() {
         },
     );
     let registry = DbRegistry::load_or_init(&fixture.registry).unwrap();
-    let locations = locations(state, fixture.registry.clone());
+    let locations = locations(&**state, fixture.registry.clone());
     let with_secrets = psf_guard_backup::write(
         &psf_guard_backup::plan(&locations, &registry, BackupScope::Meta, true),
         &folder,
@@ -1020,10 +986,7 @@ fn a_failed_runner_frees_the_slot_and_records_the_run_as_failed() {
     assert!(fixture.state.jobs.backups.job().is_some());
     // The runner thread is lost, as on a panic: the slot frees, and the run
     // is recorded as failed.
-    let mut queue = Queue {
-        server: Arc::downgrade(&fixture.state),
-        ..Queue::default()
-    };
+    let mut queue = Queue::of(Arc::downgrade(&fixture.state));
     Backups::runner_failed(&mut queue, &mut ());
     assert!(fixture.state.jobs.backups.job().is_none());
     let last = fixture.state.jobs.backups.last_run().unwrap();
@@ -1033,83 +996,6 @@ fn a_failed_runner_frees_the_slot_and_records_the_run_as_failed() {
         Some("the backup stopped unexpectedly")
     );
     fixture.state.shutdown.begin();
-}
-
-fn status(stage: &str) -> JobStatus {
-    JobStatus {
-        trigger: Trigger::Manual,
-        scope: BackupScope::Full,
-        include_secrets: false,
-        destination: "/backups".into(),
-        location: Location::Elsewhere,
-        stage: stage.into(),
-        current: None,
-        files_done: 0,
-        files_total: 0,
-        bytes_done: 0,
-        bytes_total: 0,
-        waiting_for: None,
-        started_at: 1700,
-        stopping: false,
-        description: String::new(),
-        stage_label: String::new(),
-        percent: None,
-    }
-}
-
-#[test]
-fn a_backup_status_carries_its_progress_text() {
-    let copying = JobStatus {
-        current: Some("catalog imaging-rig".into()),
-        files_done: 2,
-        files_total: 9,
-        bytes_done: 30,
-        bytes_total: 120,
-        ..status("copying")
-    }
-    .with_text();
-    assert_eq!(
-        copying.description,
-        "Copying catalog imaging-rig · 2/9 files"
-    );
-    assert_eq!(copying.stage_label, "Backup: Copying");
-    assert_eq!(copying.percent, Some(25.0));
-
-    let pruning = status("pruning").with_text();
-    assert_eq!(pruning.description, "Removing older backups");
-    assert_eq!(pruning.stage_label, "Backup: Removing older backups");
-    assert_eq!(pruning.percent, None);
-
-    for (stage, words) in [
-        ("preparing", "Preparing"),
-        ("compressing", "Compressing"),
-        ("finishing", "Finishing"),
-        ("verifying", "verifying"),
-    ] {
-        assert_eq!(status(stage).description(), words);
-    }
-
-    let past_the_total = JobStatus {
-        bytes_done: 130,
-        bytes_total: 120,
-        ..status("finishing")
-    };
-    assert_eq!(past_the_total.percent(), Some(100.0));
-
-    let waiting = JobStatus {
-        waiting_for: Some("a stack build".into()),
-        files_total: 9,
-        ..status("preparing")
-    };
-    assert_eq!(waiting.description(), "Waiting for a stack build");
-    assert_eq!(waiting.stage_label(), "Backup waiting for a stack build");
-
-    let stopping = JobStatus {
-        stopping: true,
-        ..waiting
-    };
-    assert_eq!(stopping.description(), "Stopping…");
-    assert_eq!(stopping.stage_label(), "Stopping the backup");
 }
 
 #[test]

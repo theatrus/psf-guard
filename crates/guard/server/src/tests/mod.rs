@@ -1,6 +1,7 @@
 //! Tests that run the server through its routes and its own state.
 
 mod api_types;
+mod backup_tests;
 mod director_tests;
 mod flat_history_tests;
 mod flat_measure_tests;

@@ -26,11 +26,11 @@ use axum::Json;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::backup_job::{JobStatus as BackupJob, Location};
 use crate::previews::{PreviewKind, PreviewRun};
 use crate::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_backup::job::{JobStatus as BackupJob, Location};
 use psf_guard_calibration::duplicates::DuplicateJobStatus;
 use psf_guard_calibration::flat_measure::FlatMeasureStatus;
 use psf_guard_calibration::frame_sites::FrameSitesStatus;

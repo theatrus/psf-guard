@@ -4585,10 +4585,12 @@ name = "psf-guard-backup"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "chrono",
  "dirs",
  "dunce",
  "libc",
+ "psf-guard-api",
  "psf-guard-core",
  "psf-guard-studio-pictures",
  "psf-stacking",
@@ -4601,9 +4603,11 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "toml_edit",
  "tracing",
  "ts-rs",
+ "uuid",
  "zip",
 ]
 
