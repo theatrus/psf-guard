@@ -10,9 +10,8 @@
 //! next step; nothing of it is left in the folder.
 //!
 //! Every route sits behind the database-management gate and needs an
-//! editor: an archive holds every catalog and the server's settings.
-//!
-//! The routes run on any server that implements [`BackupHost`].
+//! editor: an archive holds every catalog and the server's settings. The
+//! routes run on any server that implements [`BackupHost`].
 //!
 //! See `docs/BACKUPS.md`.
 
