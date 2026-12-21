@@ -68,7 +68,7 @@ pub async fn get_server_info(
 
 pub async fn get_update_notice(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<ApiResponse<crate::web::update_notice::UpdateNoticeStatus>>, AppError> {
+) -> Result<Json<ApiResponse<psf_guard_web::update_notice::UpdateNoticeStatus>>, AppError> {
     state.update_notices.refresh_in_background_if_stale();
     Ok(Json(ApiResponse::success(state.update_notices.snapshot())))
 }

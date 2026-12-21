@@ -16,7 +16,6 @@ pub mod state;
 #[cfg(test)]
 mod tests;
 pub mod user_admin;
-pub mod web;
 pub mod workers;
 
 use axum::{
@@ -29,9 +28,9 @@ use std::sync::Arc;
 use tower::ServiceBuilder;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
-use crate::web::embedded_static::serve_embedded_file;
-use crate::web::page_build::PageBuild;
-use crate::web::static_file_service::StaticFileService;
+use psf_guard_web::embedded_static::serve_embedded_file;
+use psf_guard_web::page_build::PageBuild;
+use psf_guard_web::static_file_service::StaticFileService;
 
 use crate::state::AppState;
 use psf_guard_catalog::image_previews::PregenerationConfig;
@@ -217,7 +216,7 @@ pub fn api_router(state: Arc<AppState>) -> Router {
 async fn run_server_internal(
     config: ServerConfig,
     shutdown_rx: Option<oneshot::Receiver<()>>,
-    listener: Option<web::listener::SharedTcpListener>,
+    listener: Option<psf_guard_web::listener::SharedTcpListener>,
     ready: Option<oneshot::Sender<()>>,
 ) -> anyhow::Result<()> {
     let anonymous_access_trusted =
@@ -437,7 +436,13 @@ async fn run_server_internal(
 
     // Release feeds are process-global. Refresh once now and then every 24
     // hours; browser reloads only read this cache through the API.
-    state.update_notices.start_refresh_loop(&state);
+    state.update_notices.refresh_in_background_if_stale();
+    psf_guard_core::schedule::every(
+        &state,
+        "update notice",
+        psf_guard_core::schedule::Every::period(psf_guard_web::update_notice::CACHE_TTL),
+        |state| async move { state.update_notices.refresh_in_background_if_stale() },
+    );
     psf_guard_stack_preview::wbpp_storage::spawn(&state);
     lease_noise_model_threads(&state);
 
@@ -575,7 +580,7 @@ async fn run_server_internal(
             .fallback_service(static_service)
             .layer(axum::middleware::from_fn_with_state(
                 page,
-                web::page_build::stamp,
+                psf_guard_web::page_build::stamp,
             ))
             .layer(
                 ServiceBuilder::new()
@@ -591,7 +596,7 @@ async fn run_server_internal(
             .fallback(serve_embedded_file)
             .layer(axum::middleware::from_fn_with_state(
                 Arc::new(PageBuild::Embedded),
-                web::page_build::stamp,
+                psf_guard_web::page_build::stamp,
             ))
             .layer(
                 ServiceBuilder::new()
@@ -603,7 +608,7 @@ async fn run_server_internal(
     // Create listener
     let listener = match listener {
         Some(listener) => listener,
-        None => web::listener::SharedTcpListener::new(
+        None => psf_guard_web::listener::SharedTcpListener::new(
             tokio::net::TcpListener::bind(format!("{}:{}", config.host, config.port)).await?,
         )?,
     };
@@ -703,7 +708,7 @@ pub async fn run_server_with_shutdown(
 pub async fn run_server_on_listener(
     config: ServerConfig,
     shutdown_rx: oneshot::Receiver<()>,
-    listener: web::listener::SharedTcpListener,
+    listener: psf_guard_web::listener::SharedTcpListener,
     ready: oneshot::Sender<()>,
 ) -> anyhow::Result<()> {
     run_server_internal(config, Some(shutdown_rx), Some(listener), Some(ready)).await

@@ -2,7 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-// Build the React app that `web::embedded_static` embeds. The frontend lives
+// Build the React app that `embedded_static` embeds. The frontend lives
 // at the workspace root, three folders up.
 fn main() {
     build_react_app();

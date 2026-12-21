@@ -71,7 +71,7 @@ pub enum PageBuild {
 }
 
 static EMBEDDED: LazyLock<Option<HeaderValue>> = LazyLock::new(|| {
-    crate::web::embedded_static::index_html()
+    crate::embedded_static::index_html()
         .and_then(build_in)
         .and_then(|build| HeaderValue::from_str(build).ok())
 });

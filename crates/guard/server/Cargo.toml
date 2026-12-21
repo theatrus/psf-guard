@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
 publish = false
-description = "PSF Guard's web server: the API, jobs, MCP server and embedded frontend"
+description = "PSF Guard's web server: the API, jobs, MCP server and remote intake"
 
 [dependencies]
 psf-guard-director-meta = { path = "../../director/meta", features = ["ts"] }
@@ -68,9 +68,8 @@ http-body-util = "0.1"
 tower-http = { version = "0.7", features = ["fs", "trace", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# Embeds the built frontend; see `build.rs`.
-include_dir = "0.7"
-mime_guess = "2.0"
+# The embedded web app, its listener and the update notice.
+psf-guard-web = { path = "../web" }
 humantime = "2.3"
 tempfile = "3.27"
 dirs = "7.0"

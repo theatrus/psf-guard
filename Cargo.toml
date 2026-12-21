@@ -38,6 +38,7 @@ members = [
     "crates/guard/stack-preview",
     "crates/guard/studio-pictures",
     "crates/guard/sync",
+    "crates/guard/web",
     "crates/guard/workers",
     # The Director: planning and rig control
     "crates/director/core",
@@ -121,8 +122,10 @@ psf-guard-backup = { path = "crates/guard/backup" }
 psf-guard-frames = { path = "crates/guard/frames" }
 psf-guard-sync = { path = "crates/guard/sync" }
 psf-guard-import = { path = "crates/guard/import" }
-# The web server: API, jobs, MCP server and the embedded frontend.
+# The web server: API, jobs, MCP server and remote intake.
 psf-guard-server = { path = "crates/guard/server" }
+# The desktop app binds the server's listener before it opens the window.
+psf-guard-web = { path = "crates/guard/web" }
 # Everything below the server; see the crate.
 psf-guard-core = { path = "crates/guard/core" }
 psf-guard-stack-preview = { path = "crates/guard/stack-preview" }

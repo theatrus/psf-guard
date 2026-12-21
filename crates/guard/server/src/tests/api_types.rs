@@ -675,8 +675,8 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<crate::jobs::ScanResult>(),
             declaration::<crate::jobs::DatabaseJobs>(),
             declaration::<crate::jobs::JobsResponse>(),
-            declaration::<crate::web::update_notice::ReleaseNotice>(),
-            declaration::<crate::web::update_notice::UpdateNoticeStatus>(),
+            declaration::<psf_guard_web::update_notice::ReleaseNotice>(),
+            declaration::<psf_guard_web::update_notice::UpdateNoticeStatus>(),
         ]],
     ),
     (

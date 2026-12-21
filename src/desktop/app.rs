@@ -2,7 +2,7 @@ use crate::desktop::server::Settings as DesktopSettings;
 use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::{DbEntry, DbRegistry};
 use psf_guard_core::shutdown::Shutdown;
-use psf_guard_server::web::listener::SharedTcpListener;
+use psf_guard_web::listener::SharedTcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};

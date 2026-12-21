@@ -4515,6 +4515,7 @@ dependencies = [
  "psf-guard-stack-preview",
  "psf-guard-studio-pictures",
  "psf-guard-sync",
+ "psf-guard-web",
  "psf-guard-workers",
  "psf-stacking",
  "psf-studio-core",
@@ -4963,8 +4964,6 @@ dependencies = [
  "http-body-util",
  "humantime",
  "image",
- "include_dir",
- "mime_guess",
  "psf-guard-api",
  "psf-guard-backup",
  "psf-guard-calibration",
@@ -4981,6 +4980,7 @@ dependencies = [
  "psf-guard-stack-preview",
  "psf-guard-studio-pictures",
  "psf-guard-sync",
+ "psf-guard-web",
  "psf-guard-workers",
  "psf-stacking",
  "psf-studio-core",
@@ -5132,6 +5132,24 @@ dependencies = [
  "serde",
  "serde_json",
  "sofars",
+ "ts-rs",
+]
+
+[[package]]
+name = "psf-guard-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "include_dir",
+ "mime_guess",
+ "psf-guard-core",
+ "psf-studio-core",
+ "reqwest",
+ "serde",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
  "ts-rs",
 ]
 

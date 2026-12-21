@@ -6,7 +6,7 @@ use axum::{
 use include_dir::{include_dir, Dir};
 use mime_guess::from_path;
 
-use crate::web::page_build;
+use crate::page_build;
 
 // Embed the static files at compile time
 static STATIC_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../../static/dist");

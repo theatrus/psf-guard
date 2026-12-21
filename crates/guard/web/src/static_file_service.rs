@@ -9,7 +9,7 @@ use tokio::fs::File;
 use tokio::io::AsyncReadExt;
 use tower::Service;
 
-use crate::web::page_build;
+use crate::page_build;
 
 #[derive(Clone)]
 pub struct StaticFileService {

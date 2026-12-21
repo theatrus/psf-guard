@@ -212,15 +212,16 @@ arguments in `cli::args` and the code that runs each command in
 `cli::run`), the remote worker (`worker`) and the desktop app (`desktop`).
 The server is `crates/guard/server` (`psf-guard-server`), which groups its
 modules by job: `settings`, `databases`, `installs`, `hosts` (the traits
-other crates call the server through), `web`, `routes`, `handlers`, `mcp`,
-`jobs` and `tests`. Its build script builds the React app that
-`web::embedded_static` embeds.
+other crates call the server through), `routes`, `handlers`, `mcp`, `jobs`
+and `tests`. The web app it serves is `crates/guard/web`
+(`psf-guard-web`): the embedded page and files, the shared listener and
+the update notice. That crate's build script builds the React app.
 
 | Path | Purpose |
 |---|---|
 | `src/cli/`, `crates/guard/core/src/commands/`, `crates/guard/frames/src/commands/`, `crates/guard/import/src/commands/`, `crates/guard/sync/src/commands/` | CLI commands and batch workflows |
 | `crates/shared/psf-stacking/src/db/`, `crates/guard/core/src/db_registry.rs` | Target Scheduler access and multi-database registry |
-| `crates/guard/server/` | Axum API, jobs, caches, the MCP server, previews, remote intake and the embedded frontend. The command line, worker and desktop app start it through `run_server_with_config` and `run_server_on_listener` |
+| `crates/guard/server/` | Axum API, jobs, caches, the MCP server, previews and remote intake. The command line, worker and desktop app start it through `run_server_with_config` and `run_server_on_listener` |
 | `crates/guard/quality/src/sequence_analysis.rs`, `crates/guard/quality/src/sequence_analysis/` | Sequence scoring and issue classification |
 | `crates/guard/quality/src/spatial_analysis.rs`, `crates/guard/quality/src/photometry.rs` | Cloud, obstruction, glow, and transparency evidence |
 | `crates/guard/quality/src/astrometry.rs`, `crates/guard/quality/src/acquisition_context.rs` | Solving, target context, and pointing evidence |

@@ -4,7 +4,8 @@ use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long a fetched notice is kept before the feeds are read again.
+pub const CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct UpdateNoticeStatus {
@@ -89,18 +90,6 @@ impl UpdateNoticeManager {
         tokio::spawn(async move {
             manager.run_marked_refresh().await;
         });
-    }
-
-    /// Refresh once at startup, then every 24 hours while `state`'s server
-    /// runs.
-    pub fn start_refresh_loop(&self, state: &std::sync::Arc<crate::state::AppState>) {
-        self.refresh_in_background_if_stale();
-        psf_guard_core::schedule::every(
-            state,
-            "update notice",
-            psf_guard_core::schedule::Every::period(CACHE_TTL),
-            |state| async move { state.update_notices.refresh_in_background_if_stale() },
-        );
     }
 
     fn mark_refresh_started_if_stale(&self) -> bool {
