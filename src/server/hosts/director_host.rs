@@ -144,7 +144,7 @@ impl Host for AppState {
     fn ts_sync_stopped(&self, slug: &DatabaseId) -> bool {
         self.jobs.ts_sync.stopped(slug.as_str())
     }
-    fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient {
+    fn forecast_client(&self) -> psf_guard_director::forecast::ForecastClient {
         AppState::forecast_client(self)
     }
     async fn flat_history_exchange(

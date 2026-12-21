@@ -197,7 +197,7 @@ fn read_snapshot(
     // One snapshot, with no meta lock held.
     let tx = connection.unchecked_transaction()?;
     let evidence = read_evidence(&tx)?;
-    let identity = psf_guard_core::catalog_identity::read(&tx).map_err(Error::from)?;
+    let identity = crate::catalog_identity::read(&tx).map_err(Error::from)?;
     tx.commit()?;
     Ok((evidence, identity))
 }

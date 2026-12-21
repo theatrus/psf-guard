@@ -366,7 +366,7 @@ const DIRECTOR_TABLES: [(&str, &str); 3] = [
 /// `STRICT`, rows intact.
 fn ensure_director_tables(tx: &Connection) -> Result<(), RigError> {
     for (name, ddl) in DIRECTOR_TABLES {
-        psf_guard_core::catalog_identity::relax_strict_table(tx, name, ddl)
+        crate::catalog_identity::relax_strict_table(tx, name, ddl)
             .map_err(|error| RigError::Failed(Error::from(error)))?;
         tx.execute_batch(ddl)?;
     }

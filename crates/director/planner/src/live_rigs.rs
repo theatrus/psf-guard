@@ -12,7 +12,7 @@
 //! - Any other store write moves [`Service::planning_rows`], and the next
 //!   poll reads the rig list again from the store, opening no rig file.
 //! - Identities are read again only when the registered databases change,
-//!   an identity was adopted ([`psf_guard_core::catalog_identity::adoptions`]), or a
+//!   an identity was adopted ([`crate::catalog_identity::adoptions`]), or a
 //!   file could not be read last time. They are read holding the discovery
 //!   permit, which every adoption holds until its file is committed, so a
 //!   read never sees an adoption half done; writes to the store do not wait.
@@ -122,7 +122,7 @@ impl Service {
         // leaves the count behind and the next poll reads again.
         let planning_rows = self.planning_rows.load(Ordering::Acquire);
         let current = |kept: &Kept| {
-            let adoptions = psf_guard_core::catalog_identity::adoptions();
+            let adoptions = crate::catalog_identity::adoptions();
             kept.identities.clone().filter(|identities| {
                 identities.catalogs == key && identities.adoptions == adoptions
             })
@@ -157,7 +157,7 @@ impl Service {
                         let instance = self.instance_id;
                         let catalogs_key = key.clone();
                         let (identities, all_read) = blocking(move || {
-                            let adoptions = psf_guard_core::catalog_identity::adoptions();
+                            let adoptions = crate::catalog_identity::adoptions();
                             let (found, all_read) = identified_catalogs_read(&catalogs, instance);
                             let list = found
                                 .iter()

@@ -12,9 +12,9 @@ use super::catalog_discovery::DiscoveryError;
 use super::import_drafts::{self, Drafts, Missing};
 use super::rig_profile;
 use super::*;
+use crate::catalog_identity;
 use crate::host::Catalog;
 use crate::Host;
-use psf_guard_core::catalog_identity;
 use psf_guard_director_core::{
     framing::{Layout, PanelSize},
     visibility::IcrsPosition,

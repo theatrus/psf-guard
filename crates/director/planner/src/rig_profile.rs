@@ -384,7 +384,7 @@ pub async fn file_identity(
     let instance = service.instance_id;
     blocking(move || {
         let identity = catalog.catalog().read_blocking(|connection| {
-            Ok::<_, Error>(psf_guard_core::catalog_identity::read(connection)?)
+            Ok::<_, Error>(crate::catalog_identity::read(connection)?)
         })?;
         Ok(identity.unwrap_or_else(|| {
             super::derived_identity(instance, catalog.catalog().database_path.as_str())

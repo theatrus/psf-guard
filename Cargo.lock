@@ -4729,7 +4729,6 @@ dependencies = [
  "libc",
  "parking_lot",
  "psf-guard-api",
- "psf-guard-director-meta",
  "psf-guard-quality",
  "psf-stacking",
  "psf-studio-core",

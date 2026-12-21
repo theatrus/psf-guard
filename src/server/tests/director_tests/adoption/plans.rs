@@ -1563,7 +1563,7 @@ async fn an_explicit_review_cannot_replace_the_identity_a_file_is_planned_under(
     assert_eq!(status, StatusCode::OK, "{applied}");
     assert_eq!(applied["data"]["binding"]["rig"]["id"], rig);
     let written =
-        psf_guard_core::catalog_identity::read(&rusqlite::Connection::open(&path).unwrap())
+        psf_guard_director::catalog_identity::read(&rusqlite::Connection::open(&path).unwrap())
             .unwrap()
             .unwrap();
     assert_eq!(json!(written.id), rig);

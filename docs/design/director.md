@@ -4247,7 +4247,7 @@ paths. The operator preview/apply API establishes this identity explicitly;
 the Catalogs view reviews and applies mappings. Native-catalog migration remains
 unimplemented.
 
-The `crates/guard/core/src/catalog_identity.rs` storage primitive supplies an opt-in identity for
+The `crates/director/planner/src/catalog_identity.rs` storage primitive supplies an opt-in identity for
 a PSF Guard-managed catalog destination. A versioned, PSF Guard-owned singleton
 table retains the catalog UUID and its originating coordinator UUID. It does
 not change TS tables, GUIDs, grades, `application_id` or `user_version`. Ordinary

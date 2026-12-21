@@ -12,7 +12,7 @@ use psf_guard_director_meta::site_forecast::{
 use reqwest::{header, StatusCode};
 use serde::Deserialize;
 
-use crate::config::ForecastsConfig;
+use psf_guard_core::config::ForecastsConfig;
 
 const OPEN_METEO_URL: &str = "https://api.open-meteo.com";
 const MET_NORWAY_URL: &str = "https://api.met.no";
@@ -90,11 +90,11 @@ impl ForecastClient {
         let agent = match &config.contact {
             Some(contact) => format!(
                 "psf-guard/{} (+https://github.com/theatrus/psf-guard; {contact})",
-                crate::VERSION
+                psf_guard_core::VERSION
             ),
             None => format!(
                 "psf-guard/{} (+https://github.com/theatrus/psf-guard)",
-                crate::VERSION
+                psf_guard_core::VERSION
             ),
         };
         let base = |url: &Option<String>, default: &str| {

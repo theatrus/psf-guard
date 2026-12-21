@@ -223,7 +223,7 @@ pub trait Host:
     /// Start a night plan computation under `key`, listed in the job line
     /// as `label`. A person's computation holds the interactive guard.
     fn start_night_plan(&self, key: String, label: String, person: bool) -> Self::NightPlanRun;
-    fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient;
+    fn forecast_client(&self) -> crate::forecast::ForecastClient;
     /// Exchange a rig's flat captures and decisions with the flat history
     /// of database `slug`: how many records it received and acknowledged,
     /// and the decisions it made and retired.
@@ -346,7 +346,7 @@ impl<H: Host> Host for Arc<H> {
     fn start_night_plan(&self, key: String, label: String, person: bool) -> Self::NightPlanRun {
         (**self).start_night_plan(key, label, person)
     }
-    fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient {
+    fn forecast_client(&self) -> crate::forecast::ForecastClient {
         (**self).forecast_client()
     }
     fn flat_history_exchange(

@@ -25,7 +25,7 @@ async fn database_rig_preview_apply_and_retry_preserve_grades_and_source_project
     let reviewed = review(&f).await;
     assert_eq!(reviewed["binding"]["rig"]["id"], f.catalog.to_string());
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&f.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&f.source).unwrap(),
         None
     );
     assert!(f
@@ -95,7 +95,7 @@ async fn changed_source_refuses_the_old_review_without_creating_a_rig() {
         .unwrap()
         .is_none());
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&f.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&f.source).unwrap(),
         None
     );
 }
@@ -107,7 +107,7 @@ async fn durable_source_identity_after_interruption_allows_the_exact_rig_retry()
     let identity: CatalogIdentity =
         serde_json::from_value(reviewed["binding"]["catalog"].clone()).unwrap();
     let mut tx = f.source.transaction().unwrap();
-    psf_guard_core::catalog_identity::adopt(&mut tx, identity).unwrap();
+    psf_guard_director::catalog_identity::adopt(&mut tx, identity).unwrap();
     tx.commit().unwrap();
     let (status, applied) = call(&f.app, "POST", RIG_APPLY, request(&f, &reviewed), None).await;
     assert_eq!(status, StatusCode::OK, "{applied}");
@@ -140,7 +140,7 @@ async fn source_commit_lock_rolls_back_the_rig_and_retries_after_release() {
         .is_none());
     f.source.execute_batch("ROLLBACK").unwrap();
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&f.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&f.source).unwrap(),
         None
     );
     assert_eq!(

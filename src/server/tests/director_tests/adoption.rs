@@ -171,7 +171,7 @@ async fn preview_commits_nothing_and_apply_is_idempotent_with_complete_review_co
     assert_eq!(preview["mappings"][0]["project"]["name"], "Global project");
     assert_eq!(preview["mappings"][0]["rig"]["name"], "Rig");
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
         None
     );
     assert_eq!(
@@ -197,7 +197,7 @@ async fn preview_commits_nothing_and_apply_is_idempotent_with_complete_review_co
             preview["preview_digest"]
         );
     }
-    let identity = psf_guard_core::catalog_identity::read(&fixture.source)
+    let identity = psf_guard_director::catalog_identity::read(&fixture.source)
         .unwrap()
         .unwrap();
     assert_eq!(identity.id, fixture.catalog);
@@ -273,7 +273,7 @@ async fn changed_source_or_destination_names_require_a_new_preview_before_any_wr
             StatusCode::CONFLICT
         );
         assert_eq!(
-            psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+            psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
             None
         );
         let fresh = fixture.preview().await;
@@ -309,7 +309,7 @@ async fn profile_guid_and_catalog_scope_cannot_be_fabricated_or_repointed() {
         );
     }
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
         None
     );
     assert_eq!(
@@ -351,7 +351,7 @@ async fn interrupted_coordinator_commit_recovers_using_the_same_durable_lineage(
         .source
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .unwrap();
-    psf_guard_core::catalog_identity::adopt(&mut tx, identity).unwrap();
+    psf_guard_director::catalog_identity::adopt(&mut tx, identity).unwrap();
     tx.commit().unwrap();
     assert_eq!(
         fixture
@@ -390,7 +390,7 @@ async fn blocked_catalog_commit_rolls_back_both_databases_and_allows_exact_retry
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{response}");
     fixture.source.execute_batch("ROLLBACK;").unwrap();
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
         None
     );
     {
@@ -520,7 +520,7 @@ async fn gates_bounds_and_missing_preview_protect_the_adoption_routes() {
         }
     }
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
         None
     );
 }
@@ -564,7 +564,7 @@ async fn adoption_requires_an_operator_not_a_sync_key_or_read_only_account() {
         );
     }
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
         None
     );
 }
@@ -589,7 +589,7 @@ async fn new_catalog_cannot_claim_an_already_registered_identity() {
         StatusCode::CONFLICT
     );
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
         None
     );
 }
@@ -642,7 +642,7 @@ async fn mapping_inventory_is_paged_and_does_not_adopt_an_unregistered_catalog()
     assert_eq!(empty["data"]["catalog_identity"], Value::Null);
     assert_eq!(empty["data"]["items"], json!([]));
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
         None
     );
     let guid = Uuid::new_v4();
@@ -755,7 +755,7 @@ async fn mapping_inventory_allows_authenticated_readers_but_keeps_management_gat
         StatusCode::OK
     );
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
         None
     );
 }
@@ -768,7 +768,7 @@ async fn mapping_inventory_preserves_unregistered_lineage_and_refuses_origin_con
         origin_instance_id: Uuid::new_v4(),
     };
     let mut tx = fixture.source.transaction().unwrap();
-    psf_guard_core::catalog_identity::adopt(&mut tx, identity).unwrap();
+    psf_guard_director::catalog_identity::adopt(&mut tx, identity).unwrap();
     tx.commit().unwrap();
     let path = "/catalogs/catalog/mappings";
     let (status, result) = call(&fixture.app, "GET", path, Value::Null, None).await;
@@ -797,7 +797,7 @@ async fn mapping_inventory_preserves_unregistered_lineage_and_refuses_origin_con
         StatusCode::CONFLICT
     );
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&fixture.source).unwrap(),
+        psf_guard_director::catalog_identity::read(&fixture.source).unwrap(),
         Some(identity)
     );
 }

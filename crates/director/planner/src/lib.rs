@@ -27,6 +27,7 @@ pub mod allocation;
 pub mod calibration;
 pub mod catalog_adoption;
 pub mod catalog_discovery;
+pub mod catalog_identity;
 pub mod catalog_rig;
 pub mod checkin;
 pub mod collaboration_activation;
@@ -35,6 +36,7 @@ pub mod comet_track;
 pub mod equipment_report;
 pub mod feasibility;
 pub mod file_delivery;
+pub mod forecast;
 
 pub async fn retry_ts_planning<S: Host>(state: &Arc<S>, slug: &DatabaseId) -> anyhow::Result<()> {
     file_delivery::retry_pending(state, slug).await
@@ -591,9 +593,9 @@ impl psf_guard_core::catalog::StoreError for Error {
     }
 }
 
-impl From<psf_guard_core::catalog_identity::Error> for Error {
-    fn from(error: psf_guard_core::catalog_identity::Error) -> Self {
-        use psf_guard_core::catalog_identity::Error as IdentityError;
+impl From<crate::catalog_identity::Error> for Error {
+    fn from(error: crate::catalog_identity::Error) -> Self {
+        use crate::catalog_identity::Error as IdentityError;
         match error {
             IdentityError::Sqlite(error) => StoreError::from(error).into(),
             IdentityError::Conflict => Self::Conflict,
@@ -814,7 +816,7 @@ pub fn read_identity(catalog: &psf_guard_core::catalog::Catalog) -> Option<Catal
 fn read_identity_checked(
     catalog: &psf_guard_core::catalog::Catalog,
 ) -> Result<Option<CatalogIdentity>, ()> {
-    psf_guard_core::catalog_identity::read(&catalog.reader()).map_err(|_| ())
+    crate::catalog_identity::read(&catalog.reader()).map_err(|_| ())
 }
 
 pub fn routes<S: Host>() -> Router<Arc<S>> {

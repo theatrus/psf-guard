@@ -6,8 +6,8 @@
 //! acquisition.
 
 use super::*;
+use crate::forecast::{FetchError, Fetched};
 use crate::Host;
-use psf_guard_core::forecast::{FetchError, Fetched};
 use psf_guard_director_core::visibility::Site;
 use psf_guard_director_meta::{
     site_forecast::{

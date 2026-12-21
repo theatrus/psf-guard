@@ -1,8 +1,8 @@
 //! Bind one registered project database to its rig through explicit review.
 use super::catalog_adoption::AdoptionError;
 use super::*;
+use crate::catalog_identity;
 use crate::Host;
-use psf_guard_core::catalog_identity;
 use psf_guard_director_meta::catalog_rig::CatalogRig;
 use psf_stacking::ids::DatabaseId;
 use rusqlite::TransactionBehavior;

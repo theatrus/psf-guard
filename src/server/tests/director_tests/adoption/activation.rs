@@ -1289,7 +1289,7 @@ async fn activation_takes_over_the_targets_own_exposure_plans_instead_of_doublin
                 (15, 'profile-a', 600, 10, 3, 3, 1, 3, 1, 'aaaaaaaa-0000-4000-8000-000000000015');",
     )
     .unwrap();
-    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+    let catalog = psf_guard_director::catalog_identity::read(&a.db)
         .unwrap()
         .unwrap()
         .id;
@@ -1452,7 +1452,7 @@ async fn a_linked_project_with_more_targets_than_panels_is_left_to_target_schedu
         )
         .unwrap();
     }
-    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+    let catalog = psf_guard_director::catalog_identity::read(&a.db)
         .unwrap()
         .unwrap()
         .id;
@@ -1534,7 +1534,7 @@ async fn activation_takes_over_the_linked_projects_existing_targets_instead_of_d
     )
     .unwrap();
     // Link the source project to the plan, as adoption from the database does.
-    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+    let catalog = psf_guard_director::catalog_identity::read(&a.db)
         .unwrap()
         .unwrap()
         .id;
@@ -1663,7 +1663,7 @@ async fn a_single_panel_plan_takes_over_the_projects_only_target_by_any_name() {
         [Uuid::new_v4().to_string()],
     )
     .unwrap();
-    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+    let catalog = psf_guard_director::catalog_identity::read(&a.db)
         .unwrap()
         .unwrap()
         .id;
@@ -2197,7 +2197,7 @@ async fn a_row_without_a_guid_refuses_the_rig_instead_of_minting_one() {
         [],
     )
     .unwrap();
-    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+    let catalog = psf_guard_director::catalog_identity::read(&a.db)
         .unwrap()
         .unwrap()
         .id;
@@ -4358,7 +4358,7 @@ async fn taking_over_a_jnow_target_in_a_draft_project_puts_both_right() {
         [Uuid::new_v4().to_string()],
     )
     .unwrap();
-    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+    let catalog = psf_guard_director::catalog_identity::read(&a.db)
         .unwrap()
         .unwrap()
         .id;
@@ -4803,7 +4803,7 @@ async fn a_shot_panel_takes_over_the_target_it_stands_for() {
         [Uuid::new_v4().to_string()],
     )
     .unwrap();
-    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+    let catalog = psf_guard_director::catalog_identity::read(&a.db)
         .unwrap()
         .unwrap()
         .id;

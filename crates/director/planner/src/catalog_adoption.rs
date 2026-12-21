@@ -1,7 +1,7 @@
 //! Explicit operator preview/apply; never a startup or source-sync side effect.
 use super::*;
+use crate::catalog_identity;
 use crate::Host;
-use psf_guard_core::catalog_identity;
 use psf_guard_director_meta::{catalog::ProjectMapping, CatalogIdentity};
 use psf_stacking::ids::DatabaseId;
 use rusqlite::TransactionBehavior;

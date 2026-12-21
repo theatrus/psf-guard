@@ -36,7 +36,7 @@ pub struct AppState {
     /// Process-global 24-hour cache for the public release notice feeds.
     pub update_notices: crate::server::web::update_notice::UpdateNoticeManager,
     /// Asks the cloud forecast providers, for the sites that take a forecast.
-    forecast_client: RwLock<psf_guard_core::forecast::ForecastClient>,
+    forecast_client: RwLock<psf_guard_director::forecast::ForecastClient>,
     /// The worker policy, the worker budgets jobs lease from, and the
     /// interactive jobs running now (see [`groups::Work`]).
     pub(crate) work: psf_guard_core::compute::Compute,
@@ -154,7 +154,7 @@ impl AppState {
             storage_roots,
             director: None,
             update_notices: crate::server::web::update_notice::UpdateNoticeManager::default(),
-            forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
+            forecast_client: RwLock::new(psf_guard_director::forecast::ForecastClient::default()),
             work: psf_guard_core::compute::Compute::default(),
             image_previews: psf_guard_catalog::image_previews::ImagePreviews::new(
                 pregeneration_config,
@@ -174,11 +174,11 @@ impl AppState {
         })
     }
 
-    pub fn set_forecast_client(&self, client: psf_guard_core::forecast::ForecastClient) {
+    pub fn set_forecast_client(&self, client: psf_guard_director::forecast::ForecastClient) {
         *self.forecast_client.write().unwrap() = client;
     }
 
-    pub fn forecast_client(&self) -> psf_guard_core::forecast::ForecastClient {
+    pub fn forecast_client(&self) -> psf_guard_director::forecast::ForecastClient {
         self.forecast_client.read().unwrap().clone()
     }
 
@@ -392,7 +392,7 @@ impl AppState {
             storage_status: RwLock::new(StorageStatus::defaulting_to("/tmp/psf-guard-test")),
             director: None,
             update_notices: crate::server::web::update_notice::UpdateNoticeManager::default(),
-            forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
+            forecast_client: RwLock::new(psf_guard_director::forecast::ForecastClient::default()),
             work: psf_guard_core::compute::Compute::default(),
             image_previews: psf_guard_catalog::image_previews::ImagePreviews::new(
                 psf_guard_catalog::image_previews::PregenerationConfig::default(),

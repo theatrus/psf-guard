@@ -197,7 +197,7 @@ fn director_tables_stay_home_while_planning_and_grades_sync() {
     let identity = {
         let mut connection = Connection::open(&planner).unwrap();
         let mut tx = connection.transaction().unwrap();
-        let identity = psf_guard_core::catalog_identity::adopt(
+        let identity = psf_guard_director::catalog_identity::adopt(
             &mut tx,
             psf_guard_director_meta::CatalogIdentity {
                 id: uuid::Uuid::new_v4(),
@@ -261,7 +261,7 @@ fn director_tables_stay_home_while_planning_and_grades_sync() {
     assert_eq!(count(&planner, "acquiredimage"), 2);
     let connection = Connection::open(&planner).unwrap();
     assert_eq!(
-        psf_guard_core::catalog_identity::read(&connection).unwrap(),
+        psf_guard_director::catalog_identity::read(&connection).unwrap(),
         Some(identity)
     );
     assert_eq!(count(&planner, "psf_guard_director_target"), 1);

@@ -81,13 +81,12 @@ pub async fn templates<S: Host>(
         .clone()
         .with_reader(move |store| {
             let connection = catalog.catalog().reader();
-            let identity =
-                psf_guard_core::catalog_identity::read(&connection)?.unwrap_or_else(|| {
-                    super::derived_identity(
-                        service.instance_id,
-                        catalog.catalog().database_path.as_str(),
-                    )
-                });
+            let identity = crate::catalog_identity::read(&connection)?.unwrap_or_else(|| {
+                super::derived_identity(
+                    service.instance_id,
+                    catalog.catalog().database_path.as_str(),
+                )
+            });
             let rig = store.catalog_rig(identity.id)?.map(|binding| binding.rig);
             let (templates, other_profile_templates) =
                 rig_templates(&connection, &catalog.catalog().id)?;

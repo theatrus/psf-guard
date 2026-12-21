@@ -329,7 +329,7 @@ async fn run_server_internal(
                 .access
                 .set_database_management(config.allow_database_management);
             state.access.set_site_banner(config.site_banner.clone());
-            state.set_forecast_client(psf_guard_core::forecast::ForecastClient::new(
+            state.set_forecast_client(psf_guard_director::forecast::ForecastClient::new(
                 &config.forecasts,
             ));
             state.access.set_server_auth(config.auth.clone());

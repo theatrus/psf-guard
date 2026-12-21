@@ -81,7 +81,7 @@ fn link_lone_target(a: &super::activation::Activated, name: &str, ra_degrees: f6
         [],
     )
     .unwrap();
-    let catalog = psf_guard_core::catalog_identity::read(&a.db)
+    let catalog = psf_guard_director::catalog_identity::read(&a.db)
         .unwrap()
         .unwrap()
         .id;
