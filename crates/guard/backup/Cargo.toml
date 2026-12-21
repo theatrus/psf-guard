@@ -7,12 +7,22 @@ license = "Apache-2.0"
 publish = false
 description = "Backups of PSF Guard's settings, its catalogs and their PSF Studio pictures"
 
+[features]
+# What other crates' tests use to slow a run and wait for its saved state.
+test-support = []
+
 [dependencies]
+# The routes' errors, responses and request access.
+psf-guard-api = { path = "../api" }
 psf-guard-core = { path = "../core" }
+# The stop a run checks and the priority it leases workers at.
+psf-stacking = { path = "../../shared/psf-stacking" }
 psf-guard-studio-pictures = { path = "../studio-pictures" }
 psf-studio-core = { path = "../../shared/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
 seiza-fits.workspace = true
 anyhow = "1.0"
+axum = { version = "0.8", features = ["multipart", "macros"] }
+tokio = { version = "1", features = ["full"] }
 thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "7.0"
@@ -25,6 +35,7 @@ sha2 = "0.11"
 tempfile = "3.27"
 toml_edit = { version = "0.25", features = ["serde"] }
 tracing = "0.1"
+uuid = { version = "1", features = ["v4", "v5"] }
 ts-rs = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
@@ -32,4 +43,3 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 libc = "0.2"
 
 [dev-dependencies]
-psf-stacking = { path = "../../shared/psf-stacking" }

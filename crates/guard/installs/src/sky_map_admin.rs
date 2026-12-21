@@ -19,8 +19,7 @@ use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
-use crate::settings::registry_edits::require_database_management_allowed;
-use crate::state::AppState;
+use crate::InstallHost;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
@@ -307,8 +306,8 @@ fn existing(path: &FilePath) -> &FilePath {
     at
 }
 
-fn view(state: &AppState) -> SkyMapsView {
-    let cache = state.storage_roots.cache.as_path();
+fn view<H: InstallHost>(state: &H) -> SkyMapsView {
+    let cache = state.cache_root();
     let own = sky_maps::data_root();
     let older = sky_maps::root_for(cache);
     let installed: Vec<MapView> = install::installed(cache)
@@ -347,15 +346,15 @@ fn view(state: &AppState) -> SkyMapsView {
         folder: Some(own.display().to_string()),
         default_folder: Some(sky_maps::default_root().display().to_string()),
         chosen: sky_maps::chosen_folder().is_some(),
-        install: state.installs.sky_maps.progress(),
+        install: state.installs().sky_maps.progress(),
     }
 }
 
 /// The view, read off the request path: it sizes folders of thousands of
 /// files.
-async fn read_view(state: &Arc<AppState>, manages: bool) -> Result<SkyMapsView, AppError> {
+async fn read_view<H: InstallHost>(state: &Arc<H>, manages: bool) -> Result<SkyMapsView, AppError> {
     let reading = Arc::clone(state);
-    let view = tokio::task::spawn_blocking(move || view(&reading))
+    let view = tokio::task::spawn_blocking(move || view(&*reading))
         .await
         .map_err(|error| {
             AppError::InternalError(format!("Reading the sky maps failed: {error}"))
@@ -365,19 +364,19 @@ async fn read_view(state: &Arc<AppState>, manages: bool) -> Result<SkyMapsView, 
 
 /// Whether the caller may see server paths and full errors: an editor, on a
 /// server that allows database management, as the job list decides.
-fn manages(state: &AppState, access: &Option<Extension<RequestAccess>>) -> bool {
+fn manages(management_allowed: bool, access: &Option<Extension<RequestAccess>>) -> bool {
     RequestAccess::manages(
         access.as_ref().map(|Extension(access)| access),
-        state.access.database_management_allowed(),
+        management_allowed,
     )
 }
 
 /// GET /api/sky-maps
-pub async fn get_view(
-    State(state): State<Arc<AppState>>,
+pub async fn get_view<H: InstallHost>(
+    State(state): State<Arc<H>>,
     access: Option<Extension<RequestAccess>>,
 ) -> Result<Json<ApiResponse<SkyMapsView>>, AppError> {
-    let manages = manages(&state, &access);
+    let manages = manages(state.database_management_allowed(), &access);
     Ok(Json(ApiResponse::success(
         read_view(&state, manages).await?,
     )))
@@ -394,23 +393,23 @@ pub struct InstallRequest {
 /// The set comes from PSF Guard's own list and goes to the server's own
 /// folder, so the request gives neither a URL nor a path. The work
 /// continues after the request returns.
-pub async fn start_install(
-    State(state): State<Arc<AppState>>,
+pub async fn start_install<H: InstallHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<InstallRequest>,
 ) -> Result<Json<ApiResponse<InstallProgress>>, AppError> {
     let set = install::set(&request.set).ok_or_else(|| {
         AppError::BadRequest(format!("{} is not an offline sky map", request.set))
     })?;
-    let hold = state.shutdown.hold("an offline sky map install");
+    let hold = state.shutdown().hold("an offline sky map install");
     // A person started it, so background work waits for the unpack, which
     // takes the disk and a processor. The download, which may take hours
     // on a slow line and takes neither, leaves background work running.
     let guarding = Arc::clone(&state);
     let while_unpacking =
         move || guarding.begin_named_interactive_job("an offline sky map install");
-    let shutdown = Arc::clone(&state.shutdown);
+    let shutdown = Arc::clone(state.shutdown());
     let refreshing = Arc::downgrade(&state);
-    let progress = state.installs.sky_maps.start(
+    let progress = state.installs().sky_maps.start(
         SkyMapInstall {
             set_key: set.key,
             source: Source::Set(set),
@@ -422,7 +421,7 @@ pub async fn start_install(
         move || {
             // Framing offers the new map at once, not half a minute on.
             if let Some(state) = refreshing.upgrade() {
-                psf_guard_director::forget_sky_maps(&state);
+                state.sky_maps_changed();
             }
         },
     );
@@ -430,14 +429,14 @@ pub async fn start_install(
 }
 
 /// POST /api/sky-maps/install/stop
-pub async fn stop_install(State(state): State<Arc<AppState>>) -> Json<ApiResponse<bool>> {
-    Json(ApiResponse::success(state.installs.sky_maps.stop()))
+pub async fn stop_install<H: InstallHost>(State(state): State<Arc<H>>) -> Json<ApiResponse<bool>> {
+    Json(ApiResponse::success(state.installs().sky_maps.stop()))
 }
 
 /// Refuse to change the maps while one installs: a move or a removal could
 /// take the folder from under it.
-fn require_no_install(state: &AppState) -> Result<(), AppError> {
-    if state.installs.sky_maps.progress().running {
+fn require_no_install<H: InstallHost>(state: &H) -> Result<(), AppError> {
+    if state.installs().sky_maps.progress().running {
         return Err(AppError::BadRequest(
             "An offline sky map is being installed. Wait for it, or stop it, then try again."
                 .into(),
@@ -447,8 +446,8 @@ fn require_no_install(state: &AppState) -> Result<(), AppError> {
 }
 
 /// The root an installed map's folder is in.
-fn root_of(state: &AppState, folder: &str) -> Result<PathBuf, AppError> {
-    install::installed(state.storage_roots.cache.as_path())
+fn root_of<H: InstallHost>(state: &H, folder: &str) -> Result<PathBuf, AppError> {
+    install::installed(state.cache_root())
         .into_iter()
         .find(|(map, _)| {
             map.dir
@@ -462,35 +461,35 @@ fn root_of(state: &AppState, folder: &str) -> Result<PathBuf, AppError> {
 /// DELETE /api/sky-maps/installed/{folder}
 ///
 /// Deletes a map's files from the server, so it needs database management.
-pub async fn remove_map(
-    State(state): State<Arc<AppState>>,
+pub async fn remove_map<H: InstallHost>(
+    State(state): State<Arc<H>>,
     Path(folder): Path<String>,
 ) -> Result<Json<ApiResponse<SkyMapsView>>, AppError> {
-    require_database_management_allowed(&state)?;
-    require_no_install(&state)?;
+    state.require_database_management()?;
+    require_no_install(&*state)?;
     let working = Arc::clone(&state);
     tokio::task::spawn_blocking(move || {
-        let root = root_of(&working, &folder)?;
+        let root = root_of(&*working, &folder)?;
         install::remove(&root, &folder).map_err(AppError::BadRequest)
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Removing the map failed: {error}")))??;
-    psf_guard_director::forget_sky_maps(&state);
+    state.sky_maps_changed();
     Ok(Json(ApiResponse::success(read_view(&state, true).await?)))
 }
 
 /// POST /api/sky-maps/installed/{folder}/move
 ///
 /// Moves a map left under the cache folder into the maps' own folder.
-pub async fn move_map(
-    State(state): State<Arc<AppState>>,
+pub async fn move_map<H: InstallHost>(
+    State(state): State<Arc<H>>,
     Path(folder): Path<String>,
 ) -> Result<Json<ApiResponse<SkyMapsView>>, AppError> {
-    require_database_management_allowed(&state)?;
-    require_no_install(&state)?;
+    state.require_database_management()?;
+    require_no_install(&*state)?;
     let working = Arc::clone(&state);
     tokio::task::spawn_blocking(move || {
-        let from = root_of(&working, &folder)?;
+        let from = root_of(&*working, &folder)?;
         let own = sky_maps::data_root();
         if from == own {
             return Err(AppError::BadRequest(format!(
@@ -503,7 +502,7 @@ pub async fn move_map(
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Moving the map failed: {error}")))??;
-    psf_guard_director::forget_sky_maps(&state);
+    state.sky_maps_changed();
     Ok(Json(ApiResponse::success(read_view(&state, true).await?)))
 }
 
@@ -512,12 +511,12 @@ pub async fn move_map(
 /// The request gives a path on the server, so it needs database management.
 /// Maps already installed stay where they are: the new folder starts
 /// empty, and the old one's maps are no longer listed.
-pub async fn update_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_settings<H: InstallHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<SkyMapsSettings>,
 ) -> Result<Json<ApiResponse<SkyMapsView>>, AppError> {
-    require_database_management_allowed(&state)?;
-    require_no_install(&state)?;
+    state.require_database_management()?;
+    require_no_install(&*state)?;
     let settings = SkyMapsSettings {
         folder: request
             .folder
@@ -542,7 +541,7 @@ pub async fn update_settings(
     })
     .await?;
     configure(Some(&settings));
-    psf_guard_director::forget_sky_maps(&state);
+    state.sky_maps_changed();
     Ok(Json(ApiResponse::success(read_view(&state, true).await?)))
 }
 
@@ -728,16 +727,6 @@ mod tests {
     #[test]
     fn only_an_editor_on_a_managed_server_is_given_paths() {
         use psf_guard_core::auth_registry::AccessRole;
-        let state = AppState::from_databases(
-            Vec::new(),
-            tempfile::tempdir()
-                .unwrap()
-                .path()
-                .to_string_lossy()
-                .into_owned(),
-            psf_guard_catalog::image_previews::PregenerationConfig::default(),
-        )
-        .unwrap();
         let access = |role| {
             Some(Extension(RequestAccess {
                 role,
@@ -748,12 +737,10 @@ mod tests {
             }))
         };
         let (reader, editor) = (access(AccessRole::ReadOnly), access(AccessRole::ReadWrite));
-        state.access.set_database_management(true);
-        assert!(!manages(&state, &reader));
-        assert!(manages(&state, &editor));
-        assert!(manages(&state, &None), "a server without accounts");
-        state.access.set_database_management(false);
-        assert!(!manages(&state, &editor));
+        assert!(!manages(true, &reader));
+        assert!(manages(true, &editor));
+        assert!(manages(true, &None), "a server without accounts");
+        assert!(!manages(false, &editor));
     }
 
     #[test]

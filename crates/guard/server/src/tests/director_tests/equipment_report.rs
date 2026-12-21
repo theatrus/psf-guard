@@ -15,7 +15,7 @@ async fn personal_access_tokens_cannot_accept_equipment_reports() {
     registry.tokens.push(record);
     state
         .access
-        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let (code, _) = call(&app,"POST",&format!("/rigs/{rig}/equipment-reports/{}/accept",Uuid::new_v4()),
         json!({"coordinator_instance_id":instance,"catalog_id":catalog,"report_id":Uuid::new_v4(),"expected_revision":0}),Some(&pat)).await;
     assert_eq!(code, StatusCode::FORBIDDEN);

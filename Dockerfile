@@ -35,6 +35,7 @@ COPY crates/director/meta/Cargo.toml ./crates/director/meta/Cargo.toml
 COPY crates/director/interop/Cargo.toml ./crates/director/interop/Cargo.toml
 COPY crates/director/ts-planner/Cargo.toml ./crates/director/ts-planner/Cargo.toml
 COPY crates/guard/api/Cargo.toml ./crates/guard/api/Cargo.toml
+COPY crates/guard/auth/Cargo.toml ./crates/guard/auth/Cargo.toml
 COPY crates/guard/core/Cargo.toml ./crates/guard/core/Cargo.toml
 COPY crates/guard/quality/Cargo.toml ./crates/guard/quality/Cargo.toml
 COPY crates/guard/workers/Cargo.toml ./crates/guard/workers/Cargo.toml
@@ -43,6 +44,7 @@ COPY crates/guard/studio-pictures/Cargo.toml ./crates/guard/studio-pictures/Carg
 COPY crates/guard/frames/Cargo.toml ./crates/guard/frames/Cargo.toml
 COPY crates/guard/sync/Cargo.toml ./crates/guard/sync/Cargo.toml
 COPY crates/guard/import/Cargo.toml ./crates/guard/import/Cargo.toml
+COPY crates/guard/installs/Cargo.toml ./crates/guard/installs/Cargo.toml
 COPY crates/guard/mcp/Cargo.toml ./crates/guard/mcp/Cargo.toml
 COPY crates/guard/mosaic/Cargo.toml ./crates/guard/mosaic/Cargo.toml
 COPY crates/guard/server/Cargo.toml ./crates/guard/server/Cargo.toml
@@ -56,7 +58,7 @@ COPY crates/shared/psf-studio-scene/Cargo.toml ./crates/shared/psf-studio-scene/
 COPY crates/shared/psf-stacking/Cargo.toml ./crates/shared/psf-stacking/Cargo.toml
 # A workspace member, so cargo reads its manifest; PSF Guard does not build it.
 COPY crates/shared/psf-video-encoder/Cargo.toml ./crates/shared/psf-video-encoder/Cargo.toml
-RUN mkdir -p src/bin crates/director/core/src crates/director/ffi/src crates/director/runtime/src crates/director/ledger/src crates/director/meta/src crates/director/interop/src crates/director/ts-planner/src crates/guard/api/src crates/guard/core/src crates/guard/quality/src crates/guard/workers/src crates/guard/backup/src crates/guard/studio-pictures/src crates/guard/frames/src crates/guard/sync/src crates/guard/import/src crates/guard/mcp/src crates/guard/mosaic/src crates/guard/server/src crates/guard/web/src crates/director/planner/src crates/guard/stack-preview/src crates/guard/calibration/src crates/guard/catalog/src crates/shared/psf-studio-core/src crates/shared/psf-studio-scene/src crates/shared/psf-stacking/src crates/shared/psf-video-encoder/src && \
+RUN mkdir -p src/bin crates/director/core/src crates/director/ffi/src crates/director/runtime/src crates/director/ledger/src crates/director/meta/src crates/director/interop/src crates/director/ts-planner/src crates/guard/api/src crates/guard/auth/src crates/guard/core/src crates/guard/quality/src crates/guard/workers/src crates/guard/backup/src crates/guard/studio-pictures/src crates/guard/frames/src crates/guard/sync/src crates/guard/import/src crates/guard/installs/src crates/guard/mcp/src crates/guard/mosaic/src crates/guard/server/src crates/guard/web/src crates/director/planner/src crates/guard/stack-preview/src crates/guard/calibration/src crates/guard/catalog/src crates/shared/psf-studio-core/src crates/shared/psf-studio-scene/src crates/shared/psf-stacking/src crates/shared/psf-video-encoder/src && \
     echo 'fn main() {}' > src/main.rs && \
     : > src/lib.rs && \
     : > crates/director/core/src/lib.rs && \
@@ -67,6 +69,7 @@ RUN mkdir -p src/bin crates/director/core/src crates/director/ffi/src crates/dir
     : > crates/director/interop/src/lib.rs && \
     : > crates/director/ts-planner/src/lib.rs && \
     : > crates/guard/api/src/lib.rs && \
+    : > crates/guard/auth/src/lib.rs && \
     : > crates/guard/core/src/lib.rs && \
     : > crates/guard/quality/src/lib.rs && \
     : > crates/guard/workers/src/lib.rs && \
@@ -75,6 +78,7 @@ RUN mkdir -p src/bin crates/director/core/src crates/director/ffi/src crates/dir
     : > crates/guard/frames/src/lib.rs && \
     : > crates/guard/sync/src/lib.rs && \
     : > crates/guard/import/src/lib.rs && \
+    : > crates/guard/installs/src/lib.rs && \
     : > crates/guard/mcp/src/lib.rs && \
     : > crates/guard/mosaic/src/lib.rs && \
     : > crates/guard/server/src/lib.rs && \

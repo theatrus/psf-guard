@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use crate::state::AppState;
+use crate::InstallHost;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 
@@ -191,25 +191,23 @@ fn listed_models(models: &std::path::Path) -> Vec<Listed> {
 
 /// Where this server's catalogs are looked for: the folder its settings
 /// give, or Seiza's standard places.
-pub(crate) fn catalog_source(state: &AppState) -> GaiaSource {
-    state.astrometry.catalog_source()
+pub fn catalog_source<H: InstallHost>(state: &H) -> GaiaSource {
+    state.astrometry().catalog_source()
 }
 
 /// Every file a linked PSF Studio may ask for, read from disk now.
-fn listed(state: &AppState) -> Vec<Listed> {
+fn listed<H: InstallHost>(state: &H) -> Vec<Listed> {
     let mut files = listed_catalogs(&catalog_source(state));
-    files.extend(listed_models(
-        &crate::installs::noise_model::config().models(),
-    ));
+    files.extend(listed_models(&crate::noise_model::config().models()));
     files
 }
 
 /// The catalog and model files this server has.
-pub async fn list(
-    State(state): State<Arc<AppState>>,
+pub async fn list<H: InstallHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<ServedFiles>>, AppError> {
     let served = tokio::task::spawn_blocking(move || {
-        let files = listed(&state);
+        let files = listed(&*state);
         // One folder holds the catalogs when every one of them is in it.
         let mut folders = files
             .iter()
@@ -219,7 +217,7 @@ pub async fn list(
         let catalog_folder = first
             .filter(|first| folders.all(|other| other == *first))
             .map(|folder| folder.to_string_lossy().into_owned());
-        let model = crate::installs::noise_model::config();
+        let model = crate::noise_model::config();
         ServedFiles {
             catalog_folder,
             noise_model_folder: model
@@ -321,13 +319,13 @@ async fn serve(listed: Listed, range: Option<&str>) -> Response {
 }
 
 /// One catalog or model file, by its key in the list.
-pub async fn download(
-    State(state): State<Arc<AppState>>,
+pub async fn download<H: InstallHost>(
+    State(state): State<Arc<H>>,
     Path(key): Path<String>,
     headers: HeaderMap,
 ) -> Response {
     let found = tokio::task::spawn_blocking(move || {
-        listed(&state)
+        listed(&*state)
             .into_iter()
             .find(|listed| listed.file.key == key)
     })

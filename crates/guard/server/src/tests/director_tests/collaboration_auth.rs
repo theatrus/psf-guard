@@ -1,6 +1,5 @@
 //! Tests of `psf_guard_director::collaboration_auth` that need the server.
 use super::*;
-use crate::auth;
 use axum::http::HeaderMap;
 use axum::{
     body::{to_bytes, Body},
@@ -45,7 +44,7 @@ pub(super) async fn fixture() -> (tempfile::TempDir, Arc<AppState>, Router, Uuid
         .nest("/api/director/v1", psf_guard_director::routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),
-            auth::authorize_api,
+            crate::authorize_api,
         ))
         .with_state(state.clone());
     (dir, state, app, rig)
@@ -463,7 +462,10 @@ fn action(id: Uuid, action: &str) -> String {
 
 async fn cookie(state: Arc<AppState>, username: &str) -> String {
     let response = Router::new()
-        .route("/login", axum::routing::post(auth::login))
+        .route(
+            "/login",
+            axum::routing::post(psf_guard_auth::login::<AppState>),
+        )
         .with_state(state)
         .oneshot(
             Request::builder()
@@ -510,7 +512,7 @@ async fn local_sessions_own_pending_signin_and_readers_and_api_tokens_cannot_enr
     users.tokens.push(record);
     state
         .access
-        .set_server_auth(auth::ServerAuth::from_sources(None, &users, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &users, 3000).unwrap());
     let first = cookie(state.clone(), "first").await;
     let second = cookie(state.clone(), "second").await;
     let reader = cookie(state.clone(), "reader").await;
@@ -530,8 +532,8 @@ async fn local_sessions_own_pending_signin_and_readers_and_api_tokens_cannot_enr
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
     let id = add(&app, rig, "https://example.com/", &[("cookie", &first)]).await;
-    let owner = auth::setup_owner(
-        &state,
+    let owner = psf_guard_auth::setup_owner(
+        &state.access,
         &HeaderMap::from_iter([("cookie".parse().unwrap(), first.parse().unwrap())]),
     )
     .unwrap();

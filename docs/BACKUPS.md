@@ -271,7 +271,7 @@ Databases & rigs → Overview**, then choose **Database & files → Edit databas
   `FileUse::is_project_data` in `crates/guard/studio-pictures/src/studio_documents.rs` is the one place
   that decides which of a revision's files are project data: the history
   file is, and every other role is an image file.
-- Server job and routes: `crates/guard/server/src/backup_job.rs`, under `/api/backups`.
+- Server job and routes: `crates/guard/backup/src/job.rs`, under `/api/backups`. The server implements `BackupHost` in `crates/guard/server/src/hosts/backup_host.rs`.
   One run at a time, server-wide, on one `CatalogJobs` runner under the
   fixed key `backups`; the handler only queues it. Stop requests the
   run's `Stop`, and a run queued but not yet started begins stopped. It follows [the background job contract](design/background-jobs.md):

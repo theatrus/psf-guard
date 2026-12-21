@@ -22,6 +22,7 @@ rayon = "1"
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 sha2 = "0.11"
+http-body-util = "0.1"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 ts-rs = { workspace = true }

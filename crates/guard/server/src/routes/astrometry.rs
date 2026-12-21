@@ -20,28 +20,31 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/tools/noise-model/download",
-            post(installs::noise_model::start_download),
+            post(psf_guard_installs::noise_model::start_download::<AppState>),
         )
         .route(
             "/tools/noise-model/download/stop",
-            post(installs::noise_model::stop_download),
+            post(psf_guard_installs::noise_model::stop_download::<AppState>),
         )
-        .route("/sky-maps", get(installs::sky_map_admin::get_view))
+        .route(
+            "/sky-maps",
+            get(psf_guard_installs::sky_map_admin::get_view::<AppState>),
+        )
         .route(
             "/sky-maps/install",
-            post(installs::sky_map_admin::start_install),
+            post(psf_guard_installs::sky_map_admin::start_install::<AppState>),
         )
         .route(
             "/sky-maps/install/stop",
-            post(installs::sky_map_admin::stop_install),
+            post(psf_guard_installs::sky_map_admin::stop_install::<AppState>),
         )
         .route(
             "/sky-maps/installed/{folder}",
-            delete(installs::sky_map_admin::remove_map),
+            delete(psf_guard_installs::sky_map_admin::remove_map::<AppState>),
         )
         .route(
             "/sky-maps/installed/{folder}/move",
-            post(installs::sky_map_admin::move_map),
+            post(psf_guard_installs::sky_map_admin::move_map::<AppState>),
         )
         .route(
             "/astrometry/catalogs/validate",
@@ -64,10 +67,10 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         // place on this computer, downloaded on another.
         .route(
             "/astrometry/catalogs/files",
-            get(installs::catalog_files::list),
+            get(psf_guard_installs::catalog_files::list::<AppState>),
         )
         .route(
             "/astrometry/catalogs/files/{*key}",
-            get(installs::catalog_files::download),
+            get(psf_guard_installs::catalog_files::download::<AppState>),
         )
 }

@@ -355,7 +355,7 @@ listed in `PausableJob` (`crates/guard/server/src/databases/catalog_jobs.rs`).
     revisions of one picture do not take each other's turn for ever.
   - The sweep of the Studio cache and the storage budget leave a store
     that a request waits for or a job works on.
-- Backups (`backup_job.rs`) run one at a time server-wide, on one
+- Backups (`psf_guard_backup::job`) run one at a time server-wide, on one
   `CatalogJobs` runner under the fixed key `backups`; each server state has
   its own `CatalogJobs`, so it is one runner per server. A scheduled run
   is `Background` and yields between files and SQLite steps; a run a person

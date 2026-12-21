@@ -49,9 +49,9 @@ pub struct AppState {
     /// The registry file and the files beside it.
     pub registry: groups::RegistryFiles,
     /// Who may use the server, and the banner every visitor sees.
-    pub access: groups::Access,
+    pub access: psf_guard_auth::access::Access,
     /// Downloads and installs a person started in Settings.
-    pub installs: groups::Installs,
+    pub installs: psf_guard_installs::Installs,
     /// What the server keeps for PSF Studio.
     pub studio: psf_guard_studio_pictures::StudioState,
     /// Transfers between databases.
@@ -161,8 +161,8 @@ impl AppState {
             ),
             jobs: groups::Jobs::default(),
             registry: groups::RegistryFiles::default(),
-            access: groups::Access::default(),
-            installs: groups::Installs::default(),
+            access: psf_guard_auth::access::Access::default(),
+            installs: psf_guard_installs::Installs::default(),
             studio: psf_guard_studio_pictures::StudioState::default(),
             transfers: groups::Transfers::new(&cache_dir),
             remote: groups::RemoteClients::new(&cache_dir),
@@ -399,8 +399,8 @@ impl AppState {
             ),
             jobs: groups::Jobs::default(),
             registry: groups::RegistryFiles::default(),
-            access: groups::Access::default(),
-            installs: groups::Installs::default(),
+            access: psf_guard_auth::access::Access::default(),
+            installs: psf_guard_installs::Installs::default(),
             studio: psf_guard_studio_pictures::StudioState::default(),
             transfers: groups::Transfers::new("/tmp/psf-guard-test"),
             remote: groups::RemoteClients::new_for_test("/tmp/psf-guard-test"),

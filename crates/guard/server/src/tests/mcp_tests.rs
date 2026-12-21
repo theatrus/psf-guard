@@ -434,7 +434,7 @@ fn sign_in_with_tokens(state: &AppState) -> (String, String) {
     accounts.tokens.push(record);
     state
         .access
-        .set_server_auth(crate::auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap());
     (viewer, editor)
 }
 

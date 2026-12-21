@@ -10,12 +10,12 @@
 //! next step; nothing of it is left in the folder.
 //!
 //! Every route sits behind the database-management gate and needs an
-//! editor: an archive holds every catalog and the server's settings.
+//! editor: an archive holds every catalog and the server's settings. The
+//! routes run on any server that implements [`BackupHost`].
 //!
-//! See `docs/BACKUPS.md` and `src/backup/`.
+//! See `docs/BACKUPS.md`.
 
-use crate::settings::registry_edits::require_database_management_allowed;
-use crate::state::AppState;
+use crate::{secrets::SecretsSummary, Listing, Locations, Trigger};
 use anyhow::Context;
 use axum::{
     extract::{Extension, Path as UrlPath, State},
@@ -27,7 +27,6 @@ use chrono::{DateTime, TimeZone, Utc};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_backup::{secrets::SecretsSummary, Listing, Locations, Trigger};
 use psf_guard_core::backup_settings::{self, BackupScope, BackupSettings};
 use psf_guard_core::db_registry::DbRegistry;
 use psf_guard_core::host::require_registry_path;
@@ -49,7 +48,7 @@ const NAP: Duration = Duration::from_millis(500);
 const DOWNLOADS_KEPT: usize = 3;
 const DOWNLOADS_MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 /// The folder below the cache for archives made to be downloaded.
-const DOWNLOADS_FOLDER: &str = "backup-downloads";
+pub const DOWNLOADS_FOLDER: &str = "backup-downloads";
 
 /// Where an archive is: the schedule's folder, or the server's download area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,6 +272,17 @@ impl BackupManager {
         *self.state_path.write().unwrap() = Some(path);
     }
 
+    /// Return once a save that is under way has written its file, so a
+    /// manager started now reads the newest state.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn wait_for_saved_state(&self) {
+        drop(
+            self.saving
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
+    }
+
     /// Change what the backups remember, and save it.
     fn remember(&self, change: impl FnOnce(&mut Inner)) {
         let _saving = self
@@ -334,7 +344,7 @@ impl BackupManager {
 
     /// Ask the run under way to stop. False when none runs. `runners` is
     /// the server's backup runners, which hold a run not taken yet.
-    pub(crate) fn stop(&self, runners: &CatalogJobs<Backups>) -> bool {
+    pub fn stop<H: BackupHost>(&self, runners: &CatalogJobs<Backups<H>>) -> bool {
         let running = match self.inner.lock().unwrap().job.as_mut() {
             Some(job) => {
                 job.stopping = true;
@@ -355,8 +365,9 @@ impl BackupManager {
         running
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_step_pause(&self, pause: Duration) {
+    /// Slow each SQLite step, so a test can stop a run partway.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_step_pause(&self, pause: Duration) {
         *self.step_pause.write().unwrap() = Some(pause);
     }
 
@@ -368,7 +379,7 @@ impl BackupManager {
         {
             return *newest;
         }
-        let newest = psf_guard_backup::list(folder)
+        let newest = crate::list(folder)
             .into_iter()
             .find(|listing| {
                 listing.trigger == Trigger::Schedule
@@ -427,31 +438,31 @@ pub enum StartError {
     Invalid(String),
 }
 
-fn locations(state: &AppState, registry: PathBuf) -> Locations {
+pub fn locations<H: BackupHost>(state: &H, registry: PathBuf) -> Locations {
     Locations {
         registry,
-        server_config: state.jobs.backups.server_config.read().unwrap().clone(),
-        director_meta: state.jobs.backups.director_meta.read().unwrap().clone(),
-        cache_root: Some(state.storage_roots.cache.clone()),
+        server_config: state.backups().server_config.read().unwrap().clone(),
+        director_meta: state.backups().director_meta.read().unwrap().clone(),
+        cache_root: Some(state.storage_roots().cache.clone()),
     }
 }
 
-fn downloads_folder(state: &AppState) -> PathBuf {
-    state.storage_roots.cache.join(DOWNLOADS_FOLDER)
+pub fn downloads_folder<H: BackupHost>(state: &H) -> PathBuf {
+    state.storage_roots().cache.join(DOWNLOADS_FOLDER)
 }
 
 /// Where a backup folder sits that a person should hear about.
-fn warnings_for(state: &AppState, registry: &DbRegistry, folder: &Path) -> Vec<String> {
+fn warnings_for<H: BackupHost>(state: &H, registry: &DbRegistry, folder: &Path) -> Vec<String> {
     let generated = [
-        state.storage_roots.cache.clone(),
-        state.storage_roots.stacks.clone(),
-        state.storage_roots.calibration.clone(),
+        state.storage_roots().cache.clone(),
+        state.storage_roots().stacks.clone(),
+        state.storage_roots().calibration.clone(),
     ];
-    psf_guard_backup::destination_warnings(folder, registry, &generated)
+    crate::destination_warnings(folder, registry, &generated)
 }
 
 /// Queue a run on the backup runner. Returns its status as it starts.
-pub fn start(state: &Arc<AppState>, request: RunRequest) -> Result<JobStatus, StartError> {
+pub fn start<H: BackupHost>(state: &Arc<H>, request: RunRequest) -> Result<JobStatus, StartError> {
     let registry_path = require_registry_path(state)
         .map_err(|_| StartError::Invalid("this server keeps no registry to back up".into()))?;
     if let Some(destination) = &request.destination
@@ -474,7 +485,7 @@ pub fn start(state: &Arc<AppState>, request: RunRequest) -> Result<JobStatus, St
             };
             (folder.clone(), location)
         }
-        None => (downloads_folder(state), Location::Downloads),
+        None => (downloads_folder(&**state), Location::Downloads),
     };
     let status = JobStatus {
         trigger: request.trigger,
@@ -496,47 +507,79 @@ pub fn start(state: &Arc<AppState>, request: RunRequest) -> Result<JobStatus, St
         percent: None,
     };
     // A stopping server starts no runner, so it takes no run either.
-    if state.shutdown.is_stopping() {
+    if state.shutdown().is_stopping() {
         return Err(StartError::Invalid("the server is stopping".into()));
     }
     {
-        let mut inner = state.jobs.backups.inner.lock().unwrap();
+        let mut inner = state.backups().inner.lock().unwrap();
         if inner.job.is_some() {
             return Err(StartError::Busy);
         }
         inner.job = Some(status.clone());
     }
-    state
-        .jobs
-        .catalogs
-        .backups
-        .request(state, RUNNER_KEY, |queue| {
-            queue.server = Arc::downgrade(state);
-            queue.pending = Some(PendingRun {
-                request,
-                registry_path,
-                destination,
-                location,
-                stopped: false,
-            });
+    state.backup_runner().request(state, RUNNER_KEY, |queue| {
+        queue.server = Arc::downgrade(state);
+        queue.pending = Some(PendingRun {
+            request,
+            registry_path,
+            destination,
+            location,
+            stopped: false,
         });
+    });
     Ok(status.with_text())
 }
 
+/// What the backup routes and runner need from the server they run in.
+pub trait BackupHost:
+    Sized
+    + psf_guard_core::host::ServerSettings
+    + psf_guard_core::host::ServerRuntime
+    + psf_guard_core::host::InteractiveWork
+    + psf_guard_core::host::ComputeBudget
+{
+    /// The run under way, the last run and the files a backup copies.
+    fn backups(&self) -> &BackupManager;
+    /// The server's one backup runner.
+    fn backup_runner(&self) -> &CatalogJobs<Backups<Self>>;
+    /// Where the server keeps its cache, stacks and calibration masters.
+    fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots;
+}
+
 /// Backups as a job with one runner per server.
-pub(crate) struct Backups;
+pub struct Backups<H>(std::marker::PhantomData<fn() -> H>);
 
 /// The run asked for, until the runner takes it.
-#[derive(Default)]
-pub(crate) struct Queue {
+pub struct Queue<H> {
     pending: Option<PendingRun>,
     /// The server whose backup it is, so a failed runner can record how
     /// the run ended.
-    server: std::sync::Weak<AppState>,
+    server: std::sync::Weak<H>,
+}
+
+impl<H> Queue<H> {
+    /// An empty queue of the server's backup, as a runner sees it when
+    /// the run it took was lost.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn of(server: std::sync::Weak<H>) -> Self {
+        Self {
+            pending: None,
+            server,
+        }
+    }
+}
+
+impl<H> Default for Queue<H> {
+    fn default() -> Self {
+        Self {
+            pending: None,
+            server: std::sync::Weak::new(),
+        }
+    }
 }
 
 /// A run asked for.
-pub(crate) struct PendingRun {
+pub struct PendingRun {
     request: RunRequest,
     registry_path: PathBuf,
     destination: PathBuf,
@@ -546,26 +589,21 @@ pub(crate) struct PendingRun {
     stopped: bool,
 }
 
-impl CatalogWork for Backups {
-    type Host = AppState;
+impl<H: BackupHost> CatalogWork for Backups<H> {
+    type Host = H;
     type Key = String;
-    type Queue = Queue;
+    type Queue = Queue<H>;
     type Status = ();
     type Item = PendingRun;
     const RUNNER: &'static str = "backup";
     /// Each run holds the server's stop itself, labelled as a backup.
     const SHUTDOWN_WAITS_FOR: Option<&'static str> = None;
 
-    fn next(
-        _: &AppState,
-        _: &String,
-        queue: &mut Queue,
-        _: std::time::Instant,
-    ) -> Step<PendingRun> {
+    fn next(_: &H, _: &String, queue: &mut Queue<H>, _: std::time::Instant) -> Step<PendingRun> {
         queue.pending.take().map_or(Step::Exit, Step::Run)
     }
 
-    fn run(state: &Arc<AppState>, _: &String, _: &CatalogJob<Self>, run: PendingRun, stop: &Stop) {
+    fn run(state: &Arc<H>, _: &String, _: &CatalogJob<Self>, run: PendingRun, stop: &Stop) {
         if run.stopped {
             stop.request();
         }
@@ -577,18 +615,18 @@ impl CatalogWork for Backups {
             run.location,
             stop,
         );
-        free_slot(state);
+        free_slot(&**state);
     }
 
-    fn has_work(queue: &Queue) -> bool {
+    fn has_work(queue: &Queue<H>) -> bool {
         queue.pending.is_some()
     }
 
     /// Free the run's slot, recording the run as failed.
-    fn runner_failed(queue: &mut Queue, _: &mut ()) {
+    fn runner_failed(queue: &mut Queue<H>, _: &mut ()) {
         queue.pending = None;
         if let Some(state) = queue.server.upgrade() {
-            free_slot(&state);
+            free_slot(&*state);
         }
     }
 }
@@ -600,8 +638,8 @@ const RUNNER_KEY: &str = "backups";
 /// Free the slot of the run that ended, so the next run can start. A run
 /// that ended without recording how it went, as on a panic, is recorded as
 /// failed.
-fn free_slot(state: &AppState) {
-    state.jobs.backups.remember(|inner| {
+fn free_slot<H: BackupHost>(state: &H) {
+    state.backups().remember(|inner| {
         if let Some(job) = inner.job.take()
             && inner
                 .last
@@ -629,19 +667,19 @@ fn free_slot(state: &AppState) {
     });
 }
 
-fn run(
-    state: &Arc<AppState>,
+fn run<H: BackupHost>(
+    state: &Arc<H>,
     request: &RunRequest,
     registry_path: PathBuf,
     destination: PathBuf,
     location: Location,
     stop: &Stop,
 ) {
-    let manager = &state.jobs.backups;
-    let _hold = state.shutdown.hold("a backup");
+    let manager = &state.backups();
+    let _hold = state.shutdown().hold("a backup");
     let started = Utc::now();
     let scheduled = request.trigger == Trigger::Schedule;
-    let cancelled = || stop.requested() || state.shutdown.is_stopping();
+    let cancelled = || stop.requested() || state.shutdown().is_stopping();
     // A scheduled run waits while a person's work runs, but Stop ends the
     // wait as it ends the run.
     let yield_now = || {
@@ -651,7 +689,7 @@ fn run(
             });
         }
     };
-    let progress = |progress: &psf_guard_backup::Progress| {
+    let progress = |progress: &crate::Progress| {
         manager.update(|job| {
             job.stage = progress.stage.to_string();
             job.current = progress.current.clone();
@@ -661,7 +699,7 @@ fn run(
             job.bytes_total = progress.bytes_total;
         })
     };
-    let hooks = psf_guard_backup::Hooks {
+    let hooks = crate::Hooks {
         cancelled: &cancelled,
         yield_now: &yield_now,
         progress: &progress,
@@ -669,7 +707,7 @@ fn run(
             .step_pause
             .read()
             .unwrap()
-            .unwrap_or(psf_guard_backup::SQLITE_STEP_PAUSE),
+            .unwrap_or(crate::SQLITE_STEP_PAUSE),
     };
 
     // The download area is PSF Guard's own, below the cache: made as needed.
@@ -680,21 +718,18 @@ fn run(
         Ok(())
     };
     let registry = ready.and_then(|_| DbRegistry::load_or_init(&registry_path));
-    let result = registry
-        .map_err(psf_guard_backup::Error::from)
-        .and_then(|registry| {
-            let plan = psf_guard_backup::plan(
-                &locations(state, registry_path.clone()),
-                &registry,
-                request.scope,
-                request.include_secrets,
-            );
-            // Accounted against the background share: deflating is one core.
-            let _lease = state.lease_workers(psf_stacking::concurrency::Priority::Background, 1);
-            let written =
-                psf_guard_backup::write(&plan, &destination, request.trigger, started, &hooks)?;
-            Ok((registry, written))
-        });
+    let result = registry.map_err(crate::Error::from).and_then(|registry| {
+        let plan = crate::plan(
+            &locations(&**state, registry_path.clone()),
+            &registry,
+            request.scope,
+            request.include_secrets,
+        );
+        // Accounted against the background share: deflating is one core.
+        let _lease = state.lease_workers(psf_stacking::concurrency::Priority::Background, 1);
+        let written = crate::write(&plan, &destination, request.trigger, started, &hooks)?;
+        Ok((registry, written))
+    });
 
     let finished_at = Utc::now().timestamp();
     let mut last = LastRun {
@@ -748,12 +783,7 @@ fn run(
                         .as_ref()
                         .map(|s| s.retention)
                         .unwrap_or_default();
-                    match psf_guard_backup::prune(
-                        &destination,
-                        retention,
-                        Some(&written.path),
-                        finished_at,
-                    ) {
+                    match crate::prune(&destination, retention, Some(&written.path), finished_at) {
                         Ok(pruned) => {
                             last.pruned = pruned.removed;
                             last.prune_kept = pruned.kept;
@@ -782,7 +812,7 @@ fn run(
                 tidy_downloads(&destination, Some(&written.path), finished_at);
             }
         }
-        Err(psf_guard_backup::Error::Cancelled) => {
+        Err(crate::Error::Cancelled) => {
             tracing::info!("Backup stopped");
             last.outcome = Outcome::Stopped;
             if scheduled {
@@ -807,22 +837,22 @@ fn run(
 /// Archives made for a download are kept a day, three at most. Swept after
 /// each download run, on every tick of the schedule and at start.
 fn tidy_downloads(folder: &Path, keep: Option<&Path>, now_unix: i64) {
-    for (index, listing) in psf_guard_backup::list(folder).into_iter().enumerate() {
+    for (index, listing) in crate::list(folder).into_iter().enumerate() {
         let old = now_unix - listing.created_unix > DOWNLOADS_MAX_AGE.as_secs() as i64;
         if keep != Some(listing.path.as_path()) && (index >= DOWNLOADS_KEPT || old) {
             let _ = std::fs::remove_file(&listing.path);
         }
     }
-    psf_guard_backup::remove_stale_temporaries(folder);
+    crate::remove_stale_temporaries(folder);
 }
 
 /// Look at the schedule once: start a run when one is due. Returns whether
 /// it started one.
-pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
-    if state.shutdown.is_stopping() || state.jobs.backups.job().is_some() {
+pub fn tick<H: BackupHost>(state: &Arc<H>, now: DateTime<Utc>) -> bool {
+    if state.shutdown().is_stopping() || state.backups().job().is_some() {
         return false;
     }
-    tidy_downloads(&downloads_folder(state), None, now.timestamp());
+    tidy_downloads(&downloads_folder(&**state), None, now.timestamp());
     let Ok(registry_path) = require_registry_path(state) else {
         return false;
     };
@@ -832,8 +862,8 @@ pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
     let Some(settings) = registry.backups.clone() else {
         return false;
     };
-    let install = psf_guard_backup::install_id(&registry, &registry_path);
-    let Some(next) = state.jobs.backups.next_run_at(&settings, &install, now) else {
+    let install = crate::install_id(&registry, &registry_path);
+    let Some(next) = state.backups().next_run_at(&settings, &install, now) else {
         return false;
     };
     if next > now.timestamp() {
@@ -853,7 +883,7 @@ pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
         Err(StartError::Busy) => false,
         Err(StartError::Invalid(message)) => {
             tracing::warn!("Scheduled backup could not start: {message}");
-            state.jobs.backups.remember(|inner| {
+            state.backups().remember(|inner| {
                 inner.retry_after = Some(now.timestamp() + RETRY_AFTER.as_secs() as i64)
             });
             false
@@ -863,13 +893,13 @@ pub fn tick(state: &Arc<AppState>, now: DateTime<Utc>) -> bool {
 
 /// The schedule's loop, for the server's life. It reads the registry each
 /// tick, so a schedule changed in Settings applies without a restart.
-pub fn spawn(state: Arc<AppState>) {
+pub fn spawn<H: BackupHost>(state: Arc<H>) {
     if let Ok(registry) = require_registry_path(&state) {
-        state.jobs.backups.load_state(&registry);
+        state.backups().load_state(&registry);
     }
     let sweeping = Arc::clone(&state);
     tokio::task::spawn_blocking(move || {
-        tidy_downloads(&downloads_folder(&sweeping), None, Utc::now().timestamp())
+        tidy_downloads(&downloads_folder(&*sweeping), None, Utc::now().timestamp())
     });
     psf_guard_core::schedule::every(
         &state,
@@ -885,8 +915,8 @@ pub fn spawn(state: Arc<AppState>) {
 
 /// Backups expose every catalog and the server's settings: the management
 /// gate, and a registry to read.
-fn require_backups(state: &AppState) -> Result<PathBuf, AppError> {
-    require_database_management_allowed(state)?;
+fn require_backups<H: BackupHost>(state: &H) -> Result<PathBuf, AppError> {
+    state.require_database_management()?;
     require_registry_path(state)
 }
 
@@ -932,12 +962,15 @@ pub struct BackupJobView {
     pub last_run: Option<LastRun>,
 }
 
-fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, AppError> {
+pub fn overview<H: BackupHost>(
+    state: &H,
+    registry_path: &Path,
+) -> Result<BackupsOverview, AppError> {
     let registry = DbRegistry::load_or_init(registry_path)
         .map_err(|error| AppError::InternalError(format!("{error:#}")))?;
     let settings = registry.backups.clone().unwrap_or_default();
     let locations = locations(state, registry_path.to_path_buf());
-    let plan = psf_guard_backup::plan(&locations, &registry, BackupScope::Full, false);
+    let plan = crate::plan(&locations, &registry, BackupScope::Full, false);
     let (catalog_bytes, meta_bytes) = plan.items.iter().fold((0, 0), |(c, m), item| {
         // A catalog and its PSF Studio project data.
         if item.catalog_id.is_some() {
@@ -951,7 +984,7 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
     if let Some(folder) = settings.destination_path().map(PathBuf::from) {
         destination_warnings = warnings_for(state, &registry, &folder);
         backups.extend(
-            psf_guard_backup::list(&folder)
+            crate::list(&folder)
                 .into_iter()
                 .map(|listing| ListedBackup {
                     download_path: format!("/backups/files/destination/{}", listing.file_name),
@@ -961,7 +994,7 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
         );
     }
     backups.extend(
-        psf_guard_backup::list(&downloads_folder(state))
+        crate::list(&downloads_folder(state))
             .into_iter()
             .map(|listing| ListedBackup {
                 download_path: format!("/backups/files/downloads/{}", listing.file_name),
@@ -971,21 +1004,21 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
     );
     backups.sort_by_key(|backup| std::cmp::Reverse(backup.listing.created_unix));
     Ok(BackupsOverview {
-        next_run_at: state.jobs.backups.next_run_at(
+        next_run_at: state.backups().next_run_at(
             &settings,
-            &psf_guard_backup::install_id(&registry, registry_path),
+            &crate::install_id(&registry, registry_path),
             Utc::now(),
         ),
-        suggested_destination: psf_guard_backup::default_destination()
+        suggested_destination: crate::default_destination()
             .unwrap_or_else(|| registry_path.with_file_name("backups"))
             .display()
             .to_string(),
         settings,
-        job: state.jobs.backups.job(),
-        last_run: state.jobs.backups.last_run(),
+        job: state.backups().job(),
+        last_run: state.backups().last_run(),
         destination_warnings,
         backups,
-        secrets: psf_guard_backup::secrets::summary(&locations),
+        secrets: crate::secrets::summary(&locations),
         meta_bytes,
         catalog_bytes,
         catalogs: plan.catalogs.iter().filter(|c| c.included).count(),
@@ -999,24 +1032,24 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
 }
 
 /// GET /api/backups
-pub async fn get_backups(
-    State(state): State<Arc<AppState>>,
+pub async fn get_backups<H: BackupHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<BackupsOverview>>, AppError> {
-    let registry_path = require_backups(&state)?;
-    let view = tokio::task::spawn_blocking(move || overview(&state, &registry_path))
+    let registry_path = require_backups(&*state)?;
+    let view = tokio::task::spawn_blocking(move || overview(&*state, &registry_path))
         .await
         .map_err(|error| AppError::InternalError(error.to_string()))??;
     Ok(Json(ApiResponse::success(view)))
 }
 
 /// GET /api/backups/status
-pub async fn get_backup_status(
-    State(state): State<Arc<AppState>>,
+pub async fn get_backup_status<H: BackupHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<BackupJobView>>, AppError> {
-    require_backups(&state)?;
+    require_backups(&*state)?;
     Ok(Json(ApiResponse::success(BackupJobView {
-        job: state.jobs.backups.job(),
-        last_run: state.jobs.backups.last_run(),
+        job: state.backups().job(),
+        last_run: state.backups().last_run(),
     })))
 }
 
@@ -1033,12 +1066,12 @@ const SECRETS_NEED_A_PERSON: &str = "Backups with secrets are made only by a per
      ask for one.";
 
 /// PUT /api/backups/settings
-pub async fn update_backup_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_backup_settings<H: BackupHost>(
+    State(state): State<Arc<H>>,
     access: Option<Extension<RequestAccess>>,
     Json(mut wanted): Json<BackupSettings>,
 ) -> Result<Json<ApiResponse<BackupsOverview>>, AppError> {
-    let registry_path = require_backups(&state)?;
+    let registry_path = require_backups(&*state)?;
     wanted.destination = wanted.destination_path().map(|path| path.to_string());
     wanted
         .validate()
@@ -1052,7 +1085,7 @@ pub async fn update_backup_settings(
     if wanted.enabled
         && let Some(folder) = wanted.destination_path().map(PathBuf::from)
         && !folder.is_dir()
-        && !psf_guard_backup::make_default_destination(&folder).map_err(|error| {
+        && !crate::make_default_destination(&folder).map_err(|error| {
             AppError::BadRequest(format!("could not create {}: {error:#}", folder.display()))
         })?
     {
@@ -1085,9 +1118,9 @@ pub async fn update_backup_settings(
     })
     .await?;
     if changed {
-        state.jobs.backups.schedule_changed();
+        state.backups().schedule_changed();
     }
-    let view = tokio::task::spawn_blocking(move || overview(&state, &registry_path))
+    let view = tokio::task::spawn_blocking(move || overview(&*state, &registry_path))
         .await
         .map_err(|error| AppError::InternalError(error.to_string()))??;
     Ok(Json(ApiResponse::success(view)))
@@ -1109,12 +1142,12 @@ pub struct RunBackupRequest {
 /// POST /api/backups/run: queue a backup now. 202 while it runs. Secrets
 /// are kept only in a server folder, at a person's request: never in an
 /// archive to download, nor for an API token.
-pub async fn run_backup(
-    State(state): State<Arc<AppState>>,
+pub async fn run_backup<H: BackupHost>(
+    State(state): State<Arc<H>>,
     access: Option<Extension<RequestAccess>>,
     Json(request): Json<RunBackupRequest>,
 ) -> Result<Response, AppError> {
-    require_backups(&state)?;
+    require_backups(&*state)?;
     let destination = request
         .destination
         .as_deref()
@@ -1143,7 +1176,7 @@ pub async fn run_backup(
             StatusCode::ACCEPTED,
             Json(ApiResponse::success(BackupJobView {
                 job: Some(job),
-                last_run: state.jobs.backups.last_run(),
+                last_run: state.backups().last_run(),
             })),
         )
             .into_response()),
@@ -1155,14 +1188,14 @@ pub async fn run_backup(
 }
 
 /// POST /api/backups/stop
-pub async fn stop_backup(
-    State(state): State<Arc<AppState>>,
+pub async fn stop_backup<H: BackupHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<BackupJobView>>, AppError> {
-    require_backups(&state)?;
-    state.jobs.backups.stop(&state.jobs.catalogs.backups);
+    require_backups(&*state)?;
+    state.backups().stop(state.backup_runner());
     Ok(Json(ApiResponse::success(BackupJobView {
-        job: state.jobs.backups.job(),
-        last_run: state.jobs.backups.last_run(),
+        job: state.backups().job(),
+        last_run: state.backups().last_run(),
     })))
 }
 
@@ -1183,11 +1216,11 @@ pub struct DestinationCheck {
 
 /// POST /api/backups/check-destination: what Settings says under the folder
 /// field before it is saved.
-pub async fn check_destination(
-    State(state): State<Arc<AppState>>,
+pub async fn check_destination<H: BackupHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<CheckDestinationRequest>,
 ) -> Result<Json<ApiResponse<DestinationCheck>>, AppError> {
-    let registry_path = require_backups(&state)?;
+    let registry_path = require_backups(&*state)?;
     let check = tokio::task::spawn_blocking(move || {
         let path = PathBuf::from(request.path.trim());
         if request.path.trim().is_empty() {
@@ -1208,7 +1241,7 @@ pub async fn check_destination(
         DestinationCheck {
             error: (path.exists() && !path.is_dir())
                 .then(|| "That is a file, not a folder.".into()),
-            warnings: warnings_for(&state, &registry, &path),
+            warnings: warnings_for(&*state, &registry, &path),
             exists: path.is_dir(),
         }
     })
@@ -1218,16 +1251,16 @@ pub async fn check_destination(
 }
 
 /// GET /api/backups/files/{location}/{name}: one archive, as a download.
-pub async fn download_backup(
-    State(state): State<Arc<AppState>>,
+pub async fn download_backup<H: BackupHost>(
+    State(state): State<Arc<H>>,
     UrlPath((location, name)): UrlPath<(String, String)>,
 ) -> Result<Response, AppError> {
-    let registry_path = require_backups(&state)?;
-    if !psf_guard_backup::is_archive_name(&name) {
+    let registry_path = require_backups(&*state)?;
+    if !crate::is_archive_name(&name) {
         return Err(AppError::NotFound);
     }
     let folder = match location.as_str() {
-        "downloads" => downloads_folder(&state),
+        "downloads" => downloads_folder(&*state),
         "destination" => DbRegistry::load_or_init(&registry_path)
             .ok()
             .and_then(|registry| registry.backups)
@@ -1246,8 +1279,8 @@ pub async fn download_backup(
     let holds_secrets = {
         let path = path.clone();
         tokio::task::spawn_blocking(move || {
-            psf_guard_backup::read_manifest(&path)
-                .map(|manifest| manifest.secrets == psf_guard_backup::SecretsMode::Included)
+            crate::read_manifest(&path)
+                .map(|manifest| manifest.secrets == crate::SecretsMode::Included)
                 .unwrap_or(true)
         })
         .await
@@ -1280,17 +1313,138 @@ pub async fn download_backup(
         .map_err(|error| AppError::InternalError(format!("building response: {error}")))
 }
 
-pub fn routes() -> axum::Router<Arc<AppState>> {
+pub fn routes<H: BackupHost>() -> axum::Router<Arc<H>> {
     use axum::routing::{get, post, put};
     axum::Router::new()
-        .route("/backups", get(get_backups))
-        .route("/backups/status", get(get_backup_status))
-        .route("/backups/settings", put(update_backup_settings))
-        .route("/backups/run", post(run_backup))
-        .route("/backups/stop", post(stop_backup))
-        .route("/backups/check-destination", post(check_destination))
-        .route("/backups/files/{location}/{name}", get(download_backup))
+        .route("/backups", get(get_backups::<H>))
+        .route("/backups/status", get(get_backup_status::<H>))
+        .route("/backups/settings", put(update_backup_settings::<H>))
+        .route("/backups/run", post(run_backup::<H>))
+        .route("/backups/stop", post(stop_backup::<H>))
+        .route("/backups/check-destination", post(check_destination::<H>))
+        .route(
+            "/backups/files/{location}/{name}",
+            get(download_backup::<H>),
+        )
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn remembered_state_is_not_visible_before_its_file_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = dir.path().join("databases.json");
+        let manager = Arc::new(BackupManager::default());
+        manager.load_state(&registry);
+        // Hold the writer just before it saves, after it changes the state.
+        let path = manager.state_path.write().unwrap();
+        let (changed, changed_rx) = std::sync::mpsc::channel();
+        let writer = Arc::clone(&manager);
+        let writing = std::thread::spawn(move || {
+            writer.remember(|inner| {
+                inner.held_since = Some(1234);
+                changed.send(()).unwrap();
+            });
+        });
+        changed_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (visible, visible_rx) = std::sync::mpsc::channel();
+        let reader = Arc::clone(&manager);
+        let reading = std::thread::spawn(move || {
+            let held = reader.inner.lock().unwrap().held_since;
+            visible.send(held).unwrap();
+        });
+        let early = visible_rx.recv_timeout(Duration::from_millis(100));
+        // Always release and join the workers before asserting, even on failure.
+        drop(path);
+        writing.join().unwrap();
+        reading.join().unwrap();
+        assert!(
+            matches!(early, Err(std::sync::mpsc::RecvTimeoutError::Timeout)),
+            "the new state became visible before its file was saved: {early:?}"
+        );
+        assert_eq!(visible_rx.recv().unwrap(), Some(1234));
+        let restarted = BackupManager::default();
+        restarted.load_state(&registry);
+        assert_eq!(restarted.inner.lock().unwrap().held_since, Some(1234));
+    }
+
+    fn status(stage: &str) -> JobStatus {
+        JobStatus {
+            trigger: Trigger::Manual,
+            scope: BackupScope::Full,
+            include_secrets: false,
+            destination: "/backups".into(),
+            location: Location::Elsewhere,
+            stage: stage.into(),
+            current: None,
+            files_done: 0,
+            files_total: 0,
+            bytes_done: 0,
+            bytes_total: 0,
+            waiting_for: None,
+            started_at: 1700,
+            stopping: false,
+            description: String::new(),
+            stage_label: String::new(),
+            percent: None,
+        }
+    }
+
+    #[test]
+    fn a_backup_status_carries_its_progress_text() {
+        let copying = JobStatus {
+            current: Some("catalog imaging-rig".into()),
+            files_done: 2,
+            files_total: 9,
+            bytes_done: 30,
+            bytes_total: 120,
+            ..status("copying")
+        }
+        .with_text();
+        assert_eq!(
+            copying.description,
+            "Copying catalog imaging-rig · 2/9 files"
+        );
+        assert_eq!(copying.stage_label, "Backup: Copying");
+        assert_eq!(copying.percent, Some(25.0));
+
+        let pruning = status("pruning").with_text();
+        assert_eq!(pruning.description, "Removing older backups");
+        assert_eq!(pruning.stage_label, "Backup: Removing older backups");
+        assert_eq!(pruning.percent, None);
+
+        for (stage, words) in [
+            ("preparing", "Preparing"),
+            ("compressing", "Compressing"),
+            ("finishing", "Finishing"),
+            ("verifying", "verifying"),
+        ] {
+            assert_eq!(status(stage).description(), words);
+        }
+
+        let past_the_total = JobStatus {
+            bytes_done: 130,
+            bytes_total: 120,
+            ..status("finishing")
+        };
+        assert_eq!(past_the_total.percent(), Some(100.0));
+
+        let waiting = JobStatus {
+            waiting_for: Some("a stack build".into()),
+            files_total: 9,
+            ..status("preparing")
+        };
+        assert_eq!(waiting.description(), "Waiting for a stack build");
+        assert_eq!(waiting.stage_label(), "Backup waiting for a stack build");
+
+        let stopping = JobStatus {
+            stopping: true,
+            ..waiting
+        };
+        assert_eq!(stopping.description(), "Stopping…");
+        assert_eq!(stopping.stage_label(), "Stopping the backup");
+    }
+}

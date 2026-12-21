@@ -11,13 +11,11 @@ use psf_guard_core::host::require_registry_path;
 use serde::Deserialize;
 use std::{path::PathBuf, sync::Arc};
 
-use crate::{
-    auth::{AuthTokenSummary, AuthUserSummary, MintedToken, ServerAuth},
-    state::AppState,
-};
+use crate::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_auth::{AuthTokenSummary, AuthUserSummary, MintedToken, ServerAuth};
 use psf_guard_core::auth_registry::{AccessRole, AuthRegistry};
 
 #[derive(Debug, Deserialize, ts_rs::TS)]

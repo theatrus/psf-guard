@@ -8,14 +8,12 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
+use psf_guard_auth::ServerAuth;
 use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
 };
-use psf_guard_server::{
-    auth::{self, ServerAuth},
-    state::AppState,
-};
+use psf_guard_server::state::AppState;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -70,7 +68,7 @@ fn app(directory: &tempfile::TempDir) -> (Router, Arc<AppState>) {
         )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
-            auth::authorize_api,
+            psf_guard_server::authorize_api,
         ))
         .with_state(Arc::clone(&state));
     (Router::new().nest("/api", real.merge(catalog)), state)

@@ -136,10 +136,10 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/settings/noise-model",
-            put(installs::noise_model::update_settings),
+            put(psf_guard_installs::noise_model::update_settings::<AppState>),
         )
         .route(
             "/settings/sky-maps",
-            put(installs::sky_map_admin::update_settings),
+            put(psf_guard_installs::sky_map_admin::update_settings::<AppState>),
         )
 }

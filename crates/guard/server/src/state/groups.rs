@@ -45,86 +45,6 @@ impl RegistryFiles {
     }
 }
 
-/// Who may use the server, and what the server shows every visitor.
-pub struct Access {
-    /// Optional browser/server authentication. Tauri leaves this unset.
-    server_auth: RwLock<Option<crate::auth::ServerAuth>>,
-    /// Whether a caller without a session is trusted while no user accounts
-    /// exist. True for a loopback bind — the desktop app and local
-    /// development. False once the server listens on a routable address, so
-    /// an open port cannot read or change a catalog without a login.
-    anonymous_trusted: RwLock<bool>,
-    /// Whether HTTP clients are allowed to call the database CRUD endpoints.
-    /// Required *in addition to* the registry path being set, so an
-    /// untrustworthy client cannot mutate the user's configuration even if
-    /// the server has a registry to persist to.
-    database_management: RwLock<bool>,
-    /// Optional plain-text notice displayed below the application header.
-    site_banner: RwLock<Option<psf_guard_core::config::SiteBannerConfig>>,
-}
-
-impl Default for Access {
-    fn default() -> Self {
-        Self {
-            server_auth: RwLock::new(None),
-            anonymous_trusted: RwLock::new(true),
-            database_management: RwLock::new(false),
-            site_banner: RwLock::new(None),
-        }
-    }
-}
-
-impl Access {
-    pub fn set_server_auth(&self, auth: Option<crate::auth::ServerAuth>) {
-        *self.server_auth.write().unwrap() = auth;
-    }
-
-    pub fn server_auth(&self) -> Option<crate::auth::ServerAuth> {
-        self.server_auth.read().unwrap().clone()
-    }
-
-    /// Say whether a session-less caller is trusted while the server has no
-    /// user accounts. Loopback servers set this true; a routable bind sets it
-    /// false so the API answers 401 until an operator adds a user.
-    pub fn set_anonymous_trusted(&self, trusted: bool) {
-        *self.anonymous_trusted.write().unwrap() = trusted;
-    }
-
-    pub fn anonymous_trusted(&self) -> bool {
-        *self.anonymous_trusted.read().unwrap()
-    }
-
-    /// Toggle the database CRUD endpoints. When false, mutating routes on
-    /// `/api/databases` return 403.
-    pub fn set_database_management(&self, allow: bool) {
-        *self.database_management.write().unwrap() = allow;
-    }
-
-    pub fn database_management_allowed(&self) -> bool {
-        *self.database_management.read().unwrap()
-    }
-
-    pub fn set_site_banner(&self, banner: Option<psf_guard_core::config::SiteBannerConfig>) {
-        *self.site_banner.write().unwrap() = banner;
-    }
-
-    pub fn site_banner(&self) -> Option<psf_guard_core::config::SiteBannerConfig> {
-        self.site_banner.read().unwrap().clone()
-    }
-}
-
-/// Downloads and installs a person starts in Settings, each one at a time,
-/// with progress that survives closing and reopening the page.
-#[derive(Default)]
-pub struct Installs {
-    /// Seiza catalog installation.
-    pub catalogs: crate::installs::catalog_install::CatalogInstallManager,
-    /// The download of ONNX Runtime, the noise model or the sharpen model.
-    pub models: crate::installs::noise_model::NoiseModelDownloads,
-    /// The offline sky map install.
-    pub sky_maps: crate::installs::sky_map_admin::SkyMapInstalls,
-}
-
 /// Transfers between databases, previewed before they apply.
 pub struct Transfers {
     /// Durable, preview-first database transfer state.
@@ -201,10 +121,10 @@ pub struct Jobs {
     pub auto_stacks: psf_guard_stack_preview::automatic::AutomaticStackRefresh,
     /// Workers that run tasks for this server, this server's own included,
     /// and the tasks waiting for one.
-    pub workers: crate::workers::Workers,
+    pub workers: psf_guard_workers::workers::Workers,
     /// Backups from Settings and on a schedule: the run under way and the
     /// last one.
-    pub backups: crate::backup_job::BackupManager,
+    pub backups: psf_guard_backup::job::BackupManager,
     /// Target Scheduler imports and the automatic copies of a catalog's
     /// file.
     pub ts_sync: psf_guard_sync::ts_sync_run::Manager,

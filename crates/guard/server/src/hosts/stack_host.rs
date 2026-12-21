@@ -96,7 +96,7 @@ impl StackHost for AppState {
         &self.jobs.auto_stacks
     }
 
-    fn workers(&self) -> &crate::workers::Workers {
+    fn workers(&self) -> &psf_guard_workers::workers::Workers {
         &self.jobs.workers
     }
 
@@ -306,7 +306,7 @@ impl StackUpkeep for AppState {
     }
 
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
-        crate::installs::noise_model::install_state(self)
+        psf_guard_installs::noise_model::install_state(self)
     }
 }
 

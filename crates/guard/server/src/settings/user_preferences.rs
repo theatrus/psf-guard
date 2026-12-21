@@ -27,10 +27,11 @@ use std::{
     sync::Arc,
 };
 
-use crate::{auth::ServerAuth, state::AppState};
+use crate::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_auth::ServerAuth;
 use psf_guard_core::user_preferences::{
     sanitize_preference_changes, sanitize_preferences, update_file, PreferencesError,
     UserPreferencesRegistry, CURRENT_SCHEMA_VERSION, MAX_REQUEST_BYTES,

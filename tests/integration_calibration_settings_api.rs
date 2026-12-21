@@ -2,6 +2,7 @@
 //! them, every value is checked against its setting, and a rig's own values
 //! are kept beside the server's and put in force at once.
 
+use psf_guard_auth::ServerAuth;
 use std::io::Write as _;
 use std::sync::Arc;
 
@@ -17,11 +18,7 @@ use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
 };
-use psf_guard_server::{
-    auth::{self, ServerAuth},
-    databases::database_context::DatabaseContext,
-    state::AppState,
-};
+use psf_guard_server::{databases::database_context::DatabaseContext, state::AppState};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -139,7 +136,7 @@ fn server() -> Server {
         .insert("rig".into(), Arc::new(context));
 
     let api = Router::new()
-        .route("/auth/login", post(auth::login))
+        .route("/auth/login", post(psf_guard_auth::login::<AppState>))
         .route(
             "/settings/calibration",
             get(psf_guard_calibration::settings::get_calibration_settings::<AppState>)
@@ -158,7 +155,7 @@ fn server() -> Server {
         )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
-            auth::authorize_api,
+            psf_guard_server::authorize_api,
         ))
         .with_state(state);
     Server {
