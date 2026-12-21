@@ -83,6 +83,10 @@ async fn a_queued_scan_shows_as_preparing_and_finishes_when_nothing_needs_comput
 async fn the_analysis_scans_each_target_then_finishes_and_refuses_a_second_meanwhile() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(directory.path());
+    let job = state.catalog_jobs().quality_scans.job(&scanner(&ctx));
+    // The catalog is empty, so a running analysis could finish before the
+    // second request. A pause keeps it queued until then.
+    assert!(job.pause());
     assert!(queue_analysis(
         &state,
         ctx.clone(),
@@ -94,7 +98,10 @@ async fn the_analysis_scans_each_target_then_finishes_and_refuses_a_second_meanw
         !queue_analysis(&state, ctx.clone(), vec![TargetId(1)], false, false),
         "an analysis is already queued"
     );
-    let job = state.catalog_jobs().quality_scans.job(&scanner(&ctx));
+    assert!(state
+        .catalog_jobs()
+        .quality_scans
+        .resume(&state, &scanner(&ctx)));
     until("the analysis never finished", || {
         !job.queue().has_runner() && !quality_backfill::snapshot(ctx.quality_backfill()).running
     })
