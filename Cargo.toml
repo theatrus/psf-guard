@@ -32,6 +32,7 @@ members = [
     "crates/guard/core",
     "crates/guard/frames",
     "crates/guard/import",
+    "crates/guard/mosaic",
     "crates/guard/quality",
     "crates/guard/stack-preview",
     "crates/guard/studio-pictures",
@@ -160,6 +161,7 @@ psf-guard-studio-pictures = { path = "crates/guard/studio-pictures" }
 psf-guard-frames = { path = "crates/guard/frames" }
 psf-guard-sync = { path = "crates/guard/sync" }
 psf-guard-import = { path = "crates/guard/import" }
+psf-guard-mosaic = { path = "crates/guard/mosaic" }
 # Everything below the server; see the crate.
 psf-guard-core = { path = "crates/guard/core" }
 psf-guard-stack-preview = { path = "crates/guard/stack-preview" }

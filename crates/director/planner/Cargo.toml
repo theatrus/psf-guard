@@ -15,6 +15,7 @@ psf-guard-frames = { path = "../../guard/frames" }
 psf-guard-sync = { path = "../../guard/sync" }
 psf-guard-import = { path = "../../guard/import" }
 psf-guard-core = { path = "../../guard/core" }
+psf-guard-mosaic = { path = "../../guard/mosaic" }
 psf-guard-director-core = { path = "../core", features = ["ts"] }
 psf-guard-director-meta = { path = "../meta", features = ["ts"] }
 psf-guard-director-interop = { path = "../interop" }

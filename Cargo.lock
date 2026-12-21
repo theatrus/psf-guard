@@ -4539,6 +4539,7 @@ dependencies = [
  "psf-guard-director-meta",
  "psf-guard-frames",
  "psf-guard-import",
+ "psf-guard-mosaic",
  "psf-guard-quality",
  "psf-guard-stack-preview",
  "psf-guard-studio-pictures",
@@ -4786,6 +4787,7 @@ dependencies = [
  "psf-guard-director-meta",
  "psf-guard-frames",
  "psf-guard-import",
+ "psf-guard-mosaic",
  "psf-guard-quality",
  "psf-guard-studio-pictures",
  "psf-guard-sync",
@@ -4957,6 +4959,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "psf-guard-mosaic"
+version = "0.1.0"
+dependencies = [
+ "psf-guard-core",
+ "psf-guard-director-core",
+ "psf-guard-quality",
+ "psf-stacking",
+ "rusqlite",
+ "serde",
+ "ts-rs",
+]
+
+[[package]]
 name = "psf-guard-quality"
 version = "0.1.0"
 dependencies = [
@@ -5001,9 +5016,9 @@ dependencies = [
  "libc",
  "psf-guard-api",
  "psf-guard-core",
- "psf-guard-director",
  "psf-guard-frames",
  "psf-guard-import",
+ "psf-guard-mosaic",
  "psf-guard-quality",
  "psf-guard-studio-pictures",
  "psf-guard-workers",

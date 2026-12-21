@@ -1,5 +1,5 @@
 //! The route that serves a project's mosaic, with each panel's sky preview.
-//! The panels themselves are `psf_guard_director::mosaic_scope`.
+//! The panels themselves are `psf_guard_mosaic::scope`.
 
 use crate::server::databases::extract::DbContext;
 use axum::{extract::Path, Json};
@@ -7,7 +7,7 @@ use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_catalog::sky_coverage::previews_for;
 use psf_guard_core::sky_preview::SkyPreview;
-use psf_guard_director::mosaic_scope::*;
+use psf_guard_mosaic::scope::*;
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, StackTarget};
 use std::collections::HashMap;
@@ -18,7 +18,7 @@ pub async fn get_project_mosaic(
     Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<ProjectMosaicResponse>>, AppError> {
     let mosaic = ctx
-        .read(move |conn| project_mosaic(conn, project_id))
+        .read(move |conn| project_mosaic(conn, project_id).map_err(AppError::db))
         .await?;
     let Some(mut mosaic) = mosaic else {
         return Ok(Json(ApiResponse::success(ProjectMosaicResponse {

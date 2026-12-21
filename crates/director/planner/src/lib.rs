@@ -54,10 +54,8 @@ pub mod least_recent;
 pub mod live_rigs;
 #[cfg(any(test, feature = "test-support"))]
 pub use activation::create_director_tables as create_rig_tables_for_tests;
-pub use import_drafts::inferred_mosaic;
 pub mod measured;
 pub mod mosaic;
-pub mod mosaic_scope;
 pub mod night_availability;
 pub mod night_overrides;
 pub mod night_plans;

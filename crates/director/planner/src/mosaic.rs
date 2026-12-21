@@ -146,7 +146,9 @@ pub fn linked_panel_ids(
         .optional()
         .map_err(StoreError::from)?;
     let cells = match row {
-        Some(row) => super::inferred_mosaic(connection, row)?.unwrap_or_default(),
+        Some(row) => psf_guard_mosaic::grid::inferred_mosaic(connection, row)
+            .map_err(StoreError::from)?
+            .unwrap_or_default(),
         None => vec![],
     };
     Ok(targets

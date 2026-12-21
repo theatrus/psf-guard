@@ -1,0 +1,20 @@
+[package]
+name = "psf-guard-mosaic"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "A Target Scheduler project's mosaic panels, from the Director's records or the grid its targets form"
+
+[dependencies]
+psf-guard-core = { path = "../core" }
+psf-guard-director-core = { path = "../../director/core", features = ["ts"] }
+psf-guard-quality = { path = "../quality" }
+psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+psf-stacking = { path = "../../shared/psf-stacking", features = ["test-support"] }

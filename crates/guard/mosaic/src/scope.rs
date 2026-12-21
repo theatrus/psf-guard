@@ -9,7 +9,6 @@
 //! panels placed one by one, or a panel moved off its old target, are
 //! listed in the rows and columns their targets fall on.
 
-use psf_guard_api::error::AppError;
 use psf_guard_core::sky_preview::SkyPreview;
 use psf_stacking::ids::{ProjectId, TargetId};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -70,25 +69,23 @@ pub struct ProjectMosaicResponse {
 pub fn project_mosaic(
     conn: &Connection,
     project_id: ProjectId,
-) -> Result<Option<ProjectMosaic>, AppError> {
+) -> rusqlite::Result<Option<ProjectMosaic>> {
     let Some(project_name) = conn
         .query_row(
             "SELECT name FROM project WHERE Id=?1",
             [project_id],
             |row| row.get::<_, Option<String>>(0),
         )
-        .optional()
-        .map_err(AppError::db)?
+        .optional()?
     else {
         return Ok(None);
     };
-    let names = target_names(conn, project_id).map_err(AppError::db)?;
-    let recorded = director_cells(conn, project_id).map_err(AppError::db)?;
+    let names = target_names(conn, project_id)?;
+    let recorded = director_cells(conn, project_id)?;
     let (source, cells) = match recorded {
         Some(cells) => (MosaicSource::Director, Some(cells)),
         None => {
-            let inferred = crate::inferred_mosaic(conn, project_id)
-                .map_err(|error| AppError::InternalError(error.to_string()))?;
+            let inferred = crate::grid::inferred_mosaic(conn, project_id)?;
             (
                 MosaicSource::Inferred,
                 inferred.map(|panels| {
@@ -379,6 +376,18 @@ mod tests {
         .unwrap();
     }
 
+    /// The Director's record of the targets it activated, as activation
+    /// writes it.
+    fn director_targets(conn: &Connection) {
+        conn.execute_batch(
+            "CREATE TABLE psf_guard_director_target(
+                target_guid TEXT PRIMARY KEY NOT NULL, project_guid TEXT NOT NULL,
+                panel_id TEXT NOT NULL, framing_revision INTEGER NOT NULL,
+                UNIQUE(project_guid, panel_id));",
+        )
+        .unwrap();
+    }
+
     fn cells(mosaic: &ProjectMosaic) -> Vec<(i32, &str)> {
         mosaic
             .panels
@@ -447,7 +456,7 @@ mod tests {
         add_target(&conn, 20, 2, "M31 north", 0.70, 42.0);
         add_target(&conn, 21, 2, "M31 south", 0.75, 40.0);
         add_target(&conn, 22, 2, "M31 west", 0.60, 41.5);
-        crate::create_rig_tables_for_tests(&conn);
+        director_targets(&conn);
         conn.execute_batch(
             "INSERT INTO psf_guard_director_target (target_guid, project_guid, panel_id, framing_revision) VALUES
                 ('target-20', 'director-m31', 'r1c2', 3),
@@ -481,7 +490,7 @@ mod tests {
             69.0,
         );
         add_target(&conn, 52, 3, "M81 p3", 9.9, 70.2);
-        crate::create_rig_tables_for_tests(&conn);
+        director_targets(&conn);
         conn.execute_batch(
             "INSERT INTO psf_guard_director_target (target_guid, project_guid, panel_id, framing_revision) VALUES
                 ('target-50', 'director-m81', 'r1c1', 1),
@@ -512,7 +521,7 @@ mod tests {
         add_target(&conn, 60, 2, "M31 r1c1", 0.70, 41.0);
         add_target(&conn, 61, 2, "M31 r1c2", 0.62, 41.0);
         add_target(&conn, 62, 2, "M31 r1c2", 0.54, 41.0);
-        crate::create_rig_tables_for_tests(&conn);
+        director_targets(&conn);
         conn.execute_batch(
             "INSERT INTO psf_guard_director_target (target_guid, project_guid, panel_id, framing_revision) VALUES
                 ('target-60', 'director-m31', 'r1c1', 2),
@@ -549,7 +558,7 @@ mod tests {
             69.0,
         );
         add_target(&conn, 62, 4, "Lantern North field", 9.9, 70.2);
-        crate::create_rig_tables_for_tests(&conn);
+        director_targets(&conn);
         conn.execute_batch(
             "INSERT INTO psf_guard_director_target (target_guid, project_guid, panel_id, framing_revision) VALUES
                 ('target-60', 'director-lantern', 'r1c1', 1),

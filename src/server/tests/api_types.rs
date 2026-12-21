@@ -840,10 +840,10 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
         &[&[
             declaration::<psf_guard_core::sky_preview::SkyTanWcs>(),
             declaration::<psf_guard_core::sky_preview::SkyPreview>(),
-            declaration::<psf_guard_director::mosaic_scope::MosaicSource>(),
-            declaration::<psf_guard_director::mosaic_scope::MosaicPanel>(),
-            declaration::<psf_guard_director::mosaic_scope::ProjectMosaic>(),
-            declaration::<psf_guard_director::mosaic_scope::ProjectMosaicResponse>(),
+            declaration::<psf_guard_mosaic::scope::MosaicSource>(),
+            declaration::<psf_guard_mosaic::scope::MosaicPanel>(),
+            declaration::<psf_guard_mosaic::scope::ProjectMosaic>(),
+            declaration::<psf_guard_mosaic::scope::ProjectMosaicResponse>(),
         ]],
     ),
     (
