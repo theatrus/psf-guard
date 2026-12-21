@@ -563,7 +563,7 @@ mod tests {
     use serde_json::json;
 
     fn fixture(name: &str) -> Vec<u8> {
-        let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."))
             .join("tests/fixtures/nina-profiles")
             .join(name);
         std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
