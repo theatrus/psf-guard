@@ -11,7 +11,7 @@ use rmcp::{service::RequestContext, RoleServer};
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::state::AppState;
+use crate::McpHost;
 
 /// The largest answer a tool passes on as text.
 const MAX_TEXT_BYTES: usize = 1024 * 1024;
@@ -59,13 +59,13 @@ impl Reply {
 /// Send one request through the API router as the caller. `path` is below
 /// `/api`, such as `/db/rig/images`, and may carry a query.
 pub(super) async fn send(
-    state: &AppState,
+    host: &dyn McpHost,
     caller: &Caller,
     method: Method,
     path: &str,
     body: Option<&Value>,
 ) -> Result<Reply, String> {
-    let router = state
+    let router = host
         .api_router()
         .ok_or_else(|| "The API is still starting; try again shortly".to_string())?;
     let mut request = Request::builder().method(method).uri(path);
@@ -293,8 +293,8 @@ fn normalized_route(route: &str) -> String {
 }
 
 /// Readable routes, for `api_routes`: the path pattern and what it answers.
-/// A test checks each pattern against the router's own route list.
-pub(super) const READABLE_ROUTES: &[(&str, &str)] = &[
+/// The server's tests check each pattern against its router.
+pub const READABLE_ROUTES: &[(&str, &str)] = &[
     ("/info", "Server version, database management, banner"),
     ("/databases", "Open catalogs with their image folders"),
     (
@@ -584,41 +584,6 @@ pub(super) const READABLE_ROUTES: &[(&str, &str)] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-
-    /// Every route `api_routes` names reaches a handler: an unmatched path
-    /// gets the router's own empty 404, a matched one a JSON answer (here
-    /// mostly 401, since the test server trusts no anonymous caller).
-    #[tokio::test]
-    async fn every_listed_route_exists() {
-        let state = Arc::new(AppState::new_for_test(
-            rusqlite::Connection::open_in_memory().unwrap(),
-        ));
-        let router = crate::api_router(Arc::clone(&state));
-        let uuid = "00000000-0000-0000-0000-000000000001";
-        let job = "a".repeat(64);
-        let mut missing = Vec::new();
-        for (pattern, _) in READABLE_ROUTES {
-            let path = pattern
-                .replace("{db}", "test")
-                .replace("{project_id}", "1")
-                .replace("{image_id}", "1")
-                .replace("{job_id}", &job)
-                .replace("{plan_id}", uuid)
-                .replace("{frame_uuid}", uuid)
-                .replace("{rig}", uuid);
-            let request = Request::get(&path).body(Body::empty()).unwrap();
-            let response = router.clone().oneshot(request).await.unwrap();
-            let status = response.status();
-            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-                .await
-                .unwrap();
-            if status == StatusCode::NOT_FOUND && body.is_empty() {
-                missing.push(*pattern);
-            }
-        }
-        assert!(missing.is_empty(), "not routes: {missing:?}");
-    }
 
     #[test]
     fn only_paths_below_the_api_are_read() {

@@ -25,13 +25,13 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::{databases::extract::DbContext, state::AppState};
 use api::{Caller, Reply};
 use psf_guard_api::error::AppError;
+use psf_guard_core::catalog::Catalog;
 use psf_guard_stack_preview::{LatestStackPreviews, StackGroupStatus, StackPreviewJob};
 use psf_stacking::ids::DatabaseId;
 
-mod api;
+pub mod api;
 mod stacks;
 
 const DEFAULT_IMAGE_LIMIT: i32 = 100;
@@ -40,8 +40,26 @@ const MAX_IMAGE_LIMIT: i32 = 1000;
 const DEFAULT_STACK_IMAGE_SIZE: u32 = 1024;
 const STACK_IMAGE_SIZES: std::ops::RangeInclusive<u32> = 256..=2048;
 
+/// What the tools need from the server they run in. The server implements
+/// it for its state.
+pub trait McpHost: Send + Sync + 'static {
+    /// The API router the tools send their requests through, or `None` while
+    /// the server is still building it.
+    fn api_router(&self) -> Option<axum::Router>;
+    /// The catalogs the server serves.
+    fn catalogs(&self) -> Vec<Catalog>;
+    /// How a color picture is processed when the request names no setup:
+    /// the default processing setup Settings saved.
+    fn default_color_processing(&self) -> psf_guard_stack_preview::color::StackColorProcessing;
+}
+
+/// What a tool says when asked for secrets.
+pub const NO_SECRETS: &str = "Backups made through MCP never include secrets (peer keys, \
+     collaboration credentials, server tokens). A person signed in to the server, or in the \
+     desktop app, makes one with secrets from Settings › Backups.";
+
 /// Build the tower service the API router nests at `/mcp`.
-pub fn service(state: Arc<AppState>) -> StreamableHttpService<PsfGuardMcp, LocalSessionManager> {
+pub fn service(host: Arc<dyn McpHost>) -> StreamableHttpService<PsfGuardMcp, LocalSessionManager> {
     // The API already answers any Host a proxy forwards, and a network bind
     // needs a login before this endpoint answers, so rmcp's own Host
     // allowlist (loopback names only) would only break reverse proxies.
@@ -53,7 +71,7 @@ pub fn service(state: Arc<AppState>) -> StreamableHttpService<PsfGuardMcp, Local
         .with_json_response(true)
         .disable_allowed_hosts();
     StreamableHttpService::new(
-        move || Ok(PsfGuardMcp::new(Arc::clone(&state))),
+        move || Ok(PsfGuardMcp::new(Arc::clone(&host))),
         LocalSessionManager::default().into(),
         config,
     )
@@ -69,7 +87,7 @@ struct ImageView {
 
 #[derive(Clone)]
 pub struct PsfGuardMcp {
-    state: Arc<AppState>,
+    host: Arc<dyn McpHost>,
 }
 
 type ToolResult = Result<CallToolResult, McpError>;
@@ -97,7 +115,7 @@ pub struct PauseArgs {
     /// `quality`: the database-wide quality analysis, which also scans new
     /// frames. `pregeneration`: preview pre-generation. `flats`: flat
     /// measuring. `sites`: reading the sites of calibration frames.
-    pub job: crate::databases::catalog_jobs::PausableJob,
+    pub job: psf_guard_core::job_line::catalog::PausableJob,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -701,8 +719,8 @@ mod nights;
 
 #[tool_router]
 impl PsfGuardMcp {
-    pub fn new(state: Arc<AppState>) -> Self {
-        Self { state }
+    pub fn new(host: Arc<dyn McpHost>) -> Self {
+        Self { host }
     }
 
     /// Every tool: these, the calibration tools and the backup tools.
@@ -714,9 +732,9 @@ impl PsfGuardMcp {
             + Self::night_tools()
     }
 
-    fn database(&self, name: &str) -> Result<DbContext, CallToolResult> {
+    fn database(&self, name: &str) -> Result<Catalog, CallToolResult> {
         let wanted = name.trim();
-        let databases = self.state.all_databases();
+        let databases = self.host.catalogs();
         databases
             .iter()
             .find(|db| db.id == wanted)
@@ -726,7 +744,6 @@ impl PsfGuardMcp {
                     .find(|db| db.name.eq_ignore_ascii_case(wanted))
             })
             .cloned()
-            .map(DbContext)
             .ok_or_else(|| {
                 let known = databases
                     .iter()
@@ -745,7 +762,7 @@ impl PsfGuardMcp {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, CallToolResult> {
-        let reply = api::send(&self.state, &Caller::of(ctx), method, path, body.as_ref())
+        let reply = api::send(&*self.host, &Caller::of(ctx), method, path, body.as_ref())
             .await
             .map_err(|error| failure(&error))?;
         api::data(reply).map_err(|error| failure(&error))
@@ -762,7 +779,7 @@ impl PsfGuardMcp {
     /// A part of a larger answer: its data, or `{"unavailable": why}` when
     /// the caller may not read it, so the rest still answers.
     async fn optional(&self, ctx: &RequestContext<RoleServer>, path: &str) -> Value {
-        match api::send(&self.state, &Caller::of(ctx), Method::GET, path, None).await {
+        match api::send(&*self.host, &Caller::of(ctx), Method::GET, path, None).await {
             Ok(reply) => api::data(reply).unwrap_or_else(|error| json!({ "unavailable": error })),
             Err(error) => json!({ "unavailable": error }),
         }
@@ -813,7 +830,7 @@ impl PsfGuardMcp {
             api::encode(db),
             api::encode(job_id)
         );
-        let reply = api::send(&self.state, &Caller::of(ctx), Method::GET, &path, None)
+        let reply = api::send(&*self.host, &Caller::of(ctx), Method::GET, &path, None)
             .await
             .map_err(|error| failure(&error))?;
         if reply.status() == axum::http::StatusCode::NOT_FOUND {
@@ -844,7 +861,7 @@ impl PsfGuardMcp {
             stretch,
         } = view;
         let reply = attempt!(
-            api::send(&self.state, &Caller::of(ctx), Method::GET, path, None)
+            api::send(&*self.host, &Caller::of(ctx), Method::GET, path, None)
                 .await
                 .map_err(|error| failure(&error))
         );
@@ -2294,7 +2311,7 @@ fn text_result(value: &Value) -> CallToolResult {
 /// When each of a stack's frames was taken, and where the catalog's nights
 /// split. Read after the job itself was read as the caller.
 async fn capture_times(
-    ctx: &DbContext,
+    ctx: &Catalog,
     group: &StackGroupStatus,
 ) -> Result<(std::collections::HashMap<ImageId, stacks::Capture>, i64), AppError> {
     let ids: Vec<ImageId> = group
@@ -2349,6 +2366,3 @@ fn error_text(error: &AppError) -> String {
         AppError::NotImplemented => "Not implemented".to_string(),
     }
 }
-
-#[cfg(test)]
-pub(crate) mod tests;

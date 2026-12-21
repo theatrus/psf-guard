@@ -251,10 +251,7 @@ impl PsfGuardMcp {
                 marked["comet"].is_string()
             }
         };
-        let processing = processing_for(
-            psf_guard_stack_preview::host::StackHost::default_color_processing(&*self.state),
-            args.kind,
-        );
+        let processing = processing_for(self.host.default_color_processing(), args.kind);
         let body = json!({
             "target_id": args.target_id,
             "kind": args.kind.kind(),

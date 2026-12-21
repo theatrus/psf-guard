@@ -111,7 +111,10 @@ async fn a_pause_holds_the_analysis_but_not_a_persons_scan() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(directory.path());
     let jobs = &state.jobs.catalogs;
-    assert!(jobs.pause(crate::databases::catalog_jobs::PausableJob::Quality, &ctx));
+    assert!(jobs.pause(
+        psf_guard_core::job_line::catalog::PausableJob::Quality,
+        &ctx
+    ));
     assert!(queue_analysis(
         &state,
         ctx.clone(),
@@ -138,7 +141,7 @@ async fn a_pause_holds_the_analysis_but_not_a_persons_scan() {
 
     assert!(jobs.resume(
         &state,
-        crate::databases::catalog_jobs::PausableJob::Quality,
+        psf_guard_core::job_line::catalog::PausableJob::Quality,
         &ctx
     ));
     until("the analysis finishes after Resume", || {

@@ -32,6 +32,7 @@ members = [
     "crates/guard/core",
     "crates/guard/frames",
     "crates/guard/import",
+    "crates/guard/mcp",
     "crates/guard/mosaic",
     "crates/guard/quality",
     "crates/guard/server",
@@ -122,7 +123,7 @@ psf-guard-backup = { path = "crates/guard/backup" }
 psf-guard-frames = { path = "crates/guard/frames" }
 psf-guard-sync = { path = "crates/guard/sync" }
 psf-guard-import = { path = "crates/guard/import" }
-# The web server: API, jobs, MCP server and remote intake.
+# The web server: the API, jobs, previews and remote intake.
 psf-guard-server = { path = "crates/guard/server" }
 # The desktop app binds the server's listener before it opens the window.
 psf-guard-web = { path = "crates/guard/web" }

@@ -4,6 +4,7 @@ mod api_types;
 mod director_tests;
 mod flat_history_tests;
 mod flat_measure_tests;
+pub(crate) mod mcp_tests;
 mod organization_http_tests;
 mod pixel_window;
 mod preview_pregeneration_tests;

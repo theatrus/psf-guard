@@ -353,7 +353,7 @@ impl PsfGuardMcp {
             let body = json!({ "nights": 1, "schedule_nights": 1, "moon_altitudes": false });
             // The rigs' status still answers when tonight cannot be planned.
             let planned = api::send(
-                &self.state,
+                &*self.host,
                 &Caller::of(&ctx),
                 Method::POST,
                 "/director/v1/night-plans",

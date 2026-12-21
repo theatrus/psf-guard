@@ -27,7 +27,6 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::backup_job::{JobStatus as BackupJob, Location};
-use crate::databases::catalog_jobs::PausableJob;
 use crate::installs::catalog_install::{CatalogInstallPreset, CatalogInstallProgress};
 use crate::previews::{PreviewKind, PreviewRun};
 use crate::state::AppState;
@@ -39,6 +38,7 @@ use psf_guard_calibration::frame_sites::FrameSitesStatus;
 use psf_guard_catalog::files::{RefreshProgress, RefreshStage};
 use psf_guard_catalog::quality_backfill::QualityBackfillProgress;
 use psf_guard_catalog::reject_removal::RemovalJobStatus;
+use psf_guard_core::job_line::catalog::PausableJob;
 use psf_guard_quality::spatial_scan::SpatialScanProgress;
 use psf_guard_stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
 use psf_guard_stack_preview::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};

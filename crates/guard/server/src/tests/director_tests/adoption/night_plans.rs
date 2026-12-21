@@ -411,7 +411,7 @@ async fn the_kept_night_plans_are_bounded() {
 /// the night plans count it, and returns the night to the default.
 #[tokio::test]
 async fn an_agent_marks_a_night_and_reads_it_in_the_plans_and_on_live() {
-    use crate::mcp::tests::{app, tool};
+    use crate::tests::mcp_tests::{app, tool};
     let a = activated().await;
     place(&a).await;
     project(&a, "Heart", 25.0, 200, 0);

@@ -29,10 +29,10 @@ pub async fn start_quality_backfill_route(
         started,
         progress: psf_guard_catalog::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
         analyze_new_frames: ctx.settings.analyze_new_frames.is_on(),
-        paused: state
-            .jobs
-            .catalogs
-            .paused(crate::databases::catalog_jobs::PausableJob::Quality, &ctx),
+        paused: state.jobs.catalogs.paused(
+            psf_guard_core::job_line::catalog::PausableJob::Quality,
+            &ctx,
+        ),
     })))
 }
 
@@ -70,9 +70,9 @@ pub async fn get_quality_backfill_progress(
         started: progress.running,
         progress,
         analyze_new_frames: ctx.settings.analyze_new_frames.is_on(),
-        paused: state
-            .jobs
-            .catalogs
-            .paused(crate::databases::catalog_jobs::PausableJob::Quality, &ctx),
+        paused: state.jobs.catalogs.paused(
+            psf_guard_core::job_line::catalog::PausableJob::Quality,
+            &ctx,
+        ),
     })))
 }

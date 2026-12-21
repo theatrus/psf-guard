@@ -14,16 +14,11 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{failure, text_result, PsfGuardMcp, ToolResult};
+use super::{failure, text_result, PsfGuardMcp, ToolResult, NO_SECRETS};
 
 /// Archives `get_backups` lists by default, and at most.
 const DEFAULT_ARCHIVES: usize = 20;
 const MAX_ARCHIVES: usize = 200;
-
-/// What a tool says when asked for secrets.
-pub(super) const NO_SECRETS: &str = "Backups made through MCP never include secrets (peer keys, \
-     collaboration credentials, server tokens). A person signed in to the server, or in the \
-     desktop app, makes one with secrets from Settings › Backups.";
 
 /// What a backup copies.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, schemars::JsonSchema)]

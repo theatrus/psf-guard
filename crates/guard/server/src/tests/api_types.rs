@@ -662,7 +662,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
         &[&[
             declaration::<psf_guard_core::config::SiteBannerConfig>(),
             declaration::<crate::api::ServerInfo>(),
-            declaration::<crate::databases::catalog_jobs::PausableJob>(),
+            declaration::<psf_guard_core::job_line::catalog::PausableJob>(),
             declaration::<crate::previews::PreviewKind>(),
             declaration::<crate::jobs::RowStatus>(),
             declaration::<crate::jobs::RowKind>(),

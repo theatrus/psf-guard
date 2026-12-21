@@ -1,8 +1,14 @@
 //! MCP tools driven over HTTP through the real API router, as an agent
 //! drives them.
 
-use super::*;
-use axum::{body::Body, http::Request, Router};
+use crate::state::AppState;
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+    Router,
+};
+use serde_json::{json, Value};
+use std::sync::Arc;
 use tower::ServiceExt;
 
 fn planning_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
@@ -886,7 +892,7 @@ async fn backups_through_mcp_never_carry_secrets_or_hand_out_an_archive() {
     )
     .await
     .unwrap_err();
-    assert_eq!(refused, super::backups::NO_SECRETS);
+    assert_eq!(refused, psf_guard_mcp::NO_SECRETS);
     assert!(state.jobs.backups.job().is_none() && state.jobs.backups.last_run().is_none());
     // The schedule has no folder to back up to.
     let no_folder = tool(
@@ -956,7 +962,7 @@ async fn backups_through_mcp_never_carry_secrets_or_hand_out_an_archive() {
     )
     .await
     .unwrap_err();
-    assert_eq!(refused, super::backups::NO_SECRETS);
+    assert_eq!(refused, psf_guard_mcp::NO_SECRETS);
     tool_as(
         &app,
         Some(&editor),
@@ -975,133 +981,6 @@ async fn backups_through_mcp_never_carry_secrets_or_hand_out_an_archive() {
             .unwrap_err();
         assert!(refused.contains("database management"), "{name}: {refused}");
     }
-}
-
-#[test]
-fn a_change_s_dust_is_counted_and_its_deepest_marks_named() {
-    let spot = |kind: &str, shape: &str, peak: f64, within: bool| {
-        json!({
-            "kind": kind, "shape": shape, "darker": true, "x": 10.0, "y": 20.0,
-            "radius": 300.0, "peak_pct": peak, "bounds": [0, 0, 600, 600],
-            "within_tolerance": within, "offset_px": null,
-        })
-    };
-    let split = json!({
-        "before_response": "r0", "after_response": "r1",
-        "before_night": "2026-08-30", "after_night": "2026-09-01",
-        "dust_pct": 0.9, "broad_pct": 0.1, "vignetting_pct": null,
-        "vignetting": [], "reason": "0.90% dust (limit 0.5%)",
-        "spots": [
-            spot("new", "disk", -0.4, false),
-            spot("new", "compact", -2.5, false),
-            spot("moved", "donut", -0.3, true),
-            spot("gone", "compact", 0.2, false),
-            spot("new", "patch", -0.1, false),
-        ],
-        "choice": {
-            "choice": "split", "label": "Ha at 72.6°, 2026-09-01 starts a group",
-            "chosen_at": 1, "anchor_frame": "flat-1", "agrees": false,
-            "orphaned": null, "conflict": null,
-        },
-    });
-    let group = json!({
-        "key": "g1", "first_night": "2026-09-01", "last_night": "2026-09-12",
-        "frames": 40, "widest": null,
-        "pairs": [{ "earlier_response": "r1" }],
-        "sessions": [{ "response_key": "r2", "night": "2026-09-12", "frames": 20,
-                       "sessions": ["s2"], "bin": 4 }],
-    });
-    let family = json!({
-        "key": "family:ha", "filter": "Ha", "rotation": 72.6, "angles": [],
-        "angle_label": "72.6°", "groups": [group], "splits": [split], "joins": [],
-    });
-    let view = json!({
-        "available": true,
-        "rigs": [{
-            "rig_uuid": "rig", "name": "C925", "measured": true,
-            "dust_limit_pct": 0.5, "pattern_limit_pct": 1.0, "own_limits": [],
-            "angle_term": null, "angle_pairs": 0,
-            "clock": [{ "from": 0, "offset_seconds": -25200 }],
-            "families": [family], "events": [], "unmeasured": [], "orphaned": [],
-        }],
-    });
-    let summary = super::calibration::summarize_flat_groups(&view);
-    let rig = &summary["rigs"][0];
-    assert_eq!(rig["clock"][0]["offset_seconds"], -25200);
-    let family = &rig["families"][0];
-    assert_eq!(family["angle_label"], "72.6°");
-    assert!(family.get("joins").is_none(), "{family}");
-    let group = &family["groups"][0];
-    assert!(group.get("pairs").is_none(), "{group}");
-    assert_eq!(
-        group["sessions"][0],
-        json!({ "response_key": "r2", "night": "2026-09-12", "frames": 20 })
-    );
-    let split = &family["splits"][0];
-    assert_eq!(split["choice"]["agrees"], false);
-    assert!(split.get("spots").is_none(), "{split}");
-    let dust = &split["dust"];
-    assert_eq!(dust["counted"], 4);
-    assert_eq!(dust["within_focus_travel"], 1);
-    assert_eq!(dust["by_kind"], json!({ "gone": 1, "new": 3 }));
-    assert_eq!(
-        dust["by_shape"],
-        json!({ "compact": 2, "disk": 1, "patch": 1 })
-    );
-    let deepest: Vec<&str> = dust["deepest"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|spot| spot["shape"].as_str().unwrap())
-        .collect();
-    assert_eq!(deepest, ["compact", "disk", "compact"]);
-    assert!(dust["deepest"][0].get("bounds").is_none());
-    assert!(dust.get("listed_at_most").is_none(), "{dust}");
-}
-
-/// The counts come from the route's totals of every spot, not from the
-/// deepest 12 it lists.
-#[test]
-fn a_change_s_dust_counts_every_spot_from_the_route_s_totals() {
-    let spots: Vec<Value> = (0..12)
-        .map(|i| json!({ "kind": "new", "shape": "compact", "peak_pct": -1.0 - f64::from(i) }))
-        .collect();
-    let totals = json!({
-        "counted": 31, "within_tolerance": 4, "listed": 12,
-        "by_kind": { "new": 29, "gone": 2 },
-        "by_shape": { "compact": 30, "disk": 1 },
-    });
-    let dust = super::calibration::summarize_spots(&spots, Some(&totals));
-    assert_eq!(dust["counted"], 31);
-    assert_eq!(dust["within_focus_travel"], 4);
-    assert_eq!(dust["by_kind"], json!({ "new": 29, "gone": 2 }));
-    assert_eq!(dust["by_shape"], json!({ "compact": 30, "disk": 1 }));
-    assert_eq!(dust["listed"], 12);
-    assert_eq!(dust["deepest"][0]["peak_pct"], -12.0);
-    assert!(dust.get("listed_at_most").is_none(), "{dust}");
-}
-
-#[test]
-fn a_duplicate_plan_is_listed_a_page_at_a_time() {
-    let group = |name: &str| json!({ "kind": "dark", "file_name": name, "members": [{}, {}, {}] });
-    let mut status = json!({
-        "state": "done",
-        "report": {
-            "groups": [group("a"), group("b"), group("c")],
-            "masters": (0..25).map(|i| json!({ "master_uuid": i })).collect::<Vec<_>>(),
-            "token": "t",
-        },
-    });
-    super::calibration::compact_duplicates(&mut status, 1, 1);
-    let report = &status["report"];
-    assert_eq!(report["groups_total"], 3);
-    assert_eq!(
-        report["groups"],
-        json!([{ "kind": "dark", "file_name": "b", "copies": 3 }])
-    );
-    assert_eq!(report["masters_total"], 25);
-    assert_eq!(report["masters"].as_array().unwrap().len(), 20);
-    assert_eq!(report["token"], "t");
 }
 
 /// `api_get` reaches no backup route, the archive download included,
@@ -1140,28 +1019,6 @@ async fn api_get_refuses_backup_archives_under_any_spelling() {
             "{path}: reached the archive: {error}"
         );
     }
-}
-
-/// The flat-groups route lists at most 12 spots a change, deepest first.
-/// Without the route's totals, a summary of a full list says it may be
-/// cut rather than presenting 12 as the change's count (#887 review).
-#[test]
-fn a_change_s_dust_without_route_totals_says_its_list_may_be_cut() {
-    let spots: Vec<Value> = (0..12)
-        .map(|i| {
-            json!({
-                "kind": "new", "shape": "compact", "darker": true, "x": i, "y": 0,
-                "radius": 4.0, "peak_pct": -1.0 - f64::from(i), "bounds": [0, 0, 1, 1],
-                "within_tolerance": false, "offset_px": null,
-            })
-        })
-        .collect();
-    let dust = super::calibration::summarize_spots(&spots, None);
-    assert_eq!(dust["counted"], 12);
-    assert!(
-        dust.get("listed_at_most").is_some() || dust.get("capped").is_some(),
-        "a full list of 12 reads as exactly 12 marks: {dust}"
-    );
 }
 
 /// A 4×4 light frame with the header cards an import reads.
@@ -1348,4 +1205,38 @@ async fn an_agent_makes_a_catalog_from_a_folder_of_comet_frames_and_marks_the_ta
     .await
     .unwrap_err();
     assert!(image.contains("no image yet"), "{image}");
+}
+
+/// Every route `api_routes` names reaches a handler: an unmatched path
+/// gets the router's own empty 404, a matched one a JSON answer (here
+/// mostly 401, since the test server trusts no anonymous caller).
+#[tokio::test]
+async fn every_listed_route_exists() {
+    let state = Arc::new(AppState::new_for_test(
+        rusqlite::Connection::open_in_memory().unwrap(),
+    ));
+    let router = crate::api_router(Arc::clone(&state));
+    let uuid = "00000000-0000-0000-0000-000000000001";
+    let job = "a".repeat(64);
+    let mut missing = Vec::new();
+    for (pattern, _) in psf_guard_mcp::api::READABLE_ROUTES {
+        let path = pattern
+            .replace("{db}", "test")
+            .replace("{project_id}", "1")
+            .replace("{image_id}", "1")
+            .replace("{job_id}", &job)
+            .replace("{plan_id}", uuid)
+            .replace("{frame_uuid}", uuid)
+            .replace("{rig}", uuid);
+        let request = Request::get(&path).body(Body::empty()).unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        if status == StatusCode::NOT_FOUND && body.is_empty() {
+            missing.push(*pattern);
+        }
+    }
+    assert!(missing.is_empty(), "not routes: {missing:?}");
 }

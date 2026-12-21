@@ -212,8 +212,8 @@ arguments in `cli::args` and the code that runs each command in
 `cli::run`), the remote worker (`worker`) and the desktop app (`desktop`).
 The server is `crates/guard/server` (`psf-guard-server`), which groups its
 modules by job: `settings`, `databases`, `installs`, `hosts` (the traits
-other crates call the server through), `routes`, `handlers`, `mcp`, `jobs`
-and `tests`. The web app it serves is `crates/guard/web`
+other crates call the server through), `routes`, `handlers`, `jobs` and
+`tests`. The web app it serves is `crates/guard/web`
 (`psf-guard-web`): the embedded page and files, the shared listener and
 the update notice. That crate's build script builds the React app.
 
@@ -221,7 +221,7 @@ the update notice. That crate's build script builds the React app.
 |---|---|
 | `src/cli/`, `crates/guard/core/src/commands/`, `crates/guard/frames/src/commands/`, `crates/guard/import/src/commands/`, `crates/guard/sync/src/commands/` | CLI commands and batch workflows |
 | `crates/shared/psf-stacking/src/db/`, `crates/guard/core/src/db_registry.rs` | Target Scheduler access and multi-database registry |
-| `crates/guard/server/` | Axum API, jobs, caches, the MCP server, previews and remote intake. The command line, worker and desktop app start it through `run_server_with_config` and `run_server_on_listener` |
+| `crates/guard/server/` | Axum API, jobs, caches, previews and remote intake. The command line, worker and desktop app start it through `run_server_with_config` and `run_server_on_listener` |
 | `crates/guard/quality/src/sequence_analysis.rs`, `crates/guard/quality/src/sequence_analysis/` | Sequence scoring and issue classification |
 | `crates/guard/quality/src/spatial_analysis.rs`, `crates/guard/quality/src/photometry.rs` | Cloud, obstruction, glow, and transparency evidence |
 | `crates/guard/quality/src/astrometry.rs`, `crates/guard/quality/src/acquisition_context.rs` | Solving, target context, and pointing evidence |
@@ -234,6 +234,8 @@ the update notice. That crate's build script builds the React app.
 | `crates/guard/import/` | Frames in and out of a catalog: header-first imports, remote uploads, exports including the outside stacking run, and AstroBin lists, on top of the frames crate. Tests of frame identity that run an import are here (`frame_tests`) |
 | `crates/guard/sync/` | Sync between catalogs: Target Scheduler sync, the plugin's sync records, the planning push, remote audits and the `sync` command, on top of the frames crate. Tests of removals that run a sync are here (`frame_tests`) |
 | `crates/guard/stack-preview/` | Stack previews: stacking a target's channels, color and narrowband previews, stretches, calibration masters in the browser, outside stacking runs' stacks, and PSF Studio renders on the server. It reaches the server through its `StackHost` and `StackCatalog` traits, which the server implements in `crates/guard/server/src/hosts/stack_host.rs`; its tests run on `test_host`'s in-memory host and catalog |
+| `crates/guard/mcp/` | The MCP tools at `/api/mcp`. Each tool sends its request through the server's API router as the caller, so the same roles and checks apply to an agent as to a person. It reaches the server only through `McpHost` (the router, the catalogs and the default color processing), which the server implements in `crates/guard/server/src/hosts/mcp_host.rs`; the tests that drive the tools over HTTP are in `crates/guard/server/src/tests/mcp_tests.rs` |
+| `crates/guard/web/` | The web app as the server serves it: the embedded page and files, the page build stamp, the shared listener and the update notice. Its build script builds the React app |
 | `crates/guard/mosaic/` | A Target Scheduler project's mosaic panels: the Director's record of an activated project, else the grid its targets' coordinates and rotation form (`grid`). The Library, Stacks and the planner's project import read panels from here |
 | `crates/guard/quality/` | The evidence PSF Guard grades by: star detection and PSF fits, photometry, spatial screening, astrometry, satellites and sequence scoring. It knows nothing of catalogs, servers or jobs |
 | `crates/guard/workers/` | Remote workers: the worker protocol, the board that places tasks, the tools workers run (RC-Astro and Seiza's models), their installs, and the commands that manage them |

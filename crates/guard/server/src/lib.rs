@@ -8,7 +8,6 @@ pub mod handlers;
 pub mod hosts;
 pub mod installs;
 pub mod jobs;
-pub mod mcp;
 pub mod previews;
 mod routes;
 pub mod settings;
@@ -197,7 +196,10 @@ pub fn api_router(state: Arc<AppState>) -> Router {
         .nest("/workers/v1", workers::routes::worker_routes())
         .merge(workers::routes::settings_routes())
         .nest("/db/{db_id}", routes::database_routes())
-        .nest_service("/mcp", mcp::service(Arc::clone(&state)))
+        .nest_service(
+            "/mcp",
+            psf_guard_mcp::service(Arc::clone(&state) as Arc<dyn psf_guard_mcp::McpHost>),
+        )
         .layer(axum::middleware::from_fn(json_no_store))
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(&state),

@@ -110,7 +110,7 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
 /// which writes the previews.
 #[test]
 fn a_pass_waits_for_a_persons_work_and_a_pause_holds_it_until_resume() {
-    use crate::databases::catalog_jobs::PausableJob;
+    use psf_guard_core::job_line::catalog::PausableJob;
     let temp = tempfile::tempdir().unwrap();
     let (state, ctx) = catalog(temp.path());
     let person = state.begin_named_interactive_job("a stack build");

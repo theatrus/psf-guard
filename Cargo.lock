@@ -4905,6 +4905,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "psf-guard-mcp"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "image",
+ "psf-guard-api",
+ "psf-guard-calibration",
+ "psf-guard-catalog",
+ "psf-guard-core",
+ "psf-guard-stack-preview",
+ "psf-stacking",
+ "rmcp",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "uuid",
+]
+
+[[package]]
 name = "psf-guard-mosaic"
 version = "0.1.0"
 dependencies = [
@@ -4975,6 +4998,7 @@ dependencies = [
  "psf-guard-director-meta",
  "psf-guard-frames",
  "psf-guard-import",
+ "psf-guard-mcp",
  "psf-guard-mosaic",
  "psf-guard-quality",
  "psf-guard-stack-preview",
@@ -4986,7 +5010,6 @@ dependencies = [
  "psf-studio-core",
  "rand 0.10.5",
  "reqwest",
- "rmcp",
  "rusqlite",
  "schemars 1.2.3",
  "seiza",

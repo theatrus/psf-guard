@@ -844,3 +844,159 @@ pub(super) fn compact_duplicates(status: &mut Value, offset: usize, limit: usize
         masters.truncate(20);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_change_s_dust_is_counted_and_its_deepest_marks_named() {
+        let spot = |kind: &str, shape: &str, peak: f64, within: bool| {
+            json!({
+                "kind": kind, "shape": shape, "darker": true, "x": 10.0, "y": 20.0,
+                "radius": 300.0, "peak_pct": peak, "bounds": [0, 0, 600, 600],
+                "within_tolerance": within, "offset_px": null,
+            })
+        };
+        let split = json!({
+            "before_response": "r0", "after_response": "r1",
+            "before_night": "2026-08-30", "after_night": "2026-09-01",
+            "dust_pct": 0.9, "broad_pct": 0.1, "vignetting_pct": null,
+            "vignetting": [], "reason": "0.90% dust (limit 0.5%)",
+            "spots": [
+                spot("new", "disk", -0.4, false),
+                spot("new", "compact", -2.5, false),
+                spot("moved", "donut", -0.3, true),
+                spot("gone", "compact", 0.2, false),
+                spot("new", "patch", -0.1, false),
+            ],
+            "choice": {
+                "choice": "split", "label": "Ha at 72.6°, 2026-09-01 starts a group",
+                "chosen_at": 1, "anchor_frame": "flat-1", "agrees": false,
+                "orphaned": null, "conflict": null,
+            },
+        });
+        let group = json!({
+            "key": "g1", "first_night": "2026-09-01", "last_night": "2026-09-12",
+            "frames": 40, "widest": null,
+            "pairs": [{ "earlier_response": "r1" }],
+            "sessions": [{ "response_key": "r2", "night": "2026-09-12", "frames": 20,
+                           "sessions": ["s2"], "bin": 4 }],
+        });
+        let family = json!({
+            "key": "family:ha", "filter": "Ha", "rotation": 72.6, "angles": [],
+            "angle_label": "72.6°", "groups": [group], "splits": [split], "joins": [],
+        });
+        let view = json!({
+            "available": true,
+            "rigs": [{
+                "rig_uuid": "rig", "name": "C925", "measured": true,
+                "dust_limit_pct": 0.5, "pattern_limit_pct": 1.0, "own_limits": [],
+                "angle_term": null, "angle_pairs": 0,
+                "clock": [{ "from": 0, "offset_seconds": -25200 }],
+                "families": [family], "events": [], "unmeasured": [], "orphaned": [],
+            }],
+        });
+        let summary = summarize_flat_groups(&view);
+        let rig = &summary["rigs"][0];
+        assert_eq!(rig["clock"][0]["offset_seconds"], -25200);
+        let family = &rig["families"][0];
+        assert_eq!(family["angle_label"], "72.6°");
+        assert!(family.get("joins").is_none(), "{family}");
+        let group = &family["groups"][0];
+        assert!(group.get("pairs").is_none(), "{group}");
+        assert_eq!(
+            group["sessions"][0],
+            json!({ "response_key": "r2", "night": "2026-09-12", "frames": 20 })
+        );
+        let split = &family["splits"][0];
+        assert_eq!(split["choice"]["agrees"], false);
+        assert!(split.get("spots").is_none(), "{split}");
+        let dust = &split["dust"];
+        assert_eq!(dust["counted"], 4);
+        assert_eq!(dust["within_focus_travel"], 1);
+        assert_eq!(dust["by_kind"], json!({ "gone": 1, "new": 3 }));
+        assert_eq!(
+            dust["by_shape"],
+            json!({ "compact": 2, "disk": 1, "patch": 1 })
+        );
+        let deepest: Vec<&str> = dust["deepest"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|spot| spot["shape"].as_str().unwrap())
+            .collect();
+        assert_eq!(deepest, ["compact", "disk", "compact"]);
+        assert!(dust["deepest"][0].get("bounds").is_none());
+        assert!(dust.get("listed_at_most").is_none(), "{dust}");
+    }
+
+    /// The counts come from the route's totals of every spot, not from the
+    /// deepest 12 it lists.
+    #[test]
+    fn a_change_s_dust_counts_every_spot_from_the_route_s_totals() {
+        let spots: Vec<Value> = (0..12)
+            .map(|i| json!({ "kind": "new", "shape": "compact", "peak_pct": -1.0 - f64::from(i) }))
+            .collect();
+        let totals = json!({
+            "counted": 31, "within_tolerance": 4, "listed": 12,
+            "by_kind": { "new": 29, "gone": 2 },
+            "by_shape": { "compact": 30, "disk": 1 },
+        });
+        let dust = summarize_spots(&spots, Some(&totals));
+        assert_eq!(dust["counted"], 31);
+        assert_eq!(dust["within_focus_travel"], 4);
+        assert_eq!(dust["by_kind"], json!({ "new": 29, "gone": 2 }));
+        assert_eq!(dust["by_shape"], json!({ "compact": 30, "disk": 1 }));
+        assert_eq!(dust["listed"], 12);
+        assert_eq!(dust["deepest"][0]["peak_pct"], -12.0);
+        assert!(dust.get("listed_at_most").is_none(), "{dust}");
+    }
+
+    #[test]
+    fn a_duplicate_plan_is_listed_a_page_at_a_time() {
+        let group =
+            |name: &str| json!({ "kind": "dark", "file_name": name, "members": [{}, {}, {}] });
+        let mut status = json!({
+            "state": "done",
+            "report": {
+                "groups": [group("a"), group("b"), group("c")],
+                "masters": (0..25).map(|i| json!({ "master_uuid": i })).collect::<Vec<_>>(),
+                "token": "t",
+            },
+        });
+        compact_duplicates(&mut status, 1, 1);
+        let report = &status["report"];
+        assert_eq!(report["groups_total"], 3);
+        assert_eq!(
+            report["groups"],
+            json!([{ "kind": "dark", "file_name": "b", "copies": 3 }])
+        );
+        assert_eq!(report["masters_total"], 25);
+        assert_eq!(report["masters"].as_array().unwrap().len(), 20);
+        assert_eq!(report["token"], "t");
+    }
+
+    /// The flat-groups route lists at most 12 spots a change, deepest first.
+    /// Without the route's totals, a summary of a full list says it may be
+    /// cut rather than presenting 12 as the change's count (#887 review).
+    #[test]
+    fn a_change_s_dust_without_route_totals_says_its_list_may_be_cut() {
+        let spots: Vec<Value> = (0..12)
+            .map(|i| {
+                json!({
+                    "kind": "new", "shape": "compact", "darker": true, "x": i, "y": 0,
+                    "radius": 4.0, "peak_pct": -1.0 - f64::from(i), "bounds": [0, 0, 1, 1],
+                    "within_tolerance": false, "offset_px": null,
+                })
+            })
+            .collect();
+        let dust = summarize_spots(&spots, None);
+        assert_eq!(dust["counted"], 12);
+        assert!(
+            dust.get("listed_at_most").is_some() || dust.get("capped").is_some(),
+            "a full list of 12 reads as exactly 12 marks: {dust}"
+        );
+    }
+}

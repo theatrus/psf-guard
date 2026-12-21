@@ -298,9 +298,10 @@ impl StackCatalogs for AppState {
 impl StackUpkeep for AppState {
     fn quality_paused(&self, catalog: &dyn StackCatalog) -> bool {
         self.get_database(&catalog.catalog().id).is_some_and(|ctx| {
-            self.jobs
-                .catalogs
-                .paused(crate::databases::catalog_jobs::PausableJob::Quality, &ctx)
+            self.jobs.catalogs.paused(
+                psf_guard_core::job_line::catalog::PausableJob::Quality,
+                &ctx,
+            )
         })
     }
 

@@ -93,6 +93,34 @@ impl Settling {
     }
 }
 
+/// The automatic jobs a person can pause from the header. A pause holds the
+/// job's automatic work in one catalog until Resume or until the server
+/// stops; it is not stored. Work a person asked for, such as a quality scan
+/// of one target, still runs.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+    ts_rs::TS,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum PausableJob {
+    /// The database-wide quality analysis, which also scans new frames.
+    Quality,
+    Pregeneration,
+    Flats,
+    Sites,
+}
+
+impl PausableJob {
+    pub const ALL: [Self; 4] = [Self::Quality, Self::Pregeneration, Self::Flats, Self::Sites];
+}
+
 /// One kind of background job that runs one thread per catalog.
 pub trait CatalogWork: Sized + Send + Sync + 'static {
     /// The server the work runs on.
