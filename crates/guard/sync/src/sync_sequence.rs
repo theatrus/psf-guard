@@ -1,8 +1,24 @@
 //! What a rig's Sync plugin reports about the sequence N.I.N.A. is
 //! running, how the server cleans and keeps those reports, and what the
 //! Live page shows about the plugin.
+//!
+//! The plugin reads the running instructions once a second and sends a
+//! report when they change, or every 15 s while a sequence runs. Reports are
+//! kept in memory only: each describes the present and goes stale within
+//! minutes, so a restart loses nothing worth keeping.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+use axum::{extract::State, http::HeaderMap, Json};
+use psf_guard_api::response::ApiResponse;
+
+use crate::host::{RemoteSyncHost, SyncCatalog};
+use crate::remote_audit::AuditAction;
+use crate::remote_sync::authenticated_catalog;
+use crate::route_catalog::SyncRouteCatalog;
 
 use psf_guard_api::error::AppError;
 use psf_stacking::ids::DatabaseId;
@@ -208,6 +224,113 @@ pub struct SyncLive {
     /// The newest sequence report; stale ones are history.
     pub sequence: Option<SequenceStatus>,
     pub sequence_stale: bool,
+}
+
+/// What the Live page shows about the Sync plugin on `catalog`'s rig;
+/// `None` for a database the Sync plugin has never reached and that takes
+/// nothing from it.
+pub fn sync_live<H: RemoteSyncHost + ?Sized>(
+    state: &H,
+    catalog: &H::Catalog,
+    now_ms: u64,
+) -> Option<SyncLive> {
+    let id = &catalog.catalog().id;
+    // Another PSF Guard syncing with this database is not the rig's
+    // Sync plugin calling: neither a paired server, nor a caller with
+    // the remote API key that reports no plugin version.
+    let from_plugin = |holder: &str, contact: &crate::sync_plugin::SyncContact| {
+        use psf_guard_core::db_registry::RemoteClientKind;
+        match catalog
+            .remote_image_upload()
+            .and_then(|config| config.client_kind(holder))
+        {
+            Some(RemoteClientKind::Plugin) => true,
+            Some(RemoteClientKind::Peer) => false,
+            None => contact.version.is_some(),
+        }
+    };
+    let newest = state
+        .sync_contacts()
+        .for_catalog(id)
+        .into_iter()
+        .filter(|(holder, contact)| from_plugin(holder, contact))
+        .map(|(_, contact)| contact)
+        .max_by_key(|contact| contact.at);
+    let latest_action = state.remote_audit().latest(id.as_str());
+    let problems = state.remote_audit().problems(id.as_str());
+    let sequence = state.sync_sequences().get(id);
+    let accepts = catalog.remote_image_upload().is_some_and(|config| {
+        config.sync_enabled || config.sync_plugin_can_reach() || config.enabled
+    });
+    // A Director-only rig's refused upload still shows.
+    if !accepts
+        && newest.is_none()
+        && latest_action.is_none()
+        && sequence.is_none()
+        && problems.is_empty()
+    {
+        return None;
+    }
+    Some(SyncLive {
+        last_contact_ms: newest
+            .as_ref()
+            .map(|contact| (contact.at.max(0) as u64).saturating_mul(1000)),
+        plugin_version: newest.and_then(|contact| contact.version),
+        latest_action,
+        problems,
+        sequence_stale: sequence
+            .as_ref()
+            .is_some_and(|status| status.is_stale(now_ms)),
+        sequence,
+    })
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct HistoryQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// `GET /api/db/{id}/plugin-history`: the plugins' recent actions on this
+/// database from the Sync audit log, newest first, for the Live page.
+pub async fn history<H: RemoteSyncHost>(
+    State(state): State<Arc<H>>,
+    SyncRouteCatalog(ctx): SyncRouteCatalog<H>,
+    axum::extract::Query(query): axum::extract::Query<HistoryQuery>,
+) -> Result<Json<ApiResponse<Vec<crate::remote_audit::LatestAction>>>, AppError> {
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let catalog = ctx.catalog().id.clone();
+    let entries =
+        tokio::task::spawn_blocking(move || state.remote_audit().history(catalog.as_str(), limit))
+            .await
+            .map_err(|error| AppError::InternalError(format!("reading plugin history: {error}")))?;
+    Ok(Json(ApiResponse::success(entries)))
+}
+
+#[derive(Debug, Serialize)]
+pub struct SequenceAnswer {
+    accepted: bool,
+    received_at_ms: u64,
+}
+
+fn now_ms() -> u64 {
+    chrono::Utc::now().timestamp_millis().max(0) as u64
+}
+
+/// `POST /api/sync/v1/sequence-status`.
+pub async fn report<H: RemoteSyncHost>(
+    State(state): State<Arc<H>>,
+    headers: HeaderMap,
+    Json(report): Json<SequenceReport>,
+) -> Result<Json<ApiResponse<SequenceAnswer>>, AppError> {
+    let catalog = authenticated_catalog(&*state, &headers, AuditAction::SequenceStatus)?;
+    let received_at_ms = now_ms();
+    let status = report.into_status(received_at_ms)?;
+    let accepted = state.sync_sequences().record(&catalog.catalog().id, status);
+    Ok(Json(ApiResponse::success(SequenceAnswer {
+        accepted,
+        received_at_ms,
+    })))
 }
 
 #[cfg(test)]

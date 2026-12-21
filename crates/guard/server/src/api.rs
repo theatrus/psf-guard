@@ -1,8 +1,7 @@
 //! The server's HTTP request and response types: server information,
-//! database management, remote uploads, sync previews and exports. The
+//! database management, remote uploads and exports. The
 //! catalog's own types are in `psf_guard_catalog::api`.
 
-use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ProjectId, TargetId};
 use serde::{Deserialize, Serialize};
@@ -170,30 +169,6 @@ pub struct RemoteImageUploadUpdate {
     /// not otherwise change.
     #[serde(default)]
     pub rescan_directory_layout: bool,
-}
-
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
-pub struct SchedulerSyncPreviewResponse {
-    pub preview_id: String,
-    pub created_at: i64,
-    pub expires_at: i64,
-    pub result: SchedulerSyncResponse,
-}
-
-/// One entry of `GET /api/databases/{db_id}/sync/previews`: every unexpired
-/// staged transfer for that catalog, wherever it was created — the UI's own
-/// preview flow or a remote client's push.
-#[derive(Debug, Serialize, ts_rs::TS)]
-pub struct SchedulerSyncPreviewListEntry {
-    pub preview_id: String,
-    /// Operation kind label: "pull", "push_planning", or "push_grades".
-    pub kind: String,
-    /// The peer that produced the staged rows — a configured peer database
-    /// id for UI transfers, or the remote catalog id a plugin sent.
-    pub source: String,
-    pub created_at: i64,
-    pub expires_at: i64,
-    pub result: SchedulerSyncResponse,
 }
 
 /// Body of `POST /api/databases`.

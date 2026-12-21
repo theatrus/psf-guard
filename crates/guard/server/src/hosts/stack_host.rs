@@ -567,6 +567,15 @@ impl psf_guard_sync::host::RemoteSyncHost for AppState {
     fn incoming_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String> {
         &self.jobs.previews.incoming
     }
+    fn sync_sequences(&self) -> &psf_guard_sync::sync_sequence::SyncSequenceStatuses {
+        &self.remote.sync_sequences
+    }
+}
+
+impl psf_guard_sync::database_sync::DatabaseSyncHost for AppState {
+    fn database_sync_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String> {
+        &self.jobs.previews.sync
+    }
 }
 
 impl psf_guard_sync::host::RemoteUploadHost for AppState {

@@ -9,7 +9,7 @@ use http_body_util::BodyExt;
 use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::DbRegistry;
 use psf_guard_server::{handlers, state::AppState};
-use psf_guard_sync::ts_sync_run;
+use psf_guard_sync::{database_sync, ts_sync_run};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -67,11 +67,11 @@ async fn import_owns_a_complete_snapshot_and_retains_a_writeback_connection() {
         )
         .route(
             "/databases/{db_id}/sync/preview",
-            post(handlers::preview_sync_database_route),
+            post(database_sync::preview_sync_database_route::<AppState>),
         )
         .route(
             "/databases/{db_id}/sync/previews/{preview_id}/apply",
-            post(handlers::apply_sync_database_preview_route),
+            post(database_sync::apply_sync_database_preview_route::<AppState>),
         )
         .with_state(state.clone());
     let (status, response) = call(
