@@ -1,5 +1,4 @@
 //! Tests of the planner (`psf_guard_director`) running in this server.
-use crate::auth;
 use crate::state::AppState;
 use axum::{
     body::{to_bytes, Body},
@@ -153,7 +152,7 @@ fn router(state: Arc<AppState>) -> Router {
         .layer(middleware::from_fn(crate::json_no_store))
         .layer(middleware::from_fn_with_state(
             state.clone(),
-            auth::authorize_api,
+            crate::authorize_api,
         ))
         .with_state(state)
 }
@@ -459,7 +458,7 @@ async fn normal_api_auth_rejects_sync_keys_and_read_only_mutations() {
     registry.tokens = vec![reader_record, writer_record];
     state
         .access
-        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let app = router(state.clone());
     let create = json!({"id":Uuid::new_v4(),"name":"M31"});
     for token in [None, Some("not-a-user-api-token")] {

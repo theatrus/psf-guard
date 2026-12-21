@@ -426,7 +426,7 @@ async fn backups_need_the_management_gate_and_an_editor() {
     accounts.tokens.push(record);
     state
         .access
-        .set_server_auth(crate::auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap());
     assert_eq!(
         status_of(state, "GET", "/backups", Some(&viewer)).await,
         StatusCode::FORBIDDEN
@@ -622,7 +622,7 @@ async fn an_api_token_cannot_take_secrets_out() {
     accounts.tokens.push(record);
     state
         .access
-        .set_server_auth(crate::auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap());
     let response = crate::api_router(Arc::clone(state))
         .oneshot(
             Request::builder()
@@ -724,7 +724,7 @@ async fn an_api_token_cannot_download_an_archive_with_secrets_or_schedule_one() 
     accounts.tokens.push(record);
     state
         .access
-        .set_server_auth(crate::auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &accounts, 3000).unwrap());
     assert_eq!(
         status_of(
             state,

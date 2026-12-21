@@ -383,7 +383,7 @@ async fn signed_in(server: &Server) -> (Router, String, String, String) {
         allow_read_only_compute: false,
     };
     server.state.access.set_server_auth(Some(
-        psf_guard_server::auth::ServerAuth::from_sources(Some(&config), &users, 3000)
+        psf_guard_auth::ServerAuth::from_sources(Some(&config), &users, 3000)
             .unwrap()
             .unwrap(),
     ));

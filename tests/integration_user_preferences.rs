@@ -6,12 +6,13 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
+use psf_guard_auth::ServerAuth;
 use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
     user_preferences::{UserPreferencesRegistry, MAX_REQUEST_BYTES},
 };
-use psf_guard_server::{auth::ServerAuth, state::AppState};
+use psf_guard_server::state::AppState;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::sync::{

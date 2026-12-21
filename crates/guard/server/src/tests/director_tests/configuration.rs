@@ -376,7 +376,7 @@ async fn ordinary_authentication_and_read_only_role_protect_every_configuration_
     registry.tokens.push(record);
     app_state
         .access
-        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let app = router(app_state);
     let id = Uuid::new_v4();
     for path in [

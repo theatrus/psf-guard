@@ -3,6 +3,7 @@
 //! registry keeps them, and a change refreshes every database's stacks when
 //! automatic previews are on.
 
+use psf_guard_auth::ServerAuth;
 use std::sync::Arc;
 
 use axum::{
@@ -18,10 +19,7 @@ use psf_guard_core::{
     config::ServerAuthConfig,
 };
 use psf_guard_server::{
-    auth::{self, ServerAuth},
-    databases::database_context::DatabaseContext,
-    settings::scoring_defaults,
-    state::AppState,
+    databases::database_context::DatabaseContext, settings::scoring_defaults, state::AppState,
 };
 use psf_guard_stack_preview::automatic::{self, AutomationPolicy};
 use rusqlite::Connection;
@@ -92,7 +90,7 @@ fn server() -> Server {
         .insert("rig".into(), Arc::new(context));
 
     let api = Router::new()
-        .route("/auth/login", post(auth::login))
+        .route("/auth/login", post(psf_guard_auth::login::<AppState>))
         .route(
             "/settings/scoring",
             get(scoring_defaults::get_scoring_defaults)
@@ -100,7 +98,7 @@ fn server() -> Server {
         )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
-            auth::authorize_api,
+            psf_guard_server::authorize_api,
         ))
         .with_state(Arc::clone(&state));
     Server {

@@ -17,7 +17,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::state::AppState;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::{
     auth_registry::{AuthRegistry, AuthTokenRecord, AuthUserRecord, TokenScope},
@@ -25,6 +24,17 @@ use psf_guard_core::{
 };
 
 use psf_guard_core::auth_registry::AccessRole;
+
+pub mod access;
+
+use access::Access;
+
+/// What the auth routes need from the server they run in.
+pub trait AuthHost: psf_guard_core::host::ServerSettings + Send + Sync + 'static {
+    /// Who may use the server: its accounts, and whether a caller without a
+    /// session is trusted.
+    fn access(&self) -> &Access;
+}
 
 const SESSION_COOKIE_PREFIX: &str = "psf_guard_session";
 const DEFAULT_SESSION_HOURS: u64 = 24 * 7;
@@ -92,7 +102,7 @@ pub struct AuthTokenSummary {
 
 /// What a bearer token grants now.
 #[derive(Debug, Clone)]
-pub(crate) struct TokenGrant {
+pub struct TokenGrant {
     pub username: String,
     /// The token's access: its user's role, narrowed to read-only when the
     /// token is read-only.
@@ -233,7 +243,7 @@ impl ServerAuth {
         }
     }
 
-    pub(crate) fn claim_login_slot(&self) -> bool {
+    pub fn claim_login_slot(&self) -> bool {
         let mut limit = self.login_rate_limit.lock().unwrap();
         let now = Instant::now();
         let replenished = limit.available
@@ -339,7 +349,7 @@ impl ServerAuth {
             .any(|user| user.username == username)
     }
 
-    pub(crate) fn user_summaries(&self) -> Vec<AuthUserSummary> {
+    pub fn user_summaries(&self) -> Vec<AuthUserSummary> {
         let mut users = self
             .users
             .read()
@@ -417,7 +427,7 @@ impl ServerAuth {
     /// now, once a day at most. The change is made here at once, so other
     /// requests do not renew it again; [`Self::keep_token_expiry`] writes it
     /// to the registry file.
-    pub(crate) fn token_access(&self, secret: &str) -> Option<TokenGrant> {
+    pub fn token_access(&self, secret: &str) -> Option<TokenGrant> {
         let now = psf_guard_core::auth_registry::unix_now();
         let mut renewed = None;
         let token = {
@@ -456,7 +466,7 @@ impl ServerAuth {
     }
 
     /// Writes a renewed token's expiry to the registry file.
-    pub(crate) fn keep_token_expiry(
+    pub fn keep_token_expiry(
         &self,
         registry_path: &FilePath,
         id: &str,
@@ -494,7 +504,7 @@ impl ServerAuth {
 
     /// Tokens visible to a caller: every token, or one user's when `owner`
     /// is given. Newest first.
-    pub(crate) fn token_summaries(&self, owner: Option<&str>) -> Vec<AuthTokenSummary> {
+    pub fn token_summaries(&self, owner: Option<&str>) -> Vec<AuthTokenSummary> {
         let tokens = self.tokens.read().unwrap().clone();
         let mut summaries = tokens
             .iter()
@@ -510,7 +520,7 @@ impl ServerAuth {
         summaries
     }
 
-    pub(crate) fn create_token(
+    pub fn create_token(
         &self,
         registry_path: &FilePath,
         username: &str,
@@ -531,7 +541,7 @@ impl ServerAuth {
     }
 
     /// The id of the token whose secret this is, if it is known.
-    pub(crate) fn token_id_of(&self, secret: &str) -> Option<String> {
+    pub fn token_id_of(&self, secret: &str) -> Option<String> {
         self.tokens
             .read()
             .unwrap()
@@ -540,7 +550,7 @@ impl ServerAuth {
             .map(|token| token.id.clone())
     }
 
-    pub(crate) fn revoke_token(
+    pub fn revoke_token(
         &self,
         registry_path: &FilePath,
         id: &str,
@@ -551,7 +561,7 @@ impl ServerAuth {
         })
     }
 
-    pub(crate) fn add_user(
+    pub fn add_user(
         &self,
         registry_path: &FilePath,
         username: &str,
@@ -563,7 +573,7 @@ impl ServerAuth {
         self.update_users(registry_path, |registry| registry.add(user, false))
     }
 
-    pub(crate) fn update_user(
+    pub fn update_user(
         &self,
         registry_path: &FilePath,
         username: &str,
@@ -586,11 +596,7 @@ impl ServerAuth {
         })
     }
 
-    pub(crate) fn remove_user(
-        &self,
-        registry_path: &FilePath,
-        username: &str,
-    ) -> anyhow::Result<()> {
+    pub fn remove_user(&self, registry_path: &FilePath, username: &str) -> anyhow::Result<()> {
         self.update_users(registry_path, |registry| registry.remove(username))
     }
 }
@@ -614,8 +620,9 @@ pub struct AuthStatus {
     pub can_compute: bool,
 }
 
-pub async fn status(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let auth_status = if let Some(auth) = state.access.server_auth() {
+pub async fn status<H: AuthHost>(State(host): State<Arc<H>>, headers: HeaderMap) -> Response {
+    let access = host.access();
+    let auth_status = if let Some(auth) = access.server_auth() {
         let session = session_from_headers(&auth, &headers);
         AuthStatus {
             authentication_required: true,
@@ -626,7 +633,7 @@ pub async fn status(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
                 .is_some_and(|session| auth.can_compute(session.role)),
             username: session.map(|session| session.username),
         }
-    } else if state.access.anonymous_trusted() {
+    } else if access.anonymous_trusted() {
         AuthStatus {
             authentication_required: false,
             authenticated: true,
@@ -653,13 +660,14 @@ pub async fn status(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
         .into_response()
 }
 
-pub async fn login(
-    State(state): State<Arc<AppState>>,
+pub async fn login<H: AuthHost>(
+    State(host): State<Arc<H>>,
     headers: HeaderMap,
     Json(request): Json<LoginRequest>,
 ) -> Response {
-    let Some(auth) = state.access.server_auth() else {
-        if !state.access.anonymous_trusted() {
+    let access = host.access();
+    let Some(auth) = access.server_auth() else {
+        if !access.anonymous_trusted() {
             return no_accounts_response();
         }
         return Json(ApiResponse::success(AuthStatus {
@@ -727,8 +735,9 @@ pub async fn login(
         .into_response()
 }
 
-pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let Some(auth) = state.access.server_auth() else {
+pub async fn logout<H: AuthHost>(State(host): State<Arc<H>>, headers: HeaderMap) -> Response {
+    let access = host.access();
+    let Some(auth) = access.server_auth() else {
         return StatusCode::NO_CONTENT.into_response();
     };
     if let Some(token) = cookie_value(&headers, &auth.session_cookie_name) {
@@ -744,32 +753,16 @@ pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
         .into_response()
 }
 
-pub async fn authorize_api(
-    State(state): State<Arc<AppState>>,
+/// Decide whether `request` may reach the API, and as whom: the session,
+/// bearer token or trusted loopback access it carries. The server checks the
+/// Director's paired plugins first and calls this for every other request.
+pub async fn authorize<H: AuthHost + ?Sized>(
+    host: &H,
     mut request: Request,
     next: Next,
 ) -> Response {
+    let access = host.access();
     let path = api_path(request.uri().path());
-    if request.method() != Method::OPTIONS {
-        match psf_guard_director::pairing::authorize(
-            &state,
-            path,
-            request.method(),
-            request.headers(),
-        )
-        .await
-        {
-            Ok(true) => {
-                let mut response = next.run(request).await;
-                response
-                    .headers_mut()
-                    .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-                return response;
-            }
-            Err(response) => return response,
-            Ok(false) => {}
-        }
-    }
     if request.method() == Method::OPTIONS
         || is_public_auth_path(path)
         || uses_remote_bearer_token(path)
@@ -777,12 +770,12 @@ pub async fn authorize_api(
         return next.run(request).await;
     }
 
-    let Some(auth) = state.access.server_auth() else {
+    let Some(auth) = access.server_auth() else {
         // No user accounts. A loopback server — the desktop app, or a
         // developer's own machine — keeps full access. A routable bind does
         // not: the port is open to the network, so it answers 401 until an
         // operator adds a user.
-        if !state.access.anonymous_trusted() {
+        if !access.anonymous_trusted() {
             return no_accounts_response();
         }
         request.extensions_mut().insert(RequestAccess {
@@ -814,7 +807,7 @@ pub async fn authorize_api(
                 TokenScope::Studio => grant.user_role == AccessRole::ReadWrite,
             };
             if let Some((id, expires_at)) = grant.renewed.clone()
-                && let Ok(path) = psf_guard_core::host::require_registry_path(&state)
+                && let Ok(path) = psf_guard_core::host::require_registry_path(host)
             {
                 // The request goes on; the registry is written beside it.
                 let path =
@@ -876,7 +869,7 @@ pub async fn authorize_api(
 
 /// Answer for a network caller on a server that has no user accounts. The
 /// wording names the fix because only an operator can apply it.
-pub(crate) const NO_ACCOUNTS_MESSAGE: &str =
+pub const NO_ACCOUNTS_MESSAGE: &str =
     "This server has no user accounts. Add one with `psf-guard users add <name> \
      --role read-write`, then restart the server.";
 
@@ -892,7 +885,7 @@ fn no_accounts_response() -> Response {
 /// Whether a bind host keeps the server on the machine that runs it.
 /// `0.0.0.0` and `::` are not loopback: they accept traffic from the network.
 /// An unresolvable name counts as routable, which is the safe answer.
-pub(crate) fn host_is_loopback(host: &str) -> bool {
+pub fn host_is_loopback(host: &str) -> bool {
     let host = host.trim();
     let host = host
         .strip_prefix('[')
@@ -911,9 +904,9 @@ fn session_from_headers(auth: &ServerAuth, headers: &HeaderMap) -> Option<Sessio
 
 /// Scope one-shot outbound sign-in to the local interactive session. The
 /// trusted account-free desktop has no session cookie and is one local owner.
-pub(super) fn setup_owner(state: &AppState, headers: &HeaderMap) -> Option<String> {
-    match state.access.server_auth() {
-        None if state.access.anonymous_trusted() => Some("trusted-local".into()),
+pub fn setup_owner(access: &Access, headers: &HeaderMap) -> Option<String> {
+    match access.server_auth() {
+        None if access.anonymous_trusted() => Some("trusted-local".into()),
         None => None,
         Some(auth) => {
             let token = cookie_value(headers, &auth.session_cookie_name)?;
@@ -982,7 +975,7 @@ fn is_public_auth_path(path: &str) -> bool {
 
 /// Whether a path is one of a database's Studio documents: what a Studio
 /// token may write.
-pub(crate) fn is_studio_document_path(path: &str) -> bool {
+pub fn is_studio_document_path(path: &str) -> bool {
     path.strip_prefix("/db/")
         .and_then(|rest| rest.split_once('/'))
         .is_some_and(|(_, rest)| {
@@ -992,13 +985,13 @@ pub(crate) fn is_studio_document_path(path: &str) -> bool {
 
 /// The end of the path that answers where several Studio pictures'
 /// renders stand: the one POST below `studio-documents` a reader may make.
-pub(crate) const STUDIO_RENDER_STATUS_BATCH: &str = "/studio-documents/render/generation-status";
+pub const STUDIO_RENDER_STATUS_BATCH: &str = "/studio-documents/render/generation-status";
 
 /// Where a Studio token revokes itself: the one `/auth/` path it may use.
-pub(crate) const STUDIO_DISCONNECT_PATH: &str = "/auth/studio/disconnect";
+pub const STUDIO_DISCONNECT_PATH: &str = "/auth/studio/disconnect";
 
-pub(crate) const READ_ONLY_REFUSAL: &str = "This account has read-only access";
-pub(crate) const STUDIO_SCOPE_REFUSAL: &str =
+pub const READ_ONLY_REFUSAL: &str = "This account has read-only access";
+pub const STUDIO_SCOPE_REFUSAL: &str =
     "A PSF Studio connection can read, and save Studio documents, but not do this";
 
 /// Why a request is refused, if it is: a write a read-only account may not
@@ -1106,7 +1099,7 @@ fn requires_write(method: &Method, path: &str, can_compute: bool) -> bool {
         || (path.starts_with("/director/v1/projects/") && path.ends_with("/projection")))
 }
 
-fn api_path(path: &str) -> &str {
+pub fn api_path(path: &str) -> &str {
     path.strip_prefix("/api")
         .filter(|remaining| remaining.starts_with('/'))
         .unwrap_or(path)

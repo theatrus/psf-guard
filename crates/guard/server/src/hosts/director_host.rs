@@ -116,7 +116,7 @@ impl Host for AppState {
         self.access.server_auth().is_some()
     }
     fn setup_owner(&self, headers: &axum::http::HeaderMap) -> Option<String> {
-        crate::auth::setup_owner(self, headers)
+        psf_guard_auth::setup_owner(&self.access, headers)
     }
     fn registered_peers(&self) -> Vec<psf_guard_core::db_registry::PeerEntry> {
         psf_guard_sync::peers::registered_peers(self)

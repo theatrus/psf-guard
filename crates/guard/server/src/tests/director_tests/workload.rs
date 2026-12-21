@@ -268,7 +268,7 @@ async fn policy_requires_interactive_editor_not_a_personal_access_token() {
     registry.tokens.push(record);
     state
         .access
-        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let input = json!({"coordinator_instance_id":instance,"expected_revision":0,"policy":{
         "rig_id":rig,"catalog_id":catalog,"client_id":Uuid::new_v4(),"profile_id":Uuid::new_v4(),
         "profile_revision":1,"configuration_id":"config-1","project_ids":[Uuid::new_v4()],"enabled":true,"revision":1}});

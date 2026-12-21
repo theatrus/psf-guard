@@ -1,6 +1,5 @@
 pub mod api;
 pub mod astrobin_export;
-pub mod auth;
 pub mod backup_job;
 pub mod databases;
 pub mod export_job;
@@ -64,7 +63,7 @@ pub struct ServerConfig {
     /// Optional notice shown below the application header.
     pub site_banner: Option<psf_guard_core::config::SiteBannerConfig>,
     /// Optional browser/server authentication. Tauri always leaves this off.
-    pub auth: Option<auth::ServerAuth>,
+    pub auth: Option<psf_guard_auth::ServerAuth>,
     /// Tuning policy for the parallel scans and background pre-generation.
     /// See `concurrency::WorkerPolicy`.
     pub worker_policy: psf_stacking::concurrency::WorkerPolicy,
@@ -164,7 +163,7 @@ fn lease_noise_model_threads(state: &Arc<AppState>) {
 /// accounts. Reaching a loopback server already means reaching the machine,
 /// so it stays open. Any other address needs the operator to say so.
 fn anonymous_access_is_trusted(host: &str, allow_anonymous_access: bool) -> bool {
-    auth::host_is_loopback(host) || allow_anonymous_access
+    psf_guard_auth::host_is_loopback(host) || allow_anonymous_access
 }
 
 /// Refuse a network server that would hand out database management with no
@@ -203,7 +202,7 @@ pub fn api_router(state: Arc<AppState>) -> Router {
         .layer(axum::middleware::from_fn(json_no_store))
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(&state),
-            auth::authorize_api,
+            authorize_api,
         ))
         .with_state(Arc::clone(&state));
     // The MCP tools send their requests through this same router, as the
@@ -372,7 +371,9 @@ async fn run_server_internal(
                      and image upload keys keep working either way.",
                     config.host
                 );
-            } else if config.allow_anonymous_access && !auth::host_is_loopback(&config.host) {
+            } else if config.allow_anonymous_access
+                && !psf_guard_auth::host_is_loopback(&config.host)
+            {
                 tracing::warn!(
                     "--allow-anonymous-access is ON with no user accounts. Everyone who \
                      can reach {} gets full editor access to every catalog. Add users and \
@@ -703,6 +704,38 @@ pub async fn run_server_with_shutdown(
 ) -> anyhow::Result<()> {
     // Don't initialize tracing here - it should already be initialized by the first server or Tauri app
     run_server_internal(config, Some(shutdown_rx), None, None).await
+}
+
+/// Let a request reach the API if a paired Director plugin sent it, else
+/// as psf-guard-auth decides from its session, token or loopback trust.
+pub async fn authorize_api(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if request.method() != axum::http::Method::OPTIONS {
+        let path = psf_guard_auth::api_path(request.uri().path());
+        match psf_guard_director::pairing::authorize(
+            &state,
+            path,
+            request.method(),
+            request.headers(),
+        )
+        .await
+        {
+            Ok(true) => {
+                let mut response = next.run(request).await;
+                response.headers_mut().insert(
+                    axum::http::header::CACHE_CONTROL,
+                    axum::http::HeaderValue::from_static("no-store"),
+                );
+                return response;
+            }
+            Err(response) => return response,
+            Ok(false) => {}
+        }
+    }
+    psf_guard_auth::authorize(&*state, request, next).await
 }
 
 /// Desktop startup reserves its socket before opening the UI, and reports

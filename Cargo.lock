@@ -4502,6 +4502,7 @@ dependencies = [
  "dunce",
  "http-body-util",
  "image",
+ "psf-guard-auth",
  "psf-guard-backup",
  "psf-guard-calibration",
  "psf-guard-catalog",
@@ -4560,6 +4561,23 @@ dependencies = [
  "serde",
  "tracing",
  "ts-rs",
+]
+
+[[package]]
+name = "psf-guard-auth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-guard-studio-pictures",
+ "serde",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "uuid",
 ]
 
 [[package]]
@@ -4988,6 +5006,7 @@ dependencies = [
  "humantime",
  "image",
  "psf-guard-api",
+ "psf-guard-auth",
  "psf-guard-backup",
  "psf-guard-calibration",
  "psf-guard-catalog",

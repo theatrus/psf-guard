@@ -26,6 +26,7 @@ members = [
     "crates/shared/psf-video-encoder",
     # PSF Guard: the server's domains
     "crates/guard/api",
+    "crates/guard/auth",
     "crates/guard/backup",
     "crates/guard/calibration",
     "crates/guard/catalog",
@@ -125,6 +126,8 @@ psf-guard-sync = { path = "crates/guard/sync" }
 psf-guard-import = { path = "crates/guard/import" }
 # The web server: the API, jobs, previews and remote intake.
 psf-guard-server = { path = "crates/guard/server" }
+# Accounts and sign-in, which the server command reads at startup.
+psf-guard-auth = { path = "crates/guard/auth" }
 # The desktop app binds the server's listener before it opens the window.
 psf-guard-web = { path = "crates/guard/web" }
 # Everything below the server; see the crate.

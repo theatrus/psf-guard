@@ -3,7 +3,10 @@ use psf_guard_director_meta::CatalogIdentity;
 
 async fn login_cookie(state: Arc<AppState>, name: &str) -> String {
     let app = Router::new()
-        .route("/login", axum::routing::post(auth::login))
+        .route(
+            "/login",
+            axum::routing::post(psf_guard_auth::login::<AppState>),
+        )
         .with_state(state);
     let response = app
         .oneshot(
@@ -47,7 +50,7 @@ async fn only_interactive_editors_manage_clients_and_cookies_cannot_mask_wrong_t
     registry.tokens.push(record);
     state
         .access
-        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let endpoint = format!("/rigs/{rig}/pairing-token");
     let input = json!({"coordinator_instance_id":instance,"catalog_id":catalog});
     assert_eq!(

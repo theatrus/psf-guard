@@ -229,7 +229,7 @@ pub(super) fn run_server(args: ServerArgs) -> Result<()> {
                 auth_registry_path.display()
             )
         })?;
-    let server_auth = psf_guard_server::auth::ServerAuth::from_sources(
+    let server_auth = psf_guard_auth::ServerAuth::from_sources(
         app_config.server.auth.as_ref(),
         &auth_registry,
         server_port,

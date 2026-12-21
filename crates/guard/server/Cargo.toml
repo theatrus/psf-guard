@@ -37,6 +37,8 @@ sha2 = "0.11"
 rand = "0.10"
 axum = { version = "0.8", features = ["multipart", "macros"] }
 psf-guard-api = { path = "../api" }
+# Accounts, sessions, tokens and the access checks.
+psf-guard-auth = { path = "../auth" }
 psf-guard-quality = { path = "../quality" }
 psf-guard-workers = { path = "../workers" }
 psf-guard-backup = { path = "../backup" }

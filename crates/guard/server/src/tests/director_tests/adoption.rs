@@ -541,7 +541,7 @@ async fn adoption_requires_an_operator_not_a_sync_key_or_read_only_account() {
     fixture
         .state
         .access
-        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     for endpoint in [
         PREVIEW,
         APPLY,
@@ -722,7 +722,7 @@ async fn mapping_inventory_allows_authenticated_readers_but_keeps_management_gat
     fixture
         .state
         .access
-        .set_server_auth(auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
+        .set_server_auth(psf_guard_auth::ServerAuth::from_sources(None, &registry, 3000).unwrap());
     let path = "/catalogs/catalog/mappings";
     assert_eq!(
         call(&fixture.app, "GET", path, Value::Null, None).await.0,

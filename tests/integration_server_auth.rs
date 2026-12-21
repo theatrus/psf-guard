@@ -9,17 +9,12 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
+use psf_guard_auth::ServerAuth;
 use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
 };
-use psf_guard_server::{
-    auth::{self, ServerAuth},
-    databases::exposure_groups,
-    handlers,
-    state::AppState,
-    user_admin,
-};
+use psf_guard_server::{databases::exposure_groups, handlers, state::AppState, user_admin};
 use psf_guard_stack_preview::calibration_masters;
 use psf_guard_sync::flat_history;
 use rusqlite::Connection;
@@ -79,9 +74,9 @@ fn app_with_management(config: ServerAuthConfig, allow_management: bool) -> Rout
     state.access.set_database_management(allow_management);
 
     let api = Router::new()
-        .route("/auth/status", get(auth::status))
-        .route("/auth/login", post(auth::login))
-        .route("/auth/logout", post(auth::logout))
+        .route("/auth/status", get(psf_guard_auth::status::<AppState>))
+        .route("/auth/login", post(psf_guard_auth::login::<AppState>))
+        .route("/auth/logout", post(psf_guard_auth::logout::<AppState>))
         .route("/info", get(handlers::get_server_info))
         .route(
             "/db/{db_id}/organization/preview",
@@ -118,7 +113,7 @@ fn app_with_management(config: ServerAuthConfig, allow_management: bool) -> Rout
         )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
-            auth::authorize_api,
+            psf_guard_server::authorize_api,
         ))
         .with_state(state);
 
@@ -135,8 +130,8 @@ fn app_without_users(anonymous_access_trusted: bool) -> Router {
     state.access.set_database_management(true);
 
     let api = Router::new()
-        .route("/auth/status", get(auth::status))
-        .route("/auth/login", post(auth::login))
+        .route("/auth/status", get(psf_guard_auth::status::<AppState>))
+        .route("/auth/login", post(psf_guard_auth::login::<AppState>))
         .route("/info", get(handlers::get_server_info))
         .route(
             "/databases/create",
@@ -149,7 +144,7 @@ fn app_without_users(anonymous_access_trusted: bool) -> Router {
         )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
-            auth::authorize_api,
+            psf_guard_server::authorize_api,
         ))
         .with_state(state);
 
@@ -176,9 +171,9 @@ fn user_management_app(directory: &tempfile::TempDir) -> Router {
     state.registry.set_path(Some(database_registry_path));
 
     let api = Router::new()
-        .route("/auth/status", get(auth::status))
-        .route("/auth/login", post(auth::login))
-        .route("/auth/logout", post(auth::logout))
+        .route("/auth/status", get(psf_guard_auth::status::<AppState>))
+        .route("/auth/login", post(psf_guard_auth::login::<AppState>))
+        .route("/auth/logout", post(psf_guard_auth::logout::<AppState>))
         .route(
             "/auth/users",
             get(user_admin::list_users).post(user_admin::create_user),
@@ -189,7 +184,7 @@ fn user_management_app(directory: &tempfile::TempDir) -> Router {
         )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
-            auth::authorize_api,
+            psf_guard_server::authorize_api,
         ))
         .with_state(state);
     Router::new().nest("/api", api)

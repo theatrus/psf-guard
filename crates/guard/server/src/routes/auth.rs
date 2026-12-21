@@ -5,9 +5,9 @@ use crate::*;
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/auth/status", get(auth::status))
-        .route("/auth/login", post(auth::login))
-        .route("/auth/logout", post(auth::logout))
+        .route("/auth/status", get(psf_guard_auth::status::<AppState>))
+        .route("/auth/login", post(psf_guard_auth::login::<AppState>))
+        .route("/auth/logout", post(psf_guard_auth::logout::<AppState>))
         .route(
             "/auth/studio/connect",
             post(psf_guard_studio_pictures::connect_routes::connect_route),

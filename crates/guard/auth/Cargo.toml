@@ -1,0 +1,25 @@
+[package]
+name = "psf-guard-auth"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "Who may use a PSF Guard server: accounts, sessions, API tokens, the access checks every API request passes, and the sign-in routes"
+
+[dependencies]
+psf-guard-api = { path = "../api" }
+# The account registry, its settings and the server settings the host gives.
+psf-guard-core = { path = "../core" }
+# How long a PSF Studio connection's token lasts.
+psf-guard-studio-pictures = { path = "../studio-pictures" }
+anyhow = "1.0"
+axum = { version = "0.8", features = ["multipart", "macros"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+ts-rs = { workspace = true }
+uuid = { version = "1", features = ["v4", "v5"] }
+
+[dev-dependencies]
+tempfile = "3.27"

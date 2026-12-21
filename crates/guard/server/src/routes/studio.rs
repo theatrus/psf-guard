@@ -52,7 +52,7 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
                     psf_guard_studio_pictures::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
                 )),
         )
-        // A read, although it is a POST: see `auth::STUDIO_RENDER_STATUS_BATCH`.
+        // A read, although it is a POST: see `psf_guard_auth::STUDIO_RENDER_STATUS_BATCH`.
         .route(
             "/studio-documents/render/generation-status",
             post(psf_guard_stack_preview::studio_render::routes::render_status_batch_route),
