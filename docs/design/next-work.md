@@ -30,7 +30,7 @@ with them.
 | 7 | Names for stack sets | Done (2026-12-15) for stacks with a recorded exposure length; the rest is under [Other items](#other-items) |
 | 8 | [Group the PSF Studio app's modules](#group-the-psf-studio-apps-modules) | Done (2026-12-15); `studio.rs` is not split |
 | 9 | Panel names for collaboration targets | Done (2026-12-15) |
-| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Done (2026-12-19): the planner is `crates/director` and stack previews are `crates/stack-preview`; each reaches the server through its own traits. item 38 divided `StackHost` |
+| 10 | [Move the planner and stack previews into their own crates](#move-the-planner-and-stack-previews-into-their-own-crates) | Done (2026-12-19): the planner is `crates/director/planner` and stack previews are `crates/guard/stack-preview`; each reaches the server through its own traits. item 38 divided `StackHost` |
 | 11 | [Starting values measured from the picture](#starting-values-measured-from-the-picture) | Done (2026-12-18): the Black point is measured (#1319); star width and Background extraction's Scale did worse than their fixed values on some real stacks and stay fixed |
 
 The third round, agreed on 2026-12-15, revises PSF Guard's oldest code.
@@ -93,11 +93,11 @@ this order after item 10's last step.
 
 | # | Item | Status |
 |---|---|---|
-| 35 | [Split `crates/core` into domain crates](#split-cratescore-into-domain-crates) | Done (2026-12-19): quality evidence is `crates/quality`, remote workers `crates/workers`, backups `crates/backup`, Studio pictures `crates/studio-pictures`, frames `crates/frames`, imports and exports `crates/import`, sync `crates/sync` |
+| 35 | [Split `crates/guard/core` into domain crates](#split-cratescore-into-domain-crates) | Done (2026-12-19): quality evidence is `crates/guard/quality`, remote workers `crates/guard/workers`, backups `crates/guard/backup`, Studio pictures `crates/guard/studio-pictures`, frames `crates/guard/frames`, imports and exports `crates/guard/import`, sync `crates/guard/sync` |
 | 36 | [Typed values at each crate's entry points](#typed-values-at-each-crates-entry-points) | Done (2026-12-19): row ids and `DatabaseId` in `psf_stacking::ids`, carried through models, routes, caches, jobs and MCP; `StackTarget` for stack groups; the stacking engine and director-core keep plain numbers |
 | 37 | [An error type for each domain crate](#an-error-type-for-each-domain-crate) | Done (2026-12-19): frames, backup and user preferences; sync and import have no caller that chooses by their errors; the sync markers moved into the sync crate with item 34 and are checked only there |
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
-| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Done (2026-12-19): the server's Studio state and routes are in `crates/studio-pictures`; `CLAUDE.md` lists the crates PSF Studio builds |
+| 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Done (2026-12-19): the server's Studio state and routes are in `crates/guard/studio-pictures`; `CLAUDE.md` lists the crates PSF Studio builds |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -131,20 +131,20 @@ request per file. Tests move with the code they cover.
 
 | File | Lines | Contents |
 |---|---|---|
-| `crates/psf-studio-core/src/prepare.rs` | 6,967 | Preparing a picture's inputs |
+| `crates/shared/psf-studio-core/src/prepare.rs` | 6,967 | Preparing a picture's inputs |
 
 `prepare.rs` follows when a change next touches it.
 
-`crates/psf-stacking/src/calibration.rs` was 14,040 lines. It now holds the
+`crates/shared/psf-stacking/src/calibration.rs` was 14,040 lines. It now holds the
 module's shared types and re-exports, and its parts are files under
-`crates/psf-stacking/src/calibration/`: `schema`, `catalog`, `matching`,
+`crates/shared/psf-stacking/src/calibration/`: `schema`, `catalog`, `matching`,
 `report`, `explain`, `masters`, `master_build`, `master_records`, `rigs`,
 `fingerprint`, `configure` and `export`. Each part's tests are in
 `<part>/tests.rs`, and the helpers that several parts' tests share are in
 `calibration/tests.rs`.
 
-`crates/quality/src/sequence_analysis.rs` was 8,349 lines. It now holds the types its parts
-share and the re-exports. Its parts are files under `crates/quality/src/sequence_analysis/`:
+`crates/guard/quality/src/sequence_analysis.rs` was 8,349 lines. It now holds the types its parts
+share and the re-exports. Its parts are files under `crates/guard/quality/src/sequence_analysis/`:
 `analyzer`, `astrometry`, `config`, `issues`, `limits`, `metadata`, `overlay`,
 `pointing`, `scoring`, `stars`, `target_context` and `temporal`. Each part's
 tests are in `<part>/tests.rs`, and the helpers that several parts' tests
@@ -211,7 +211,7 @@ share a TypeScript name.
 The planner's types are generated like the rest: the `director-*` crates
 and `ts-planner` derive `ts_rs::TS` behind a `ts` feature, each planner
 route module lists the types it sends and reads, and
-`src/server/api_types.rs` writes them to `planner.ts`, `collaboration.ts`,
+`src/server/tests/api_types.rs` writes them to `planner.ts`, `collaboration.ts`,
 `nightPlans.ts`, `alerts.ts`, `backups.ts` and `weather.ts`. A test fails
 when a generated type uses a type that no file declares. No API type is
 written by hand any more.
@@ -339,7 +339,7 @@ to do it, in this order, a pull request each:
    places, for the three server functions that keep the whole state: the
    plugin snapshot store, image uploads and file delivery (`Staged`).
 3. Done on 2026-12-18: errors, sign-in and the API type declarations
-   moved to `crates/api` (`psf-guard-api`). It holds `AppError`, the
+   moved to `crates/guard/api` (`psf-guard-api`). It holds `AppError`, the
    response envelope (`ApiResponse`, `ApiErrorCode`, `Updated`, `Deleted`,
    `Saved`), `RequestAccess` with `AccessRole` and `TokenScope`, and the
    functions that write TypeScript declarations. The server re-exports
@@ -351,7 +351,7 @@ to do it, in this order, a pull request each:
    `director` moves to its own crate. A crate of its own cannot import
    from the root crate either, so first:
    - Done on 2026-12-18: the 43 modules below the server (89,000 lines)
-     moved to `crates/core` (`psf-guard-core`), and `psf-guard` re-exports
+     moved to `crates/guard/core` (`psf-guard-core`), and `psf-guard` re-exports
      each at its old path. Four uses of the server and the command line
      came down with them: the clap enums of `noise-model`, `rc-astro`,
      `sky-maps` and `user` moved beside their commands, and
@@ -361,7 +361,7 @@ to do it, in this order, a pull request each:
      Measured after the move on the same Mac, in the development profile
      with a warm cache: one line in `src/server/director.rs` costs 43 s of
      `cargo build --lib` (68 s on 2026-12-15, before the move), and one
-     line in a module of `crates/core` costs 12 s.
+     line in a module of `crates/guard/core` costs 12 s.
    - Done on 2026-12-18: catalogs. `director` holds `Arc<dyn Catalog>`
      (`server/director/host.rs`) in place of `DatabaseContext`, which is
      the one catalog. The trait reads a catalog's slug, name, database
@@ -372,16 +372,16 @@ to do it, in this order, a pull request each:
      Flat history exchange and image uploads became `Host` methods that
      take the catalog's slug, so image uploads no longer need the whole
      server. Opening a catalog's database (flags, lock wait, page cache,
-     table upgrade) moved to `crates/core` (`scheduler_connection`).
+     table upgrade) moved to `crates/guard/core` (`scheduler_connection`).
    - Done on 2026-12-18: what `director` used from the server that needs
-     no server state moved to `crates/core`, and the server re-exports it
+     no server state moved to `crates/guard/core`, and the server re-exports it
      at the old paths: `shutdown`, `forecast` and `remote_audit` whole;
      the timer (`schedule::every_until`); the Sync plugin's headers,
      reported profile and contacts (`sync_plugin`); its sequence reports
      and `SyncLive` (`sync_sequence`); and the file name and rotator angle
      from image metadata (`nina_metadata`).
    - Done on 2026-12-18: the rest. The plain types the planner exchanges
-     with the server moved to `crates/core`: flat history's records and
+     with the server moved to `crates/guard/core`: flat history's records and
      decisions, `SkyPreview`, the upload response and size limits, the
      scheduler sync request and response with the database fingerprints,
      the plugin snapshot body, comet marks and the comet search, and one
@@ -392,7 +392,7 @@ to do it, in this order, a pull request each:
      staging, sending and forgetting a Target Scheduler planning transfer.
      `shared_server()` is gone, and a catalog's finished stacks come back
      as `StackOutput`.
-   - Done on 2026-12-18: `director` is `crates/director`
+   - Done on 2026-12-18: `director` is `crates/director/planner`
      (`psf-guard-director`). The server implements `Host` and `Catalog` in
      `server/director_host.rs`. The planner's tests that run it in a
      server (about 27,000 lines) moved to `server/director_tests`; its
@@ -400,14 +400,14 @@ to do it, in this order, a pull request each:
      modules, so most of its items are `pub`, and the helpers and type
      lists they use are behind the crate's `test-support` feature.
    - Done on 2026-12-18: the server modules no longer re-export what moved
-     to `crates/core` and `crates/api`. The server imports each item from
+     to `crates/guard/core` and `crates/guard/api`. The server imports each item from
      the crate root (`crate::config::StorageRoots`,
      `crate::sync_plugin::SyncContact`) or from `psf_guard_api`
      (`psf_guard_api::error::AppError`), and from `psf_stacking` for the
      stacking types `stack_preview` used to re-export.
      Measured after the move on the same Mac, in the development profile
      with a warm cache: one line in a function in
-     `crates/director/src/activation.rs` costs 44–52 s of
+     `crates/director/planner/src/activation.rs` costs 44–52 s of
      `cargo build --lib`, and one line in a function in
      `src/server/stack_preview.rs` costs 39–52 s (70 s on 2026-12-15).
      `cargo check --lib` takes 5 s for either.
@@ -431,7 +431,7 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
    (`DispatchRules<H>`), and each kind of work names its server
    (`LineWork::Host`, `CatalogWork::Host`). Leases and key holds stay one
    type for every line. The route handlers still take `AppState`.
-2. Done on 2026-12-18: the job line moved to `crates/core`
+2. Done on 2026-12-18: the job line moved to `crates/guard/core`
    (`crate::job_line`). A preview run (`job_line::latest`) holds the
    host's interactive job guard without naming its type, and the job
    line's own tests run on a small test host.
@@ -454,7 +454,7 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
    from `psf_stacking::hosted`, read previews and the Studio write lock
    through three narrow `StackHost` methods, and use the host's own guard
    type. The worker board, this server's worker and the license checks
-   moved to `crates/core` (`crate::workers`); the server keeps their
+   moved to `crates/guard/core` (`crate::workers`); the server keeps their
    routes and registers its channel stacker when it starts.
 5. Open, decided on 2026-12-18: no large traits. `Host`, `StackHost` and
    `StackCatalog` each repeat dozens of methods; the steps below replace
@@ -465,13 +465,13 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       sites and eight calibration jobs) and by the address of its
       spatial-metrics store (quality scans), which changed when a context
       was rebuilt. They now take a `CatalogKey`, the normalized path of
-      the database file (`crates/core/src/catalog.rs`), so a pause holds
+      the database file (`crates/guard/core/src/catalog.rs`), so a pause holds
       for every context on the file. Alerts and arrivals are still keyed
       by slug: their memory and the automatic stack refreshes they read
       are kept by slug.
    2. Done on 2026-12-18: **`DatabaseContext` split** from 45 fields to
       11:
-      - `catalog`: `Catalog` (`crates/core/src/catalog.rs`), with the slug,
+      - `catalog`: `Catalog` (`crates/guard/core/src/catalog.rs`), with the slug,
         name, file, folders, Studio home and connection. It reopens the
         connection when the file is replaced, and the server registers
         what a reopen clears. The context dereferences to it.
@@ -487,7 +487,7 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       `Catalog`. They keep only the methods that reach the server's
       caches, which go when those caches move below the server.
    3. Done on 2026-12-18: **small shared host traits** in
-      `crates/core/src/host.rs`. `InteractiveWork` (the guard and the
+      `crates/guard/core/src/host.rs`. `InteractiveWork` (the guard and the
       waits), `ComputeBudget` (worker policy and leases), `ServerRuntime`
       (stop and runtime) and `ServerSettings` (plate solving, database
       management, the registry file). `LineHost` is `InteractiveWork` plus
@@ -535,7 +535,7 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       item. A re-export stays only where it makes a crate's own API
       simpler to use.
       Each group is a change of its own. The crate split comes last.
-   6. Done on 2026-12-19: **`crates/stack-preview`**
+   6. Done on 2026-12-19: **`crates/guard/stack-preview`**
       (`psf-guard-stack-preview`, 63,000 lines). The server keeps
       `stack_host.rs`, where `AppState` and `DatabaseContext` implement
       `StackHost` and `StackCatalog`, and mounts the crate's routes. The
@@ -554,7 +554,7 @@ most often `storage`, `database_context`, `job_line`, `handlers`,
       rc-astro) are behind the crate's `test-support` feature.
       Measured on the same Mac in the development profile with a warm
       cache: one line in a function in
-      `crates/stack-preview/src/calibration_masters.rs` costs 6–7 s of
+      `crates/guard/stack-preview/src/calibration_masters.rs` costs 6–7 s of
       `cargo build --lib -p psf-guard`, against 39–52 s for a line in
       `src/server/stack_preview.rs` before the move. The first build
       after the move took 38 s.
@@ -582,10 +582,10 @@ change to one part rebuilds only that part:
 The root crate would keep the binaries: the CLI, the server's startup,
 the desktop app and the worker. Each crate exposes a router that the
 server mounts, and reaches shared state through the small traits in
-`crates/core/src/host.rs`, as the planner and stack previews do.
+`crates/guard/core/src/host.rs`, as the planner and stack previews do.
 
 Item 10 comes first: it moves the shared pieces that every part uses
-into `crates/core`, and item 35 splits core by domain. The exact
+into `crates/guard/core`, and item 35 splits core by domain. The exact
 division and crate names need a design before code moves.
 
 #### Proposed division (2026-12-19)
@@ -857,9 +857,9 @@ steps:
    per-database jobs, and a host trait for those would only pass the
    server through.
 
-### Split `crates/core` into domain crates
+### Split `crates/guard/core` into domain crates
 
-Item 10 moves shared pieces into `crates/core`, so it grew from 94,900
+Item 10 moves shared pieces into `crates/guard/core`, so it grew from 94,900
 lines on `main` on 2026-12-18 to 99,500 on the item 10 branch. Split it
 by domain. Each domain crate depends only on crates below it, and none
 depends on the server:
@@ -890,11 +890,11 @@ uses both, and export uses import. Only tests called the other way.
 1. **Sync** (`psf-guard-sync`): done. One column check and one table
    check in `psf_stacking::ts_schema` replaced seventeen copies, so frame
    identity no longer calls sync. The tests of removals that run a pull
-   moved to `crates/sync/src/frame_tests`, and the frames crate shares
+   moved to `crates/guard/sync/src/frame_tests`, and the frames crate shares
    their fixtures under its `test-support` feature.
 2. **Imports and exports** (`psf-guard-import`): done. The tests of
    frame identity that run an import, with the renamed-light fixtures,
-   moved to `crates/import/src/frame_tests`; the sync crate's and the
+   moved to `crates/guard/import/src/frame_tests`; the sync crate's and the
    server's tests use those fixtures under `test-support`.
 
 Core now holds the catalog, the registry and its settings types, the
@@ -1017,7 +1017,7 @@ public marker because Target Scheduler sync uses it for its own stops.
 ### Small traits between the crates
 
 The planner and stack previews reach the server through the small host
-traits in `crates/core/src/host.rs`, not through `AppState`. Do the same
+traits in `crates/guard/core/src/host.rs`, not through `AppState`. Do the same
 for the domain crates: each trait covers one need, such as
 `InteractiveWork` or `ComputeBudget`. No trait collects every need of a
 crate. A shared handle is a named type, not a bare `Arc`.
@@ -1035,10 +1035,10 @@ outside its tests the crate calls most of them from one or two files:
 | Maintenance | `quality_paused`, `sweep_masters`, `noise_model_install` | `automatic`, the janitor and `rc_astro` (4) |
 
 The plan: `StackHost` keeps the first group. The Studio group becomes a
-trait in `crates/studio-pictures`, which the server's Studio routes use
+trait in `crates/guard/studio-pictures`, which the server's Studio routes use
 too once item 39 moves them there. The outside stacking run's methods
 become a trait beside its queue entries in core. The others become small
-traits in `crates/core/src/host.rs`. Each function names the traits it
+traits in `crates/guard/core/src/host.rs`. Each function names the traits it
 uses, so a change to one group rebuilds and retests only its callers.
 
 Done on 2026-12-19. `StackHost` keeps `stack_previews`, `auto_stacks`
@@ -1061,7 +1061,7 @@ the crate's own state or a person's work.
 ### Divide PSF Studio and PSF Guard in the repository
 
 On 2026-12-19 PSF Studio's code was in four places: the `studio/`
-workspace, `crates/psf-studio-core` and `crates/psf-studio-scene`, the
+workspace, `crates/shared/psf-studio-core` and `crates/shared/psf-studio-scene`, the
 server's Studio routes (`src/server/studio_*`, 2,800 lines), and core's
 Studio picture modules (3,500 lines). Make the division visible:
 
@@ -1072,14 +1072,14 @@ Studio picture modules (3,500 lines). Make the division visible:
 - State in `CLAUDE.md`'s repository map which crates each product builds.
 
 Later on 2026-12-19 core's Studio picture modules became
-`crates/studio-pictures` (item 35), so the server's Studio routes are
+`crates/guard/studio-pictures` (item 35), so the server's Studio routes are
 what is left: `studio_home` (1,217 lines), `studio_connect` (865),
 `studio_documents` (501), `studio_flow` (183) and their route list (91).
 They read the server's Studio state (`studio.home_moves`, `connects`,
 `documents_write`), server sign-in for connecting PSF Studio, the
 registry file and the storage roots. The plan:
 
-1. Move the server's Studio state group into `crates/studio-pictures`,
+1. Move the server's Studio state group into `crates/guard/studio-pictures`,
    with a `StudioHost` trait for the rest: the registry file, sign-in and
    stopping. It extends `psf_guard_studio_pictures::host::StudioHost`,
    which item 38 made from `StackHost`'s three Studio methods, so stack
@@ -1167,8 +1167,8 @@ fewer and were only removed.
 ## PSF Guard's oldest code
 
 The largest files that date from August and September 2025 and still
-change every week are `crates/psf-stacking/src/db.rs`, `src/cli.rs`,
-`src/cli_main.rs`, `crates/core/src/config.rs`, `crates/quality/src/grading.rs`, and the server's
+change every week are `crates/shared/psf-stacking/src/db.rs`, `src/cli.rs`,
+`src/cli_main.rs`, `crates/guard/core/src/config.rs`, `crates/guard/quality/src/grading.rs`, and the server's
 `handlers.rs`, `api.rs`, `state.rs`, `database_context.rs` and `mod.rs`.
 
 ### Remove leftovers
@@ -1178,10 +1178,10 @@ Done on 2026-12-15:
 - Five modules in `src/` each only re-exported a module that had moved to
   `seiza-stars`. Callers now use the `seiza_stars::` paths, and the five
   modules are deleted. `params_for_frame_path`, which chooses Hocus Focus
-  settings from a frame's headers, is in `crates/quality/src/star_detection/`.
+  settings from a frame's headers, is in `crates/guard/quality/src/star_detection/`.
 - `src/test_star_detection.rs` had seven tests on synthetic frames. The
   five that had been ignored since 2025 are deleted. The two that run are
-  in `crates/quality/src/star_detection/synthetic_tests.rs`, with the same noise on every
+  in `crates/guard/quality/src/star_detection/synthetic_tests.rs`, with the same noise on every
   run.
 - Log lines no longer start with emoji.
 - `grading.rs` and `image_analysis.rs` each defined an `ImageStatistics`.
@@ -1221,14 +1221,14 @@ The argument structs moved out of `src/cli.rs` into `src/cli/`, in a file
 for each group of `src/cli_main/`. `src/cli.rs` keeps the command list,
 the options several commands share and the tests: 1,175 lines, from
 2,693. The `run_` functions and the argument structs stay out of
-`crates/core/src/commands/`, because the server calls the code there too, and the
+`crates/guard/core/src/commands/`, because the server calls the code there too, and the
 command line's parsing does not belong beside it.
 
 Done on 2026-12-16: the 24 short commands moved out of `main` the same
 way. Eleven of them have four or more options and now take an argument
 struct. `main` matches each command to one call, either a `run_` function
 or, for a command that only passes its options on, the function in
-`crates/core/src/commands/`. The helpers `main` kept moved to the group that uses them.
+`crates/guard/core/src/commands/`. The helpers `main` kept moved to the group that uses them.
 `src/cli_main.rs` is 126 lines and `src/cli.rs` 866. Every command's `--help` text is the same as before.
 
 ### A router and handlers for each part of the API

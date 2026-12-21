@@ -222,6 +222,14 @@ tests are in the `__tests__` folder beside it.
 Put a new component in the folder of the page that shows it. Move a
 component to `shared` when a second page starts to use it.
 
+Hooks and helpers follow the same rule. A hook or helper that one page
+uses lives in that page's folder, such as `settings/useTsSyncJobs.ts` or
+`sequence/frameTime.ts`. `src/hooks/` and `src/utils/` hold the ones that
+several pages, `App.tsx` or the e2e tests use, and `src/api/` holds every
+call to the server. A helper whose name differs from a component's only
+in case stays in `src/utils/`, because macOS and Windows treat the two
+file names as the same.
+
 ## API Integration
 
 The frontend expects the backend API at `/api`. Vite proxies this to
@@ -230,7 +238,7 @@ both the API and the embedded frontend.
 
 `apiClient` in `src/api/client.ts` has a method for every request. Each part
 of the API has two files, named as the server's route files in
-`src/server/routes/` are:
+`crates/guard/server/src/routes/` are:
 
 - `src/api/endpoints/<part>.ts` has the part's methods. `client.ts` puts them
   all in `apiClient`, so callers import `apiClient` and nothing else.
@@ -319,11 +327,11 @@ PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 To generate another type:
 
 1. Derive `ts_rs::TS` on the Rust type and on each type its fields use. In
-   `crates/psf-stacking`, write
+   `crates/shared/psf-stacking`, write
    `#[cfg_attr(feature = "ts", derive(ts_rs::TS))]`: the crate derives the
    types only with its `ts` feature, which PSF Guard turns on and PSF Studio
    does not.
-2. List the types in `src/server/api_types.rs`, in the file for their part
+2. List the types in `crates/guard/server/src/tests/api_types.rs`, in the file for their part
    of the API. A generated file imports the types it uses from the others.
 3. Delete the hand-written type. `src/api/types.ts` re-exports each
    generated file.

@@ -80,7 +80,7 @@ export function roundRa(raDegrees: number, places: number): number {
   return rounded >= 360 ? 0 : rounded;
 }
 
-/** The core's limits on a framing (`crates/director-core/src/framing.rs`):
+/** The core's limits on a framing (`crates/director/core/src/framing.rs`):
  *  a panel side and a whole mosaic are at most 30° across, a panel side
  *  at least 0.01°. */
 export const MAX_EXTENT_DEGREES = 30;

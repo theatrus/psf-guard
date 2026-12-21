@@ -10,7 +10,7 @@
     "a tone curve's points",
     "the eyedropper"
   ],
-  "generated": "Written from crates/psf-studio-core/src/studio/controls.rs by src/web_step_defaults.rs. Do not edit: run PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults",
+  "generated": "Written from crates/shared/psf-studio-core/src/studio/controls.rs by src/web_step_defaults.rs. Do not edit: run PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults",
   "layer": [
     {
       "by_ratio": false,

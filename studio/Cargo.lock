@@ -4629,6 +4629,7 @@ dependencies = [
  "dirs 7.0.0",
  "flate2",
  "half",
+ "lcms2",
  "libc",
  "rayon",
  "reqwest",
@@ -4684,7 +4685,6 @@ version = "0.1.0"
 dependencies = [
  "half",
  "image",
- "lcms2",
  "png 0.18.1",
  "psf-studio-core",
  "psf-video-encoder",

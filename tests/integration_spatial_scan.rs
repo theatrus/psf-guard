@@ -11,8 +11,8 @@ use serde_json::Value;
 use std::sync::Arc;
 use tower::ServiceExt;
 
-use psf_guard::server::state::AppState;
 use psf_guard_quality::spatial_scan::StoredSpatialMetrics;
+use psf_guard_server::state::AppState;
 use psf_stacking::ids::DatabaseId;
 
 // ---- Test harness (mirrors integration_sequence_analysis.rs) ----
@@ -81,8 +81,8 @@ fn seed_target_with_images(conn: &Connection, n: usize) {
 /// leak between tests.
 fn create_test_app(conn: Connection, cache_dir: &std::path::Path) -> (Router, Arc<AppState>) {
     use axum::routing::{get, post};
-    use psf_guard::server::database_context::DatabaseContext;
-    use psf_guard::server::handlers;
+    use psf_guard_server::databases::database_context::DatabaseContext;
+    use psf_guard_server::handlers;
 
     let state = Arc::new(AppState::new_for_test(conn));
     {

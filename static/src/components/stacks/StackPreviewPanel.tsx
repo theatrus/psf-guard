@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
-import { formatIntegration, totalIntegration } from '../../utils/integrationTime';
+import { formatIntegration, totalIntegration } from './integrationTime';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import { openSettings } from '../../utils/settingsIntent';
 import { httpStatus } from '../../utils/httpStatus';
-import { masterBuildLabel, stackGroupPercent } from '../../utils/stackProgress';
+import { masterBuildLabel, stackGroupPercent } from './stackProgress';
 import { STACK_METHOD_QUERY_KEY, methodName, sameMethod } from '../../utils/stackMethod';
 import type {
   CalibrationMode,

@@ -12,8 +12,8 @@ import {
   rulesKey,
   sameRules,
   type RuleDraft,
-} from '../../utils/calibrationRules';
-import { invalidateCalibrationViews } from '../../utils/calibrationQueries';
+} from './calibrationRules';
+import { invalidateCalibrationViews } from './calibrationQueries';
 import CalibrationRuleControl from './CalibrationRuleControl';
 import SettingsOverrideItem from './SettingsOverrideItem';
 import SettingsRuleOverride from './SettingsRuleOverride';

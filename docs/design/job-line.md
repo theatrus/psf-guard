@@ -21,7 +21,7 @@ an entry is. See [Remote work](#remote-work).
 
 ## What is built
 
-`crates/core/src/job_line/` holds the job line, its dispatchers and the
+`crates/guard/core/src/job_line/` holds the job line, its dispatchers and the
 per-catalog job runner. Stack builds, preview re-renders, color
 compositions and processing runs go through the stack line; WBPP runs go
 through a second line; every per-catalog job runs on `CatalogJobs`;
@@ -93,7 +93,7 @@ The stack line:
 The queue a person sees is unchanged: the same order, positions, **Move to
 top**, Stop, quick lane, and the turn kept for a person's re-apply.
 
-The WBPP line (`crates/stack-preview/src/wbpp_queue.rs`) is a second `JobLine`. Its one
+The WBPP line (`crates/guard/stack-preview/src/wbpp_queue.rs`) is a second `JobLine`. Its one
 lane is PixInsight, which runs one WBPP run at a time across all
 databases. A start runs at once when PixInsight is free and no run is
 queued, holding the lane's lease until the run ends; otherwise it joins
@@ -516,7 +516,7 @@ belongs on the job machinery, not in the run.
 
 ## The header
 
-`GET /api/jobs` (`src/server/jobs.rs`) lists every running, queued and
+`GET /api/jobs` (`crates/guard/server/src/jobs.rs`) lists every running, queued and
 waiting job as uniform rows: key, kind, title, scope, detail, status, tier,
 progress, place in line, what the job waits for, the controls it offers,
 and a structured link to the view that shows it. The server builds the

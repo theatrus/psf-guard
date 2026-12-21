@@ -6,7 +6,7 @@ internal static class GeometryChecks
     {
         var fixtures = Path.GetDirectoryName(fixturePath)!;
         var program = JsonNode.Parse(File.ReadAllText(Path.Combine(fixtures, "execution-program.json")))!.AsObject();
-        var geometry = JsonNode.Parse(File.ReadAllText(Path.Combine(fixtures, "../../../director-runtime/tests/fixtures/geometry.json")))!;
+        var geometry = JsonNode.Parse(File.ReadAllText(Path.Combine(fixtures, "../../../runtime/tests/fixtures/geometry.json")))!;
         var state = geometry["state"]!;
         var constraints = geometry["constraints"]!;
         var start = state["now_ms"]!.GetValue<ulong>();

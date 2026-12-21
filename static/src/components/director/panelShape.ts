@@ -2,7 +2,7 @@ import type { DirectorLayoutIssue } from '../../api/types';
 
 /** Panels as convex quadrilaterals in the mosaic's camera frame, and the
  *  minimum overlap rule read from their intersections: the browser's port of
- *  `crates/director-core/src/framing/shape.rs`. Planned panels are
+ *  `crates/director/core/src/framing/shape.rs`. Planned panels are
  *  rectangles, turned when a panel has a turn of its own; a panel measured
  *  from its frames keeps the size and angle it was shot with. The fixtures
  *  the core writes keep the two in step. */

@@ -2,7 +2,7 @@ import type { DirectorLayout, DirectorLayoutIssue, DirectorMosaic, DirectorOffse
 import { boundsOf, rectangleShape, shapeIssues, type Bounds, type PanelShape } from './panelShape';
 
 /** A mosaic as a set of panels, each with a stable id, its own place and a
- *  lock: the browser's port of `crates/director-core/src/framing/layout.rs`.
+ *  lock: the browser's port of `crates/director/core/src/framing/layout.rs`.
  *  Places are on the tangent plane at the framing's center, along the
  *  camera's axes, in panel sizes: `x` toward the camera's right (west at
  *  angle zero), `y` toward its up. Planned panels share the panel size; a

@@ -1,6 +1,6 @@
 import { formatDec, formatRa } from '@seiza/astro-overlay';
 import type { MeasureOptions } from '../../hooks/useMeasureOptions';
-import type { PixelProbe } from '../../hooks/usePixelProbe';
+import type { PixelProbe } from './usePixelProbe';
 import { formatSample } from '../../utils/pixelWindow';
 import { readoutPlacement, type ImagePixel, type PointerAnchor } from './imagePointer';
 import './viewer.css';

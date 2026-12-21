@@ -8,7 +8,7 @@ import {
   projectNavigationKey,
   type NavigationProject,
   type NavigationTarget,
-} from '../../utils/projectTargetNavigation';
+} from './projectTargetNavigation';
 import { useDisplayPreferences } from '../../hooks/useDisplayPreferences';
 import ProjectTreeOption from './ProjectTreeOption';
 import ProjectFamilyOption from './ProjectFamilyOption';

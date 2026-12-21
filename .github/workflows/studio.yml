@@ -4,19 +4,19 @@ on:
   pull_request:
     paths:
     - 'studio/**'
-    - 'crates/psf-studio-core/**'
-    - 'crates/psf-studio-scene/**'
-    - 'crates/psf-video-encoder/**'
-    - 'crates/psf-stacking/**'
+    - 'crates/shared/psf-studio-core/**'
+    - 'crates/shared/psf-studio-scene/**'
+    - 'crates/shared/psf-video-encoder/**'
+    - 'crates/shared/psf-stacking/**'
     - '.github/workflows/studio.yml'
   push:
     branches: [main, master, 'release/**']
     paths:
     - 'studio/**'
-    - 'crates/psf-studio-core/**'
-    - 'crates/psf-studio-scene/**'
-    - 'crates/psf-video-encoder/**'
-    - 'crates/psf-stacking/**'
+    - 'crates/shared/psf-studio-core/**'
+    - 'crates/shared/psf-studio-scene/**'
+    - 'crates/shared/psf-video-encoder/**'
+    - 'crates/shared/psf-stacking/**'
     - '.github/workflows/studio.yml'
   workflow_dispatch:
 

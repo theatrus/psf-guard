@@ -1,7 +1,7 @@
 import type { OverlaySolution } from '@seiza/astro-overlay';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { toggleMeasureOption, useMeasureOptions } from '../../hooks/useMeasureOptions';
-import { usePixelGrid, usePixelProbe } from '../../hooks/usePixelProbe';
+import { usePixelGrid, usePixelProbe } from './usePixelProbe';
 import { pixelAt, skyAt, useImagePointer, type Size, type ZoomView } from './imagePointer';
 
 interface ViewerReadoutInput {

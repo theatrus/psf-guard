@@ -33,7 +33,7 @@ test(`${executor}: arriving M31 files review measured data and replay a queued s
   db.prepare("INSERT INTO exposuretemplate (Id,profileId,name,filtername,gain,offset,bin,readoutmode,guid) VALUES(1,'profile','Ha 300','Ha',100,30,1,0,?)").run(randomUUID());
   db.prepare("INSERT INTO exposureplan (Id,profileId,exposure,desired,acquired,accepted,targetid,exposureTemplateId,enabled,guid) VALUES(1,'profile',300,20,0,0,1,1,1,?)").run(randomUUID());
 
-  const wire = JSON.parse(readFileSync(path.resolve('../crates/director-interop/tests/fixtures/starfront-tonight.json'), 'utf8'));
+  const wire = JSON.parse(readFileSync(path.resolve('../crates/director/interop/tests/fixtures/starfront-tonight.json'), 'utf8'));
   delete wire.task;
   wire.tasks[0].share = [0];
   wire.tasks[0].visit = { seconds: 600, frames: { H: 2 }, filter: 'H', moon: 0.036 };

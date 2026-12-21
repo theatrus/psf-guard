@@ -413,7 +413,7 @@ untested integration requirements unchecked.
 
 | Area | Implemented evidence | Still missing |
 | --- | --- | --- |
-| Shared engine | Merged `crates/director-core`: deterministic selection, program/recipe binding, preparation reducer, conservative altitude/horizon and meridian geometry; shared Rust/.NET fixtures. | Complete observing criteria, production Earth-orientation source, full operation inventory, duration learning and server simulation. |
+| Shared engine | Merged `crates/director/core`: deterministic selection, program/recipe binding, preparation reducer, conservative altitude/horizon and meridian geometry; shared Rust/.NET fixtures. | Complete observing criteria, production Earth-orientation source, full operation inventory, duration learning and server simulation. |
 | Planning policy inheritance | Saved global/site/rig/project overrides, planning controls and immutable program policies drive the shared geometry scorer and durable execution selection. Explicit opt-in preserves legacy ranking. | Cross-allocation continuity, displayed candidate score explanations and adaptive timing estimates remain open. |
 | Sidecar and local recovery | Durable capture/preparation outboxes, IPC 10/runtime 0.10.0, one-shot dispatch checks with exact latest-start deadlines, process crash/reopen tests. Both receipt streams deliver after restart with independent durable acknowledgements. | Pruning, grade feedback, assignment replacement and complete operator recovery. |
 | NINA native execution | Opt-in native multi-target sessions with commissioned automatic workloads, local ranked scheduling, safety/watchdog, dated NINA EOP, native imaging/flip integration, seven hooks, batch check-in and optional status. NINA #65/OmniSim/server tests cover offline acquisition, replay refusal, unsafe shutdown, native failures and priority handoff. | Broad third-party hook compatibility, real-sky optical validation, calibration acquisition, restart/resume, duration learning and uncertain-work recovery. Arbitrary external equipment clients are not excluded. |
@@ -565,12 +565,12 @@ not evidence from a live user catalog; this audit did not inspect or change one.
 
 | Finding | Evidence | Consequence for this work |
 |---|---|---|
-| The operational one-to-one relationship already exists. | [`catalog_rig` constraints](../../crates/director-meta/src/storage.rs), [`check_mapping` and `bind_on`](../../crates/director-meta/src/catalog_rig.rs), and activation's `rig_catalogs` in [`activation.rs`](../../src/server/director/activation.rs). | Keep this relationship. Calibration rows must not become the activation inventory. |
+| The operational one-to-one relationship already exists. | [`catalog_rig` constraints](../../crates/director/meta/src/storage.rs), [`check_mapping` and `bind_on`](../../crates/director/meta/src/catalog_rig.rs), and activation's `rig_catalogs` in [`activation.rs`](../../src/server/director/activation.rs). | Keep this relationship. Calibration rows must not become the activation inventory. |
 | The two Settings lists already start from the same registrations. | [`TauriSettings`](../../static/src/components/settings/TauriSettings.tsx) and [`DirectorRigs`](../../static/src/components/director/DirectorRigs.tsx) both list registered databases. | Reuse one context and identity resolver across the separate editors; repeated lists do not prove the tasks belong in one form. |
-| Local and metadata names have separate write paths. | `update_database_route` in [`handlers.rs`](../../src/server/handlers.rs) saves the registry/context; [`configuration_api::rename`](../../src/server/director/configuration_api.rs) calls `rename_rig` in metadata. | Add a regression fixture that renames each way and compares Settings, Library, workspace and activation labels. Agree on the field owner and compatibility behavior before changing either path. This is a divergence risk, not proof that a user's names are already inconsistent. |
+| Local and metadata names have separate write paths. | `update_database_route` in [`handlers.rs`](../../crates/guard/server/src/handlers.rs) saves the registry/context; [`configuration_api::rename`](../../src/server/director/configuration_api.rs) calls `rename_rig` in metadata. | Add a regression fixture that renames each way and compares Settings, Library, workspace and activation labels. Agree on the field owner and compatibility behavior before changing either path. This is a divergence risk, not proof that a user's names are already inconsistent. |
 | Opening the Library can establish a missing planning binding. | [`plans::bind`](../../src/server/director/plans.rs); Rig setup lists the plans once when a database has no rig yet (`RigProfileCard`), and `DirectorRigs` shows “No rig yet. Click Setup to create it.” | Rig setup must eventually have an explicit, permission-checked initialization path. A new joined read must not acquire this write side effect. Preserve existing onboarding until its replacement is tested. |
 | Registered copies and activation destinations are different counts. | [`identified_catalogs`](../../src/server/director.rs) selects one context per catalog UUID in slug order and reports copies; `DirectorRigs` iterates registrations. | Display copies as copies and link the canonical planning context. Do not offer them as missing rigs that need another binding. Preserve the current canonical-context selection while connecting the editors. |
-| Calibration rows and overrides deliberately span catalog boundaries. | `rig_signature` and `stable_uuid` in [`calibration/rigs.rs`](../../crates/psf-stacking/src/calibration/rigs.rs), and `sync_library` in [`calibration/catalog.rs`](../../crates/psf-stacking/src/calibration/catalog.rs); [`merge_rig_views`](../../src/server/calibration_settings.rs). | Clarify the user-facing terminology without changing signatures, UUIDs, stored `rig_uuid` fields, override scope or matching behavior. |
+| Calibration rows and overrides deliberately span catalog boundaries. | `rig_signature` and `stable_uuid` in [`calibration/rigs.rs`](../../crates/shared/psf-stacking/src/calibration/rigs.rs), and `sync_library` in [`calibration/catalog.rs`](../../crates/shared/psf-stacking/src/calibration/catalog.rs); [`merge_rig_views`](../../src/server/calibration_settings.rs). | Clarify the user-facing terminology without changing signatures, UUIDs, stored `rig_uuid` fields, override scope or matching behavior. |
 | Sync has the same local catalog root, with several distinct endpoint types. | [`TsSyncSettings`](../../static/src/components/settings/TsSyncSettings.tsx) saves through `updateDatabase(dbId)`; [`SchedulerSyncControls`](../../static/src/components/settings/SchedulerSyncControls.tsx) expands connected TS files as endpoints; [`RemotePeerSync`](../../static/src/components/settings/RemotePeerSync.tsx) selects a local database plus a shared peer; [`RemoteSyncPreviews`](../../static/src/components/settings/RemoteSyncPreviews.tsx) lists previews by database. | Carry the selected local catalog into Sync. Keep automatic sync settings, explicit transfer reviews and shared peer credentials distinct. Preserve the owning catalog on every preview and job. |
 | Profile selection needs characterization before normalization. | `write_rig_inner` and `resolve_profile` in [`activation.rs`](../../src/server/director/activation.rs): a new project starts with a dominant/available profile; rows for an existing project use that project's profile. | Test mixed historical profiles and ties, and compare the result with paired-client and preview evidence. Do not label this a proven misrouting bug, or silently replace the policy in a UI refactor. |
 | Missing, copied and conflicted bindings already have different semantics. | [`database_rig` tests](../../src/server/director/tests/adoption/database_rig.rs) and the preview/apply paths in [`catalog_rig.rs`](../../src/server/director/catalog_rig.rs). | Preserve preview digests, stale-review refusal, exact retries and retained legacy IDs. Missing calibration data is not a binding conflict. |
@@ -916,7 +916,7 @@ mismatched tuple even when the slug exists.
 | `GET /rigs/{rig}/program` | backend | The current preview for the rig, built from its activated plans and reported equipment: core `Assignment` (stable 24 h validity, one goal per eligible activated exposure plan with live `accepted`) and `Program`, `links` joining each goal to its project, objective, contribution, panel, source project GUID, target GUID and exposure plan GUID, `rig` context (site, horizon, limits, rotation), and `omitted` reasons. Unchanged pulls retain exact content across restart. `If-None-Match` gives `304`; `422` until equipment and executable activated work exist. Not an acquisition lease. |
 | `PUT /rigs/{rig}/equipment` | backend, operator-authenticated only | Reports core `Configuration`, optional complete `filter_names` keyed by its filter IDs, optics, site, horizon and limits into the rig profile with `source: plugin`. The tuple must match the server's `catalog_rig` binding (`403` otherwise); an identical report is a no-op. Paired clients do not yet have this write permission. Activation will later freeze setup revisions from the profile and mark active plans stale when it changes. |
 | `POST /rigs/{rig}/checkin` | backend merged; plugin next | One ledger's `ExecutionEvent` page (≤256, ascending, verbatim) with the held `program_revision`; the reply acknowledges `acknowledged_through` for that ledger, lists duplicates and conflicts per sequence, and says `program_changed`. Saved receipts feed `pending` in the next pull. Grade application and replacement-assignment proposals are still open. |
-| `POST /rigs/{rig}/framing-cache` | planned, lower priority | The plugin uploads entries of a rig's own framing cache. Whole-sky imagery no longer needs it: the server reads N.I.N.A.'s downloadable `FramingAssistantCache` sets from `<cache>/director/sky-maps` (`psf-guard sky-maps install`) and renders any view from their tiles (`crates/core/src/sky_maps.rs`). What remains for the upload is a rig's plate-solved captures. |
+| `POST /rigs/{rig}/framing-cache` | planned, lower priority | The plugin uploads entries of a rig's own framing cache. Whole-sky imagery no longer needs it: the server reads N.I.N.A.'s downloadable `FramingAssistantCache` sets from `<cache>/director/sky-maps` (`psf-guard sky-maps install`) and renders any view from their tiles (`crates/guard/core/src/sky_maps.rs`). What remains for the upload is a rig's plate-solved captures. |
 | `POST /rigs/{rig}/status` | backend merged; plugin next | Coalesced live status per session, newest wins, late reports refused; `GET /rigs/status` is the operator view; `GET /rigs/summary` is the small view the header, Sky and Night details poll, answered from memory. Loss of it changes connectivity only. The Live table reads these payload fields when present: `phase` (or `state`), `target_name` (or `target`), `operation` with `operation_started_ms`, `wait_reason`, `safety`, `queue_depth`, `errors` (or `error`); send them under those names. The Sky's Live view also reads `pointing: { ra_degrees, dec_degrees }`, the mount's current position in ICRS (J2000) **degrees**: right ascension 0–360, not N.I.N.A.'s hours. Convert with the mount's reported `EquatorialSystem`: JNow coordinates go to J2000, J2000 ones pass through. Send it with every report while the mount is connected and leave it out when it is not. Without it the Sky marks the rig at the centre of the Target Scheduler *target* in `target_name` (the target row, one per mosaic panel, not the project), matched without regard to case among that rig's plan targets, and labels the place as taken from the target. The chip and the Sky count a rig as exposing only for `phase` values `exposing`, `imaging` or `capturing`; send one of those while a light frame is being taken. |
 
 The plugin must not read TS tables from the rig database as its planning
@@ -3410,8 +3410,8 @@ the complete compatibility matrix is still required. No TS source or installed N
 changed by the shared-core spike.
 
 The initial implementation lives in
-[`crates/director-core`](../../crates/director-core/src/lib.rs) and
-[`crates/director-ffi`](../../crates/director-ffi/src/lib.rs). PSF Guard
+[`crates/director/core`](../../crates/director/core/src/lib.rs) and
+[`crates/director/ffi`](../../crates/director/ffi/src/lib.rs). PSF Guard
 imports the core as `psf_guard_director_core`; the native library calls the same evaluator.
 These two crates alone contain no server route, migration or hardware dispatch;
 later crates and adapters provide the building blocks below. The
@@ -3452,7 +3452,7 @@ adequate coverage; missing, duplicate, unsorted, or out-of-coverage transit data
 is an error. The core does not claim to validate the astronomy itself. All
 non-acquisition responses and errors authorize no new work.
 
-[`windows.rs`](../../crates/director-core/src/windows.rs) normalizes overlapping
+[`windows.rs`](../../crates/director/core/src/windows.rs) normalizes overlapping
 or touching eligibility intervals, intersects them with assignment validity,
 and subtracts each exclusion without merging across gaps. Exposure plus overhead
 must fit one resulting interval. A later fitting interval yields `wait`, while
@@ -3465,7 +3465,7 @@ Both Rust and .NET consume the same golden decision vectors, including slow
 autofocus, pending grades, retry limits, safety, expiry, wrong-rig state, and
 invalid protocol input. The C ABI uses caller-owned UTF-8 buffers, a version
 probe, bounded input, and explicit status codes. See the
-[C header](../../crates/director-ffi/include/director.h).
+[C header](../../crates/director/ffi/include/director.h).
 
 Run from the repository root on Windows:
 
@@ -3473,7 +3473,7 @@ Run from the repository root on Windows:
 cargo test --locked -p psf-guard-director-core -p psf-guard-director-ffi
 cargo clippy --locked -p psf-guard-director-core -p psf-guard-director-ffi --all-targets -- -D warnings
 cargo build --locked --profile director -p psf-guard-director-ffi
-dotnet run --project tools/director-interop --configuration Release -- target/director/psf_guard_director_ffi.dll crates/director-core/tests/fixtures/decisions.json crates/director-core/tests/fixtures/rig-windows.json
+dotnet run --project tools/director-interop --configuration Release -- target/director/psf_guard_director_ffi.dll crates/director/core/tests/fixtures/decisions.json crates/director/core/tests/fixtures/rig-windows.json
 ```
 
 The dedicated `director` Cargo profile unwinds panics so the native boundary can
@@ -3490,7 +3490,7 @@ member, so normal application builds do not package the experimental native DLL.
 
 #### Sidecar protocol spike
 
-[`crates/director-runtime`](../../crates/director-runtime/src/lib.rs) links the
+[`crates/director/runtime`](../../crates/director/runtime/src/lib.rs) links the
 same core into a separate executable. The Windows-only
 [.NET process harness](../../tools/director-sidecar/Program.cs) launches it over
 a random, current-user-only, first-instance named pipe. Both ends verify the
@@ -3624,7 +3624,7 @@ Run the real Windows process tests:
 ```powershell
 cargo test --locked -p psf-guard-director-runtime
 cargo build --locked --release -p psf-guard-director-runtime
-dotnet run --project tools/director-sidecar --configuration Release -- target/release/psf-guard-director-runtime.exe crates/director-core/tests/fixtures/decisions.json crates/director-core/tests/fixtures/rig-windows.json
+dotnet run --project tools/director-sidecar --configuration Release -- target/release/psf-guard-director-runtime.exe crates/director/core/tests/fixtures/decisions.json crates/director/core/tests/fixtures/rig-windows.json
 ```
 
 CI runs portable protocol tests on all three platforms and Windows process
@@ -3639,7 +3639,7 @@ The existing Sync plugin is unchanged.
 
 #### Execution program bindings
 
-[`director-core::program`](../../crates/director-core/src/program.rs) adds a
+[`director-core::program`](../../crates/director/core/src/program.rs) adds a
 version-1 execution-program model above the unchanged planning contract 2.
 The program contains one immutable allocation, its rig/configuration snapshot,
 targets, exposure recipes, and exactly one target/recipe binding per goal.
@@ -3701,7 +3701,7 @@ and the full server/N.I.N.A. gate remain open.
 
 #### Shared exposure preparation
 
-[`director-core::preparation`](../../crates/director-core/src/preparation.rs)
+[`director-core::preparation`](../../crates/director/core/src/preparation.rs)
 models the first native-operation boundaries without device APIs or I/O. This
 is an internal Rust API exposed since IPC 4 through the durable ledger. Planning
 JSON contract 2 and the published plugin's behavior are unchanged.
@@ -3750,7 +3750,7 @@ open parts of the operation inventory, not implied by this initial reducer.
 
 #### Durable execution ledger
 
-[`crates/director-ledger`](../../crates/director-ledger/src/lib.rs) owns the
+[`crates/director/ledger`](../../crates/director/ledger/src/lib.rs) owns the
 first local attempt/event storage contract. It depends on the shared core and
 SQLite, leaving the planner itself free of I/O. IPC exposes it through explicit
 storage operations. The merged internal native adapter and simulator probe now
@@ -3902,7 +3902,7 @@ northern/southern and near-polar sites, RA wrap, polar targets, and the 2016/201
 leap-second boundary. Rust agrees within 1e-9 degrees. Regenerate explicitly with:
 
 ```powershell
-dotnet run --project tools/director-astronomy-reference --configuration Release -- <NINA-SOFA-DLL> crates/director-core/tests/fixtures/nina-sofa-positions.json
+dotnet run --project tools/director-astronomy-reference --configuration Release -- <NINA-SOFA-DLL> crates/director/core/tests/fixtures/nina-sofa-positions.json
 ```
 
 This is numerical parity against the native library shipped by NINA, not a
@@ -4210,7 +4210,7 @@ acceptance gate remain required. No production or preview plugin gains new
 acquisition authority from this API.
 
 SOFA attribution and the full upstream terms live in
-`crates/director-core/THIRD_PARTY_NOTICES.md` and `SOFARS-LICENSE.txt`.
+`crates/director/core/THIRD_PARTY_NOTICES.md` and `SOFARS-LICENSE.txt`.
 The runtime CI artifact now includes these files beside the executable.
 Plugin [PR #20](https://github.com/theatrus/psf-guard-director-nina-plugin/pull/20)
 adopted the merged geometry runtime and verifies and packages both notices.
@@ -4247,7 +4247,7 @@ paths. The operator preview/apply API establishes this identity explicitly;
 the Catalogs view reviews and applies mappings. Native-catalog migration remains
 unimplemented.
 
-The `crates/core/src/catalog_identity.rs` storage primitive supplies an opt-in identity for
+The `crates/director/planner/src/catalog_identity.rs` storage primitive supplies an opt-in identity for
 a PSF Guard-managed catalog destination. A versioned, PSF Guard-owned singleton
 table retains the catalog UUID and its originating coordinator UUID. It does
 not change TS tables, GUIDs, grades, `application_id` or `user_version`. Ordinary

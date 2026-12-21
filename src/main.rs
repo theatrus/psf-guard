@@ -13,18 +13,18 @@ fn main() {
 
     if args.len() > 1 {
         // Arguments provided - run CLI mode
-        if let Err(e) = psf_guard::cli_main::main() {
+        if let Err(e) = psf_guard::cli::run::main() {
             eprintln!("Error: {}", e);
             std::process::exit(1);
         }
     } else {
         // No arguments - run GUI mode
-        psf_guard::tauri_main::main();
+        psf_guard::desktop::app::main();
     }
 }
 
 #[cfg(not(feature = "tauri"))]
 fn main() -> anyhow::Result<()> {
     // Always run CLI mode when tauri feature is not enabled
-    psf_guard::cli_main::main()
+    psf_guard::cli::run::main()
 }

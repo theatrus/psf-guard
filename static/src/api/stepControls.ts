@@ -2,7 +2,7 @@
  * The controls of each step of a PSF Studio picture, as PSF Studio has them.
  *
  * `../generated/stepControls.json` is written from the core crate
- * (`crates/psf-studio-core/src/studio/controls.rs`) by
+ * (`crates/shared/psf-studio-core/src/studio/controls.rs`) by
  * `src/web_step_defaults.rs`. A Rust test fails when the file differs from the
  * core. Do not edit the file, and do not write a control's label or range in
  * a component: read it here. To change a control, change it in the core and

@@ -1,7 +1,7 @@
 # Reject removal
 
-Status: **Implemented.** `crates/frames/src/commands/reject_removal.rs` holds the core;
-the CLI commands and the server routes (`crates/catalog/src/reject_removal.rs`) call
+Status: **Implemented.** `crates/guard/frames/src/commands/reject_removal.rs` holds the core;
+the CLI commands and the server routes (`crates/guard/catalog/src/reject_removal.rs`) call
 it, and each database’s **Database & files** page in Settings has a **Purge Rejects**
 button (the eraser icon) beside **Import**.
 
@@ -17,7 +17,7 @@ not apply.
 
 Preview, Remove, Restore and Empty trash read every image folder or move
 files, which takes minutes on a network share, so each runs as the
-catalog's reject removal job (`crates/catalog/src/reject_removal.rs`, see
+catalog's reject removal job (`crates/guard/catalog/src/reject_removal.rs`, see
 [background jobs](background-jobs.md)). Its route answers `202` with the
 job's status, and the dialog follows the job: what it does and how far
 (`Indexing folders 2 of 5`, `Moving to the trash 37 of 203`), with **Stop**.

@@ -12,7 +12,7 @@ import { flagFilterLabel } from '../../utils/flagFilter';
 import { CALIBRATION_LEVELS, calibrationFilterLabel } from '../../utils/calibrationFilter';
 import MultiSelectMenu from './MultiSelectMenu';
 import ToolbarPopover from '../toolbar/ToolbarPopover';
-import type { ImageFilterState } from '../../utils/imageFilterCount';
+import type { ImageFilterState } from './imageFilterCount';
 
 export interface FilterOptions {
   status: StatusFilter;

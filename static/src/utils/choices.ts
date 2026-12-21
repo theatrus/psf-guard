@@ -1,7 +1,7 @@
 import type { ChoiceGroup, ChoiceList, ChoicePreset, ChoiceSection, ChoiceSetting } from '../api/types';
 
 /**
- * Settings described once, in Rust (`crates/psf-stacking/src/choices.rs`),
+ * Settings described once, in Rust (`crates/shared/psf-stacking/src/choices.rs`),
  * and drawn here and in PSF Studio from the same list. These helpers do what
  * the Rust ones of the same names do: a setting is a dotted path into the
  * value's JSON and the JSON it takes, and `null` clears it.

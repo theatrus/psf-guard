@@ -3,7 +3,7 @@ import { formatRelativeTime } from '../../utils/relativeTime';
 import type {
   NavigationProject,
   NavigationTarget,
-} from '../../utils/projectTargetNavigation';
+} from './projectTargetNavigation';
 import ProjectTargetRows from './ProjectTargetRows';
 
 interface ProjectTreeOptionProps {

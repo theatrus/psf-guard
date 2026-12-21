@@ -1,5 +1,5 @@
 import type { AstrometryAnalysis, CatalogHit } from '../../api/types';
-import { fieldRotation } from '../../utils/fieldRotation';
+import { fieldRotation } from './fieldRotation';
 import { formatDec, formatRa } from '../../utils/skyProjection';
 import DetailSection from './DetailSection';
 

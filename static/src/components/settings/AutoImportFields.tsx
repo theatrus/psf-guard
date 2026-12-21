@@ -1,5 +1,5 @@
 import type { AutoImportSettings, ImportScope, NewTargets } from '../../api/types';
-import { AUTOIMPORT_INTERVALS } from '../../utils/autoimport';
+import { AUTOIMPORT_INTERVALS } from './autoimport';
 
 interface AutoImportFieldsProps {
   value: AutoImportSettings;

@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { apiClient } from '../../api/client';
-import { describeTokenExpiry, formatTokenDate } from '../../utils/apiTokens';
+import { describeTokenExpiry, formatTokenDate } from './apiTokens';
 import AgentConnect from './AgentConnect';
-import { useMcpUrl } from '../../utils/agentSetup';
+import { useMcpUrl } from './agentSetup';
 import type { ApiResponse, AuthTokenSummary, MintedAuthToken } from '../../api/types';
 
 interface ApiTokenManagementProps {

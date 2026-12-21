@@ -6,9 +6,9 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{handlers, state::AppState};
 use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::DbRegistry;
+use psf_guard_server::{handlers, state::AppState};
 use psf_guard_sync::ts_sync_run;
 use rusqlite::Connection;
 use serde_json::{json, Value};

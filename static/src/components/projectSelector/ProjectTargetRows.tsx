@@ -1,7 +1,7 @@
 import type {
   NavigationProject,
   NavigationTarget,
-} from '../../utils/projectTargetNavigation';
+} from './projectTargetNavigation';
 
 interface ProjectTargetRowsProps {
   project: NavigationProject;

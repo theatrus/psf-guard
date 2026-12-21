@@ -10,8 +10,8 @@ import type {
   WorkersSettings,
   WorkPlacement,
 } from '../../api/types';
-import { formatTokenDate } from '../../utils/apiTokens';
-import { serverAddress } from '../../utils/workerCommand';
+import { formatTokenDate } from './apiTokens';
+import { serverAddress } from './workerCommand';
 
 const WORKERS_QUERY_KEY = ['workers'] as const;
 

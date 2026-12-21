@@ -13,7 +13,7 @@ import {
   setPath,
 } from '../choices';
 
-// The same cases as crates/psf-stacking/src/choices.rs, so a choice reads
+// The same cases as crates/shared/psf-stacking/src/choices.rs, so a choice reads
 // and applies alike in PSF Guard's page and in PSF Studio.
 describe('choices', () => {
   it('sets and reads a path through the objects on its way', () => {

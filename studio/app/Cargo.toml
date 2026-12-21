@@ -26,13 +26,13 @@ png = "0.18"
 # The document model, image steps and frame reading, shared with PSF Guard.
 # `downloads` is what Settings installs catalogs and models with: the code
 # PSF Guard's own installer runs.
-psf-studio-core = { path = "../../crates/psf-studio-core", features = ["noise-model", "calibration", "downloads", "workspace"] }
+psf-studio-core = { path = "../../crates/shared/psf-studio-core", features = ["noise-model", "calibration", "downloads", "workspace"] }
 # Calibration matching, master builds and channel stacking, shared with PSF
 # Guard: a picture from light frames is stacked with them.
-psf-stacking = { path = "../../crates/psf-stacking" }
+psf-stacking = { path = "../../crates/shared/psf-stacking" }
 # A document and its store as a Seiza picture, shared with PSF Guard's
 # server. `gpu` is what Seiza's GPU compositor reads of a store's bands.
-psf-studio-scene = { path = "../../crates/psf-studio-scene", features = ["gpu", "avif", "depth"] }
+psf-studio-scene = { path = "../../crates/shared/psf-studio-scene", features = ["gpu", "avif", "depth"] }
 serde = { version = "1", features = ["derive"] }
 half = "2"
 rayon = "1"

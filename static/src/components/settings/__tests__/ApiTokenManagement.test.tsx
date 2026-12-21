@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import ApiTokenManagement from '../ApiTokenManagement';
-import { describeTokenExpiry } from '../../../utils/apiTokens';
+import { describeTokenExpiry } from '../apiTokens';
 import type { AuthTokenSummary } from '../../../api/types';
 
 function wrapper() {

@@ -32,7 +32,7 @@ target", but no view answers the questions a person asks before a night:
 - Will this plan finish this month, or does it need another rig?
 - What changes if Tuesday is cloudy, or a rig is down next week?
 
-The shared core (`crates/director-core`) has most of what it takes: the night
+The shared core (`crates/director/core`) has most of what it takes: the night
 calculations, the horizon, limit and meridian geometry, per-filter Moon
 rules, rig priority, and the goal selection Director's dispatch runs. Today
 only the framing view and the Director plugin use them, and the plugin is new
@@ -138,11 +138,11 @@ Goals:
     (`issue_program_preview`). The rig's geometry adds the real windows.
 - `src/server/director/plan_progress.rs`: frames asked for, taken,
   accepted and rejected, per rig and objective, read from Target Scheduler.
-- `src/server/scheduler.rs` and `crates/psf-stacking/src/ts_schema` (vendored, schema version
+- `src/server/scheduler.rs` and `crates/shared/psf-stacking/src/ts_schema` (vendored, schema version
   23) read and write Target Scheduler's tables, including
   `ruleweight`, `filtercadenceitem`, `overrideexposureorderitem` and
   `profilepreference`.
-- The meta store (`crates/director-meta`, schema 32) holds:
+- The meta store (`crates/director/meta`, schema 32) holds:
   - sites, each with a `SiteProfile` (location and horizon);
   - each rig's choice of planning site;
   - observing settings at global, site, rig and project scope, including
@@ -246,7 +246,7 @@ some of the above and the documentation it came from:
    planned and actual.
 2. **Emulate both runtimes, each from what that runtime reads on the rig.**
    - **Target Scheduler rigs: a Target Scheduler emulation.**
-     - It lives in a new pure crate, `crates/ts-planner`, which uses
+     - It lives in a new pure crate, `crates/director/ts-planner`, which uses
        director-core's astronomy (`visibility`, `ephemeris`, `moon`,
        `windows`). Target Scheduler's semantics stay out of the core, as
        the core's design requires.
@@ -287,10 +287,10 @@ some of the above and the documentation it came from:
    carry them.
 7. **Follow Target Scheduler's source, and keep its licence.**
    - The documentation leaves out or misstates behaviour a faithful
-     emulation needs (§2.3), so `crates/ts-planner` follows the source
+     emulation needs (§2.3), so `crates/director/ts-planner` follows the source
      closely, and N.I.N.A.'s rise-and-set fit for the Sun.
    - Both are MPL-2.0, so the crate is MPL-2.0 file by file, with the
-     licence beside it, the way `crates/psf-stacking/src/ts_schema` keeps the vendored schema.
+     licence beside it, the way `crates/shared/psf-stacking/src/ts_schema` keeps the vendored schema.
      The rest of PSF Guard stays Apache-2.0.
    - Check its choices against Target Scheduler's own Scheduler Preview
      (§4.5.1).
@@ -839,7 +839,7 @@ availability, the filter cadence, dithering and completion, and a preview
 writes nothing to the rig's database. Fixtures recorded from Target
 Scheduler's own Scheduler Preview need a N.I.N.A. machine and are still to
 do.
-- `crates/ts-planner`, the snapshot reader, and timelines with rule scores
+- `crates/director/ts-planner`, the snapshot reader, and timelines with rule scores
   in the interface.
 - *Gate:*
   - Golden fixtures from Target Scheduler's own Scheduler Preview match:

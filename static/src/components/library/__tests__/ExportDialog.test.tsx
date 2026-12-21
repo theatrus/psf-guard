@@ -164,7 +164,7 @@ describe('ExportDialog', () => {
 
 describe('commonDirectory', () => {
   it('finds the folder a database\u2019s image directories share', async () => {
-    const { commonDirectory } = await import('../../../utils/commonDirectory');
+    const { commonDirectory } = await import('../commonDirectory');
     expect(
       commonDirectory([
         '/mnt/barium/astrobin/_ByTelescope/starfront-ultracat131/_Source',

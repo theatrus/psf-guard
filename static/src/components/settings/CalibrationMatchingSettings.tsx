@@ -10,9 +10,9 @@ import {
   parseDraft,
   sameRuleValue,
   type RuleDraft,
-} from '../../utils/calibrationRules';
+} from './calibrationRules';
 import CalibrationRuleControl from './CalibrationRuleControl';
-import { invalidateCalibrationViews } from '../../utils/calibrationQueries';
+import { invalidateCalibrationViews } from './calibrationQueries';
 import { invalidateNightSplitViews } from '../../hooks/useNightSplit';
 import UnsavedMark from '../shared/UnsavedMark';
 

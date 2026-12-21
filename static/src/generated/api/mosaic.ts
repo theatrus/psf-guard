@@ -1,4 +1,4 @@
-// Generated from the server's Rust types by src/server/api_types.rs.
+// Generated from the server's Rust types by crates/guard/server/src/tests/api_types.rs.
 // Do not edit: change the Rust type, then run
 //   PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 

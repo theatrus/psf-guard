@@ -1252,7 +1252,7 @@ the stored content; changed content under the same snapshot/setup ID returns
 `409`. Create a new ID to change location, horizon, equipment or limits. These
 routes do not select a latest/active setup, replace an in-flight assignment, or
 make a registered rig eligible to acquire. See the typed
-[configuration model](../crates/director-meta/src/configuration.rs).
+[configuration model](../crates/director/meta/src/configuration.rs).
 
 These are operator APIs using ordinary user authentication. Scoped Director
 credentials cannot edit snapshots or register equipment. Assignment issuance and
@@ -1329,8 +1329,8 @@ effective focal length and clear aperture in millimetres, and how the camera
 angle can change: a rotator, turned by hand between sessions, or fixed. Frame
 headers written by N.I.N.A. record the binned pixel size and image size, so the
 server folds both back to the sensor before offering them. Typed models:
-[optics](../crates/director-core/src/optics.rs) and
-[profile](../crates/director-meta/src/profile.rs).
+[optics](../crates/director/core/src/optics.rs) and
+[profile](../crates/director/meta/src/profile.rs).
 
 ## Sites and horizons
 
@@ -1374,7 +1374,7 @@ The server refuses a line that is not two numbers, an azimuth outside 0 to
 `GET /rigs/profiles` carries each rig's resolved `site`: the planning `site`
 it uses, `location` and `horizon`, and `location_from` and `horizon_from`
 (`rig`, `site` or `none`). Typed model:
-[site profile](../crates/director-meta/src/site_profile.rs).
+[site profile](../crates/director/meta/src/site_profile.rs).
 
 To see what a site's horizon and a rig's altitude limits leave in view,
 open a plan's **Framing** tab; see [Sky in view](#sky-in-view).
@@ -2012,8 +2012,8 @@ Filter names map to bandpasses in the shared core: `L`, `Lum` and `Clear` are
 being folded into a neighbor. Default exposures also come from the core:
 120 s broadband and 300 s narrowband at f/5 under Bortle 4 to 5 skies, longer
 for slower optics and darker skies, shorter under bright skies, rounded to a
-common length. Typed models: [bandpass](../crates/director-core/src/bandpass.rs)
-and [plan](../crates/director-meta/src/plan.rs).
+common length. Typed models: [bandpass](../crates/director/core/src/bandpass.rs)
+and [plan](../crates/director/meta/src/plan.rs).
 
 ### Follow a comet
 
@@ -3346,9 +3346,9 @@ camera's right (west at angle zero) and heights toward its up. Panel rows
 count from the top of the mosaic as the camera sees it and columns from the
 east. Meta store schema 29 rewrote every saved grid as the panels it makes,
 in place and under the same revisions. Typed models:
-[framing](../crates/director-core/src/framing.rs),
-[layout](../crates/director-core/src/framing/layout.rs) and
-[draft](../crates/director-meta/src/framing.rs).
+[framing](../crates/director/core/src/framing.rs),
+[layout](../crates/director/core/src/framing/layout.rs) and
+[draft](../crates/director/meta/src/framing.rs).
 
 ## Offline sky maps
 

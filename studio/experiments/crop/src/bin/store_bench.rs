@@ -1,4 +1,4 @@
-//! Measures the tile store in `crates/psf-studio-core/src/studio/store.rs`: how fast it writes and
+//! Measures the tile store in `crates/shared/psf-studio-core/src/studio/store.rs`: how fast it writes and
 //! reads, and how large its files are.
 //!
 //! usage: store_bench <folder> <results.json> [width height channels]

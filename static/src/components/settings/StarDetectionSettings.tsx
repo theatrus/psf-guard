@@ -19,7 +19,7 @@ import {
   recordsThatStillApply,
   recordSummary,
   startOfLocalDay,
-} from '../../utils/starDetection';
+} from './starDetection';
 import UnsavedMark from '../shared/UnsavedMark';
 
 const STAR_DETECTION_QUERY_KEY = ['settings', 'star-detection'] as const;

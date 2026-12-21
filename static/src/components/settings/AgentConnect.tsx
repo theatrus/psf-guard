@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { claudeCommand, codexConfig, TOKEN_VARIABLE } from '../../utils/agentSetup';
+import { claudeCommand, codexConfig, TOKEN_VARIABLE } from './agentSetup';
 
 function Snippet({ title, text, note }: { title: string; text: string; note?: string }) {
   const [copied, setCopied] = useState(false);

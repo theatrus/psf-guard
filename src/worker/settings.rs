@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::cli::WorkerFilesArg;
+use crate::cli::args::WorkerFilesArg;
 use psf_guard_workers::remote_work::protocol::{FileMode, PathMap, MAX_SLOTS};
 
 /// A worker's settings, as its settings file stores them.

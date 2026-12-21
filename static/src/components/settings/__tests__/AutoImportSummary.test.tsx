@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { server } from '../../../test/msw-server';
 import { importJob, importOutcome } from '../../../test/importFixtures';
 import AutoImportSummary from '../AutoImportSummary';
-import { describeAutoImport, relativeTime } from '../../../utils/autoimport';
+import { describeAutoImport, relativeTime } from '../autoimport';
 import type { AutoImportSettings, AutoImportStatus, ImportJobProgress } from '../../../api/types';
 
 function wrapper() {

@@ -6,12 +6,12 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{auth::ServerAuth, state::AppState};
 use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
     user_preferences::{UserPreferencesRegistry, MAX_REQUEST_BYTES},
 };
+use psf_guard_server::{auth::ServerAuth, state::AppState};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::sync::{
@@ -60,7 +60,7 @@ fn app(directory: &tempfile::TempDir, accounts: bool) -> Router {
         ));
     }
     state.registry.set_path(Some(database_registry_path));
-    Router::new().nest("/api", psf_guard::server::api_router(state))
+    Router::new().nest("/api", psf_guard_server::api_router(state))
 }
 
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
@@ -699,7 +699,10 @@ async fn the_server_drops_removed_users_preferences_when_it_starts() {
     )
     .unwrap()
     .unwrap();
-    psf_guard::server::user_preferences::forget_removed_users(&auth, &database_registry_path);
+    psf_guard_server::settings::user_preferences::forget_removed_users(
+        &auth,
+        &database_registry_path,
+    );
     let loaded = UserPreferencesRegistry::load(&preferences_path).unwrap();
     assert!(loaded.get("ghost").is_none());
     assert!(loaded.get("viewer").is_some());

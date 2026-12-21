@@ -263,15 +263,15 @@ Databases & rigs → Overview**, then choose **Database & files → Edit databas
 
 ## Engineering notes
 
-- Core: `crates/backup/src/` (plan, archive, manifest, listing, pruning, schedule,
+- Core: `crates/guard/backup/src/` (plan, archive, manifest, listing, pruning, schedule,
   secrets, online copy).
-- PSF Studio pictures: `crates/backup/src/studio.rs`. The backup takes no lock. It
+- PSF Studio pictures: `crates/guard/backup/src/studio.rs`. The backup takes no lock. It
   copies a picture's revisions and history before its record, then writes
   the record cut down to the revisions it copied.
-  `FileUse::is_project_data` in `crates/studio-pictures/src/studio_documents.rs` is the one place
+  `FileUse::is_project_data` in `crates/guard/studio-pictures/src/studio_documents.rs` is the one place
   that decides which of a revision's files are project data: the history
   file is, and every other role is an image file.
-- Server job and routes: `src/server/backup_job.rs`, under `/api/backups`.
+- Server job and routes: `crates/guard/server/src/backup_job.rs`, under `/api/backups`.
   One run at a time, server-wide, on one `CatalogJobs` runner under the
   fixed key `backups`; the handler only queues it. Stop requests the
   run's `Stop`, and a run queued but not yet started begins stopped. It follows [the background job contract](design/background-jobs.md):
@@ -279,6 +279,6 @@ Databases & rigs → Overview**, then choose **Database & files → Edit databas
   `AppState::wait_for_interactive_work_unless`, so Stop also ends a wait,
   holds one background worker lease
   while it compresses, and holds the server's stop until it has cleaned up.
-- CLI: `crates/backup/src/command.rs`.
+- CLI: `crates/guard/backup/src/command.rs`.
 - UI: `static/src/components/settings/BackupSettings.tsx`, and the job line row in
   `static/src/components/header/activityItems.ts`.

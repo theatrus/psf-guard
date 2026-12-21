@@ -9,20 +9,20 @@ import {
   LETTERED_PATTERN, MAX_PANEL_NAME_LEN, NUMBERED_PATTERN, keepNames, labelOf, nameByPattern, namePatternProblem, nextPanelName, panelLabel, panelLetters, panelNameProblem, patternName, renamePanel, typedNames, fitPanelLabel, namesOutOfOrder, renameInOrder } from '../mosaicLayout';
 import { boundsOf, intersection, readShapes, rectangleShape, shapeIssues, shapeOverlap, sharedStrips, splitApart, turnedShape } from '../panelShape';
 
-/** Written by `crates/director-core/tests/framing_fixture.rs`: a locked framed
+/** Written by `crates/director/core/tests/framing_fixture.rs`: a locked framed
  *  target with panels added around it, one dragged short of the minimum. */
-const free = JSON.parse(readFileSync(resolve(__dirname, '../../../../../crates/director-core/tests/fixtures/framing-free-layout.json'), 'utf8')) as
+const free = JSON.parse(readFileSync(resolve(__dirname, '../../../../../crates/director/core/tests/fixtures/framing-free-layout.json'), 'utf8')) as
   { request: DirectorFramingRequest; preview: DirectorFramingPreview };
 /** The same target measured from twelve solved frames shot with a wider
  *  camera, beside planned panels at the current camera's size, one of them
  *  turned by 6°. */
-const shot = JSON.parse(readFileSync(resolve(__dirname, '../../../../../crates/director-core/tests/fixtures/framing-measured-layout.json'), 'utf8')) as
+const shot = JSON.parse(readFileSync(resolve(__dirname, '../../../../../crates/director/core/tests/fixtures/framing-measured-layout.json'), 'utf8')) as
   { request: DirectorFramingRequest; preview: DirectorFramingPreview };
 /** Every fixture the core writes, by name: the two above, a 6 by 6 across
  *  RA 0h in the south with a turned panel just apart, a lone panel and a
  *  shot corner seen in a turned view, and two groups near the pole. */
 const fixtures = ['framing-free-layout', 'framing-measured-layout', 'framing-wide-south', 'framing-polar-disconnected'].map(name => ({
-  name, ...JSON.parse(readFileSync(resolve(__dirname, `../../../../../crates/director-core/tests/fixtures/${name}.json`), 'utf8')) as { request: DirectorFramingRequest; preview: DirectorFramingPreview },
+  name, ...JSON.parse(readFileSync(resolve(__dirname, `../../../../../crates/director/core/tests/fixtures/${name}.json`), 'utf8')) as { request: DirectorFramingRequest; preview: DirectorFramingPreview },
 }));
 
 const close = (actual: number, expected: number, digits = 9) => expect(actual).toBeCloseTo(expected, digits);
@@ -431,7 +431,7 @@ describe('review fixes for turned and grouped panels', () => {
 
 /** Written by the core: the shared framing and two rigs framed on their own
  *  over one object, read as one cover of the sky. */
-const coverage = JSON.parse(readFileSync(resolve(__dirname, '../../../../../crates/director-core/tests/fixtures/framing-coverage.json'), 'utf8')) as
+const coverage = JSON.parse(readFileSync(resolve(__dirname, '../../../../../crates/director/core/tests/fixtures/framing-coverage.json'), 'utf8')) as
   { framings: DirectorFramingRequest[]; issues: CoverageIssue[] };
 const asCoverage = (request: DirectorFramingRequest): CoverageFraming => ({ center: request.center, positionAngle: request.position_angle_degrees, panel: request.panel, layout: request.layout });
 
@@ -542,7 +542,7 @@ describe('coverage across framings', () => {
 });
 
 /** The same names, patterns and refusals as the core's tests in
- *  `crates/director-core/src/framing/layout.rs`. */
+ *  `crates/director/core/src/framing/layout.rs`. */
 describe('panel names', () => {
   const named = (id: string, x: number, name: string) => ({ ...place(id, x, 0), name });
 

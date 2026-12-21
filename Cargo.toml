@@ -18,7 +18,39 @@ keywords = ["astronomy", "telescope", "imaging", "analysis", "nina"]
 categories = ["command-line-utilities", "science"]
 
 [workspace]
-members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/psf-video-encoder", "crates/psf-stacking", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner", "crates/api", "crates/quality", "crates/core", "crates/workers", "crates/backup", "crates/studio-pictures", "crates/frames", "crates/sync", "crates/import", "crates/director", "crates/stack-preview", "crates/calibration", "crates/catalog"]
+members = [
+    # Shared with PSF Studio
+    "crates/shared/psf-stacking",
+    "crates/shared/psf-studio-core",
+    "crates/shared/psf-studio-scene",
+    "crates/shared/psf-video-encoder",
+    # PSF Guard: the server's domains
+    "crates/guard/api",
+    "crates/guard/backup",
+    "crates/guard/calibration",
+    "crates/guard/catalog",
+    "crates/guard/core",
+    "crates/guard/frames",
+    "crates/guard/import",
+    "crates/guard/mcp",
+    "crates/guard/mosaic",
+    "crates/guard/quality",
+    "crates/guard/server",
+    "crates/guard/stack-preview",
+    "crates/guard/studio-pictures",
+    "crates/guard/sync",
+    "crates/guard/web",
+    "crates/guard/workers",
+    # The Director: planning and rig control
+    "crates/director/core",
+    "crates/director/ffi",
+    "crates/director/interop",
+    "crates/director/ledger",
+    "crates/director/meta",
+    "crates/director/planner",
+    "crates/director/runtime",
+    "crates/director/ts-planner",
+]
 default-members = ["."]
 resolver = "3"
 
@@ -53,12 +85,9 @@ name = "psf_guard"
 path = "src/lib.rs"
 
 [dependencies]
-psf-guard-director-core = { path = "crates/director-core", features = ["ts"] }
-psf-guard-director-meta = { path = "crates/director-meta", features = ["ts"] }
-psf-guard-director-interop = { path = "crates/director-interop" }
-psf-guard-ts-planner = { path = "crates/ts-planner", features = ["ts"] }
+psf-guard-director-meta = { path = "crates/director/meta", features = ["ts"] }
 # The planner, served through this server.
-psf-guard-director = { path = "crates/director" }
+psf-guard-director = { path = "crates/director/planner" }
 clap = { version = "4", features = ["derive"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
@@ -67,76 +96,41 @@ serde = { version = "1.0", features = ["derive", "rc"] }
 # binary over; naming it here keeps that from flipping back with a dependency
 # change, since stored JSON and fresh input must parse alike.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
-toml_edit = { version = "0.25", features = ["serde"] }
 anyhow = "1.0"
-thiserror = "2"
-half = "2"
-argon2 = "0.6.0"
 chrono = { version = "0.4", features = ["serde"] }
-# IANA time zones, for the local times in a rig's plan for tonight.
-jiff = "1.1"
 uuid = { version = "1", features = ["v4", "v5"] }
-regex = "1.12"
-# N.I.N.A. profile import. Already in the tree; read with DTDs refused.
-quick-xml = "0.42"
-# Scan rules: exclude and include patterns for import walks.
-globset = "0.4"
-semver = "1"
-url = "2"
-byteorder = "1.5"
-seiza.workspace = true
-seiza-download.workspace = true
-# The learned noise model. It links nothing native: ONNX Runtime is found and
-# opened at run time, and only after a person asked PSF Guard to download it.
-seiza-model = { workspace = true, default-features = true }
-seiza-imgproc = { workspace = true, features = ["parallel"] }
 seiza-fits.workspace = true
-seiza-image-io.workspace = true
-seiza-satellites = { workspace = true, features = ["serde", "ts"] }
 seiza-stacking.workspace = true
-# Color composition: palettes, LRGB, color calibration, star layers and the
-# compositor PSF Studio draws with.
-seiza-compose.workspace = true
-seiza-stretch.workspace = true
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.
-psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
+psf-studio-core = { path = "crates/shared/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
 # A Studio document and its tile store as a Seiza picture: the scene PSF
 # Studio draws and exports. Built here without Seiza's GPU compositor.
-psf-studio-scene = { path = "crates/psf-studio-scene", features = ["avif"] }
+psf-studio-scene = { path = "crates/shared/psf-studio-scene", features = ["avif"] }
 # The calibration library, master builds and channel stacking, shared with
 # PSF Studio.
-psf-stacking = { path = "crates/psf-stacking", features = ["ts", "schema"] }
+psf-stacking = { path = "crates/shared/psf-stacking", features = ["ts", "schema"] }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
 seiza-xisf.workspace = true
-seiza-background.workspace = true
-seiza-calibration.workspace = true
-seiza-deconvolution.workspace = true
-seiza-stars.workspace = true
 sha2 = "0.11"
-base64 = "0.23"
-rayon = "1"
-bumpalo = { version = "3.20", features = ["collections"] }
 image = "0.25"
-imageproc = "0.27"
-rand = "0.10"
-nalgebra = "0.35"
-# Web server dependencies
+# The web server and the domain crates the CLI and worker call directly.
 axum = { version = "0.8", features = ["multipart", "macros"] }
-psf-guard-api = { path = "crates/api" }
-psf-guard-quality = { path = "crates/quality" }
-psf-guard-workers = { path = "crates/workers" }
-psf-guard-backup = { path = "crates/backup" }
-psf-guard-studio-pictures = { path = "crates/studio-pictures" }
-psf-guard-frames = { path = "crates/frames" }
-psf-guard-sync = { path = "crates/sync" }
-psf-guard-import = { path = "crates/import" }
+psf-guard-quality = { path = "crates/guard/quality" }
+psf-guard-workers = { path = "crates/guard/workers" }
+psf-guard-backup = { path = "crates/guard/backup" }
+psf-guard-frames = { path = "crates/guard/frames" }
+psf-guard-sync = { path = "crates/guard/sync" }
+psf-guard-import = { path = "crates/guard/import" }
+# The web server: the API, jobs, previews and remote intake.
+psf-guard-server = { path = "crates/guard/server" }
+# The desktop app binds the server's listener before it opens the window.
+psf-guard-web = { path = "crates/guard/web" }
 # Everything below the server; see the crate.
-psf-guard-core = { path = "crates/core" }
-psf-guard-stack-preview = { path = "crates/stack-preview" }
-psf-guard-calibration = { path = "crates/calibration" }
-psf-guard-catalog = { path = "crates/catalog" }
+psf-guard-core = { path = "crates/guard/core" }
+psf-guard-stack-preview = { path = "crates/guard/stack-preview" }
+psf-guard-catalog = { path = "crates/guard/catalog" }
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["io"] }
 # HTTP clients for sync, downloads, and collaboration. Share reqwest 0.13
@@ -148,17 +142,10 @@ reqwest = { version = "0.13.5", default-features = false, features = [
     "gzip",
 ] }
 tower = { version = "0.5", features = ["util"] }
-# Reads a worker's upload one frame at a time.
-http-body-util = "0.1"
-tower-http = { version = "0.7", features = ["fs", "trace", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# The desktop app's daily log file; see `desktop_log`.
+# The desktop app's daily log file; see `desktop::log`.
 tracing-appender = "0.2.5"
-# Embed static files into binary
-include_dir = "0.7"
-mime_guess = "2.0"
-humantime = "2.3"
 tempfile = "3.27"
 tauri = { version = "2.13.1", features = ["custom-protocol", "tray-icon"], optional = true }
 tauri-plugin-dialog = { version = "2.9.0", optional = true }
@@ -170,15 +157,6 @@ tauri-plugin-updater = { version = "2.14.1", optional = true }
 dirs = "7.0"
 dunce = "1"
 rpassword = "7.5.4"
-async_zip = { version = "0.0.19", features = ["tokio"] }
-zip = { version = "9", default-features = false, features = ["deflate"] }
-# Unpack the ONNX Runtime release archive for Linux and macOS.
-tar = { version = "0.4", default-features = false }
-flate2 = "1"
-reflink-copy = "0.1.30"
-rmcp = { version = "3.5.1", features = ["server", "macros", "schemars", "transport-streamable-http-server", "transport-io"] }
-schemars = "1"
-ts-rs = { workspace = true }
 # Platform memory probes for the occlusion-scan worker budget in
 # `concurrency` (both already in the tree transitively). Linux uses
 # /proc/meminfo and needs no crate.
@@ -199,16 +177,23 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 [dev-dependencies]
-psf-guard-stack-preview = { path = "crates/stack-preview", features = ["test-support"] }
-psf-guard-calibration = { path = "crates/calibration", features = ["test-support"] }
-psf-guard-catalog = { path = "crates/catalog", features = ["test-support"] }
-psf-stacking = { path = "crates/psf-stacking", features = ["test-support"] }
-psf-guard-core = { path = "crates/core", features = ["test-support"] }
-psf-guard-quality = { path = "crates/quality", features = ["test-support"] }
-psf-guard-workers = { path = "crates/workers", features = ["test-support"] }
-psf-guard-frames = { path = "crates/frames", features = ["test-support"] }
-psf-guard-import = { path = "crates/import", features = ["test-support"] }
-psf-guard-director = { path = "crates/director", features = ["test-support"] }
+toml_edit = { version = "0.25", features = ["serde"] }
+seiza.workspace = true
+seiza-stretch.workspace = true
+seiza-stars.workspace = true
+rayon = "1"
+psf-guard-studio-pictures = { path = "crates/guard/studio-pictures" }
+http-body-util = "0.1"
+psf-guard-stack-preview = { path = "crates/guard/stack-preview", features = ["test-support"] }
+psf-guard-calibration = { path = "crates/guard/calibration", features = ["test-support"] }
+psf-guard-catalog = { path = "crates/guard/catalog", features = ["test-support"] }
+psf-stacking = { path = "crates/shared/psf-stacking", features = ["test-support"] }
+psf-guard-core = { path = "crates/guard/core", features = ["test-support"] }
+psf-guard-quality = { path = "crates/guard/quality", features = ["test-support"] }
+psf-guard-workers = { path = "crates/guard/workers", features = ["test-support"] }
+psf-guard-frames = { path = "crates/guard/frames", features = ["test-support"] }
+psf-guard-import = { path = "crates/guard/import", features = ["test-support"] }
+psf-guard-director = { path = "crates/director/planner", features = ["test-support"] }
 
 [features]
 default = []

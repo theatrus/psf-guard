@@ -106,7 +106,7 @@ fn build_metadata(
 
 fn create_test_app(conn: Connection) -> Router {
     use axum::routing::get;
-    use psf_guard::server::state::AppState;
+    use psf_guard_server::state::AppState;
 
     let state = Arc::new(AppState::new_for_test(conn));
 

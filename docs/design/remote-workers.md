@@ -17,12 +17,12 @@ work on this server ──submit──► task board ◄──claim / report / c
                                     └──────── the same calls ────────────┘
 ```
 
-- **The task board** (`crates/workers/src/workers/board.rs`) holds the tasks waiting
+- **The task board** (`crates/guard/workers/src/workers/board.rs`) holds the tasks waiting
   for a worker, the workers connected, and the lease each running task is
   under. It lives on `AppState.jobs.workers`.
 - **A task** is a kind, a JSON spec, named input files, named output files
   and what a worker must offer to run it (`TaskNeeds`). The shared types are
-  in `crates/workers/src/remote_work/`.
+  in `crates/guard/workers/src/remote_work/`.
 - **A worker advertises its work**: the task kinds it accepts
   (`Offers.work`) and the provider of each processing step it runs
   (`Offers.steps`; `Offers.rc_astro` for a server from before providers). `psf-guard worker
@@ -32,7 +32,7 @@ work on this server ──submit──► task board ◄──claim / report / c
   its files.
 - **A worker** claims the first queued task it can run, reports progress,
   sends back its outputs, and completes or fails the task.
-- **This server's own worker** (`crates/workers/src/workers/local.rs`) registers on
+- **This server's own worker** (`crates/guard/workers/src/workers/local.rs`) registers on
   the board and claims tasks through the same calls, without HTTP. Every
   RC-Astro step this server runs takes the path a remote one does, as
   [the job line decided](job-line.md#decisions-on-earlier-open-questions).
@@ -251,7 +251,7 @@ is one more provider and an engine behind the same interface.
 - **The models' code is shared with PSF Studio.** The models through
   `seiza-model` (`SeizaEngine`), where their downloads are found
   (`Config`), what identifies a run (`Identity`) and a step's settings
-  (`Settings`) are in `crates/psf-studio-core/src/noise_model.rs`, behind
+  (`Settings`) are in `crates/shared/psf-studio-core/src/noise_model.rs`, behind
   that crate's `noise-model` feature. `remote_work::noise_model` re-exports
   them at the paths PSF Guard uses and keeps what is PSF Guard's: the
   worker task, its `ComputePool` and the downloads. PSF Studio runs the
@@ -307,7 +307,7 @@ routinely, so it runs only when a person clicks.
   says so or it turns the command down itself. `seiza_stacking::RcAstroCli`
   cannot run a command of the caller's choosing, so the process is built
   here; the follow-up is a `license` method there.
-- **A tracked job** (`crates/workers/src/workers/license.rs`): `POST
+- **A tracked job** (`crates/guard/workers/src/workers/license.rs`): `POST
   /api/tools/rc-astro/license-check` starts a check, of this server or of
   the worker whose session it is given, and returns at once. `GET
   …/license-check/{key}` gives its state and, once it ended, its report;
@@ -339,9 +339,9 @@ routinely, so it runs only when a person clicks.
 
 `psf-guard worker --tray` runs the desktop app's worker: a second process of
 the app's binary, a Tauri app with a tray icon and no window
-(`src/worker_tray.rs`), so the worker keeps running when the app's window
+(`src/desktop/worker_tray.rs`), so the worker keeps running when the app's window
 closes. On macOS it is an accessory app, with no Dock icon. It reuses the
-app's Tauri context (`tauri_main::context`), which embeds the frontend once,
+app's Tauri context (`desktop::app::context`), which embeds the frontend once,
 and registers no plugins.
 
 - **Settings.** `WorkerSettings` (`worker/settings.rs`) is the
@@ -374,7 +374,7 @@ and registers no plugins.
   main app registers `tauri-plugin-single-instance` first, so a launch while
   its window is open brings that window forward and exits. It loads the
   registry and starts the desktop server in `setup`, after that check.
-- **Desktop app.** `src/desktop_worker.rs` has the commands behind
+- **Desktop app.** `src/desktop/worker.rs` has the commands behind
   **Settings › Performance › Workers › Worker on this computer**. They read and save settings,
   start the tray process, and pause, resume and stop it through the control port.
 - **Windows service** (`worker/service.rs`). Service startup uses

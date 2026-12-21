@@ -1,0 +1,33 @@
+[package]
+name = "psf-guard-web"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "PSF Guard's web app as the server serves it: the embedded page and files, the shared listener and the update notice"
+
+[dependencies]
+# PSF Guard's release, which the update notice compares with the feeds'.
+psf-guard-core = { path = "../core" }
+# The release feeds and their addresses, shared with PSF Studio.
+psf-studio-core = { path = "../../shared/psf-studio-core" }
+axum = { version = "0.8", features = ["multipart", "macros"] }
+# Embeds the built frontend; see `build.rs`.
+include_dir = "0.7"
+mime_guess = "2.0"
+# Reads the release feeds. The same reqwest and Rustls backend as the server.
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "json",
+    "stream",
+    "rustls",
+    "gzip",
+] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3.27"

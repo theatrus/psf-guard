@@ -2758,7 +2758,7 @@ mod tests {
     /// what Settings finds a model by.
     fn write_model(folder: &Path, name: &str, sharpen: bool) {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../crates/psf-studio-core/tests/fixtures/models");
+            .join("../../crates/shared/psf-studio-core/tests/fixtures/models");
         let card = std::fs::read_to_string(fixtures.join(if sharpen {
             "sharpen-card.json"
         } else {

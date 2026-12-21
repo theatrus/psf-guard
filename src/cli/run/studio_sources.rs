@@ -1,0 +1,759 @@
+use anyhow::{anyhow, bail, Context, Result};
+use psf_stacking::ids::{ProjectId, TargetId};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use psf_guard_server::workers::Workers;
+use psf_guard_stack_preview::color::{StackColorRole, StackColorSource};
+use psf_guard_stack_preview::studio_sources::{RegisteredChannels, Server};
+use psf_studio_core::studio::Document;
+
+pub struct StudioSourcesOptions {
+    pub server: String,
+    pub database: String,
+    pub token: Option<String>,
+    pub project_id: ProjectId,
+    pub target_id: TargetId,
+    /// The channels to take, by PSF Guard's role names, reference first.
+    /// Empty takes every channel the target has.
+    pub channels: Vec<String>,
+    /// Where the document goes. It starts as PSF Guard's default color flow.
+    pub document: Option<PathBuf>,
+    /// A document to prepare the store for, in place of the default flow.
+    pub apply: Option<PathBuf>,
+    pub output: PathBuf,
+}
+
+/// Fetches a target's channel stacks from a PSF Guard server, registers
+/// them onto one grid and writes them as a PSF-Studio tile store, with a
+/// document that starts as PSF Guard's default color flow.
+pub async fn studio_sources(options: StudioSourcesOptions) -> Result<()> {
+    let server = Server::new(&options.server, &options.database, options.token);
+    let (title, mut stacks) = server
+        .channel_stacks(options.project_id, options.target_id)
+        .await?;
+    if !options.channels.is_empty() {
+        let mut chosen = Vec::new();
+        for name in &options.channels {
+            let role: StackColorRole =
+                serde_json::from_value(serde_json::Value::String(name.clone()))
+                    .with_context(|| format!("{name} is not a channel"))?;
+            // Every stack of the channel, the first of them first.
+            let of_role: Vec<_> = stacks.iter().filter(|stack| stack.role == role).collect();
+            if of_role.is_empty() {
+                bail!("target {} has no {name} channel stack", options.target_id);
+            }
+            chosen.extend(of_role.into_iter().cloned());
+        }
+        stacks = chosen;
+    }
+    if stacks.is_empty() {
+        bail!("target {} has no channel stacks", options.target_id);
+    }
+
+    let folder = options.output.with_extension("sources");
+    std::fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
+    for stack in &stacks {
+        let path = folder.join(stack_file(stack));
+        let bytes = server.download_stack(stack, &path).await?;
+        // Where the stack's frames clipped, for continuum subtraction.
+        let clipped = server
+            .download_clipped(stack, &folder.join(clipped_file(stack)))
+            .await
+            .unwrap_or_else(|error| {
+                println!(
+                    "  No clipping map of the {} stack: {error}",
+                    stack.filter_name
+                );
+                // A map kept from an earlier revision is not this stack's.
+                let _ = std::fs::remove_file(folder.join(clipped_file(stack)));
+                None
+            });
+        if clipped.is_none() {
+            println!("  The {} stack has no clipping map", stack.filter_name);
+        }
+        println!(
+            "Downloaded the {} stack ({} frames, {:.1} MB)",
+            stack.filter_name,
+            stack.accepted_frames,
+            bytes as f64 / (1 << 20) as f64
+        );
+    }
+    // The plate solve of the first stack's reference frame, which color
+    // calibration needs to find Gaia's stars on the stacks' shared grid.
+    // A solve kept from an earlier run is not this stack's.
+    let _ = std::fs::remove_file(folder.join(SOLVE_FILE));
+    match stacks[0].reference_image_id {
+        Some(image_id) => match server.frame_solve(image_id).await {
+            Ok(Some(solution)) => {
+                write_solve(&folder, &stacks[0], &solution)?;
+                println!(
+                    "Plate solve of the reference frame: {} stars, {:.2} arcsec RMS",
+                    solution.solution.matched_stars, solution.solution.rms_arcsec
+                );
+            }
+            Ok(None) => {
+                println!("The reference frame has no plate solve; colors stay uncalibrated")
+            }
+            Err(error) => println!("No plate solve of the reference frame: {error}"),
+        },
+        None => println!("The first stack records no reference frame; colors stay uncalibrated"),
+    }
+    // What was downloaded, so the store can be prepared again without the
+    // server: for other tools, or other settings.
+    let listing = folder.join(SOURCES_FILE);
+    write_atomically(&listing, serde_json::to_string_pretty(&stacks)?)?;
+    prepare_store(
+        &title,
+        &stacks,
+        &folder,
+        options.apply.as_deref(),
+        options.document.as_deref(),
+        &options.output,
+    )
+}
+
+use psf_studio_core::prepare::{write_atomically, Calibration, Prepare, PrepareStack};
+
+/// A picture's name from its sources folder: the folder's name without
+/// `.sources`.
+fn title_of_sources(folder: &Path) -> String {
+    folder
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .filter(|stem| !psf_studio_core::studio::is_generated_name(stem))
+        .unwrap_or_else(|| psf_studio_core::studio::UNTITLED_PICTURE.to_string())
+}
+
+/// A sources folder's plate solve of its first stack, which the crate PSF
+/// Studio shares reads and writes.
+use psf_studio_core::calibration::SOLVE_FILE;
+
+/// The identity of a stack as a solve records it: a solve is used only for
+/// the stack it was made for.
+fn stack_identity(stack: &StackColorSource) -> String {
+    psf_studio_core::calibration::stack_identity(
+        &stack.job_id,
+        stack.group_index as u64,
+        &stack.artifact_revision,
+    )
+}
+
+/// Keeps the plate solve of `stack`, the first stack, for color
+/// calibration.
+fn write_solve(
+    folder: &Path,
+    stack: &StackColorSource,
+    solution: &impl serde::Serialize,
+) -> Result<()> {
+    psf_studio_core::calibration::write_solve(folder, &stack_identity(stack), solution)
+}
+
+/// The files in a sources folder that list its channel stacks and where
+/// each stack file is, shared with PSF Studio.
+use psf_studio_core::prepare::SOURCES_FILE;
+
+/// The name of a downloaded channel stack in its sources folder.
+fn stack_file(stack: &StackColorSource) -> String {
+    psf_studio_core::prepare::stack_file_name(&stack.job_id, stack.group_index as u64)
+}
+
+/// The name of a stack's clipping map in its sources folder.
+fn clipped_file(stack: &StackColorSource) -> String {
+    psf_studio_core::prepare::clipped_file_name(&stack.job_id, stack.group_index as u64)
+}
+
+pub struct StudioFilesOptions {
+    /// One `channel=file` per channel, reference first.
+    pub channels: Vec<String>,
+    /// A document to prepare the store for, in place of the default flow.
+    pub apply: Option<PathBuf>,
+    /// Where a new default document goes.
+    pub document: Option<PathBuf>,
+    /// Where the first file points, in degrees, and its pixel scale in
+    /// arcseconds per pixel: the hint its plate solve starts from.
+    pub pointing: Option<(f64, f64, f64)>,
+    pub output: PathBuf,
+}
+
+/// Prepares a PSF-Studio tile store from channel stacks a person has as
+/// files: FITS or XISF, one per channel. No server takes part. The files
+/// are read where they are; the sources folder beside the store holds only
+/// a list of them, the plate solve and the tools' results.
+pub fn studio_files(options: StudioFilesOptions) -> Result<()> {
+    use psf_studio_core::prepare::{write_file_sources, StackFile};
+    let mut files: Vec<StackFile> = Vec::new();
+    for entry in &options.channels {
+        let Some((name, file)) = entry.split_once('=') else {
+            bail!("{entry} is not CHANNEL=FILE, such as ha=Ha.xisf");
+        };
+        let role: StackColorRole = serde_json::from_value(serde_json::Value::String(name.into()))
+            .with_context(|| format!("{name} is not a channel"))?;
+        if files.iter().any(|stack| stack.role == role) {
+            bail!("{name} is given twice");
+        }
+        files.push(StackFile::new(role, Path::new(file))?);
+    }
+    let Some(first) = files.first().map(|stack| stack.path.clone()) else {
+        bail!("there are no channel stacks to prepare");
+    };
+    let folder = options.output.with_extension("sources");
+
+    // The first file is the grid every channel is registered to. Its own
+    // pixels are solved, so color calibration can find Gaia's stars on it.
+    let frame = psf_studio_core::image_io::open_linear_frame(&first)
+        .with_context(|| format!("reading {}", first.display()))?;
+    // The picture is named after what the first file shows, or the file.
+    let title = psf_studio_core::prepare::picture_title(&frame.headers, &first);
+    write_file_sources(&folder, &files, (frame.image.width, frame.image.height))?;
+    drop(frame);
+    // The list as PSF Guard reads it back, as studio-prepare does.
+    let listing = folder.join(SOURCES_FILE);
+    let stacks: Vec<StackColorSource> = serde_json::from_str(
+        &std::fs::read_to_string(&listing)
+            .with_context(|| format!("reading {}", listing.display()))?,
+    )
+    .with_context(|| format!("reading {}", listing.display()))?;
+    // Seiza solves around the pointing a person gave, and otherwise with
+    // what the file's header says of where it points, or blind.
+    let hint = options
+        .pointing
+        .map_or_else(Default::default, |(ra, dec, scale)| {
+            psf_studio_core::calibration::PointingHint {
+                center: Some((ra, dec)),
+                scale_arcsec_per_pixel: Some(scale),
+            }
+        });
+    let _ = std::fs::remove_file(folder.join(SOLVE_FILE));
+    match psf_studio_core::calibration::solve_stack_file(&first, hint, None) {
+        Ok(solution) => {
+            write_solve(&folder, &stacks[0], &solution)?;
+            println!(
+                "Plate solve of {}: {} stars, {:.2} arcsec RMS",
+                stacks[0].label, solution.matched_stars, solution.rms_arcsec
+            );
+        }
+        Err(error) => println!(
+            "{} could not be plate solved ({error}); colors stay uncalibrated. \
+             Give --pointing when the file records no pointing",
+            stacks[0].label
+        ),
+    }
+
+    prepare_store(
+        &title,
+        &stacks,
+        &folder,
+        options.apply.as_deref(),
+        options.document.as_deref(),
+        &options.output,
+    )
+}
+
+pub struct StudioPrepareOptions {
+    /// The folder `studio-sources` downloaded the channel stacks to.
+    pub sources: PathBuf,
+    /// A document to prepare the store for, in place of the default flow.
+    pub apply: Option<PathBuf>,
+    /// Where a new default document goes.
+    pub document: Option<PathBuf>,
+    pub output: PathBuf,
+}
+
+/// Prepares a PSF-Studio tile store from channel stacks that were
+/// downloaded before, without a server: registers them, runs the document's
+/// processing tools, fits the backgrounds and writes the store.
+pub fn studio_prepare(options: StudioPrepareOptions) -> Result<()> {
+    let listing = options.sources.join(SOURCES_FILE);
+    let text = std::fs::read_to_string(&listing).with_context(|| {
+        format!(
+            "reading {}; fetch the stacks with studio-sources first",
+            listing.display()
+        )
+    })?;
+    let stacks: Vec<StackColorSource> =
+        serde_json::from_str(&text).with_context(|| format!("reading {}", listing.display()))?;
+    prepare_store(
+        &title_of_sources(&options.sources),
+        &stacks,
+        &options.sources,
+        options.apply.as_deref(),
+        options.document.as_deref(),
+        &options.output,
+    )
+}
+
+/// Registers downloaded channel stacks, runs the document's processing
+/// tools on them, fits the backgrounds and writes the store.
+fn prepare_store(
+    title: &str,
+    stacks: &[StackColorSource],
+    folder: &Path,
+    apply: Option<&Path>,
+    document_out: Option<&Path>,
+    output: &Path,
+) -> Result<()> {
+    if stacks.is_empty() {
+        bail!("there are no channel stacks to prepare");
+    }
+    // The document decides what runs: a new one is PSF Guard's default flow.
+    let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+    let mut document = psf_studio_core::prepare::picture_document(title, &roles, None, apply)?;
+    // A tool's result is kept beside the downloaded stacks.
+    let workers = Workers::default();
+    let tools = psf_guard_stack_preview::studio_sources::WorkerTools {
+        host: &workers,
+        cache: folder,
+        cancel: None,
+    };
+    let prepare_stacks: Vec<PrepareStack> = stacks
+        .iter()
+        .map(|stack| {
+            psf_studio_core::prepare::listed_stack(
+                folder,
+                stack.role,
+                &stack.job_id,
+                stack.group_index as u64,
+                &stack.artifact_revision,
+            )
+        })
+        .collect();
+    if apply.is_none() {
+        // A new picture starts with the filters its stacks record.
+        let recorded = prepare_stacks
+            .iter()
+            .map(|stack| (stack.role, stack.path.as_path()));
+        psf_studio_core::filter_sets::FilterSets::of_stacks(recorded).start(&mut document);
+    }
+    // One line per tool and per hundredth of its chain, which PSF Studio
+    // shows as a progress bar.
+    let reported = std::cell::RefCell::new((String::new(), u32::MAX));
+    let progress = |channel: &str, tool: &str, fraction: f32| {
+        let percent = (fraction.clamp(0.0, 1.0) * 100.0) as u32;
+        let line = format!("{channel}: {tool}");
+        let mut last = reported.borrow_mut();
+        if *last != (line.clone(), percent) {
+            println!("  {line} ({percent}%)");
+            *last = (line, percent);
+        }
+    };
+    psf_studio_core::prepare::prepare_store(Prepare {
+        stacks: &prepare_stacks,
+        document: &document,
+        tools: Some(&tools),
+        folder,
+        output,
+        calibrate: &|prepared| calibrate_colors(prepared, stacks, folder, &document),
+        // None of the tools PSF Guard runs reads the sky.
+        sky: None,
+        report: &|line| println!("{line}"),
+        progress: &progress,
+        stopped: &|| false,
+    })?;
+    if let Some(path) = document_out {
+        write_atomically(path, document.to_json())?;
+        println!("Wrote the document to {}", path.display());
+    }
+    Ok(())
+}
+
+/// What `psf-guard studio-tool` runs: one processing tool on one image.
+pub struct StudioToolOptions {
+    /// The image, a FITS file of one channel or three.
+    pub input: PathBuf,
+    /// The tool, as one step of a tool chain: `{"provider": ..., "parameters": {...}}`.
+    pub tool: String,
+    /// Where the tool's result is written, as a 32-bit FITS file.
+    pub output: PathBuf,
+    /// Where the stars a star removal took out are written, if it kept any.
+    pub stars: Option<PathBuf>,
+    /// Where each run's result is kept, so a repeat run is fast.
+    pub cache: PathBuf,
+    /// Whether the tool runs a second time on the image shifted by half a
+    /// tile, and the two results are averaged.
+    pub shifted: bool,
+}
+
+/// Runs one processing tool on an image PSF Studio rendered, such as one
+/// layer or the picture at a Finish step, and writes its result. The result
+/// is kept by the image's content and the tool's settings, so the same
+/// image and tool run once.
+pub fn studio_tool(options: StudioToolOptions) -> Result<()> {
+    use psf_studio_core::tools::host::{run_tool, ToolRun};
+    let tool =
+        serde_json::from_str(&options.tool).context("the tool is not a step of a tool chain")?;
+    let workers = Workers::default();
+    // One line per tool and per hundredth of its run, which PSF Studio's
+    // scripts read as progress.
+    let reported = std::cell::RefCell::new((String::new(), u32::MAX));
+    let report = |tool: &str, fraction: f32| {
+        let percent = (fraction.clamp(0.0, 1.0) * 100.0) as u32;
+        let line = format!("picture: {tool}");
+        let mut last = reported.borrow_mut();
+        if *last != (line.clone(), percent) {
+            println!("  {line} ({percent}%)");
+            *last = (line, percent);
+        }
+    };
+    let started = Instant::now();
+    let ran = run_tool(
+        &workers,
+        &ToolRun {
+            input: &options.input,
+            tool,
+            output: &options.output,
+            stars: options.stars.as_deref(),
+            cache: &options.cache,
+            shifted: options.shifted,
+        },
+        &report,
+        None,
+    )?;
+    println!(
+        "Ran the tool in {:.1} s{}",
+        started.elapsed().as_secs_f64(),
+        if ran.stars { ", with stars" } else { "" }
+    );
+    Ok(())
+}
+
+/// Prints the processing tools this computer can run, with each tool's
+/// settings, as JSON: what PSF-Studio offers a person to choose from.
+pub fn studio_tools() -> Result<()> {
+    let workers = Workers::default();
+    let tools = psf_studio_core::tools::host::list_tools(&workers);
+    println!("{}", serde_json::to_string_pretty(&tools)?);
+    Ok(())
+}
+
+/// What color calibration did while a store was prepared.
+/// Runs the document's Color calibration step: measures the gains of red,
+/// green and blue against Gaia on the stacks as registered, and applies
+/// them to every state of the three channels.
+fn calibrate_colors(
+    prepared: &mut RegisteredChannels,
+    stacks: &[StackColorSource],
+    folder: &Path,
+    document: &Document,
+) -> Calibration {
+    use psf_studio_core::calibration::{FirstStack, GaiaSource, SkyLayout};
+    let first = FirstStack {
+        identity: stack_identity(&stacks[0]),
+        layout: stacks[0]
+            .sky_orientation
+            .as_ref()
+            .map(|orientation| SkyLayout {
+                source: orientation.source.clone(),
+                output_width: orientation.output_width,
+                output_height: orientation.output_height,
+                source_to_output: orientation.source_to_output,
+            }),
+    };
+    psf_studio_core::calibration::calibrate_colors(
+        prepared,
+        &first,
+        folder,
+        document,
+        &GaiaSource::Standard,
+        &GaiaSource::Standard,
+        psf_studio_scene::canvas::DOCUMENT_COLORS,
+    )
+}
+
+/// Where a picture's channel stacks come from.
+pub enum StudioFrom {
+    /// A target's current stacks on a PSF Guard server.
+    Server {
+        server: String,
+        database: String,
+        token: Option<String>,
+        project_id: ProjectId,
+        target_id: TargetId,
+        channels: Vec<String>,
+    },
+    /// Stack files on this computer, as `channel=file`.
+    Files {
+        channels: Vec<String>,
+        pointing: Option<(f64, f64, f64)>,
+    },
+}
+
+/// The PSF Studio app inside PSF Guard on macOS, or the executable next to
+/// PSF Guard on Windows.
+pub fn bundled_studio() -> Option<PathBuf> {
+    studio_beside(&std::env::current_exe().ok()?)
+}
+
+/// The Studio in the app whose program is `executable`.
+#[cfg(any(not(windows), test))]
+fn macos_studio_in_app(executable: &Path) -> Option<PathBuf> {
+    let contents = executable.parent()?.parent()?;
+    let studio = contents.join("Helpers").join("PSF Studio.app");
+    studio.is_dir().then_some(studio)
+}
+
+fn studio_beside(executable: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let studio = executable.with_file_name("psf-studio.exe");
+        studio.is_file().then_some(studio)
+    }
+    #[cfg(not(windows))]
+    {
+        macos_studio_in_app(executable)
+    }
+}
+
+/// Tells macOS that the bundled PSF Studio opens `psf-studio://` links, so
+/// **Open in PSF Studio** works once PSF Guard has run. macOS finds an app
+/// in Applications on its own, but not one inside another app. Nothing to
+/// do elsewhere, or without a bundled Studio.
+pub fn register_bundled_studio() {
+    #[cfg(target_os = "macos")]
+    if let Some(studio) = bundled_studio() {
+        const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/\
+LaunchServices.framework/Support/lsregister";
+        match std::process::Command::new(LSREGISTER)
+            .arg("-f")
+            .arg(&studio)
+            .status()
+        {
+            Ok(status) if status.success() => {
+                tracing::info!("Registered {} for psf-studio links", studio.display())
+            }
+            Ok(status) => tracing::warn!("Registering PSF Studio for links ended with {status}"),
+            Err(error) => tracing::warn!("PSF Studio was not registered for links: {error}"),
+        }
+    }
+}
+
+pub struct StudioOptions {
+    pub from: StudioFrom,
+    /// The folder that holds the picture's store and document.
+    pub folder: PathBuf,
+    /// The picture's name in that folder.
+    pub name: String,
+    /// The PSF-Studio application, or its executable.
+    pub app: Option<PathBuf>,
+    /// Whether to open the picture once it is prepared.
+    pub open: bool,
+}
+
+/// Prepares a picture from its channel stacks and opens it in PSF-Studio:
+/// one command from a PSF Guard target, or from stack files, to the
+/// editor.
+///
+/// The picture's store is `<name>.pgtiles` and its document `<name>.json`
+/// in the folder. A document that is there already is the picture's: the
+/// store is prepared for it, so its tools and stretches are kept. Without
+/// one, a new document is written from Studio's default flow.
+pub fn studio(mut options: StudioOptions) -> Result<()> {
+    std::fs::create_dir_all(&options.folder)
+        .with_context(|| format!("creating {}", options.folder.display()))?;
+    // An application opened through the system starts in another folder,
+    // so it is given whole paths.
+    options.folder = std::path::absolute(&options.folder)
+        .with_context(|| format!("finding {}", options.folder.display()))?;
+    let store = options.folder.join(format!("{}.pgtiles", options.name));
+    let document = options.folder.join(format!("{}.json", options.name));
+    let known = document.is_file();
+    let (apply, new_document) = if known {
+        (Some(document.clone()), None)
+    } else {
+        (None, Some(document.clone()))
+    };
+    match options.from {
+        StudioFrom::Server {
+            server,
+            database,
+            token,
+            project_id,
+            target_id,
+            channels,
+        } => tokio::runtime::Runtime::new()?.block_on(studio_sources(StudioSourcesOptions {
+            server,
+            database,
+            token,
+            project_id,
+            target_id,
+            channels,
+            document: new_document,
+            apply,
+            output: store.clone(),
+        }))?,
+        StudioFrom::Files { channels, pointing } => studio_files(StudioFilesOptions {
+            channels,
+            apply,
+            document: new_document,
+            pointing,
+            output: store.clone(),
+        })?,
+    }
+    if !options.open {
+        return Ok(());
+    }
+    let app = options
+        .app
+        .or_else(|| std::env::var_os("PSF_STUDIO_APP").map(PathBuf::from))
+        .or_else(bundled_studio)
+        .ok_or_else(|| {
+            anyhow!(
+                "the picture is prepared at {}. To open it, give --app or set PSF_STUDIO_APP \
+                 to the PSF-Studio application",
+                store.display()
+            )
+        })?;
+    // Studio runs the tools through this same program.
+    let this_program = std::env::current_exe().context("finding this program")?;
+    let arguments = [
+        std::ffi::OsString::from("--open"),
+        store.clone().into(),
+        "--document".into(),
+        document.into(),
+        "--psf-guard".into(),
+        this_program.into(),
+    ];
+    // A macOS application bundle is opened through the system, so it gets
+    // a window of its own; an executable is started as it is.
+    let bundle = app.extension().is_some_and(|extension| extension == "app");
+    let mut command = if bundle && cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("open");
+        command.arg("-n").arg(&app).arg("--args");
+        command
+    } else {
+        std::process::Command::new(&app)
+    };
+    command
+        .args(arguments)
+        .spawn()
+        .with_context(|| format!("starting {}", app.display()))?;
+    println!("Opened {} in PSF-Studio", store.display());
+    Ok(())
+}
+
+/// A stack file as `channel=file`, with the channel read from the file:
+/// its FILTER header, classified as PSF Guard classifies a filter's name,
+/// or failing that the parts of the file's name.
+pub fn channel_and_file(file: &str) -> Result<String> {
+    let role = psf_studio_core::prepare::channel_of_file(Path::new(file))
+        .map_err(|error| anyhow!("{error:#}; give it as --channel CHANNEL={file}"))?;
+    Ok(format!(
+        "{}={file}",
+        psf_studio_core::color::role_name(role)?
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    /// The list of stack files PSF Studio writes when it prepares a picture
+    /// itself is the one `studio-prepare` reads, so Run tools can prepare
+    /// the picture again with PSF Guard.
+    #[test]
+    fn a_file_list_studio_writes_reads_as_psf_guard_s() {
+        use psf_guard_stack_preview::color::StackColorSource;
+        use psf_studio_core::prepare::{write_file_sources, StackFile, PATHS_FILE, SOURCES_FILE};
+        use seiza_fits::{HeaderValue, WriteHeaderCard};
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("M42_Ha.xisf");
+        seiza_xisf::write_f32_image(
+            &file,
+            4,
+            3,
+            seiza_fits::F32ImageData::Mono(&[0.1; 12]),
+            &[WriteHeaderCard::new(
+                "FILTER",
+                HeaderValue::String("Ha".into()),
+            )],
+        )
+        .unwrap();
+        let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
+        let sources = folder.path().join("picture.sources");
+        write_file_sources(&sources, std::slice::from_ref(&stack), (4, 3)).unwrap();
+        let listed: Vec<StackColorSource> =
+            serde_json::from_str(&std::fs::read_to_string(sources.join(SOURCES_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].role, StackColorRole::Ha);
+        assert_eq!(listed[0].job_id, stack.identity);
+        assert_eq!(listed[0].artifact_revision, stack.revision);
+        let orientation = listed[0].sky_orientation.as_ref().unwrap();
+        assert_eq!(
+            (orientation.output_width, orientation.output_height),
+            (4, 3)
+        );
+        // The stack is read where it is, as a file a person keeps.
+        let prepared = psf_studio_core::prepare::stacks_of_sources(&sources).unwrap();
+        assert_eq!(prepared[0].path, stack.path);
+        assert_eq!(prepared[0].key, stack.stack().key);
+        assert!(sources.join(PATHS_FILE).is_file());
+    }
+
+    use psf_guard_stack_preview::color::StackColorRole;
+    use psf_studio_core::color::classify_filter;
+
+    #[test]
+    fn every_provider_has_the_tool_step_studio_gives_it() {
+        use psf_guard_workers::remote_work::steps::{Category, PROVIDERS};
+        use psf_studio_core::studio::flow_operations as op;
+        assert_eq!(
+            psf_studio_core::studio::TOOL_PROVIDERS.len(),
+            PROVIDERS.len()
+        );
+        for provider in PROVIDERS {
+            let wanted = match provider.category {
+                Category::Background => op::BACKGROUND,
+                Category::Sharpen => op::SHARPENING,
+                Category::Denoise => op::NOISE_REDUCTION,
+                Category::StarRemoval => op::STAR_REMOVAL,
+            };
+            assert_eq!(provider.category.label(), wanted);
+            assert_eq!(
+                psf_studio_core::studio::tool_operation(provider.key),
+                wanted,
+                "{}",
+                provider.key
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_name_gives_its_channel_from_its_last_filter_part() {
+        let of = |name: &str| {
+            name.split(|character: char| !character.is_alphanumeric())
+                .rev()
+                .find_map(classify_filter)
+        };
+        assert_eq!(of("Sh2-157_Ha_300s_master"), Some(StackColorRole::Ha));
+        assert_eq!(of("masterLight_OIII"), Some(StackColorRole::Oiii));
+        assert_eq!(of("M31-L"), Some(StackColorRole::Luminance));
+        assert_eq!(of("integration"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn studio_can_share_a_windows_folder_with_the_guard_cli() {
+        let folder = tempfile::tempdir().unwrap();
+        let guard = folder.path().join("psf-guard-cli.exe");
+        let studio = folder.path().join("psf-studio.exe");
+        assert_eq!(super::studio_beside(&guard), None);
+        std::fs::write(&studio, []).unwrap();
+        assert_eq!(super::studio_beside(&guard), Some(studio));
+    }
+
+    #[test]
+    fn the_bundled_studio_is_inside_the_app() {
+        let folder = tempfile::tempdir().unwrap();
+        let contents = folder.path().join("PSF Guard.app/Contents");
+        std::fs::create_dir_all(contents.join("Helpers/PSF Studio.app")).unwrap();
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        assert_eq!(
+            super::macos_studio_in_app(&contents.join("MacOS/psf-guard")),
+            Some(contents.join("Helpers/PSF Studio.app"))
+        );
+        // A program outside an app has none.
+        assert_eq!(
+            super::macos_studio_in_app(&folder.path().join("bin/psf-guard")),
+            None
+        );
+    }
+}

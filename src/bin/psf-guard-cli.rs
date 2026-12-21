@@ -11,5 +11,5 @@
 //! `psf-guard-cli.exe` alongside the GUI app, and what the standalone
 //! `psf-guard-*-x64` release binaries are built from. It links no Tauri code.
 fn main() -> anyhow::Result<()> {
-    psf_guard::cli_main::main()
+    psf_guard::cli::run::main()
 }
