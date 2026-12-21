@@ -1,3 +1,7 @@
+//! Accounts, sessions, API tokens and the per-request access check, with the
+//! routes that sign users in, manage accounts and tokens, and save each
+//! user's view preferences.
+
 use axum::{
     extract::{Request, State},
     http::{
@@ -26,14 +30,20 @@ use psf_guard_core::{
 use psf_guard_core::auth_registry::AccessRole;
 
 pub mod access;
+pub mod preferences;
+mod routes;
+pub mod users;
 
 use access::Access;
+pub use routes::routes;
 
 /// What the auth routes need from the server they run in.
 pub trait AuthHost: psf_guard_core::host::ServerSettings + Send + Sync + 'static {
     /// Who may use the server: its accounts, and whether a caller without a
     /// session is trusted.
     fn access(&self) -> &Access;
+    /// Held while the server rewrites the users' saved view preferences.
+    fn preferences_lock(&self) -> &Mutex<()>;
 }
 
 const SESSION_COOKIE_PREFIX: &str = "psf_guard_session";

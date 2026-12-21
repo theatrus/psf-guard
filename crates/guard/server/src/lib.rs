@@ -11,7 +11,6 @@ pub mod settings;
 pub mod state;
 #[cfg(test)]
 mod tests;
-pub mod user_admin;
 
 use axum::{
     extract::DefaultBodyLimit,
@@ -338,7 +337,7 @@ async fn run_server_internal(
             ));
             state.access.set_server_auth(config.auth.clone());
             if let (Some(auth), Some(registry_path)) = (&config.auth, &config.registry_path) {
-                settings::user_preferences::forget_removed_users(auth, registry_path);
+                psf_guard_auth::preferences::forget_removed_users(auth, registry_path);
             }
             state.access.set_anonymous_trusted(anonymous_access_trusted);
             state.set_worker_policy(config.worker_policy);
@@ -390,7 +389,7 @@ async fn run_server_internal(
                     config.host
                 );
             }
-            state.set_storage_status(state::StorageStatus {
+            state.set_storage_status(psf_guard_settings::storage::StorageStatus {
                 config: config.storage.clone(),
                 notes: startup_storage
                     .notes

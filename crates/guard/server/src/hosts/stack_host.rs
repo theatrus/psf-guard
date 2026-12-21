@@ -68,7 +68,7 @@ impl ServerSettings for AppState {
         self.access.database_management_allowed()
     }
     fn require_database_management(&self) -> Result<(), psf_guard_api::error::AppError> {
-        crate::settings::registry_edits::require_database_management_allowed(self)
+        super::database_management::require_database_management_allowed(self)
     }
     fn registry_path(&self) -> Option<std::path::PathBuf> {
         self.registry.path.read().unwrap().clone()

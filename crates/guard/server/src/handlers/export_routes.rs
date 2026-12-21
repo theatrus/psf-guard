@@ -2,6 +2,7 @@
 //! server-side export with its progress.
 
 use super::*;
+use psf_guard_core::host::ServerSettings;
 
 /// `GET /api/db/{db_id}/export` — stream selected non-rejected lights and
 /// safely matched raw calibration frames as an uncompressed (store-mode) zip,
@@ -246,7 +247,7 @@ pub async fn export_local_route(
         execute_plan_with, plan_export_in, ExportOptions, Placement,
     };
 
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let dest = req.dest.trim().to_string();
     if dest.is_empty() {
         return Err(AppError::BadRequest("dest must not be empty".into()));

@@ -1,11 +1,12 @@
 //! Shared processing defaults and explicit database overrides. Legacy
 //! registrations retain their choices; newly added databases inherit.
-use crate::{settings::registry_edits::require_database_management_allowed, state::AppState};
+use crate::state::AppState;
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, ProcessingDefaults, ProcessingOverrides};
 use psf_guard_core::host::require_registry_path;
+use psf_guard_core::host::ServerSettings;
 use psf_stacking::ids::DatabaseId;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -69,7 +70,7 @@ pub(crate) async fn save(
     state: &Arc<AppState>,
     request: UpdateProcessing,
 ) -> Result<ProcessingSettings, AppError> {
-    require_database_management_allowed(state)?;
+    state.require_database_management()?;
     let path = require_registry_path(state)?;
     let _guard = state.registry.write.lock().await;
     let mut registry = DbRegistry::load_or_init(&path)

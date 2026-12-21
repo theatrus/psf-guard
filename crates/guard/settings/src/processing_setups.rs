@@ -17,11 +17,11 @@ use axum::{
     Json,
 };
 use psf_guard_core::host::require_registry_path;
+use psf_guard_core::host::ServerSettings;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_stack_preview::color::StackColorProcessing;
@@ -31,6 +31,12 @@ use psf_guard_stack_preview::processing_setups::{
 use psf_guard_studio_pictures::processing_setups::{
     ProcessingSetupKind, ProcessingSetupRecord, ProcessingSetupsRegistry,
 };
+
+/// What the processing setup routes need beyond the server's settings.
+pub trait SetupsHost: ServerSettings {
+    /// Held while a route rewrites the processing setups file.
+    fn setups_lock(&self) -> &std::sync::Mutex<()>;
+}
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "ProcessingSetupsDocument")]
@@ -96,7 +102,7 @@ pub struct ImportSetupsResponse {
     pub setups: Vec<ProcessingSetupRecord>,
 }
 
-fn setups_path(state: &AppState) -> Result<PathBuf, AppError> {
+fn setups_path<H: SetupsHost>(state: &H) -> Result<PathBuf, AppError> {
     let registry = require_registry_path(state)?;
     Ok(ProcessingSetupsRegistry::path_for_database_registry(
         &registry,
@@ -114,13 +120,13 @@ fn save_registry(
 
 /// GET /api/processing-setups — also the export document: saving this
 /// response verbatim yields a file the import endpoint accepts.
-pub async fn list_setups(
-    State(state): State<Arc<AppState>>,
+pub async fn list_setups<H: SetupsHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<ProcessingSetupsResponse>>, AppError> {
     // A server without a persistent registry has nowhere to keep setups; an
     // empty list with the built-in color pipeline reads better in every
     // panel than an error banner.
-    let registry = match setups_path(&state) {
+    let registry = match setups_path(&*state) {
         Ok(path) => load_registry(&path)?,
         Err(_) => ProcessingSetupsRegistry::default(),
     };
@@ -130,11 +136,11 @@ pub async fn list_setups(
 }
 
 /// POST /api/processing-setups — create or replace one setup by name.
-pub async fn save_setup(
-    State(state): State<Arc<AppState>>,
+pub async fn save_setup<H: SetupsHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<SaveSetupRequest>,
 ) -> Result<Json<ApiResponse<ProcessingSetupRecord>>, AppError> {
-    let path = setups_path(&state)?;
+    let path = setups_path(&*state)?;
     let settings = canonical_settings(request.kind, request.settings)?;
     let now = chrono::Utc::now().timestamp();
     let record = ProcessingSetupRecord {
@@ -147,7 +153,7 @@ pub async fn save_setup(
     };
     let saved_name = record.name.clone();
 
-    let _guard = state.registry.processing_setups_write.lock().unwrap();
+    let _guard = state.setups_lock().lock().unwrap();
     let mut registry = load_registry(&path)?;
     registry
         .upsert(record)
@@ -161,12 +167,12 @@ pub async fn save_setup(
 }
 
 /// DELETE /api/processing-setups/{name}
-pub async fn delete_setup(
-    State(state): State<Arc<AppState>>,
+pub async fn delete_setup<H: SetupsHost>(
+    State(state): State<Arc<H>>,
     Path(name): Path<String>,
 ) -> Result<Json<ApiResponse<ProcessingSetupsResponse>>, AppError> {
-    let path = setups_path(&state)?;
-    let _guard = state.registry.processing_setups_write.lock().unwrap();
+    let path = setups_path(&*state)?;
+    let _guard = state.setups_lock().lock().unwrap();
     let mut registry = load_registry(&path)?;
     if !registry
         .remove(&name)
@@ -184,12 +190,12 @@ pub async fn delete_setup(
 
 /// PUT /api/processing-setups/{name}/default — make a Color setup the one
 /// new color previews start from, a person's and automatic ones alike.
-pub async fn mark_default_setup(
-    State(state): State<Arc<AppState>>,
+pub async fn mark_default_setup<H: SetupsHost>(
+    State(state): State<Arc<H>>,
     Path(name): Path<String>,
 ) -> Result<Json<ApiResponse<ProcessingSetupsResponse>>, AppError> {
-    let path = setups_path(&state)?;
-    let _guard = state.registry.processing_setups_write.lock().unwrap();
+    let path = setups_path(&*state)?;
+    let _guard = state.setups_lock().lock().unwrap();
     let mut registry = load_registry(&path)?;
     if registry.find(&name).is_none() {
         return Err(AppError::NotFoundMessage(format!(
@@ -208,8 +214,8 @@ pub async fn mark_default_setup(
 /// POST /api/processing-setups/import — merge an exported file into the
 /// registry, replacing same-named setups. All-or-nothing: one setup that does
 /// not validate fails the whole import, so a partial file never lands quietly.
-pub async fn import_setups(
-    State(state): State<Arc<AppState>>,
+pub async fn import_setups<H: SetupsHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<ImportSetupsRequest>,
 ) -> Result<Json<ApiResponse<ImportSetupsResponse>>, AppError> {
     if request.schema_version
@@ -221,7 +227,7 @@ pub async fn import_setups(
             psf_guard_studio_pictures::processing_setups::CURRENT_SCHEMA_VERSION
         )));
     }
-    let path = setups_path(&state)?;
+    let path = setups_path(&*state)?;
     let now = chrono::Utc::now().timestamp();
 
     let mut records = Vec::with_capacity(request.setups.len());
@@ -246,7 +252,7 @@ pub async fn import_setups(
         records.push((record, untouched_seed));
     }
 
-    let _guard = state.registry.processing_setups_write.lock().unwrap();
+    let _guard = state.setups_lock().lock().unwrap();
     let mut registry = load_registry(&path)?;
     let mut imported = 0usize;
     let mut replaced = 0usize;
@@ -282,6 +288,14 @@ pub async fn import_setups(
 mod tests {
     use super::*;
     use psf_guard_stack_preview::host::StackHost;
+    use psf_guard_stack_preview::test_host::TestHost;
+
+    impl SetupsHost for TestHost {
+        fn setups_lock(&self) -> &std::sync::Mutex<()> {
+            static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            &LOCK
+        }
+    }
     use psf_guard_stack_preview::processing_setups::{
         builtin_color_processing, builtin_color_settings,
     };
@@ -293,19 +307,19 @@ mod tests {
         }])
     }
 
-    fn state_with_setups(directory: &std::path::Path) -> (Arc<AppState>, PathBuf) {
-        let state = Arc::new(AppState::new_for_test(
+    fn state_with_setups(directory: &std::path::Path) -> (Arc<TestHost>, PathBuf) {
+        let state = Arc::new(TestHost::new_for_test(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         let registry = directory.join("config.json");
-        *state.registry.path.write().unwrap() = Some(registry.clone());
+        state.registry.set_path(Some(registry.clone()));
         (
             state,
             ProcessingSetupsRegistry::path_for_database_registry(&registry),
         )
     }
 
-    async fn listed(state: &Arc<AppState>) -> ProcessingSetupsResponse {
+    async fn listed(state: &Arc<TestHost>) -> ProcessingSetupsResponse {
         list_setups(State(Arc::clone(state)))
             .await
             .unwrap()
@@ -502,7 +516,7 @@ mod tests {
     }
 
     async fn import(
-        state: &Arc<AppState>,
+        state: &Arc<TestHost>,
         setups: serde_json::Value,
     ) -> Result<Json<ApiResponse<ImportSetupsResponse>>, AppError> {
         import_setups(

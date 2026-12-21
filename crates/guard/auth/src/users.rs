@@ -1,7 +1,7 @@
-//! Editor-only management of browser users.
+//! Editor-only management of browser users and API tokens.
 //!
-//! Session authentication stays in auth.rs. These handlers own the mutable
-//! management surface and keep it separate from login and middleware.
+//! Signing in and the per-request access check live in the crate root; these
+//! routes add, change and remove accounts and tokens.
 
 use axum::{
     extract::{Extension, Path, State},
@@ -11,11 +11,10 @@ use psf_guard_core::host::require_registry_path;
 use serde::Deserialize;
 use std::{path::PathBuf, sync::Arc};
 
-use crate::state::AppState;
+use crate::{AuthHost, AuthTokenSummary, AuthUserSummary, MintedToken, ServerAuth};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_auth::{AuthTokenSummary, AuthUserSummary, MintedToken, ServerAuth};
 use psf_guard_core::auth_registry::{AccessRole, AuthRegistry};
 
 #[derive(Debug, Deserialize, ts_rs::TS)]
@@ -52,8 +51,8 @@ pub struct CreateTokenRequest {
     username: Option<String>,
 }
 
-fn require_user_admin(
-    state: &AppState,
+fn require_user_admin<H: AuthHost>(
+    state: &H,
     access: RequestAccess,
 ) -> Result<(ServerAuth, PathBuf, Option<String>), AppError> {
     if access.role != AccessRole::ReadWrite {
@@ -61,7 +60,7 @@ fn require_user_admin(
             "Only an editor can manage browser users".to_string(),
         ));
     }
-    let auth = state.access.server_auth().ok_or_else(|| {
+    let auth = state.access().server_auth().ok_or_else(|| {
         AppError::Forbidden("Browser authentication is not enabled on this server".to_string())
     })?;
     let database_registry_path = require_registry_path(state)?;
@@ -69,20 +68,20 @@ fn require_user_admin(
     Ok((auth, auth_registry_path, access.username))
 }
 
-pub async fn list_users(
-    State(state): State<Arc<AppState>>,
+pub async fn list_users<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
 ) -> Result<Json<ApiResponse<Vec<AuthUserSummary>>>, AppError> {
-    let (auth, _, _) = require_user_admin(&state, access)?;
+    let (auth, _, _) = require_user_admin(&*state, access)?;
     Ok(Json(ApiResponse::success(auth.user_summaries())))
 }
 
-pub async fn create_user(
-    State(state): State<Arc<AppState>>,
+pub async fn create_user<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Json(request): Json<CreateUserRequest>,
 ) -> Result<Json<ApiResponse<Vec<AuthUserSummary>>>, AppError> {
-    let (auth, registry_path, _) = require_user_admin(&state, access)?;
+    let (auth, registry_path, _) = require_user_admin(&*state, access)?;
     let worker = auth.clone();
     tokio::task::spawn_blocking(move || {
         worker.add_user(
@@ -99,13 +98,13 @@ pub async fn create_user(
     Ok(Json(ApiResponse::success(auth.user_summaries())))
 }
 
-pub async fn update_user(
-    State(state): State<Arc<AppState>>,
+pub async fn update_user<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Path(username): Path<String>,
     Json(request): Json<UpdateUserRequest>,
 ) -> Result<Json<ApiResponse<Vec<AuthUserSummary>>>, AppError> {
-    let (auth, registry_path, _) = require_user_admin(&state, access)?;
+    let (auth, registry_path, _) = require_user_admin(&*state, access)?;
     let worker = auth.clone();
     let stored_username = username.clone();
     tokio::task::spawn_blocking(move || {
@@ -123,12 +122,12 @@ pub async fn update_user(
     Ok(Json(ApiResponse::success(auth.user_summaries())))
 }
 
-pub async fn remove_user(
-    State(state): State<Arc<AppState>>,
+pub async fn remove_user<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Path(username): Path<String>,
 ) -> Result<Json<ApiResponse<Vec<AuthUserSummary>>>, AppError> {
-    let (auth, registry_path, current_username) = require_user_admin(&state, access)?;
+    let (auth, registry_path, current_username) = require_user_admin(&*state, access)?;
     if current_username.as_deref() == Some(username.as_str()) {
         return Err(AppError::BadRequest(
             "You cannot remove the account used by this session".to_string(),
@@ -146,11 +145,7 @@ pub async fn remove_user(
     let database_registry_path = require_registry_path(&state)?;
     let preferences_state = Arc::clone(&state);
     let forgotten = tokio::task::spawn_blocking(move || {
-        let _guard = preferences_state
-            .registry
-            .user_preferences_write
-            .lock()
-            .unwrap();
+        let _guard = preferences_state.preferences_lock().lock().unwrap();
         psf_guard_core::user_preferences::forget_user(&database_registry_path, &username)
     })
     .await;
@@ -168,8 +163,8 @@ pub async fn remove_user(
 
 /// Token management needs a signed-in session. A token that could mint
 /// tokens would never expire in practice.
-fn require_token_session(
-    state: &AppState,
+fn require_token_session<H: AuthHost>(
+    state: &H,
     access: RequestAccess,
 ) -> Result<(ServerAuth, PathBuf, String, AccessRole), AppError> {
     if access.api_token {
@@ -177,7 +172,7 @@ fn require_token_session(
             "Sign in with a browser session to manage API tokens".to_string(),
         ));
     }
-    let auth = state.access.server_auth().ok_or_else(|| {
+    let auth = state.access().server_auth().ok_or_else(|| {
         AppError::Forbidden(
             "API tokens need user accounts; this server has none, so it serves its own machine \
              without them"
@@ -197,22 +192,22 @@ fn token_scope(role: AccessRole, username: &str) -> Option<&str> {
     (role != AccessRole::ReadWrite).then_some(username)
 }
 
-pub async fn list_tokens(
-    State(state): State<Arc<AppState>>,
+pub async fn list_tokens<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
 ) -> Result<Json<ApiResponse<Vec<AuthTokenSummary>>>, AppError> {
-    let (auth, _, username, role) = require_token_session(&state, access)?;
+    let (auth, _, username, role) = require_token_session(&*state, access)?;
     Ok(Json(ApiResponse::success(
         auth.token_summaries(token_scope(role, &username)),
     )))
 }
 
-pub async fn create_token(
-    State(state): State<Arc<AppState>>,
+pub async fn create_token<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Json(request): Json<CreateTokenRequest>,
 ) -> Result<Json<ApiResponse<MintedToken>>, AppError> {
-    let (auth, registry_path, username, role) = require_token_session(&state, access)?;
+    let (auth, registry_path, username, role) = require_token_session(&*state, access)?;
     let owner = match request.username {
         Some(other) if other != username => {
             if role != AccessRole::ReadWrite {
@@ -242,12 +237,12 @@ pub async fn create_token(
     Ok(Json(ApiResponse::success(minted)))
 }
 
-pub async fn revoke_token(
-    State(state): State<Arc<AppState>>,
+pub async fn revoke_token<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<Vec<AuthTokenSummary>>>, AppError> {
-    let (auth, registry_path, username, role) = require_token_session(&state, access)?;
+    let (auth, registry_path, username, role) = require_token_session(&*state, access)?;
     let worker = auth.clone();
     let owner = token_scope(role, &username).map(str::to_string);
     tokio::task::spawn_blocking(move || worker.revoke_token(&registry_path, &id, owner.as_deref()))

@@ -418,7 +418,7 @@ async fn rig_views<H: CalibrationHost>(
 
 /// The rigs each open catalog records, as (database id, database name,
 /// rigs). A catalog that cannot be read lists none.
-pub async fn catalog_rigs<H: CalibrationHost>(
+pub async fn catalog_rigs<H: psf_guard_stack_preview::host::StackCatalogs>(
     state: &Arc<H>,
 ) -> Vec<(
     DatabaseId,

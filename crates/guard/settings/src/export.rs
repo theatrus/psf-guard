@@ -7,10 +7,10 @@
 
 use axum::{extract::State, Json};
 use psf_guard_core::host::require_registry_path;
+use psf_guard_core::host::ServerSettings;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{DbRegistry, ExportSettings};
@@ -50,8 +50,8 @@ fn current_response(settings: Option<&ExportSettings>) -> ExportSettingsResponse
 }
 
 /// GET /api/settings/export
-pub async fn get_export_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn get_export_settings<H: ServerSettings>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<ExportSettingsResponse>>, AppError> {
     // A server without a persistent registry still has a current value: the
     // default. The panel shows it read-only rather than erroring.
@@ -69,8 +69,8 @@ pub async fn get_export_settings(
 }
 
 /// PUT /api/settings/export
-pub async fn update_export_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_export_settings<H: ServerSettings>(
+    State(state): State<Arc<H>>,
     Json(request): Json<UpdateExportSettingsRequest>,
 ) -> Result<Json<ApiResponse<ExportSettingsResponse>>, AppError> {
     let export = update_registry(&state, |registry| {

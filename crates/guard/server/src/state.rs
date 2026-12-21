@@ -30,7 +30,7 @@ pub struct AppState {
     pub storage_roots: psf_guard_core::config::StorageRoots,
     /// Which folders the config file fixes, and what the start's folder move
     /// did, for Settings.
-    pub storage_status: RwLock<StorageStatus>,
+    pub storage_status: RwLock<psf_guard_settings::storage::StorageStatus>,
     /// Startup-only opt-in. Never inferred from a catalog or the registry path.
     pub director: Option<Arc<psf_guard_director::Service>>,
     /// Process-global 24-hour cache for the public release notice feeds.
@@ -72,23 +72,6 @@ pub struct AppState {
 
 use psf_guard_core::compute::InteractiveJobGuard;
 use psf_stacking::ids::DatabaseId;
-
-/// What Settings needs to explain the storage folders in use.
-#[derive(Debug, Clone)]
-pub struct StorageStatus {
-    pub config: psf_guard_core::config::StorageConfig,
-    /// One line per folder this start moved or kept back.
-    pub notes: Vec<String>,
-}
-
-impl StorageStatus {
-    fn defaulting_to(cache: impl Into<PathBuf>) -> Self {
-        Self {
-            config: psf_guard_core::config::StorageConfig::defaulting_to(cache),
-            notes: Vec::new(),
-        }
-    }
-}
 
 impl AppState {
     /// Keep the built `/api` router for in-process calls. Only the first
@@ -150,7 +133,9 @@ impl AppState {
             api_router: std::sync::OnceLock::new(),
             runtime: std::sync::OnceLock::new(),
             databases: RwLock::new(map),
-            storage_status: RwLock::new(StorageStatus::defaulting_to(&storage_roots.cache)),
+            storage_status: RwLock::new(psf_guard_settings::storage::StorageStatus::defaulting_to(
+                &storage_roots.cache,
+            )),
             storage_roots,
             director: None,
             update_notices: psf_guard_web::update_notice::UpdateNoticeManager::default(),
@@ -207,7 +192,7 @@ impl AppState {
         self.work.worker_policy()
     }
 
-    pub fn set_storage_status(&self, status: StorageStatus) {
+    pub fn set_storage_status(&self, status: psf_guard_settings::storage::StorageStatus) {
         *self.storage_status.write().unwrap() = status;
     }
 
@@ -389,7 +374,9 @@ impl AppState {
             runtime: std::sync::OnceLock::new(),
             databases: RwLock::new(databases),
             storage_roots: psf_guard_core::config::StorageRoots::single("/tmp/psf-guard-test"),
-            storage_status: RwLock::new(StorageStatus::defaulting_to("/tmp/psf-guard-test")),
+            storage_status: RwLock::new(psf_guard_settings::storage::StorageStatus::defaulting_to(
+                "/tmp/psf-guard-test",
+            )),
             director: None,
             update_notices: psf_guard_web::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(psf_guard_director::forecast::ForecastClient::default()),

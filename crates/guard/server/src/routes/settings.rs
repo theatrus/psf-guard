@@ -5,6 +5,7 @@ use crate::*;
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
+        .merge(psf_guard_settings::routes::<AppState>())
         .route(
             "/settings/calibration",
             get(psf_guard_calibration::settings::get_calibration_settings::<AppState>)
@@ -44,11 +45,6 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
             axum::routing::post(crate::handlers::alert_routes::pair_alert_destination),
         )
         .route(
-            "/settings/export",
-            get(settings::export_settings::get_export_settings)
-                .put(settings::export_settings::update_export_settings),
-        )
-        .route(
             "/settings/astrobin",
             get(astrobin_export::get_astrobin_settings)
                 .put(astrobin_export::update_astrobin_settings),
@@ -57,82 +53,6 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
             "/settings/pixinsight",
             get(psf_guard_stack_preview::wbpp_run::get_pixinsight_settings)
                 .put(psf_guard_stack_preview::wbpp_run::update_pixinsight_settings),
-        )
-        .route(
-            "/settings/stacking",
-            get(settings::stack_settings::get_stack_settings)
-                .put(settings::stack_settings::update_stack_settings),
-        )
-        .route(
-            "/settings/workers",
-            get(settings::stack_settings::get_worker_settings)
-                .put(settings::stack_settings::update_worker_settings),
-        )
-        .route(
-            "/settings/storage",
-            get(settings::storage_settings::get_storage_settings)
-                .put(settings::storage_settings::update_storage_settings),
-        )
-        .route(
-            "/settings/storage/folders",
-            axum::routing::put(settings::storage_settings::update_storage_folders),
-        )
-        .route(
-            "/settings/star-detection",
-            get(settings::star_detection_settings::get_star_detection_settings)
-                .put(settings::star_detection_settings::update_star_detection_settings),
-        )
-        .route(
-            "/settings/star-detection/rigs/{rig_uuid}",
-            put(settings::star_detection_settings::update_rig_star_detection_settings)
-                .delete(settings::star_detection_settings::delete_rig_star_detection_settings),
-        )
-        .route(
-            "/settings/star-detection/profiles/import",
-            post(settings::star_detection_settings::import_profile).layer(DefaultBodyLimit::max(
-                psf_guard_quality::star_detection::nina_profile::MAX_PROFILE_BYTES + 1024,
-            )),
-        )
-        .route(
-            "/settings/star-detection/profiles/{profile_id}/manual",
-            put(settings::star_detection_settings::update_profile_manual)
-                .delete(settings::star_detection_settings::delete_profile_manual),
-        )
-        .route(
-            "/settings/star-detection/profiles/{profile_id}/records/{record_id}",
-            delete(settings::star_detection_settings::delete_profile_record),
-        )
-        .route(
-            "/settings/scoring",
-            get(settings::scoring_defaults::get_scoring_defaults)
-                .put(settings::scoring_defaults::update_scoring_defaults),
-        )
-        .route(
-            "/settings/stacking/method",
-            get(settings::stack_settings::get_stack_method)
-                .put(settings::stack_settings::update_stack_method),
-        )
-        .route(
-            "/settings/stacking/gpu",
-            get(settings::stack_settings::get_stack_gpu)
-                .put(settings::stack_settings::update_stack_gpu),
-        )
-        .route(
-            "/processing-setups",
-            get(settings::processing_setups::list_setups)
-                .post(settings::processing_setups::save_setup),
-        )
-        .route(
-            "/processing-setups/import",
-            post(settings::processing_setups::import_setups),
-        )
-        .route(
-            "/processing-setups/{name}",
-            axum::routing::delete(settings::processing_setups::delete_setup),
-        )
-        .route(
-            "/processing-setups/{name}/default",
-            axum::routing::put(settings::processing_setups::mark_default_setup),
         )
         .route(
             "/settings/noise-model",

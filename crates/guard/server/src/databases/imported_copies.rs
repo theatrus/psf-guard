@@ -10,13 +10,13 @@
 //!   database beside itself and applies; when the catalog changed since the
 //!   check, it copies and changes nothing and returns the new plan.
 
+use psf_guard_core::host::ServerSettings;
 use std::sync::Arc;
 
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 
 use crate::databases::extract::DbContext;
-use crate::settings::registry_edits::require_database_management_allowed;
 use crate::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
@@ -108,7 +108,7 @@ pub async fn merge(
     ctx: DbContext,
     Json(request): Json<MergeRequest>,
 ) -> Result<Json<ApiResponse<MergeOutcome>>, AppError> {
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let keepers = keepers(&state).await?;
     let db_id = ctx.id.clone();
     let ctx = Arc::clone(&ctx.0);

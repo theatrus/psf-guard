@@ -18,9 +18,8 @@ use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
 };
-use psf_guard_server::{
-    databases::database_context::DatabaseContext, settings::scoring_defaults, state::AppState,
-};
+use psf_guard_server::{databases::database_context::DatabaseContext, state::AppState};
+use psf_guard_settings::scoring_defaults;
 use psf_guard_stack_preview::automatic::{self, AutomationPolicy};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -93,8 +92,8 @@ fn server() -> Server {
         .route("/auth/login", post(psf_guard_auth::login::<AppState>))
         .route(
             "/settings/scoring",
-            get(scoring_defaults::get_scoring_defaults)
-                .put(scoring_defaults::update_scoring_defaults),
+            get(scoring_defaults::get_scoring_defaults::<AppState>)
+                .put(scoring_defaults::update_scoring_defaults::<AppState>),
         )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),

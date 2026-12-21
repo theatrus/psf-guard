@@ -2,6 +2,7 @@
 //! import job and its progress, and automatic import.
 
 use super::*;
+use psf_guard_core::host::ServerSettings;
 
 /// Whether every requested directory sits at or below one of the
 /// database's configured image roots, after resolving symlinks on both
@@ -99,7 +100,7 @@ pub async fn start_import_route(
             // when the root was; only a NEW server path needs the
             // management grant.
             if !dirs_within_roots(&dirs, &ctx.image_dirs) {
-                require_database_management_allowed(&state)?;
+                state.require_database_management()?;
             }
             dirs
         }
