@@ -28,11 +28,15 @@ psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }
 psf-studio-core = { path = "../../shared/psf-studio-core" }
 rayon = "1"
 humantime = "2.3"
+# The minor-body catalog that names comet targets.
+seiza.workspace = true
 seiza-image-io.workspace = true
 seiza-stars.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 axum = { version = "0.8", features = ["multipart", "macros"] }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
+# The alert settings requests, which the MCP tools describe.
+schemars = "1"
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 tokio = { version = "1", features = ["full"] }

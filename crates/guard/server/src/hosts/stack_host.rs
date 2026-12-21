@@ -637,6 +637,13 @@ impl psf_guard_catalog::planning::PlanningLinks for AppState {
         }
     }
 
+    async fn planned_project_guids(&self) -> Result<std::collections::BTreeSet<String>, String> {
+        match self.director.clone() {
+            Some(service) => service.linked_source_project_guids().await,
+            None => Ok(std::collections::BTreeSet::new()),
+        }
+    }
+
     async fn linked_plan(
         &self,
         catalog_id: &DatabaseId,
@@ -690,6 +697,12 @@ impl psf_guard_catalog::import_host::ImportCatalog for DatabaseContext {
     }
     fn autoimport_settings(&self) -> Option<&psf_guard_core::db_registry::AutoImportSettings> {
         self.settings.autoimport.as_ref()
+    }
+}
+
+impl psf_guard_catalog::routes::astrobin::AstroBinHost for AppState {
+    fn astrobin_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String> {
+        &self.jobs.previews.export
     }
 }
 

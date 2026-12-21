@@ -11,9 +11,9 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/targets/{target_id}/comet",
-            get(databases::comets::get_target_comet)
-                .put(databases::comets::set_target_comet)
-                .delete(databases::comets::forget_target_comet),
+            get(psf_guard_catalog::routes::comets::get_target_comet::<AppState>)
+                .put(psf_guard_catalog::routes::comets::set_target_comet::<AppState>)
+                .delete(psf_guard_catalog::routes::comets::forget_target_comet::<AppState>),
         )
         .route(
             "/projects/{project_id}/processing-settings",

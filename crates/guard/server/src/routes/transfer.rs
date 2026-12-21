@@ -1,6 +1,7 @@
 //! Imports, exports, AstroBin exports and stacking runs in another program.
 
 use crate::*;
+use psf_guard_catalog::routes::astrobin;
 
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
@@ -33,16 +34,15 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         .route("/export", get(handlers::export_archive_route))
         .route(
             "/astrobin-export",
-            get(astrobin_export::get_astrobin_export),
+            get(astrobin::get_astrobin_export::<AppState>),
         )
         .route(
             "/astrobin-export.csv",
-            get(astrobin_export::get_astrobin_csv),
+            get(astrobin::get_astrobin_csv::<AppState>),
         )
         .route(
             "/astrobin/filters",
-            get(astrobin_export::get_astrobin_filters)
-                .put(astrobin_export::update_astrobin_filters),
+            get(astrobin::get_astrobin_filters).put(astrobin::update_astrobin_filters),
         )
         .route(
             "/wbpp/runs",

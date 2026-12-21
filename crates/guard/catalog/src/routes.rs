@@ -2,15 +2,19 @@
 //! segment as a [`crate::organized::RouteCatalog`].
 
 pub mod annotated;
+pub mod astrobin;
 pub mod astrometry;
 pub mod cache;
 pub mod calibration;
+pub mod comets;
 pub mod image_files;
 pub mod images;
+pub mod imported_copies;
 pub mod newest_lights;
 pub mod overview;
 pub mod projects;
 pub mod quality_scans;
+pub mod renamed_lights;
 pub mod scheduler;
 pub mod sequence;
 

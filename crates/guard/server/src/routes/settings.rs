@@ -29,21 +29,23 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/settings/alerts",
-            get(crate::handlers::alert_routes::get_alert_settings)
-                .put(crate::handlers::alert_routes::update_alert_settings),
+            get(psf_guard_catalog::alert_settings::get_alert_settings::<AppState>)
+                .put(psf_guard_catalog::alert_settings::update_alert_settings::<AppState>),
         )
         .route(
             "/settings/alerts/test",
-            axum::routing::post(crate::handlers::alert_routes::send_test_alert),
+            axum::routing::post(psf_guard_catalog::alert_settings::send_test_alert::<AppState>),
         )
         .route(
             "/settings/alerts/pair",
-            axum::routing::post(crate::handlers::alert_routes::pair_alert_destination),
+            axum::routing::post(
+                psf_guard_catalog::alert_settings::pair_alert_destination::<AppState>,
+            ),
         )
         .route(
             "/settings/astrobin",
-            get(astrobin_export::get_astrobin_settings)
-                .put(astrobin_export::update_astrobin_settings),
+            get(psf_guard_catalog::routes::astrobin::get_astrobin_settings::<AppState>)
+                .put(psf_guard_catalog::routes::astrobin::update_astrobin_settings::<AppState>),
         )
         .route(
             "/settings/pixinsight",
