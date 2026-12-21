@@ -1,7 +1,9 @@
-//! The server's HTTP request and response types: server information,
-//! database management and remote uploads. The
-//! catalog's own types are in `psf_guard_catalog::api`.
+//! The server's HTTP request and response types: server information and
+//! database management. The catalog's own types are in
+//! `psf_guard_catalog::api`, and remote upload settings are in
+//! `psf_guard_sync::remote_upload_settings`.
 
+use psf_guard_sync::remote_upload_settings::{RemoteImageUploadSummary, RemoteImageUploadUpdate};
 use psf_stacking::ids::DatabaseId;
 use serde::{Deserialize, Serialize};
 
@@ -47,127 +49,6 @@ pub struct DatabaseSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub scan_rules: Option<psf_guard_core::scan_rules::ScanRules>,
-}
-
-#[derive(Debug, Serialize, ts_rs::TS)]
-pub struct RemoteImageUploadSummary {
-    pub enabled: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub image_directory: Option<String>,
-    pub placement: psf_guard_core::db_registry::RemoteImageUploadPlacement,
-    /// Operator-selected fallback below the receive directory.
-    pub directory_template: String,
-    /// Effective catalog-derived template, when detection found one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub catalog_directory_template: Option<String>,
-    pub directory_template_source: psf_guard_core::db_registry::RemoteImageUploadTemplateSource,
-    pub directory_template_samples: usize,
-    pub token_configured: bool,
-    /// The single remote API key is set, apart from any paired client.
-    pub key_configured: bool,
-    /// Paired Sync plugins may sync.
-    pub sync_enabled: bool,
-    /// Paired PSF Guard servers, and clients using the remote API key, may
-    /// sync.
-    pub peer_sync_enabled: bool,
-    /// Paired clients, for the Settings lists and per-client revocation.
-    #[serde(default)]
-    pub clients: Vec<RemoteClientSummary>,
-    /// The last request made with the remote API key, which belongs to no
-    /// paired client.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub key_contact: Option<SyncContactSummary>,
-}
-
-#[derive(Debug, Serialize, ts_rs::TS)]
-pub struct RemoteClientSummary {
-    pub client_uuid: String,
-    pub name: String,
-    pub paired_at: i64,
-    /// `plugin` for the N.I.N.A. Sync plugin, `peer` for another PSF Guard.
-    pub kind: psf_guard_core::db_registry::RemoteClientKind,
-    /// The client's last Sync request since contacts were first recorded.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub last_contact: Option<SyncContactSummary>,
-}
-
-/// A client's last Sync request, as Settings shows it.
-#[derive(Debug, Serialize, ts_rs::TS)]
-pub struct SyncContactSummary {
-    /// Unix seconds.
-    pub at: i64,
-    /// The plugin version it reported; `None` when it sent none: a Sync
-    /// plugin older than the version header, or another PSF Guard.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub version: Option<String>,
-    pub capabilities: Vec<String>,
-    /// The client writes new projects into its own N.I.N.A. profile.
-    /// Otherwise the server places them before sending.
-    pub places_new_projects: bool,
-}
-
-impl From<psf_guard_sync::sync_plugin::SyncContact> for SyncContactSummary {
-    fn from(contact: psf_guard_sync::sync_plugin::SyncContact) -> Self {
-        Self {
-            places_new_projects: contact.places_new_projects(),
-            at: contact.at,
-            version: contact.version,
-            capabilities: contact.capabilities,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct RemoteImageUploadUpdate {
-    pub enabled: bool,
-    #[serde(default)]
-    pub image_directory: Option<String>,
-    /// Plaintext is accepted only by this management-gated settings route and
-    /// is immediately replaced by its salted SHA-256 digest in the registry.
-    #[serde(default)]
-    pub token: Option<String>,
-    /// Opt this database into the remote scheduler sync protocol. Separate
-    /// from `enabled` so a key can grant image upload without granting sync,
-    /// or the reverse. Absent means "leave the stored setting alone".
-    #[serde(default)]
-    pub sync_enabled: Option<bool>,
-    /// The same grant for paired PSF Guard servers and the remote API key.
-    /// Absent means "leave the stored setting alone".
-    #[serde(default)]
-    pub peer_sync_enabled: Option<bool>,
-    /// Remove the single remote API key. Paired clients keep working.
-    /// Ignored when `token` sets a new key in the same request.
-    #[serde(default)]
-    pub clear_token: bool,
-    /// Optional so older management clients leave the stored layout alone.
-    #[serde(default)]
-    pub placement: Option<psf_guard_core::db_registry::RemoteImageUploadPlacement>,
-    /// The layout to use. Ignored when `directory_template_source` is
-    /// `catalog`: the catalog match stays and the stored fallback is left
-    /// alone.
-    #[serde(default)]
-    pub directory_template: Option<String>,
-    /// `preset` says the person chose `directory_template` as the layout:
-    /// when it changes what is in force it replaces a catalog match, and a
-    /// scan in the same save cannot override it (an explicit
-    /// `rescan_directory_layout` can, being the later wish). `catalog` says
-    /// the catalog match stays and the template, if any, is ignored. Omitted
-    /// (older clients) keeps the pre-0.9.3 reading: the template counts as a
-    /// choice only when it differs from the stored fallback, so a client
-    /// echoing the fallback changes nothing, and on the save that first
-    /// selects the catalog tree the first detection still decides.
-    #[serde(default)]
-    pub directory_template_source:
-        Option<psf_guard_core::db_registry::RemoteImageUploadTemplateSource>,
-    /// Request a fresh catalog/tree match even when the layout settings did
-    /// not otherwise change.
-    #[serde(default)]
-    pub rescan_directory_layout: bool,
 }
 
 /// Body of `POST /api/databases`.
