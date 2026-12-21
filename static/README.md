@@ -238,7 +238,7 @@ both the API and the embedded frontend.
 
 `apiClient` in `src/api/client.ts` has a method for every request. Each part
 of the API has two files, named as the server's route files in
-`src/server/routes/` are:
+`crates/guard/server/src/routes/` are:
 
 - `src/api/endpoints/<part>.ts` has the part's methods. `client.ts` puts them
   all in `apiClient`, so callers import `apiClient` and nothing else.
@@ -331,7 +331,7 @@ To generate another type:
    `#[cfg_attr(feature = "ts", derive(ts_rs::TS))]`: the crate derives the
    types only with its `ts` feature, which PSF Guard turns on and PSF Studio
    does not.
-2. List the types in `src/server/tests/api_types.rs`, in the file for their part
+2. List the types in `crates/guard/server/src/tests/api_types.rs`, in the file for their part
    of the API. A generated file imports the types it uses from the others.
 3. Delete the hand-written type. `src/api/types.ts` re-exports each
    generated file.

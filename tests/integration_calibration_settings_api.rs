@@ -13,14 +13,14 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{
-    auth::{self, ServerAuth},
-    databases::database_context::DatabaseContext,
-    state::AppState,
-};
 use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
+};
+use psf_guard_server::{
+    auth::{self, ServerAuth},
+    databases::database_context::DatabaseContext,
+    state::AppState,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -126,7 +126,7 @@ fn server() -> Server {
         "rig".into(),
         "Observatory".into(),
         database.display().to_string(),
-        psf_guard::server::databases::database_context::DatabaseFolders::images(vec![root
+        psf_guard_server::databases::database_context::DatabaseFolders::images(vec![root
             .display()
             .to_string()]),
         root.join("cache"),

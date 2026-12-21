@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use reqwest::StatusCode;
 use tokio::io::AsyncWriteExt;
 
-use crate::cli::WorkerFilesArg;
+use crate::cli::args::WorkerFilesArg;
 use psf_guard_workers::remote_work::protocol::{
     valid_file_name, Assignment, Completion, Failure, FileAccess, FileMode, PathMap, ProbeAnswer,
     ProbeResult, Progress, ProgressReply, Registered, Registration, WrittenOutput, DIGEST_HEADER,

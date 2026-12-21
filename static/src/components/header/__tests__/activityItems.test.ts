@@ -11,7 +11,7 @@ import {
 } from '../activityItems';
 
 /** A row as `GET /api/jobs` returns it. The server builds the text and
- *  orders the rows; `src/server/jobs/tests.rs` covers both. */
+ *  orders the rows; `crates/guard/server/src/jobs/tests.rs` covers both. */
 function row(overrides: Partial<JobRow> & Pick<JobRow, 'key'>): JobRow {
   return {
     kind: 'stack', title: 'Stacking', scope: `M44 · ${overrides.key}`, detail: '', status: 'running',

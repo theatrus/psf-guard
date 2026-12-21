@@ -9,13 +9,13 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{
-    auth::{self, ServerAuth},
-    state::AppState,
-};
 use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
+};
+use psf_guard_server::{
+    auth::{self, ServerAuth},
+    state::AppState,
 };
 use psf_stacking::ids::DatabaseId;
 use rusqlite::Connection;
@@ -57,7 +57,7 @@ fn app_and_state(directory: &tempfile::TempDir) -> (Router, Arc<AppState>) {
             .unwrap(),
     ));
     state.registry.set_path(Some(database_registry_path));
-    let real = psf_guard::server::api_router(Arc::clone(&state));
+    let real = psf_guard_server::api_router(Arc::clone(&state));
     // A stand-in catalog route that is only a read and a write.
     let stand_ins = Router::new()
         .route(

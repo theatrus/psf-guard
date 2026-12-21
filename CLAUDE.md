@@ -199,25 +199,28 @@ The crates live in three folders:
 
 - `crates/shared/`: the crates PSF Studio also builds (`psf-stacking`,
   `psf-studio-core`, `psf-studio-scene`, `psf-video-encoder`).
-- `crates/guard/`: PSF Guard's domains, which the server and the command
-  line build on. Sync is one of them (`crates/guard/sync`).
+- `crates/guard/`: PSF Guard's server (`crates/guard/server`) and the
+  domains it and the command line build on. Sync is one of them
+  (`crates/guard/sync`).
 - `crates/director/`: the Director's crates: the planner (`planner`), its
   types (`core`), the plugin's protocol (`interop`), the ledger, the
   runtime, the server's Director store (`meta`), the FFI and the Target
   Scheduler planner.
 
-The root crate (`src/`) is the binary: the command line (`cli`,
-`cli_main`), the remote worker (`worker`), the desktop app (`desktop`) and
-the server (`src/server`). The server groups its modules by job:
-`settings`, `databases`, `installs`, `hosts` (the traits other crates call
-the server through), `web`, `routes`, `handlers`, `mcp`, `jobs` and
-`tests`.
+The root crate (`src/`) is the binary: the command line (`cli`, with the
+arguments in `cli::args` and the code that runs each command in
+`cli::run`), the remote worker (`worker`) and the desktop app (`desktop`).
+The server is `crates/guard/server` (`psf-guard-server`), which groups its
+modules by job: `settings`, `databases`, `installs`, `hosts` (the traits
+other crates call the server through), `web`, `routes`, `handlers`, `mcp`,
+`jobs` and `tests`. Its build script builds the React app that
+`web::embedded_static` embeds.
 
 | Path | Purpose |
 |---|---|
-| `src/cli_main.rs`, `crates/guard/core/src/commands/`, `crates/guard/frames/src/commands/`, `crates/guard/import/src/commands/`, `crates/guard/sync/src/commands/` | CLI commands and batch workflows |
+| `src/cli/`, `crates/guard/core/src/commands/`, `crates/guard/frames/src/commands/`, `crates/guard/import/src/commands/`, `crates/guard/sync/src/commands/` | CLI commands and batch workflows |
 | `crates/shared/psf-stacking/src/db/`, `crates/guard/core/src/db_registry.rs` | Target Scheduler access and multi-database registry |
-| `src/server/` | Axum API, jobs, caches, import, sync, previews, and remote intake |
+| `crates/guard/server/` | Axum API, jobs, caches, the MCP server, previews, remote intake and the embedded frontend. The command line, worker and desktop app start it through `run_server_with_config` and `run_server_on_listener` |
 | `crates/guard/quality/src/sequence_analysis.rs`, `crates/guard/quality/src/sequence_analysis/` | Sequence scoring and issue classification |
 | `crates/guard/quality/src/spatial_analysis.rs`, `crates/guard/quality/src/photometry.rs` | Cloud, obstruction, glow, and transparency evidence |
 | `crates/guard/quality/src/astrometry.rs`, `crates/guard/quality/src/acquisition_context.rs` | Solving, target context, and pointing evidence |
@@ -225,11 +228,11 @@ the server through), `web`, `routes`, `handlers`, `mcp`, `jobs` and
 | `crates/shared/psf-stacking/` | Calibration and stacking, shared by PSF Guard and PSF Studio: the calibration catalog, matching and master provenance (`calibration`), channel integration (`stacking`), frame headers, and the Target Scheduler access they read. Import them from the crate (`psf_stacking::calibration`) |
 | `crates/guard/api/` | What the server and the planner share: `AppError`, the `ApiResponse` envelope, `RequestAccess`, and the functions that write the browser's generated API types. Import them from the crate (`psf_guard_api::error::AppError`) |
 | `crates/guard/core/` | Everything below the server, which the server, the command line and the planner build on: catalogs and the registry, the job line, the registry's settings types and the analysis commands. Frames are in `crates/guard/frames`, imports and exports in `crates/guard/import`, sync in `crates/guard/sync`, quality evidence in `crates/guard/quality` and remote workers in `crates/guard/workers`. Import them from the crate (`psf_guard_core::catalog`), not through a server module. It must not import from the server or from any Director crate |
-| `crates/director/planner/` | The planner (`psf-guard-director`): rigs, plans, activations, night plans, check-ins and collaboration, with the site forecast client (`forecast`) and catalog identity adoption (`catalog_identity`). It reaches the server only through its `Host` and `Catalog` traits, which the server implements in `src/server/hosts/director_host.rs`; its tests that need a running server are in `src/server/tests/director_tests/` |
+| `crates/director/planner/` | The planner (`psf-guard-director`): rigs, plans, activations, night plans, check-ins and collaboration, with the site forecast client (`forecast`) and catalog identity adoption (`catalog_identity`). It reaches the server only through its `Host` and `Catalog` traits, which the server implements in `crates/guard/server/src/hosts/director_host.rs`; its tests that need a running server are in `crates/guard/server/src/tests/director_tests/` |
 | `crates/guard/frames/` | A catalog's frames: frame identity (renamed lights, imported copies, repeated templates, files the catalog knows), project, template and reject removal, and the reject and calibration archives. It must not import from the server |
 | `crates/guard/import/` | Frames in and out of a catalog: header-first imports, remote uploads, exports including the outside stacking run, and AstroBin lists, on top of the frames crate. Tests of frame identity that run an import are here (`frame_tests`) |
 | `crates/guard/sync/` | Sync between catalogs: Target Scheduler sync, the plugin's sync records, the planning push, remote audits and the `sync` command, on top of the frames crate. Tests of removals that run a sync are here (`frame_tests`) |
-| `crates/guard/stack-preview/` | Stack previews: stacking a target's channels, color and narrowband previews, stretches, calibration masters in the browser, outside stacking runs' stacks, and PSF Studio renders on the server. It reaches the server through its `StackHost` and `StackCatalog` traits, which the server implements in `src/server/hosts/stack_host.rs`; its tests run on `test_host`'s in-memory host and catalog |
+| `crates/guard/stack-preview/` | Stack previews: stacking a target's channels, color and narrowband previews, stretches, calibration masters in the browser, outside stacking runs' stacks, and PSF Studio renders on the server. It reaches the server through its `StackHost` and `StackCatalog` traits, which the server implements in `crates/guard/server/src/hosts/stack_host.rs`; its tests run on `test_host`'s in-memory host and catalog |
 | `crates/guard/mosaic/` | A Target Scheduler project's mosaic panels: the Director's record of an activated project, else the grid its targets' coordinates and rotation form (`grid`). The Library, Stacks and the planner's project import read panels from here |
 | `crates/guard/quality/` | The evidence PSF Guard grades by: star detection and PSF fits, photometry, spatial screening, astrometry, satellites and sequence scoring. It knows nothing of catalogs, servers or jobs |
 | `crates/guard/workers/` | Remote workers: the worker protocol, the board that places tasks, the tools workers run (RC-Astro and Seiza's models), their installs, and the commands that manage them |

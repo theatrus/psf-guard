@@ -68,7 +68,7 @@ more than a click gets.
 | The yield point | `AppState::wait_for_interactive_work(nap, note)` before each step: blocks while a person's work runs, and after `WAIT_NOTE_AFTER` (1 s) tells `note` what it waits for, so the job line lists the job as waiting |
 | A quiet moment | `AppState::interactive_quiet_for()`: how long no person's work has run, as automatic stack refreshes wait `RESUME_QUIET` (30 s) before they resume |
 | Holding a stop until a write commits | `state.shutdown.hold(what)` |
-| The job line | `GET /api/jobs` (`src/server/jobs.rs`) builds every row; `useHeaderActivity.ts` polls it and `activityItems.ts` maps each row to the header's item |
+| The job line | `GET /api/jobs` (`crates/guard/server/src/jobs.rs`) builds every row; `useHeaderActivity.ts` polls it and `activityItems.ts` maps each row to the header's item |
 | Work on a worker | `Workers::board` (`crates/guard/workers/src/workers/`): a job submits a task and waits on its ticket on its own thread. This server's own worker claims tasks on one long-lived thread, `worker-this-server`, the one exception to one thread per job: it runs an external tool, such as rc-astro, or the noise model on leased threads, while the job's thread waits. See [Remote workers](remote-workers.md) |
 | A check a person asks one computer for | `crates/guard/workers/src/workers/license.rs`: the POST returns at once, one runner thread per check, a row in the job line with no result, Stop, and a second start for the same computer joins the running check. A worker answers on its side connection, not through the board |
 
@@ -253,7 +253,7 @@ Then:
 - for long automatic work, a pause (see [Pause](#pause));
 - work a pass could not finish (files away, a busy catalog) goes back in
   line with a growing wait, not to the next restart;
-- a row builder in `src/server/jobs.rs` with a title, scope, progress,
+- a row builder in `crates/guard/server/src/jobs.rs` with a title, scope, progress,
   `automatic`, `background` for its tier, `remaining` when the status says
   what is left, and a `control` when it can be stopped, plus a matching
   stop call in the header's `ActivityChip.tsx`. A page that shows the job
@@ -268,7 +268,7 @@ Then:
 A person can pause the long automatic jobs of one database from their
 header row: the quality analysis (with the scans of new frames it runs),
 preview pre-generation, flat measuring and reading frame sites. They are
-listed in `PausableJob` (`src/server/databases/catalog_jobs.rs`).
+listed in `PausableJob` (`crates/guard/server/src/databases/catalog_jobs.rs`).
 
 - `CatalogJob::pause` marks the job paused and requests the running item's
   stop. The item puts what it had left back in its queue, so nothing is

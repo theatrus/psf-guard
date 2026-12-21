@@ -46,10 +46,10 @@ Project IDs in N.I.N.A. databases are just `i32` and trivially collide across fi
 Detailed mapping from exploration:
 
 - **Startup**: `src/cli_main.rs:217-305` and `src/desktop/app.rs:41-110` build a single `AppState` from one DB path + N image dirs.
-- **State**: `src/server/state.rs:23-39` — `AppState` holds `database_path: String`, `image_dirs: Vec<String>`, a single `Arc<Mutex<Connection>>`, a single `FileCheckCache`, a single `DirectoryTree`, a single refresh mutex, and a single `RefreshProgress`.
+- **State**: `crates/guard/server/src/state.rs:23-39` — `AppState` holds `database_path: String`, `image_dirs: Vec<String>`, a single `Arc<Mutex<Connection>>`, a single `FileCheckCache`, a single `DirectoryTree`, a single refresh mutex, and a single `RefreshProgress`.
 - **DB layer**: `crates/shared/psf-stacking/src/db.rs` — `Database<'a>` wraps a borrowed `&Connection`. No pool; one Mutex.
 - **Cache**: `FileCheckCache` keys on `project_id: i32` and `target_id: i32` only — these IDs are DB-local, so two DBs with overlapping IDs would collide.
-- **API**: `src/server/mod.rs:154-194` — routes like `/api/projects`, `/api/images?project_id=X`, `/api/images/{id}/grade` have no DB qualifier.
+- **API**: `crates/guard/server/src/lib.rs:154-194` — routes like `/api/projects`, `/api/images?project_id=X`, `/api/images/{id}/grade` have no DB qualifier.
 - **Frontend**: `static/src/hooks/useUrlState.ts:70-93` — URL state is `?project=5&target=3`. No DB dimension.
 - **Tauri config**: `src/desktop/app.rs:8-21` — `TauriConfig { database_path, image_directories }`. Single DB.
 - **Project ID scope**: DB-local `i32`. **Will collide across DBs.**
@@ -315,7 +315,7 @@ Each `DatabaseContext` has its own progress. On the overview, an aggregated indi
 Each phase ends in a working build (`cargo build --features tauri && cargo test`). Each phase is mergeable to main on its own.
 
 ### Phase B1: Introduce `DatabaseContext` (no API change yet)
-- Add `src/server/databases/database_context.rs` with `DatabaseContext` (fields per §3.3). Move per-DB state off `AppState` into this struct.
+- Add `crates/guard/server/src/databases/database_context.rs` with `DatabaseContext` (fields per §3.3). Move per-DB state off `AppState` into this struct.
 - `AppState` keeps a `databases: RwLock<HashMap<String, Arc<DatabaseContext>>>` but at this phase always has exactly one entry. Existing handlers fetch that one entry.
 - All cache/refresh code moves to methods on `DatabaseContext`. The current `AppState` ones become thin shims.
 - **Tests**: cargo test passes; manual smoke test of single-DB mode unchanged.
@@ -436,10 +436,10 @@ Update inline as work progresses. `[ ]` pending, `[~]` in progress, `[x]` done.
 
 For reviewers tracking the diff:
 
-- `src/server/state.rs:23-39` — `AppState` (refactor target)
-- `src/server/state.rs:41-50` — `FileCheckCache` (moves into `DatabaseContext`)
-- `src/server/mod.rs:154-194` — Route table (nested under `/api/db/{db_id}`)
-- `src/server/handlers.rs` — All handlers (signatures change to take `DbContext`)
+- `crates/guard/server/src/state.rs:23-39` — `AppState` (refactor target)
+- `crates/guard/server/src/state.rs:41-50` — `FileCheckCache` (moves into `DatabaseContext`)
+- `crates/guard/server/src/lib.rs:154-194` — Route table (nested under `/api/db/{db_id}`)
+- `crates/guard/server/src/handlers.rs` — All handlers (signatures change to take `DbContext`)
 - `crates/shared/psf-stacking/src/db.rs` — `Database<'a>` (unchanged; one instance per `DatabaseContext`)
 - `src/desktop/app.rs:8-21` — `TauriConfig` (v2 schema)
 - `src/desktop/app.rs:335-360` — config load/save (migration)

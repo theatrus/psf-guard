@@ -10,7 +10,7 @@ import type { JobRow } from '../src/api/types';
 import { pageErrors } from './pageErrors';
 
 // The header row the server builds from a transfer (`transfer_row` in
-// src/server/jobs.rs). The server reads transfers from the Director, which
+// crates/guard/server/src/jobs.rs). The server reads transfers from the Director, which
 // this test replaces in the browser, so the test adds the row itself.
 function transferRow(job: TransferJob): JobRow | null {
   if (job.state === 'complete' || job.state === 'cancelled') return null;

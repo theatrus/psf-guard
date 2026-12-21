@@ -1,8 +1,8 @@
 use crate::desktop::server::Settings as DesktopSettings;
-use crate::server::web::listener::SharedTcpListener;
 use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::{DbEntry, DbRegistry};
 use psf_guard_core::shutdown::Shutdown;
+use psf_guard_server::web::listener::SharedTcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -251,7 +251,7 @@ impl ServerState {
 pub fn main() {
     init_logging();
     // On its own thread: LaunchServices can take a moment.
-    std::thread::spawn(crate::cli_main::studio_sources::register_bundled_studio);
+    std::thread::spawn(crate::cli::run::studio_sources::register_bundled_studio);
 
     let registry_path = DbRegistry::default_path().expect("Could not resolve config path");
     let server_config = TauriServerConfig {
@@ -638,7 +638,7 @@ async fn start_server_for_tauri(
     // The desktop app deliberately binds localhost.
     let host = "127.0.0.1".to_string();
 
-    let server_config = crate::server::ServerConfig {
+    let server_config = psf_guard_server::ServerConfig {
         databases,
         static_dir: server_config.static_dir,
         storage: server_config.storage,
@@ -668,7 +668,8 @@ async fn start_server_for_tauri(
         config_path: None,
     };
 
-    crate::server::run_server_on_listener(server_config, shutdown_rx, listener, socket.ready).await
+    psf_guard_server::run_server_on_listener(server_config, shutdown_rx, listener, socket.ready)
+        .await
 }
 
 // ── Tauri commands operating on the registry ──────────────────────────────────

@@ -9,16 +9,16 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{
+use psf_guard_core::{
+    auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
+    config::ServerAuthConfig,
+};
+use psf_guard_server::{
     auth::{self, ServerAuth},
     databases::exposure_groups,
     handlers,
     state::AppState,
     user_admin,
-};
-use psf_guard_core::{
-    auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
-    config::ServerAuthConfig,
 };
 use psf_guard_stack_preview::calibration_masters;
 use psf_guard_sync::flat_history;
@@ -781,7 +781,7 @@ fn whole_api(directory: &tempfile::TempDir, allow_management: bool) -> Router {
         .registry
         .set_path(Some(directory.path().join("config.json")));
     state.access.set_database_management(allow_management);
-    Router::new().nest("/api", psf_guard::server::api_router(state))
+    Router::new().nest("/api", psf_guard_server::api_router(state))
 }
 
 #[tokio::test]

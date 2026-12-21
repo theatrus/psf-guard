@@ -8,13 +8,13 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{
-    auth::{self, ServerAuth},
-    state::AppState,
-};
 use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
+};
+use psf_guard_server::{
+    auth::{self, ServerAuth},
+    state::AppState,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -62,7 +62,7 @@ fn app(directory: &tempfile::TempDir) -> (Router, Arc<AppState>) {
 
     // The real API, whose router the MCP tools call back through, plus a
     // stand-in route that is only a read and a write.
-    let real = psf_guard::server::api_router(Arc::clone(&state));
+    let real = psf_guard_server::api_router(Arc::clone(&state));
     let catalog = Router::new()
         .route(
             "/catalog",

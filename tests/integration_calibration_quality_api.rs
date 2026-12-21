@@ -14,8 +14,8 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{databases::database_context::DatabaseContext, state::AppState};
 use psf_guard_calibration::quality;
+use psf_guard_server::{databases::database_context::DatabaseContext, state::AppState};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -95,7 +95,7 @@ fn server() -> Server {
         "rig".into(),
         "Rig".into(),
         database.display().to_string(),
-        psf_guard::server::databases::database_context::DatabaseFolders::images(vec![root
+        psf_guard_server::databases::database_context::DatabaseFolders::images(vec![root
             .display()
             .to_string()]),
         root.join("cache"),
@@ -383,7 +383,7 @@ async fn signed_in(server: &Server) -> (Router, String, String, String) {
         allow_read_only_compute: false,
     };
     server.state.access.set_server_auth(Some(
-        psf_guard::server::auth::ServerAuth::from_sources(Some(&config), &users, 3000)
+        psf_guard_server::auth::ServerAuth::from_sources(Some(&config), &users, 3000)
             .unwrap()
             .unwrap(),
     ));
@@ -391,7 +391,7 @@ async fn signed_in(server: &Server) -> (Router, String, String, String) {
     server.state.access.set_database_management(false);
     let app = Router::new().nest(
         "/api",
-        psf_guard::server::api_router(Arc::clone(&server.state)),
+        psf_guard_server::api_router(Arc::clone(&server.state)),
     );
     let login = |username: &'static str, password: &'static str| {
         let app = app.clone();

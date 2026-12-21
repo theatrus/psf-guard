@@ -24,7 +24,6 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "v5"] }
 # A read-write lock that lets a waiting write in ahead of new reads.
 parking_lot = "0.12"
-regex = "1.12"
 # N.I.N.A. profile import. Already in the tree; read with DTDs refused.
 quick-xml = "0.42"
 # Scan rules: exclude and include patterns for import walks.

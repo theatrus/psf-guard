@@ -516,7 +516,7 @@ belongs on the job machinery, not in the run.
 
 ## The header
 
-`GET /api/jobs` (`src/server/jobs.rs`) lists every running, queued and
+`GET /api/jobs` (`crates/guard/server/src/jobs.rs`) lists every running, queued and
 waiting job as uniform rows: key, kind, title, scope, detail, status, tier,
 progress, place in line, what the job waits for, the controls it offers,
 and a structured link to the view that shows it. The server builds the
