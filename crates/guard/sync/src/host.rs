@@ -171,6 +171,8 @@ pub trait RemoteSyncHost: SchedulerSyncHost + SyncHost {
     /// Syncs pushed here, by catalog and source: a newer push replaces the
     /// older preview.
     fn incoming_previews(&self) -> &psf_guard_core::job_line::latest::LatestRequests<String>;
+    /// What each rig's Sync plugin last reported about its sequence.
+    fn sync_sequences(&self) -> &crate::sync_sequence::SyncSequenceStatuses;
 }
 
 /// What receiving uploaded images needs beyond the remote sync routes: the

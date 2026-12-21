@@ -3,15 +3,9 @@ use axum::{
     Json,
 };
 use psf_guard_catalog::import_run::*;
-use psf_guard_sync::scheduler_sync_run::*;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
-pub use sync_routes::{
-    apply_sync_database_preview_route, delete_sync_database_preview_route,
-    get_sync_database_preview_route, list_sync_database_previews_route,
-    preview_sync_database_route, refresh_sync_database_preview_route, sync_database_route,
-};
 
 use crate::api::*;
 use crate::databases::database_context::DatabaseContext;
@@ -19,7 +13,6 @@ use crate::databases::extract::DbContext;
 use crate::state::AppState;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_catalog::api::*;
-use psf_guard_sync::scheduler_sync::*;
 use psf_stacking::db::Database;
 
 mod astrometry_routes;
@@ -34,7 +27,6 @@ use psf_guard_api::error::AppError;
 pub use quality_backfill_routes::*;
 
 pub mod alert_routes;
-mod sync_routes;
 
 pub async fn get_server_info(
     State(state): State<Arc<AppState>>,

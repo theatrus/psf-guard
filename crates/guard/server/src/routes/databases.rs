@@ -1,6 +1,7 @@
 //! The list of databases, sync between them, Target Scheduler sync and peers.
 
 use crate::*;
+use psf_guard_sync::database_sync;
 use psf_guard_sync::peers;
 
 /// Routes under `/api`.
@@ -26,15 +27,15 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/databases/{db_id}/sync",
-            post(handlers::sync_database_route),
+            post(database_sync::sync_database_route::<AppState>),
         )
         .route(
             "/databases/{db_id}/sync/preview",
-            post(handlers::preview_sync_database_route),
+            post(database_sync::preview_sync_database_route::<AppState>),
         )
         .route(
             "/databases/{db_id}/sync/previews",
-            get(handlers::list_sync_database_previews_route),
+            get(database_sync::list_sync_database_previews_route::<AppState>),
         )
         .route(
             "/databases/{db_id}/pairing-token",
@@ -46,16 +47,16 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/databases/{db_id}/sync/previews/{preview_id}/apply",
-            post(handlers::apply_sync_database_preview_route),
+            post(database_sync::apply_sync_database_preview_route::<AppState>),
         )
         .route(
             "/databases/{db_id}/sync/previews/{preview_id}/refresh",
-            post(handlers::refresh_sync_database_preview_route),
+            post(database_sync::refresh_sync_database_preview_route::<AppState>),
         )
         .route(
             "/databases/{db_id}/sync/previews/{preview_id}",
-            get(handlers::get_sync_database_preview_route)
-                .delete(handlers::delete_sync_database_preview_route),
+            get(database_sync::get_sync_database_preview_route::<AppState>)
+                .delete(database_sync::delete_sync_database_preview_route::<AppState>),
         )
         .route(
             "/databases/{db_id}",
