@@ -844,11 +844,13 @@ steps:
    database settings, runs the server's per-database jobs, or manages
    the server itself:
    - `database_routes`: adding, opening and removing databases.
-   - `import_routes` and `quality_backfill_routes`: they start and stop
-     the per-database import and analysis jobs and save their settings
-     through the settings crate's `processing::save`.
-   - `export_routes` and `sync_routes`: server exports and Target
-     Scheduler syncs, which run as server jobs.
+   - `quality_backfill_routes`: it starts and stops the per-database
+     analysis job and saves its setting through the settings crate's
+     `processing::save`.
+   - `sync_routes`: Target Scheduler syncs, which run as server jobs.
+
+   Imports and exports moved to the catalog crate's `routes::import` and
+   `routes::export`, behind `ImportHost` and `ExportHost`.
    - `astrometry_routes`: checking and installing plate-solving catalogs.
    - `calibration_routes`: the calibrated-copy settings.
    - `alert_routes`: the alert settings.

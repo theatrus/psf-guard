@@ -693,6 +693,31 @@ impl psf_guard_catalog::import_host::ImportCatalog for DatabaseContext {
     }
 }
 
+impl psf_guard_catalog::export_job::ExportCatalog for DatabaseContext {
+    fn export_job(&self) -> &psf_guard_catalog::export_job::SharedExportJob {
+        &self.jobs.export_job
+    }
+    fn export_dir(&self) -> Option<&std::path::Path> {
+        self.settings.export_dir.as_deref()
+    }
+}
+
+impl psf_guard_catalog::export_job::ExportHost for AppState {
+    fn exports(
+        &self,
+    ) -> &psf_guard_core::job_line::catalog::CatalogJobs<psf_guard_catalog::export_job::Exports<Self>>
+    {
+        &self.jobs.catalogs.exports
+    }
+    fn export_catalog(
+        &self,
+        id: &DatabaseId,
+    ) -> Option<Arc<dyn psf_guard_catalog::export_job::ExportCatalog>> {
+        self.get_database(id)
+            .map(|ctx| ctx as Arc<dyn psf_guard_catalog::export_job::ExportCatalog>)
+    }
+}
+
 impl psf_guard_catalog::import_host::ImportHost for AppState {
     fn import_jobs(&self) -> &psf_guard_catalog::import_host::ImportJobs<Self> {
         &self.jobs.catalogs.imports
@@ -705,6 +730,13 @@ impl psf_guard_catalog::import_host::ImportHost for AppState {
             .into_iter()
             .map(|ctx| ctx as Arc<dyn psf_guard_catalog::import_host::ImportCatalog>)
             .collect()
+    }
+    fn import_catalog(
+        &self,
+        id: &DatabaseId,
+    ) -> Option<Arc<dyn psf_guard_catalog::import_host::ImportCatalog>> {
+        self.get_database(id)
+            .map(|ctx| ctx as Arc<dyn psf_guard_catalog::import_host::ImportCatalog>)
     }
 }
 

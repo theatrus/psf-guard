@@ -13,6 +13,7 @@ pub mod alerts;
 pub mod api;
 pub mod autoimport;
 pub mod catalog_upkeep;
+pub mod export_job;
 pub mod files;
 pub mod frame_files;
 pub mod frame_shapes;

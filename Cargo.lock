@@ -4648,9 +4648,11 @@ name = "psf-guard-catalog"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async_zip",
  "axum",
  "base64 0.23.1",
  "chrono",
+ "dunce",
  "humantime",
  "image",
  "psf-guard-api",
@@ -4676,6 +4678,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "ts-rs",
  "url",
@@ -5026,7 +5029,6 @@ name = "psf-guard-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async_zip",
  "axum",
  "base64 0.23.1",
  "chrono",
@@ -5080,7 +5082,6 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "tokio",
- "tokio-util",
  "tower",
  "tower-http 0.7.1",
  "tracing",

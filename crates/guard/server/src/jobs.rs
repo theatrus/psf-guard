@@ -390,7 +390,7 @@ pub struct DatabaseState {
     /// previews.
     pub import: Option<psf_guard_catalog::import_job::ImportJobProgress>,
     /// An export into the export folder, while it runs.
-    pub export: Option<crate::export_job::ExportJobProgress>,
+    pub export: Option<psf_guard_catalog::export_job::ExportJobProgress>,
     pub pregeneration: psf_guard_catalog::preview_pregeneration::PregenerationStatus,
     /// The jobs a person paused for this database.
     pub paused: Vec<PausableJob>,
@@ -913,7 +913,10 @@ fn import_row(
 }
 
 /// An export into the database's export folder.
-fn export_row(db: &DatabaseState, export: &crate::export_job::ExportJobProgress) -> JobRow {
+fn export_row(
+    db: &DatabaseState,
+    export: &psf_guard_catalog::export_job::ExportJobProgress,
+) -> JobRow {
     let detail = match export.stage.as_str() {
         "placing" => format!(
             "{} of {} {} placed",
@@ -2210,8 +2213,10 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
                 &ctx.jobs.import_job,
             ))
             .filter(|progress| progress.running && !progress.preview),
-            export: Some(crate::export_job::progress_snapshot(&ctx.jobs.export_job))
-                .filter(|progress| progress.running),
+            export: Some(psf_guard_catalog::export_job::progress_snapshot(
+                &ctx.jobs.export_job,
+            ))
+            .filter(|progress| progress.running),
             pregeneration: psf_guard_catalog::preview_pregeneration::status(&**state, &ctx.key()),
             paused: state.jobs.catalogs.paused_jobs(ctx),
         })

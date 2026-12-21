@@ -14,6 +14,7 @@ use axum::http::{Request, StatusCode};
 use axum::routing::{get, post};
 use axum::Router;
 use http_body_util::BodyExt;
+use psf_guard_catalog::routes::{export, import};
 use psf_guard_server::handlers;
 use psf_guard_server::state::AppState;
 use serde_json::Value;
@@ -65,11 +66,14 @@ fn build_app(state: Arc<AppState>) -> Router {
         )
         .route(
             "/import",
-            post(handlers::start_import_route).get(handlers::get_import_progress),
+            post(import::start_import_route::<AppState>).get(import::get_import_progress),
         )
-        .route("/import/stop", post(handlers::stop_import_route))
-        .route("/export", get(handlers::export_archive_route))
-        .route("/export/local", post(handlers::export_local_route));
+        .route("/import/stop", post(import::stop_import_route::<AppState>))
+        .route("/export", get(export::export_archive_route))
+        .route(
+            "/export/local",
+            post(export::export_local_route::<AppState>),
+        );
 
     Router::new()
         .route(

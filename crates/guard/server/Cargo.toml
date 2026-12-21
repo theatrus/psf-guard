@@ -56,7 +56,6 @@ psf-guard-stack-preview = { path = "../stack-preview" }
 psf-guard-calibration = { path = "../calibration" }
 psf-guard-catalog = { path = "../catalog" }
 tokio = { version = "1", features = ["full"] }
-tokio-util = { version = "0.7", features = ["io"] }
 tower = { version = "0.5", features = ["util"] }
 # Reads a worker's upload one frame at a time.
 http-body-util = "0.1"
@@ -71,7 +70,6 @@ humantime = "2.3"
 tempfile = "3.27"
 dirs = "7.0"
 dunce = "1"
-async_zip = { version = "0.0.19", features = ["tokio"] }
 schemars = "1"
 ts-rs = { workspace = true }
 

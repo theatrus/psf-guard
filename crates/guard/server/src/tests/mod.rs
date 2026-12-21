@@ -11,6 +11,7 @@ mod pixel_window;
 mod preview_pregeneration_tests;
 mod processing_settings_tests;
 mod quality_scans_tests;
+mod renamed_import_tests;
 mod schedule;
 mod scheduler_http_tests;
 mod studio_documents_tests;
