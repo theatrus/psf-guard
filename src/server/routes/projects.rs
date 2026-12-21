@@ -11,14 +11,14 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/targets/{target_id}/comet",
-            get(comets::get_target_comet)
-                .put(comets::set_target_comet)
-                .delete(comets::forget_target_comet),
+            get(databases::comets::get_target_comet)
+                .put(databases::comets::set_target_comet)
+                .delete(databases::comets::forget_target_comet),
         )
         .route(
             "/projects/{project_id}/processing-settings",
-            get(exposure_groups::get_project_settings)
-                .put(exposure_groups::update_project_settings),
+            get(databases::exposure_groups::get_project_settings)
+                .put(databases::exposure_groups::update_project_settings),
         )
         .route(
             "/projects/{project_id}",
@@ -113,6 +113,6 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/projects/{project_id}/mosaic",
-            get(mosaic_scope::get_project_mosaic),
+            get(databases::mosaic_scope::get_project_mosaic),
         )
 }

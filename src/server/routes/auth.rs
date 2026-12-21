@@ -44,9 +44,9 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/auth/tokens/{id}", delete(user_admin::revoke_token))
         .route(
             "/me/preferences",
-            get(user_preferences::get_preferences)
-                .patch(user_preferences::patch_preferences)
-                .put(user_preferences::put_preferences)
+            get(settings::user_preferences::get_preferences)
+                .patch(settings::user_preferences::patch_preferences)
+                .put(settings::user_preferences::put_preferences)
                 .layer(DefaultBodyLimit::max(
                     psf_guard_core::user_preferences::MAX_REQUEST_BYTES,
                 )),

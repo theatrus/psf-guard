@@ -298,11 +298,11 @@ fn catalog_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
     )
     .unwrap();
     drop(conn);
-    let catalog = crate::server::database_context::DatabaseContext::new(
+    let catalog = crate::server::databases::database_context::DatabaseContext::new(
         "rig".into(),
         "Rig".into(),
         path.display().to_string(),
-        crate::server::database_context::DatabaseFolders::images(vec![images
+        crate::server::databases::database_context::DatabaseFolders::images(vec![images
             .display()
             .to_string()]),
         dir.path().join("cache"),
@@ -485,11 +485,11 @@ fn calibration_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState>
     )
     .unwrap();
     drop(conn);
-    let catalog = crate::server::database_context::DatabaseContext::new(
+    let catalog = crate::server::databases::database_context::DatabaseContext::new(
         "rig".into(),
         "Rig".into(),
         path.display().to_string(),
-        crate::server::database_context::DatabaseFolders::images(vec![images
+        crate::server::databases::database_context::DatabaseFolders::images(vec![images
             .display()
             .to_string()]),
         dir.path().join("cache"),

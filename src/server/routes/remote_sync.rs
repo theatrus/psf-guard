@@ -28,7 +28,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/sync/v1/pair", post(psf_guard_sync::pairing::pair_route))
         .route(
             "/sync/v1/star-detection/profile",
-            post(star_detection_settings::plugin_profile).layer(DefaultBodyLimit::max(
+            post(settings::star_detection_settings::plugin_profile).layer(DefaultBodyLimit::max(
                 psf_guard_quality::star_detection::plugin_snapshot::MAX_PLUGIN_BODY_BYTES,
             )),
         )
@@ -50,7 +50,10 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
             post(remote_sync::refresh_preview),
         )
         .route("/sync/v1/exports", post(remote_sync::create_export))
-        .route("/sync/v1/sequence-status", post(sync_sequence::report))
+        .route(
+            "/sync/v1/sequence-status",
+            post(databases::sync_sequence::report),
+        )
         .route("/sync/v1/exports/{export_id}", get(remote_sync::get_export))
         .route("/sync/v1/jobs/{job_id}", get(remote_sync::get_preview_job))
 }

@@ -28,7 +28,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/settings/processing",
-            get(processing_settings::get).put(processing_settings::update),
+            get(settings::processing_settings::get).put(settings::processing_settings::update),
         )
         .route(
             "/settings/alerts",
@@ -45,7 +45,8 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/settings/export",
-            get(export_settings::get_export_settings).put(export_settings::update_export_settings),
+            get(settings::export_settings::get_export_settings)
+                .put(settings::export_settings::update_export_settings),
         )
         .route(
             "/settings/astrobin",
@@ -59,75 +60,86 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/settings/stacking",
-            get(stack_settings::get_stack_settings).put(stack_settings::update_stack_settings),
+            get(settings::stack_settings::get_stack_settings)
+                .put(settings::stack_settings::update_stack_settings),
         )
         .route(
             "/settings/workers",
-            get(stack_settings::get_worker_settings).put(stack_settings::update_worker_settings),
+            get(settings::stack_settings::get_worker_settings)
+                .put(settings::stack_settings::update_worker_settings),
         )
         .route(
             "/settings/storage",
-            get(storage_settings::get_storage_settings)
-                .put(storage_settings::update_storage_settings),
+            get(settings::storage_settings::get_storage_settings)
+                .put(settings::storage_settings::update_storage_settings),
         )
         .route(
             "/settings/storage/folders",
-            axum::routing::put(storage_settings::update_storage_folders),
+            axum::routing::put(settings::storage_settings::update_storage_folders),
         )
         .route(
             "/settings/star-detection",
-            get(star_detection_settings::get_star_detection_settings)
-                .put(star_detection_settings::update_star_detection_settings),
+            get(settings::star_detection_settings::get_star_detection_settings)
+                .put(settings::star_detection_settings::update_star_detection_settings),
         )
         .route(
             "/settings/star-detection/rigs/{rig_uuid}",
-            put(star_detection_settings::update_rig_star_detection_settings)
-                .delete(star_detection_settings::delete_rig_star_detection_settings),
+            put(settings::star_detection_settings::update_rig_star_detection_settings)
+                .delete(settings::star_detection_settings::delete_rig_star_detection_settings),
         )
         .route(
             "/settings/star-detection/profiles/import",
-            post(star_detection_settings::import_profile).layer(DefaultBodyLimit::max(
+            post(settings::star_detection_settings::import_profile).layer(DefaultBodyLimit::max(
                 psf_guard_quality::star_detection::nina_profile::MAX_PROFILE_BYTES + 1024,
             )),
         )
         .route(
             "/settings/star-detection/profiles/{profile_id}/manual",
-            put(star_detection_settings::update_profile_manual)
-                .delete(star_detection_settings::delete_profile_manual),
+            put(settings::star_detection_settings::update_profile_manual)
+                .delete(settings::star_detection_settings::delete_profile_manual),
         )
         .route(
             "/settings/star-detection/profiles/{profile_id}/records/{record_id}",
-            delete(star_detection_settings::delete_profile_record),
+            delete(settings::star_detection_settings::delete_profile_record),
         )
         .route(
             "/settings/scoring",
-            get(scoring_defaults::get_scoring_defaults)
-                .put(scoring_defaults::update_scoring_defaults),
+            get(settings::scoring_defaults::get_scoring_defaults)
+                .put(settings::scoring_defaults::update_scoring_defaults),
         )
         .route(
             "/settings/stacking/method",
-            get(stack_settings::get_stack_method).put(stack_settings::update_stack_method),
+            get(settings::stack_settings::get_stack_method)
+                .put(settings::stack_settings::update_stack_method),
         )
         .route(
             "/settings/stacking/gpu",
-            get(stack_settings::get_stack_gpu).put(stack_settings::update_stack_gpu),
+            get(settings::stack_settings::get_stack_gpu)
+                .put(settings::stack_settings::update_stack_gpu),
         )
         .route(
             "/processing-setups",
-            get(processing_setups::list_setups).post(processing_setups::save_setup),
+            get(settings::processing_setups::list_setups)
+                .post(settings::processing_setups::save_setup),
         )
         .route(
             "/processing-setups/import",
-            post(processing_setups::import_setups),
+            post(settings::processing_setups::import_setups),
         )
         .route(
             "/processing-setups/{name}",
-            axum::routing::delete(processing_setups::delete_setup),
+            axum::routing::delete(settings::processing_setups::delete_setup),
         )
         .route(
             "/processing-setups/{name}/default",
-            axum::routing::put(processing_setups::mark_default_setup),
+            axum::routing::put(settings::processing_setups::mark_default_setup),
         )
-        .route("/settings/noise-model", put(noise_model::update_settings))
-        .route("/settings/sky-maps", put(sky_map_admin::update_settings))
+        .route(
+            "/settings/noise-model",
+            put(installs::noise_model::update_settings),
+        )
+        .route(
+            "/settings/sky-maps",
+            put(installs::sky_map_admin::update_settings),
+        )
 }

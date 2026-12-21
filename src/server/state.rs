@@ -1,4 +1,4 @@
-use crate::server::database_context::DatabaseContext;
+use crate::server::databases::database_context::DatabaseContext;
 use anyhow::Result;
 use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::DbEntry;
@@ -34,7 +34,7 @@ pub struct AppState {
     /// Startup-only opt-in. Never inferred from a catalog or the registry path.
     pub director: Option<Arc<psf_guard_director::Service>>,
     /// Process-global 24-hour cache for the public release notice feeds.
-    pub update_notices: crate::server::update_notice::UpdateNoticeManager,
+    pub update_notices: crate::server::web::update_notice::UpdateNoticeManager,
     /// Asks the cloud forecast providers, for the sites that take a forecast.
     forecast_client: RwLock<psf_guard_core::forecast::ForecastClient>,
     /// The worker policy, the worker budgets jobs lease from, and the
@@ -153,7 +153,7 @@ impl AppState {
             storage_status: RwLock::new(StorageStatus::defaulting_to(&storage_roots.cache)),
             storage_roots,
             director: None,
-            update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
+            update_notices: crate::server::web::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
             work: psf_guard_core::compute::Compute::default(),
             image_previews: psf_guard_catalog::image_previews::ImagePreviews::new(
@@ -391,7 +391,7 @@ impl AppState {
             storage_roots: psf_guard_core::config::StorageRoots::single("/tmp/psf-guard-test"),
             storage_status: RwLock::new(StorageStatus::defaulting_to("/tmp/psf-guard-test")),
             director: None,
-            update_notices: crate::server::update_notice::UpdateNoticeManager::default(),
+            update_notices: crate::server::web::update_notice::UpdateNoticeManager::default(),
             forecast_client: RwLock::new(psf_guard_core::forecast::ForecastClient::default()),
             work: psf_guard_core::compute::Compute::default(),
             image_previews: psf_guard_catalog::image_previews::ImagePreviews::new(

@@ -33,10 +33,8 @@ fn geometry_errors_keep_existing_scoped_storage_codes() {
 }
 
 pub(super) fn fixture() -> Request {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../core/tests/fixtures/decisions.json"
-    ))
-    .unwrap();
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../core/tests/fixtures/decisions.json")).unwrap();
     let mut request: Request = serde_json::from_value(fixture["base"].clone()).unwrap();
     request.assignment.revision = 9_007_199_254_740_993;
     request.assignment.goals.truncate(1);

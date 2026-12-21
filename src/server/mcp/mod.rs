@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::server::{extract::DbContext, state::AppState};
+use crate::server::{databases::extract::DbContext, state::AppState};
 use api::{Caller, Reply};
 use psf_guard_api::error::AppError;
 use psf_guard_stack_preview::{LatestStackPreviews, StackGroupStatus, StackPreviewJob};
@@ -97,7 +97,7 @@ pub struct PauseArgs {
     /// `quality`: the database-wide quality analysis, which also scans new
     /// frames. `pregeneration`: preview pre-generation. `flats`: flat
     /// measuring. `sites`: reading the sites of calibration frames.
-    pub job: crate::server::catalog_jobs::PausableJob,
+    pub job: crate::server::databases::catalog_jobs::PausableJob,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

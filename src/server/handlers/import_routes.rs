@@ -321,7 +321,7 @@ mod renamed_file_tests {
             "test".into(),
             "Test".into(),
             database.to_string_lossy().into_owned(),
-            crate::server::database_context::DatabaseFolders::images(vec![images
+            crate::server::databases::database_context::DatabaseFolders::images(vec![images
                 .to_string_lossy()
                 .into_owned()]),
             temp.path().join("cache").to_string_lossy().into_owned(),

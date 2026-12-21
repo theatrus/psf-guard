@@ -20,7 +20,7 @@ pub async fn list_databases(
 
 pub(super) fn summary_of(
     state: &AppState,
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &crate::server::databases::database_context::DatabaseContext,
 ) -> DatabaseSummary {
     DatabaseSummary {
         ts_sync: ctx.settings.ts_sync.clone(),
@@ -46,7 +46,7 @@ pub(super) fn summary_of(
 }
 
 pub(super) fn remote_image_upload_summary(
-    ctx: &crate::server::database_context::DatabaseContext,
+    ctx: &crate::server::databases::database_context::DatabaseContext,
     contacts: &psf_guard_sync::sync_plugin::SyncContacts,
 ) -> RemoteImageUploadSummary {
     let config = ctx.settings.remote_image_upload.as_ref();
@@ -322,7 +322,7 @@ pub async fn add_database_route(
     State(state): State<Arc<AppState>>,
     Json(req): Json<AddDatabaseRequest>,
 ) -> Result<Json<ApiResponse<DatabaseSummary>>, AppError> {
-    use crate::server::database_context::DatabaseContext;
+    use crate::server::databases::database_context::DatabaseContext;
     use psf_guard_core::db_registry::DbRegistry;
 
     require_database_management_allowed(&state)?;
@@ -414,7 +414,7 @@ pub async fn update_database_route(
     }
 
     let new_ctx = Arc::new(
-        crate::server::database_context::DatabaseContext::from_entry(
+        crate::server::databases::database_context::DatabaseContext::from_entry(
             &entry,
             state.storage_roots.clone(),
         )
@@ -668,7 +668,7 @@ fn replace_database_context(
     state: &Arc<AppState>,
     reg: &mut psf_guard_core::db_registry::DbRegistry,
     rename: DatabaseRename<'_>,
-    new_ctx: &Arc<crate::server::database_context::DatabaseContext>,
+    new_ctx: &Arc<crate::server::databases::database_context::DatabaseContext>,
 ) -> Result<(), AppError> {
     let DatabaseRename {
         registry_path,

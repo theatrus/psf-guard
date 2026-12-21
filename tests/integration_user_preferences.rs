@@ -699,7 +699,10 @@ async fn the_server_drops_removed_users_preferences_when_it_starts() {
     )
     .unwrap()
     .unwrap();
-    psf_guard::server::user_preferences::forget_removed_users(&auth, &database_registry_path);
+    psf_guard::server::settings::user_preferences::forget_removed_users(
+        &auth,
+        &database_registry_path,
+    );
     let loaded = UserPreferencesRegistry::load(&preferences_path).unwrap();
     assert!(loaded.get("ghost").is_none());
     assert!(loaded.get("viewer").is_some());

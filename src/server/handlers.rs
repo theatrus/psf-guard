@@ -1,4 +1,4 @@
-use crate::server::registry_edits::*;
+use crate::server::settings::registry_edits::*;
 use axum::{
     extract::{Extension, Path, Query, State},
     Json,
@@ -24,8 +24,8 @@ pub use sync_routes::{
 };
 
 use crate::server::api::*;
-use crate::server::database_context::DatabaseContext;
-use crate::server::extract::DbContext;
+use crate::server::databases::database_context::DatabaseContext;
+use crate::server::databases::extract::DbContext;
 use crate::server::state::AppState;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_catalog::api::*;
@@ -68,7 +68,7 @@ pub async fn get_server_info(
 
 pub async fn get_update_notice(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<ApiResponse<crate::server::update_notice::UpdateNoticeStatus>>, AppError> {
+) -> Result<Json<ApiResponse<crate::server::web::update_notice::UpdateNoticeStatus>>, AppError> {
     state.update_notices.refresh_in_background_if_stale();
     Ok(Json(ApiResponse::success(state.update_notices.snapshot())))
 }

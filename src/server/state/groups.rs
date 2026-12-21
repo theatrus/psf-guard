@@ -118,11 +118,11 @@ impl Access {
 #[derive(Default)]
 pub struct Installs {
     /// Seiza catalog installation.
-    pub catalogs: crate::server::catalog_install::CatalogInstallManager,
+    pub catalogs: crate::server::installs::catalog_install::CatalogInstallManager,
     /// The download of ONNX Runtime, the noise model or the sharpen model.
-    pub models: crate::server::noise_model::NoiseModelDownloads,
+    pub models: crate::server::installs::noise_model::NoiseModelDownloads,
     /// The offline sky map install.
-    pub sky_maps: crate::server::sky_map_admin::SkyMapInstalls,
+    pub sky_maps: crate::server::installs::sky_map_admin::SkyMapInstalls,
 }
 
 /// Transfers between databases, previewed before they apply.
@@ -214,7 +214,7 @@ pub struct Jobs {
     /// The cleanup of old run folders when a volume fills.
     pub wbpp_storage: psf_guard_stack_preview::wbpp_storage::Manager,
     /// The catalog jobs of this server, one per catalog of each kind.
-    pub catalogs: crate::server::catalog_jobs::CatalogJobRegistry,
+    pub catalogs: crate::server::databases::catalog_jobs::CatalogJobRegistry,
     /// Previews a person waits for, where the newest request wins.
     pub previews: crate::server::previews::Previews,
     /// What the storage passes keep between passes.

@@ -5,7 +5,7 @@ use crate::server::*;
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/comets", get(comets::search_comets))
+        .route("/comets", get(databases::comets::search_comets))
         .route(
             "/astrometry/capabilities",
             get(handlers::get_astrometry_capabilities),
@@ -20,22 +20,28 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/tools/noise-model/download",
-            post(noise_model::start_download),
+            post(installs::noise_model::start_download),
         )
         .route(
             "/tools/noise-model/download/stop",
-            post(noise_model::stop_download),
+            post(installs::noise_model::stop_download),
         )
-        .route("/sky-maps", get(sky_map_admin::get_view))
-        .route("/sky-maps/install", post(sky_map_admin::start_install))
-        .route("/sky-maps/install/stop", post(sky_map_admin::stop_install))
+        .route("/sky-maps", get(installs::sky_map_admin::get_view))
+        .route(
+            "/sky-maps/install",
+            post(installs::sky_map_admin::start_install),
+        )
+        .route(
+            "/sky-maps/install/stop",
+            post(installs::sky_map_admin::stop_install),
+        )
         .route(
             "/sky-maps/installed/{folder}",
-            delete(sky_map_admin::remove_map),
+            delete(installs::sky_map_admin::remove_map),
         )
         .route(
             "/sky-maps/installed/{folder}/move",
-            post(sky_map_admin::move_map),
+            post(installs::sky_map_admin::move_map),
         )
         .route(
             "/astrometry/catalogs/validate",
@@ -56,9 +62,12 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         // The catalog and model files, for a linked PSF Studio: read in
         // place on this computer, downloaded on another.
-        .route("/astrometry/catalogs/files", get(catalog_files::list))
+        .route(
+            "/astrometry/catalogs/files",
+            get(installs::catalog_files::list),
+        )
         .route(
             "/astrometry/catalogs/files/{*key}",
-            get(catalog_files::download),
+            get(installs::catalog_files::download),
         )
 }

@@ -54,9 +54,9 @@ pub async fn update_calibrated_copies(
     if let Some(value) = request.scan_calibrated {
         values.insert("scan_calibrated_copies".into(), Some(value));
     }
-    crate::server::processing_settings::save(
+    crate::server::settings::processing_settings::save(
         &state,
-        crate::server::processing_settings::UpdateProcessing {
+        crate::server::settings::processing_settings::UpdateProcessing {
             database_id: Some(ctx.id.clone()),
             values,
         },

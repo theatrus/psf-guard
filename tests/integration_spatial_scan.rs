@@ -81,7 +81,7 @@ fn seed_target_with_images(conn: &Connection, n: usize) {
 /// leak between tests.
 fn create_test_app(conn: Connection, cache_dir: &std::path::Path) -> (Router, Arc<AppState>) {
     use axum::routing::{get, post};
-    use psf_guard::server::database_context::DatabaseContext;
+    use psf_guard::server::databases::database_context::DatabaseContext;
     use psf_guard::server::handlers;
 
     let state = Arc::new(AppState::new_for_test(conn));

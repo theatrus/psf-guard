@@ -339,9 +339,9 @@ routinely, so it runs only when a person clicks.
 
 `psf-guard worker --tray` runs the desktop app's worker: a second process of
 the app's binary, a Tauri app with a tray icon and no window
-(`src/worker_tray.rs`), so the worker keeps running when the app's window
+(`src/desktop/worker_tray.rs`), so the worker keeps running when the app's window
 closes. On macOS it is an accessory app, with no Dock icon. It reuses the
-app's Tauri context (`tauri_main::context`), which embeds the frontend once,
+app's Tauri context (`desktop::app::context`), which embeds the frontend once,
 and registers no plugins.
 
 - **Settings.** `WorkerSettings` (`worker/settings.rs`) is the
@@ -374,7 +374,7 @@ and registers no plugins.
   main app registers `tauri-plugin-single-instance` first, so a launch while
   its window is open brings that window forward and exits. It loads the
   registry and starts the desktop server in `setup`, after that check.
-- **Desktop app.** `src/desktop_worker.rs` has the commands behind
+- **Desktop app.** `src/desktop/worker.rs` has the commands behind
   **Settings › Performance › Workers › Worker on this computer**. They read and save settings,
   start the tray process, and pause, resume and stop it through the control port.
 - **Windows service** (`worker/service.rs`). Service startup uses

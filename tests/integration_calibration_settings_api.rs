@@ -15,7 +15,7 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::server::{
     auth::{self, ServerAuth},
-    database_context::DatabaseContext,
+    databases::database_context::DatabaseContext,
     state::AppState,
 };
 use psf_guard_core::{
@@ -126,7 +126,7 @@ fn server() -> Server {
         "rig".into(),
         "Observatory".into(),
         database.display().to_string(),
-        psf_guard::server::database_context::DatabaseFolders::images(vec![root
+        psf_guard::server::databases::database_context::DatabaseFolders::images(vec![root
             .display()
             .to_string()]),
         root.join("cache"),

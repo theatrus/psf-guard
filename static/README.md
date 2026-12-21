@@ -323,7 +323,7 @@ To generate another type:
    `#[cfg_attr(feature = "ts", derive(ts_rs::TS))]`: the crate derives the
    types only with its `ts` feature, which PSF Guard turns on and PSF Studio
    does not.
-2. List the types in `src/server/api_types.rs`, in the file for their part
+2. List the types in `src/server/tests/api_types.rs`, in the file for their part
    of the API. A generated file imports the types it uses from the others.
 3. Delete the hand-written type. `src/api/types.ts` re-exports each
    generated file.

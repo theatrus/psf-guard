@@ -19,7 +19,7 @@ fn main() {
         }
     } else {
         // No arguments - run GUI mode
-        psf_guard::tauri_main::main();
+        psf_guard::desktop::app::main();
     }
 }
 

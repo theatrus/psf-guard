@@ -29,7 +29,7 @@ use psf_guard_workers::remote_work::protocol::{
     TaskKind, DIGEST_HEADER, FRAMES_HEADER, LEASE_HEADER, PROTOCOL_VERSION,
 };
 
-use crate::server::registry_edits::require_database_management_allowed;
+use crate::server::settings::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;

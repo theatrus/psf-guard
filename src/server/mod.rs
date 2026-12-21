@@ -1,72 +1,22 @@
 pub mod api;
-#[cfg(test)]
-mod api_types;
 pub mod astrobin_export;
 pub mod auth;
 pub mod backup_job;
-pub mod catalog_files;
-pub mod catalog_install;
-pub mod catalog_jobs;
-pub mod catalog_refresh;
-pub mod comets;
-pub mod database_context;
-mod director_host;
-#[cfg(test)]
-mod director_tests;
-pub mod embedded_static;
+pub mod databases;
 pub mod export_job;
-pub mod export_settings;
-pub mod exposure_groups;
-pub mod extract;
-#[cfg(test)]
-mod flat_history_tests;
-#[cfg(test)]
-mod flat_measure_tests;
 pub mod handlers;
-pub mod imported_copies;
+pub mod hosts;
+pub mod installs;
 pub mod jobs;
-pub(crate) mod listener;
 pub mod mcp;
-pub mod mosaic_scope;
-pub mod noise_model;
-#[cfg(test)]
-mod organization_http_tests;
-pub mod page_build;
-#[cfg(test)]
-mod pixel_window;
-#[cfg(test)]
-mod preview_pregeneration_tests;
 pub mod previews;
-pub mod processing_settings;
-pub mod processing_setups;
-#[cfg(test)]
-mod quality_scans_tests;
-pub mod registry_edits;
-pub mod renamed_lights;
 mod routes;
-#[cfg(test)]
-mod schedule;
-#[cfg(test)]
-mod scheduler_http_tests;
-pub mod scoring_defaults;
-pub mod sky_map_admin;
-mod stack_host;
-pub mod stack_settings;
-pub mod star_detection_settings;
+pub mod settings;
 pub mod state;
-pub mod static_file_service;
-pub mod storage_settings;
 #[cfg(test)]
-mod studio_documents_tests;
-#[cfg(test)]
-mod studio_home_tests;
-pub mod sync_deletions;
-pub mod sync_sequence;
-#[cfg(test)]
-mod ts_sync_tests;
-pub mod update_notice;
+mod tests;
 pub mod user_admin;
-pub mod user_preferences;
+pub mod web;
 pub mod workers;
 
 use axum::{
@@ -79,9 +29,9 @@ use std::sync::Arc;
 use tower::ServiceBuilder;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
-use crate::server::embedded_static::serve_embedded_file;
-use crate::server::page_build::PageBuild;
-use crate::server::static_file_service::StaticFileService;
+use crate::server::web::embedded_static::serve_embedded_file;
+use crate::server::web::page_build::PageBuild;
+use crate::server::web::static_file_service::StaticFileService;
 
 use crate::server::state::AppState;
 use psf_guard_catalog::image_previews::PregenerationConfig;
@@ -168,8 +118,8 @@ fn apply_registry_settings(registry: &psf_guard_core::db_registry::DbRegistry) {
     psf_guard_core::scoring_defaults::configure(registry.scoring.as_ref());
     psf_guard_quality::star_detection::configure(registry.star_detection.as_ref());
     psf_guard_stack_preview::cache_budget::configure(registry.storage.as_ref());
-    noise_model::configure(registry.noise_model.as_ref());
-    sky_map_admin::configure(registry.sky_maps.as_ref());
+    installs::noise_model::configure(registry.noise_model.as_ref());
+    installs::sky_map_admin::configure(registry.sky_maps.as_ref());
     psf_guard_core::alert_settings::configure(registry.alerts.as_ref());
 }
 
@@ -267,7 +217,7 @@ pub fn api_router(state: Arc<AppState>) -> Router {
 async fn run_server_internal(
     config: ServerConfig,
     shutdown_rx: Option<oneshot::Receiver<()>>,
-    listener: Option<listener::SharedTcpListener>,
+    listener: Option<web::listener::SharedTcpListener>,
     ready: Option<oneshot::Sender<()>>,
 ) -> anyhow::Result<()> {
     let anonymous_access_trusted =
@@ -384,7 +334,7 @@ async fn run_server_internal(
             ));
             state.access.set_server_auth(config.auth.clone());
             if let (Some(auth), Some(registry_path)) = (&config.auth, &config.registry_path) {
-                user_preferences::forget_removed_users(auth, registry_path);
+                settings::user_preferences::forget_removed_users(auth, registry_path);
             }
             state.access.set_anonymous_trusted(anonymous_access_trusted);
             state.set_worker_policy(config.worker_policy);
@@ -625,7 +575,7 @@ async fn run_server_internal(
             .fallback_service(static_service)
             .layer(axum::middleware::from_fn_with_state(
                 page,
-                page_build::stamp,
+                web::page_build::stamp,
             ))
             .layer(
                 ServiceBuilder::new()
@@ -641,7 +591,7 @@ async fn run_server_internal(
             .fallback(serve_embedded_file)
             .layer(axum::middleware::from_fn_with_state(
                 Arc::new(PageBuild::Embedded),
-                page_build::stamp,
+                web::page_build::stamp,
             ))
             .layer(
                 ServiceBuilder::new()
@@ -653,7 +603,7 @@ async fn run_server_internal(
     // Create listener
     let listener = match listener {
         Some(listener) => listener,
-        None => listener::SharedTcpListener::new(
+        None => web::listener::SharedTcpListener::new(
             tokio::net::TcpListener::bind(format!("{}:{}", config.host, config.port)).await?,
         )?,
     };
@@ -754,7 +704,7 @@ pub async fn run_server_with_shutdown(
 pub(crate) async fn run_server_on_listener(
     config: ServerConfig,
     shutdown_rx: oneshot::Receiver<()>,
-    listener: listener::SharedTcpListener,
+    listener: web::listener::SharedTcpListener,
     ready: oneshot::Sender<()>,
 ) -> anyhow::Result<()> {
     run_server_internal(config, Some(shutdown_rx), Some(listener), Some(ready)).await

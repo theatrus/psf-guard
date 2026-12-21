@@ -847,7 +847,7 @@ mod platform {
     /// Worker\logs`: a service has no console.
     fn init_logging() {
         use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
-        let file = crate::desktop_log::worker_file_appender(&data().join("logs"))
+        let file = crate::desktop::log::worker_file_appender(&data().join("logs"))
             .ok()
             .map(|appender| {
                 tracing_subscriber::fmt::layer()

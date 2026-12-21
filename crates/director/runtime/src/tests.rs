@@ -348,10 +348,8 @@ async fn shared_golden_vectors_are_identical_over_the_protocol() {
 
 #[tokio::test]
 async fn rig_scope_cannot_be_changed_after_handshake() {
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../core/tests/fixtures/decisions.json"
-    ))
-    .unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../core/tests/fixtures/decisions.json")).unwrap();
     let mut request = fixture["base"].clone();
     request["assignment"]["rig_id"] = json!("another-rig");
     let (mut client, server) = duplex(MAX_FRAME_BYTES);

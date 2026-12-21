@@ -29,10 +29,10 @@ pub async fn start_quality_backfill_route(
         started,
         progress: psf_guard_catalog::quality_backfill::snapshot(&ctx.jobs.quality_backfill),
         analyze_new_frames: ctx.settings.analyze_new_frames.is_on(),
-        paused: state
-            .jobs
-            .catalogs
-            .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx),
+        paused: state.jobs.catalogs.paused(
+            crate::server::databases::catalog_jobs::PausableJob::Quality,
+            &ctx,
+        ),
     })))
 }
 
@@ -49,9 +49,9 @@ pub async fn update_analyze_new_frames(
     ctx: DbContext,
     Json(request): Json<AnalyzeNewFramesRequest>,
 ) -> Result<Json<ApiResponse<QualityBackfillStatusResponse>>, AppError> {
-    crate::server::processing_settings::save(
+    crate::server::settings::processing_settings::save(
         &state,
-        crate::server::processing_settings::UpdateProcessing {
+        crate::server::settings::processing_settings::UpdateProcessing {
             database_id: Some(ctx.id.clone()),
             values: [("analyze_new_frames".into(), Some(request.enabled))].into(),
         },
@@ -70,9 +70,9 @@ pub async fn get_quality_backfill_progress(
         started: progress.running,
         progress,
         analyze_new_frames: ctx.settings.analyze_new_frames.is_on(),
-        paused: state
-            .jobs
-            .catalogs
-            .paused(crate::server::catalog_jobs::PausableJob::Quality, &ctx),
+        paused: state.jobs.catalogs.paused(
+            crate::server::databases::catalog_jobs::PausableJob::Quality,
+            &ctx,
+        ),
     })))
 }

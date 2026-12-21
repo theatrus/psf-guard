@@ -7,7 +7,7 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{exposure_groups, state::AppState};
+use psf_guard::server::{databases::exposure_groups, state::AppState};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;

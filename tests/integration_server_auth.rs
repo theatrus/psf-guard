@@ -11,7 +11,8 @@ use axum::{
 use http_body_util::BodyExt;
 use psf_guard::server::{
     auth::{self, ServerAuth},
-    exposure_groups, handlers,
+    databases::exposure_groups,
+    handlers,
     state::AppState,
     user_admin,
 };

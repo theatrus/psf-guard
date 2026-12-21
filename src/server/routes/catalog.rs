@@ -29,10 +29,16 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/organization/destinations",
             get(psf_guard_catalog::organization::destinations),
         )
-        .route("/plugin-history", get(sync_sequence::history))
-        .route("/jobs/paused", get(catalog_jobs::get_paused))
-        .route("/jobs/{job}/pause", post(catalog_jobs::post_pause))
-        .route("/jobs/{job}/resume", post(catalog_jobs::post_resume))
+        .route("/plugin-history", get(databases::sync_sequence::history))
+        .route("/jobs/paused", get(databases::catalog_jobs::get_paused))
+        .route(
+            "/jobs/{job}/pause",
+            post(databases::catalog_jobs::post_pause),
+        )
+        .route(
+            "/jobs/{job}/resume",
+            post(databases::catalog_jobs::post_resume),
+        )
         .route(
             "/guids",
             get(psf_guard_catalog::routes::projects::missing_guids_route),
@@ -41,8 +47,14 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/guids/fill",
             post(psf_guard_catalog::routes::projects::fill_guids_route),
         )
-        .route("/renamed-lights", get(renamed_lights::report))
-        .route("/renamed-lights/merge", post(renamed_lights::merge))
-        .route("/imported-copies", get(imported_copies::report))
-        .route("/imported-copies/merge", post(imported_copies::merge))
+        .route("/renamed-lights", get(databases::renamed_lights::report))
+        .route(
+            "/renamed-lights/merge",
+            post(databases::renamed_lights::merge),
+        )
+        .route("/imported-copies", get(databases::imported_copies::report))
+        .route(
+            "/imported-copies/merge",
+            post(databases::imported_copies::merge),
+        )
 }

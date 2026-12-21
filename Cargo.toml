@@ -181,7 +181,7 @@ http-body-util = "0.1"
 tower-http = { version = "0.7", features = ["fs", "trace", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# The desktop app's daily log file; see `desktop_log`.
+# The desktop app's daily log file; see `desktop::log`.
 tracing-appender = "0.2.5"
 # Embed static files into binary
 include_dir = "0.7"

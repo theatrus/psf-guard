@@ -1,0 +1,15 @@
+//! Tests that run the server through its routes and its own state.
+
+mod api_types;
+mod director_tests;
+mod flat_history_tests;
+mod flat_measure_tests;
+mod organization_http_tests;
+mod pixel_window;
+mod preview_pregeneration_tests;
+mod quality_scans_tests;
+mod schedule;
+mod scheduler_http_tests;
+mod studio_documents_tests;
+mod studio_home_tests;
+mod ts_sync_tests;

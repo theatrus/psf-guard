@@ -116,7 +116,7 @@ pub fn run(launch: WorkerLaunch) -> Result<()> {
 /// `settings`. Desktop app builds only.
 #[cfg(feature = "tauri")]
 pub fn run_tray(settings: PathBuf) -> Result<()> {
-    crate::worker_tray::run(settings)
+    crate::desktop::worker_tray::run(settings)
 }
 
 #[cfg(not(feature = "tauri"))]

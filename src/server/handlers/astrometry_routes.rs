@@ -39,7 +39,10 @@ pub async fn validate_astrometry_catalogs(
 /// Report the current background Seiza catalog installation.
 pub async fn get_astrometry_catalog_install(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<ApiResponse<crate::server::catalog_install::CatalogInstallStatus>>, AppError> {
+) -> Result<
+    Json<ApiResponse<crate::server::installs::catalog_install::CatalogInstallStatus>>,
+    AppError,
+> {
     Ok(Json(ApiResponse::success(state.installs.catalogs.status())))
 }
 
@@ -49,9 +52,12 @@ pub async fn get_astrometry_catalog_install(
 /// request returns.
 pub async fn start_astrometry_catalog_install(
     State(state): State<Arc<AppState>>,
-    Json(request): Json<crate::server::catalog_install::CatalogInstallRequest>,
-) -> Result<Json<ApiResponse<crate::server::catalog_install::CatalogInstallStatus>>, AppError> {
-    use crate::server::catalog_install::{gaia_dr4_cells, CatalogInstallPreset};
+    Json(request): Json<crate::server::installs::catalog_install::CatalogInstallRequest>,
+) -> Result<
+    Json<ApiResponse<crate::server::installs::catalog_install::CatalogInstallStatus>>,
+    AppError,
+> {
+    use crate::server::installs::catalog_install::{gaia_dr4_cells, CatalogInstallPreset};
     let output_dir = state.astrometry.catalog_install_dir();
     // Checked before the job starts, so a bad request is refused at once.
     let cells = match request.preset {
@@ -98,13 +104,13 @@ pub(super) const GAIA_DR4_OFFER_TIMEOUT: std::time::Duration = std::time::Durati
 pub async fn check_gaia_dr4_offer(
     State(state): State<Arc<AppState>>,
     Json(request): Json<GaiaDr4OfferRequest>,
-) -> Result<Json<ApiResponse<crate::server::catalog_install::GaiaDr4Offer>>, AppError> {
-    let cells = crate::server::catalog_install::gaia_dr4_cells(&request.cells)
+) -> Result<Json<ApiResponse<crate::server::installs::catalog_install::GaiaDr4Offer>>, AppError> {
+    let cells = crate::server::installs::catalog_install::gaia_dr4_cells(&request.cells)
         .map_err(AppError::BadRequest)?;
     let folder = state.astrometry.catalog_install_dir();
     let offer = tokio::time::timeout(
         GAIA_DR4_OFFER_TIMEOUT,
-        crate::server::catalog_install::gaia_dr4_offer(cells, &folder),
+        crate::server::installs::catalog_install::gaia_dr4_offer(cells, &folder),
     )
     .await
     .map_err(|_| {

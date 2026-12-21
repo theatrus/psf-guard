@@ -211,7 +211,7 @@ share a TypeScript name.
 The planner's types are generated like the rest: the `director-*` crates
 and `ts-planner` derive `ts_rs::TS` behind a `ts` feature, each planner
 route module lists the types it sends and reads, and
-`src/server/api_types.rs` writes them to `planner.ts`, `collaboration.ts`,
+`src/server/tests/api_types.rs` writes them to `planner.ts`, `collaboration.ts`,
 `nightPlans.ts`, `alerts.ts`, `backups.ts` and `weather.ts`. A test fails
 when a generated type uses a type that no file declares. No API type is
 written by hand any more.

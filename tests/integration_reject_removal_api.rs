@@ -10,7 +10,7 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use psf_guard::server::{database_context::DatabaseContext, state::AppState};
+use psf_guard::server::{databases::database_context::DatabaseContext, state::AppState};
 use psf_guard_catalog::reject_removal;
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -52,7 +52,7 @@ fn server() -> Server {
         "rig".into(),
         "Rig".into(),
         database.display().to_string(),
-        psf_guard::server::database_context::DatabaseFolders::images(vec![root
+        psf_guard::server::databases::database_context::DatabaseFolders::images(vec![root
             .join("images")
             .display()
             .to_string()]),

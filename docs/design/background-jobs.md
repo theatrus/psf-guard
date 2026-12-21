@@ -268,7 +268,7 @@ Then:
 A person can pause the long automatic jobs of one database from their
 header row: the quality analysis (with the scans of new frames it runs),
 preview pre-generation, flat measuring and reading frame sites. They are
-listed in `PausableJob` (`src/server/catalog_jobs.rs`).
+listed in `PausableJob` (`src/server/databases/catalog_jobs.rs`).
 
 - `CatalogJob::pause` marks the job paused and requests the running item's
   stop. The item puts what it had left back in its queue, so nothing is

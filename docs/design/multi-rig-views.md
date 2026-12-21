@@ -52,7 +52,7 @@ Terms:
 - **Precedent.** `mosaic=1` widens scope without dropping `db`. It groups
   Images by panel (`groupImagesByPanel` in `utils/imageGrouping.ts`), lists
   Sequence across panels (`MosaicSequence.tsx`), and keeps grading,
-  calibration and stacking per panel (`src/server/mosaic_scope.rs`).
+  calibration and stacking per panel (`src/server/databases/mosaic_scope.rs`).
 
 | View | Across databases today |
 |---|---|

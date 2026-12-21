@@ -14,7 +14,7 @@
 //!
 //! See `docs/BACKUPS.md` and `src/backup/`.
 
-use crate::server::registry_edits::require_database_management_allowed;
+use crate::server::settings::registry_edits::require_database_management_allowed;
 use crate::server::state::AppState;
 use anyhow::Context;
 use axum::{
