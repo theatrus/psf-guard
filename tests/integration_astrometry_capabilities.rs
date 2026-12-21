@@ -7,8 +7,8 @@ use axum::http::{Request, StatusCode};
 use axum::routing::{get, post};
 use axum::Router;
 use http_body_util::BodyExt;
+use psf_guard_installs::star_catalogs;
 use psf_guard_quality::astrometry::{AstrometryConfig, AstrometryResourceStatus};
-use psf_guard_server::handlers;
 use psf_guard_server::state::AppState;
 use seiza::objects::{ObjectCatalog, ObjectKind, ObjectMetadata, SkyObject};
 use serde_json::Value;
@@ -92,16 +92,16 @@ fn build_app(state: Arc<AppState>) -> Router {
     Router::new()
         .route(
             "/api/astrometry/capabilities",
-            get(handlers::get_astrometry_capabilities),
+            get(star_catalogs::get_astrometry_capabilities::<AppState>),
         )
         .route(
             "/api/astrometry/catalogs/validate",
-            post(handlers::validate_astrometry_catalogs),
+            post(star_catalogs::validate_astrometry_catalogs::<AppState>),
         )
         .route(
             "/api/astrometry/catalogs/install",
-            get(handlers::get_astrometry_catalog_install)
-                .post(handlers::start_astrometry_catalog_install),
+            get(star_catalogs::get_astrometry_catalog_install::<AppState>)
+                .post(star_catalogs::start_astrometry_catalog_install::<AppState>),
         )
         .with_state(state)
 }

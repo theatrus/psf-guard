@@ -18,6 +18,11 @@ pub trait PlanningLinks: Send + Sync + 'static {
     fn reported_image_guids(&self)
         -> impl Future<Output = Result<BTreeSet<String>, String>> + Send;
 
+    /// The GUIDs, lower case, of the projects a plan links.
+    fn planned_project_guids(
+        &self,
+    ) -> impl Future<Output = Result<BTreeSet<String>, String>> + Send;
+
     /// The plan that links project `project` of catalog `catalog_id`.
     fn linked_plan(
         &self,

@@ -9,6 +9,7 @@
 //! `StackCatalog`. The server supplies what the jobs need through
 //! [`host::CatalogHost`].
 
+pub mod alert_settings;
 pub mod alerts;
 pub mod api;
 pub mod autoimport;

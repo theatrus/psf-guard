@@ -16,9 +16,9 @@ use std::sync::Arc;
 use axum::{extract::State, Json};
 use serde::Serialize;
 
-use crate::databases::database_context::DatabaseContext;
-use crate::databases::extract::DbContext;
-use crate::state::AppState;
+use crate::host::CatalogHost;
+use crate::organized::{OrganizedCatalog, RouteCatalog};
+use crate::planning::PlanningLinks;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_frames::commands::reject_removal::RemovedFrame;
@@ -49,17 +49,16 @@ fn failed(error: impl std::fmt::Display) -> AppError {
 }
 
 /// Frames a collaboration report names: none without Director.
-async fn protected(state: &AppState) -> Result<BTreeSet<String>, AppError> {
-    match state.director.clone() {
-        Some(service) => service.reported_image_guids().await.map_err(|error| {
-            AppError::InternalError(format!("reading collaboration reports: {error}"))
-        }),
-        None => Ok(BTreeSet::new()),
-    }
+async fn protected<H: PlanningLinks>(state: &H) -> Result<BTreeSet<String>, AppError> {
+    state
+        .reported_image_guids()
+        .await
+        .map_err(|error| AppError::InternalError(format!("reading collaboration reports: {error}")))
 }
 
-fn missing_folders(ctx: &DatabaseContext) -> Vec<String> {
-    ctx.image_dirs
+fn missing_folders(ctx: &dyn OrganizedCatalog) -> Vec<String> {
+    ctx.catalog()
+        .image_dirs
         .iter()
         .filter(|dir| !std::path::Path::new(dir).is_dir())
         .cloned()
@@ -68,30 +67,30 @@ fn missing_folders(ctx: &DatabaseContext) -> Vec<String> {
 
 /// Look for files in the database's folders. A merge asks for a tree no
 /// older than a refresh's interval; a check takes the one there is.
-fn finder(ctx: &DatabaseContext, fresh: bool) -> anyhow::Result<FileFinder> {
-    let cached = ctx.files.directory_tree_cache.read().unwrap().clone();
+fn finder(ctx: &dyn OrganizedCatalog, fresh: bool) -> anyhow::Result<FileFinder> {
+    let cached = ctx.files().directory_tree_cache.read().unwrap().clone();
     let tree = match cached {
         Some(tree) if !fresh => tree,
-        _ => psf_guard_catalog::refresh::refresh_directory_tree_if_needed(ctx)?,
+        _ => crate::refresh::refresh_directory_tree_if_needed(ctx)?,
     };
     Ok(FileFinder::in_folders(
         Some(tree),
-        ctx.image_dir_paths.clone(),
+        ctx.catalog().image_dir_paths.clone(),
         None,
     ))
 }
 
 /// `GET /api/db/{db_id}/renamed-lights` — lights catalogued twice because
 /// their file was renamed. Read only.
-pub async fn report(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn report<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<RenamedLightsReport>>, AppError> {
-    let protected = protected(&state).await?;
+    let protected = protected(&*state).await?;
     let ctx = Arc::clone(&ctx.0);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<RenamedLightsReport> {
-        let writable = !ctx.catalog.is_read_only();
-        let missing_folders = missing_folders(&ctx);
+        let writable = !ctx.catalog().is_read_only();
+        let missing_folders = missing_folders(&*ctx);
         if !missing_folders.is_empty() {
             return Ok(RenamedLightsReport {
                 pairs: Vec::new(),
@@ -100,9 +99,9 @@ pub async fn report(
                 missing_folders,
             });
         }
-        let finder = finder(&ctx, false)?;
+        let finder = finder(&*ctx, false)?;
         let report = ctx
-            .catalog
+            .catalog()
             .read_blocking(|conn| renamed_lights::plan(conn, &finder, &protected))?;
         Ok(RenamedLightsReport {
             pairs: report.pairs,
@@ -120,29 +119,29 @@ pub async fn report(
 /// `POST /api/db/{db_id}/renamed-lights/merge` — copy the database beside
 /// itself, then fold each twin into its first light. Runs off the request
 /// path on its own connection.
-pub async fn merge(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn merge<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<RenamedLightsMerged>>, AppError> {
-    if let Some(dir) = missing_folders(&ctx).first() {
+    if let Some(dir) = missing_folders(&*ctx).first() {
         return Err(AppError::BadRequest(format!(
             "image folder {dir} is missing; a light whose file is there would look renamed. \
              Connect it, or remove it from the database, first."
         )));
     }
-    let protected = protected(&state).await?;
+    let protected = protected(&*state).await?;
     let ctx = Arc::clone(&ctx.0);
     let merged = tokio::task::spawn_blocking(move || -> anyhow::Result<RenamedLightsMerged> {
-        let finder = finder(&ctx, true)?;
+        let finder = finder(&*ctx, true)?;
         let repaired = {
             let _guard = ctx
-                .organization_mutex
+                .organization_lock()
                 .lock()
                 .map_err(|_| anyhow::anyhow!("the catalog's organization lock is poisoned"))?;
-            ctx.catalog.write_blocking(|conn| {
+            ctx.catalog().write_blocking(|conn| {
                 renamed_lights::repair_on(
                     conn,
-                    std::path::Path::new(&ctx.database_path),
+                    std::path::Path::new(&ctx.catalog().database_path),
                     &finder,
                     &protected,
                 )
@@ -161,7 +160,7 @@ pub async fn merge(
             })
             .collect();
         if !removed.is_empty() {
-            psf_guard_catalog::reject_removal::after_change(&*ctx, &removed);
+            crate::reject_removal::after_change(&*ctx, &removed);
         }
         Ok(RenamedLightsMerged {
             merged: repaired.outcome.merged,

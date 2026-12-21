@@ -15,18 +15,14 @@ use psf_guard_api::response::ApiResponse;
 use psf_guard_catalog::api::*;
 use psf_stacking::db::Database;
 
-mod astrometry_routes;
 mod calibration_routes;
 mod database_routes;
 mod quality_backfill_routes;
 
-pub use astrometry_routes::*;
 pub use calibration_routes::*;
 pub use database_routes::*;
 use psf_guard_api::error::AppError;
 pub use quality_backfill_routes::*;
-
-pub mod alert_routes;
 
 pub async fn get_server_info(
     State(state): State<Arc<AppState>>,

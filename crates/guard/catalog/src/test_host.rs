@@ -291,6 +291,9 @@ impl crate::planning::PlanningLinks for TestHost {
     async fn reported_image_guids(&self) -> Result<std::collections::BTreeSet<String>, String> {
         Ok(Default::default())
     }
+    async fn planned_project_guids(&self) -> Result<std::collections::BTreeSet<String>, String> {
+        Ok(Default::default())
+    }
     async fn linked_plan(
         &self,
         _: &DatabaseId,

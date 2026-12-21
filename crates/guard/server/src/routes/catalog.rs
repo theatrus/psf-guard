@@ -50,14 +50,20 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/guids/fill",
             post(psf_guard_catalog::routes::projects::fill_guids_route),
         )
-        .route("/renamed-lights", get(databases::renamed_lights::report))
+        .route(
+            "/renamed-lights",
+            get(psf_guard_catalog::routes::renamed_lights::report::<AppState>),
+        )
         .route(
             "/renamed-lights/merge",
-            post(databases::renamed_lights::merge),
+            post(psf_guard_catalog::routes::renamed_lights::merge::<AppState>),
         )
-        .route("/imported-copies", get(databases::imported_copies::report))
+        .route(
+            "/imported-copies",
+            get(psf_guard_catalog::routes::imported_copies::report::<AppState>),
+        )
         .route(
             "/imported-copies/merge",
-            post(databases::imported_copies::merge),
+            post(psf_guard_catalog::routes::imported_copies::merge::<AppState>),
         )
 }
