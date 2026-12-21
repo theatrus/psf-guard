@@ -253,7 +253,7 @@ async fn malformed_report_reply_acknowledges_nothing_and_replay_uses_same_snapsh
             let plan = prepare_import(
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/crates/director-interop/tests/fixtures/starfront-tonight.json"
+                    "/crates/director/interop/tests/fixtures/starfront-tonight.json"
                 )),
                 &source,
                 "2026-10-05",
@@ -324,7 +324,7 @@ async fn work_describes_rig_joins_and_requires_current_review_before_import() {
     commissioned(&state, rig).await;
     let mut wire: Value = serde_json::from_slice(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/crates/director-interop/tests/fixtures/starfront-tonight.json"
+        "/crates/director/interop/tests/fixtures/starfront-tonight.json"
     )))
     .unwrap();
     wire.as_object_mut().unwrap().remove("task");
@@ -1064,7 +1064,7 @@ async fn imported_from_coordinator() -> Imported {
     commissioned(&state, rig).await;
     let mut wire: Value = serde_json::from_slice(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/crates/director-interop/tests/fixtures/starfront-tonight.json"
+        "/crates/director/interop/tests/fixtures/starfront-tonight.json"
     )))
     .unwrap();
     wire.as_object_mut().unwrap().remove("task");

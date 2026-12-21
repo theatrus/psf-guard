@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that crates/psf-studio-scene depends on no window toolkit.
+# Checks that crates/shared/psf-studio-scene depends on no window toolkit.
 #
 # PSF Guard's server builds the crate and has no window to draw in, so the
 # crate must not depend on GPUI, a windowing crate, PSF Studio's canvas

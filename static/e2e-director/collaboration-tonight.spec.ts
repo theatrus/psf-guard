@@ -16,7 +16,7 @@ test('pull tonight, review and activate allowed work in the background', async (
   applyRealSchema(database);
   database.prepare(`INSERT INTO exposuretemplate (profileId,name,filtername,gain,offset,bin,readoutmode,twilightlevel,moonavoidanceenabled,moonavoidanceseparation,moonavoidancewidth,maximumhumidity,defaultexposure,moonrelaxscale,moonrelaxmaxaltitude,moonrelaxminaltitude,moondownenabled,ditherevery,minutesOffset,guid)
     VALUES ('profile','O 300','OIII',100,30,1,-1,0,1,60,7,0,300,0,5,-15,0,3,0,?)`).run(randomUUID());
-  const wire = JSON.parse(fs.readFileSync(path.join(root, 'crates/director-interop/tests/fixtures/starfront-tonight.json'), 'utf8'));
+  const wire = JSON.parse(fs.readFileSync(path.join(root, 'crates/director/interop/tests/fixtures/starfront-tonight.json'), 'utf8'));
   delete wire.task;
   const remote = createServer((req, res) => {
     req.resume();

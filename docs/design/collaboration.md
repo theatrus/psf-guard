@@ -388,7 +388,7 @@ contribution is a delivered receipt, not a local grade change or endless retry.
 
 ### Implemented reader
 
-[`psf-guard-director-interop`](../../crates/director-interop/src/lib.rs) supplies
+[`psf-guard-director-interop`](../../crates/director/interop/src/lib.rs) supplies
 the same AstroCollab decoder to PSF Guard (`director_interop`) and the Director
 runtime library (`interop`). Its `astrocollab` module reads health, hello
 profiles, project lists and nightly shares. It performs no HTTP, credential,

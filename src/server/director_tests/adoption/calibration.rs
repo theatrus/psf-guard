@@ -27,7 +27,7 @@ async fn calibration_keeps_completed_plan_recipes_and_round_trips_voids_without_
     .await;
     assert_eq!(status, StatusCode::OK, "{applied}");
     let program: Value = serde_json::from_str(include_str!(
-        "../../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let mut configuration = program["configuration"].clone();

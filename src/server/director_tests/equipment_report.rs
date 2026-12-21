@@ -29,7 +29,7 @@ async fn paired_native_reports_apply_automatically_and_preserve_work_permission(
     let token = paired["token"].as_str().unwrap();
     let client = paired["client_id"].as_str().unwrap();
     let mut program: psf_guard_director_core::program::Program = serde_json::from_str(
-        include_str!("../../../crates/director-core/tests/fixtures/execution-program.json"),
+        include_str!("../../../crates/director/core/tests/fixtures/execution-program.json"),
     )
     .unwrap();
     program.configuration.rig_id = rig.to_string();

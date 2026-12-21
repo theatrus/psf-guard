@@ -253,7 +253,7 @@ async fn check_in_stores_receipts_once_acknowledges_cursors_and_status_feeds_the
     // Once equipment is reported, saved receipts show up as pending credit and
     // check-in says whether the held program is current.
     let program: Value = serde_json::from_str(include_str!(
-        "../../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let mut configuration = program["configuration"].clone();

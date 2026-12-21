@@ -1,0 +1,104 @@
+[package]
+name = "psf-guard-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "What PSF Guard's server, command line and planner build on: catalogs, imports, grading, image analysis and astrometry"
+
+[dependencies]
+psf-guard-director-core = { path = "../../director/core", features = ["ts"] }
+psf-guard-director-meta = { path = "../../director/meta", features = ["ts"] }
+psf-guard-director-interop = { path = "../../director/interop" }
+clap = { version = "4", features = ["derive"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+# `float_roundtrip` makes float parsing correctly rounded. A workspace crate
+# turned it on in September 2026 and feature unification switched the whole
+# binary over; naming it here keeps that from flipping back with a dependency
+# change, since stored JSON and fresh input must parse alike.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+toml_edit = { version = "0.25", features = ["serde"] }
+anyhow = "1.0"
+thiserror = "2"
+argon2 = "0.6.0"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "v5"] }
+# A read-write lock that lets a waiting write in ahead of new reads.
+parking_lot = "0.12"
+regex = "1.12"
+# N.I.N.A. profile import. Already in the tree; read with DTDs refused.
+quick-xml = "0.42"
+# Scan rules: exclude and include patterns for import walks.
+globset = "0.4"
+url = "2"
+seiza.workspace = true
+seiza-fits.workspace = true
+seiza-image-io.workspace = true
+seiza-satellites = { workspace = true, features = ["serde", "ts"] }
+seiza-stacking.workspace = true
+# Color composition: palettes, LRGB, color calibration, star layers and the
+# compositor PSF Studio draws with.
+seiza-compose.workspace = true
+seiza-stretch.workspace = true
+# The Studio document model, image steps and frame reading, shared with
+# PSF Studio.
+psf-studio-core = { path = "../../shared/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
+# A Studio document and its tile store as a Seiza picture: the scene PSF
+# Studio draws and exports. Built here without Seiza's GPU compositor.
+psf-studio-scene = { path = "../../shared/psf-studio-scene", features = ["avif"] }
+# The calibration library, master builds and channel stacking, shared with
+# PSF Studio.
+psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }
+# XISF reading. Already in the tree through seiza-stacking, which decodes both
+# containers into the same `seiza_fits::FitsImage`.
+seiza-xisf.workspace = true
+seiza-stars.workspace = true
+sha2 = "0.11"
+base64 = "0.23"
+rayon = "1"
+image = "0.25"
+imageproc = "0.27"
+rand = "0.10"
+axum = { version = "0.8", features = ["multipart", "macros"] }
+psf-guard-api = { path = "../api" }
+psf-guard-quality = { path = "../quality" }
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+# HTTP clients for sync, downloads, and collaboration. Share reqwest 0.13
+# and its Rustls backend with Seiza and the desktop updater.
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "json",
+    "stream",
+    "rustls",
+    "gzip",
+] }
+# Reads a worker's upload one frame at a time.
+http-body-util = "0.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+humantime = "2.3"
+tempfile = "3.27"
+dirs = "7.0"
+dunce = "1"
+rpassword = "7.5.4"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+schemars = "1"
+ts-rs = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+psf-stacking = { path = "../../shared/psf-stacking", features = ["test-support"] }
+
+[features]
+# Helpers the server's tests use.
+test-support = []
+
+[build-dependencies]
+toml_edit = "0.25"

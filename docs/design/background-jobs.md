@@ -9,7 +9,7 @@ moment is a **job**. A job:
 
 1. has one runner per catalog, which merges the requests made while it
    waits or runs;
-2. runs at a [`Priority`](../../crates/psf-stacking/src/concurrency.rs) tier (below);
+2. runs at a [`Priority`](../../crates/shared/psf-stacking/src/concurrency.rs) tier (below);
 3. plans and leases its workers from the shared budgets;
 4. reports its progress on a status route, and shows as a row in the
    header's job line while it works.
@@ -69,8 +69,8 @@ more than a click gets.
 | A quiet moment | `AppState::interactive_quiet_for()`: how long no person's work has run, as automatic stack refreshes wait `RESUME_QUIET` (30 s) before they resume |
 | Holding a stop until a write commits | `state.shutdown.hold(what)` |
 | The job line | `GET /api/jobs` (`src/server/jobs.rs`) builds every row; `useHeaderActivity.ts` polls it and `activityItems.ts` maps each row to the header's item |
-| Work on a worker | `Workers::board` (`crates/workers/src/workers/`): a job submits a task and waits on its ticket on its own thread. This server's own worker claims tasks on one long-lived thread, `worker-this-server`, the one exception to one thread per job: it runs an external tool, such as rc-astro, or the noise model on leased threads, while the job's thread waits. See [Remote workers](remote-workers.md) |
-| A check a person asks one computer for | `crates/workers/src/workers/license.rs`: the POST returns at once, one runner thread per check, a row in the job line with no result, Stop, and a second start for the same computer joins the running check. A worker answers on its side connection, not through the board |
+| Work on a worker | `Workers::board` (`crates/guard/workers/src/workers/`): a job submits a task and waits on its ticket on its own thread. This server's own worker claims tasks on one long-lived thread, `worker-this-server`, the one exception to one thread per job: it runs an external tool, such as rc-astro, or the noise model on leased threads, while the job's thread waits. See [Remote workers](remote-workers.md) |
+| A check a person asks one computer for | `crates/guard/workers/src/workers/license.rs`: the POST returns at once, one runner thread per check, a row in the job line with no result, Stop, and a second start for the same computer joins the running check. A worker answers on its side connection, not through the board |
 
 ## The job line
 
@@ -177,8 +177,8 @@ paused, waits. Scan errors keep their own note above the list.
 ## A minimal job
 
 A job with one runner per catalog implements `CatalogWork`
-(`crates/core/src/job_line/catalog.rs`) and stores its jobs in a
-`CatalogJobs`. Modelled on `crates/calibration/src/flat_measure.rs`:
+(`crates/guard/core/src/job_line/catalog.rs`) and stores its jobs in a
+`CatalogJobs`. Modelled on `crates/guard/calibration/src/flat_measure.rs`:
 
 ```rust
 pub(crate) struct MyJob;
@@ -234,7 +234,7 @@ fn step(state: &AppState, job: &CatalogJob<MyJob>, frame: &Frame, priority: Prio
 ```
 
 A job for one catalog is keyed by the catalog's `CatalogKey`
-(`crates/core/src/catalog.rs`, `DatabaseContext::key`): the normalized
+(`crates/guard/core/src/catalog.rs`, `DatabaseContext::key`): the normalized
 path of its database file. Every context on the file then shares the job
 and its pause, and `run` receives the key as the `&str` the registry
 stores; `CatalogKey::from_registry` turns it back into a key. Alerts and
@@ -415,7 +415,7 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
   need computing, so the start route only checks that the target exists
   and returns at once.
 - Calibration grading also waits on `CatalogJobs` for remote uploads to
-  pause ([`Settling`](../../crates/core/src/job_line/catalog.rs)) before its
+  pause ([`Settling`](../../crates/guard/core/src/job_line/catalog.rs)) before its
   pass, and counts as busy meanwhile, so flat measuring waits for it.
 - The scan of newly arrived frames (`quality_arrival.rs`) is one job per
   database: arrivals settle for two minutes, then the job queues the

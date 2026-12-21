@@ -111,9 +111,9 @@ Decided on 2026-12-09:
 | Part | Contents |
 |---|---|
 | `seiza-compose`, in Seiza | The description of a picture, its CPU render and its GPU render. Studio has no renderer of its own. |
-| `crates/psf-studio-core` | What PSF Guard and PSF Studio share: the document model, image steps, frame reading, tile stores, preparing a store, the processing tools and the downloads. |
-| `crates/psf-studio-scene` | A document and its tile store as a Seiza picture. It depends on no window toolkit. |
-| `crates/psf-stacking` | Calibration and stacking, for PSF Guard's builds and Studio's stacking workspaces. |
+| `crates/shared/psf-studio-core` | What PSF Guard and PSF Studio share: the document model, image steps, frame reading, tile stores, preparing a store, the processing tools and the downloads. |
+| `crates/shared/psf-studio-scene` | A document and its tile store as a Seiza picture. It depends on no window toolkit. |
+| `crates/shared/psf-stacking` | Calibration and stacking, for PSF Guard's builds and Studio's stacking workspaces. |
 | `studio/app` | The GPUI application, program `psf-studio`. |
 | `studio/render` | The canvas: tiles, panes and the present pass. |
 | `studio/color` | ICC profiles, built with Little CMS. |
@@ -126,7 +126,7 @@ Seiza draws the picture. `seiza-compose` holds
 the description of a picture (`Picture`: layers reading inputs through
 transfers, masks, heals and Finish steps), its tiled CPU render, and its
 GPU render with the shaders. PSF Studio keeps its own view of a document
-(`crates/psf-studio-scene/src/canvas.rs`): layers that name a band and a stretch the
+(`crates/shared/psf-studio-scene/src/canvas.rs`): layers that name a band and a stretch the
 document resolves later. Once each band's stretch is known, Studio turns
 that view into a Seiza `Picture`, with each stretch as a Seiza transfer.
 The canvas (`studio/render`) chooses and uploads tiles, draws each pane
@@ -134,7 +134,7 @@ with Seiza's `GpuCompositor`, and applies the display transform as it
 presents. An export and the parity report render the same `Picture` with
 Seiza's CPU render. Studio has no shaders or CPU render of its own.
 
-**One piece of code builds the picture.** `crates/psf-studio-scene` holds
+**One piece of code builds the picture.** `crates/shared/psf-studio-scene` holds
 what turns a document and its tile store into a Seiza `Picture`. PSF
 Studio's workspace and PSF Guard's workspace both build the crate, so PSF
 Guard's server can render a Studio picture with the code PSF Studio's
@@ -195,7 +195,7 @@ out and does not install it.
 
 ## The document
 
-A document is versioned JSON (`crates/psf-studio-core/src/studio/document.rs`).
+A document is versioned JSON (`crates/shared/psf-studio-core/src/studio/document.rs`).
 It has six stages in a fixed order, and each stage holds an ordered list of
 steps:
 
@@ -314,7 +314,7 @@ stay out of PSF Guard's settings.
 `seiza_compose::curve::ToneCurve` draws
 it; the step's settings are the curve as Seiza serializes it (`shadows`,
 `darks`, `lights`, `highlights`, `splits`, `points`, `channels`), read and
-written by `crates/psf-studio-scene/src/tone_curve_step.rs`.
+written by `crates/shared/psf-studio-scene/src/tone_curve_step.rs`.
 
 - **Regions:** Shadows, Darks, Lights and Highlights, each from -1 to 1,
   bend the curve within one part of the range, and three splits set where
@@ -354,7 +354,7 @@ panels. Seiza's
 `seiza_compose::grade` does the work on the CPU and the GPU; Studio keeps
 each control as one number in the step's settings, keyed by group and
 name (`green_hue`, `shadows_saturation`, `blending`), in
-`crates/psf-studio-scene/src/color_steps.rs`.
+`crates/shared/psf-studio-scene/src/color_steps.rs`.
 
 - **Color mixer:** Hue, Saturation and Luminance, each from -1 to 1, for
   red, orange, yellow, green, aqua, blue, purple and magenta. A color
@@ -382,7 +382,7 @@ detail. Seiza's `seiza_compose::multiscale` does the work on the CPU and
 the GPU as one operator; Studio keeps each control as one
 number in the step's settings (`amount`, `starts_at`, `scale`, `detail`,
 `into_headroom`, `protect_below`), in
-`crates/psf-studio-scene/src/multiscale_step.rs`. Multiscale HDR's `mode`
+`crates/shared/psf-studio-scene/src/multiscale_step.rs`. Multiscale HDR's `mode`
 setting chooses bright areas or, since 2026-12-10, dark structure; see
 [Dark structure and the size of detail](#dark-structure-and-the-size-of-detail).
 
@@ -417,8 +417,8 @@ and one draw holds four such layers before the canvas draws in batches.
 
 ### Inputs, layers and palettes
 
-The rules live in `crates/psf-studio-core/src/studio/place.rs` and
-`crates/psf-studio-core/src/studio/palette.rs`, which know of no toolkit.
+The rules live in `crates/shared/psf-studio-core/src/studio/place.rs` and
+`crates/shared/psf-studio-core/src/studio/palette.rs`, which know of no toolkit.
 
 - An **input** is a channel stack, named as the store names it: `ha`,
   `oiii`, `sii`, `luminance`, `red`, `green`, `blue`. A person reads them
@@ -989,7 +989,7 @@ changes for an upright crop.
 
 **The Crop tool** follows Photoshop and Affinity Photo. `crop_tool.rs`
 holds the tool's state and its settings in the tool options bar;
-`crates/psf-studio-core/src/studio/crop.rs` holds the frame's geometry
+`crates/shared/psf-studio-core/src/studio/crop.rs` holds the frame's geometry
 (`CropFrame`), which has no window in it and is tested on its own.
 
 - **The crop is written on commit.** While the tool is in hand a
@@ -1615,7 +1615,7 @@ steps.
 ## The tile store
 
 A picture's prepared pixels are in one tile store, a `.pgtiles` file
-(`crates/psf-studio-core/src/studio/store.rs`).
+(`crates/shared/psf-studio-core/src/studio/store.rs`).
 
 One file per image.
 
@@ -1657,7 +1657,7 @@ Nothing in the scaffolding takes a whole image. Three rules:
    If one tile of the smallest size still exceeds the budget, the read is
    refused with both numbers. Nothing falls back to loading the image.
 
-`crates/psf-studio-core/src/image_steps/` has the types these rules use:
+`crates/shared/psf-studio-core/src/image_steps/` has the types these rules use:
 `ImageShape`, `Region`, `Domain`, `Mask`, and the `RegionOperation`
 contract with `region_mismatch`, the check that a region's result equals
 the same pixels of the whole image's result. A Seiza step is wrapped in a
@@ -2217,7 +2217,7 @@ by two GHS steps.
 ### One source of starting values for every step
 
 Every step takes its starting values from one module of the core crate,
-`crates/psf-studio-core/src/studio/step_defaults.rs`. The module answers
+`crates/shared/psf-studio-core/src/studio/step_defaults.rs`. The module answers
 three questions for each operation:
 
 - `starting_settings(operation)`: the settings a new step is written
@@ -2267,7 +2267,7 @@ saved with settings left out keeps its records.
 
 PSF Guard's web UI reads the same values. It draws a control before it
 can ask the server, so it reads them from a file in the frontend,
-`static/src/generated/stepDefaults.json`, which `crates/studio-pictures/src/web_step_defaults.rs`
+`static/src/generated/stepDefaults.json`, which `crates/guard/studio-pictures/src/web_step_defaults.rs`
 writes from the core: the kind a new stretch starts as
 (`stretch.starting_kind`), each stretch kind's starting model, deconvolution,
 the Star stretch amount, continuum subtraction, background extraction and
@@ -2297,7 +2297,7 @@ of 0, as the canvas does with HDR off.
 ### One control schema for Studio and the web
 
 The controls a person sets without a canvas tool are listed once, in
-`crates/psf-studio-core/src/studio/controls.rs`. PSF Studio's inspector
+`crates/shared/psf-studio-core/src/studio/controls.rs`. PSF Studio's inspector
 and PSF Guard's page for a picture both read it, so a control has one
 label and one range.
 
@@ -2342,7 +2342,7 @@ operation of `STEP_OPERATIONS` has neither controls nor a reason, and
 outside its slider.
 
 The web reads the schema from `static/src/generated/stepControls.json`,
-which `crates/studio-pictures/src/web_step_defaults.rs` writes from `control_schema()` with the
+which `crates/guard/studio-pictures/src/web_step_defaults.rs` writes from `control_schema()` with the
 step defaults file. `the_committed_step_controls_match_the_core` fails
 when the committed file differs, and the same command rewrites both:
 
@@ -3165,7 +3165,7 @@ result.
 - **Cache.** Each step's result is kept beside the downloaded stacks, so
   a chain that grew by one tool runs only that tool.
 
-- `crates/psf-studio-core/src/tools` holds what both programs run: the
+- `crates/shared/psf-studio-core/src/tools` holds what both programs run: the
   categories and providers (`steps`), a chain of tools over one image with
   the cache of each step's result (`chain`), deconvolution with its cache
   (`deconvolution`), finding the `rc-astro` program (`rc_astro_program`),
@@ -3666,7 +3666,7 @@ the stretch**. Studio could already run a tool on display values in two
 places: as one layer's own step, and as a tool layer over the layers
 beneath it, which gets a layer of the stars it took out. **Removes stars**
 moves a Star removal step between the inputs and
-those places (`crates/psf-studio-core/src/studio/star_removal_place.rs`,
+those places (`crates/shared/psf-studio-core/src/studio/star_removal_place.rs`,
 `Document::set_star_removal_runs`):
 
 - A step for several inputs becomes a tool layer above the layers that
@@ -4295,7 +4295,7 @@ is the guide.
 
 ### One shared crate, and an index nobody sees
 
-`crates/psf-stacking` contains the moved code unchanged: the calibration
+`crates/shared/psf-stacking` contains the moved code unchanged: the calibration
 catalog, matching and master provenance (`calibration`), channel
 integration with its checkpoints, reference choice and final pass
 (`stacking`), frame headers, and the Target Scheduler access those modules
@@ -4919,7 +4919,7 @@ its edge see the picture reflected there, not the document beyond it,
 which the automatic crop leaves out because some input does not cover it.
 
 An export takes nothing from the canvas. `render_document` in
-`crates/psf-studio-scene` (`render`) opens the store, builds the scene and
+`crates/shared/psf-studio-scene` (`render`) opens the store, builds the scene and
 renders it on the export's thread, so an export is the same whatever the
 canvas shows and however long the picture has been open. Everything the
 picture's steps read of the image is measured from the whole image, on the
@@ -5416,7 +5416,7 @@ Every file is written beside its place and renamed. A rendered file is
 served only with its record, which is written after it.
 
 **Jobs.** Two per database, each a runner on `CatalogJobs` with a row in
-the job line and Stop (`crates/stack-preview/src/studio_render.rs`):
+the job line and Stop (`crates/guard/stack-preview/src/studio_render.rs`):
 
 | Job | Does | Row |
 |---|---|---|
@@ -5529,7 +5529,7 @@ has, in the same order; a web edit is saved on an explicit **Save** as a
 new revision; nothing locks, and a save from an older revision gets the
 409 a save from PSF Studio gets.
 
-**The edit commands.** `crates/psf-studio-core/src/studio/edit.rs` has
+**The edit commands.** `crates/shared/psf-studio-core/src/studio/edit.rs` has
 every edit the web makes, as `EditCommand`, and `apply_edits(document,
 commands)` applies them to a copy through the document's own methods:
 
@@ -5568,7 +5568,7 @@ so they still call the document's methods themselves and not
 the methods the commands use (`Document::set_layer_blend`,
 `Document::is_first_stretch`).
 
-**The routes**, in `crates/stack-preview/src/studio_render/web_edit.rs`:
+**The routes**, in `crates/guard/stack-preview/src/studio_render/web_edit.rs`:
 
 - `GET …/{id}/tree?revision=|draft=` answers the rows of `tree_rows` with
   every input open; the page folds an input's rows. Each row has its name
@@ -5674,13 +5674,13 @@ the server, and nothing may be drawn differently without being listed.
 
 | Test | Holds |
 |---|---|
-| `rendered::tests::every_operation_of_a_document_has_a_drawing` (`crates/psf-studio-scene`) | `RENDERED` lists what a render does for each of `STEP_OPERATIONS`: drawn, prepared into the store, a tool whose result is read, or not drawn with the reason. Adding an operation to PSF Studio without an entry fails. |
+| `rendered::tests::every_operation_of_a_document_has_a_drawing` (`crates/shared/psf-studio-scene`) | `RENDERED` lists what a render does for each of `STEP_OPERATIONS`: drawn, prepared into the store, a tool whose result is read, or not drawn with the reason. Adding an operation to PSF Studio without an entry fails. |
 | `parity_tests::each_drawn_operation_changes_the_picture` | For each operation marked Drawn, a document with one such step renders to other bytes than with the step off, with nothing listed as not drawn. |
 | `parity_tests::a_step_that_draws_nothing_is_silent_only_when_it_is_known` | An unknown operation and a layered Output stretch are listed as not drawn. |
 | `parity_tests::every_part_of_the_document_with_everything_changes_the_picture` | One document with every drawn operation, every blend mode, a group, a group that passes through, a clipped layer, painted, shared and range masks, heals (one with a stored match), a file layer, headroom, a turned crop, and stretched and reduced stars: each part changes the picture when it is taken away. |
 | `parity_tests::the_document_with_everything_renders_to_the_pinned_bytes` | That document's render has the SHA-256 pinned for the kind of computer it runs on (`PINNED`), and a few pixels within 2e-3 on every computer. The digest changes only with a deliberate change to rendering, together with `SCENE_VERSION` or Seiza's `OUTPUT_VERSION`. |
 | `render_tests::a_render_gives_the_same_bytes_each_time`, `…_with_any_number_of_threads` | The same bytes each time, and with thread pools of one, two and seven threads. |
-| `studio_render::tests::parity_tests::the_server_renders_a_full_document_as_render_document_does` (`crates/stack-preview`) | The server's FITS export and preview of a document with all of the above equal `render_document` called on the server's store, bit for bit, for the final picture, an input after a Linear step, a layer, a shared mask and a layer's mask. |
+| `studio_render::tests::parity_tests::the_server_renders_a_full_document_as_render_document_does` (`crates/guard/stack-preview`) | The server's FITS export and preview of a document with all of the above equal `render_document` called on the server's store, bit for bit, for the final picture, an input after a Linear step, a layer, a shared mask and a layer's mask. |
 | `…::a_store_prepared_twice_holds_the_same_planes` | Two preparations of the same stacks and document hold the same samples. `a_real_store_prepared_twice_holds_the_same_planes` (ignored; set `PSF_GUARD_STUDIO_RENDER_STACKS`) repeats it on real stacks and prints what differs. |
 | The scene builder's matches on `LayerSource`, `MaskRecord`, `BlendMode`, `StrokeMode` and the stage of a step | Each lists every variant, so a new one does not compile until someone decides how it is drawn. |
 

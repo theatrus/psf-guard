@@ -268,7 +268,7 @@ async fn an_unregistered_database_keeps_the_plan() {
     );
 }
 
-#[path = "../../../../crates/director-interop/tests/support/mod.rs"]
+#[path = "../../../../crates/director/interop/tests/support/mod.rs"]
 mod support;
 use psf_guard_director_interop::collaboration::PreparedImport;
 
@@ -301,7 +301,7 @@ fn import_task(
     let mut store = a.f.state.director.as_ref().unwrap().writer.lock().unwrap();
     let source = Source::new("https://collab.example", agent, false).unwrap();
     let mut wire: Value = serde_json::from_slice(include_bytes!(
-        "../../../../crates/director-interop/tests/fixtures/starfront-tonight.json"
+        "../../../../crates/director/interop/tests/fixtures/starfront-tonight.json"
     ))
     .unwrap();
     wire.as_object_mut().unwrap().remove("task");

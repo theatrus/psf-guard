@@ -3,7 +3,7 @@
  * have them.
  *
  * `../generated/stepDefaults.json` is written from the core crate
- * (`crates/psf-studio-core/src/studio/step_defaults.rs`) by
+ * (`crates/shared/psf-studio-core/src/studio/step_defaults.rs`) by
  * `src/web_step_defaults.rs`. A Rust test fails when the file differs from the
  * core. Do not edit the file or write a starting value in a component: read
  * it here. To change a value, change it in the core and run

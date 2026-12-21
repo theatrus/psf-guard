@@ -46,7 +46,7 @@ async fn only_operator_admits_exact_client_and_retries_never_rebuild_or_replace_
         StatusCode::OK
     );
     let p: Value = serde_json::from_str(include_str!(
-        "../../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let mut config = p["configuration"].clone();

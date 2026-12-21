@@ -4,7 +4,7 @@
 # This workspace stands apart from the PSF Guard workspace on purpose. GPUI
 # is a git dependency on Zed and needs a newer toolchain, and neither belongs
 # in PSF Guard's lock file. The document model, the tile store and frame
-# reading come from `crates/psf-studio-core`, which both workspaces build, so
+# reading come from `crates/shared/psf-studio-core`, which both workspaces build, so
 # the two programs read and write the same documents.
 #
 # `experiments/` holds the measurements the design record cites: the crop

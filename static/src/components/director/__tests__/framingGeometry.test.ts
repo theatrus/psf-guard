@@ -5,9 +5,9 @@ import type { DirectorFramingPreview, DirectorFramingRequest } from '../../../ap
 import { DEFAULT_STAGE, MAX_VIEW_FOV, angleAt, deprojectFrom, draftFromState, fitViewFov, framingBackdrop, framingGeometry, framingGraticule, framingProblems, gridSteps, handleSky, compassDirections, deprojectOn, normaliseAngle, offsetFrom, preferredSurveyId, projectOn, roundRa, rotationHandleSky, stageDeproject, stateFromDraft, stateFromSeed, tileFor, tileSize, viewLeftTile, stageFor, stageProject, tileMatrix, toStage, trueWidth, viewAt } from '../framingModel';
 import { gridLayout } from '../mosaicLayout';
 
-/** Written by `crates/director-core/tests/framing_fixture.rs`; the core keeps
+/** Written by `crates/director/core/tests/framing_fixture.rs`; the core keeps
  *  reproducing it, so this test pins the browser port to the server. */
-const fixture = JSON.parse(readFileSync(resolve(__dirname, '../../../../../crates/director-core/tests/fixtures/framing-preview.json'), 'utf8')) as
+const fixture = JSON.parse(readFileSync(resolve(__dirname, '../../../../../crates/director/core/tests/fixtures/framing-preview.json'), 'utf8')) as
   { request: DirectorFramingRequest; preview: DirectorFramingPreview };
 
 const close = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThan(1e-9);

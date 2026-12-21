@@ -62,7 +62,7 @@ work. Historical checklists record delivery; they do not track current work.
 - [Release guide](RELEASING.md)
 - [App and server updates](UPDATES.md)
 - [RPM packaging](../packaging/rpm/README.md)
-- [Target Scheduler schema snapshot](../crates/psf-stacking/src/ts_schema/README.md)
+- [Target Scheduler schema snapshot](../crates/shared/psf-stacking/src/ts_schema/README.md)
 - [Web frontend](../static/README.md)
 - [Playwright FITS fixtures](../static/e2e/fixtures/README.md)
 

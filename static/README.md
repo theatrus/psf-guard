@@ -319,7 +319,7 @@ PSF_GUARD_WRITE_API_TYPES=1 cargo test -p psf-guard --lib api_types
 To generate another type:
 
 1. Derive `ts_rs::TS` on the Rust type and on each type its fields use. In
-   `crates/psf-stacking`, write
+   `crates/shared/psf-stacking`, write
    `#[cfg_attr(feature = "ts", derive(ts_rs::TS))]`: the crate derives the
    types only with its `ts` feature, which PSF Guard turns on and PSF Studio
    does not.

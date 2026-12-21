@@ -15,7 +15,7 @@ async fn imported_collaboration_drafts_cannot_bypass_admission_through_activatio
             let source = Source::new("https://collab.example", "000000000001", false).unwrap();
             let plan = prepare_import(
                 include_bytes!(
-                    "../../../crates/director-interop/tests/fixtures/starfront-tonight.json"
+                    "../../../crates/director/interop/tests/fixtures/starfront-tonight.json"
                 ),
                 &source,
                 "2026-10-05",

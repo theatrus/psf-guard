@@ -462,7 +462,7 @@ mod tests {
         let models = folder.path().join("models");
         let card = |file: &str| {
             let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("crates/psf-studio-core/tests/fixtures/models");
+                .join("crates/shared/psf-studio-core/tests/fixtures/models");
             std::fs::read_to_string(fixtures.join(file)).unwrap()
         };
         for (name, file, graph) in [

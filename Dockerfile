@@ -26,59 +26,59 @@ WORKDIR /app
 # is stubbed too — the real one shells out to npm, and lib.rs is empty here so
 # nothing yet references static/dist.
 COPY Cargo.toml Cargo.lock ./
-COPY crates/director-core/Cargo.toml ./crates/director-core/Cargo.toml
-COPY crates/director-ffi/Cargo.toml ./crates/director-ffi/Cargo.toml
-COPY crates/director-runtime/Cargo.toml ./crates/director-runtime/Cargo.toml
-COPY crates/director-ledger/Cargo.toml ./crates/director-ledger/Cargo.toml
-COPY crates/director-meta/Cargo.toml ./crates/director-meta/Cargo.toml
-COPY crates/director-interop/Cargo.toml ./crates/director-interop/Cargo.toml
-COPY crates/ts-planner/Cargo.toml ./crates/ts-planner/Cargo.toml
-COPY crates/api/Cargo.toml ./crates/api/Cargo.toml
-COPY crates/core/Cargo.toml ./crates/core/Cargo.toml
-COPY crates/quality/Cargo.toml ./crates/quality/Cargo.toml
-COPY crates/workers/Cargo.toml ./crates/workers/Cargo.toml
-COPY crates/backup/Cargo.toml ./crates/backup/Cargo.toml
-COPY crates/studio-pictures/Cargo.toml ./crates/studio-pictures/Cargo.toml
-COPY crates/frames/Cargo.toml ./crates/frames/Cargo.toml
-COPY crates/sync/Cargo.toml ./crates/sync/Cargo.toml
-COPY crates/import/Cargo.toml ./crates/import/Cargo.toml
-COPY crates/director/Cargo.toml ./crates/director/Cargo.toml
-COPY crates/stack-preview/Cargo.toml ./crates/stack-preview/Cargo.toml
-COPY crates/calibration/Cargo.toml ./crates/calibration/Cargo.toml
-COPY crates/catalog/Cargo.toml ./crates/catalog/Cargo.toml
-COPY crates/psf-studio-core/Cargo.toml ./crates/psf-studio-core/Cargo.toml
-COPY crates/psf-studio-scene/Cargo.toml ./crates/psf-studio-scene/Cargo.toml
-COPY crates/psf-stacking/Cargo.toml ./crates/psf-stacking/Cargo.toml
+COPY crates/director/core/Cargo.toml ./crates/director/core/Cargo.toml
+COPY crates/director/ffi/Cargo.toml ./crates/director/ffi/Cargo.toml
+COPY crates/director/runtime/Cargo.toml ./crates/director/runtime/Cargo.toml
+COPY crates/director/ledger/Cargo.toml ./crates/director/ledger/Cargo.toml
+COPY crates/director/meta/Cargo.toml ./crates/director/meta/Cargo.toml
+COPY crates/director/interop/Cargo.toml ./crates/director/interop/Cargo.toml
+COPY crates/director/ts-planner/Cargo.toml ./crates/director/ts-planner/Cargo.toml
+COPY crates/guard/api/Cargo.toml ./crates/guard/api/Cargo.toml
+COPY crates/guard/core/Cargo.toml ./crates/guard/core/Cargo.toml
+COPY crates/guard/quality/Cargo.toml ./crates/guard/quality/Cargo.toml
+COPY crates/guard/workers/Cargo.toml ./crates/guard/workers/Cargo.toml
+COPY crates/guard/backup/Cargo.toml ./crates/guard/backup/Cargo.toml
+COPY crates/guard/studio-pictures/Cargo.toml ./crates/guard/studio-pictures/Cargo.toml
+COPY crates/guard/frames/Cargo.toml ./crates/guard/frames/Cargo.toml
+COPY crates/guard/sync/Cargo.toml ./crates/guard/sync/Cargo.toml
+COPY crates/guard/import/Cargo.toml ./crates/guard/import/Cargo.toml
+COPY crates/director/planner/Cargo.toml ./crates/director/planner/Cargo.toml
+COPY crates/guard/stack-preview/Cargo.toml ./crates/guard/stack-preview/Cargo.toml
+COPY crates/guard/calibration/Cargo.toml ./crates/guard/calibration/Cargo.toml
+COPY crates/guard/catalog/Cargo.toml ./crates/guard/catalog/Cargo.toml
+COPY crates/shared/psf-studio-core/Cargo.toml ./crates/shared/psf-studio-core/Cargo.toml
+COPY crates/shared/psf-studio-scene/Cargo.toml ./crates/shared/psf-studio-scene/Cargo.toml
+COPY crates/shared/psf-stacking/Cargo.toml ./crates/shared/psf-stacking/Cargo.toml
 # A workspace member, so cargo reads its manifest; PSF Guard does not build it.
-COPY crates/psf-video-encoder/Cargo.toml ./crates/psf-video-encoder/Cargo.toml
-RUN mkdir -p src/bin crates/director-core/src crates/director-ffi/src crates/director-runtime/src crates/director-ledger/src crates/director-meta/src crates/director-interop/src crates/ts-planner/src crates/api/src crates/core/src crates/quality/src crates/workers/src crates/backup/src crates/studio-pictures/src crates/frames/src crates/sync/src crates/import/src crates/director/src crates/stack-preview/src crates/calibration/src crates/catalog/src crates/psf-studio-core/src crates/psf-studio-scene/src crates/psf-stacking/src crates/psf-video-encoder/src && \
+COPY crates/shared/psf-video-encoder/Cargo.toml ./crates/shared/psf-video-encoder/Cargo.toml
+RUN mkdir -p src/bin crates/director/core/src crates/director/ffi/src crates/director/runtime/src crates/director/ledger/src crates/director/meta/src crates/director/interop/src crates/director/ts-planner/src crates/guard/api/src crates/guard/core/src crates/guard/quality/src crates/guard/workers/src crates/guard/backup/src crates/guard/studio-pictures/src crates/guard/frames/src crates/guard/sync/src crates/guard/import/src crates/director/planner/src crates/guard/stack-preview/src crates/guard/calibration/src crates/guard/catalog/src crates/shared/psf-studio-core/src crates/shared/psf-studio-scene/src crates/shared/psf-stacking/src crates/shared/psf-video-encoder/src && \
     echo 'fn main() {}' > src/main.rs && \
     : > src/lib.rs && \
-    : > crates/director-core/src/lib.rs && \
-    : > crates/director-ffi/src/lib.rs && \
-    : > crates/director-runtime/src/lib.rs && \
-    : > crates/director-ledger/src/lib.rs && \
-    : > crates/director-meta/src/lib.rs && \
-    : > crates/director-interop/src/lib.rs && \
-    : > crates/ts-planner/src/lib.rs && \
-    : > crates/api/src/lib.rs && \
-    : > crates/core/src/lib.rs && \
-    : > crates/quality/src/lib.rs && \
-    : > crates/workers/src/lib.rs && \
-    : > crates/backup/src/lib.rs && \
-    : > crates/studio-pictures/src/lib.rs && \
-    : > crates/frames/src/lib.rs && \
-    : > crates/sync/src/lib.rs && \
-    : > crates/import/src/lib.rs && \
-    : > crates/director/src/lib.rs && \
-    : > crates/stack-preview/src/lib.rs && \
-    : > crates/calibration/src/lib.rs && \
-    : > crates/catalog/src/lib.rs && \
-    : > crates/psf-studio-core/src/lib.rs && \
-    : > crates/psf-studio-scene/src/lib.rs && \
-    : > crates/psf-stacking/src/lib.rs && \
-    : > crates/psf-video-encoder/src/lib.rs && \
-    echo 'fn main() {}' > crates/director-runtime/src/main.rs && \
+    : > crates/director/core/src/lib.rs && \
+    : > crates/director/ffi/src/lib.rs && \
+    : > crates/director/runtime/src/lib.rs && \
+    : > crates/director/ledger/src/lib.rs && \
+    : > crates/director/meta/src/lib.rs && \
+    : > crates/director/interop/src/lib.rs && \
+    : > crates/director/ts-planner/src/lib.rs && \
+    : > crates/guard/api/src/lib.rs && \
+    : > crates/guard/core/src/lib.rs && \
+    : > crates/guard/quality/src/lib.rs && \
+    : > crates/guard/workers/src/lib.rs && \
+    : > crates/guard/backup/src/lib.rs && \
+    : > crates/guard/studio-pictures/src/lib.rs && \
+    : > crates/guard/frames/src/lib.rs && \
+    : > crates/guard/sync/src/lib.rs && \
+    : > crates/guard/import/src/lib.rs && \
+    : > crates/director/planner/src/lib.rs && \
+    : > crates/guard/stack-preview/src/lib.rs && \
+    : > crates/guard/calibration/src/lib.rs && \
+    : > crates/guard/catalog/src/lib.rs && \
+    : > crates/shared/psf-studio-core/src/lib.rs && \
+    : > crates/shared/psf-studio-scene/src/lib.rs && \
+    : > crates/shared/psf-stacking/src/lib.rs && \
+    : > crates/shared/psf-video-encoder/src/lib.rs && \
+    echo 'fn main() {}' > crates/director/runtime/src/main.rs && \
     echo 'fn main() {}' > src/bin/psf-guard-cli.rs && \
     echo 'fn main() {}' > build.rs && \
     cargo build --release --locked && \

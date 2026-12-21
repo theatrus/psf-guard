@@ -39,7 +39,7 @@ fn transfer_package_matches_export_inputs_and_rechecks_grades() {
     let import = psf_guard_director_interop::collaboration::prepare_import(
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/crates/director-interop/tests/fixtures/starfront-tonight.json"
+            "/crates/director/interop/tests/fixtures/starfront-tonight.json"
         )),
         &source,
         "2026-10-05",

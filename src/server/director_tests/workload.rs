@@ -16,7 +16,7 @@ async fn paired_recovery_confirms_absence_and_retires_only_its_own_quiescent_wor
     assert_eq!(absent["error"], "Director record not found");
     let id = Uuid::new_v4();
     let mut program: Value = serde_json::from_str(include_str!(
-        "../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     program["assignment"]["id"] = json!(format!("allocation-{id}"));
@@ -85,7 +85,7 @@ async fn paired_recovery_confirms_absence_and_retires_only_its_own_quiescent_wor
 fn native_imaging_requires_explicit_capability_and_centering_for_rotation() {
     use psf_guard_director::workload::ExecutionMode;
     let mut p: psf_guard_director_core::program::Program = serde_json::from_str(include_str!(
-        "../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     p.configuration.enable_slew_center = true;
@@ -110,7 +110,7 @@ fn native_imaging_requires_explicit_capability_and_centering_for_rotation() {
 fn moon_rules_require_a_capable_executor_even_on_historical_requests() {
     use psf_guard_director::workload::ExecutionMode;
     let mut p: psf_guard_director_core::program::Program = serde_json::from_str(include_str!(
-        "../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     p.configuration.enable_slew_center = false;
@@ -149,7 +149,7 @@ fn moon_rules_require_a_capable_executor_even_on_historical_requests() {
 #[test]
 fn prepared_executor_rejects_unsupported_work_before_admission() {
     let mut p: psf_guard_director_core::program::Program = serde_json::from_str(include_str!(
-        "../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let supported = psf_guard_director::workload::supports_prepared_target;

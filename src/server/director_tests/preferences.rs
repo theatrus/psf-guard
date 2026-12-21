@@ -95,7 +95,7 @@ fn ranked_projects_dominate_objective_scores_but_never_eligibility_or_safety() {
     };
     use std::collections::BTreeMap;
     let program: Program = serde_json::from_str(include_str!(
-        "../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let first = Uuid::new_v4();

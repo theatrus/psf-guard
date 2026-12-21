@@ -1,0 +1,36 @@
+[package]
+name = "psf-guard-workers"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "Remote workers for PSF Guard: the worker protocol, task placement and the tools workers run"
+
+[dependencies]
+psf-guard-api = { path = "../api" }
+psf-guard-core = { path = "../core" }
+psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }
+psf-studio-core = { path = "../../shared/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
+seiza-fits.workspace = true
+seiza-stacking.workspace = true
+anyhow = "1.0"
+axum = { version = "0.8", features = ["multipart", "macros"] }
+clap = { version = "4", features = ["derive"] }
+rand = "0.10"
+rayon = "1"
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+sha2 = "0.11"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+ts-rs = { workspace = true }
+uuid = { version = "1", features = ["v4", "v5"] }
+tempfile = "3.27"
+
+[dev-dependencies]
+psf-stacking = { path = "../../shared/psf-stacking", features = ["test-support"] }
+
+[features]
+# Helpers the server's tests use.
+test-support = []

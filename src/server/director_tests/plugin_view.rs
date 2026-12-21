@@ -59,7 +59,7 @@ async fn only_the_allowed_plugin_updates_the_rigs_equipment() {
     let first_id = first["client_id"].as_str().unwrap();
     let second_id = second["client_id"].as_str().unwrap();
     let mut program: psf_guard_director_core::program::Program = serde_json::from_str(
-        include_str!("../../../crates/director-core/tests/fixtures/execution-program.json"),
+        include_str!("../../../crates/director/core/tests/fixtures/execution-program.json"),
     )
     .unwrap();
     program.configuration.rig_id = rig.to_string();
@@ -143,7 +143,7 @@ async fn the_view_follows_a_plugin_from_pairing_to_removal() {
     );
 
     let mut program: psf_guard_director_core::program::Program = serde_json::from_str(
-        include_str!("../../../crates/director-core/tests/fixtures/execution-program.json"),
+        include_str!("../../../crates/director/core/tests/fixtures/execution-program.json"),
     )
     .unwrap();
     program.configuration.rig_id = rig.to_string();

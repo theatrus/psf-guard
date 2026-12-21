@@ -60,11 +60,11 @@ sed -i '' "s/__VERSION__/$version/g" "$app/Contents/Info.plist"
 # as the app is: macOS does not let an app signed for the hardened runtime
 # load the library a person downloads, which someone else signed. The
 # archive and its SHA-256 are the ones Studio's own download uses
-# (crates/psf-studio-core/src/noise_model/install.rs). There is no archive
+# (crates/shared/psf-studio-core/src/noise_model/install.rs). There is no archive
 # for a Mac with an Intel processor.
 runtime=""
 if [ "$(uname -m)" = "arm64" ]; then
-    install="$here/../crates/psf-studio-core/src/noise_model/install.rs"
+    install="$here/../crates/shared/psf-studio-core/src/noise_model/install.rs"
     pinned=$(grep -A 3 '("macos", "aarch64") => (' "$install" | grep -o '"[^"]*"' | tr -d '"')
     asset=$(echo "$pinned" | grep '\.tgz$')
     sha256=$(echo "$pinned" | grep -E '^[0-9a-f]{64}$')

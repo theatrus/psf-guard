@@ -1,0 +1,28 @@
+[package]
+name = "psf-guard-studio-pictures"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "PSF Studio pictures on a PSF Guard server: records, revisions, files, their folder and processing setups"
+
+[dependencies]
+psf-guard-api = { path = "../api" }
+psf-guard-core = { path = "../core" }
+psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }
+psf-studio-core = { path = "../../shared/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
+seiza-compose.workspace = true
+seiza-fits.workspace = true
+anyhow = "1.0"
+axum = { version = "0.8", features = ["multipart", "macros"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+rand = "0.10"
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+sha2 = "0.11"
+tempfile = "3.27"
+ts-rs = { workspace = true }
+uuid = { version = "1", features = ["v4", "v5"] }

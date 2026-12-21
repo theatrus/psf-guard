@@ -196,7 +196,7 @@ fn catalog_evidence_uses_actual_headers_and_holds_duplicate_or_stale_sources() {
     let import = collaboration::prepare_import(
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/crates/director-interop/tests/fixtures/starfront-tonight.json"
+            "/crates/director/interop/tests/fixtures/starfront-tonight.json"
         )),
         &source,
         "2026-10-05",

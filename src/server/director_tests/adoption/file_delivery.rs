@@ -707,7 +707,7 @@ async fn collaboration_altitude_limit_is_delivered_on_reactivation() {
         let source = Source::new("https://collab.example", "000000000001", false).unwrap();
         let p = prepare_import(
             include_bytes!(
-                "../../../../crates/director-interop/tests/fixtures/starfront-tonight.json"
+                "../../../../crates/director/interop/tests/fixtures/starfront-tonight.json"
             ),
             &source,
             "2026-10-05",

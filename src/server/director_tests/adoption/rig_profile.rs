@@ -160,7 +160,7 @@ async fn the_plugin_reports_equipment_only_for_its_own_bound_rig() {
     let (f, rig) = bound_fixture().await;
     let instance = f.state.director.as_ref().unwrap().instance_id;
     let program: Value = serde_json::from_str(include_str!(
-        "../../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let mut configuration = program["configuration"].clone();

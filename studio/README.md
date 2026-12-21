@@ -8,9 +8,9 @@ decisions the code follows and the list of what is open.
 PSF Studio is its own Cargo workspace. It is not part of the PSF Guard
 build, because GPUI is a git dependency on Zed. Both workspaces pin the same
 Rust release. The document
-model, the tile store, and frame reading come from `crates/psf-studio-core`,
+model, the tile store, and frame reading come from `crates/shared/psf-studio-core`,
 and the code that turns a document into the picture that is drawn comes
-from `crates/psf-studio-scene`. Both workspaces build the two crates, so
+from `crates/shared/psf-studio-scene`. Both workspaces build the two crates, so
 both programs read and write the same documents and build the same picture
 from one.
 
@@ -4049,9 +4049,9 @@ pictures and settings.
 |---|---|
 | `render/` | The canvas: a GPU tile cache and three passes: masks from strokes, layers blended into one image, then the finish steps and the display transform. It depends on wgpu and on `psf-studio-scene` for the tile pyramid. |
 | `app/` | The GPUI window, canvas, layer tree, inspector and tools for macOS and Windows. |
-| `../crates/psf-studio-scene/` | A document and its tile store as a Seiza picture: the scene, a store's bands and stretches, the planes worked out from the whole image, step settings, and what an export and a late tool need apart from a window. PSF Guard's server builds it too, so it depends on no window toolkit. Its tests run from the repository's root: `cargo nextest run -p psf-studio-scene`. |
-| `../crates/psf-studio-core/` | The document model, the tile store, image steps, frame reading and the processing tools, shared with PSF Guard. |
-| `color/` | The display transform from two ICC profiles, plus a macOS test utility that compares it with Little CMS and ColorSync. The profiles an export embeds are built in `crates/psf-studio-scene` (`profile`), which PSF Guard's server shares. |
+| `../crates/shared/psf-studio-scene/` | A document and its tile store as a Seiza picture: the scene, a store's bands and stretches, the planes worked out from the whole image, step settings, and what an export and a late tool need apart from a window. PSF Guard's server builds it too, so it depends on no window toolkit. Its tests run from the repository's root: `cargo nextest run -p psf-studio-scene`. |
+| `../crates/shared/psf-studio-core/` | The document model, the tile store, image steps, frame reading and the processing tools, shared with PSF Guard. |
+| `color/` | The display transform from two ICC profiles, plus a macOS test utility that compares it with Little CMS and ColorSync. The profiles an export embeds are built in `crates/shared/psf-studio-scene` (`profile`), which PSF Guard's server shares. |
 | `experiments/crop/` | Seiza deconvolution previewed on a crop, and `store_bench`, which measures PSF Guard's tile store. |
 | `experiments/web/` | The canvas as it was when the web comparison was measured, in WebGPU. |
 | `experiments/results/` | The measurements quoted in the design record. |
@@ -4063,7 +4063,7 @@ The experiments answer investigations 1, 3 and 9 of the design record.
 The app shows the staged workflow from the design record: a rail of six
 stages, the showing stage's steps or layers on the left, the canvas, and the
 stage's own controls on the right. The panes are written against the
-document model in `crates/psf-studio-core/src/studio/`, which the app builds
+document model in `crates/shared/psf-studio-core/src/studio/`, which the app builds
 as a dependency, so it needs no build of PSF Guard.
 
 The canvas draws from the document:
@@ -4113,7 +4113,7 @@ to turn the band off.
 Started with no arguments, Studio opens the picture it had open last, or
 its start page when there is none. `--example` draws the synthetic document
 in place of a picture, and the benchmark draws it too. `--open` opens a tile
-store, the file format of `crates/psf-studio-core/src/studio/store.rs`. Write
+store, the file format of `crates/shared/psf-studio-core/src/studio/store.rs`. Write
 part of the synthetic document to a store, then open it. The default is 12,000 by 8,000
 pixels in eight bands, which takes 4.1 GB.
 

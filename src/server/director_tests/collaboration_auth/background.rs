@@ -77,7 +77,7 @@ async fn catalog(
 fn wire() -> Value {
     let mut wire: Value = serde_json::from_slice(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/crates/director-interop/tests/fixtures/starfront-tonight.json"
+        "/crates/director/interop/tests/fixtures/starfront-tonight.json"
     )))
     .unwrap();
     wire.as_object_mut().unwrap().remove("task");
@@ -143,7 +143,7 @@ async fn tonight_resolves_site_context_and_background_activation_is_scoped_idemp
                 get(|| async {
                     let mut projects: Value = serde_json::from_slice(include_bytes!(concat!(
                         env!("CARGO_MANIFEST_DIR"),
-                        "/crates/director-interop/tests/fixtures/starfront-projects.json"
+                        "/crates/director/interop/tests/fixtures/starfront-projects.json"
                     )))
                     .unwrap();
                     for project in projects["projects"].as_array_mut().unwrap() {

@@ -167,7 +167,7 @@ from the app `scripts/package-macos.sh` built.
 
 PSF Studio reads `notice.json` too, from the same two places and in the
 same order, through the parser it shares with the server
-(`crates/psf-studio-core/src/release_notice.rs`). Studio has PSF Guard's
+(`crates/shared/psf-studio-core/src/release_notice.rs`). Studio has PSF Guard's
 version number, so a newer release is a newer Studio. Studio reads the
 notice once a day, on a thread of its own, and keeps the result in
 `update-notice.json` in its settings folder, which every Studio window on

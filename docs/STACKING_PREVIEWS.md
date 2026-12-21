@@ -252,7 +252,7 @@ cameras** are always shown.
 Every preset keeps the drizzle and the color camera choice, except that Draft
 turns the drizzle off. PSF Studio offers the same choices, with the same
 labels and help, for the pictures it stacks itself: both apps read them from
-`crates/psf-stacking/src/stacking/method_choices.rs`, and the server sends them
+`crates/shared/psf-stacking/src/stacking/method_choices.rs`, and the server sends them
 to this page under `choices`.
 
 The final pass replays PSF Guard's ledger of admitted frames with the

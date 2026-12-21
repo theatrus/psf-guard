@@ -26,7 +26,7 @@ async fn an_automatic_cohort_queues_again_after_a_rejoin() {
     let p = prepare_import(
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/crates/director-interop/tests/fixtures/starfront-tonight.json"
+            "/crates/director/interop/tests/fixtures/starfront-tonight.json"
         )),
         &Source::new("https://collab.example", "000000000001", false).unwrap(),
         "2026-10-05",

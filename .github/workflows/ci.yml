@@ -143,7 +143,7 @@ jobs:
       run: cargo test --doc --workspace
 
     # PSF Studio writes a video with the computer's own encoder where
-    # there is no ffmpeg (crates/psf-video-encoder). The Windows and macOS
+    # there is no ffmpeg (crates/shared/psf-video-encoder). The Windows and macOS
     # encoders each run only on their own system, and their tests pass on
     # a runner with no encoder, so this step puts in the log what each
     # runner wrote: the codec and the colors each file states.

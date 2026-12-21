@@ -62,7 +62,7 @@ async fn a_template_left_to_the_camera_takes_the_reported_default() {
         .unwrap();
 
     let program: Value = serde_json::from_str(include_str!(
-        "../../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let mut configuration = program["configuration"].clone();
@@ -156,7 +156,7 @@ async fn a_recipe_takes_its_template_dither_interval_while_director_dithers() {
         .unwrap();
 
     let program: Value = serde_json::from_str(include_str!(
-        "../../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let report = |dither_every: u32| {
@@ -253,7 +253,7 @@ async fn the_plugin_pulls_a_program_built_from_activation_and_its_own_equipment(
     assert!(body["error"].as_str().unwrap().contains("equipment"));
 
     let program: Value = serde_json::from_str(include_str!(
-        "../../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let mut configuration = program["configuration"].clone();
@@ -745,7 +745,7 @@ async fn a_comet_program_goes_only_to_a_plugin_that_follows_tracks() {
     assert_eq!(status, StatusCode::OK, "{applied}");
 
     let program: Value = serde_json::from_str(include_str!(
-        "../../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let mut configuration = program["configuration"].clone();

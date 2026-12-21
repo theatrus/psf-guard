@@ -51,7 +51,7 @@ pub(super) async fn drive_with_director(a: &Activated) {
 async fn report_equipment(a: &Activated) {
     let instance = a.f.state.director.as_ref().unwrap().instance_id;
     let program: Value = serde_json::from_str(include_str!(
-        "../../../../crates/director-core/tests/fixtures/execution-program.json"
+        "../../../../crates/director/core/tests/fixtures/execution-program.json"
     ))
     .unwrap();
     let mut configuration = program["configuration"].clone();

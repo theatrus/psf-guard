@@ -27,7 +27,7 @@ fn snapshots(site: Uuid, rig: Uuid) -> (SiteSnapshot, RigSetup) {
     };
     let mut program: Program = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/crates/director-core/tests/fixtures/execution-program.json"
+        "/crates/director/core/tests/fixtures/execution-program.json"
     )))
     .unwrap();
     program.configuration.rig_id = rig.to_string();

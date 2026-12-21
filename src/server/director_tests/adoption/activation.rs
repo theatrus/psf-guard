@@ -19,7 +19,7 @@ async fn collaboration_activation_uses_exact_panels_and_returns_guid_association
         let source = Source::new("https://collab.example", "000000000001", false).unwrap();
         let p = prepare_import(
             include_bytes!(
-                "../../../../crates/director-interop/tests/fixtures/starfront-tonight.json"
+                "../../../../crates/director/interop/tests/fixtures/starfront-tonight.json"
             ),
             &source,
             "2026-10-05",
@@ -271,7 +271,7 @@ async fn collaboration_activation_uses_exact_panels_and_returns_guid_association
         let mut store = a.f.state.director.as_ref().unwrap().writer.lock().unwrap();
         let source = Source::new("https://collab.example", "000000000001", false).unwrap();
         let mut wire: Value = serde_json::from_slice(include_bytes!(
-            "../../../../crates/director-interop/tests/fixtures/starfront-tonight.json"
+            "../../../../crates/director/interop/tests/fixtures/starfront-tonight.json"
         ))
         .unwrap();
         wire["night"] = json!("2026-10-08");
@@ -386,7 +386,7 @@ fn import_assignment(
     let mut store = a.f.state.director.as_ref().unwrap().writer.lock().unwrap();
     let source = Source::new("https://collab.example", "000000000001", false).unwrap();
     let mut wire: Value = serde_json::from_slice(include_bytes!(
-        "../../../../crates/director-interop/tests/fixtures/starfront-tonight.json"
+        "../../../../crates/director/interop/tests/fixtures/starfront-tonight.json"
     ))
     .unwrap();
     wire["night"] = json!(night);

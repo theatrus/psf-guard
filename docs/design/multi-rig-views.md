@@ -62,7 +62,7 @@ Terms:
 | Detail, Compare | No. Image IDs are per-database integers; `ImageComparisonView` takes one `dbId`. |
 | Sequence (`SequenceView.tsx`), Stacks (`stacks/StacksView.tsx`) | No. One database, one target or `mosaic=1`. |
 | Calibration (`calibration/CalibrationPage.tsx`) | No. `useCalibrationHealth` fans out for the Library only. |
-| Scoring (`crates/quality/src/sequence_analysis.rs`), colour (`crates/stack-preview/src/color.rs`) | No. One database each. |
+| Scoring (`crates/guard/quality/src/sequence_analysis.rs`), colour (`crates/guard/stack-preview/src/color.rs`) | No. One database each. |
 
 ## 3. Decision
 
@@ -205,7 +205,7 @@ each channel comes from one rig, so weights and rejection do not apply.
   revision)` instead of one `target_id` in one database.
 - The output grid is the finer-sampled channel's, cropped to the covered
   region (`crop_report`).
-- Automatic re-composition (`crates/stack-preview/src/automatic.rs`) listens
+- Automatic re-composition (`crates/guard/stack-preview/src/automatic.rs`) listens
   to every source database's builds.
 - Mono and one-shot colour in one channel are refused.
 
@@ -215,7 +215,7 @@ Under the reference input's database:
 `<cache>/<ref-db>/stack-previews/color/<job>/`. The manifest lists every
 foreign input, and the job key includes each input's database slug, source
 fingerprint and artifact revision. Budgets, the janitor
-(`crates/stack-preview/src/janitor.rs`) and database removal keep working per
+(`crates/guard/stack-preview/src/janitor.rs`) and database removal keep working per
 database. A foreign input that disappears marks the job out of date. A plan
 namespace would give every cache tool a second root and change key whenever a
 project is attached or detached.
