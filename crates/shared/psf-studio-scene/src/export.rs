@@ -278,11 +278,15 @@ pub fn save(
     .map_err(|error| error.to_string())
 }
 
+/// A file's colors as a FITS or XISF keyword, `COLORSPC`, which names the
+/// space its samples are in: neither format carries an ICC profile here.
+pub const SPACE_KEYWORD: &str = "COLORSPC";
+
 /// The card that names the space a FITS or XISF file's color samples are
-/// in, [`crate::profile::SPACE_KEYWORD`]: neither carries an ICC profile.
+/// in, [`SPACE_KEYWORD`]: neither carries an ICC profile.
 pub fn space_card(space: OutputSpace) -> seiza_fits::WriteHeaderCard {
     seiza_fits::WriteHeaderCard::new(
-        crate::profile::SPACE_KEYWORD,
+        SPACE_KEYWORD,
         seiza_fits::HeaderValue::String(space.as_word().into()),
     )
     .with_comment(match space {
@@ -554,7 +558,7 @@ pub fn write_file(
         };
         return finish_written(saved, &written, path);
     }
-    let profile_of = crate::profile::profile;
+    let profile_of = psf_studio_core::icc::profile;
     let saved = match format.as_deref() {
         Some("avif") => save_hdr_avif(
             &written,
@@ -945,8 +949,8 @@ mod tests {
     /// an XISF by a `COLORSPC` card.
     #[test]
     fn every_color_file_says_what_space_it_is_in() {
-        use crate::profile::profile;
         use crate::render::Rendered;
+        use psf_studio_core::icc::profile;
         let folder = tempfile::tempdir().unwrap();
         let rendered = Rendered {
             image: seiza_compose::LinearImage {

@@ -52,6 +52,7 @@ pub mod filter_sets;
 pub mod gaia_photometry;
 #[cfg(feature = "calibration")]
 pub mod gaia_spectra;
+pub mod icc;
 pub mod image_io;
 pub mod image_steps;
 pub mod line_sum;

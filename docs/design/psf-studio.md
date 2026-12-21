@@ -5497,7 +5497,7 @@ server writes the file with PSF Studio's writer
 TIFF carries the working space's ICC profile, a PNG or JPEG is in the
 document's `output_space` (Display P3 by default) with its profile, and a
 FITS or XISF names the working space in a `COLORSPC` card. The profiles are
-built with Little CMS in `psf_studio_scene::profile`, from Seiza's matrices
+built with Little CMS in `psf_studio_core::icc`, from Seiza's matrices
 for each space.
 
 **Cleaning up** (`studio_render/sweep.rs`). Once an hour, on the storage

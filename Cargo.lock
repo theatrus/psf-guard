@@ -4733,7 +4733,6 @@ dependencies = [
  "psf-guard-quality",
  "psf-stacking",
  "psf-studio-core",
- "psf-studio-scene",
  "quick-xml",
  "rand 0.10.5",
  "rayon",
@@ -5187,6 +5186,7 @@ dependencies = [
  "dirs",
  "flate2",
  "half",
+ "lcms2",
  "libc",
  "rayon",
  "reqwest",
@@ -5222,7 +5222,6 @@ version = "0.1.0"
 dependencies = [
  "half",
  "image",
- "lcms2",
  "png",
  "psf-studio-core",
  "psf-video-encoder",

@@ -45,7 +45,6 @@ seiza-stretch.workspace = true
 psf-studio-core = { path = "../../shared/psf-studio-core", features = ["noise-model", "calibration", "downloads", "ts"] }
 # A Studio document and its tile store as a Seiza picture: the scene PSF
 # Studio draws and exports. Built here without Seiza's GPU compositor.
-psf-studio-scene = { path = "../../shared/psf-studio-scene", features = ["avif"] }
 # The calibration library, master builds and channel stacking, shared with
 # PSF Studio.
 psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }

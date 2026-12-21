@@ -63,6 +63,9 @@ thiserror = "2"
 half = "2"
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 sha2 = "0.11"
+# The ICC profiles every color file is written with (`icc`). Built in, so
+# neither PSF Studio.app nor PSF Guard needs Little CMS installed.
+lcms2 = { version = "6", features = ["static"] }
 # Catalogs, plate solving and the WCS, for `calibration`.
 # Star detection, as Seiza's continuum fit finds its stars
 # (`saturated_stars`); seiza-stacking builds it either way.

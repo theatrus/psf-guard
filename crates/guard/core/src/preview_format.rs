@@ -170,7 +170,7 @@ impl PreviewEncoding {
 fn srgb_profile() -> Result<Vec<u8>> {
     static PROFILE: std::sync::OnceLock<Result<Vec<u8>, String>> = std::sync::OnceLock::new();
     PROFILE
-        .get_or_init(|| psf_studio_scene::profile::profile(seiza_compose::space::OutputSpace::Srgb))
+        .get_or_init(|| psf_studio_core::icc::profile(seiza_compose::space::OutputSpace::Srgb))
         .clone()
         .map_err(|error| anyhow::anyhow!("the sRGB profile: {error}"))
 }

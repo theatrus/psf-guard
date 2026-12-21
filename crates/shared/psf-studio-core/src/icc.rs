@@ -6,11 +6,6 @@
 use lcms2::{CIExyY, CIExyYTRIPLE, Locale, Profile, Tag, TagSignature, ToneCurve, MLU};
 use seiza_compose::space::OutputSpace;
 
-/// The name of `space` as a person reads it.
-pub fn space_name(space: OutputSpace) -> &'static str {
-    psf_studio_core::color::space_name(space)
-}
-
 /// The ICC profile of `space`: its primaries, the D65 white every space
 /// here shares, and its curve, the sRGB curve or, for Adobe RGB, a power
 /// of 563/256. The primaries are read from Seiza's matrix for the space,
@@ -53,7 +48,7 @@ pub fn profile(space: OutputSpace) -> Result<Vec<u8>, String> {
         // Rec. 2020 proper has a curve of its own; the working space keeps
         // its primaries on the sRGB curve, and a reader must know.
         OutputSpace::Rec2020 => "Rec. 2020 primaries, sRGB curve",
-        other => space_name(other),
+        other => crate::color::space_name(other),
     };
     let mut description = MLU::new(1);
     description.set_text_ascii(name, Locale::none());
@@ -72,10 +67,6 @@ pub fn profile(space: OutputSpace) -> Result<Vec<u8>, String> {
     icc[84..100].fill(0);
     Ok(icc)
 }
-
-/// A file's colors as a FITS or XISF keyword, `COLORSPC`, which names the
-/// space its samples are in: neither format carries an ICC profile here.
-pub const SPACE_KEYWORD: &str = "COLORSPC";
 
 #[cfg(test)]
 mod tests {
