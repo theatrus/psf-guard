@@ -33,6 +33,7 @@ members = [
     "crates/guard/core",
     "crates/guard/frames",
     "crates/guard/import",
+    "crates/guard/installs",
     "crates/guard/mcp",
     "crates/guard/mosaic",
     "crates/guard/quality",

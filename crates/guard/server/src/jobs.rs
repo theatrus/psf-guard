@@ -27,7 +27,6 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::backup_job::{JobStatus as BackupJob, Location};
-use crate::installs::catalog_install::{CatalogInstallPreset, CatalogInstallProgress};
 use crate::previews::{PreviewKind, PreviewRun};
 use crate::state::AppState;
 use psf_guard_api::access::RequestAccess;
@@ -39,6 +38,7 @@ use psf_guard_catalog::files::{RefreshProgress, RefreshStage};
 use psf_guard_catalog::quality_backfill::QualityBackfillProgress;
 use psf_guard_catalog::reject_removal::RemovalJobStatus;
 use psf_guard_core::job_line::catalog::PausableJob;
+use psf_guard_installs::catalog_install::{CatalogInstallPreset, CatalogInstallProgress};
 use psf_guard_quality::spatial_scan::SpatialScanProgress;
 use psf_guard_stack_preview::artifact::{ArtifactSearchJob, ArtifactSearchState};
 use psf_guard_stack_preview::wbpp_run::{WbppActiveRun, WbppActivity, WbppQueuedActivity};
@@ -442,7 +442,7 @@ pub struct Snapshot {
     pub wbpp_cleanup: psf_guard_stack_preview::wbpp_storage::Status,
     pub catalog_install: Option<CatalogInstallProgress>,
     pub noise_model_download: Option<psf_guard_workers::seiza_install::DownloadProgress>,
-    pub sky_map_install: Option<crate::installs::sky_map_admin::InstallProgress>,
+    pub sky_map_install: Option<psf_guard_installs::sky_map_admin::InstallProgress>,
     /// RC-Astro license checks under way: which computer, never the result.
     pub license_checks: Vec<crate::workers::license::RunningCheck>,
     pub previews: Vec<PreviewRun>,
@@ -1864,7 +1864,7 @@ fn noise_model_download_row(
 
 /// An offline sky map being installed from Settings › Offline sky maps.
 /// Settings is a dialog, not a view, so the row has no link.
-fn sky_map_install_row(progress: &crate::installs::sky_map_admin::InstallProgress) -> JobRow {
+fn sky_map_install_row(progress: &psf_guard_installs::sky_map_admin::InstallProgress) -> JobRow {
     let set = progress
         .set
         .as_deref()

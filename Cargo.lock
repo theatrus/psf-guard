@@ -4923,6 +4923,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "psf-guard-installs"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "http-body-util",
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-guard-stack-preview",
+ "psf-guard-workers",
+ "psf-stacking",
+ "psf-studio-core",
+ "seiza-download",
+ "seiza-model",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "ts-rs",
+]
+
+[[package]]
 name = "psf-guard-mcp"
 version = "0.1.0"
 dependencies = [
@@ -5017,6 +5040,7 @@ dependencies = [
  "psf-guard-director-meta",
  "psf-guard-frames",
  "psf-guard-import",
+ "psf-guard-installs",
  "psf-guard-mcp",
  "psf-guard-mosaic",
  "psf-guard-quality",

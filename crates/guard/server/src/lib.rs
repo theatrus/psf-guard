@@ -5,7 +5,6 @@ pub mod databases;
 pub mod export_job;
 pub mod handlers;
 pub mod hosts;
-pub mod installs;
 pub mod jobs;
 pub mod previews;
 mod routes;
@@ -115,8 +114,8 @@ fn apply_registry_settings(registry: &psf_guard_core::db_registry::DbRegistry) {
     psf_guard_core::scoring_defaults::configure(registry.scoring.as_ref());
     psf_guard_quality::star_detection::configure(registry.star_detection.as_ref());
     psf_guard_stack_preview::cache_budget::configure(registry.storage.as_ref());
-    installs::noise_model::configure(registry.noise_model.as_ref());
-    installs::sky_map_admin::configure(registry.sky_maps.as_ref());
+    psf_guard_installs::noise_model::configure(registry.noise_model.as_ref());
+    psf_guard_installs::sky_map_admin::configure(registry.sky_maps.as_ref());
     psf_guard_core::alert_settings::configure(registry.alerts.as_ref());
 }
 

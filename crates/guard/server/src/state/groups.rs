@@ -45,18 +45,6 @@ impl RegistryFiles {
     }
 }
 
-/// Downloads and installs a person starts in Settings, each one at a time,
-/// with progress that survives closing and reopening the page.
-#[derive(Default)]
-pub struct Installs {
-    /// Seiza catalog installation.
-    pub catalogs: crate::installs::catalog_install::CatalogInstallManager,
-    /// The download of ONNX Runtime, the noise model or the sharpen model.
-    pub models: crate::installs::noise_model::NoiseModelDownloads,
-    /// The offline sky map install.
-    pub sky_maps: crate::installs::sky_map_admin::SkyMapInstalls,
-}
-
 /// Transfers between databases, previewed before they apply.
 pub struct Transfers {
     /// Durable, preview-first database transfer state.

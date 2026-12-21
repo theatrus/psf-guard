@@ -17,8 +17,7 @@ use axum::extract::State;
 use axum::Json;
 use serde::Deserialize;
 
-use crate::settings::registry_edits::require_database_management_allowed;
-use crate::state::AppState;
+use crate::InstallHost;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::compute::InteractiveJobGuard;
@@ -57,25 +56,25 @@ pub use psf_guard_workers::remote_work::noise_model::{
 };
 
 /// What is installed now. Opens ONNX Runtime when its library is on disk.
-pub fn install_state(state: &AppState) -> SeizaInstall {
+pub fn install_state<H: InstallHost>(state: &H) -> SeizaInstall {
     SeizaInstall {
         installed: noise_model::SeizaEngine::new(config()).installed(),
         onnxruntime: config().onnxruntime.map(|path| path.display().to_string()),
         runtime_download: install::release().map(|_| install::ONNXRUNTIME_VERSION.to_string()),
         runtime_in_app: noise_model::running_app_library().is_some(),
         both_engines: config().both_engines,
-        download: state.installs.models.progress(),
+        download: state.installs().models.progress(),
     }
 }
 
 /// PUT /api/settings/noise-model
 ///
 /// The request gives a path on the server, so it needs database management.
-pub async fn update_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_settings<H: InstallHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<NoiseModelSettingsRequest>,
 ) -> Result<Json<ApiResponse<SeizaInstall>>, AppError> {
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let settings = request.settings(config().both_engines);
     if let Some(path) = &settings.onnxruntime {
         let given = Config {
@@ -91,9 +90,9 @@ pub async fn update_settings(
     })
     .await?;
     configure(Some(&settings));
-    state.jobs.workers.forget_local_offers();
+    state.noise_model_changed();
     let probed = Arc::clone(&state);
-    let installed = tokio::task::spawn_blocking(move || install_state(&probed))
+    let installed = tokio::task::spawn_blocking(move || install_state(&*probed))
         .await
         .map_err(|error| AppError::InternalError(format!("Model probe failed: {error}")))?;
     Ok(Json(ApiResponse::success(installed)))
@@ -165,16 +164,16 @@ impl NoiseModelDownloads {
     /// Start fetching `parts` in the background and return at once. While
     /// one download runs, another start returns its progress without
     /// starting a second. Stop, or the server stopping, ends it.
-    pub fn start(
+    pub fn start<H: InstallHost>(
         &self,
         parts: Vec<DownloadPart>,
         force: bool,
         config: Config,
         guard: InteractiveJobGuard,
-        state: &Arc<AppState>,
+        state: &Arc<H>,
     ) -> DownloadProgress {
-        let hold = state.shutdown.hold(download_name(&parts));
-        let shutdown = Arc::clone(&state.shutdown);
+        let hold = state.shutdown().hold(download_name(&parts));
+        let shutdown = Arc::clone(state.shutdown());
         let workers = Arc::downgrade(state);
         self.start_with(
             parts,
@@ -209,7 +208,7 @@ impl NoiseModelDownloads {
             move || {
                 // The step is offered as soon as both parts are in place.
                 if let Some(state) = workers.upgrade() {
-                    state.jobs.workers.forget_local_offers();
+                    state.noise_model_changed();
                 }
             },
         )
@@ -306,8 +305,8 @@ impl NoiseModelDownloads {
 ///
 /// The download goes to the server's own folder, so it takes no path from
 /// the client. The work continues after the request returns.
-pub async fn start_download(
-    State(state): State<Arc<AppState>>,
+pub async fn start_download<H: InstallHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<DownloadRequest>,
 ) -> Result<Json<ApiResponse<DownloadProgress>>, AppError> {
     let parts: Vec<DownloadPart> = DownloadPart::ALL
@@ -324,15 +323,15 @@ pub async fn start_download(
     }
     let guard = state.begin_named_interactive_job(download_name(&parts));
     let progress = state
-        .installs
+        .installs()
         .models
         .start(parts, request.force, config(), guard, &state);
     Ok(Json(ApiResponse::success(progress)))
 }
 
 /// POST /api/tools/noise-model/download/stop
-pub async fn stop_download(State(state): State<Arc<AppState>>) -> Json<ApiResponse<bool>> {
-    Json(ApiResponse::success(state.installs.models.stop()))
+pub async fn stop_download<H: InstallHost>(State(state): State<Arc<H>>) -> Json<ApiResponse<bool>> {
+    Json(ApiResponse::success(state.installs().models.stop()))
 }
 
 fn unix_now() -> u64 {
