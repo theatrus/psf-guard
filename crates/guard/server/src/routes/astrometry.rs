@@ -5,10 +5,13 @@ use crate::*;
 /// Routes under `/api`.
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/comets", get(databases::comets::search_comets))
+        .route(
+            "/comets",
+            get(psf_guard_catalog::routes::comets::search_comets::<AppState>),
+        )
         .route(
             "/astrometry/capabilities",
-            get(handlers::get_astrometry_capabilities),
+            get(psf_guard_installs::star_catalogs::get_astrometry_capabilities::<AppState>),
         )
         .route(
             "/tools/rc-astro",
@@ -48,20 +51,22 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/astrometry/catalogs/validate",
-            post(handlers::validate_astrometry_catalogs),
+            post(psf_guard_installs::star_catalogs::validate_astrometry_catalogs::<AppState>),
         )
         .route(
             "/astrometry/catalogs/install",
-            get(handlers::get_astrometry_catalog_install)
-                .post(handlers::start_astrometry_catalog_install),
+            get(psf_guard_installs::star_catalogs::get_astrometry_catalog_install::<AppState>)
+                .post(
+                    psf_guard_installs::star_catalogs::start_astrometry_catalog_install::<AppState>,
+                ),
         )
         .route(
             "/astrometry/catalogs/install/stop",
-            post(handlers::stop_astrometry_catalog_install),
+            post(psf_guard_installs::star_catalogs::stop_astrometry_catalog_install::<AppState>),
         )
         .route(
             "/astrometry/catalogs/gaia-dr4/offer",
-            post(handlers::check_gaia_dr4_offer),
+            post(psf_guard_installs::star_catalogs::check_gaia_dr4_offer::<AppState>),
         )
         // The catalog and model files, for a linked PSF Studio: read in
         // place on this computer, downloaded on another.

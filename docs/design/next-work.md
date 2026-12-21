@@ -847,9 +847,7 @@ steps:
    - `quality_backfill_routes`: it starts and stops the per-database
      analysis job and saves its setting through the settings crate's
      `processing::save`.
-   - `astrometry_routes`: checking and installing plate-solving catalogs.
    - `calibration_routes`: the calibrated-copy settings.
-   - `alert_routes`: the alert settings.
 
    These stay: each needs the server's settings store or its
    per-database jobs, and a host trait for those would only pass the
@@ -859,6 +857,14 @@ steps:
    sync crate's `database_sync`, behind `DatabaseSyncHost`. Imports and
    exports moved to the catalog crate's `routes::import` and
    `routes::export`, behind `ImportHost` and `ExportHost`.
+
+   Checking and installing plate-solving catalogs moved to the installs
+   crate's `star_catalogs`. The alert settings (`alert_settings`), comet
+   marks, renamed lights, imported copies and the AstroBin export
+   (`routes::comets`, `routes::renamed_lights`, `routes::imported_copies`,
+   `routes::astrobin`) moved to the catalog crate. Imported copies read the
+   projects that plans link through `PlanningLinks::planned_project_guids`,
+   and the AstroBin preview list comes from `AstroBinHost`.
 
 ### Split `crates/guard/core` into domain crates
 

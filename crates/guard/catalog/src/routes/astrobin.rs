@@ -20,14 +20,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::{databases::extract::DbContext, state::AppState};
+use crate::host::CatalogHost;
+use crate::organized::RouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::db_registry::{AstroBinSettings, DbRegistry};
 use psf_guard_core::host::update_registry;
+use psf_guard_core::job_line::latest::LatestRequests;
 use psf_guard_import::astrobin::{
     AstroBinDetail, AstroBinExport, AstroBinExportRequest, AstroBinFilterEntry, SeenFilter,
 };
+
+/// The server that previews AstroBin exports.
+pub trait AstroBinHost: CatalogHost {
+    /// The AstroBin export previews, by catalog: a newer one stops the last.
+    fn astrobin_previews(&self) -> &LatestRequests<String>;
+}
 
 #[derive(Debug, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "AstroBinSettings")]
@@ -43,7 +51,7 @@ pub struct UpdateAstroBinSettingsRequest {
     pub filter_ids: BTreeMap<String, u32>,
 }
 
-fn filter_ids(state: &AppState) -> Result<BTreeMap<String, u32>, AppError> {
+fn filter_ids<H: CatalogHost>(state: &H) -> Result<BTreeMap<String, u32>, AppError> {
     // A server without a persistent registry has no ids to offer; the
     // export still works, with blank filter cells.
     let Ok(path) = require_registry_path(state) else {
@@ -58,17 +66,17 @@ fn filter_ids(state: &AppState) -> Result<BTreeMap<String, u32>, AppError> {
 }
 
 /// GET /api/settings/astrobin
-pub async fn get_astrobin_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn get_astrobin_settings<H: CatalogHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<AstroBinSettingsResponse>>, AppError> {
     Ok(Json(ApiResponse::success(AstroBinSettingsResponse {
-        filter_ids: filter_ids(&state)?,
+        filter_ids: filter_ids(&*state)?,
     })))
 }
 
 /// PUT /api/settings/astrobin
-pub async fn update_astrobin_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_astrobin_settings<H: CatalogHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<UpdateAstroBinSettingsRequest>,
 ) -> Result<Json<ApiResponse<AstroBinSettingsResponse>>, AppError> {
     let filter_ids: BTreeMap<String, u32> = request
@@ -119,40 +127,43 @@ pub struct UpdateAstroBinFilterMapRequest {
 /// `GET /api/db/{db_id}/astrobin/filters` — what each filter name meant on
 /// this catalog's rig, and when.
 pub async fn get_astrobin_filters(
-    ctx: DbContext,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<AstroBinFilterMapResponse>>, AppError> {
-    let cache = Arc::clone(&ctx.exposure_groups_cache);
-    ctx.read(move |conn| {
-        let entries = psf_guard_import::astrobin::load_filter_entries(conn).map_err(|error| {
-            AppError::InternalError(format!("reading the filter map: {error:#}"))
-        })?;
-        let seen = seen_filters(&cache, conn)?;
-        Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
-            entries,
-            seen,
-        })))
-    })
-    .await
+    let cache = Arc::clone(ctx.stack_catalog().exposure_groups_cache());
+    ctx.catalog()
+        .read(move |conn| {
+            let entries =
+                psf_guard_import::astrobin::load_filter_entries(conn).map_err(|error| {
+                    AppError::InternalError(format!("reading the filter map: {error:#}"))
+                })?;
+            let seen = seen_filters(&cache, conn)?;
+            Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
+                entries,
+                seen,
+            })))
+        })
+        .await
 }
 
 /// `PUT /api/db/{db_id}/astrobin/filters` — replace the catalog's filter
 /// map. A catalog row edit: an editor's work, with no database-management
 /// gate, which guards paths a client names.
 pub async fn update_astrobin_filters(
-    ctx: DbContext,
+    ctx: RouteCatalog,
     Json(request): Json<UpdateAstroBinFilterMapRequest>,
 ) -> Result<Json<ApiResponse<AstroBinFilterMapResponse>>, AppError> {
-    let cache = Arc::clone(&ctx.exposure_groups_cache);
-    ctx.write(move |conn| {
-        let entries = psf_guard_import::astrobin::save_filter_entries(conn, &request.entries)
-            .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
-        let seen = seen_filters(&cache, conn)?;
-        Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
-            entries,
-            seen,
-        })))
-    })
-    .await
+    let cache = Arc::clone(ctx.stack_catalog().exposure_groups_cache());
+    ctx.catalog()
+        .write(move |conn| {
+            let entries = psf_guard_import::astrobin::save_filter_entries(conn, &request.entries)
+                .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
+            let seen = seen_filters(&cache, conn)?;
+            Ok(Json(ApiResponse::success(AstroBinFilterMapResponse {
+                entries,
+                seen,
+            })))
+        })
+        .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -166,9 +177,9 @@ pub struct AstroBinExportQuery {
     pub detail: AstroBinDetail,
 }
 
-async fn build(
-    state: &AppState,
-    ctx: &DbContext,
+async fn build<H: CatalogHost>(
+    state: &H,
+    ctx: &RouteCatalog,
     query: AstroBinExportQuery,
     stop: psf_stacking::concurrency::Stop,
 ) -> Result<AstroBinExport, AppError> {
@@ -193,12 +204,12 @@ async fn build(
     tokio::task::spawn_blocking(move || {
         // A cold folder index scans storage: off the async runtime.
         let directory_tree = needs_tree
-            .then(|| psf_guard_catalog::refresh::directory_tree(&*ctx))
+            .then(|| crate::refresh::directory_tree(&*ctx))
             .transpose()
             .map_err(|error| anyhow::anyhow!("indexing image folders: {error}"))?;
         anyhow::ensure!(!stop.requested(), "the export preview was stopped");
         psf_guard_import::astrobin::export(
-            &ctx.catalog,
+            ctx.catalog(),
             directory_tree.as_deref(),
             &filter_ids,
             &request,
@@ -213,17 +224,17 @@ async fn build(
 /// still needs a filter id, for the dialog. It is the dialog's preview: a
 /// newer request from the database's dialog replaces it, and a replaced
 /// request answers with a conflict.
-pub async fn get_astrobin_export(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_astrobin_export<H: AstroBinHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<AstroBinExportQuery>,
 ) -> Result<Json<ApiResponse<AstroBinExport>>, AppError> {
-    let run = state.jobs.previews.export.start(
+    let run = state.astrobin_previews().start(
         state.as_ref(),
-        ctx.id.to_string(),
-        format!("Previewing an AstroBin export from {}", ctx.name),
+        ctx.catalog().id.to_string(),
+        format!("Previewing an AstroBin export from {}", ctx.catalog().name),
     );
-    let export = build(&state, &ctx, query, run.stop().clone()).await;
+    let export = build(&*state, &ctx, query, run.stop().clone()).await;
     if !run.is_latest() {
         return Err(AppError::Conflict(
             "A newer AstroBin export preview replaced this one.".into(),
@@ -239,12 +250,12 @@ pub async fn get_astrobin_export(
 }
 
 /// `GET /api/db/{db_id}/astrobin-export.csv` — the same export as a file.
-pub async fn get_astrobin_csv(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_astrobin_csv<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Query(query): Query<AstroBinExportQuery>,
 ) -> Result<axum::response::Response, AppError> {
-    let export = build(&state, &ctx, query, psf_stacking::concurrency::Stop::new()).await?;
+    let export = build(&*state, &ctx, query, psf_stacking::concurrency::Stop::new()).await?;
     axum::response::Response::builder()
         .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
         .header(

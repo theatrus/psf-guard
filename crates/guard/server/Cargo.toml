@@ -21,7 +21,6 @@ serde_json = { version = "1.0", features = ["float_roundtrip"] }
 anyhow = "1.0"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "v5"] }
-url = "2"
 seiza.workspace = true
 seiza-download.workspace = true
 # The learned noise model. It links nothing native: ONNX Runtime is found and
@@ -69,11 +68,10 @@ psf-guard-mcp = { path = "../mcp" }
 humantime = "2.3"
 tempfile = "3.27"
 dirs = "7.0"
-dunce = "1"
-schemars = "1"
 ts-rs = { workspace = true }
 
 [dev-dependencies]
+dunce = "1"
 psf-guard-stack-preview = { path = "../stack-preview", features = ["test-support"] }
 psf-guard-calibration = { path = "../calibration", features = ["test-support"] }
 psf-guard-catalog = { path = "../catalog", features = ["test-support"] }

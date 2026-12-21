@@ -18,26 +18,30 @@ use psf_stacking::ids::TargetId;
 use serde::Deserialize;
 use std::sync::Arc;
 
-use crate::{databases::extract::DbContext, state::AppState};
+use crate::host::CatalogHost;
+use crate::organized::RouteCatalog;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::host::ServerSettings;
 use psf_guard_frames::comet_targets::*;
 use psf_stacking::ids::DatabaseId;
 
 /// The minor-body catalog, or why it could not be read.
-fn catalog(state: &AppState) -> Result<Arc<seiza::minor_bodies::MinorBodyCatalog>, String> {
-    state.astrometry.minor_body_catalog()
+fn catalog<H: ServerSettings>(
+    state: &H,
+) -> Result<Arc<seiza::minor_bodies::MinorBodyCatalog>, String> {
+    state.astrometry().minor_body_catalog()
 }
 
 /// `GET /api/db/{db}/targets/{target_id}/comet`
-pub async fn get_target_comet(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn get_target_comet<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db, target_id)): Path<(DatabaseId, TargetId)>,
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
-        let catalog = catalog(&state);
-        let conn = ctx.catalog.reader();
+        let catalog = catalog(&*state);
+        let conn = ctx.catalog().reader();
         Ok::<_, AppError>(target_comet(
             &conn,
             catalog.as_deref().map_err(String::as_str),
@@ -61,14 +65,14 @@ pub struct CometMark {
 /// `PUT /api/db/{db}/targets/{target_id}/comet`: mark the target as a comet,
 /// or as not one. A name is checked against the minor-body catalog and
 /// stored as the catalog writes it.
-pub async fn set_target_comet(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn set_target_comet<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db, target_id)): Path<(DatabaseId, TargetId)>,
     Json(mark): Json<CometMark>,
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
-        let catalog = catalog(&state);
+        let catalog = catalog(&*state);
         let comet = match mark.comet.as_deref().map(str::trim) {
             None => None,
             Some("") => {
@@ -90,7 +94,7 @@ pub async fn set_target_comet(
                 )
             }
         };
-        ctx.catalog.write_blocking(|conn| {
+        ctx.catalog().write_blocking(|conn| {
             store_mark(conn, target_id, comet.as_deref())?;
             Ok::<_, AppError>(target_comet(
                 conn,
@@ -106,14 +110,14 @@ pub async fn set_target_comet(
 
 /// `DELETE /api/db/{db}/targets/{target_id}/comet`: remove the mark, so the
 /// target's name decides again.
-pub async fn forget_target_comet(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn forget_target_comet<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Path((_db, target_id)): Path<(DatabaseId, TargetId)>,
 ) -> Result<Json<ApiResponse<TargetComet>>, AppError> {
     let comets = tokio::task::spawn_blocking(move || {
-        let catalog = catalog(&state);
-        ctx.catalog.write_blocking(|conn| {
+        let catalog = catalog(&*state);
+        ctx.catalog().write_blocking(|conn| {
             forget_mark(conn, target_id)?;
             Ok::<_, AppError>(target_comet(
                 conn,
@@ -138,8 +142,8 @@ pub struct CometSearch {
 
 /// `GET /api/comets?q=`: comets whose names contain `q`, with where each is
 /// and how bright the catalog predicts it.
-pub async fn search_comets(
-    State(state): State<Arc<AppState>>,
+pub async fn search_comets<H: CatalogHost>(
+    State(state): State<Arc<H>>,
     Query(search): Query<CometSearch>,
 ) -> Result<Json<ApiResponse<Vec<CometMatch>>>, AppError> {
     let at_seconds = match search.at {
@@ -151,7 +155,7 @@ pub async fn search_comets(
             .unwrap_or(0.0),
     };
     let found = tokio::task::spawn_blocking(move || {
-        let catalog = catalog(&state).map_err(|error| {
+        let catalog = catalog(&*state).map_err(|error| {
             AppError::NotFoundMessage(format!(
                 "Comet search needs the Seiza minor-body catalog on this server: {error}"
             ))

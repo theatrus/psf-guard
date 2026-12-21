@@ -11,6 +11,7 @@ pub mod catalog_files;
 pub mod catalog_install;
 pub mod noise_model;
 pub mod sky_map_admin;
+pub mod star_catalogs;
 
 /// What the install routes need from the server they run in.
 pub trait InstallHost:

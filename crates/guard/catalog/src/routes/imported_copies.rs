@@ -10,16 +10,17 @@
 //!   database beside itself and applies; when the catalog changed since the
 //!   check, it copies and changes nothing and returns the new plan.
 
-use psf_guard_core::host::ServerSettings;
 use std::sync::Arc;
 
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 
-use crate::databases::extract::DbContext;
-use crate::state::AppState;
+use crate::host::CatalogHost;
+use crate::organized::RouteCatalog;
+use crate::planning::PlanningLinks;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_core::host::ServerSettings;
 use psf_guard_frames::commands::reject_removal::RemovedFrame;
 use psf_guard_frames::imported_copies::{self, FoldOutcome, FoldPlan, Keepers};
 
@@ -57,19 +58,12 @@ fn failed(error: impl std::fmt::Display) -> AppError {
 
 /// Frames a collaboration report names, and projects a plan links: none
 /// without Director.
-async fn keepers(state: &AppState) -> Result<Keepers, AppError> {
-    let Some(service) = state.director.clone() else {
-        return Ok(Keepers::default());
-    };
-    let reported = service
-        .clone()
-        .reported_image_guids()
-        .await
-        .map_err(|error| {
-            AppError::InternalError(format!("reading collaboration reports: {error}"))
-        })?;
-    let planned_projects = service
-        .linked_source_project_guids()
+async fn keepers<H: PlanningLinks>(state: &H) -> Result<Keepers, AppError> {
+    let reported = state.reported_image_guids().await.map_err(|error| {
+        AppError::InternalError(format!("reading collaboration reports: {error}"))
+    })?;
+    let planned_projects = state
+        .planned_project_guids()
         .await
         .map_err(|error| AppError::InternalError(format!("reading Director plans: {error}")))?;
     Ok(Keepers {
@@ -80,18 +74,18 @@ async fn keepers(state: &AppState) -> Result<Keepers, AppError> {
 
 /// `GET /api/db/{db_id}/imported-copies` — lights an import catalogued
 /// beside Target Scheduler's records of them. Read only.
-pub async fn report(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn report<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
 ) -> Result<Json<ApiResponse<ImportedCopiesReport>>, AppError> {
-    let keepers = keepers(&state).await?;
+    let keepers = keepers(&*state).await?;
     let ctx = Arc::clone(&ctx.0);
     let report = tokio::task::spawn_blocking(move || -> anyhow::Result<ImportedCopiesReport> {
         Ok(ImportedCopiesReport {
             plan: ctx
-                .catalog
+                .catalog()
                 .read_blocking(|conn| imported_copies::plan(conn, &keepers))?,
-            writable: !ctx.catalog.is_read_only(),
+            writable: !ctx.catalog().is_read_only(),
         })
     })
     .await
@@ -103,23 +97,24 @@ pub async fn report(
 /// `POST /api/db/{db_id}/imported-copies/merge` with `{digest}` — copy the
 /// database beside itself, then remove the copies and the empty projects
 /// the import made. Runs off the request path on its own connection.
-pub async fn merge(
-    State(state): State<Arc<AppState>>,
-    ctx: DbContext,
+pub async fn merge<H: CatalogHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
     Json(request): Json<MergeRequest>,
 ) -> Result<Json<ApiResponse<MergeOutcome>>, AppError> {
     state.require_database_management()?;
-    let keepers = keepers(&state).await?;
-    let db_id = ctx.id.clone();
+    let keepers = keepers(&*state).await?;
+    let db_id = ctx.catalog().id.clone();
     let ctx = Arc::clone(&ctx.0);
     let outcome = tokio::task::spawn_blocking(move || -> anyhow::Result<MergeOutcome> {
-        let path = std::path::Path::new(&ctx.database_path);
+        let database_path = ctx.catalog().database_path.clone();
+        let path = std::path::Path::new(&database_path);
         let repaired = {
             let _guard = ctx
-                .organization_mutex
+                .organization_lock()
                 .lock()
                 .map_err(|_| anyhow::anyhow!("the catalog's organization lock is poisoned"))?;
-            ctx.catalog.write_blocking(|conn| {
+            ctx.catalog().write_blocking(|conn| {
                 imported_copies::repair_on(conn, path, Some(&request.digest), &keepers)
             })?
         };
@@ -128,7 +123,7 @@ pub async fn merge(
                 return Ok(MergeOutcome::Changed {
                     preview: ImportedCopiesReport {
                         plan,
-                        writable: !ctx.catalog.is_read_only(),
+                        writable: !ctx.catalog().is_read_only(),
                     },
                 });
             }
@@ -144,9 +139,9 @@ pub async fn merge(
                     target_id: light.target_id,
                 })
                 .collect();
-            psf_guard_catalog::reject_removal::after_change(&*ctx, &removed);
+            crate::reject_removal::after_change(&*ctx, &removed);
             for project in &plan.projects {
-                psf_guard_catalog::project_removal::after_removal(&*ctx, project.id, &[]);
+                crate::project_removal::after_removal(&*ctx, project.id, &[]);
             }
         }
         Ok(MergeOutcome::Merged {
@@ -169,7 +164,7 @@ pub async fn merge(
             backup = %backup,
             "removed imported copies of Target Scheduler's lights"
         );
-        state.jobs.auto_stacks.touch_database(
+        state.refresh_automatic_stacks(
             &db_id,
             psf_guard_stack_preview::automatic::RefreshReason::Sync,
         );

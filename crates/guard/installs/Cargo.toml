@@ -11,6 +11,8 @@ description = "What a person installs on a PSF Guard server: Seiza's catalogs, t
 psf-guard-api = { path = "../api" }
 # The server traits the routes run on, settings and the job line.
 psf-guard-core = { path = "../core" }
+# The star catalogs plate solving reads, which the catalog routes check.
+psf-guard-quality = { path = "../quality" }
 # Free space below the cache root.
 psf-guard-stack-preview = { path = "../stack-preview" }
 # The noise model's install, which workers also run.
