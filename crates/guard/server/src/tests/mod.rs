@@ -9,6 +9,7 @@ pub(crate) mod mcp_tests;
 mod organization_http_tests;
 mod pixel_window;
 mod preview_pregeneration_tests;
+mod processing_settings_tests;
 mod quality_scans_tests;
 mod schedule;
 mod scheduler_http_tests;

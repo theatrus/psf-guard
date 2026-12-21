@@ -28,10 +28,6 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
             put(psf_guard_calibration::settings::update_rig_filters::<AppState>),
         )
         .route(
-            "/settings/processing",
-            get(settings::processing_settings::get).put(settings::processing_settings::update),
-        )
-        .route(
             "/settings/alerts",
             get(crate::handlers::alert_routes::get_alert_settings)
                 .put(crate::handlers::alert_routes::update_alert_settings),

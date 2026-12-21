@@ -7,7 +7,6 @@ pub mod hosts;
 pub mod jobs;
 pub mod previews;
 mod routes;
-pub mod settings;
 pub mod state;
 #[cfg(test)]
 mod tests;
