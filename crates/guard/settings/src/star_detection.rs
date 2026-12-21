@@ -22,11 +22,12 @@ use axum::{
     Json,
 };
 use psf_guard_core::host::require_registry_path;
+use psf_guard_core::host::ServerSettings;
+use psf_guard_stack_preview::host::StackCatalogs;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::state::AppState;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_calibration::settings::{catalog_rigs, rig_detail, rig_key, MAX_RIG_NAME};
@@ -41,6 +42,12 @@ use psf_guard_quality::star_detection::{
     RecordSource, RigStarDetection, RigStarDetectionEntry, StarDetectionSettings,
 };
 use psf_stacking::ids::DatabaseId;
+
+/// What the star detection routes need: the server's settings and its open
+/// catalogs, to list the rigs and N.I.N.A. profiles their frames record.
+pub trait StarDetectionHost: ServerSettings + StackCatalogs {}
+
+impl<H: ServerSettings + StackCatalogs> StarDetectionHost for H {}
 
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[ts(rename = "StarDetectionSettings")]
@@ -196,7 +203,7 @@ fn tidy(settings: StarDetectionSettings) -> Option<StarDetectionSettings> {
 }
 
 /// The registry's block as it stands, or the defaults.
-fn load_settings(state: &AppState) -> Result<StarDetectionSettings, AppError> {
+fn load_settings<H: StarDetectionHost>(state: &H) -> Result<StarDetectionSettings, AppError> {
     // A server without a persistent registry still has values in force:
     // the panel shows them read-only rather than erroring.
     match require_registry_path(state) {
@@ -260,11 +267,11 @@ fn merge_rig_views(
 
 /// The N.I.N.A. profiles each open catalog's frames record, as (database
 /// name, profile id, frames). A catalog that cannot be read lists none.
-async fn catalog_profiles(state: &Arc<AppState>) -> Vec<(String, String, usize)> {
+async fn catalog_profiles<H: StarDetectionHost>(state: &Arc<H>) -> Vec<(String, String, usize)> {
     let catalogs: Vec<(String, psf_guard_core::catalog::Catalog)> = state
         .all_databases()
         .iter()
-        .map(|ctx| (ctx.name.clone(), ctx.catalog.clone()))
+        .map(|ctx| (ctx.catalog().name.clone(), ctx.catalog().clone()))
         .collect();
     tokio::task::spawn_blocking(move || {
         let mut listed = Vec::new();
@@ -343,8 +350,8 @@ fn merge_profile_views(
     views
 }
 
-async fn respond(
-    state: &Arc<AppState>,
+async fn respond<H: StarDetectionHost>(
+    state: &Arc<H>,
     settings: StarDetectionSettings,
 ) -> Json<ApiResponse<StarDetectionSettingsResponse>> {
     let rigs = merge_rig_views(catalog_rigs(state).await, &settings);
@@ -359,8 +366,8 @@ async fn respond(
 
 /// Change the block, save the registry, and only once it is saved put the
 /// settings in force. A save that fails changes nothing in force.
-async fn save_and_apply(
-    state: &Arc<AppState>,
+async fn save_and_apply<H: StarDetectionHost>(
+    state: &Arc<H>,
     edit: impl FnOnce(&mut StarDetectionSettings) -> Result<(), AppError>,
 ) -> Result<StarDetectionSettings, AppError> {
     let _saving = SAVING.lock().await;
@@ -376,16 +383,16 @@ async fn save_and_apply(
 }
 
 /// GET /api/settings/star-detection
-pub async fn get_star_detection_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn get_star_detection_settings<H: StarDetectionHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<StarDetectionSettingsResponse>>, AppError> {
-    let settings = load_settings(&state)?;
+    let settings = load_settings(&*state)?;
     Ok(respond(&state, settings).await)
 }
 
 /// PUT /api/settings/star-detection: replace the default row.
-pub async fn update_star_detection_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_star_detection_settings<H: StarDetectionHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<UpdateStarDetectionRequest>,
 ) -> Result<Json<ApiResponse<StarDetectionSettingsResponse>>, AppError> {
     let settings = save_and_apply(&state, |settings| {
@@ -439,8 +446,8 @@ fn set_rig(
 
 /// PUT /api/settings/star-detection/rigs/{rig_uuid}: give a rig its own
 /// row, replacing any it had.
-pub async fn update_rig_star_detection_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_rig_star_detection_settings<H: StarDetectionHost>(
+    State(state): State<Arc<H>>,
     Path(rig_uuid): Path<String>,
     Json(request): Json<UpdateRigStarDetectionRequest>,
 ) -> Result<Json<ApiResponse<StarDetectionSettingsResponse>>, AppError> {
@@ -453,8 +460,8 @@ pub async fn update_rig_star_detection_settings(
 
 /// DELETE /api/settings/star-detection/rigs/{rig_uuid}: the rig uses the
 /// default row again.
-pub async fn delete_rig_star_detection_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn delete_rig_star_detection_settings<H: StarDetectionHost>(
+    State(state): State<Arc<H>>,
     Path(rig_uuid): Path<String>,
 ) -> Result<Json<ApiResponse<StarDetectionSettingsResponse>>, AppError> {
     let key = rig_key(&rig_uuid)?;
@@ -553,8 +560,8 @@ pub struct UpdateProfileManualRequest {
 
 /// PUT /api/settings/star-detection/profiles/{profile_id}/manual: settings
 /// that beat the profile's records.
-pub async fn update_profile_manual(
-    State(state): State<Arc<AppState>>,
+pub async fn update_profile_manual<H: StarDetectionHost>(
+    State(state): State<Arc<H>>,
     Path(profile_id): Path<String>,
     Json(request): Json<UpdateProfileManualRequest>,
 ) -> Result<Json<ApiResponse<StarDetectionSettingsResponse>>, AppError> {
@@ -575,8 +582,8 @@ pub async fn update_profile_manual(
 
 /// DELETE /api/settings/star-detection/profiles/{profile_id}/manual: the
 /// profile's records apply again.
-pub async fn delete_profile_manual(
-    State(state): State<Arc<AppState>>,
+pub async fn delete_profile_manual<H: StarDetectionHost>(
+    State(state): State<Arc<H>>,
     Path(profile_id): Path<String>,
 ) -> Result<Json<ApiResponse<StarDetectionSettingsResponse>>, AppError> {
     let key = profile_id_key(&profile_id)?;
@@ -592,8 +599,8 @@ pub async fn delete_profile_manual(
 }
 
 /// DELETE /api/settings/star-detection/profiles/{profile_id}/records/{record_id}
-pub async fn delete_profile_record(
-    State(state): State<Arc<AppState>>,
+pub async fn delete_profile_record<H: StarDetectionHost>(
+    State(state): State<Arc<H>>,
     Path((profile_id, record_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<StarDetectionSettingsResponse>>, AppError> {
     let key = profile_id_key(&profile_id)?;
@@ -647,8 +654,8 @@ pub struct ImportProfileResponse {
 
 /// POST /api/settings/star-detection/profiles/import: read a N.I.N.A.
 /// `.profile` file sent as the body, and store its settings as a record.
-pub async fn import_profile(
-    State(state): State<Arc<AppState>>,
+pub async fn import_profile<H: StarDetectionHost>(
+    State(state): State<Arc<H>>,
     axum::extract::Query(query): axum::extract::Query<ImportProfileQuery>,
     body: axum::body::Bytes,
 ) -> Result<Json<ApiResponse<ImportProfileResponse>>, AppError> {
@@ -665,7 +672,7 @@ pub async fn import_profile(
     };
     let view = RecordView::of(&record);
     let (stored, settings) = if query.preview {
-        (false, load_settings(&state)?)
+        (false, load_settings(&*state)?)
     } else {
         let mut stored = false;
         let settings = save_and_apply(&state, |settings| {
@@ -705,8 +712,8 @@ fn reported_hocus_focus_version(version: Option<&str>) -> Result<HocusFocusVersi
 /// Check a plugin's snapshot and store it from `captured_at` on, unless
 /// the record in effect then already holds the same settings, whichever
 /// source recorded them. Returns the profile key and whether it stored.
-pub(crate) async fn store_plugin_snapshot(
-    state: &Arc<AppState>,
+pub async fn store_plugin_snapshot<H: StarDetectionHost>(
+    state: &Arc<H>,
     source: RecordSource,
     catalog_id: String,
     request: PluginProfileRequest,
@@ -767,18 +774,19 @@ pub(crate) async fn store_plugin_snapshot(
 
 /// POST /api/sync/v1/star-detection/profile: the Sync plugin's snapshot,
 /// authenticated by its catalog's paired client token.
-pub async fn plugin_profile(
-    State(state): State<Arc<AppState>>,
+pub async fn plugin_profile<H: StarDetectionHost + psf_guard_sync::host::RemoteSyncHost>(
+    State(state): State<Arc<H>>,
     headers: axum::http::HeaderMap,
     body: Result<Json<PluginProfileRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<ApiResponse<PluginProfileResponse>>, AppError> {
+    use psf_guard_sync::host::SyncCatalog;
     use psf_guard_sync::remote_audit::{AuditAction, AuditOutcome, AuditRecord};
     let ctx = psf_guard_sync::remote_sync::authenticated_catalog(
         &*state,
         &headers,
         AuditAction::StarDetectionProfile,
     )?;
-    let catalog_id = ctx.id.clone();
+    let catalog_id = ctx.catalog().id.clone();
     let result = async {
         let request = plugin_body(body)?;
         let requested = request.catalog_id.as_deref().ok_or_else(|| {
@@ -800,7 +808,7 @@ pub async fn plugin_profile(
         Err(AppError::BadRequest(_) | AppError::Forbidden(_)) => (AuditOutcome::Refused, "refused"),
         Err(_) => (AuditOutcome::Failed, "failed"),
     };
-    state.remote.audit.record(
+    state.remote_audit().record(
         catalog_id.as_str(),
         AuditAction::StarDetectionProfile,
         outcome,

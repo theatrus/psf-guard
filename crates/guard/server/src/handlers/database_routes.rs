@@ -2,6 +2,7 @@
 
 use super::*;
 use psf_guard_core::host::require_registry_path;
+use psf_guard_core::host::ServerSettings;
 use psf_stacking::ids::DatabaseId;
 
 /// List all configured databases. Used by the frontend to populate the DB
@@ -325,7 +326,7 @@ pub async fn add_database_route(
     use crate::databases::database_context::DatabaseContext;
     use psf_guard_core::db_registry::DbRegistry;
 
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     require_added_image_dirs_exist(&req.image_dirs, &[])?;
     let registry_path = require_registry_path(&state)?;
     let _registry_guard = state.registry.write.lock().await;
@@ -374,7 +375,7 @@ pub async fn update_database_route(
 ) -> Result<Json<ApiResponse<DatabaseSummary>>, AppError> {
     use psf_guard_core::db_registry::DbRegistry;
 
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let registry_path = require_registry_path(&state)?;
     let _registry_guard = state.registry.write.lock().await;
     let mut reg = DbRegistry::load_or_init(&registry_path)
@@ -928,7 +929,7 @@ pub async fn remove_database_route(
     use psf_guard_core::db_registry::DbRegistry;
     use psf_guard_director::rig_removal::RemovalError;
 
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let registry_path = require_registry_path(&state)?;
     let _registry_guard = state.registry.write.lock().await;
     // Open work stops the removal while the database is still registered.
@@ -977,7 +978,7 @@ pub async fn create_database_route(
 ) -> Result<Json<ApiResponse<CreateDatabaseResponse>>, AppError> {
     use psf_guard_core::db_registry::DbRegistry;
 
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let registry_path = require_registry_path(&state)?;
 
     if req.image_dirs.is_empty() {

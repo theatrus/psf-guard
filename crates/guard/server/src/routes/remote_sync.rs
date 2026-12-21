@@ -28,9 +28,11 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/sync/v1/pair", post(psf_guard_sync::pairing::pair_route))
         .route(
             "/sync/v1/star-detection/profile",
-            post(settings::star_detection_settings::plugin_profile).layer(DefaultBodyLimit::max(
-                psf_guard_quality::star_detection::plugin_snapshot::MAX_PLUGIN_BODY_BYTES,
-            )),
+            post(psf_guard_settings::star_detection::plugin_profile::<AppState>).layer(
+                DefaultBodyLimit::max(
+                    psf_guard_quality::star_detection::plugin_snapshot::MAX_PLUGIN_BODY_BYTES,
+                ),
+            ),
         )
         .route(
             "/sync/v1/previews",

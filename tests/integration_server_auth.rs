@@ -9,12 +9,13 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
+use psf_guard_auth::users;
 use psf_guard_auth::ServerAuth;
 use psf_guard_core::{
     auth_registry::{AccessRole, AuthRegistry, AuthUserRecord},
     config::ServerAuthConfig,
 };
-use psf_guard_server::{databases::exposure_groups, handlers, state::AppState, user_admin};
+use psf_guard_server::{databases::exposure_groups, handlers, state::AppState};
 use psf_guard_stack_preview::calibration_masters;
 use psf_guard_sync::flat_history;
 use rusqlite::Connection;
@@ -176,11 +177,12 @@ fn user_management_app(directory: &tempfile::TempDir) -> Router {
         .route("/auth/logout", post(psf_guard_auth::logout::<AppState>))
         .route(
             "/auth/users",
-            get(user_admin::list_users).post(user_admin::create_user),
+            get(users::list_users::<AppState>).post(users::create_user::<AppState>),
         )
         .route(
             "/auth/users/{username}",
-            axum::routing::put(user_admin::update_user).delete(user_admin::remove_user),
+            axum::routing::put(users::update_user::<AppState>)
+                .delete(users::remove_user::<AppState>),
         )
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),

@@ -7,7 +7,8 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use psf_guard_core::db_registry::DbRegistry;
-use psf_guard_server::{settings::storage_settings, state::AppState};
+use psf_guard_server::state::AppState;
+use psf_guard_settings::storage;
 use psf_guard_stack_preview::wbpp_run;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -30,8 +31,8 @@ fn server(management: bool) -> (tempfile::TempDir, Arc<AppState>, Router) {
         )
         .route(
             "/storage",
-            get(storage_settings::get_storage_settings)
-                .put(storage_settings::update_storage_settings),
+            get(storage::get_storage_settings::<AppState>)
+                .put(storage::update_storage_settings::<AppState>),
         )
         .with_state(state.clone());
     (dir, state, router)

@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
 publish = false
-description = "Who may use a PSF Guard server: accounts, sessions, API tokens, the access checks every API request passes, and the sign-in routes"
+description = "Who may use a PSF Guard server: accounts, sessions, API tokens, the access checks every API request passes, and the routes that sign users in, manage accounts and tokens, and save view preferences"
 
 [dependencies]
 psf-guard-api = { path = "../api" }
@@ -14,8 +14,10 @@ psf-guard-core = { path = "../core" }
 # How long a PSF Studio connection's token lasts.
 psf-guard-studio-pictures = { path = "../studio-pictures" }
 anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
 axum = { version = "0.8", features = ["multipart", "macros"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = "1.0"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 ts-rs = { workspace = true }

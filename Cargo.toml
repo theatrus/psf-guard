@@ -38,6 +38,7 @@ members = [
     "crates/guard/mosaic",
     "crates/guard/quality",
     "crates/guard/server",
+    "crates/guard/settings",
     "crates/guard/stack-preview",
     "crates/guard/studio-pictures",
     "crates/guard/sync",
@@ -198,6 +199,7 @@ psf-guard-workers = { path = "crates/guard/workers", features = ["test-support"]
 psf-guard-frames = { path = "crates/guard/frames", features = ["test-support"] }
 psf-guard-import = { path = "crates/guard/import", features = ["test-support"] }
 psf-guard-director = { path = "crates/director/planner", features = ["test-support"] }
+psf-guard-settings = { path = "crates/guard/settings" }
 
 [features]
 default = []

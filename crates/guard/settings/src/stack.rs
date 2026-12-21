@@ -8,14 +8,24 @@ use psf_guard_core::host::update_registry;
 use psf_guard_stack_preview::automatic::{
     self, AutomationPolicy, MAX_DELAY_MINUTES, MAX_NEW_CHANNEL_WINDOW_DAYS,
 };
+use psf_guard_stack_preview::host::StackHost;
 
-use crate::state::AppState;
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_stacking::stacking::{gpu, method, StackGpu, StackMethod};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+/// What the stacking and worker settings need beyond stack previews: the
+/// worker shares from the server's config file, and a way to apply new ones.
+pub trait WorkerSettingsHost: StackHost {
+    /// The worker policy from the server's config file, before Settings.
+    fn configured_worker_policy(&self) -> psf_stacking::concurrency::WorkerPolicy;
+    /// Put the shares chosen in Settings over the config file's policy, for
+    /// every pool sized from now on.
+    fn apply_worker_settings(&self, settings: Option<&psf_guard_core::db_registry::WorkerSettings>);
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "StackAutomationSettings")]
@@ -76,8 +86,8 @@ fn response(policy: AutomationPolicy) -> StackSettingsResponse {
 }
 
 /// GET /api/settings/stacking
-pub async fn get_stack_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_settings<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<StackSettingsResponse>>, AppError> {
     // A server without a persistent registry still has a current value: what
     // the scheduler runs with now.
@@ -177,8 +187,8 @@ fn stored_gpu(settings: Option<&StackAutomationSettings>) -> StackGpu {
 }
 
 /// PUT /api/settings/stacking
-pub async fn update_stack_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_stack_settings<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<UpdateStackSettingsRequest>,
 ) -> Result<Json<ApiResponse<StackSettingsResponse>>, AppError> {
     let policy = update_registry(&state, |registry| {
@@ -190,7 +200,7 @@ pub async fn update_stack_settings(
     .await?;
     automatic::configure(policy);
     if !policy.enabled {
-        state.jobs.auto_stacks.clear();
+        state.auto_stacks().clear();
     }
     if !policy.reapply_processing {
         psf_guard_stack_preview::reapply::turned_off(&state);
@@ -225,8 +235,8 @@ fn method_response(method: StackMethod) -> StackMethodResponse {
 }
 
 /// GET /api/settings/stacking/method
-pub async fn get_stack_method(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_method<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<StackMethodResponse>>, AppError> {
     let method = match require_registry_path(&state) {
         Ok(path) => stored_method(
@@ -245,8 +255,8 @@ pub async fn get_stack_method(
 /// Applies to stacks started from now on, including automatic refreshes.
 /// Stacks already built keep the method they record, and show as out of date
 /// beside the new one.
-pub async fn update_stack_method(
-    State(state): State<Arc<AppState>>,
+pub async fn update_stack_method<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
     Json(method): Json<StackMethod>,
 ) -> Result<Json<ApiResponse<StackMethodResponse>>, AppError> {
     method.validate().map_err(AppError::BadRequest)?;
@@ -284,8 +294,8 @@ fn gpu_response(gpu: StackGpu) -> StackGpuResponse {
 }
 
 /// GET /api/settings/stacking/gpu
-pub async fn get_stack_gpu(
-    State(state): State<Arc<AppState>>,
+pub async fn get_stack_gpu<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<StackGpuResponse>>, AppError> {
     let gpu = match require_registry_path(&state) {
         Ok(path) => stored_gpu(
@@ -304,8 +314,8 @@ pub async fn get_stack_gpu(
 /// Applies to builds that start from now on, including automatic refreshes.
 /// Builds already running keep the choice they started with, and built
 /// stacks are not out of date.
-pub async fn update_stack_gpu(
-    State(state): State<Arc<AppState>>,
+pub async fn update_stack_gpu<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
     Json(gpu): Json<StackGpu>,
 ) -> Result<Json<ApiResponse<StackGpuResponse>>, AppError> {
     gpu.validate().map_err(AppError::BadRequest)?;
@@ -321,7 +331,7 @@ pub async fn update_stack_gpu(
     gpu::configure(gpu);
     // The backend of Seiza's models follows the main switch, and with it
     // what this server offers.
-    state.jobs.workers.forget_local_offers();
+    state.workers().forget_local_offers();
     Ok(Json(ApiResponse::success(gpu_response(gpu))))
 }
 
@@ -342,7 +352,7 @@ pub struct WorkerSettingsResponse {
     pub memory_basis: &'static str,
 }
 
-fn worker_response(state: &AppState) -> WorkerSettingsResponse {
+fn worker_response<H: WorkerSettingsHost>(state: &H) -> WorkerSettingsResponse {
     let policy = state.worker_policy();
     let base = state.configured_worker_policy();
     WorkerSettingsResponse {
@@ -359,10 +369,10 @@ fn worker_response(state: &AppState) -> WorkerSettingsResponse {
 }
 
 /// GET /api/settings/workers
-pub async fn get_worker_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn get_worker_settings<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
 ) -> Json<ApiResponse<WorkerSettingsResponse>> {
-    Json(ApiResponse::success(worker_response(&state)))
+    Json(ApiResponse::success(worker_response(&*state)))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -419,8 +429,8 @@ fn stored_workers(
 
 /// PUT /api/settings/workers — applies to every pool sized from now on;
 /// work already running keeps the threads it has.
-pub async fn update_worker_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_worker_settings<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<UpdateWorkerSettingsRequest>,
 ) -> Result<Json<ApiResponse<WorkerSettingsResponse>>, AppError> {
     let base = state.configured_worker_policy();
@@ -435,7 +445,7 @@ pub async fn update_worker_settings(
     })
     .await?;
     state.apply_worker_settings(workers.as_ref());
-    Ok(Json(ApiResponse::success(worker_response(&state))))
+    Ok(Json(ApiResponse::success(worker_response(&*state))))
 }
 
 #[cfg(test)]

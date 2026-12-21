@@ -9,7 +9,6 @@
 //! the defaults. A page that finds the copy never stored saves the person's
 //! own values once (see `useScoringDefaultsMigration` in the frontend).
 
-use crate::state::AppState;
 use axum::{
     extract::{Query, State},
     Json,
@@ -21,6 +20,7 @@ use psf_guard_core::host::require_registry_path;
 use psf_guard_core::host::update_registry;
 use psf_guard_core::scoring_defaults::{checked, configure, current, usable};
 use psf_guard_stack_preview::automatic::RefreshReason;
+use psf_guard_stack_preview::host::StackHost;
 use psf_stacking::stacking::StackScoringSettings;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -51,8 +51,8 @@ fn response(scoring: Option<StackScoringSettings>, stored: bool) -> ScoringDefau
 }
 
 /// GET /api/settings/scoring
-pub async fn get_scoring_defaults(
-    State(state): State<Arc<AppState>>,
+pub async fn get_scoring_defaults<H: StackHost>(
+    State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<ScoringDefaultsResponse>>, AppError> {
     // A server without a persistent registry has nothing to save to, so a
     // page there never tries to copy its own values over.
@@ -83,8 +83,8 @@ pub struct UpdateScoringQuery {
 /// now on. When the values change and automatic previews are on, every
 /// database's projects refresh, so their cards are built with the new
 /// scoring.
-pub async fn update_scoring_defaults(
-    State(state): State<Arc<AppState>>,
+pub async fn update_scoring_defaults<H: StackHost>(
+    State(state): State<Arc<H>>,
     Query(query): Query<UpdateScoringQuery>,
     Json(request): Json<StackScoringSettings>,
 ) -> Result<Json<ApiResponse<ScoringDefaultsResponse>>, AppError> {
@@ -108,9 +108,8 @@ pub async fn update_scoring_defaults(
     if previous != scoring {
         for ctx in state.all_databases() {
             state
-                .jobs
-                .auto_stacks
-                .touch_database(&ctx.id, RefreshReason::Scoring);
+                .auto_stacks()
+                .touch_database(&ctx.catalog().id, RefreshReason::Scoring);
         }
     }
     Ok(Json(ApiResponse::success(response(Some(scoring), true))))

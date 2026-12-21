@@ -27,11 +27,10 @@ use std::{
     sync::Arc,
 };
 
-use crate::state::AppState;
+use crate::{AuthHost, ServerAuth};
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
-use psf_guard_auth::ServerAuth;
 use psf_guard_core::user_preferences::{
     sanitize_preference_changes, sanitize_preferences, update_file, PreferencesError,
     UserPreferencesRegistry, CURRENT_SCHEMA_VERSION, MAX_REQUEST_BYTES,
@@ -96,19 +95,19 @@ fn signed_in(access: &RequestAccess) -> Result<String, AppError> {
     })
 }
 
-fn preferences_path(state: &AppState) -> Result<PathBuf, AppError> {
+fn preferences_path<H: AuthHost>(state: &H) -> Result<PathBuf, AppError> {
     Ok(UserPreferencesRegistry::path_for_database_registry(
         &require_registry_path(state)?,
     ))
 }
 
 /// GET /api/me/preferences
-pub async fn get_preferences(
-    State(state): State<Arc<AppState>>,
+pub async fn get_preferences<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
 ) -> Result<Json<ApiResponse<PreferencesResponse>>, AppError> {
     let username = signed_in(&access)?;
-    let path = preferences_path(&state)?;
+    let path = preferences_path(&*state)?;
     let registry = tokio::task::spawn_blocking(move || UserPreferencesRegistry::load(&path))
         .await
         .map_err(|error| AppError::InternalError(format!("Preferences task failed: {error}")))?
@@ -128,8 +127,8 @@ pub async fn get_preferences(
 /// Each key given replaces that preference and a key set to `null` resets
 /// it; keys left out are kept. Unknown keys are dropped and named in
 /// `ignored`.
-pub async fn patch_preferences(
-    State(state): State<Arc<AppState>>,
+pub async fn patch_preferences<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
@@ -140,8 +139,8 @@ pub async fn patch_preferences(
 /// checked and kept; keys this build does not know are dropped and named in
 /// `ignored`. Kept for tabs still running a build that sends whole
 /// documents; current builds send PATCH.
-pub async fn put_preferences(
-    State(state): State<Arc<AppState>>,
+pub async fn put_preferences<H: AuthHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
@@ -168,8 +167,8 @@ fn too_large() -> Response {
 // The error is the response the route returns at once; boxing it would add
 // an allocation and nothing else.
 #[allow(clippy::result_large_err)]
-async fn save(
-    state: &Arc<AppState>,
+async fn save<H: AuthHost>(
+    state: &Arc<H>,
     access: &RequestAccess,
     body: Result<Bytes, BytesRejection>,
     write: Write,
@@ -202,11 +201,11 @@ async fn save(
         Write::Merge => sanitize_preference_changes(&request.preferences),
     }
     .map_err(|error| AppError::BadRequest(error.to_string()).into_response())?;
-    let path = preferences_path(state).map_err(IntoResponse::into_response)?;
-    let auth = state.access.server_auth();
+    let path = preferences_path(&**state).map_err(IntoResponse::into_response)?;
+    let auth = state.access().server_auth();
     let worker = Arc::clone(state);
     let stored = tokio::task::spawn_blocking(move || {
-        let _guard = worker.registry.user_preferences_write.lock().unwrap();
+        let _guard = worker.preferences_lock().lock().unwrap();
         update_file(&path, |registry| {
             // A removed user's entry goes, and is never written back by a
             // session that outlived them.

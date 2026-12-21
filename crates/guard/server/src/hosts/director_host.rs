@@ -223,7 +223,7 @@ impl Host for AppState {
         catalog_id: String,
         request: PluginProfileRequest,
     ) -> Result<PluginProfileResponse, AppError> {
-        crate::settings::star_detection_settings::store_plugin_snapshot(
+        psf_guard_settings::star_detection::store_plugin_snapshot(
             self,
             RecordSource::DirectorPlugin,
             catalog_id,

@@ -3,8 +3,6 @@
 //! chooses where the cache, stacks and calibration masters go from the next
 //! start on.
 
-use crate::settings::registry_edits::require_database_management_allowed;
-use crate::state::AppState;
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
@@ -12,10 +10,40 @@ use psf_guard_core::config::{FolderSource, StorageKind};
 use psf_guard_core::db_registry::{DbRegistry, StorageSettings};
 use psf_guard_core::host::require_registry_path;
 use psf_guard_core::host::update_registry;
+use psf_guard_core::host::ServerSettings;
 use psf_guard_stack_preview::cache_budget::{self, VolumeReport};
+use psf_guard_stack_preview::host::StackHost;
 use psf_stacking::hosted::{overlaps, same_folder};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::sync::RwLock;
+
+/// What the storage settings need beyond stack previews: the folders in use
+/// and what the server found when it set them up.
+pub trait StorageHost: StackHost {
+    /// The storage settings this start read, and its notes.
+    fn storage_status(&self) -> &RwLock<StorageStatus>;
+    /// The folders in use.
+    fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots;
+}
+
+/// What Settings needs to explain the storage folders in use.
+#[derive(Debug, Clone)]
+pub struct StorageStatus {
+    pub config: psf_guard_core::config::StorageConfig,
+    /// One line per folder this start moved or kept back.
+    pub notes: Vec<String>,
+}
+
+impl StorageStatus {
+    /// No storage settings saved: everything under `cache`.
+    pub fn defaulting_to(cache: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            config: psf_guard_core::config::StorageConfig::defaulting_to(cache),
+            notes: Vec::new(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(rename = "StorageSettings")]
@@ -52,20 +80,20 @@ pub struct StorageFolderResponse {
     pub chosen: Option<String>,
 }
 
-fn response(state: &AppState) -> StorageSettingsResponse {
+fn response<H: StorageHost>(state: &H) -> StorageSettingsResponse {
     let registry = require_registry_path(state)
         .ok()
         .and_then(|path| DbRegistry::load_or_init(&path).ok());
     let settings = registry
         .as_ref()
         .and_then(|registry| registry.storage.as_ref());
-    let status = state.storage_status.read().unwrap().clone();
+    let status = state.storage_status().read().unwrap().clone();
     let (next, sources) = status.config.resolve(settings);
     let folders = StorageKind::ALL
         .into_iter()
         .map(|kind| StorageFolderResponse {
             kind,
-            path: state.storage_roots.get(kind).display().to_string(),
+            path: state.storage_roots().get(kind).display().to_string(),
             next_path: next.get(kind).display().to_string(),
             source: sources[kind as usize],
             chosen: settings.and_then(|settings| chosen(settings, kind).clone()),
@@ -82,7 +110,7 @@ fn response(state: &AppState) -> StorageSettingsResponse {
             .map(|_| cache_budget::limit_for(StorageKind::Calibration)),
         default_max_volume_percent: cache_budget::DEFAULT_MAX_VOLUME_PERCENT,
         min_max_volume_percent: cache_budget::MIN_MAX_VOLUME_PERCENT,
-        volumes: cache_budget::last_reports(&state.jobs.cache_budget),
+        volumes: cache_budget::last_reports(state.cache_budget()),
         folders,
         folder_notes: status.notes,
         can_choose_folders: registry.is_some(),
@@ -114,10 +142,10 @@ fn store(registry: &mut DbRegistry, edit: impl FnOnce(&mut StorageSettings)) {
 }
 
 /// GET /api/settings/storage
-pub async fn get_storage_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn get_storage_settings<H: StorageHost>(
+    State(state): State<Arc<H>>,
 ) -> Json<ApiResponse<StorageSettingsResponse>> {
-    Json(ApiResponse::success(response(&state)))
+    Json(ApiResponse::success(response(&*state)))
 }
 
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]
@@ -145,11 +173,11 @@ where
 
 /// PUT /api/settings/storage — deletes previews from the next pass on, so
 /// it sits behind database management. The new limit is checked at once.
-pub async fn update_storage_settings(
-    State(state): State<Arc<AppState>>,
+pub async fn update_storage_settings<H: StorageHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<UpdateStorageSettingsRequest>,
 ) -> Result<Json<ApiResponse<StorageSettingsResponse>>, AppError> {
-    require_database_management_allowed(&state)?;
+    state.require_database_management()?;
     let percent = |value: i64| {
         u8::try_from(value)
             .ok()
@@ -196,8 +224,8 @@ pub async fn update_storage_settings(
     })
     .await
     .map_err(|error| AppError::InternalError(format!("storage check failed: {error}")))?;
-    cache_budget::record(&state.jobs.cache_budget, reports);
-    Ok(Json(ApiResponse::success(response(&state))))
+    cache_budget::record(state.cache_budget(), reports);
+    Ok(Json(ApiResponse::success(response(&*state))))
 }
 
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]
@@ -216,12 +244,12 @@ pub struct UpdateStorageFoldersRequest {
 /// PUT /api/settings/storage/folders — names server paths, so it sits
 /// behind database management. Takes effect at the next start, which moves
 /// the files.
-pub async fn update_storage_folders(
-    State(state): State<Arc<AppState>>,
+pub async fn update_storage_folders<H: StorageHost>(
+    State(state): State<Arc<H>>,
     Json(request): Json<UpdateStorageFoldersRequest>,
 ) -> Result<Json<ApiResponse<StorageSettingsResponse>>, AppError> {
-    require_database_management_allowed(&state)?;
-    let config = state.storage_status.read().unwrap().config.clone();
+    state.require_database_management()?;
+    let config = state.storage_status().read().unwrap().config.clone();
     let clean = |value: Option<String>| {
         value
             .map(|value| value.trim().to_string())
@@ -269,7 +297,7 @@ pub async fn update_storage_folders(
             }
         }
     }
-    let in_use = state.storage_roots.clone();
+    let in_use = state.storage_roots().clone();
     if !same_folder(&next.cache, &in_use.cache) && overlaps(&next.cache, &in_use.cache) {
         return Err(AppError::BadRequest(
             "the new cache folder cannot be inside the current one, or hold it".into(),
@@ -302,7 +330,7 @@ pub async fn update_storage_folders(
         Ok(())
     })
     .await?;
-    Ok(Json(ApiResponse::success(response(&state))))
+    Ok(Json(ApiResponse::success(response(&*state))))
 }
 
 /// A folder the server can write: created if missing, and taking a test

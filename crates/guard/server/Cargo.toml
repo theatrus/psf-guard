@@ -46,6 +46,7 @@ psf-guard-workers = { path = "../workers" }
 psf-guard-backup = { path = "../backup" }
 psf-guard-studio-pictures = { path = "../studio-pictures" }
 psf-guard-frames = { path = "../frames" }
+psf-guard-settings = { path = "../settings" }
 psf-guard-sync = { path = "../sync" }
 psf-guard-import = { path = "../import" }
 psf-guard-mosaic = { path = "../mosaic" }

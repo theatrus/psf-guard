@@ -1,5 +1,4 @@
-//! Editing the database registry, and the checks for whether this server
-//! keeps one and lets callers manage databases.
+//! The check for whether this server lets callers manage databases.
 
 use crate::state::AppState;
 use psf_guard_api::error::AppError;

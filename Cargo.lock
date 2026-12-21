@@ -4513,6 +4513,7 @@ dependencies = [
  "psf-guard-import",
  "psf-guard-quality",
  "psf-guard-server",
+ "psf-guard-settings",
  "psf-guard-stack-preview",
  "psf-guard-studio-pictures",
  "psf-guard-sync",
@@ -4569,10 +4570,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "chrono",
  "psf-guard-api",
  "psf-guard-core",
  "psf-guard-studio-pictures",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tracing",
@@ -5048,6 +5051,7 @@ dependencies = [
  "psf-guard-mcp",
  "psf-guard-mosaic",
  "psf-guard-quality",
+ "psf-guard-settings",
  "psf-guard-stack-preview",
  "psf-guard-studio-pictures",
  "psf-guard-sync",
@@ -5083,6 +5087,30 @@ dependencies = [
  "tracing-subscriber",
  "ts-rs",
  "url",
+ "uuid",
+]
+
+[[package]]
+name = "psf-guard-settings"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "psf-guard-api",
+ "psf-guard-calibration",
+ "psf-guard-core",
+ "psf-guard-quality",
+ "psf-guard-stack-preview",
+ "psf-guard-studio-pictures",
+ "psf-guard-sync",
+ "psf-stacking",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ts-rs",
  "uuid",
 ]
 
