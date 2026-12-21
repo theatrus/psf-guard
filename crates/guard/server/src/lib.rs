@@ -12,7 +12,6 @@ pub mod state;
 #[cfg(test)]
 mod tests;
 pub mod user_admin;
-pub mod workers;
 
 use axum::{
     extract::DefaultBodyLimit,
@@ -123,9 +122,11 @@ fn apply_registry_settings(registry: &psf_guard_core::db_registry::DbRegistry) {
 /// `Interactive`, automatic work at `Viewed`. An automatic run also waits,
 /// between tiles, while a person's work runs.
 fn lease_noise_model_threads(state: &Arc<AppState>) {
-    workers::set_local_stack_channel(psf_guard_stack_preview::remote_channel::execute);
+    psf_guard_workers::workers::set_local_stack_channel(
+        psf_guard_stack_preview::remote_channel::execute,
+    );
     let waiting = Arc::downgrade(state);
-    workers::set_local_yield(Arc::new(move |stop| {
+    psf_guard_workers::workers::set_local_yield(Arc::new(move |stop| {
         if let Some(state) = waiting.upgrade() {
             state.wait_for_interactive_work_unless(
                 std::time::Duration::from_millis(250),
@@ -135,7 +136,7 @@ fn lease_noise_model_threads(state: &Arc<AppState>) {
         }
     }));
     let state = Arc::downgrade(state);
-    workers::set_local_compute(Arc::new(move |person| {
+    psf_guard_workers::workers::set_local_compute(Arc::new(move |person| {
         let Some(state) = state.upgrade() else {
             return psf_guard_workers::remote_work::Compute {
                 threads: 1,
@@ -190,8 +191,13 @@ pub fn api_router(state: Arc<AppState>) -> Router {
     let api_routes = routes::server_routes()
         .nest("/director/v1", psf_guard_director::routes())
         .merge(psf_guard_backup::job::routes::<AppState>())
-        .nest("/workers/v1", workers::routes::worker_routes())
-        .merge(workers::routes::settings_routes())
+        .nest(
+            "/workers/v1",
+            psf_guard_workers::workers::routes::worker_routes::<AppState>(),
+        )
+        .merge(psf_guard_workers::workers::routes::settings_routes::<
+            AppState,
+        >())
         .nest("/db/{db_id}", routes::database_routes())
         .nest_service(
             "/mcp",

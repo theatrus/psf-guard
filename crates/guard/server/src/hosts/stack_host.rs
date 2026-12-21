@@ -96,7 +96,7 @@ impl StackHost for AppState {
         &self.jobs.auto_stacks
     }
 
-    fn workers(&self) -> &crate::workers::Workers {
+    fn workers(&self) -> &psf_guard_workers::workers::Workers {
         &self.jobs.workers
     }
 

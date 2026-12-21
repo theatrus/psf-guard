@@ -4,8 +4,8 @@
 
 use super::*;
 use psf_guard_server::state::AppState;
-use psf_guard_server::workers::board::{Board, Timings};
-use psf_guard_server::workers::{tokens, Workers};
+use psf_guard_workers::workers::board::{Board, Timings};
+use psf_guard_workers::workers::{tokens, Workers};
 #[cfg(unix)]
 use seiza_stacking::LinearImage;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -53,7 +53,7 @@ async fn server_with_slow_inputs(delay: Duration) -> Server {
     let router = axum::Router::new()
         .nest(
             "/api/workers/v1",
-            psf_guard_server::workers::routes::worker_routes(),
+            psf_guard_workers::workers::routes::worker_routes::<AppState>(),
         )
         .layer(axum::middleware::from_fn(
             move |request: axum::extract::Request, next: axum::middleware::Next| {
@@ -154,7 +154,7 @@ async fn eventually(what: &str, mut ready: impl FnMut() -> bool) {
     panic!("{what} did not happen");
 }
 
-fn connected(server: &Server) -> Option<psf_guard_server::workers::board::SessionSummary> {
+fn connected(server: &Server) -> Option<psf_guard_workers::workers::board::SessionSummary> {
     server
         .state
         .jobs
@@ -221,10 +221,10 @@ async fn run_step_on(
     let board = Arc::clone(&server.state.jobs.workers.board);
     tokio::task::spawn_blocking(move || {
         let mut heard = Vec::new();
-        let ran = psf_guard_server::workers::rc_astro::run_on_board(
+        let ran = psf_guard_workers::workers::rc_astro::run_on_board(
             &board,
             true,
-            psf_guard_server::workers::rc_astro::ToolStep {
+            psf_guard_workers::workers::rc_astro::ToolStep {
                 schema: &noise_x(),
                 request: &request(),
                 image: &image,
@@ -367,10 +367,10 @@ async fn a_busy_worker_answers_a_license_check_only_when_asked() {
         let board = Arc::clone(&server.state.jobs.workers.board);
         async move {
             tokio::task::spawn_blocking(move || {
-                psf_guard_server::workers::rc_astro::run_on_board(
+                psf_guard_workers::workers::rc_astro::run_on_board(
                     &board,
                     false,
-                    psf_guard_server::workers::rc_astro::ToolStep {
+                    psf_guard_workers::workers::rc_astro::ToolStep {
                         schema: &noise_x(),
                         request: &request(),
                         image: &image(),
@@ -709,10 +709,10 @@ async fn a_stop_on_the_server_kills_the_tool_on_the_worker() {
     let step = {
         let server_board = Arc::clone(&server.state.jobs.workers.board);
         tokio::task::spawn_blocking(move || {
-            psf_guard_server::workers::rc_astro::run_on_board(
+            psf_guard_workers::workers::rc_astro::run_on_board(
                 &server_board,
                 true,
-                psf_guard_server::workers::rc_astro::ToolStep {
+                psf_guard_workers::workers::rc_astro::ToolStep {
                     schema: &noise_x(),
                     request: &request(),
                     image: &image(),
@@ -844,10 +844,10 @@ async fn real_rc_astro_runs_on_a_remote_worker() {
         let (schema, sent) = (schema.clone(), image.clone());
         let started = std::time::Instant::now();
         let processed = tokio::task::spawn_blocking(move || {
-            psf_guard_server::workers::rc_astro::run_on_board(
+            psf_guard_workers::workers::rc_astro::run_on_board(
                 &board,
                 true,
-                psf_guard_server::workers::rc_astro::ToolStep {
+                psf_guard_workers::workers::rc_astro::ToolStep {
                     schema: &schema,
                     request: &seiza_stacking::ExternalToolRequest {
                         tool: "nxt".into(),
@@ -925,10 +925,10 @@ async fn revoking_the_token_stops_the_running_tool() {
     eventually("the worker connects", || connected(&server).is_some()).await;
     let board = Arc::clone(&server.state.jobs.workers.board);
     let step = tokio::task::spawn_blocking(move || {
-        psf_guard_server::workers::rc_astro::run_on_board(
+        psf_guard_workers::workers::rc_astro::run_on_board(
             &board,
             true,
-            psf_guard_server::workers::rc_astro::ToolStep {
+            psf_guard_workers::workers::rc_astro::ToolStep {
                 schema: &noise_x(),
                 request: &request(),
                 image: &image(),
@@ -1097,11 +1097,11 @@ async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a
     );
     let ticket = server.state.jobs.workers.board.ticket().unwrap();
     ticket
-        .submit(psf_guard_server::workers::NewTask {
+        .submit(psf_guard_workers::workers::NewTask {
             kind: psf_guard_workers::remote_work::protocol::TaskKind::StackChannel,
             label: "Stack".into(),
             person: true,
-            needs: psf_guard_server::workers::TaskNeeds::Stack {
+            needs: psf_guard_workers::workers::TaskNeeds::Stack {
                 stacking_version: psf_stacking::hosted::SEIZA_STACKING_OUTPUT_VERSION.into(),
                 release: env!("CARGO_PKG_VERSION").into(),
             },
@@ -1172,7 +1172,7 @@ async fn the_server_keeps_a_running_image_only_from_the_current_lease_and_only_a
         .unwrap();
     let mut received = Vec::new();
     tokio::task::block_in_place(|| {
-        ticket.wait_with(psf_guard_server::workers::Waiting {
+        ticket.wait_with(psf_guard_workers::workers::Waiting {
             stopped: &|| false,
             progress: &mut |_, _| {},
             events: &mut |_| {},
@@ -1424,10 +1424,10 @@ async fn a_remote_worker_runs_graxpert_on_a_stack_the_server_sends() {
     };
     let (ran, heard) = tokio::task::spawn_blocking(move || {
         let mut heard = Vec::new();
-        let ran = psf_guard_server::workers::rc_astro::run_on_board(
+        let ran = psf_guard_workers::workers::rc_astro::run_on_board(
             &board,
             true,
-            psf_guard_server::workers::rc_astro::ToolStep {
+            psf_guard_workers::workers::rc_astro::ToolStep {
                 schema: &schema,
                 request: &request,
                 image: &image,

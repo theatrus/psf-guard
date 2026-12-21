@@ -3,9 +3,9 @@ use psf_stacking::ids::{ProjectId, TargetId};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use psf_guard_server::workers::Workers;
 use psf_guard_stack_preview::color::{StackColorRole, StackColorSource};
 use psf_guard_stack_preview::studio_sources::{RegisteredChannels, Server};
+use psf_guard_workers::workers::Workers;
 use psf_studio_core::studio::Document;
 
 pub struct StudioSourcesOptions {

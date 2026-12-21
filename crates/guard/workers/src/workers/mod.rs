@@ -10,6 +10,7 @@ pub mod board;
 pub mod license;
 mod local;
 pub mod rc_astro;
+pub mod routes;
 pub mod tokens;
 
 use std::path::PathBuf;

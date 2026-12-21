@@ -444,7 +444,7 @@ pub struct Snapshot {
     pub noise_model_download: Option<psf_guard_workers::seiza_install::DownloadProgress>,
     pub sky_map_install: Option<psf_guard_installs::sky_map_admin::InstallProgress>,
     /// RC-Astro license checks under way: which computer, never the result.
-    pub license_checks: Vec<crate::workers::license::RunningCheck>,
+    pub license_checks: Vec<psf_guard_workers::workers::license::RunningCheck>,
     pub previews: Vec<PreviewRun>,
     /// Artifact searches in the stack line, with their places while they
     /// wait.
@@ -1815,7 +1815,7 @@ fn catalog_install_row(progress: &CatalogInstallProgress) -> JobRow {
 /// the computer checked and nothing of the result, which holds the
 /// RC-Astro account's address. Settings is a dialog, so the row has no
 /// link.
-fn license_check_row(check: &crate::workers::license::RunningCheck) -> JobRow {
+fn license_check_row(check: &psf_guard_workers::workers::license::RunningCheck) -> JobRow {
     JobRow {
         detail: format!("Asking RC-Astro about {}", check.computer),
         control: Some(RowControl::LicenseCheck {

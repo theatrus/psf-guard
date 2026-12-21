@@ -121,7 +121,7 @@ pub struct Jobs {
     pub auto_stacks: psf_guard_stack_preview::automatic::AutomaticStackRefresh,
     /// Workers that run tasks for this server, this server's own included,
     /// and the tasks waiting for one.
-    pub workers: crate::workers::Workers,
+    pub workers: psf_guard_workers::workers::Workers,
     /// Backups from Settings and on a schedule: the run under way and the
     /// last one.
     pub backups: psf_guard_backup::job::BackupManager,

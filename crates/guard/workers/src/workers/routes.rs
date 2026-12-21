@@ -22,15 +22,24 @@ use tokio::io::AsyncWriteExt;
 
 use super::board::{QueuedSummary, Refusal, SessionSummary, POLL};
 use super::license;
-use psf_guard_api::response::ApiResponse;
-use psf_guard_core::db_registry::WorkPlacement;
-use psf_guard_workers::remote_work::protocol::{
+use super::Workers;
+
+/// What the worker routes need from the server they run in.
+pub trait WorkerHost:
+    psf_guard_core::host::ServerSettings + psf_guard_core::host::InteractiveWork
+{
+    /// The worker board, this server's own worker and the license checks.
+    fn workers(&self) -> &Workers;
+    /// The cache root; task files go below it when no folder is chosen.
+    fn cache_root(&self) -> &std::path::Path;
+}
+use crate::remote_work::protocol::{
     valid_file_name, Completion, Failure, ProbeAnswer, Progress, Registered, Registration,
     TaskKind, DIGEST_HEADER, FRAMES_HEADER, LEASE_HEADER, PROTOCOL_VERSION,
 };
+use psf_guard_api::response::ApiResponse;
+use psf_guard_core::db_registry::WorkPlacement;
 
-use crate::settings::registry_edits::require_database_management_allowed;
-use crate::state::AppState;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_core::auth_registry::AccessRole;
@@ -47,51 +56,60 @@ const MAX_PREVIEW_BYTES: usize = 16 * 1024 * 1024;
 const MAX_PREVIEW_DIMENSION: u32 = 4096;
 
 /// The routes workers call, nested under `/api/workers/v1`.
-pub fn worker_routes() -> Router<Arc<AppState>> {
+pub fn worker_routes<H: WorkerHost>() -> Router<Arc<H>> {
     Router::new()
-        .route("/register", post(register))
-        .route("/sessions/{session}/probe", post(answer_probe))
-        .route("/sessions/{session}/claim", post(claim))
-        .route("/sessions/{session}/side", post(side_request))
-        .route("/sessions/{session}/side/{id}", post(side_answer))
-        .route("/sessions/{session}/leave", post(leave))
+        .route("/register", post(register::<H>))
+        .route("/sessions/{session}/probe", post(answer_probe::<H>))
+        .route("/sessions/{session}/claim", post(claim::<H>))
+        .route("/sessions/{session}/side", post(side_request::<H>))
+        .route("/sessions/{session}/side/{id}", post(side_answer::<H>))
+        .route("/sessions/{session}/leave", post(leave::<H>))
         .route(
             "/sessions/{session}/tasks/{task}/progress",
             // A report can carry a stack's whole checkpoint ledger.
-            post(progress).layer(axum::extract::DefaultBodyLimit::max(MAX_PROGRESS_BYTES)),
+            post(progress::<H>).layer(axum::extract::DefaultBodyLimit::max(MAX_PROGRESS_BYTES)),
         )
         .route(
             "/sessions/{session}/tasks/{task}/preview",
-            put(preview).layer(axum::extract::DefaultBodyLimit::max(MAX_PREVIEW_BYTES)),
+            put(preview::<H>).layer(axum::extract::DefaultBodyLimit::max(MAX_PREVIEW_BYTES)),
         )
         .route(
             "/sessions/{session}/tasks/{task}/inputs/{name}",
-            get(download_input),
+            get(download_input::<H>),
         )
         .route(
             "/sessions/{session}/tasks/{task}/outputs/{name}",
             // The body streams to a file as it arrives, so axum's body
             // limit does not apply; `receive` refuses more than
             // MAX_OUTPUT_BYTES (16 GiB) with 400.
-            put(upload_output),
+            put(upload_output::<H>),
         )
-        .route("/sessions/{session}/tasks/{task}/complete", post(complete))
-        .route("/sessions/{session}/tasks/{task}/fail", post(fail))
+        .route(
+            "/sessions/{session}/tasks/{task}/complete",
+            post(complete::<H>),
+        )
+        .route("/sessions/{session}/tasks/{task}/fail", post(fail::<H>))
 }
 
 /// Settings › Workers' routes, merged into `/api`.
-pub fn settings_routes() -> Router<Arc<AppState>> {
+pub fn settings_routes<H: WorkerHost>() -> Router<Arc<H>> {
     Router::new()
-        .route("/workers", get(list))
-        .route("/workers/tokens", post(create_token))
-        .route("/workers/tokens/{id}", delete(revoke_token))
-        .route("/workers/exchange", put(set_exchange))
-        .route("/workers/placement", put(set_placement))
-        .route("/tools/rc-astro/license-check", post(start_license_check))
-        .route("/tools/rc-astro/license-check/{key}", get(license_check))
+        .route("/workers", get(list::<H>))
+        .route("/workers/tokens", post(create_token::<H>))
+        .route("/workers/tokens/{id}", delete(revoke_token::<H>))
+        .route("/workers/exchange", put(set_exchange::<H>))
+        .route("/workers/placement", put(set_placement::<H>))
+        .route(
+            "/tools/rc-astro/license-check",
+            post(start_license_check::<H>),
+        )
+        .route(
+            "/tools/rc-astro/license-check/{key}",
+            get(license_check::<H>),
+        )
         .route(
             "/tools/rc-astro/license-check/{key}/stop",
-            post(stop_license_check),
+            post(stop_license_check::<H>),
         )
 }
 
@@ -121,13 +139,13 @@ struct StartLicenseCheck {
 /// check's state. While a check for that computer runs, this returns the
 /// running one: no second online check is made. Read the result with the
 /// GET below.
-async fn start_license_check(
-    State(state): State<Arc<AppState>>,
+async fn start_license_check<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Json(request): Json<StartLicenseCheck>,
 ) -> Result<Json<ApiResponse<license::CheckStatus>>, AppError> {
     require_writer(&access)?;
-    let checks = &state.jobs.workers.license_checks;
+    let checks = &state.workers().license_checks;
     let status = match request.worker {
         None => {
             checks.start_local(|| state.begin_named_interactive_job("an RC-Astro license check"))
@@ -135,10 +153,9 @@ async fn start_license_check(
         Some(session) => {
             // Which worker's files and accounts are looked at is for the
             // people who run the server.
-            require_operator(&state, &access)?;
+            require_operator(&*state, &access)?;
             let worker = state
-                .jobs
-                .workers
+                .workers()
                 .board
                 .license_checkable(&session)
                 .map_err(AppError::BadRequest)?;
@@ -155,15 +172,14 @@ async fn start_license_check(
 
 /// GET /api/tools/rc-astro/license-check/{key}: a check's state, and its
 /// report once it has ended.
-async fn license_check(
-    State(state): State<Arc<AppState>>,
+async fn license_check<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Path(key): Path<String>,
 ) -> Result<Json<ApiResponse<license::CheckStatus>>, AppError> {
     require_writer(&access)?;
     state
-        .jobs
-        .workers
+        .workers()
         .license_checks
         .status(&key)
         .map(|status| Json(ApiResponse::success(status)))
@@ -171,14 +187,14 @@ async fn license_check(
 }
 
 /// POST /api/tools/rc-astro/license-check/{key}/stop
-async fn stop_license_check(
-    State(state): State<Arc<AppState>>,
+async fn stop_license_check<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Path(key): Path<String>,
 ) -> Result<Json<ApiResponse<bool>>, AppError> {
     require_writer(&access)?;
     Ok(Json(ApiResponse::success(
-        state.jobs.workers.license_checks.stop(&key),
+        state.workers().license_checks.stop(&key),
     )))
 }
 
@@ -188,7 +204,7 @@ fn refusal(status: StatusCode, message: impl Into<String>) -> Response {
 
 /// The worker token a request carries, as the id of a current token.
 #[allow(clippy::result_large_err)]
-fn token(state: &AppState, headers: &HeaderMap) -> Result<String, Response> {
+fn token<H: WorkerHost>(state: &H, headers: &HeaderMap) -> Result<String, Response> {
     let denied = || {
         refusal(
             StatusCode::UNAUTHORIZED,
@@ -202,14 +218,18 @@ fn token(state: &AppState, headers: &HeaderMap) -> Result<String, Response> {
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .map(|(_, secret)| secret.trim())
         .ok_or_else(denied)?;
-    state.jobs.workers.token_id(secret).ok_or_else(denied)
+    state.workers().token_id(secret).ok_or_else(denied)
 }
 
 /// Check that the request's token registered `session`.
 #[allow(clippy::result_large_err)]
-fn session_of_token(state: &AppState, headers: &HeaderMap, session: &str) -> Result<(), Response> {
+fn session_of_token<H: WorkerHost>(
+    state: &H,
+    headers: &HeaderMap,
+    session: &str,
+) -> Result<(), Response> {
     let token = token(state, headers)?;
-    match state.jobs.workers.board.token_of(session) {
+    match state.workers().board.token_of(session) {
         Some(owner) if owner == token => Ok(()),
         _ => Err(Refusal::UnknownSession.into_response()),
     }
@@ -230,12 +250,12 @@ fn lease(headers: &HeaderMap) -> Result<String, Response> {
 }
 
 /// POST /api/workers/v1/register
-async fn register(
-    State(state): State<Arc<AppState>>,
+async fn register<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Json(mut registration): Json<Registration>,
 ) -> Response {
-    let token = match token(&state, &headers) {
+    let token = match token(&*state, &headers) {
         Ok(token) => token,
         Err(response) => return response,
     };
@@ -255,7 +275,7 @@ async fn register(
         Err(message) => return refusal(StatusCode::BAD_REQUEST, message),
     };
     let name = registration.name.clone();
-    let board = Arc::clone(&state.jobs.workers.board);
+    let board = Arc::clone(&state.workers().board);
     let session = match tokio::task::spawn_blocking(move || {
         board.register(&token, registration, false)
     })
@@ -266,25 +286,25 @@ async fn register(
     };
     tracing::info!(worker = name, "A worker joined");
     Json(Registered {
-        probe: state.jobs.workers.board.probe_of(&session),
+        probe: state.workers().board.probe_of(&session),
         session,
-        lease_seconds: state.jobs.workers.board.lease().as_secs(),
+        lease_seconds: state.workers().board.lease().as_secs(),
         poll_seconds: POLL.as_secs(),
     })
     .into_response()
 }
 
 /// POST /api/workers/v1/sessions/{session}/probe
-async fn answer_probe(
-    State(state): State<Arc<AppState>>,
+async fn answer_probe<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path(session): Path<String>,
     Json(answer): Json<ProbeAnswer>,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
-    let board = Arc::clone(&state.jobs.workers.board);
+    let board = Arc::clone(&state.workers().board);
     match tokio::task::spawn_blocking(move || board.answer_probe(&session, answer)).await {
         Ok(Ok(result)) => Json(result).into_response(),
         Ok(Err(refused)) => refused.into_response(),
@@ -294,15 +314,15 @@ async fn answer_probe(
 
 /// POST /api/workers/v1/sessions/{session}/claim: a task, or `204` once no
 /// task was ready for the poll time.
-async fn claim(
-    State(state): State<Arc<AppState>>,
+async fn claim<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path(session): Path<String>,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
-    match state.jobs.workers.board.claim(&session, POLL).await {
+    match state.workers().board.claim(&session, POLL).await {
         Ok(Some(assignment)) => Json(assignment).into_response(),
         Ok(None) => StatusCode::NO_CONTENT.into_response(),
         Err(refused) => refused.into_response(),
@@ -313,23 +333,23 @@ async fn claim(
 /// this worker for that is not work for a slot, or `204` once nothing was
 /// asked for the poll time. The worker asks on a connection of its own, so
 /// a worker with every slot busy still answers.
-async fn side_request(
-    State(state): State<Arc<AppState>>,
+async fn side_request<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path(session): Path<String>,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
-    let Some(worker) = state.jobs.workers.board.identity_of(&session) else {
+    let Some(worker) = state.workers().board.identity_of(&session) else {
         return Refusal::UnknownSession.into_response();
     };
     let deadline = tokio::time::Instant::now() + POLL;
     loop {
-        if let Some(request) = state.jobs.workers.license_checks.take_for(&worker) {
+        if let Some(request) = state.workers().license_checks.take_for(&worker) {
             return Json(request).into_response();
         }
-        if tokio::time::Instant::now() >= deadline || state.jobs.workers.board.is_closed() {
+        if tokio::time::Instant::now() >= deadline || state.workers().board.is_closed() {
             return StatusCode::NO_CONTENT.into_response();
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
@@ -337,47 +357,43 @@ async fn side_request(
 }
 
 /// POST /api/workers/v1/sessions/{session}/side/{id}: the worker's answer.
-async fn side_answer(
-    State(state): State<Arc<AppState>>,
+async fn side_answer<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path((session, id)): Path<(String, String)>,
-    Json(answer): Json<psf_guard_workers::remote_work::protocol::SideAnswer>,
+    Json(answer): Json<crate::remote_work::protocol::SideAnswer>,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
-    let Some(worker) = state.jobs.workers.board.identity_of(&session) else {
+    let Some(worker) = state.workers().board.identity_of(&session) else {
         return Refusal::UnknownSession.into_response();
     };
-    state
-        .jobs
-        .workers
-        .license_checks
-        .answer(&worker, &id, answer);
+    state.workers().license_checks.answer(&worker, &id, answer);
     StatusCode::NO_CONTENT.into_response()
 }
 
 /// POST /api/workers/v1/sessions/{session}/leave
-async fn leave(
-    State(state): State<Arc<AppState>>,
+async fn leave<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path(session): Path<String>,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
-    state.jobs.workers.board.leave(&session);
+    state.workers().board.leave(&session);
     StatusCode::NO_CONTENT.into_response()
 }
 
 /// POST …/tasks/{task}/progress
-async fn progress(
-    State(state): State<Arc<AppState>>,
+async fn progress<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path((session, task)): Path<(String, String)>,
     Json(progress): Json<Progress>,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
     let lease = match lease(&headers) {
@@ -385,8 +401,7 @@ async fn progress(
         Err(response) => return response,
     };
     match state
-        .jobs
-        .workers
+        .workers()
         .board
         .progress(&session, &task, &lease, progress)
     {
@@ -397,13 +412,13 @@ async fn progress(
 
 /// PUT …/tasks/{task}/preview: a running image of the task's work, as a
 /// PNG, with the number of frames it integrates in [`FRAMES_HEADER`].
-async fn preview(
-    State(state): State<Arc<AppState>>,
+async fn preview<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path((session, task)): Path<(String, String)>,
     png: axum::body::Bytes,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
     let lease = match lease(&headers) {
@@ -433,8 +448,7 @@ async fn preview(
     }
     let preview = super::TaskPreview { png, frames };
     match state
-        .jobs
-        .workers
+        .workers()
         .board
         .preview(&session, &task, &lease, preview)
     {
@@ -453,24 +467,19 @@ fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// GET …/tasks/{task}/inputs/{name}
-async fn download_input(
-    State(state): State<Arc<AppState>>,
+async fn download_input<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path((session, task, name)): Path<(String, String, String)>,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
     let lease = match lease(&headers) {
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    let path = match state
-        .jobs
-        .workers
-        .board
-        .input(&session, &task, &lease, &name)
-    {
+    let path = match state.workers().board.input(&session, &task, &lease, &name) {
         Ok(path) => path,
         Err(refused) => return refused.into_response(),
     };
@@ -495,13 +504,13 @@ async fn download_input(
 
 /// PUT …/tasks/{task}/outputs/{name}: the output's bytes, checked against
 /// the digest header before the file is renamed to the output's name.
-async fn upload_output(
-    State(state): State<Arc<AppState>>,
+async fn upload_output<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path((session, task, name)): Path<(String, String, String)>,
     body: Body,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
     let lease = match lease(&headers) {
@@ -519,8 +528,7 @@ async fn upload_output(
         return refusal(StatusCode::BAD_REQUEST, "The upload has no digest");
     };
     let path = match state
-        .jobs
-        .workers
+        .workers()
         .board
         .output_path(&session, &task, &lease, &name)
     {
@@ -530,7 +538,7 @@ async fn upload_output(
     let random: [u8; 8] = rand::random();
     let temporary = path.with_file_name(format!(
         ".{name}.{}.upload",
-        psf_guard_workers::remote_work::hex(&random)
+        crate::remote_work::hex(&random)
     ));
     match receive(body, &temporary).await {
         Ok(digest) if digest == expected => {}
@@ -548,8 +556,7 @@ async fn upload_output(
     }
     // The lease may have run out while the file arrived.
     if let Err(refused) = state
-        .jobs
-        .workers
+        .workers()
         .board
         .output_path(&session, &task, &lease, &name)
     {
@@ -587,24 +594,24 @@ async fn receive(mut body: Body, path: &std::path::Path) -> Result<String, Strin
     file.flush()
         .await
         .map_err(|error| format!("The output could not be stored: {error}"))?;
-    Ok(psf_guard_workers::remote_work::hex(&hasher.finalize()))
+    Ok(crate::remote_work::hex(&hasher.finalize()))
 }
 
 /// POST …/tasks/{task}/complete
-async fn complete(
-    State(state): State<Arc<AppState>>,
+async fn complete<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path((session, task)): Path<(String, String)>,
     Json(completion): Json<Completion>,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
     let lease = match lease(&headers) {
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    let board = Arc::clone(&state.jobs.workers.board);
+    let board = Arc::clone(&state.workers().board);
     // Checking the outputs reads every byte of them.
     match tokio::task::spawn_blocking(move || board.complete(&session, &task, &lease, completion))
         .await
@@ -616,24 +623,24 @@ async fn complete(
 }
 
 /// POST …/tasks/{task}/fail
-async fn fail(
-    State(state): State<Arc<AppState>>,
+async fn fail<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     headers: HeaderMap,
     Path((session, task)): Path<(String, String)>,
     Json(failure): Json<Failure>,
 ) -> Response {
-    if let Err(response) = session_of_token(&state, &headers, &session) {
+    if let Err(response) = session_of_token(&*state, &headers, &session) {
         return response;
     }
     let lease = match lease(&headers) {
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    match state.jobs.workers.board.fail(
+    match state.workers().board.fail(
         &session,
         &task,
         &lease,
-        psf_guard_workers::remote_work::TaskError {
+        crate::remote_work::TaskError {
             message: failure.error,
             cause: failure.cause,
         },
@@ -712,8 +719,8 @@ pub struct ExchangeRequest {
 /// Settings › Workers is an editor's, on a server that allows database
 /// management: a worker token lets a machine read the files of the tasks it
 /// runs, and the exchange folder is a server path.
-fn require_operator(state: &AppState, access: &RequestAccess) -> Result<(), AppError> {
-    require_database_management_allowed(state)?;
+fn require_operator<H: WorkerHost>(state: &H, access: &RequestAccess) -> Result<(), AppError> {
+    state.require_database_management()?;
     if access.role != AccessRole::ReadWrite {
         return Err(AppError::Forbidden(
             "Managing workers needs read-write access".into(),
@@ -723,25 +730,21 @@ fn require_operator(state: &AppState, access: &RequestAccess) -> Result<(), AppE
 }
 
 /// Where task files go when no folder is chosen.
-pub fn default_exchange(state: &AppState) -> std::path::PathBuf {
-    state.storage_roots.cache.join("workers")
+pub fn default_exchange<H: WorkerHost>(state: &H) -> std::path::PathBuf {
+    state.cache_root().join("workers")
 }
 
-fn summary(state: &AppState) -> WorkersResponse {
-    let (workers, queued) = state.jobs.workers.board.summary();
+fn summary<H: WorkerHost>(state: &H) -> WorkersResponse {
+    let (workers, queued) = state.workers().board.summary();
     let setting = state
-        .registry
-        .path
-        .read()
-        .unwrap()
+        .registry_path()
         .as_deref()
         .and_then(|path| psf_guard_core::db_registry::DbRegistry::load_or_init(path).ok())
         .and_then(|registry| registry.remote_workers)
         .and_then(|settings| settings.exchange_folder);
     WorkersResponse {
         tokens: state
-            .jobs
-            .workers
+            .workers()
             .tokens()
             .into_iter()
             .map(|token| TokenSummary {
@@ -752,28 +755,28 @@ fn summary(state: &AppState) -> WorkersResponse {
             .collect(),
         workers,
         queued,
-        exchange_folder: state.jobs.workers.board.exchange().display().to_string(),
+        exchange_folder: state.workers().board.exchange().display().to_string(),
         exchange_folder_setting: setting,
         default_exchange_folder: default_exchange(state).display().to_string(),
         exchange_subfolder: super::board::EXCHANGE_SUBFOLDER,
         placement: Placement {
-            rc_astro: state.jobs.workers.board.placement(TaskKind::RcAstroStep),
-            stack: Some(state.jobs.workers.board.placement(TaskKind::StackChannel)),
+            rc_astro: state.workers().board.placement(TaskKind::RcAstroStep),
+            stack: Some(state.workers().board.placement(TaskKind::StackChannel)),
         },
     }
 }
 
 /// GET /api/workers
-async fn list(
-    State(state): State<Arc<AppState>>,
+async fn list<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
 ) -> Result<Json<ApiResponse<WorkersResponse>>, AppError> {
-    require_operator(&state, &access)?;
+    require_operator(&*state, &access)?;
     let listed = Arc::clone(&state);
     let response = tokio::task::spawn_blocking(move || {
         // Lists this server's own worker, probing rc-astro once a minute.
-        listed.jobs.workers.refresh_local();
-        summary(&listed)
+        listed.workers().refresh_local();
+        summary(&*listed)
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))?;
@@ -781,12 +784,12 @@ async fn list(
 }
 
 /// POST /api/workers/tokens
-async fn create_token(
-    State(state): State<Arc<AppState>>,
+async fn create_token<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Json(request): Json<CreateTokenRequest>,
 ) -> Result<Json<ApiResponse<CreatedToken>>, AppError> {
-    require_operator(&state, &access)?;
+    require_operator(&*state, &access)?;
     if access.api_token {
         return Err(AppError::Forbidden(
             "Create worker tokens from a signed-in session, not with an API token".into(),
@@ -810,7 +813,7 @@ async fn create_token(
         Ok(settings.tokens.clone())
     })
     .await?;
-    state.jobs.workers.set_tokens(tokens);
+    state.workers().set_tokens(tokens);
     tracing::info!(worker = record.name, "A worker token was created");
     Ok(Json(ApiResponse::success(CreatedToken {
         token: secret,
@@ -819,18 +822,18 @@ async fn create_token(
             name: record.name,
             created_at: record.created_at,
         },
-        workers: summary(&state),
+        workers: summary(&*state),
     })))
 }
 
 /// DELETE /api/workers/tokens/{id}: the worker using it is disconnected,
 /// and its task goes back in the queue.
-async fn revoke_token(
-    State(state): State<Arc<AppState>>,
+async fn revoke_token<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<WorkersResponse>>, AppError> {
-    require_operator(&state, &access)?;
+    require_operator(&*state, &access)?;
     let tokens = update_registry(&state, |registry| {
         let settings = registry.remote_workers.get_or_insert_with(Default::default);
         let before = settings.tokens.len();
@@ -841,17 +844,17 @@ async fn revoke_token(
         Ok(settings.tokens.clone())
     })
     .await?;
-    state.jobs.workers.set_tokens(tokens);
-    Ok(Json(ApiResponse::success(summary(&state))))
+    state.workers().set_tokens(tokens);
+    Ok(Json(ApiResponse::success(summary(&*state))))
 }
 
 /// PUT /api/workers/exchange
-async fn set_exchange(
-    State(state): State<Arc<AppState>>,
+async fn set_exchange<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Json(request): Json<ExchangeRequest>,
 ) -> Result<Json<ApiResponse<WorkersResponse>>, AppError> {
-    require_operator(&state, &access)?;
+    require_operator(&*state, &access)?;
     let folder = request
         .folder
         .map(|folder| folder.trim().to_string())
@@ -866,7 +869,7 @@ async fn set_exchange(
             }
             path
         }
-        None => default_exchange(&state),
+        None => default_exchange(&*state),
     };
     let checked = resolved.clone();
     tokio::task::spawn_blocking(move || writable(&checked))
@@ -881,17 +884,17 @@ async fn set_exchange(
         Ok(())
     })
     .await?;
-    state.jobs.workers.board.set_exchange(resolved);
-    Ok(Json(ApiResponse::success(summary(&state))))
+    state.workers().board.set_exchange(resolved);
+    Ok(Json(ApiResponse::success(summary(&*state))))
 }
 
 /// PUT /api/workers/placement
-async fn set_placement(
-    State(state): State<Arc<AppState>>,
+async fn set_placement<H: WorkerHost>(
+    State(state): State<Arc<H>>,
     Extension(access): Extension<RequestAccess>,
     Json(placement): Json<Placement>,
 ) -> Result<Json<ApiResponse<WorkersResponse>>, AppError> {
-    require_operator(&state, &access)?;
+    require_operator(&*state, &access)?;
     update_registry(&state, |registry| {
         let settings = registry.remote_workers.get_or_insert_with(Default::default);
         settings.rc_astro = placement.rc_astro;
@@ -901,12 +904,12 @@ async fn set_placement(
         Ok(())
     })
     .await?;
-    let board = &state.jobs.workers.board;
+    let board = &state.workers().board;
     board.set_placement(TaskKind::RcAstroStep, placement.rc_astro);
     if let Some(stack) = placement.stack {
         board.set_placement(TaskKind::StackChannel, stack);
     }
-    Ok(Json(ApiResponse::success(summary(&state))))
+    Ok(Json(ApiResponse::success(summary(&*state))))
 }
 
 /// Check that PSF Guard can create `folder` and write in it.
