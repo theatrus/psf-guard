@@ -11,6 +11,7 @@ use axum::routing::{get, post, put};
 use axum::Router;
 use http_body_util::BodyExt;
 use psf_guard_catalog::autoimport;
+use psf_guard_catalog::routes::import;
 use psf_guard_server::{handlers, state::AppState};
 use serde_json::{json, Value};
 use tempfile::tempdir;
@@ -29,15 +30,15 @@ fn build_app(state: Arc<AppState>) -> Router {
         .route("/api/databases", get(handlers::list_databases))
         .route(
             "/api/db/{db_id}/import",
-            get(handlers::get_import_progress).post(handlers::start_import_route),
+            get(import::get_import_progress).post(import::start_import_route::<AppState>),
         )
         .route(
             "/api/db/{db_id}/autoimport",
-            get(handlers::get_autoimport_status),
+            get(import::get_autoimport_status::<AppState>),
         )
         .route(
             "/api/db/{db_id}/autoimport/run",
-            post(handlers::run_autoimport_now),
+            post(import::run_autoimport_now::<AppState>),
         )
         .with_state(state)
 }

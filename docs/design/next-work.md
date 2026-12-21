@@ -844,12 +844,19 @@ steps:
    database settings, runs the server's per-database jobs, or manages
    the server itself:
    - `database_routes`: adding, opening and removing databases.
-   - `import_routes` and `quality_backfill_routes`: they start and stop
-     the per-database import and analysis jobs and save their settings
-     through the settings crate's `processing::save`.
-   - `export_routes` and `sync_routes`: server exports and Target
-     Scheduler syncs, which run as server jobs.
+   - `quality_backfill_routes`: it starts and stops the per-database
+     analysis job and saves its setting through the settings crate's
+     `processing::save`.
    - `calibration_routes`: the calibrated-copy settings.
+
+   These stay: each needs the server's settings store or its
+   per-database jobs, and a host trait for those would only pass the
+   server through.
+
+   Syncs between the server's databases and their previews moved to the
+   sync crate's `database_sync`, behind `DatabaseSyncHost`. Imports and
+   exports moved to the catalog crate's `routes::import` and
+   `routes::export`, behind `ImportHost` and `ExportHost`.
 
    Checking and installing plate-solving catalogs moved to the installs
    crate's `star_catalogs`. The alert settings (`alert_settings`), comet
@@ -858,10 +865,6 @@ steps:
    `routes::astrobin`) moved to the catalog crate. Imported copies read the
    projects that plans link through `PlanningLinks::planned_project_guids`,
    and the AstroBin preview list comes from `AstroBinHost`.
-
-   These stay: each needs the server's settings store or its
-   per-database jobs, and a host trait for those would only pass the
-   server through.
 
 ### Split `crates/guard/core` into domain crates
 

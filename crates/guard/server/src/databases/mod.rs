@@ -7,4 +7,3 @@ pub mod exposure_groups;
 pub mod extract;
 pub mod mosaic_scope;
 pub mod sync_deletions;
-pub mod sync_sequence;

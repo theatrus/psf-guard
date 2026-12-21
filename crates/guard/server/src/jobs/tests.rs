@@ -1073,7 +1073,7 @@ fn an_import_shows_its_header_reads_and_stop() {
 #[test]
 fn an_export_shows_its_files_placed_and_stop() {
     let rows = row_list(&with_db(DatabaseState {
-        export: Some(crate::export_job::ExportJobProgress {
+        export: Some(psf_guard_catalog::export_job::ExportJobProgress {
             running: true,
             stage: "placing".into(),
             destination: "/exports/M31".into(),

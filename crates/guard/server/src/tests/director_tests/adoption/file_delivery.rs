@@ -607,7 +607,7 @@ async fn refreshing_a_preview_must_not_reapprove_changed_ts_fields() {
         .to_string();
     ts.execute_batch("DROP TRIGGER refuse_planning; UPDATE exposuretemplate SET gain=321;")
         .unwrap();
-    let refreshed = crate::handlers::refresh_sync_database_preview_route(
+    let refreshed = psf_guard_sync::database_sync::refresh_sync_database_preview_route(
         axum::extract::State(a.f.state.clone()),
         axum::extract::Path((DatabaseId::from("rig"), id.clone())),
     )

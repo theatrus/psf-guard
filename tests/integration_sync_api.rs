@@ -9,8 +9,8 @@ use axum::Router;
 use http_body_util::BodyExt;
 use psf_guard_catalog::image_previews::PregenerationConfig;
 use psf_guard_core::db_registry::DbEntry;
-use psf_guard_server::handlers;
 use psf_guard_server::state::AppState;
+use psf_guard_sync::database_sync;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tempfile::tempdir;
@@ -138,20 +138,20 @@ async fn planning_and_grade_pushes_preview_before_writing() {
     let app = Router::new()
         .route(
             "/api/databases/{db_id}/sync",
-            post(handlers::sync_database_route),
+            post(database_sync::sync_database_route::<AppState>),
         )
         .route(
             "/api/databases/{db_id}/sync/preview",
-            post(handlers::preview_sync_database_route),
+            post(database_sync::preview_sync_database_route::<AppState>),
         )
         .route(
             "/api/databases/{db_id}/sync/previews/{preview_id}/apply",
-            post(handlers::apply_sync_database_preview_route),
+            post(database_sync::apply_sync_database_preview_route::<AppState>),
         )
         .route(
             "/api/databases/{db_id}/sync/previews/{preview_id}",
-            axum::routing::get(handlers::get_sync_database_preview_route)
-                .delete(handlers::delete_sync_database_preview_route),
+            axum::routing::get(database_sync::get_sync_database_preview_route::<AppState>)
+                .delete(database_sync::delete_sync_database_preview_route::<AppState>),
         )
         .with_state(state);
 
@@ -458,11 +458,11 @@ async fn a_pull_brings_structure_and_captures_down_and_keeps_local_grades() {
     let app = Router::new()
         .route(
             "/api/databases/{db_id}/sync/preview",
-            post(handlers::preview_sync_database_route),
+            post(database_sync::preview_sync_database_route::<AppState>),
         )
         .route(
             "/api/databases/{db_id}/sync/previews/{preview_id}/apply",
-            post(handlers::apply_sync_database_preview_route),
+            post(database_sync::apply_sync_database_preview_route::<AppState>),
         )
         .with_state(state);
 

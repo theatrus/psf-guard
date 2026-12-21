@@ -29,7 +29,10 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             "/organization/destinations",
             get(psf_guard_catalog::organization::destinations),
         )
-        .route("/plugin-history", get(databases::sync_sequence::history))
+        .route(
+            "/plugin-history",
+            get(psf_guard_sync::sync_sequence::history::<AppState>),
+        )
         .route("/jobs/paused", get(databases::catalog_jobs::get_paused))
         .route(
             "/jobs/{job}/pause",

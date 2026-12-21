@@ -1,5 +1,7 @@
 //! The catalog's routes. Each takes the catalog in the route's `{db_id}`
-//! segment as a [`crate::organized::RouteCatalog`].
+//! segment as a [`crate::organized::RouteCatalog`], or, for imports and
+//! exports, an [`crate::import_host::ImportRouteCatalog`] or
+//! [`crate::export_job::ExportRouteCatalog`].
 
 pub mod annotated;
 pub mod astrobin;
@@ -7,8 +9,10 @@ pub mod astrometry;
 pub mod cache;
 pub mod calibration;
 pub mod comets;
+pub mod export;
 pub mod image_files;
 pub mod images;
+pub mod import;
 pub mod imported_copies;
 pub mod newest_lights;
 pub mod overview;

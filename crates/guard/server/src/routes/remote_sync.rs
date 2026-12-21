@@ -54,7 +54,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/sync/v1/exports", post(remote_sync::create_export))
         .route(
             "/sync/v1/sequence-status",
-            post(databases::sync_sequence::report),
+            post(psf_guard_sync::sync_sequence::report::<AppState>),
         )
         .route("/sync/v1/exports/{export_id}", get(remote_sync::get_export))
         .route("/sync/v1/jobs/{job_id}", get(remote_sync::get_preview_job))
