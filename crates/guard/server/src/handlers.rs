@@ -50,7 +50,4 @@ pub async fn get_update_notice(
 }
 
 #[cfg(test)]
-mod remote_image_layout_settings_tests;
-
-#[cfg(test)]
 mod file_resolution_tests;

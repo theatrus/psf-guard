@@ -18,6 +18,7 @@ pub mod remote_audit;
 pub mod remote_sync;
 pub mod remote_upload;
 pub mod remote_upload_layout;
+pub mod remote_upload_settings;
 pub mod rig_plugins;
 pub mod route_catalog;
 pub mod scheduler_sync;

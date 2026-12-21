@@ -3,6 +3,9 @@
 use super::*;
 use psf_guard_core::host::require_registry_path;
 use psf_guard_core::host::ServerSettings;
+use psf_guard_sync::remote_upload_settings::{
+    apply_remote_image_upload_update, remote_image_upload_summary, scan_remote_image_layout,
+};
 use psf_stacking::ids::DatabaseId;
 
 /// List all configured databases. Used by the frontend to populate the DB
@@ -29,7 +32,11 @@ pub(super) fn summary_of(
         name: ctx.name.clone(),
         database_path: ctx.database_path.clone(),
         image_directories: ctx.image_dirs.clone(),
-        remote_image_upload: remote_image_upload_summary(ctx, &state.remote.sync_contacts),
+        remote_image_upload: remote_image_upload_summary(
+            &ctx.id,
+            ctx.settings.remote_image_upload.as_ref(),
+            &state.remote.sync_contacts,
+        ),
         export_directory: ctx
             .settings
             .export_dir
@@ -43,62 +50,6 @@ pub(super) fn summary_of(
         autoimport: ctx.settings.autoimport.clone(),
         scan_rules: (ctx.settings.scan_rules != Default::default())
             .then(|| ctx.settings.scan_rules.clone()),
-    }
-}
-
-pub(super) fn remote_image_upload_summary(
-    ctx: &crate::databases::database_context::DatabaseContext,
-    contacts: &psf_guard_sync::sync_plugin::SyncContacts,
-) -> RemoteImageUploadSummary {
-    let config = ctx.settings.remote_image_upload.as_ref();
-    let mut contacts = contacts.for_catalog(&ctx.id);
-    let directory_layout = config.and_then(|config| config.directory_layout.as_ref());
-    RemoteImageUploadSummary {
-        // As saved: a folder that is missing now refuses uploads but does
-        // not turn the setting off.
-        enabled: config.is_some_and(|config| config.enabled),
-        image_directory: config
-            .map(|config| config.image_dir.clone())
-            .filter(|directory| !directory.is_empty()),
-        placement: config.map(|config| config.placement).unwrap_or_default(),
-        directory_template: config
-            .map(|config| config.fallback_directory_template().to_string())
-            .unwrap_or_else(|| {
-                psf_guard_core::db_registry::DEFAULT_REMOTE_UPLOAD_DIRECTORY_TEMPLATE.to_string()
-            }),
-        catalog_directory_template: directory_layout
-            .filter(|layout| {
-                layout.source
-                    == psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog
-            })
-            .map(|layout| layout.template.clone()),
-        directory_template_source: directory_layout
-            .map(|layout| layout.source)
-            .unwrap_or_default(),
-        directory_template_samples: directory_layout.map(|layout| layout.samples).unwrap_or(0),
-        token_configured: config.is_some_and(|config| config.token_is_configured()),
-        key_configured: config.is_some_and(|config| config.legacy_key_configured()),
-        sync_enabled: config.is_some_and(|config| config.sync_enabled),
-        peer_sync_enabled: config.is_some_and(|config| config.peer_sync_allowed()),
-        clients: config
-            .map(|config| {
-                config
-                    .clients
-                    .iter()
-                    .map(|client| RemoteClientSummary {
-                        client_uuid: client.client_uuid.clone(),
-                        name: client.name.clone(),
-                        paired_at: client.paired_at,
-                        kind: client.kind,
-                        last_contact: contacts.remove(&client.client_uuid).map(Into::into),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
-        key_contact: config
-            .filter(|config| config.legacy_key_configured())
-            .and_then(|_| contacts.remove(psf_guard_core::db_registry::LEGACY_KEY_HOLDER))
-            .map(Into::into),
     }
 }
 
@@ -434,7 +385,13 @@ pub async fn update_database_route(
         .map(DatabaseId::from)
         .unwrap_or_else(|| db_id.clone());
     let layout_chosen = apply_connection_updates(&mut reg, &new_id, &previous_entry, &req)?;
-    scan_remote_image_layout(&mut reg, &new_id, &previous_entry, &req, layout_chosen).await?;
+    scan_remote_image_layout(
+        &previous_entry,
+        registry_entry_mut(&mut reg, &new_id)?,
+        req.remote_image_upload.as_ref(),
+        layout_chosen,
+    )
+    .await?;
     apply_folder_and_import_updates(&mut reg, &new_id, &req)?;
     let entry = registry_entry_mut(&mut reg, &new_id)?.clone();
 
@@ -563,74 +520,6 @@ fn apply_connection_updates(
     }
 }
 
-/// Matches the remote upload folder layout to the catalog's folders when
-/// the update changed what the layout depends on, or asked for a rescan.
-async fn scan_remote_image_layout(
-    reg: &mut psf_guard_core::db_registry::DbRegistry,
-    new_id: &DatabaseId,
-    previous_entry: &psf_guard_core::db_registry::DbEntry,
-    req: &UpdateDatabaseRequest,
-    layout_chosen: bool,
-) -> Result<(), AppError> {
-    let updated_entry = &*registry_entry_mut(reg, new_id)?;
-    let rescan_requested = req
-        .remote_image_upload
-        .as_ref()
-        .is_some_and(|update| update.rescan_directory_layout);
-    let remote_layout_scan = updated_entry
-        .remote_image_upload
-        .as_ref()
-        .filter(|config| {
-            config.enabled
-                && config.placement == psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree
-                // A scan whose result a layout chosen in this save would
-                // discard is not run: it walks the receive root under the
-                // registry write lock. An explicit rescan is run and wins.
-                && (!layout_chosen || rescan_requested)
-                && remote_image_layout_needs_scan(
-                    previous_entry,
-                    updated_entry,
-                    req.remote_image_upload.as_ref(),
-                )
-        })
-        .map(|config| {
-            config
-                .validated_image_dir(&updated_entry.image_dirs)
-                .map(|receive_root| (updated_entry.db_path.clone(), receive_root))
-                .map_err(|error| AppError::BadRequest(error.to_string()))
-        })
-        .transpose()?;
-    let Some((database_path, receive_root)) = remote_layout_scan else {
-        return Ok(());
-    };
-    let detected = tokio::task::spawn_blocking(move || {
-        psf_guard_sync::remote_upload_layout::detect_catalog_directory_layout(
-            &database_path,
-            &receive_root,
-        )
-    })
-    .await
-    .map_err(|error| {
-        AppError::InternalError(format!("remote upload layout scan failed: {error}"))
-    })?;
-    let detected = match detected {
-        Ok(detected) => detected,
-        Err(error) => {
-            tracing::warn!(
-                database = %new_id,
-                "Could not detect remote upload catalog layout; using preset: {error:#}"
-            );
-            None
-        }
-    };
-    let config = registry_entry_mut(reg, new_id)?
-        .remote_image_upload
-        .as_mut()
-        .expect("layout scanning requires remote upload configuration");
-    adopt_detected_layout(config, detected, layout_chosen && !rescan_requested);
-    Ok(())
-}
-
 /// An absolute folder from a settings field, or none when the field is
 /// blank. `label` begins the error for a relative path.
 fn absolute_folder_or_none(value: &str, label: &str) -> Result<Option<String>, AppError> {
@@ -747,209 +636,6 @@ fn replace_database_context(
     }
     state.add_database(new_ctx.clone());
     Ok(())
-}
-
-/// Apply a management client's receiver settings. Returns whether the
-/// request chose a folder layout, which a catalog scan in the same save must
-/// not override.
-pub(super) fn apply_remote_image_upload_update(
-    entry: &mut psf_guard_core::db_registry::DbEntry,
-    update: &RemoteImageUploadUpdate,
-) -> Result<bool, AppError> {
-    let mut config = entry.remote_image_upload.clone().unwrap_or_default();
-    let was_receiving = config.enabled;
-    let was_syncing = config.sync_enabled;
-    let peers_were_syncing = config.peer_sync_allowed();
-    let previous_dir = config.image_dir.clone();
-    config.enabled = update.enabled;
-    if let Some(directory) = update.image_directory.as_ref() {
-        config.image_dir = directory.trim().to_string();
-    }
-    if let Some(token) = update.token.as_ref() {
-        config
-            .set_token(token)
-            .map_err(|error| AppError::BadRequest(error.to_string()))?;
-    } else if update.clear_token {
-        config.clear_token();
-    }
-    // Each grant changes alone: the peers' grant stops following the
-    // plugins' the first time either is set.
-    if update.sync_enabled.is_some() || update.peer_sync_enabled.is_some() {
-        config.pin_peer_sync();
-    }
-    if let Some(sync_enabled) = update.sync_enabled {
-        config.sync_enabled = sync_enabled;
-    }
-    if let Some(peer_sync_enabled) = update.peer_sync_enabled {
-        let has_peer_credential = config.legacy_key_configured()
-            || config.has_client_of(psf_guard_core::db_registry::RemoteClientKind::Peer);
-        // Checked when the grant turns on. A save that leaves it on, such
-        // as one that removes the key, is not refused.
-        if peer_sync_enabled && !peers_were_syncing && !has_peer_credential {
-            return Err(AppError::BadRequest(
-                "pair a PSF Guard server or set a remote API key before turning on its sync".into(),
-            ));
-        }
-        config.peer_sync_enabled = Some(peer_sync_enabled);
-    }
-    let target_tree_was_selected = update.placement.is_some_and(|placement| {
-        placement == psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree
-            && config.placement
-                != psf_guard_core::db_registry::RemoteImageUploadPlacement::TargetTree
-    });
-    if let Some(placement) = update.placement {
-        config.placement = placement;
-    }
-    let mut layout_chosen = false;
-    if let Some(template) = update
-        .directory_template
-        .as_deref()
-        // In catalog mode a template, if a client sends one anyway, is not
-        // used for anything, so it is neither validated nor stored.
-        .filter(|_| {
-            update.directory_template_source
-                != Some(psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog)
-        })
-    {
-        use psf_guard_core::db_registry::{
-            RemoteImageUploadDirectoryLayout, RemoteImageUploadTemplateSource,
-        };
-        psf_guard_core::remote_upload_template::validate_directory_template(template)
-            .map_err(|error| AppError::BadRequest(error.to_string()))?;
-        let template = template.trim().replace('\\', "/");
-        // Is this template a choice, and does it hold against a catalog scan
-        // in the same save?
-        //
-        // A client that says `preset` chose it — when it changes what is in
-        // force. The form echoes the summary's template on every save, and
-        // an echo must not turn a legacy entry with no layout into an
-        // explicit one (that moves where calibration frames land). A real
-        // choice holds against a scan even on the save that first switches
-        // to the catalog tree: the form only says `preset` for a layout the
-        // person touched.
-        //
-        // A client that says nothing is older than the field: as before
-        // 0.9.3 a template counts when it differs from the stored fallback
-        // (or the tree was just selected), and on that first-tree save the
-        // first detection still decides, because such a client cannot tell
-        // an untouched default from a pick.
-        let (chosen, holds) = match update.directory_template_source {
-            Some(RemoteImageUploadTemplateSource::Preset) => {
-                let changes = template != config.directory_template()
-                    || config.directory_layout.is_none() && target_tree_was_selected
-                    || config.directory_layout.as_ref().is_some_and(|layout| {
-                        layout.source == RemoteImageUploadTemplateSource::Catalog
-                    });
-                (changes, true)
-            }
-            Some(RemoteImageUploadTemplateSource::Catalog) => (false, false),
-            None => (
-                target_tree_was_selected || template != config.fallback_directory_template(),
-                !target_tree_was_selected,
-            ),
-        };
-        if chosen {
-            // The chosen layout is the layout: it replaces a catalog match
-            // rather than hiding behind it as the fallback (#399).
-            config.directory_layout = Some(RemoteImageUploadDirectoryLayout {
-                template: template.clone(),
-                fallback_template: template,
-                source: RemoteImageUploadTemplateSource::Preset,
-                samples: 0,
-            });
-            layout_chosen = holds;
-        }
-    }
-    // Checked when the grant turns on. Every save from Settings sends the
-    // stored value back, so a save that removes the last credential, the
-    // key, must not be refused for a grant that was already on.
-    if config.sync_enabled && !was_syncing && !config.token_is_configured() {
-        return Err(AppError::BadRequest(
-            "generate a remote API key before enabling remote scheduler sync".into(),
-        ));
-    }
-    // The receive folder is checked when uploads turn on or the folder
-    // changes. A folder missing now refuses uploads but leaves the setting
-    // on, so other changes (sync off, a new key) still save meanwhile.
-    if config.enabled && (!was_receiving || config.image_dir != previous_dir) {
-        config
-            .validated_image_dir(&entry.image_dirs)
-            .map_err(|error| AppError::BadRequest(error.to_string()))?;
-    }
-    entry.remote_image_upload = Some(config);
-    Ok(layout_chosen)
-}
-
-/// Fold a catalog scan's result into the receiver settings. A layout chosen
-/// in the same request wins over whatever the scan found: the person asked
-/// for that layout, and a scan that promoted the catalog match back over it
-/// is exactly what #399 reported. An empty or failed scan returns a catalog
-/// layout to its fallback and leaves a chosen one alone.
-pub(super) fn adopt_detected_layout(
-    config: &mut psf_guard_core::db_registry::RemoteImageUploadConfig,
-    detected: Option<psf_guard_sync::remote_upload_layout::DetectedDirectoryLayout>,
-    layout_chosen: bool,
-) {
-    // The caller passes `layout_chosen = false` for an explicit rescan: the
-    // person asked to match the catalog again, and that is the later wish.
-    if layout_chosen {
-        return;
-    }
-    match detected {
-        Some(detected) => {
-            config.directory_layout = Some(
-                psf_guard_core::db_registry::RemoteImageUploadDirectoryLayout {
-                    template: detected.template,
-                    fallback_template: config.fallback_directory_template().to_string(),
-                    source: psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog,
-                    samples: detected.samples,
-                },
-            );
-        }
-        None => reset_catalog_directory_layout(config),
-    }
-}
-
-pub(super) fn remote_image_layout_needs_scan(
-    previous: &psf_guard_core::db_registry::DbEntry,
-    updated: &psf_guard_core::db_registry::DbEntry,
-    request: Option<&RemoteImageUploadUpdate>,
-) -> bool {
-    if request.is_some_and(|request| request.rescan_directory_layout) {
-        return true;
-    }
-    // A changed layout choice is deliberately not a trigger: choosing a
-    // layout is a decision, not a reason to go looking for another. (It used
-    // to be, and the scan promoted the catalog match back over the layout
-    // just chosen — #399.)
-    let previous_config = previous.remote_image_upload.as_ref();
-    let updated_config = updated.remote_image_upload.as_ref();
-    previous.db_path != updated.db_path
-        || previous.image_dirs != updated.image_dirs
-        || previous_config.map(|config| config.enabled)
-            != updated_config.map(|config| config.enabled)
-        || previous_config.map(|config| config.image_dir.trim())
-            != updated_config.map(|config| config.image_dir.trim())
-        || previous_config.map(|config| config.placement)
-            != updated_config.map(|config| config.placement)
-}
-
-pub(super) fn reset_catalog_directory_layout(
-    config: &mut psf_guard_core::db_registry::RemoteImageUploadConfig,
-) {
-    if config.directory_layout.as_ref().is_some_and(|layout| {
-        layout.source == psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Catalog
-    }) {
-        let fallback = config.fallback_directory_template().to_string();
-        config.directory_layout = Some(
-            psf_guard_core::db_registry::RemoteImageUploadDirectoryLayout {
-                template: fallback.clone(),
-                fallback_template: fallback,
-                source: psf_guard_core::db_registry::RemoteImageUploadTemplateSource::Preset,
-                samples: 0,
-            },
-        );
-    }
 }
 
 /// `DELETE /api/databases/{db_id}` — drop the registered database and delete

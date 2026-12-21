@@ -856,7 +856,9 @@ steps:
    Syncs between the server's databases and their previews moved to the
    sync crate's `database_sync`, behind `DatabaseSyncHost`. Imports and
    exports moved to the catalog crate's `routes::import` and
-   `routes::export`, behind `ImportHost` and `ExportHost`.
+   `routes::export`, behind `ImportHost` and `ExportHost`. A database's
+   remote upload settings, and matching their folder layout to the
+   catalog, moved to the sync crate's `remote_upload_settings`.
 
    Checking and installing plate-solving catalogs moved to the installs
    crate's `star_catalogs`. The alert settings (`alert_settings`), comet
