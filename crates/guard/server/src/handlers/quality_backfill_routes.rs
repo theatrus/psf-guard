@@ -49,9 +49,9 @@ pub async fn update_analyze_new_frames(
     ctx: DbContext,
     Json(request): Json<AnalyzeNewFramesRequest>,
 ) -> Result<Json<ApiResponse<QualityBackfillStatusResponse>>, AppError> {
-    crate::settings::processing_settings::save(
+    psf_guard_settings::processing::save(
         &state,
-        crate::settings::processing_settings::UpdateProcessing {
+        psf_guard_settings::processing::UpdateProcessing {
             database_id: Some(ctx.id.clone()),
             values: [("analyze_new_frames".into(), Some(request.enabled))].into(),
         },

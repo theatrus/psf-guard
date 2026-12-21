@@ -1,10 +1,11 @@
 //! The server settings a person saves in Settings, and their routes under
 //! `/api`: stacking and workers, storage folders and limits, export,
-//! scoring defaults, star detection and processing setups. Each module
-//! asks the server for what it uses through a small host trait; the server
-//! implements them in `server/src/hosts/settings_host.rs`.
+//! scoring defaults, star detection, processing and processing setups.
+//! Each module asks the server for what it uses through a small host trait;
+//! the server implements them in `server/src/hosts/settings_host.rs`.
 
 pub mod export;
+pub mod processing;
 pub mod processing_setups;
 pub mod scoring_defaults;
 pub mod stack;
@@ -22,7 +23,10 @@ use axum::{
 /// Routes under `/api`.
 pub fn routes<H>() -> Router<Arc<H>>
 where
-    H: stack::WorkerSettingsHost + storage::StorageHost + processing_setups::SetupsHost,
+    H: stack::WorkerSettingsHost
+        + storage::StorageHost
+        + processing::ProcessingHost
+        + processing_setups::SetupsHost,
 {
     Router::new()
         .route(
@@ -69,6 +73,10 @@ where
         .route(
             "/settings/star-detection/profiles/{profile_id}/records/{record_id}",
             delete(star_detection::delete_profile_record::<H>),
+        )
+        .route(
+            "/settings/processing",
+            get(processing::get::<H>).put(processing::update::<H>),
         )
         .route(
             "/settings/scoring",

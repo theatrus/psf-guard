@@ -846,7 +846,7 @@ steps:
    - `database_routes`: adding, opening and removing databases.
    - `import_routes` and `quality_backfill_routes`: they start and stop
      the per-database import and analysis jobs and save their settings
-     through `processing_settings`.
+     through the settings crate's `processing::save`.
    - `export_routes` and `sync_routes`: server exports and Target
      Scheduler syncs, which run as server jobs.
    - `astrometry_routes`: checking and installing plate-solving catalogs.
