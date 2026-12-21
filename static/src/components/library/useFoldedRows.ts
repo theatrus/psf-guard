@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { LibraryDensity } from './useDisplayPreferences';
+import type { LibraryDensity } from '../../hooks/useDisplayPreferences';
 
 /** Which project rows show their full card. In the compact view a row is
  *  folded unless opened (or it is the project the user came from); in the

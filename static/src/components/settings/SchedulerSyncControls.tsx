@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import type { SchedulerSyncKind, SchedulerSyncResponse } from '../../api/types';
 import type { DbEntry } from '../../utils/tauri';
-import { STORED_PREVIEW_KEY } from '../../utils/syncPreview';
+import { STORED_PREVIEW_KEY } from './syncPreview';
 
 interface SchedulerSyncControlsProps {
   databases: DbEntry[];

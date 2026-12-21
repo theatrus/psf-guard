@@ -1,4 +1,4 @@
-import type { MasterBuildProgress, StackGroupStatus, StackMethod } from '../api/types';
+import type { MasterBuildProgress, StackGroupStatus, StackMethod } from '../../api/types';
 
 /**
  * A channel's progress in frame reads, as the server weighs it: calibration

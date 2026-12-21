@@ -7,7 +7,7 @@ import type {
   OverscanLevel,
   RigOverscan,
 } from '../../api/types';
-import { invalidateCalibrationViews } from '../../utils/calibrationQueries';
+import { invalidateCalibrationViews } from './calibrationQueries';
 
 /** The most overscan regions a rig may set, as the server allows. */
 const MAX_REGIONS = 4;

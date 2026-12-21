@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getServerUrl, isTauriApp } from './tauri';
+import { getServerUrl, isTauriApp } from '../../utils/tauri';
 
 /** This server's MCP endpoint, as an agent on another machine (or this one,
  *  for the desktop app) reaches it. */

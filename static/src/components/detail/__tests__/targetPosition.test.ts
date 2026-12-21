@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AstrometryAnalysis } from '../../api/types';
+import type { AstrometryAnalysis } from '../../../api/types';
 import { strayFromTarget } from '../targetPosition';
 
 // A 2,970″ short side: 2,160 px at 1.375″/px.

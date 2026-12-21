@@ -222,6 +222,14 @@ tests are in the `__tests__` folder beside it.
 Put a new component in the folder of the page that shows it. Move a
 component to `shared` when a second page starts to use it.
 
+Hooks and helpers follow the same rule. A hook or helper that one page
+uses lives in that page's folder, such as `settings/useTsSyncJobs.ts` or
+`sequence/frameTime.ts`. `src/hooks/` and `src/utils/` hold the ones that
+several pages, `App.tsx` or the e2e tests use, and `src/api/` holds every
+call to the server. A helper whose name differs from a component's only
+in case stays in `src/utils/`, because macOS and Windows treat the two
+file names as the same.
+
 ## API Integration
 
 The frontend expects the backend API at `/api`. Vite proxies this to

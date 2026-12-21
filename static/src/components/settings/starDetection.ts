@@ -1,4 +1,4 @@
-import type { ProfileRecordView, StarNoiseReduction, StarSensitivity } from '../api/types';
+import type { ProfileRecordView, StarNoiseReduction, StarSensitivity } from '../../api/types';
 
 const SENSITIVITY: Record<StarSensitivity, string> = {
   normal: 'sensitivity Normal',

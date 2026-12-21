@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { FieldSpec } from '../../api/types';
-import { CALIBRATION_RULE_FIELDS } from '../../test/calibrationRuleFields';
+import type { FieldSpec } from '../../../api/types';
+import { CALIBRATION_RULE_FIELDS } from '../../../test/calibrationRuleFields';
 import {
   RIG_PRESETS,
   checkOptions,

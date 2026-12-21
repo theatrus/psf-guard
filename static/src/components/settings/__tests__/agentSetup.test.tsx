@@ -1,9 +1,9 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { getServerUrl, isTauriApp } from '../tauri';
+import { getServerUrl, isTauriApp } from '../../../utils/tauri';
 import { useMcpUrl } from '../agentSetup';
 
-vi.mock('../tauri', () => ({ getServerUrl: vi.fn(), isTauriApp: vi.fn() }));
+vi.mock('../../../utils/tauri', () => ({ getServerUrl: vi.fn(), isTauriApp: vi.fn() }));
 
 describe('MCP endpoint URL', () => {
   it('uses the owned desktop server address', async () => {

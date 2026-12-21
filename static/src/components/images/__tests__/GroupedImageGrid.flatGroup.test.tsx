@@ -7,7 +7,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
 import GroupedImageGrid from '../GroupedImageGrid';
 import { parseFlatGroupFilter } from '../../../utils/flatGroupFilter';
-import { imageFilterCount } from '../../../utils/imageFilterCount';
+import { imageFilterCount } from '../imageFilterCount';
 
 const image = (id: number, filter = 'R') => ({
   id,

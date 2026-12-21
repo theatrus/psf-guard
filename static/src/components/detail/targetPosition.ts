@@ -1,4 +1,4 @@
-import type { AstrometryAnalysis } from '../api/types';
+import type { AstrometryAnalysis } from '../../api/types';
 
 /** Whether a frame's own pixel solve puts the target a tenth of the field's
  *  short side or more from the frame's center: the smallest move Fix target

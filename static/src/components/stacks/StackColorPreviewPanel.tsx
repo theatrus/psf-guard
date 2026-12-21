@@ -1,5 +1,5 @@
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { formatIntegration, totalIntegration } from '../../utils/integrationTime';
+import { formatIntegration, totalIntegration } from './integrationTime';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import { httpStatus } from '../../utils/httpStatus';

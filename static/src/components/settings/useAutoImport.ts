@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '../api/client';
-import type { AutoImportStatus } from '../api/types';
-import { noteImportStarted } from './useImportJob';
+import { apiClient } from '../../api/client';
+import type { AutoImportStatus } from '../../api/types';
+import { noteImportStarted } from '../../hooks/useImportJob';
 
 /**
  * The automatic import's settings, schedule and last run, polled quickly

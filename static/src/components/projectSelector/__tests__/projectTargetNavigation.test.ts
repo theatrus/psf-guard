@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { DatabaseSummary, Project, TargetNavigation } from '../../api/types';
-import type { WithDb } from '../../hooks/useDatabases';
+import type { DatabaseSummary, Project, TargetNavigation } from '../../../api/types';
+import type { WithDb } from '../../../hooks/useDatabases';
 import { buildProjectTargetNavigation } from '../projectTargetNavigation';
 
 const database: DatabaseSummary = {

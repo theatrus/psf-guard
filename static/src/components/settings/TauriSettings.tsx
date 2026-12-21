@@ -1,5 +1,5 @@
 import TsSyncSettings from './TsSyncSettings';
-import { useTsSyncJobs } from '../../hooks/useTsSyncJobs';
+import { useTsSyncJobs } from './useTsSyncJobs';
 import { TS_SYNC_QUERY_KEY } from '../../api/types';
 import { JOBS_QUERY_KEY } from '../../api/jobs';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -46,7 +46,7 @@ import PixInsightSettings from './PixInsightSettings';
 import ProcessingToolsSettings from './ProcessingToolsSettings';
 import type { DatabaseSummary, ScanRules } from '../../api/types';
 import { DEFAULT_SCAN_RULES } from '../../api/types';
-import { importButtonLabel, planChanges, scanRuleNotes, wbppMastersToAdd } from '../../utils/importNotes';
+import { importButtonLabel, planChanges, scanRuleNotes, wbppMastersToAdd } from './importNotes';
 import {
   describeImportProgress,
   importFinishedMessage,
@@ -63,7 +63,7 @@ import DatabaseImportSettings from './DatabaseImportSettings';
 import ScanRulesEditor from './ScanRulesEditor';
 import RemotePeerSync from './RemotePeerSync';
 import SchedulerSyncControls from './SchedulerSyncControls';
-import { discardCatalogSyncPreview as discardSavedCatalogSyncPreview } from '../../utils/syncPreview';
+import { discardCatalogSyncPreview as discardSavedCatalogSyncPreview } from './syncPreview';
 import RemoteSyncPreviews from './RemoteSyncPreviews';
 import SeizaCatalogControls from './SeizaCatalogControls';
 import OfflineSkyMapsSettings from './OfflineSkyMapsSettings';
@@ -73,7 +73,7 @@ import AstroBinFilterSummary from './AstroBinFilterSummary';
 import UserManagement from './UserManagement';
 import ApiTokenManagement from './ApiTokenManagement';
 import AgentConnect from './AgentConnect';
-import { useMcpUrl } from '../../utils/agentSetup';
+import { useMcpUrl } from './agentSetup';
 import './TauriSettings.css';
 import seizaBadge from '../../assets/powered-by-seiza.png';
 import PathField from '../shared/PathField';

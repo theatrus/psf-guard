@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
-import { apiClient } from '../api/client';
-import { colorPreviewEnabled } from './useColorPreview';
-import { ensurePreviewReady } from './previewPoll';
+import { apiClient } from '../../api/client';
+import { colorPreviewEnabled } from '../../hooks/useColorPreview';
+import { ensurePreviewReady } from '../../hooks/previewPoll';
 
 /**
  * Hook to preload images for smooth navigation

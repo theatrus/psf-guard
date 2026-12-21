@@ -6,7 +6,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import SchedulerSyncControls from '../SchedulerSyncControls';
-import { discardCatalogSyncPreview } from '../../../utils/syncPreview';
+import { discardCatalogSyncPreview } from '../syncPreview';
 
 const local = {
   id: 'local',

@@ -1,5 +1,5 @@
 import type { FieldSpec } from '../../api/types';
-import { checkOptions, type RuleDraft } from '../../utils/calibrationRules';
+import { checkOptions, type RuleDraft } from './calibrationRules';
 import SettingsToggle from './SettingsToggle';
 
 interface CalibrationRuleControlProps {

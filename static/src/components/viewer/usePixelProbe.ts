@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiClient } from '../api/client';
+import { apiClient } from '../../api/client';
 import {
   decodePixelWindow,
   sampleAt,
   tileFor,
   type DecodedWindow,
-} from '../utils/pixelWindow';
+} from '../../utils/pixelWindow';
 
 /** What the readout knows about the samples under the pointer. */
 export type PixelProbe =

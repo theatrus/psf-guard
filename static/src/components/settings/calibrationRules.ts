@@ -1,4 +1,4 @@
-import type {CheckMode, GradeLimits, FieldSpec, RuleValue} from '../api/types';
+import type {CheckMode, GradeLimits, FieldSpec, RuleValue} from '../../api/types';
 
 /**
  * The calibration checks a person can tune, as the settings panel edits

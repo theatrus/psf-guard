@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import type { Image } from '../../api/types';
 import type { SequenceIssue } from '../../utils/sequenceIssues';
-import { frameTime } from '../../utils/frameTime';
+import { frameTime } from './frameTime';
 
 const SEQUENCE_ISSUE_LIST_ID = 'sequence-issue-list';
 

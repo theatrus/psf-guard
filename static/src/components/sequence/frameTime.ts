@@ -1,4 +1,4 @@
-import type { Image } from '../api/types';
+import type { Image } from '../../api/types';
 
 /** When a frame was captured, as the suspect lists and the pointing chart
  *  name it. */

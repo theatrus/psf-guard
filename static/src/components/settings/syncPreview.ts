@@ -1,4 +1,4 @@
-import { apiClient } from '../api/client';
+import { apiClient } from '../../api/client';
 
 export const STORED_PREVIEW_KEY = 'psf-guard.scheduler-sync-preview';
 

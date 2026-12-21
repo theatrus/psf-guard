@@ -4,7 +4,7 @@ import type {
   NavigationFamily,
   NavigationProject,
   NavigationTarget,
-} from '../../utils/projectTargetNavigation';
+} from './projectTargetNavigation';
 import ProjectTargetRows from './ProjectTargetRows';
 
 interface ProjectFamilyOptionProps {

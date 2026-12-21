@@ -1,5 +1,5 @@
-import { parseStatusFilter } from './statusFilter';
-import { parseFlatGroupFilter } from './flatGroupFilter';
+import { parseStatusFilter } from '../../utils/statusFilter';
+import { parseFlatGroupFilter } from '../../utils/flatGroupFilter';
 
 /** The Images filters as the URL holds them. */
 export interface ImageFilterState {

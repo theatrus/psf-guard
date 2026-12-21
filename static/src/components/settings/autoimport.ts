@@ -1,5 +1,5 @@
-import type { AutoImportSettings, AutoImportStatus } from '../api/types';
-import { describeImportProgress } from '../hooks/useImportJob';
+import type { AutoImportSettings, AutoImportStatus } from '../../api/types';
+import { describeImportProgress } from '../../hooks/useImportJob';
 
 /** Interval choices, in minutes. 0 means only on open. */
 export const AUTOIMPORT_INTERVALS: Array<{ minutes: number; label: string }> = [

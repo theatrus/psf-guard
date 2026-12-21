@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw-server';
 import WorkerSettings from '../WorkerSettings';
-import { serverAddress } from '../../../utils/workerCommand';
+import { serverAddress } from '../workerCommand';
 import type { WorkersSettings } from '../../../api/types';
 
 function wrapper() {

@@ -1,5 +1,5 @@
 import { useAccess } from '../../auth/access';
-import { useQualityBackfill } from '../../hooks/useQualityBackfill';
+import { useQualityBackfill } from './useQualityBackfill';
 import { setStarMetadataFill, useStarMetadataFill } from '../../hooks/useStarMetadataFill';
 
 export default function QualityBackfillControls({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProfileRecordView } from '../../api/types';
+import type { ProfileRecordView } from '../../../api/types';
 import { recordSpans, recordsThatStillApply } from '../starDetection';
 
 function record(id: string, effectiveFrom: string | undefined, source: ProfileRecordView['source'] = 'import', received = '2026-11-02T12:00:00Z'): ProfileRecordView {

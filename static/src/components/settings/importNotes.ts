@@ -1,4 +1,4 @@
-import type { ImportLeftOutReason, ImportOutcome } from '../api/types';
+import type { ImportLeftOutReason, ImportOutcome } from '../../api/types';
 
 const LEFT_OUT_WORDS: Record<ImportLeftOutReason, string> = {
   no_image_type: 'no image type',

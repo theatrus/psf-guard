@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import WbppMasterList from '../WbppMasterList';
-import { importButtonLabel, wbppMastersToAdd } from '../../../utils/importNotes';
+import { importButtonLabel, wbppMastersToAdd } from '../importNotes';
 import type { ImportOutcome, WbppMasterPlan } from '../../../api/types';
 
 function plan(overrides: Partial<WbppMasterPlan>): WbppMasterPlan {

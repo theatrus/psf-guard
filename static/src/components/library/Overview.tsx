@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { projectFamilies, stateLabel } from './libraryFamilies';
 import { setDisplayPreferences, useDisplayPreferences } from '../../hooks/useDisplayPreferences';
-import { useFoldedRows } from '../../hooks/useFoldedRows';
+import { useFoldedRows } from './useFoldedRows';
 import { CalibrationPill, DatesPill, DbPill, DensityToggle, FamilyPill, FoldButton, GradingPill, ProgressPill, RowCells, StateControl } from './projectPills';
 import { familyMatchesShow, parseShow, SHOW_OPTIONS } from './libraryShow';
 import ActivateButton, { LibraryActivationHost, NeedsActivationPill } from '../director/LibraryActivate';
@@ -72,7 +72,7 @@ import {
   wbppRunTone,
 } from '../../hooks/useWbppRun';
 import { DEFAULT_WBPP_OPTIONS } from '../../api/types';
-import { commonDirectory } from '../../utils/commonDirectory';
+import { commonDirectory } from './commonDirectory';
 import OrganizationDialog, { type OrganizationScope } from './OrganizationDialog';
 import ProjectDeleteDialog, { type ProjectDeleteRequest } from './ProjectDeleteDialog';
 import DeletedProjects from './DeletedProjects';

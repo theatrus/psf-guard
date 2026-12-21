@@ -1,7 +1,7 @@
 import type { AutoImportSettings } from '../../api/types';
-import { useAutoImport } from '../../hooks/useAutoImport';
-import { describeAutoImport } from '../../utils/autoimport';
-import { scanRuleNotes, unmatchedNote } from '../../utils/importNotes';
+import { useAutoImport } from './useAutoImport';
+import { describeAutoImport } from './autoimport';
+import { scanRuleNotes, unmatchedNote } from './importNotes';
 
 interface AutoImportSummaryProps {
   dbId: string;

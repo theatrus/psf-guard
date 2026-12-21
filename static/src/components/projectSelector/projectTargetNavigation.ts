@@ -1,11 +1,11 @@
-import type { DatabaseSummary, Project, TargetNavigation } from '../api/types';
-import type { WithDb } from '../hooks/useDatabases';
+import type { DatabaseSummary, Project, TargetNavigation } from '../../api/types';
+import type { WithDb } from '../../hooks/useDatabases';
 import {
   groupProjectsByActivity,
   isArchivedProject,
   projectMatchesSearch,
   sortProjects,
-} from './projectNavigation';
+} from '../../utils/projectNavigation';
 
 export type NavigationProject = WithDb<Project>;
 export type NavigationTarget = WithDb<TargetNavigation>;

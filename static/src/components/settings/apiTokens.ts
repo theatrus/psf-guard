@@ -1,4 +1,4 @@
-import type { AuthTokenSummary } from '../api/types';
+import type { AuthTokenSummary } from '../../api/types';
 
 export function formatTokenDate(seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString(undefined, {

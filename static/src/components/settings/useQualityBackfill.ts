@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '../api/client';
-import { starMetadataFillEnabled } from './useStarMetadataFill';
-import type { QualityBackfillStatus } from '../api/types';
+import { apiClient } from '../../api/client';
+import { starMetadataFillEnabled } from '../../hooks/useStarMetadataFill';
+import type { QualityBackfillStatus } from '../../api/types';
 
 export function useQualityBackfillStatus(dbId: string | null | undefined) {
   const queryClient = useQueryClient();
