@@ -139,7 +139,7 @@ impl Host for AppState {
         now_ms: u64,
     ) -> Option<psf_guard_sync::sync_sequence::SyncLive> {
         let catalog = AppState::get_database(self, slug)?;
-        crate::databases::sync_sequence::sync_live(self, &catalog, now_ms)
+        psf_guard_sync::sync_sequence::sync_live(self, &catalog, now_ms)
     }
     fn ts_sync_stopped(&self, slug: &DatabaseId) -> bool {
         self.jobs.ts_sync.stopped(slug.as_str())

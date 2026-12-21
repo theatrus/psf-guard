@@ -6,6 +6,7 @@
 pub mod bundle;
 pub mod client;
 pub mod commands;
+pub mod database_sync;
 pub mod flat_history;
 #[cfg(test)]
 mod frame_tests;

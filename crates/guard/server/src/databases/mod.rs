@@ -10,4 +10,3 @@ pub mod imported_copies;
 pub mod mosaic_scope;
 pub mod renamed_lights;
 pub mod sync_deletions;
-pub mod sync_sequence;

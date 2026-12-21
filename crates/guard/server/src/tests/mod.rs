@@ -15,4 +15,5 @@ mod schedule;
 mod scheduler_http_tests;
 mod studio_documents_tests;
 mod studio_home_tests;
+mod sync_sequence_tests;
 mod ts_sync_tests;
