@@ -64,6 +64,7 @@ describe('plan scheduling limits', () => {
     const before = await screen.findByRole('spinbutton', { name: 'Avoid before transit' });
     const after = screen.getByRole('spinbutton', { name: 'Avoid after transit' });
     expect(before).toHaveAttribute('placeholder', 'Director session');
+    expect(before.closest('.scheduling-field')).not.toHaveTextContent('Director session · from Director session');
     fireEvent.change(before, { target: { value: '60' } });
     fireEvent.change(after, { target: { value: '0' } });
     await waitFor(() => expect(drafts.current!.unsaved).toHaveLength(1));
@@ -84,6 +85,8 @@ describe('plan scheduling limits', () => {
     const row = (label: string) => within(table).getByRole('row', { name: new RegExp(`^${label}`) });
     await waitFor(() => expect(row('Minimum altitude')).toHaveTextContent('25°from every plan25°from every plan'));
     expect(row('Meridian window')).toHaveTextContent('20 minfrom every plan30 minfrom rig');
+    fireEvent.click(screen.getByText('Timing and transit'));
+    await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'Meridian window' })).toHaveAttribute('placeholder', 'Varies by rig'));
     expect(row('Minimum time')).toHaveTextContent('30 minTarget Scheduler default');
     // An empty field says what it inherits.
     expect(await screen.findByRole('spinbutton', { name: 'Minimum time' })).toHaveAttribute('placeholder', '30 min');

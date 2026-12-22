@@ -977,7 +977,12 @@ function LibraryPage() {
           <div className="projects-toolbar">
             <div className="projects-toolbar-heading">
               <h2>Projects</h2>
-              <p>Grouped by the latest captured frame.</p>
+              <p>Grouped by last capture</p>
+              {shownWaiting > 0 && activeProjectGroups.length > 0 && (
+                <button type="button" className="library-link-button" onClick={() => document.getElementById('library-plans')?.scrollIntoView({ block: 'start' })}>
+                  {shownWaiting === 1 ? '1 plan' : `${shownWaiting} plans`} without frames
+                </button>
+              )}
             </div>
             <div className="projects-toolbar-controls">
               <div className="projects-toolbar-filters">
@@ -1051,15 +1056,6 @@ function LibraryPage() {
             </p>
           )}
           {stateNotice && !stateNotice.inArchive && <p ref={listNotice} tabIndex={-1} className="library-narrowed" role="status">{stateNotice.text}</p>}
-          {/* These plans list below every project, which can be a long way down. */}
-          {shownWaiting > 0 && activeProjectGroups.length > 0 && (
-            <p className="library-narrowed">
-              <button type="button" className="library-link-button" onClick={() => document.getElementById('library-plans')?.scrollIntoView({ block: 'start' })}>
-                {shownWaiting === 1 ? '1 plan' : `${shownWaiting} plans`} with nothing captured yet
-              </button>
-            </p>
-          )}
-
           {activeProjectGroups.length === 0 && archivedProjects.length === 0 && show !== 'unlinked' && (
             <div className="empty-state">
               {narrowed ? 'No projects or targets match.' : 'No projects with images yet.'}

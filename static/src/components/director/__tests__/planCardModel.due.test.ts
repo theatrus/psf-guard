@@ -12,8 +12,8 @@ describe('why a plan needs activating', () => {
     expect(activationDueText(row(null))).toBeNull();
     expect(activationDueText(row({ never: true, parts: [], left_out: [], differs: [], unsent: [] }))).toBe('Not activated yet');
     expect(activationDueText(row({ never: false, parts: ['plan', 'framing'], left_out: [rig('C925')], differs: [rig('RedCat'), rig('Askar')], unsent: ['Observatory'] })))
-      .toBe("Needs activating: saved plan and framing not activated yet; C925 not activated yet; RedCat and Askar differ from the plan in Target Scheduler; Observatory hasn't received this activation");
+      .toBe("Activation needed: saved plan and framing not activated yet; C925 not activated yet; RedCat and Askar differ from the plan in Target Scheduler; Observatory hasn't received this activation");
     expect(activationDueText(row({ never: false, parts: [], left_out: [], differs: [], unsent: ['Observatory', 'Backyard'] })))
-      .toBe("Needs activating: Observatory and Backyard haven't received this activation");
+      .toBe("Activation needed: Observatory and Backyard haven't received this activation");
   });
 });

@@ -1,26 +1,47 @@
 .scheduling-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px 16px;
+  container-type: inline-size;
+  min-width: 0;
+  font-size: 14px;
+  max-width: 52rem;
 }
+
+.scheduling-group { border-bottom: 1px solid var(--color-border-secondary); }
+.scheduling-group summary {
+  cursor: pointer;
+  padding: 12px 8px;
+  font-weight: 600;
+  background: var(--color-bg-secondary);
+}
+.scheduling-group summary small { float: right; font-weight: 400; color: var(--color-text-secondary); }
+.scheduling-group[open] summary { color: var(--state-on-fg); }
 
 .scheduling-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 45%);
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 6px 8px;
   min-width: 0;
 }
-
+.scheduling-field + .scheduling-field { border-top: 1px solid var(--color-border-secondary); }
+.scheduling-field > label { margin: 0; font-size: 14px; }
+.scheduling-source { font-size: 12px; color: var(--color-text-secondary); }
+.scheduling-field.is-set .scheduling-source { color: var(--state-set-fg); }
 .scheduling-control {
+  grid-area: 1 / 2 / 3;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  padding-right: 34px;
 }
-
 .scheduling-control input,
 .scheduling-control select {
   flex: 1;
   min-width: 0;
+  width: 100%;
   box-sizing: border-box;
   padding: 7px 9px;
   border: 1px solid var(--color-input-border);
@@ -29,22 +50,17 @@
   background: var(--color-input-bg);
   font: inherit;
 }
-
-.scheduling-control input::placeholder {
-  color: var(--color-text-secondary);
-}
-
-.scheduling-control small {
-  white-space: nowrap;
-  opacity: 0.7;
-}
-
-.scheduling-field.is-set label { color: var(--state-set-fg); }
-.scheduling-source { color: var(--color-text-secondary); }
-
-.director-page .scheduling-clear {
-  min-height: 28px;
+.scheduling-control input::placeholder { color: var(--color-text-secondary); }
+.scheduling-control small { white-space: nowrap; color: var(--color-text-secondary); }
+.director-page .scheduling-control .scheduling-clear {
+  position: absolute;
+  right: 0;
+  min-height: 30px;
   padding: 2px 6px;
+}
+@container (max-width: 380px) {
+  .scheduling-field { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .scheduling-control { grid-area: 3 / 1; }
 }
 
 .plan-scheduling-rigs {

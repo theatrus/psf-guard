@@ -141,7 +141,7 @@ test('a plan with nothing captured is deleted from the Library', async ({ page, 
   expect(created.ok(), await created.text()).toBeTruthy();
 
   await page.goto('/');
-  const plans = page.getByRole('region', { name: 'Plans with nothing captured yet' });
+  const plans = page.getByRole('region', { name: 'Plans without frames' });
   await expect(plans.getByRole('link', { name: 'Open Lifecycle plan' })).toBeVisible({ timeout: 15_000 });
   await plans.getByRole('button', { name: 'Delete Lifecycle plan' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete Lifecycle plan' });

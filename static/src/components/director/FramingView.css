@@ -39,7 +39,7 @@
 /* The stage takes the column's width and what the window leaves after the
    readout and the visibility strip; the drawing measures the element and
    lays the sky out to that shape. */
-.framing-stage { position: relative; width: 100%; height: clamp(300px, calc(100vh - 560px), 1200px); background: var(--sky-bg); border: 1px solid var(--color-border-secondary); border-radius: 6px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
+.framing-stage { position: relative; box-sizing: border-box; width: 100%; height: clamp(300px, calc(100vh - 560px), 1200px); background: var(--sky-bg); border: 1px solid var(--color-border-secondary); border-radius: 6px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
 @media (max-width: 1000px) { .framing-stage { height: clamp(260px, 55vh, 900px); } }
 .framing-stage:active { cursor: grabbing; }
 .framing-stage > img, .framing-stage > svg, .framing-stage-empty { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -111,6 +111,8 @@
 .framing-turns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 /* The view and target buttons under the target's fields: room above them,
    so the angle buttons do not run into them. */
+.framing-controls .framing-target-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.framing-controls .framing-target-actions button { justify-content: flex-start; text-align: left; }
 .framing-controls fieldset > .director-actions { margin-top: 12px; gap: 8px; }
 /* A field whose controls need the grid's whole width. */
 .framing-grid > .framing-span { grid-column: 1 / -1; }

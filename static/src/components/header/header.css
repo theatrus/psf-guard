@@ -99,12 +99,6 @@
   box-shadow: 0 0 0 2px var(--color-success-alpha-20);
 }
 
-.view-tab.rigs-tab[aria-current='page'] .rigs-tab-status,
-.view-tab.rigs-tab:hover .rigs-tab-status,
-.view-tab.rigs-tab:focus-visible .rigs-tab-status {
-  max-width: 14rem;
-}
-
 .rigs-tab.is-alert {
   border-color: var(--color-error);
   color: var(--color-error);
@@ -722,53 +716,48 @@ div.activity-error {
   font-size: 0.78rem;
 }
 
-/* A view shown by its icon (ViewTab). The current view always shows its
-   name. Any other slides its name out of the button once the pointer rests
-   on it, or on keyboard focus. The pause keeps a pointer passing over the
-   icons from opening each name in turn, and the current name never moves,
-   so nothing jumps under the pointer. */
+/* A temporary label sits outside the row, so hovering or tabbing
+   through the icons never moves the next button. */
 .view-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
 }
 
-.view-tab > svg {
-  flex: none;
-}
+.view-tab > svg { flex: none; }
 
 .view-tab-name {
-  display: inline-block;
-  max-width: 0;
-  overflow: hidden;
-  margin-left: 0;
-  opacity: 0;
-  white-space: nowrap;
-  transition: max-width 0.18s ease-out, margin-left 0.18s ease-out, opacity 0.14s;
-}
-
-.view-tab[aria-current='page'] .view-tab-name,
-.view-tab:hover .view-tab-name,
-.view-tab:focus-visible .view-tab-name {
-  max-width: 9rem;
   margin-left: 0.4rem;
-  opacity: 1;
+  white-space: nowrap;
 }
 
-/* Opening waits; closing does not. */
-.view-tab:not([aria-current='page']):hover .view-tab-name {
-  transition-delay: 0.15s;
+.view-tab:not([aria-current='page']) .view-tab-name {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-secondary);
+  box-shadow: var(--shadow-popover);
+  pointer-events: none;
+  visibility: hidden;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .view-tab-name {
-    transition: none;
-  }
+.view-tab:not([aria-current='page']):is(:hover, :focus-visible) .view-tab-name {
+  visibility: visible;
 }
 
-/* A phone, or any screen worked by touch alone: icons only, the current
-   view's too, which its highlight names. A tap leaves hover behind, so a
-   name that slid out would push the other icons out from under the next
-   tap; the name stays the button's label for screen readers. */
+.view-tab:not([aria-current='page']):hover:not(:focus-visible) .view-tab-name {
+  transition: visibility 0s 0.2s;
+}
+
+/* Touch shows the active icon by its highlight and keeps every name
+   available to screen readers. */
 @media (max-width: 760px), (hover: none) and (pointer: coarse) {
   .view-tab .view-tab-name,
   .view-tab[aria-current='page'] .view-tab-name {

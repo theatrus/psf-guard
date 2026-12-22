@@ -857,12 +857,13 @@ request to opt out per call.
 
 ## Review and correct the imported plan
 
-Open **Library**, then choose **Planning** on a project (⚙ on a compact row).
-The plan's workspace opens with that database's **Edit in Target Scheduler** expanded in
-its rig's block: project state and limits, target coordinates, rotation and ROI,
-shared exposure templates, and each filter plan. With an editor account, you can edit
-these fields, add plans, or merge and move imported projects and targets when a
-header name grouped them poorly.
+In **Library**, open the project's plan and choose **Rigs**. The rig you
+opened from the Library appears first. Expand **Target Scheduler settings**
+to review its project state and limits, target coordinates, rotation,
+ROI and exposure plans. With an editor account and database management
+enabled, you can edit these settings or add an exposure plan. Choose an
+existing exposure template to see its camera settings, or enter the
+settings for a new one.
 
 ## Sync with the telescope database
 

@@ -441,9 +441,9 @@ describe('Rig profile card', () => {
     const fields = await screen.findByRole('group', { name: 'Rig forecast timings' });
     // Empty, each timing follows every rig's or the default, and says which.
     await waitFor(() => expect(within(fields).getByRole('spinbutton', { name: 'Dither' })).toHaveAttribute('placeholder', '25 s'));
-    expect(within(fields).getByText('25 s · from every rig')).toBeInTheDocument();
+    expect(within(fields).getByText('from every rig')).toBeInTheDocument();
     expect(within(fields).getByRole('spinbutton', { name: 'Download' })).toHaveAttribute('placeholder', '15 s');
-    expect(within(fields).getByText('off · default')).toBeInTheDocument();
+    expect(within(fields).getByRole('spinbutton', { name: 'Autofocus every' })).toHaveAttribute('placeholder', 'off');
 
     fireEvent.change(within(fields).getByRole('spinbutton', { name: 'Download' }), { target: { value: '4.5' } });
     fireEvent.change(within(fields).getByRole('spinbutton', { name: 'Autofocus every' }), { target: { value: '60' } });

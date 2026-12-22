@@ -8,9 +8,6 @@ export function DraftProvider({ drafts, children }: { drafts: Drafts; children: 
   return <DraftContext.Provider value={drafts}>{children}</DraftContext.Provider>;
 }
 
-/** A section's changes the bar lists before "and N more". */
-const MAX_CHANGES_SHOWN = 4;
-
 /** The one place a page's edits are saved or dropped. It stays on screen
  *  while anything is unsaved, and asks before the page is left with edits
  *  in it, by a link in the app or by closing or reloading the tab.
@@ -69,17 +66,18 @@ function SaveBarView({ drafts, canWrite, blocker }: { drafts: Drafts; canWrite: 
   return <div className={`draft-bar${dirty ? ' is-dirty' : ''}`} role="region" aria-label="Unsaved changes">
     {leaving
       ? <p className="draft-bar-message" role="alert">Leave with unsaved changes in {listed(labels)}?</p>
-      : dirty
-        ? <p className="draft-bar-message">{state.kind === 'failed' ? describeFailure(state.failure) : `Unsaved changes in ${listed(labels)}.`}</p>
-        : <p className="draft-bar-message" role="status" tabIndex={-1} ref={savedStatus} onBlur={() => { if (state.kind === 'saved' && state.held) setState({ kind: 'idle' }); }}><Check size={16} />All changes saved.</p>}
-    {dirty && drafts.unsaved.some(section => (section.changes ?? []).length > 0) && <ul className="draft-bar-changes" aria-label="What changed">
-      {drafts.unsaved.filter(section => (section.changes ?? []).length > 0).map(section => {
-        const changes = section.changes ?? [];
-        const shown = changes.slice(0, MAX_CHANGES_SHOWN);
-        const text = `${shown.join('; ')}${changes.length > shown.length ? `; and ${changes.length - shown.length} more` : ''}`;
-        return <li key={section.id} title={`${section.label}: ${changes.join('; ')}`}><strong>{section.label}:</strong> {text}</li>;
-      })}
-    </ul>}
+      : !dirty
+        ? <p className="draft-bar-message" role="status" tabIndex={-1} ref={savedStatus} onBlur={() => { if (state.kind === 'saved' && state.held) setState({ kind: 'idle' }); }}><Check size={16} />All changes saved.</p>
+        : state.kind === 'failed'
+          ? <p className="draft-bar-message" role="alert">{describeFailure(state.failure)}</p>
+          : <details className="draft-review">
+              <summary>Unsaved changes<span className="workspace-tab-edited-text"> in {listed(labels)}.</span></summary>
+              <ul className="draft-bar-changes" aria-label="What changed">
+                {drafts.unsaved.map(section => <li key={section.id}>
+                  <strong>{section.label}</strong>{section.changes?.length ? `: ${section.changes.join('; ')}` : ''}
+                </li>)}
+              </ul>
+            </details>}
     {dirty && <div className="draft-bar-actions">
       {leaving
         ? <>
@@ -88,8 +86,8 @@ function SaveBarView({ drafts, canWrite, blocker }: { drafts: Drafts; canWrite: 
           <button type="button" className="is-primary" disabled={state.kind === 'saving'} onClick={async () => { if (await save()) blocker?.proceed?.(); else blocker?.reset?.(); }}>Save and leave</button>
         </>
         : <>
-          <button type="button" disabled={state.kind === 'saving'} onClick={discard}><Undo2 size={16} />Discard changes</button>
-          <button type="button" className="is-primary" disabled={state.kind === 'saving'} onClick={() => void save()}><Check size={16} />{state.kind === 'saving' ? 'Saving...' : 'Save changes'}</button>
+          <button type="button" aria-label="Discard changes" disabled={state.kind === 'saving'} onClick={discard}><Undo2 size={16} /><span>Discard<span className="draft-detail"> changes</span></span></button>
+          <button type="button" className="is-primary" aria-label={state.kind === 'saving' ? 'Saving…' : 'Save changes'} disabled={state.kind === 'saving'} onClick={() => void save()}><Check size={16} />{state.kind === 'saving' ? 'Saving…' : <span>Save<span className="draft-detail"> changes</span></span>}</button>
         </>}
     </div>}
   </div>;

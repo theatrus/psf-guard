@@ -1,18 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SKY_INPUTS_MUTATION } from './skyInputs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, RefreshCw, Save } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
+import Dialog from '../shared/Dialog';
 import { EditedMark } from './pageDrafts';
 import { useDraftSection, useDrafts } from './pageDraftsState';
 import type { ObservingSettings, PreferenceScope, SchedulingOverrides, TimingOverrides } from '../../api/types';
 import SchedulingFields from './SchedulingFields';
-import { compactOverrides, inheritedLimits } from './schedulingModel';
+import { compactOverrides, inheritedLimits, sameOverrides } from './schedulingModel';
 import TimingFields from './TimingFields';
 import { compactTiming, inheritedTimings, sameTiming } from './timingModel';
 import './ObservingPreferences.css';
 
+// Matches MAX_PLANS, enforced when the server saves an observing order.
+const MAX_PLANS = 1024;
 type Project = { id: string; name: string };
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Project priority failed';
 function ordered(projects: Project[], ids: string[]) {
@@ -38,7 +41,7 @@ export default function ObservingPreferences({ projectId, rigs, projects, folded
   const settings = useQuery({ queryKey: ['observingSettings', scope, id], queryFn: () => apiClient.getObservingSettings(scope, id!), enabled: !!id, refetchOnWindowFocus: false });
   const globalOrder = effective.data?.settings.find(s => s.scope === 'global')?.project_order ?? [];
   // Folded, the ranking is about every plan; the line says where this one stands.
-  const place = ordered(projects, globalOrder).findIndex(project => project.id === projectId);
+  const place = folded ? ordered(projects, globalOrder).findIndex(project => project.id === projectId) : -1;
   const body = <>
     <div className="observing-context">
       <label>Scope<select aria-label="Priority scope" value={scope} disabled={editing} title={editing ? 'Save or discard the priority change first' : undefined} onChange={e => setScope(e.target.value as PreferenceScope)}><option value="global">Global order</option><option value="site" disabled={!site}>Site override</option><option value="rig" disabled={!rig}>Rig override</option></select></label>
@@ -55,7 +58,7 @@ export default function ObservingPreferences({ projectId, rigs, projects, folded
     <summary><h3>Project priority{drafts && <EditedMark drafts={drafts} id="priority" />}</h3>{effective.data && place >= 0 && <span className="director-muted"> · this plan is {place + 1} of {projects.length} in the global order</span>}</summary>
     {body}
     </details>
-      : <><div className="observing-heading"><h3>Project priority{drafts && <EditedMark drafts={drafts} id="priority" />}</h3>{effective.data && place >= 0 && <span className="director-muted"> · this plan is {place + 1} of {projects.length} in the global order</span>}</div>{body}</>}
+      : <><div className="observing-heading"><h3>Project priority{drafts && <EditedMark drafts={drafts} id="priority" />}</h3></div>{body}</>}
   </section>;
 }
 
@@ -87,7 +90,7 @@ function PriorityEditor({ initial, globalOrder, globalScheduling, globalTiming, 
   const unsaved = canWrite && JSON.stringify(draft) !== JSON.stringify(stored);
   useEffect(() => { onEditing?.(unsaved); }, [unsaved, onEditing]);
   useEffect(() => () => onEditing?.(false), [onEditing]);
-  const savable = !parentPending && list.length > 0 && list.length <= 256;
+  const savable = !parentPending && list.length > 0 && list.length <= MAX_PLANS;
   const managed = useDraftSection('priority', {
     label: 'Priority and defaults',
     order: 3,
@@ -95,6 +98,7 @@ function PriorityEditor({ initial, globalOrder, globalScheduling, globalTiming, 
     changes: [
       JSON.stringify(draft.project_order ?? null) !== JSON.stringify(stored.project_order ?? null) && (draft.project_order == null ? 'back to the inherited order' : 'project order'),
       draft.site_id !== stored.site_id && 'planning site',
+      !sameOverrides(draft.scheduling ?? {}, stored.scheduling ?? {}) && 'scheduling defaults',
       !sameTiming(draft.timing ?? {}, stored.timing ?? {}) && 'forecast timings',
     ].filter((change): change is string => !!change),
     save: async () => {
@@ -105,28 +109,54 @@ function PriorityEditor({ initial, globalOrder, globalScheduling, globalTiming, 
     discard: () => { setDraft(stored); setSaved(false); save.reset(); },
   });
   const change = (patch: Partial<ObservingSettings>) => { setSaved(false); setDraft(current => ({ ...current, ...patch })); };
-  const move = (index: number, delta: number) => {
+  const ranking = useRef<HTMLOListElement>(null);
+  const rank = list.findIndex(project => project.id === currentProject);
+  function showRank(index: number, center = false) {
+    const box = ranking.current;
+    const row = box?.children[index];
+    if (!box || !(row instanceof HTMLElement)) return;
+    // Scroll just this list, without moving the workspace or the defaults.
+    const top = row.offsetTop;
+    const bottom = top + row.offsetHeight;
+    if (center) {
+      box.scrollTop = top - (box.clientHeight - row.offsetHeight) / 2;
+      // Tab now reaches this plan's move buttons, even far down the order.
+      row.focus({ preventScroll: true });
+    } else if (top < box.scrollTop) box.scrollTop = top;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+  }
+  const [moving, setMoving] = useState<string | null>(null);
+  const selected = list.findIndex(project => project.id === moving);
+  const move = (index: number, destination: number, focus = false) => {
+    if (destination === index || destination < 0 || destination >= list.length) return;
     const ids = list.map(p => p.id);
-    [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
+    const [id] = ids.splice(index, 1);
+    ids.splice(destination, 0, id);
     change({ project_order: ids });
+    requestAnimationFrame(() => showRank(destination, focus));
   };
-  return <form onSubmit={e => { e.preventDefault(); if (canWrite && !save.isPending && !parentPending && list.length > 0 && list.length <= 256) save.mutate(); }}>
-    <fieldset disabled={!canWrite || save.isPending || reload.isPending}>
-      <legend>{initial.scope === 'global' ? 'Global order' : `${initial.scope === 'rig' ? 'Rig' : 'Site'} override`}</legend>
+  return <>
+  <form onSubmit={e => { e.preventDefault(); if (canWrite && !save.isPending && savable) save.mutate(); }}>
+    <fieldset className="priority-order" disabled={!canWrite || save.isPending || reload.isPending}>
+      <legend>{initial.scope === 'global' ? 'Global order' : `${initial.scope === 'rig' ? 'Rig' : 'Site'} override`}
+        {rank >= 0 && <button type="button" onClick={() => showRank(rank, true)}>Show this plan ({rank + 1} of {list.length})</button>}
+      </legend>
       {initial.scope !== 'global' && <label className="priority-inherit"><input type="checkbox" checked={inherit} disabled={parentPending} onChange={e => change({ project_order: e.target.checked ? null : list.map(p => p.id) })} />Use inherited order</label>}
       {initial.scope === 'rig' && <label>Planning site<select aria-label="Planning site" value={draft.site_id ?? ''} onChange={e => change({ site_id: e.target.value || null })}><option value="">None</option>{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
-      <ol className="project-priority-list" aria-label="Ranked projects">
-        {list.map((project, index) => <li key={project.id} aria-current={project.id === currentProject ? 'true' : undefined}>
-          <span className="priority-position">{index + 1}</span><span className="priority-project-name">{project.name}</span>
-          <button type="button" title={`Move ${project.name} up`} aria-label={`Move ${project.name} up`} disabled={inherit || index === 0} onClick={() => move(index, -1)}><ArrowUp size={16} /></button>
-          <button type="button" title={`Move ${project.name} down`} aria-label={`Move ${project.name} down`} disabled={inherit || index === list.length - 1} onClick={() => move(index, 1)}><ArrowDown size={16} /></button>
+      <ol ref={ranking} className="project-priority-list" aria-label="Ranked projects">
+        {list.map((project, index) => <li key={project.id} tabIndex={-1} aria-current={project.id === currentProject ? 'true' : undefined}>
+          <button type="button" className="priority-position" aria-label={`Move ${project.name} from position ${index + 1}`}
+            disabled={inherit || list.length === 1} title="Move to position…" onClick={() => setMoving(project.id)}>{index + 1}</button>
+          <span className="priority-project-name">{project.name}</span>
+          <button type="button" title={`Move ${project.name} up`} aria-label={`Move ${project.name} up`} disabled={inherit || index === 0} onClick={() => move(index, index - 1)}><ArrowUp size={16} /></button>
+          <button type="button" title={`Move ${project.name} down`} aria-label={`Move ${project.name} down`} disabled={inherit || index === list.length - 1} onClick={() => move(index, index + 1)}><ArrowDown size={16} /></button>
         </li>)}
       </ol>
       {list.length === 0 && <p>No projects.</p>}
-      {!managed && <button type="submit" disabled={list.length === 0 || list.length > 256 || parentPending}><Save size={16} />{save.isPending ? 'Saving...' : 'Save priority'}</button>}
+      {!managed && <button type="submit" disabled={!savable}><Save size={16} />{save.isPending ? 'Saving...' : 'Save priority'}</button>}
       {needsSite && site.isPending && <p role="status">Loading site priority...</p>}
       {needsSite && site.error && <p role="alert">{errorText(site.error)} <button type="button" onClick={() => void site.refetch()}><RefreshCw size={16} />Retry</button></p>}
-      {list.length > 256 && <p role="alert">A priority order supports up to 256 projects.</p>}
+      {list.length > MAX_PLANS && <p role="alert">A priority order supports up to {MAX_PLANS} projects.</p>}
     </fieldset>
     {/* A rig's limits live with its setup, where Apply writes them into every project. */}
     {initial.scope === 'rig' ? <p className="director-muted">This rig's limits are in Rig setup, under Limits and delivery.</p>
@@ -144,5 +174,29 @@ function PriorityEditor({ initial, globalOrder, globalScheduling, globalTiming, 
     </fieldset>}
     {save.error && <p role="alert">{errorText(reload.error ?? save.error)} <button type="button" disabled={reload.isPending} onClick={() => reload.mutate()}><RefreshCw size={16} />Reload saved priority</button></p>}
     {saved && <p role="status">Project priority saved.</p>}
-  </form>;
+  </form>
+  {selected >= 0 && canWrite && !inherit && <PositionDialog project={list[selected]} current={selected + 1} count={list.length}
+    onClose={() => setMoving(null)} onMove={position => { setMoving(null); move(selected, position - 1, true); }} />}
+  </>;
+}
+
+function PositionDialog({ project, current, count, onMove, onClose }: {
+  project: Project; current: number; count: number; onMove: (position: number) => void; onClose: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState(String(current));
+  const position = Number(value);
+  const valid = Number.isInteger(position) && position >= 1 && position <= count && position !== current;
+  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  return <Dialog open title="Move to position" onClose={onClose} className="position-dialog" footer={<>
+    <button type="button" className="header-button" onClick={onClose}>Cancel</button>
+    <button type="submit" className="action-button primary" form="priority-position-form" disabled={!valid}>Move</button>
+  </>}>
+    <form id="priority-position-form" className="director-edit" onSubmit={event => { event.preventDefault(); if (valid) onMove(position); }}>
+      <p className="dialog-intro">{project.name} is at position {current} of {count}.</p>
+      <label htmlFor="priority-destination">New position (1–{count})</label>
+      <input id="priority-destination" type="number" ref={input} inputMode="numeric" min={1} max={count} step={1} required
+        value={value} onChange={event => setValue(event.target.value)} />
+    </form>
+  </Dialog>;
 }

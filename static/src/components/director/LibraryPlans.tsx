@@ -127,9 +127,9 @@ export default function LibraryPlans({ search, show, listed, dbFilter = null, in
       onDelete={deleteAllowed ? () => { setNotice(''); setDeleting(row); } : undefined} />
     {edit?.record.id === row.project.id && form}
   </li>;
-  return <section id="library-plans" className="director-page director-embedded library-plans" aria-label="Plans with nothing captured yet">
+  return <section id="library-plans" className="director-page director-embedded library-plans" aria-label="Plans without frames">
     <div className="director-toolbar">
-      <h3>Plans with nothing captured yet</h3>
+      <h3>Plans without frames</h3>
       <div className="director-actions">
         <button type="button" title="Refresh plans" aria-label="Refresh plans" disabled={plans.query.isFetching || !!edit} onClick={() => void plans.query.refetch()}><RefreshCw size={16} /></button>
         {canWrite && <button type="button" disabled={!!edit} onClick={() => setCreating(true)}><Plus size={16} />New plan</button>}

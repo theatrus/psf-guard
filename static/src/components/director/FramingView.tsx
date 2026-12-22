@@ -1640,11 +1640,11 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
       <fieldset>
         <legend>Target</legend>
         {layoutLocked && <p className="director-muted framing-mosaic-note" data-testid="framing-held">{heldNote}</p>}
-        <TargetSearch label="Find a target" ariaLabel="Find a target" placeholder="M 31, NGC 7000, Heart Nebula" buttonLabel="Go" disabled={!canWrite || centerHeld}
+        <TargetSearch label="Find a target" ariaLabel="Find a target" placeholder="M 31, NGC 7000, Heart Nebula" buttonLabel="Find" disabled={!canWrite || centerHeld}
           hint="Online lookups go to CDS Sesame." onPick={pickTarget} />
         <CometFraming state={state} update={update} disabled={!canWrite || layoutLocked}
           fixedCamera={!!panelRig?.profile?.optics && panelRig.profile.optics.value.rotation.mode !== 'rotator'} />
-        <label>Name<input aria-label="Target name" value={state.targetName} maxLength={256} onChange={event => update({ targetName: event.target.value })} /></label>
+        <label>Target name<input aria-label="Target name" value={state.targetName} maxLength={256} onChange={event => update({ targetName: event.target.value })} /></label>
         <div className="framing-grid">
           <label>RA<span className="framing-input"><NumberInput aria-label="Right ascension degrees" disabled={centerHeld} aria-invalid={problemAt('center') || undefined} step="any" min={0} max={359.99999} value={round(state.center.ra_degrees, 5)} onChange={event => update(current => ({ center: { ...current.center, ra_degrees: normaliseAngle(number(event.target.value, current.center.ra_degrees)) } }))} /><small>°</small></span><small>{formatRaHours(state.center.ra_degrees)}</small></label>
           <label>Dec<span className="framing-input"><NumberInput aria-label="Declination degrees" disabled={centerHeld} aria-invalid={problemAt('center') || undefined} step="any" min={-90} max={90} value={round(state.center.dec_degrees, 5)} onChange={event => update(current => ({ center: { ...current.center, dec_degrees: Math.max(-90, Math.min(90, number(event.target.value, current.center.dec_degrees))) } }))} /><small>°</small></span><small>{formatDec(state.center.dec_degrees)}</small></label>
@@ -1652,11 +1652,11 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
             <span className="framing-turns"><button type="button" aria-label="Turn 90 degrees counter-clockwise" disabled={angleHeld} onClick={() => turn(-90)}>−90°</button><button type="button" aria-label="Turn 90 degrees clockwise" disabled={angleHeld} onClick={() => turn(90)}>+90°</button>
               {panelRig?.profile?.optics && panelRig.profile.optics.value.rotation.mode !== 'rotator' && <button type="button" disabled={angleHeld} onClick={() => update({ positionAngle: normaliseAngle((panelRig.profile!.optics!.value.rotation as { angle_degrees: number }).angle_degrees) })}>Rig's camera angle</button>}</span></label>
         </div>
-        <div className="director-actions">
+        <div className="director-actions framing-target-actions">
           <button type="button" onClick={() => update(current => ({ viewCenter: current.center }))}><Crosshair size={16} />Center view on target</button>
-          <button type="button" disabled={!canWrite || centerHeld} onClick={() => update(current => ({ center: current.viewCenter }))}><LocateFixed size={16} />Move target to view center</button>
-          {seed && <button type="button" disabled={!canWrite || layoutLocked} onClick={() => update({ targetName: seed.name, center: seed.center, positionAngle: seed.position_angle_degrees, viewCenter: seed.center })}><Undo2 size={16} />Back to catalog target</button>}
-          {savedState && <button type="button" disabled={!differsFromSaved} title="Discard changes since the last save" onClick={() => { setState(savedState); setUndo(null); forgetHistory(); setNotice(`Back to saved framing revision ${draft.data?.draft?.revision ?? 0}.`); }}><Undo2 size={16} />Back to saved framing</button>}
+          <button type="button" disabled={!canWrite || centerHeld} onClick={() => update(current => ({ center: current.viewCenter }))}><LocateFixed size={16} />Set target to view center</button>
+          {seed && <button type="button" disabled={!canWrite || layoutLocked} onClick={() => update({ targetName: seed.name, center: seed.center, positionAngle: seed.position_angle_degrees, viewCenter: seed.center })}><Undo2 size={16} />Use catalog target</button>}
+          {savedState && <button type="button" disabled={!differsFromSaved} title="Discard changes since the last save" onClick={() => { setState(savedState); setUndo(null); forgetHistory(); setNotice(`Restored framing revision ${draft.data?.draft?.revision ?? 0}.`); }}><Undo2 size={16} />Restore saved framing</button>}
         </div>
       </fieldset>
       <SkyInViewPanel model={skyInView} onShow={chooseShowSkyInView} />

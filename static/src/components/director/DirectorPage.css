@@ -119,6 +119,8 @@ a.library-planning { display: inline-flex; align-items: center; justify-content:
 
 .director-workspace h2 { margin: 0; font-size: 22px; }
 /* Planning is a wide screen: the sky takes the width the window has. */
+.app-main:has(.director-workspace) { scrollbar-gutter: stable; }
+.director-page:has(> .director-workspace) { padding: 0 0 24px; }
 .director-page > .director-workspace { max-width: 1760px; }
 
 /* Rows whose actions carry text: stack them on a phone instead of squeezing
@@ -154,11 +156,27 @@ a.library-planning { display: inline-flex; align-items: center; justify-content:
 /* Workspace: the summary, save bar and tabs stay at the top while a tab
    scrolls beneath them. Each is one line where the width allows, so the
    tab below keeps the height. */
-.workspace-top { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 6px 0 0; background: var(--color-bg-primary); }
-.workspace-top .draft-bar { position: static; margin: 0; }
-.workspace-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--color-border-tertiary); border-radius: 18px; background: var(--color-bg-elevated); }
-.workspace-summary-head, .workspace-summary-line { display: contents; }
-.workspace-summary-name { flex: 0 1 auto; min-width: 0; margin: 0 4px; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-top { position: sticky; top: 0; z-index: 20; padding: 6px 0 0; background: var(--color-bg-primary); }
+/* Give the title, save and activation actions a shared row. */
+.workspace-top > * + *, .workspace-summary-line { margin-top: 6px; }
+.workspace-summary-head, .workspace-summary-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.workspace-summary-head { min-height: 38px; }
+.workspace-summary-line:empty { min-height: 24px; }
+.director-workspace .workspace-summary-name { min-width: 0; max-width: 100%; font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-top .draft-bar { position: static; margin: 0 0 0 auto; min-height: 38px; box-sizing: border-box; border-radius: 6px; max-width: 100%; }
+.workspace-top .draft-bar.is-dirty { flex: 1 1 34rem; }
+@media (min-width: 961px) {
+  .workspace-summary-head { flex-wrap: nowrap; }
+  .workspace-summary-head .workspace-back, .workspace-summary-head .workspace-activation { flex: none; }
+  .workspace-summary-head .workspace-activation:has(.workspace-activation-reason) { max-width: 35%; }
+  .director-workspace .workspace-summary-name { min-width: min(9rem, 20%); }
+  .workspace-top .draft-bar.is-dirty { min-width: 0; }
+}
+.workspace-top .draft-bar.is-dirty { container-type: inline-size; }
+/* Keep the full accessible button names when space is tight. */
+@container (max-width: 540px) {
+  .workspace-top .draft-bar-actions .draft-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 /* Where the plan stands closes the line, with the button that activates it. */
 .workspace-summary .workspace-activation { order: 1; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; margin-left: auto; }
 .director-page .workspace-summary button.workspace-activate { flex: none; min-height: 26px; padding: 2px 10px; font-size: 12px; }
@@ -168,22 +186,27 @@ a.library-planning { display: inline-flex; align-items: center; justify-content:
 /* The Library's pill: one shape and size for every fact the summary shows. */
 .workspace-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 2px 10px; border: 0; border-radius: 999px; font: inherit; font-size: 12px; line-height: 1.2; background: var(--color-bg-tertiary); color: var(--color-text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .workspace-pill small { color: var(--color-text-hint); font-size: 12px; }
+.workspace-summary-line .workspace-pill { white-space: normal; overflow-wrap: anywhere; }
+.workspace-summary-line .workspace-pill:not(.workspace-rig) { background: none; padding: 0; border-radius: 0; }
+.workspace-summary-line .workspace-pills .workspace-pill { padding-left: 10px; border-left: 1px solid var(--color-border-tertiary); }
+.workspace-summary-line .workspace-pill small { color: inherit; font-weight: 400; }
 .workspace-pill.is-strong { color: var(--color-text-primary); font-weight: 600; }
 .workspace-pill.is-ok { color: var(--color-status-good); background: var(--color-status-good-bg); }
 .workspace-pill.is-missing, .workspace-pill.is-behind { color: var(--color-warning-light); background: var(--color-status-caution-bg); }
 a.workspace-pill { text-decoration: none; }
 a.workspace-pill:hover { color: var(--color-text-primary); }
 .workspace-tabs { display: flex; gap: 6px; margin-top: 0; overflow-x: auto; border-bottom: 1px solid var(--color-border-secondary); scrollbar-width: thin; }
-.director-page .workspace-tabs button.workspace-tab { flex: none; min-height: 36px; padding: 6px 16px; border: none; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; background: none; color: var(--color-text-secondary); font-size: 15px; font-weight: 500; }
+.director-page .workspace-tabs button.workspace-tab { position: relative; flex: none; min-height: 36px; padding: 6px 16px; border: none; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; background: none; color: var(--color-text-secondary); font-size: 15px; font-weight: 500; }
 .director-page .workspace-tabs button.workspace-tab:hover { color: var(--color-text-primary); background: var(--color-bg-secondary); }
 .director-page .workspace-tabs button.workspace-tab:focus { outline: none; }
 .director-page .workspace-tabs button.workspace-tab:focus-visible { outline: 2px solid var(--state-focus-border); outline-offset: -2px; }
 .director-page .workspace-tabs button.workspace-tab[aria-selected='true'] { color: var(--state-on-fg); border-bottom-color: var(--state-on-border); background: var(--color-bg-secondary); }
-.workspace-tab-edited { margin-left: 6px; font-size: 10px; color: var(--color-warning-light); }
+.workspace-tab-edited { position: absolute; right: 4px; font-size: 10px; color: var(--color-warning-light); }
 /* What a screen reader hears for the dot. */
 .workspace-tab-edited-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 .workspace-note { margin: 0; font-size: 13px; }
 .workspace-panel { padding-top: 12px; }
+.workspace-panel > :is(.framing, .plan-editor, .observing-preferences) { margin-top: 0; }
 .workspace-panel[hidden] { display: none; }
 .observing-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 
@@ -192,18 +215,33 @@ a.workspace-pill:hover { color: var(--color-text-primary); }
    all of that room, staying put while the page scrolls down to the
    visibility chart. The workspace measures the room into --workspace-room
    and the top's height into --workspace-top; both columns give back the
-   24px of the panel's and the framing's top margins. The sky takes what
+   12px of the panel's top padding. The sky takes what
    its readout leaves, however that line wraps. */
 @media (min-width: 1001px) {
   .workspace-panel .framing-stage-wrap { position: static; }
-  .workspace-panel .framing-sky-box { display: flex; flex-direction: column; height: max(420px, calc(var(--workspace-room, calc(100vh - 300px)) - 24px)); }
+  .workspace-panel .framing-sky-box { display: flex; flex-direction: column; height: max(420px, calc(var(--workspace-room, calc(100vh - 300px)) - 12px)); }
   .workspace-panel .framing-sky-box > .framing-stage { flex: 1 1 auto; height: auto; min-height: 0; }
   .workspace-panel .framing-sky-box > .framing-readout { flex: none; }
-  .workspace-panel .framing-controls { position: sticky; top: calc(var(--workspace-top, 0px) + 12px); max-height: max(420px, calc(var(--workspace-room, calc(100vh - 300px)) - 24px)); overflow-y: auto; padding-right: 4px; scrollbar-width: thin; box-sizing: border-box; }
+  .workspace-panel .framing-controls { position: sticky; top: calc(var(--workspace-top, 0px) + 12px); max-height: max(420px, calc(var(--workspace-room, calc(100vh - 300px)) - 12px)); overflow-y: auto; padding-right: 4px; scrollbar-width: thin; box-sizing: border-box; }
+}
+
+@media (max-width: 520px) {
+  .workspace-top .workspace-tabs { display: grid; grid-template-columns: auto auto auto 1fr; gap: 2px; }
+  .director-page .workspace-top .workspace-tabs button.workspace-tab { padding: 6px 9px; font-size: 13px; }
+  .workspace-tab-edited { right: 1px; top: 3px; font-size: 8px; }
 }
 
 /* On a phone the summary would cover half the screen; it scrolls away. */
-@media (max-width: 700px) { .workspace-top { position: static; } }
+.director-page .workspace-summary button.workspace-details { display: none; }
+@media (max-width: 700px) {
+  .workspace-top { position: static; }
+  .workspace-top .workspace-tabs { margin-top: 6px; }
+  .director-page .workspace-summary button.workspace-details { display: inline-flex; flex: none; margin-left: auto; min-height: 32px; padding: 4px 8px; font-size: 13px; }
+  .workspace-details > span { display: inline-flex; align-items: center; gap: 3px; color: var(--color-warning-light); }
+  .workspace-details[aria-expanded='true'] > svg { transform: rotate(180deg); }
+  .workspace-summary-line:not(.is-expanded) { display: none; }
+  .director-workspace .workspace-summary-name { max-width: calc(100% - 14rem); }
+}
 .horizon-editor { display: grid; gap: 0.4rem; margin-top: 0.5rem; min-width: 0; }
 .horizon-paste { display: grid; gap: 0.2rem; }
 .horizon-paste textarea { background: var(--color-input-bg); color: var(--color-input-text); border: 1px solid var(--color-input-border); border-radius: 4px; padding: 7px 9px; width: 100%; box-sizing: border-box; font-family: monospace; font-size: 13px; resize: vertical; }

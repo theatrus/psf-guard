@@ -15,7 +15,7 @@ export const SHOW_OPTIONS: ReadonlyArray<{ value: LibraryShow; label: string; pl
   // hold something worth a look.
   { value: 'calibration', label: 'Calibration issues' },
   // Plans whose saved plan or framing the rigs do not have yet.
-  { value: 'needs-activation', label: 'Needs activating', planning: true },
+  { value: 'needs-activation', label: 'Activation needed', planning: true },
   // Only Planning has projects without a database.
   { value: 'unlinked', label: 'No database', planning: true },
 ];

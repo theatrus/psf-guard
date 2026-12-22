@@ -36,7 +36,7 @@ test('activation previews the saved TS connection, refuses stale planning, and r
     const save = page.getByRole('region', { name: 'Unsaved changes' });
     await save.getByRole('button', { name: 'Save changes' }).click();
     await expect(save).toContainText('All changes saved');
-    await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: /^Activate/ }).click();
+    await page.getByRole('region', { name: 'Activation needed' }).getByRole('button', { name: /^Preview activation/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Activate on the rigs' });
     const delivery = dialog.getByRole('note', { name: 'Target Scheduler planning delivery' });
     await expect(delivery).toContainText('TargetScheduler.sqlite');

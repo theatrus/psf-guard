@@ -163,7 +163,7 @@ export function useActivationState(projectId: string) {
   const notSent = sentReason;
   const notSynced = !last.data ? 'Not activated yet'
     : planReasons.length === 0 && sites.length > 0 ? notSent
-    : `Needs activating: ${[...planReasons, sites.length > 0 && sentReason].filter(Boolean).join('; ')}`;
+    : `Activation needed: ${[...planReasons, sites.length > 0 && sentReason].filter(Boolean).join('; ')}`;
   // A check that failed, or a rig it could not read (its database locked,
   // unreadable or not on this server, or a row it refuses): said, never
   // asked about, with the reason in `title`.
@@ -180,12 +180,12 @@ export function useActivationState(projectId: string) {
     const report = check.data?.rigs.find(rig => rig.rig.id === rigId);
     // Rows that match here still wait for a site that lacks them.
     const waiting = unsent.find(push => push.rig_id === rigId);
-    const synced = waiting ? { text: `behind · not sent to ${waiting.peer_name}`, title: waiting.error } : { text: 'activated' };
+    const synced = waiting ? { text: `Not sent to ${waiting.peer_name}`, title: waiting.error } : { text: 'Activated' };
     if (holding.has(rigId)) return synced;
     if (unread) return { text: "couldn't check", title: unread.warnings.join(' ') };
-    if (!activated.has(rigId)) return { text: 'behind · not activated yet' };
-    if (report && changed.has(rigId)) return { text: onlyTurnsOff(report) ? `behind · activation turns off ${turnedOff(report.changes)}` : 'behind · differs from the plan' };
-    if (parts.length > 0) return { text: `behind · saved ${listed(parts)} not activated yet` };
+    if (!activated.has(rigId)) return { text: 'Not activated yet' };
+    if (report && changed.has(rigId)) return { text: onlyTurnsOff(report) ? `Activation turns off ${turnedOff(report.changes)}` : 'Differs from the plan' };
+    if (parts.length > 0) return { text: `Saved ${listed(parts)} not activated yet` };
     return synced;
   };
   return { last, savedPlan, savedFraming, planRevision, framingRevision, behind, notSynced, notSent, unsent, matches, checking, unchecked, notReady, rigSync };

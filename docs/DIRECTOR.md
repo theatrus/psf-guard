@@ -557,8 +557,7 @@ carries the plan's stage (Framed, Planned, or Activated on N rigs) and a
 **Planning** button (⚙ on a compact row) that opens the plan's **workspace**; a project shot by one
 rig has that button on its own row and card, and the rows and cards inside
 a family leave it to the outer pill. A state change locks that row's select
-until the database has it. Below the projects, **Plans
-with nothing captured yet** lists what the Library has no row for: plans
+until the database has it. Below the projects, **Plans without frames** lists what the Library has no row for: plans
 framed before any rig takes them, and plans activated on rigs that have not
 captured a frame. Each shows its rigs and their project states, or that no
 database takes it yet; **New plan** starts one and the pencil renames one.
@@ -569,8 +568,8 @@ A plan closed on every rig stays out of it until Show asks for Closed, and
 when a database's projects cannot be read, plans linked to databases are
 left out rather than shown as empty.
 
-The header reads Library, then the **scope**, then Sky. The scope runs from
-the whole to the part: the project picker (a plan shot by several rigs is
+The header groups the controls for the selected project together. The
+**scope** includes the project picker (a plan shot by several rigs is
 one row there, and the closed picker shows it with its rig count), the
 **Planning** button for that plan's workspace, then a switcher for which rig and
 target **Images** and **Sequence** show. For a plan shot by several rigs
@@ -585,8 +584,9 @@ button shows the page you are on the same way, filled. **Rigs**, beside
 **Sky**, carries the fleet's status: a dot, red when a rig that used to
 talk has gone quiet, with each rig's state in its tooltip. Like the other
 views it folds to its icon, here with the dot, when it is not the current
-view; the count, such as `2 rigs · 1 exposing`, slides out under the
-pointer and stays while Rigs is open. It opens the **Rigs** page on its
+view. Hover over the icon or focus it with the keyboard to see the
+count, such as `2 rigs · 1 exposing`, below it. The count stays beside
+the icon while Rigs is open. It opens the **Rigs** page on its
 **Live** tab from any view. The page holds every rig in one place: **Live**, the table of what each rig is doing and plans tonight, and
 **[Nights](#nights)**, what each would shoot over the coming nights. **Show
 the rigs on the sky** turns on the Sky's **Live** view: each reporting rig
@@ -680,7 +680,11 @@ for the same database, or the breadcrumb to return to the list.
 
 The **workspace** for one plan has a summary at the top and four tabs. It
 opens on **Framing**, which places the target, unless the address picks
-another tab. **Exposures** holds the objectives and, for
+another tab. On a phone, expand **Details** to see the coordinates, goals
+and rig setup warnings. The warning count stays visible when you collapse
+the details. The summary groups objectives with the same goal. For
+example, if Red, Green and Blue share a goal of 50 frames per rig,
+each rig needs 50 frames in each band. **Exposures** lists the objectives and, for
 each rig shooting the plan, its template, exposure and frames per objective.
 Each row also shows the rig's progress, accepted frames against what its
 Target Scheduler exposure plans ask for, with the frames taken and rejected
@@ -694,42 +698,47 @@ Scheduler goes to the objective with its template and exposure length (a
 plan left at the template's default runs at that default), else the one
 with its template, else the one with its filter's band.
 `GET /projects/{id}/plan/progress` returns the counts.
-**Rigs** lists each rig with its database's project and whether it is
-**activated** (its rows match the saved plan) or **behind**, and why: not
-activated yet, or its rows differ from the plan. **Add a rig** offers every
+**Rigs** shows whether each rig matches the saved plan. If the project
+has a different name in the rig's database, that name appears beside the
+rig. **Add a rig** offers every
 rig with a new project, which activation creates in its database, and every
 project another plan holds in a database this plan has none in. A rig joins with a template for each
 objective, from its database or the library; one with no template for any
 objective's band says so and stays out. A library template the database
 already holds, written there by activation or with the same filter, camera
 settings and Moon rules, shows as the database's own and is not offered
-again. **Drop from plan** switches a rig's
-exposures off: activation then sets its Target Scheduler project inactive,
-and adding the rig back turns the same exposures on again. **Detach** gives
-a database's project a plan of its own. Once a rig's
-database has the project, its Target Scheduler settings and targets open
-there; before that the rig says activation creates them. The plan's
-scheduling limits follow the rigs. **Priority and defaults** holds the
-project priority and the scheduling defaults.
+again. **Disable exposures** keeps the rig's exposure settings. When you
+activate the plan, Target Scheduler marks that rig's project inactive.
+**Enable exposures** restores the same exposures. If the rig has no
+project yet, **Remove from plan** takes it off the list. **Detach** gives
+a database's project a plan of its own. Once the project exists in a
+rig's database, expand **Target Scheduler settings** to edit that
+project and its targets. Collapsing the settings keeps your edits.
+Save them with the buttons in that rig's settings.
 
-Edits wait for the save bar. A copy saved elsewhere, or a plan an attach
-brings in, never replaces unsaved edits: the tab says the plan changed and
-offers **Reload**, and the save bar will not save over it.
+**Priority and defaults** shows the project order and scheduling defaults
+side by side on wide screens. Click **Show this plan** to find the current
+project. Click a position number, enter the new position and click **Move**.
+The arrows move a project one place at a time. To change an inherited
+order for a rig or site, clear **Use inherited order** first.
 
-Activation is no tab. Once every edit is saved, a bar at the top asks for an
-activation while the rig databases lack the saved plan or framing, a rig
-that shoots the plan has none of it (the last activation skipped it, or it
-joined since), or a rig's rows differ from the plan though the last
-activation had it (N.I.N.A. changed them, or an old plan another length
-replaced is still on). Its **Activate…** button, **Activate again…** once
-the plan has been activated, opens the **Activate on the rigs** dialog over the page. Its
-message says why, such as "Needs activating: ultracat131 differs from the
-plan". While a remote rig's site lacks the last
-activation, the bar says so and offers to send it there, with **Activate…**
-beside it; see [Rigs at another site](#rigs-at-another-site). The summary
-ends with a short label, **Activated** or **Needs activating** with the reason in its
-tooltip, and an **Activate…** button beside it opens the same dialog at any
-time. When the last activation had the saved plan, framing and rigs, the
+Scheduling limits are grouped under **Altitude and horizon**, **Timing and
+transit** and **Exposure sequence**. Each group shows how many settings
+you changed at this level. Expand it to see the values and their sources.
+
+Expand **Unsaved changes** to review your edits before saving. If someone
+else saved a change to the plan, choose **Reload** to see their version.
+PSF Guard won't overwrite it with your unsaved edits.
+
+After you save, **Activation needed** means a rig still needs the plan
+or its framing, or the rig's database differs from the plan. The bar
+explains which rig or setting needs attention. If a remote site missed
+the last activation, you can send it again.
+See [Rigs at another site](#rigs-at-another-site).
+
+Click **Preview activation…** to review the changes in **Activate on the rigs**.
+Only **Activate** writes them to the rig databases. You can open the preview
+even when the summary says **Activated**. When the last activation had the saved plan, framing and rigs, the
 label says **Activated** at once while the [check](#activation) runs, and
 changes only if the check finds rows to write. Otherwise it says
 **Checking the rigs…** until the check answers. When the check fails, or
@@ -766,7 +775,7 @@ A plan needs no images, database or Target Scheduler project to start.
    project in that rig's database.
 
 Until its first frame arrives, the plan is listed in the Library under
-**Plans with nothing captured yet** and in the picker under **Plans waiting
+**Plans without frames** and in the picker under **Plans waiting
 for frames**.
 
 ### Rigs and plans appear on their own
@@ -904,7 +913,7 @@ Closed. A plan that is Closed on any rig has **Reopen**, which sets its
 project Inactive on each rig where it is Closed and reports the result for
 each.
 
-With Director on, **Show › Needs activating** lists the plans whose rigs do
+With Director on, **Show › Activation needed** lists the plans whose rigs do
 not have what is saved in Planning:
 
 - the plan was never activated;
@@ -920,12 +929,12 @@ not have what is saved in Planning:
 
 A plan imported from Target Scheduler and never edited in Planning is that
 project's own rows, so it is not listed. Frames taken, the project's state
-and priority, and a target's active switch do not count as a change. Such a
-plan shows a **Needs activating** pill; its title explains why. An editor on
-a server with database management also gets an **Activate** button beside
-the plan's Planning button. It opens the same preview as the workspace:
-check each rig's changes, then click **Activate**. The dialog stays open to
-show the result after the plan leaves the list.
+and priority, and a target's active switch do not count as a change.
+
+For plans in this list, hover over **Activation needed** to see why.
+If you can edit rig databases, click **Preview activation…** beside
+**Planning**. Check each rig's changes, then click **Activate**.
+The dialog stays open to show the result after the plan leaves the list.
 
 The server works this out from its records and one query per database, so
 the Library does not run the workspace's full activation check for each
@@ -964,8 +973,7 @@ captured for it there. A project that comes back
 arrives with a plan of its own; to rejoin its old plan, use **Attach a
 project from another database** in that plan's workspace. Deleting needs an editor's
 account and a server started with `--allow-database-management`. A plan with nothing
-captured has a delete button beside its name under **Plans with nothing
-captured yet**: it deletes the plan's project in each database it links, then
+captured has a delete button beside its name under **Plans without frames**: it deletes the plan's project in each database it links, then
 the plan. A plan whose rigs captured frames stays until those projects are
 deleted. See [Project removal](design/project-removal.md).
 
@@ -1465,7 +1473,7 @@ match, else goes online. Sesame's answers, hits and misses alike, are kept
 under the cache root (`director/sesame`), hits for ninety days and misses
 for a day, so a name goes online once. A pick moves the target and the view
 there without saving anything; **Undo** beside the notice puts the previous
-target back, and **Back to saved framing** drops every change since the
+target back, and **Restore saved framing** drops every change since the
 last save. The rectangle and the
 mosaic grid are drawn in the browser with the same tangent-plane geometry the
 server applies when it activates, so they follow the pointer at once; a
@@ -1521,8 +1529,10 @@ typed or moved to the view center; **Shared center** puts it back in step.
 longer listed, is drawn dim and stays where it is; one whose rig is gone has
 no card, so it is listed under **Rigs** with **Remove**. When every rig that is on frames separately, no
 rig shoots the shared framing, so its rectangle is hidden and activation
-plans no target for it. **Move target to view center** and **Center view on target**
-keep the two apart on purpose: panning the sky never moves the plan. **Save
+plans no target for it. **Center view on target** pans the sky without
+moving the target. **Set target to view center** changes the planned
+coordinates to the center of the view. **Use catalog target** restores
+the name, coordinates and angle from the catalog. **Save
 framing** keeps a draft on the project; a draft saved elsewhere since you
 loaded is refused until you reload. A value the server would refuse (a
 panel side outside 0.01° to 30°, a mosaic wider than 30°) is marked at its
@@ -1619,7 +1629,7 @@ instead** offers to start again.
   key's place, so every keyboard layout has them. Ctrl+Z and Ctrl+Shift+Z
   undo and redo panel edits, moves and turns alike, as do the buttons beside
   the list. A key pressed on a button over the sky is that button's. Discard,
-  **Back to saved framing** and a framing saved elsewhere start the undo
+  **Restore saved framing** and a framing saved elsewhere start the undo
   history afresh.
 
 Overlap is read between two panels' outlines in the camera's frame: how much
@@ -2075,24 +2085,24 @@ comet plan. To stack the frames on the comet, see
 
 ## Exposure template library
 
-**Settings → Presets → Exposure templates** is Director's own list of templates: a name, the filter as the rig calls it, gain, offset, binning,
-readout mode and a starting exposure. They belong to no database. A plan may
-bind a rig to one of them where the rig's database has no template for the
-band, and activation writes it into that database under the library's GUID,
-so every rig ends up with the same template and a second activation finds
-it again. Rows are edited in place and saved one at a time with the
-revision they were read at; **Copy from** lists a rig's own templates and
-copies any of them into the library, skipping ones already there. Removing
-a template leaves plans that chose it with their copy of its settings.
+Open **Settings → Presets → Exposure templates** to compare filters,
+exposures, dither intervals and camera settings. Choose **New template**
+or click **Edit** beside an existing template. Enter the filter name as
+it appears on the rig. Open **Moon** to set Moon avoidance. Click
+**Save** to save that template or **Undo** to restore its saved values.
+
+Use **Copy from** to copy a rig's templates into the library. When you
+activate a plan that uses a library template, PSF Guard adds it to the
+rig's database if needed. Removing a library template leaves existing
+plans with their copy of its settings.
 
 ### Dither each filter at its own interval
 
-Set **Dither every** on a library template to the number of exposures of
-its filter between dithers. Enter 0 to turn dithering off for that filter.
-Leave it blank to use the project's interval in Target Scheduler, or the
-Director Session's interval when Director dithers. For example, set
-luminance templates to 5 and H-alpha templates to 1, and leave others blank
-to dither at the session's interval.
+Under **Dithering**, choose **Every N frames** and enter the number of
+frames between dithers. For example, enter 5 for luminance and 1 for
+H-alpha. Choose **Off** to disable dithering for that filter. **Use
+default** follows the project interval in Target Scheduler or the
+session interval when Director dithers.
 
 Activation writes the interval into the template it adds to a rig's
 database. A plan whose template sets an interval uses only a rig template
@@ -2122,16 +2132,14 @@ templates in the rig's database, for every N.I.N.A. profile in it, with the
 number of exposure plans that use each. Use it to adjust what Target
 Scheduler runs without opening N.I.N.A.
 
-1. Edit the template's name, gain, offset, binning, readout mode or default
-   exposure in its row. Leave gain, offset or readout mode empty to use the
-   camera's default.
-2. To change the twilight level, twilight offset, maximum humidity, dither
-   interval or Moon avoidance, click the button in the template's **Moon and
-   twilight** column. A maximum humidity of 0 turns the humidity limit off, and a dither
-   interval of -1 uses the project's setting. The Moon fields are the same as
-   in the [exposure template library](#exposure-moon-rules).
-3. Click the row's check mark to save the template, or its undo arrow to
-   drop the changes.
+1. Click **Edit** beside a template to change its name, exposure or
+   camera settings. Leave gain, offset or readout mode blank to use the
+   camera default.
+2. Open **Moon and twilight** to change twilight, maximum humidity,
+   dithering or [Moon avoidance](#exposure-moon-rules). A maximum humidity
+   of 0 disables the humidity limit. Under **Dithering**, **Use default**
+   follows the project's setting.
+3. Click **Save** to update the template or **Undo** to discard the edits.
 
 A change applies to every exposure plan that uses the template, in every
 project. The rig receives it with its next sync, like other Target Scheduler
@@ -2200,7 +2208,7 @@ A plan the server cannot activate yet (no framing saved, or no panel rig or
 panel size) is not a failure: the status line says what to do first, with
 **Open Framing** when the framing is what it lacks, and no Refresh. The
 header then says **Can't activate yet** with the same reason in place of
-**Activate…**, and the bar at the top does not ask.
+**Preview activation…**, and the bar at the top does not ask.
 
 The preview runs on an in-memory copy of each rig's planning tables, as the
 header's check does, so it never waits for N.I.N.A. or holds a rig
@@ -2223,8 +2231,8 @@ it lands.
 
 The preview reads the saved plan, so unsaved edits come first. The dialog
 never saves them unasked: it says which sections have unsaved changes and
-offers **Save and activate…**, which saves them; the preview then follows
-and **Activate** waits for it.
+offers **Save and preview…**. This saves the edits and shows the changes
+for each rig. Click **Activate** to apply them.
 
 ### What activation does
 
@@ -2318,7 +2326,7 @@ the database, and skipping the row would make a twin of it.
 The preview accounts for every exposure plan in the project: plans it adds
 (`create`), takes over (`adopt`), changes (`update`, including turning one
 on), turns off (`disable`) or leaves as they are (`unchanged`). Any action
-but `unchanged` counts as a change. The plan shows **Needs activating** until
+but `unchanged` counts as a change. The plan shows **Activation needed** until
 you apply those changes. A template activation creates is listed under `template`.
 Each rig's report also carries `shoots`, the plans Target Scheduler runs
 afterwards (row, target, template, filter, gain, offset, exposure, desired
@@ -2328,7 +2336,7 @@ What a preview turns off is never folded away: the **Turns off** block is
 open and in the warning color, with "To keep one, take Target Scheduler's
 values or add it to the plan." The rig's line counts it ("Turns off 1 plan",
 "Turns on 1 plan"), and when turning plans off is all an activation would
-do there, the banner notes this: "Needs activating: turns off 1 plan in
+do there, the banner notes this: "Activation needed: turns off 1 plan in
 ultracat131".
 
 A plan an earlier activation made that nothing plans now is turned off
@@ -2555,10 +2563,10 @@ tried and why it failed. Apply writes each one as waiting before it pushes,
 so a push cut short still counts as not sent.
 
 A remote rig whose site has not had the last activation (the site was
-offline at Apply, the push failed, or it has not run yet) **needs
-activating**, even when the rows here match the plan: "observatory-pi hasn't
-received this activation" in the summary's tooltip and the bar, and "behind ·
-not sent to observatory-pi" on the rig's line under Rigs. The bar
+offline at Apply, the push failed, or it has not run yet) shows **Activation needed**
+even when the local database matches the plan. The message reads "observatory-pi hasn't
+received this activation" in the summary's tooltip and the bar, and
+"Not sent to observatory-pi" on the rig's line under Rigs. The bar
 and the activation dialog then offer **Send to observatory-pi again** (no
 "again" before a first try); the dialog lists each such rig with the error
 and when it was tried. Neither shows the button when no rig is remote or

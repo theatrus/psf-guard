@@ -28,10 +28,10 @@ export default function TimingFields({ overrides, onChange, inherited, inherited
             placeholder={describeTiming(spec, inherited[spec.key])} value={setHere ? Number(own) : ''}
             onChange={event => set(spec.key, Number(event.target.value))}
             onBlur={event => { if (event.target.value === '') set(spec.key, null); }} />
-          <small>{spec.unit}</small>
+          {setHere && <small>{spec.unit}</small>}
           {setHere && !disabled && <button type="button" className="scheduling-clear" aria-label={`Inherit ${spec.label.toLowerCase()}`} title={`Inherit: ${fallback}`} onClick={() => set(spec.key, null)}><X size={14} /></button>}
         </span>
-        <small className="scheduling-source">{setHere ? 'set here' : fallback}</small>
+        <small className="scheduling-source">{setHere ? 'set here' : inheritedFrom(spec.key)}</small>
       </div>;
     })}
   </div>;

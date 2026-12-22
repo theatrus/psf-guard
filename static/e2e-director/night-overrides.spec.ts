@@ -54,7 +54,7 @@ test('a Director rig\'s night takes overrides, planned before they are saved', a
     const saveBar = page.getByRole('region', { name: 'Unsaved changes' });
     await saveBar.getByRole('button', { name: 'Save changes' }).click();
     await expect(saveBar).toContainText('All changes saved');
-    await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: /^Activate/ }).click();
+    await page.getByRole('region', { name: 'Activation needed' }).getByRole('button', { name: /^Preview activation/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Activate on the rigs' });
     await expect(dialog.getByRole('status')).toHaveText('Preview ready');
     await dialog.getByRole('button', { name: 'Activate', exact: true }).click();

@@ -119,7 +119,7 @@ async function problemsWhileScrolling(page: Page): Promise<string[]> {
   return found;
 }
 
-test('planning tabs lay out without overlaps or clipping', async ({ page, request }) => {
+test('planning tabs lay out without overlaps or clipping', async ({ page, request }, testInfo) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   const slugs: string[] = [];
@@ -131,6 +131,10 @@ test('planning tabs lay out without overlaps or clipping', async ({ page, reques
     db.prepare('INSERT INTO exposuretemplate (Id,profileId,name,filtername,gain,offset,bin,readoutmode,guid) VALUES(1,?,?,?,100,30,1,0,?)').run('p', 'Ha', 'Ha', randomUUID());
     if (index === 0) {
       db.prepare("INSERT INTO project (Id,profileId,name,description,state,priority,isMosaic,flatsHandling,guid) VALUES(1,'p','Medusa Nebula','',1,1,0,0,?)").run(randomUUID());
+      // A library long enough that the open plan starts outside the list's viewport.
+      for (let id = 2; id <= 46; id++) {
+        db.prepare("INSERT INTO project (Id,profileId,name,description,state,priority,isMosaic,flatsHandling,guid) VALUES(?,'p',?,'',1,1,0,0,?)").run(id, `Field ${id}`, randomUUID());
+      }
       db.prepare('INSERT INTO target (Id,name,active,ra,dec,epochcode,projectid,guid) VALUES(1,?,1,7.48,13.25,2,1,?)').run('Medusa Nebula', randomUUID());
       db.prepare('INSERT INTO exposureplan (Id,profileId,exposure,desired,acquired,accepted,targetid,exposureTemplateId,enabled,guid) VALUES(1,?,300,40,1,1,1,1,1,?)').run('p', randomUUID());
       db.prepare('INSERT INTO acquiredimage (Id,projectId,targetId,acquireddate,filtername,gradingStatus,metadata,profileId,exposureId,guid) VALUES(1,1,1,1750000000,?,1,?,?,1,?)').run('Ha', JSON.stringify({ FileName: 'x.fits' }), 'p', randomUUID());
@@ -163,7 +167,17 @@ test('planning tabs lay out without overlaps or clipping', async ({ page, reques
     const summary = page.getByRole('group', { name: 'RedCat data' }).locator('.plan-rig-summary');
     await expect(summary).toContainText('1 / 40');
     await expect(summary).toContainText('Active');
+    const views = page.getByRole('navigation', { name: 'Views' });
+    const planning = views.getByRole('button', { name: 'Planning', exact: true });
+    const beforeHover = await planning.boundingBox();
+    const library = views.getByRole('button', { name: 'Library', exact: true });
+    await library.hover();
+    await expect(library.locator('.view-tab-name')).toBeVisible();
+    expect(await planning.boundingBox()).toEqual(beforeHover);
+    const rigsBefore = await tab('Rigs').boundingBox();
     await page.getByRole('button', { name: 'Add objective' }).click();
+    await expect(saveBar).toBeVisible();
+    expect(await tab('Rigs').boundingBox()).toEqual(rigsBefore);
     await saveBar.getByRole('button', { name: 'Save changes' }).click();
     await expect(saveBar).toContainText('All changes saved');
     await tab('Framing').click();
@@ -176,6 +190,31 @@ test('planning tabs lay out without overlaps or clipping', async ({ page, reques
     // stays open from above.
     await expect(page.getByRole('group', { name: 'Askar data' }).getByRole('button', { name: 'Done' })).toBeVisible();
     await page.getByLabel('Askar data camera angle degrees').fill('30');
+    await tab('Priority').click();
+    const list = page.getByRole('list', { name: 'Ranked projects' });
+    await expect(list.locator('[aria-current="true"]')).not.toBeInViewport();
+    await page.getByRole('button', { name: /^Show this plan/ }).click();
+    await expect(list.locator('[aria-current="true"]')).toBeInViewport();
+    await expect(list.locator('[aria-current="true"]')).toBeFocused();
+    await expect(page.locator('.scheduling-defaults').first()).toBeInViewport();
+    const current = list.locator('[aria-current="true"]');
+    await current.getByRole('button', { name: /^Move .* from position/ }).click();
+    const destination = page.getByRole('dialog', { name: 'Move to position' }).getByRole('spinbutton');
+    await expect(destination).toBeFocused();
+    await destination.fill('1');
+    await destination.press('Enter');
+    await expect(current).toBeFocused();
+    await expect(current).toBeInViewport();
+    await expect(current.getByRole('button', { name: /from position 1$/ })).toBeEnabled();
+    await page.setViewportSize({ width: 390, height: 740 });
+    const details = page.getByRole('button', { name: /Details.*rigs need setup/ });
+    await expect(page.getByTestId('summary-goals')).toBeHidden();
+    await expect(saveBar).toBeVisible();
+    await details.click();
+    await expect(page.getByTestId('summary-goals')).toBeVisible();
+    await details.click();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await expect(page.getByTestId('summary-goals')).toBeVisible();
     const found: string[] = [];
     const sizes = [[1440, 1000], [1280, 800], [1100, 900], [1024, 768], [900, 900], [390, 844], [375, 812]] as const;
     for (const tab of ['Framing', 'Exposures', 'Rigs', 'Priority and defaults']) {
@@ -183,6 +222,11 @@ test('planning tabs lay out without overlaps or clipping', async ({ page, reques
       for (const [width, height] of sizes) {
         await page.setViewportSize({ width, height });
         await page.waitForTimeout(300);
+        if (tab === 'Priority and defaults') {
+          await page.getByRole('button', { name: /^Show this plan/ }).click();
+          await expect(list.locator('[aria-current="true"]')).toBeInViewport();
+        }
+        if (width === 1024 || width === 390) await page.screenshot({ path: testInfo.outputPath(`${tab}-${width}.png`) });
         for (const problem of await layoutProblems(page)) found.push(`${tab} @${width}×${height}: ${problem}`);
         // The sky and its form run past the window at most sizes.
         if (tab === 'Framing') for (const problem of await problemsWhileScrolling(page)) found.push(`${tab} @${width}×${height}: ${problem}`);
@@ -192,7 +236,7 @@ test('planning tabs lay out without overlaps or clipping', async ({ page, reques
     // The activation preview, over the page.
     page.once('dialog', confirm => void confirm.accept());
     await saveBar.getByRole('button', { name: 'Discard changes' }).click();
-    await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: 'Activate…' }).click();
+    await page.getByRole('region', { name: 'Activation needed' }).getByRole('button', { name: 'Preview activation…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Activate on the rigs' });
     await expect(dialog.getByLabel('RedCat data activation')).toBeVisible();
     for (const [width, height] of sizes) {

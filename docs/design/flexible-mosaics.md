@@ -498,7 +498,7 @@ target.
   the sky is that button's; only undo, redo and Escape during a drag reach
   the panels from there.
 - **Undo.** Every panel edit is one step, fifty deep, for this visit; the
-  save bar's *Discard*, **Back to saved framing** and a framing saved
+  save bar's *Discard*, **Restore saved framing** and a framing saved
   elsewhere start the history afresh.
 
 ## Migration

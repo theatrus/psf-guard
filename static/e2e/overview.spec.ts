@@ -189,6 +189,43 @@ test('compact rows keep each pill kind in one column', async ({ page }) => {
   }
 });
 
+test('compact project badges leave room for the name and frame counts', async ({ page }) => {
+  await page.addInitScript(({ key, id }) => {
+    localStorage.setItem('psf-guard.display-preferences', JSON.stringify({ libraryDensity: 'compact' }));
+    localStorage.setItem(key, JSON.stringify({
+      [id]: { totalImages: 3000, latestImage: 0, targets: {} },
+    }));
+  }, { key: seenStorageKey, id: `${dbId}:1` });
+  await page.route(`**/api/db/${dbId}/projects/overview?with_frames=true`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    Object.assign(body.data.find((project: { id: number }) => project.id === 1), {
+      display_name: 'Wizard Nebula',
+      total_images: 4129, files_found: 4010, files_missing: 119, total_desired: 5400,
+      accepted_images: 1530, rejected_images: 1184, pending_images: 1415,
+    });
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/');
+  const row = page.getByTestId('library-row').filter({ hasText: 'Wizard Nebula' });
+  await expect(row.locator('.new-images-badge')).toBeVisible();
+  await expect(row.getByText('119 missing')).toBeVisible();
+  for (const width of [1600, 1522, 1367, 1280, 1024, 860, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await row.evaluate((element) => {
+      const name = element.querySelector<HTMLElement>('.library-name')!;
+      const grades = element.querySelector('.library-cell-grades')!.getBoundingClientRect();
+      const views = element.querySelector('.library-cell-views')!.getBoundingClientRect();
+      return {
+        nameFits: name.clientWidth >= name.scrollWidth,
+        countsClear: grades.right <= views.left || grades.bottom <= views.top || views.bottom <= grades.top,
+        rowFits: element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= innerWidth,
+      };
+    });
+    expect(layout, `compact row at ${width}px`).toEqual({ nameFits: true, countsClear: true, rowFits: true });
+  }
+});
+
 test('overview marks projects with images added since they were opened', async ({
   page,
   request,

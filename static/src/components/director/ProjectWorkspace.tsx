@@ -98,12 +98,18 @@ export default function ProjectWorkspace({ instanceId, projectId }: { instanceId
   const [framingShown, setFramingShown] = useState(false);
   if (!framingShown && !waitingForTargets && plans.isSuccess) setFramingShown(true);
   const chooseTab = (next: TabId) => setParams(current => { const copy = new URLSearchParams(current); copy.set('planTab', next); return copy; }, { replace: true });
+  // The tabs share the page scroller. Opening another section midway
+  // through its form would leave its first controls behind the sticky tabs.
+  useLayoutEffect(() => {
+    const main = section.current?.closest('.app-main');
+    if (main) main.scrollTop = 0;
+  }, [tab]);
   const onTabKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (step === 0) return;
+    if (!step && event.key !== 'Home' && event.key !== 'End') return;
     event.preventDefault();
     const index = TABS.findIndex(entry => entry.id === tab);
-    const next = TABS[(index + step + TABS.length) % TABS.length];
+    const next = event.key === 'Home' ? TABS[0] : event.key === 'End' ? TABS[TABS.length - 1] : TABS[(index + step + TABS.length) % TABS.length];
     chooseTab(next.id);
     document.getElementById(`workspace-tab-${next.id}`)?.focus();
   };
@@ -140,10 +146,11 @@ export default function ProjectWorkspace({ instanceId, projectId }: { instanceId
   const addFirstObjective = needsObjective ? () => { planControls.current?.addObjective(); chooseTab('exposures'); } : undefined;
   return <DraftProvider drafts={drafts}><section aria-label="Project planning" className="director-workspace" ref={section}>
     <div className="workspace-top" ref={measureTop}>
-      <SaveBar drafts={drafts} canWrite={canWrite} pageKeys={PAGE_KEYS} />
-      <ActivationBar projectId={projectId} drafts={drafts} canWrite={canWrite} open={activating} onOpen={() => setActivating(true)} onClose={closeActivation}
-        onFraming={() => { setActivating(false); chooseTab('framing'); }} />
-      <WorkspaceSummary projectId={projectId} projectName={row.project.name} back={back.toString()} rigs={summaryRigs} onActivation={() => setActivating(true)} hideActivation={activationDue} />
+      <WorkspaceSummary projectId={projectId} projectName={row.project.name} back={back.toString()} rigs={summaryRigs} onActivation={() => setActivating(true)} hideActivation={activationDue}>
+        <SaveBar drafts={drafts} canWrite={canWrite} pageKeys={PAGE_KEYS} />
+        <ActivationBar projectId={projectId} drafts={drafts} canWrite={canWrite} open={activating} onOpen={() => setActivating(true)} onClose={closeActivation}
+          onFraming={() => { setActivating(false); chooseTab('framing'); }} />
+      </WorkspaceSummary>
       <div className="workspace-tabs" role="tablist" aria-label="Plan sections" onKeyDown={onTabKey}>
         {TABS.map(entry => <button key={entry.id} type="button" role="tab" id={`workspace-tab-${entry.id}`} aria-selected={entry.id === tab} aria-controls={`workspace-panel-${entry.id}`}
           tabIndex={entry.id === tab ? 0 : -1} className="workspace-tab" onClick={() => chooseTab(entry.id)}>

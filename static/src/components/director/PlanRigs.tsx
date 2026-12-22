@@ -50,12 +50,9 @@ export default function PlanRigs({ row, rows, joined, objectives, ready, control
   // What a detach would take out of this plan, as the server put it; shown
   // before the person confirms.
   const [detachLoses, setDetachLoses] = useState<string | null>(null);
-  // Each project's settings are long; the database the Library's link came
-  // from opens, or the only one, and the rest wait for a click.
-  const [opened, setOpened] = useState<Set<string>>(() => {
-    const lead = row.links.find(link => link.catalog_slug === cameFrom) ?? (row.links.length === 1 ? row.links[0] : undefined);
-    return new Set(lead ? [`${lead.catalog_slug}:${lead.source_project_guid}`] : []);
-  });
+  // Load a database on first expansion. Keep its form mounted on collapse
+  // so switching between rigs doesn't discard edits.
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState('');
 
@@ -127,29 +124,33 @@ export default function PlanRigs({ row, rows, joined, objectives, ready, control
     {entries.map(({ rigId, name, link }) => {
       const key = link ? `${link.catalog_slug}:${link.source_project_guid}` : `new:${rigId}`;
       const shooting = joined.includes(rigId);
-      const open = opened.has(key);
-      const toggle = () => setOpened(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+      const open = !!opened[key];
+      const toggle = () => setOpened(current => ({ ...current, [key]: !current[key] }));
       const place = link
         ? link.source_name ? `project “${link.source_name}”`
-          : link.source_unread ? 'database not read just now' : 'project row missing in this database'
-        : 'new project on activation';
+          : link.source_unread ? 'Could not read database' : 'Project missing from database'
+        : 'New project on activation';
       return <div className="director-rig-database plan-rig" role="group" aria-label={name} key={key}>
-        <p className="plan-rig-head"><strong>{name}</strong><span className="plan-rig-place">{place}</span>
-          <span className="director-muted" title={rigSync(rigId).title}>{rigSync(rigId).text}{shooting ? '' : ' · not shooting'}</span>
-          {link && cameFrom === link.catalog_slug && <span className="director-muted"> · opened from here</span>}</p>
-        <div className="director-actions">
-          {canWrite && !shooting && <button type="button" disabled={!!waitTitle} title={waitTitle} onClick={() => setRig(rigId, true)}><Plus size={16} />Shoot this plan</button>}
-          {canWrite && shooting && <button type="button" aria-label={`Drop ${name} from the plan`} title={link ? 'Stop shooting this plan here; the project stays in its database' : 'Leave this rig out of the plan'} onClick={() => setRig(rigId, false)}><Minus size={16} />Drop from plan</button>}
-          {canWrite && link && row.links.length > 1 && <button type="button" aria-label={`Detach ${name}`} title="Make it a separate plan" onClick={() => { setDetachPick(detachPick === key ? null : key); setDetachLoses(null); setProblem(''); }}><Unlink size={16} />Detach</button>}
-          {link && link.source_row_id !== null && <button type="button" aria-expanded={open} onClick={toggle}>{open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}Target Scheduler settings</button>}
+        <div className="plan-rig-header">
+          <p className="plan-rig-head"><strong>{name}</strong>{link?.source_name !== row.project.name && <span className="plan-rig-place">{place}</span>}
+            {link && <span className="director-muted" title={rigSync(rigId).title}>{rigSync(rigId).text}{shooting ? '' : ' · exposures off'}</span>}
+          </p>
+          <div className="director-actions">
+            {canWrite && !shooting && <button type="button" aria-label={`Enable exposures for ${name}`} disabled={!!waitTitle} title={waitTitle} onClick={() => setRig(rigId, true)}><Plus size={16} />Enable exposures</button>}
+            {canWrite && shooting && <button type="button" aria-label={link ? `Disable exposures for ${name}` : `Remove ${name} from the plan`} title={link ? 'Activation makes this project inactive on this rig. Its exposures stay in the plan.' : 'Leave this rig out of the plan'} onClick={() => setRig(rigId, false)}><Minus size={16} />{link ? 'Disable exposures' : 'Remove from plan'}</button>}
+            {canWrite && link && row.links.length > 1 && <button type="button" aria-label={`Detach ${name}`} title="Make it a separate plan" onClick={() => { setDetachPick(detachPick === key ? null : key); setDetachLoses(null); setProblem(''); }}><Unlink size={16} />Detach</button>}
+            {link && link.source_row_id !== null && <button type="button" aria-expanded={open} onClick={toggle}>{open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}Target Scheduler settings</button>}
+          </div>
         </div>
         {link && detachPick === key && <p className="director-muted" role="note">{detachLoses
           ? <>{detachLoses} Detach {link.source_name ?? 'this project'} anyway?</>
           : <>Make {link.source_name ?? 'this project'} in {link.catalog_name} a separate plan?</>}
           <span className="director-actions"><button type="button" disabled={detach.isPending} onClick={() => detach.mutate({ link, drop: detachLoses !== null })}>{detach.isPending ? 'Detaching…' : detachLoses ? 'Detach anyway' : 'Detach'}</button><button type="button" onClick={() => { setDetachPick(null); setDetachLoses(null); }}>Cancel</button></span></p>}
         {link && link.source_row_id !== null
-          ? open && load && <ProjectPlanEditor dbId={link.catalog_slug} projectId={link.source_row_id} canEdit={canEditRows} withTemplates={false} />
-          : <p className="director-muted">{link?.source_unread ? 'Database not read just now' : 'Created on activation'}</p>}
+          ? key in opened && load && <div hidden={!open}>
+              <ProjectPlanEditor dbId={link.catalog_slug} projectId={link.source_row_id} canEdit={canEditRows} withTemplates={false} />
+            </div>
+          : link && !link.source_unread && <p className="director-muted">Activation creates the project in this database.</p>}
       </div>;
     })}
     {canWrite && (fresh.length > 0 || candidates.length > 0) && <div className="director-attach">

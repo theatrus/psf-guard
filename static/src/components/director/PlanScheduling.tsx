@@ -75,8 +75,13 @@ export default function PlanScheduling({ projectId, rigs }: { projectId: string;
   return <section className="plan-scheduling" aria-label="Scheduling limits">
     {stored.isError && <p className="director-error" role="alert">{message(stored.error)}</p>}
     {stored.data && <SchedulingFields label="This plan's limits" overrides={draft} onChange={change} disabled={!canWrite}
-      inherited={first?.values ?? TS_DEFAULTS} inheritedFrom={limit => rigs.length > 1 ? 'per rig, below' : describeSource(first?.sources[limit], limit)} />}
-    <p className="director-muted">Transit avoidance applies to Director. Leave either side blank to inherit its default; 0 disables that side. For a pause only before transit, set the before value and set after to 0. N.I.N.A. meridian flip settings still apply.</p>
+      inherited={first?.values ?? TS_DEFAULTS}
+      varies={limit => inherited.some(rig => rig.data?.scheduling && rig.data.scheduling.values[limit] !== first?.values[limit])}
+      inheritedFrom={limit => {
+        const source = describeSource(first?.sources[limit], limit);
+        return inherited.some(rig => describeSource(rig.data?.scheduling?.sources[limit], limit) !== source) ? 'See rig settings below' : source;
+      }} />}
+    <p className="director-muted">For transit pauses, leave a field blank to inherit the default or enter 0 to skip that pause. N.I.N.A. meridian flips still apply.</p>
     {(stale || changedElsewhere)
       ? <p className="director-error" role="alert">These limits changed elsewhere. <button type="button" onClick={reload}>Reload</button></p>
       : save.isError && <p className="director-error" role="alert">{message(save.error)}</p>}
