@@ -48,8 +48,9 @@ test("a library template copies a rig template's dither interval, saves a new on
     await section.getByRole('group', { name: 'Templates to copy' }).getByRole('button', { name: new RegExp(`^${name} `) }).click();
     await expect.poll(async () => (await library()).map(t => t.dither_every)).toEqual([5]);
 
-    const row = section.getByRole('row').filter({ has: page.getByRole('textbox', { name: 'Template name' }).and(page.locator(`[value="${name}"]`)) });
-    const dither = row.getByRole('spinbutton', { name: 'Template dither every' });
+    await section.getByRole('button', { name: `Edit ${name}` }).click();
+    const row = section.getByRole('listitem').filter({ has: page.getByRole('textbox', { name: 'Template name' }).and(page.locator(`[value="${name}"]`)) });
+    const dither = row.getByRole('spinbutton', { name: 'Frames between dithers' });
     await expect(dither).toHaveValue('5');
     await dither.fill('1');
     await row.getByRole('button', { name: `Save ${name}`, exact: true }).click();
@@ -58,8 +59,10 @@ test("a library template copies a rig template's dither interval, saves a new on
 
     await page.reload();
     section = await open();
-    await expect(section.getByRole('row').filter({ has: page.locator(`[value="${name}"]`) })
-      .getByRole('spinbutton', { name: 'Template dither every' })).toHaveValue('1');
+    await expect(section.getByText('Dither every frame', { exact: true })).toBeVisible();
+    await section.getByRole('button', { name: `Edit ${name}` }).click();
+    await expect(section.getByRole('listitem').filter({ has: page.locator(`[value="${name}"]`) })
+      .getByRole('spinbutton', { name: 'Frames between dithers' })).toHaveValue('1');
     await section.screenshot({ path: testInfo.outputPath('template-dither.png'), animations: 'disabled' });
   } finally {
     for (const template of await library())

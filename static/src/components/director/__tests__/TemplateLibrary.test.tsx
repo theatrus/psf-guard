@@ -48,6 +48,19 @@ function mount(canWrite = true) {
 }
 
 describe('Template library', () => {
+  it('compares settings before editing and keeps unsaved changes when closed', async () => {
+    fixture(); mount();
+    const edit = await screen.findByRole('button', { name: 'Edit Lum 90' });
+    expect(screen.getByText('L · 90 s')).toBeVisible();
+    expect(screen.queryByLabelText('Template name')).toBeNull();
+    fireEvent.click(edit);
+    fireEvent.change(screen.getByLabelText('Template gain'), { target: { value: '123' } });
+    fireEvent.click(edit);
+    expect(screen.getByText(/Gain 123/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save Lum 90' })).toBeEnabled();
+    fireEvent.click(edit);
+    expect(screen.getByLabelText('Template gain')).toHaveValue(123);
+  });
   it('saves Moon settings, validates thresholds and retains values when disabled', async () => {
     const { saves } = fixture(); mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Moon settings for Lum 90' }));
@@ -68,6 +81,7 @@ describe('Template library', () => {
   });
   it('lists, edits, adds, copies from a rig and removes templates, each with its revision', async () => {
     const { saves, deletes } = fixture(); mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Lum 90' }));
     const name = await screen.findByDisplayValue('Lum 90');
     expect(screen.getByText('Luminance')).toBeInTheDocument();
     // Editing marks the row and saves it with the revision that was read.
@@ -79,8 +93,8 @@ describe('Template library', () => {
     expect(name).toBeInTheDocument();
     // A new row needs a name and a filter before it can be saved.
     fireEvent.click(screen.getByRole('button', { name: 'New template' }));
-    const rows = screen.getAllByRole('row');
-    const fresh = within(rows[rows.length - 1]);
+    const fresh = within(screen.getAllByRole('listitem')[0]);
+    expect(fresh.getByLabelText('Template name')).toHaveFocus();
     expect(fresh.getByRole('button', { name: 'Save template' })).toBeDisabled();
     fireEvent.change(fresh.getByLabelText('Template name'), { target: { value: 'OIII 600' } });
     fireEvent.change(fresh.getByLabelText('Template filter'), { target: { value: 'OIII' } });
@@ -116,7 +130,7 @@ describe('Template library', () => {
       { id: 3, guid: null, profile_id: 'p', name: 'Lum 90 copy', filter_name: 'L', gain: 100, offset: 30, bin: null, readout_mode: null, default_exposure: 90, bandpass: { id: 'luminance', name: 'Luminance', kind: 'broadband' } },
     ] }))));
     mount();
-    await screen.findByDisplayValue('Lum 90');
+    await screen.findByText('Lum 90');
     fireEvent.change(screen.getByLabelText('Copy templates from'), { target: { value: 'redcat' } });
     const copyList = await screen.findByRole('group', { name: 'Templates to copy' });
     expect(await within(copyList).findByText('2 templates from other N.I.N.A. profiles are not listed.')).toBeInTheDocument();
@@ -154,7 +168,7 @@ describe('Template library', () => {
       ] }))),
     );
     mount();
-    await screen.findByDisplayValue('Lum 90');
+    await screen.findByText('Lum 90');
     fireEvent.change(screen.getByLabelText('Copy templates from'), { target: { value: 'redcat' } });
     const copyList = await screen.findByRole('group', { name: 'Templates to copy' });
     // Lum 90 has no Moon settings in the library: the defaults, the rig's.
@@ -167,9 +181,12 @@ describe('Template library', () => {
 
   it('saves a dither interval, keeps 0 apart from blank, and refuses one too long', async () => {
     const { saves } = fixture(); mount();
-    const dither = await screen.findByLabelText('Template dither every');
-    expect(dither).toHaveValue(null);
-    expect(dither).toHaveAttribute('placeholder', 'Default');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Lum 90' }));
+    const mode = screen.getByLabelText('Dithering');
+    expect(mode).toHaveValue('default');
+    expect(screen.queryByLabelText('Frames between dithers')).toBeNull();
+    fireEvent.change(mode, { target: { value: 'interval' } });
+    const dither = screen.getByLabelText('Frames between dithers');
     fireEvent.change(dither, { target: { value: '20000' } });
     expect(screen.getByRole('button', { name: 'Save Lum 90' })).toBeDisabled();
     fireEvent.change(dither, { target: { value: '5' } });
@@ -177,12 +194,12 @@ describe('Template library', () => {
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]).toMatchObject({ dither_every: 5 });
     await screen.findByText('Saved Lum 90.');
-    fireEvent.change(dither, { target: { value: '0' } });
+    fireEvent.change(mode, { target: { value: 'off' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Lum 90' }));
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1]).toMatchObject({ dither_every: 0 });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Lum 90' })).not.toBeInTheDocument());
-    fireEvent.change(dither, { target: { value: '' } });
+    fireEvent.change(mode, { target: { value: 'default' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Lum 90' }));
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].dither_every ?? null).toBeNull();
@@ -190,6 +207,7 @@ describe('Template library', () => {
 
   it('lets the exposure be cleared and typed over', async () => {
     fixture(); mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Lum 90' }));
     const exposure = await screen.findByLabelText('Template exposure seconds');
     fireEvent.change(exposure, { target: { value: '' } });
     expect(exposure).toHaveValue(null);
@@ -199,6 +217,7 @@ describe('Template library', () => {
 
   it('is read only without write access', async () => {
     fixture(); mount(false);
+    fireEvent.click(await screen.findByRole('button', { name: 'View Lum 90' }));
     expect(await screen.findByDisplayValue('Lum 90')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'New template' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Moon settings for Lum 90' }));

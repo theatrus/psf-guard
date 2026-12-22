@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { Check, Moon, Trash2, Undo2 } from 'lucide-react';
+import { Check, Trash2, Undo2 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { DirectorMoonPolicy } from '../../api/types';
 import type { ExposureTemplateDetails, UpdateExposureTemplateRequest } from '../../api/types';
+import TemplateDither from './TemplateDither';
+import TemplateRow from './TemplateRow';
 import NumberInput from '../shared/NumberInput';
 import MoonSettings from './MoonSettings';
 import { moonProblem } from './moonPolicy';
@@ -67,7 +69,7 @@ function problemWith(draft: Draft): string | null {
   if (!Number.isFinite(draft.default_exposure) || draft.default_exposure <= 0) return 'The default exposure must be more than 0 seconds.';
   if (!Number.isInteger(draft.minutes_offset) || Math.abs(draft.minutes_offset) > 720) return 'The twilight offset must be a whole number of minutes between -720 and 720.';
   if (!Number.isFinite(draft.maximum_humidity) || draft.maximum_humidity < 0 || draft.maximum_humidity > 100) return 'Maximum humidity must be between 0 and 100 percent.';
-  if (!Number.isInteger(draft.dither_every) || draft.dither_every < -1) return 'Dither every must be -1 for the project setting, or 0 or more.';
+  if (!Number.isInteger(draft.dither_every) || draft.dither_every < -1) return 'Enter a whole number of frames between dithers.';
   // Target Scheduler ignores the Moon fields while avoidance is off.
   return draft.moon.enabled ? moonProblem(draft.moon) : null;
 }
@@ -90,11 +92,6 @@ function deleteQuestion(template: ExposureTemplateDetails, label: string) {
     : `Delete ${label}? The next sync also deletes it in other PSF Guard catalogs, and in N.I.N.A. when its Sync plugin supports deleted templates. A copy that a plan uses stays.`;
 }
 
-function moonSummary(moon: DirectorMoonPolicy) {
-  if (!moon.enabled) return 'Off';
-  return moon.moon_down ? 'Moon down' : `${moon.separation_degrees}°`;
-}
-
 /**
  * The Target Scheduler exposure templates in a rig's database, each row
  * editable: camera settings, default exposure, twilight, humidity, dither
@@ -106,7 +103,6 @@ export default function RigExposureTemplates({ slug, canEdit }: { slug: string; 
   const queryKey = ['db', slug, 'exposure-templates'] as const;
   const templates = useQuery({ queryKey, queryFn: () => apiClient.getExposureTemplates(slug) });
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
-  const [expanded, setExpanded] = useState<number | null>(null);
   const [notice, setNotice] = useState('');
   const save = useMutation({
     mutationFn: ({ id, draft }: { id: number; draft: Draft }) => apiClient.updateExposureTemplate(slug, id, requestOf(draft)),
@@ -127,7 +123,6 @@ export default function RigExposureTemplates({ slug, canEdit }: { slug: string; 
     onSuccess: removed => {
       client.setQueryData<ExposureTemplateDetails[]>(queryKey, current => current?.filter(row => row.id !== removed.id));
       setDrafts(current => without(current, removed.id));
-      setExpanded(current => current === removed.id ? null : current);
       setNotice(removed.synced
         ? `${removed.name} deleted`
         : `${removed.name} deleted here only. It has no GUID, so other catalogs and the rig keep their copy.`);
@@ -166,72 +161,62 @@ export default function RigExposureTemplates({ slug, canEdit }: { slug: string; 
       </button>;
     }
     return <>
-      <button type="button" aria-label={`Save ${label}`} title={trouble ?? 'Save'} disabled={!!trouble || save.isPending} onClick={() => save.mutate({ id: template.id, draft })}><Check size={16} /></button>
-      <button type="button" aria-label={`Drop changes to ${label}`} title="Drop changes" onClick={() => undo(template.id)}><Undo2 size={16} /></button>
+      <button type="button" className="save-button" aria-label={`Save ${label}`} title={trouble ?? 'Save'} disabled={!!trouble || save.isPending} onClick={() => save.mutate({ id: template.id, draft })}><Check size={16} />Save</button>
+      <button type="button" aria-label={`Drop changes to ${label}`} title="Drop changes" onClick={() => undo(template.id)}><Undo2 size={16} />Undo</button>
     </>;
   };
-  const opened = rows.find(row => row.id === expanded);
-  // Why each changed row cannot be saved. The open Moon fields show their own problem.
-  const problems = rows.map(row => ({ row, ...stateOf(row) }))
-    .filter(entry => entry.dirty && entry.trouble && !(entry.row.id === expanded && entry.trouble === moonProblem(entry.draft.moon)));
   useUnsavedChanges('Target Scheduler templates', rows.some(row => stateOf(row).dirty));
 
   return <section className="template-library rig-templates" aria-label="Target Scheduler templates">
-    <p className="director-muted">The exposure templates in this rig's Target Scheduler database. A change applies to every exposure plan that uses the template. An empty gain, offset or readout mode uses the camera's default. A plan that uses a template from the template library keeps the library's Moon settings when it is activated. You can delete a template that no exposure plan uses.</p>
+    <p className="director-muted">Changes apply to every plan that uses the template. Plans linked to the library keep its Moon settings.</p>
     {!canEdit && <p className="director-muted">View only. Sign in with an editor's account to change templates.</p>}
     {templates.isPending && <p role="status">Loading exposure templates...</p>}
     {templates.isError && <p className="director-error" role="alert">{message(templates.error)}</p>}
     {templates.data && rows.length === 0 && <p className="director-muted">No exposure templates in this database.</p>}
-    {rows.length > 0 && <div className="director-table-scroll"><table className="template-table">
-      <thead><tr><th>Name</th><th>Filter</th><th>Gain</th><th>Offset</th><th>Bin</th><th>Readout</th><th>Exposure</th><th>Moon and twilight</th><th></th></tr></thead>
-      <tbody>{rows.map(template => {
-        const { draft, dirty, label } = stateOf(template);
-        const open = expanded === template.id;
-        return <tr key={template.id} className={dirty ? 'is-dirty' : undefined}>
-          <td><input aria-label={`Name of ${label}`} value={draft.name} maxLength={256} disabled={!canEdit} onChange={event => edit(template, { name: event.target.value })} />
-            <small className="director-muted">{template.plan_count === 1 ? '1 plan' : `${template.plan_count} plans`}{profiles.size > 1 ? ` · profile ${template.profile_id}` : ''}</small></td>
-          <td>{template.filter_name}</td>
-          <td><input aria-label={`Gain of ${label}`} type="number" min={0} step={1} placeholder="–" title="Empty uses the camera default" value={draft.gain ?? ''} disabled={!canEdit} onChange={event => edit(template, { gain: numberOrNull(event.target.value) })} /></td>
-          <td><input aria-label={`Offset of ${label}`} type="number" min={0} step={1} placeholder="–" title="Empty uses the camera default" value={draft.offset ?? ''} disabled={!canEdit} onChange={event => edit(template, { offset: numberOrNull(event.target.value) })} /></td>
-          <td className="rig-template-bin"><NumberInput aria-label={`Binning of ${label}`} min={1} max={16} step={1} value={draft.bin} disabled={!canEdit} onChange={event => edit(template, { bin: event.target.valueAsNumber })} /></td>
-          <td><input aria-label={`Readout mode of ${label}`} type="number" min={0} step={1} placeholder="–" title="Empty uses the camera default" value={draft.readout_mode ?? ''} disabled={!canEdit} onChange={event => edit(template, { readout_mode: numberOrNull(event.target.value) })} /></td>
-          <td><span className="plan-goal"><NumberInput aria-label={`Default exposure of ${label}`} min={0} step="any" value={draft.default_exposure} disabled={!canEdit} onChange={event => edit(template, { default_exposure: event.target.valueAsNumber })} /><small>s</small></span></td>
-          <td className="template-actions">
-            <button type="button" aria-label={`Moon and twilight settings for ${label}`} aria-expanded={open} onClick={() => setExpanded(open ? null : template.id)}>
-              <Moon size={16} />{moonSummary(draft.moon)}
-            </button>
-          </td>
-          <td className="template-actions">{actions(template)}</td>
-        </tr>;
-      })}</tbody>
-    </table></div>}
-    {opened && (() => {
-      const { draft, label } = stateOf(opened);
-      return <div className="rig-template-details" role="group" aria-label={`${label}: Moon and twilight`}>
-        <h5>{label}: Moon and twilight</h5>
+    {rows.length > 0 && <ul className="template-list">{rows.map(template => {
+      const { draft, dirty, trouble, label } = stateOf(template);
+      const count = template.plan_count === 1 ? '1 plan' : `${template.plan_count} plans`;
+      return <TemplateRow key={template.id} rig name={label} filter={template.filter_name} seconds={draft.default_exposure}
+        note={profiles.size > 1 ? `${count} · profile ${template.profile_id}` : count} camera={draft}
+        dirty={dirty} readOnly={!canEdit} actions={actions(template)}
+        conditions={<div role="group" aria-label={`${label}: Moon and twilight`}>
         <fieldset className="template-moon" disabled={!canEdit || save.isPending}>
           <legend>Twilight and conditions</legend>
-          <div className="template-moon-fields">
+          <div className="template-moon-fields twilight-fields">
             <label>Twilight
-              <span><select aria-label={`Twilight for ${label}`} value={draft.twilight_level} onChange={event => edit(opened, { twilight_level: Number(event.target.value) })}>
+              <span><select aria-label={`Twilight for ${label}`} value={draft.twilight_level} onChange={event => edit(template, { twilight_level: Number(event.target.value) })}>
                 {TWILIGHT.map((name, level) => <option key={name} value={level}>{name}</option>)}
               </select></span>
             </label>
             <label>Twilight offset
-              <span><NumberInput aria-label={`Twilight offset for ${label}`} min={-720} max={720} step={1} value={draft.minutes_offset} onChange={event => edit(opened, { minutes_offset: event.target.valueAsNumber })} />min</span>
+              <span><NumberInput aria-label={`Twilight offset for ${label}`} min={-720} max={720} step={1} value={draft.minutes_offset} onChange={event => edit(template, { minutes_offset: event.target.valueAsNumber })} />min</span>
             </label>
-            <label>Maximum humidity
-              <span><NumberInput aria-label={`Maximum humidity for ${label}`} min={0} max={100} step="any" value={draft.maximum_humidity} onChange={event => edit(opened, { maximum_humidity: event.target.valueAsNumber })} />% (0 is off)</span>
-            </label>
-            <label>Dither every
-              <span><NumberInput aria-label={`Dither every for ${label}`} min={-1} step={1} value={draft.dither_every} onChange={event => edit(opened, { dither_every: event.target.valueAsNumber })} />frames (-1 uses the project's)</span>
+            <label>Maximum humidity (%)
+              <span><NumberInput aria-label={`Maximum humidity for ${label}`} min={0} max={100} step="any" value={draft.maximum_humidity} onChange={event => edit(template, { maximum_humidity: event.target.valueAsNumber })} /></span>
             </label>
           </div>
+          <p className="template-hint">Set humidity to 0 for no limit.</p>
+          <div className="template-fields">
+            <TemplateDither value={draft.dither_every} onChange={value => edit(template, { dither_every: value ?? -1 })} />
+          </div>
+          <p className="template-hint">The default follows the project.</p>
         </fieldset>
-        <MoonSettings value={draft.moon} disabled={!canEdit || save.isPending} onChange={moon => edit(opened, { moon })} />
-      </div>;
-    })()}
-    {problems.map(({ row, label, trouble }) => <p key={row.id} className="director-error" role="alert">{label}: {trouble}</p>)}
+        <MoonSettings value={draft.moon} disabled={!canEdit || save.isPending} onChange={moon => edit(template, { moon })} />
+        </div>}>
+          <fieldset className="template-fields" disabled={!canEdit}><legend>Exposure</legend>
+            <label>Name<input aria-label={`Name of ${label}`} value={draft.name} maxLength={256} disabled={!canEdit} onChange={event => edit(template, { name: event.target.value })} /></label>
+            <label>Exposure (s)<NumberInput aria-label={`Default exposure of ${label}`} min={0} step="any" value={draft.default_exposure} disabled={!canEdit} onChange={event => edit(template, { default_exposure: event.target.valueAsNumber })} /></label>
+          </fieldset>
+          <fieldset className="template-fields" disabled={!canEdit}><legend>Camera</legend>
+            <label>Gain<input aria-label={`Gain of ${label}`} type="number" min={0} step={1} placeholder="Default" title="Empty uses the camera default" value={draft.gain ?? ''} disabled={!canEdit} onChange={event => edit(template, { gain: numberOrNull(event.target.value) })} /></label>
+            <label>Offset<input aria-label={`Offset of ${label}`} type="number" min={0} step={1} placeholder="Default" title="Empty uses the camera default" value={draft.offset ?? ''} disabled={!canEdit} onChange={event => edit(template, { offset: numberOrNull(event.target.value) })} /></label>
+            <label>Binning<NumberInput aria-label={`Binning of ${label}`} min={1} max={16} step={1} value={draft.bin} disabled={!canEdit} onChange={event => edit(template, { bin: event.target.valueAsNumber })} /></label>
+            <label>Readout mode<input aria-label={`Readout mode of ${label}`} type="number" min={0} step={1} placeholder="Default" title="Empty uses the camera default" value={draft.readout_mode ?? ''} disabled={!canEdit} onChange={event => edit(template, { readout_mode: numberOrNull(event.target.value) })} /></label>
+          </fieldset>
+          <p className="template-hint">Leave gain, offset or readout mode blank to use the camera default.</p>
+          {dirty && trouble && trouble !== moonProblem(draft.moon) && <p className="director-error" role="alert">{label}: {trouble}</p>}
+      </TemplateRow>;
+    })}</ul>}
     {notice && <p role="status">{notice}</p>}
     {save.isError && <p className="director-error" role="alert">{message(save.error)}</p>}
     {remove.isError && <p className="director-error" role="alert">{message(remove.error)}</p>}

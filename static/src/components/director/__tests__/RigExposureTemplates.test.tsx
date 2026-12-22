@@ -41,8 +41,13 @@ describe('Rig exposure templates', () => {
     const { saves } = fixture();
     mount();
     expect(screen.queryByRole('button', { name: 'Save Ha 300' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Ha 300' }));
     fireEvent.change(await screen.findByLabelText('Gain of Ha 300'), { target: { value: '139' } });
     fireEvent.click(screen.getByRole('button', { name: 'Moon and twilight settings for Ha 300' }));
+    const mode = screen.getByLabelText('Dithering');
+    expect(mode).toHaveValue('default');
+    fireEvent.change(mode, { target: { value: 'off' } });
+    fireEvent.change(mode, { target: { value: 'default' } });
     fireEvent.change(screen.getByLabelText('Twilight for Ha 300'), { target: { value: '1' } });
     fireEvent.click(screen.getByLabelText('Enable Moon avoidance'));
     fireEvent.change(screen.getByLabelText(/Separation at full Moon/), { target: { value: '110' } });
@@ -54,7 +59,7 @@ describe('Rig exposure templates', () => {
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]).toMatchObject({
       name: 'Ha 300', gain: 139, offset: null, readout_mode: null, bin: 1, twilight_level: 1,
-      moon_avoidance_enabled: true, moon_avoidance_separation: 110, moon_avoidance_width: 10,
+      dither_every: -1, moon_avoidance_enabled: true, moon_avoidance_separation: 110, moon_avoidance_width: 10,
     });
     expect(saves[0]).not.toHaveProperty('filter_name');
     expect(await screen.findByText('Ha 300 saved')).toBeInTheDocument();
@@ -64,6 +69,7 @@ describe('Rig exposure templates', () => {
   it('shows the templates without edits when this server does not allow database management', async () => {
     fixture();
     mount(false);
+    fireEvent.click(await screen.findByRole('button', { name: 'View Ha 300' }));
     expect(await screen.findByLabelText('Gain of Ha 300')).toBeDisabled();
     expect(screen.getByText(/View only/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete Ha 300' })).not.toBeInTheDocument();
@@ -72,6 +78,7 @@ describe('Rig exposure templates', () => {
   it('drops edits with Undo', async () => {
     fixture();
     mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Ha 300' }));
     fireEvent.change(await screen.findByLabelText('Name of Ha 300'), { target: { value: 'Ha 240' } });
     fireEvent.click(screen.getByRole('button', { name: 'Drop changes to Ha 300' }));
     expect(screen.getByLabelText('Name of Ha 300')).toHaveValue('Ha 300');
@@ -80,6 +87,7 @@ describe('Rig exposure templates', () => {
   it('saves a template whose Moon values are out of range while avoidance is off', async () => {
     const { saves } = fixture({ ...ha, moon_relax_min_altitude: 10, moon_relax_max_altitude: 5, moon_avoidance_width: 0 });
     mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Ha 300' }));
     fireEvent.change(await screen.findByLabelText('Gain of Ha 300'), { target: { value: '120' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Ha 300' }));
     await waitFor(() => expect(saves).toHaveLength(1));
@@ -89,6 +97,7 @@ describe('Rig exposure templates', () => {
   it('explains on the page why a row cannot be saved', async () => {
     fixture();
     mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Ha 300' }));
     fireEvent.change(await screen.findByLabelText('Gain of Ha 300'), { target: { value: '1.5' } });
     expect(screen.getByRole('button', { name: 'Save Ha 300' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('Ha 300: Gain, offset and readout mode must be whole numbers');
@@ -116,7 +125,7 @@ describe('Rig exposure templates', () => {
     expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/^Delete OIII 300\? The next sync also deletes it in other PSF Guard catalogs, and in N\.I\.N\.A\./));
     expect(await screen.findByText('OIII 300 deleted')).toBeInTheDocument();
     expect(deleted).toEqual(['8']);
-    expect(screen.queryByLabelText('Name of OIII 300')).not.toBeInTheDocument();
+    expect(screen.queryByText('OIII 300')).not.toBeInTheDocument();
     confirm.mockRestore();
   });
 
@@ -162,6 +171,7 @@ describe('Rig exposure templates', () => {
       }),
     );
     mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Ha 300' }));
     fireEvent.change(await screen.findByLabelText('Gain of Ha 300'), { target: { value: '120' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Ha 300' }));
     fireEvent.change(screen.getByLabelText('Offset of Ha 300'), { target: { value: '25' } });

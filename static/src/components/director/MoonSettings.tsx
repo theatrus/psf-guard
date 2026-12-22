@@ -17,10 +17,10 @@ export default function MoonSettings({ value, disabled, onChange }: {
     <legend>Moon avoidance</legend>
     <label><input type="checkbox" checked={moon.enabled} onChange={event => edit({ enabled: event.target.checked })} />Enable Moon avoidance</label>
     <label><input type="checkbox" checked={moon.moon_down} disabled={!moon.enabled} onChange={event => edit({ moon_down: event.target.checked })} />Moon must be down</label>
-    <div className="template-moon-fields">{fields.map(field => <label key={field.key}>{field.label}
+    {moon.enabled && <div className="template-moon-fields">{fields.map(field => <label key={field.key}>{field.label}
       <span><input type="number" step={field.key === 'width_days' ? 1 : 'any'} min={field.min} max={field.max} value={Number.isFinite(moon[field.key]) ? moon[field.key] : ''}
         disabled={!moon.enabled} onChange={event => edit({ [field.key]: event.target.value === '' ? Number.NaN : Number(event.target.value) })} />{field.unit}</span>
-    </label>)}</div>
+    </label>)}</div>}
     {moonProblem(moon) && <p className="director-error" role="alert">{moonProblem(moon)}</p>}
   </fieldset>;
 }

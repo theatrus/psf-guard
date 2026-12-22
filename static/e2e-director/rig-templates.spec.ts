@@ -41,6 +41,7 @@ test("a rig's exposure template takes new gain, twilight and Moon settings from 
     await page.getByRole('tab', { name: 'Target Scheduler templates', exact: true }).click();
     const templates = page.getByRole('region', { name: 'Target Scheduler templates' });
 
+    await templates.getByRole('button', { name: 'Edit Ha 300' }).click();
     await templates.getByRole('spinbutton', { name: 'Gain of Ha 300' }).fill('139');
     // An unsaved edit survives a trip to another Rig setup tab.
     await page.getByRole('tab', { name: 'Optics', exact: true }).click();
@@ -62,7 +63,7 @@ test("a rig's exposure template takes new gain, twilight and Moon settings from 
     page.once('dialog', dialog => dialog.accept());
     await templates.getByRole('button', { name: 'Delete OIII 300', exact: true }).click();
     await expect(templates.getByText('OIII 300 deleted')).toBeVisible();
-    await expect(templates.getByRole('textbox', { name: 'Name of OIII 300' })).toHaveCount(0);
+    await expect(templates.getByRole('button', { name: 'Edit OIII 300' })).toHaveCount(0);
     expect(database.prepare(`SELECT name FROM exposuretemplate`).all()).toEqual([{ name: 'Ha 300' }]);
     expect(database.prepare(`SELECT template_guid FROM psf_guard_removed_template`).all()).toEqual([{ template_guid: spare }]);
 

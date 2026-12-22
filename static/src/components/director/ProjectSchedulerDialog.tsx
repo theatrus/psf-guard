@@ -271,14 +271,21 @@ function NewPlanForm({ target, templates, dbId, reload, onDone }: { target: Sche
       <h5>New exposure plan</h5>
       <div className="scheduler-fields">
         <label className="scheduler-wide">Exposure template<select aria-label="Exposure template" value={form.exposure_template_id ?? ''} onChange={(e) => chooseTemplate(e.target.value)}><option value="">Match settings or create a template</option>{templates.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.filter_name} · {template.default_exposure}s</option>)}</select></label>
-        <label>Template name<input value={form.template_name ?? ''} disabled={Boolean(selectedTemplate)} onChange={(e) => setForm({ ...form, template_name: e.target.value || undefined })} /></label>
-        <label>Filter<input required value={form.filter_name ?? ''} disabled={Boolean(selectedTemplate)} onChange={(e) => setForm({ ...form, filter_name: e.target.value })} /></label>
         <label>Exposure (s)<NumberInput required min="0.001" step="0.1" value={form.exposure} onChange={(e) => setForm({ ...form, exposure: e.target.valueAsNumber })} /></label>
-        <label>Desired<NumberInput required min="0" value={form.desired} onChange={(e) => setForm({ ...form, desired: e.target.valueAsNumber })} /></label>
-        <label>Gain<input type="number" value={form.gain ?? ''} disabled={Boolean(selectedTemplate)} onChange={(e) => setForm({ ...form, gain: optionalNumber(e.target.value) })} /></label>
-        <label>Offset<input type="number" value={form.offset ?? ''} disabled={Boolean(selectedTemplate)} onChange={(e) => setForm({ ...form, offset: optionalNumber(e.target.value) })} /></label>
-        <label>Bin<NumberInput required min="1" value={form.bin ?? 1} disabled={Boolean(selectedTemplate)} onChange={(e) => setForm({ ...form, bin: e.target.valueAsNumber })} /></label>
-        <label>Readout mode<input type="number" value={form.readout_mode ?? ''} disabled={Boolean(selectedTemplate)} onChange={(e) => setForm({ ...form, readout_mode: optionalNumber(e.target.value) })} /></label>
+        <label>Frames<NumberInput required min="0" value={form.desired} onChange={(e) => setForm({ ...form, desired: e.target.valueAsNumber })} /></label>
+        {selectedTemplate
+          ? <p className="scheduler-muted scheduler-wide">{[
+              templateSetting('Gain', selectedTemplate.gain), templateSetting('Offset', selectedTemplate.offset),
+              `${selectedTemplate.bin ?? 1}×${selectedTemplate.bin ?? 1}`, templateSetting('Readout', selectedTemplate.readout_mode),
+            ].join(' · ')}</p>
+          : <>
+              <label>Template name<input value={form.template_name ?? ''} onChange={(e) => setForm({ ...form, template_name: e.target.value || undefined })} /></label>
+              <label>Filter<input required value={form.filter_name ?? ''} onChange={(e) => setForm({ ...form, filter_name: e.target.value })} /></label>
+              <label>Gain<input type="number" value={form.gain ?? ''} onChange={(e) => setForm({ ...form, gain: optionalNumber(e.target.value) })} /></label>
+              <label>Offset<input type="number" value={form.offset ?? ''} onChange={(e) => setForm({ ...form, offset: optionalNumber(e.target.value) })} /></label>
+              <label>Binning<NumberInput required min="1" value={form.bin ?? 1} onChange={(e) => setForm({ ...form, bin: e.target.valueAsNumber })} /></label>
+              <label>Readout mode<input type="number" value={form.readout_mode ?? ''} onChange={(e) => setForm({ ...form, readout_mode: optionalNumber(e.target.value) })} /></label>
+            </>}
         <label className="scheduler-check"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Enabled</label>
       </div>
       <div className="scheduler-actions"><span role="status">{status}</span><button type="button" onClick={onDone}>Cancel</button><button type="submit">Create plan</button></div>

@@ -212,7 +212,9 @@ describe('ProjectPlanEditor', () => {
     await screen.findByText('M31');
     await user.click(screen.getByRole('button', { name: 'Add plan' }));
     await user.selectOptions(screen.getByLabelText('Exposure template'), '31');
-    expect(screen.getByLabelText('Filter')).toBeDisabled();
+    expect(screen.queryByLabelText('Filter')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Gain')).not.toBeInTheDocument();
+    expect(screen.getByText(/Gain 100 · Offset 30 · 1×1/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Create plan' }));
 
     await waitFor(() => expect(posted).not.toBeNull());
