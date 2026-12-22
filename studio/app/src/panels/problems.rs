@@ -121,14 +121,14 @@ impl Studio {
         } else if busy {
             (
                 Some(CONTROL),
-                "Under way",
-                "Click to see what Studio is doing".to_string(),
+                "Activity",
+                "Show activity and problems".to_string(),
             )
         } else {
             (
                 None,
                 "No problems",
-                "Click to see what Studio is doing".to_string(),
+                "Show activity and problems".to_string(),
             )
         };
         let count = problems.len();
@@ -177,7 +177,7 @@ impl Studio {
         let mut panel = div()
             .id("problems-panel")
             .absolute()
-            .top(px(46.0))
+            .top(gpui::relative(1.0))
             .right(px(8.0))
             .w(px(380.0))
             .max_h(px(480.0))
@@ -197,7 +197,7 @@ impl Studio {
                 div()
                     .flex()
                     .justify_between()
-                    .child(heading("Under way"))
+                    .child(heading("Activity"))
                     .child(
                         div()
                             .id("problems-close")
@@ -227,7 +227,7 @@ impl Studio {
                 div()
                     .text_xs()
                     .text_color(rgb(QUIET))
-                    .child("Nothing. The canvas shows the picture as the document has it."),
+                    .child("The picture is up to date."),
             );
         } else {
             for line in &busy {
@@ -313,6 +313,8 @@ impl Studio {
                         div()
                             .px_3()
                             .py_2()
+                            .max_w_full()
+                            .overflow_hidden()
                             .flex()
                             .items_center()
                             .gap_2()
@@ -322,10 +324,10 @@ impl Studio {
                             .border_color(rgb(CONTROL))
                             .text_xs()
                             .child(Studio::progress_bar(140.0, share, elapsed))
-                            .child(match share {
+                            .child(div().min_w_0().truncate().child(match share {
                                 Some(share) => format!("{what} ({})", percent(share)),
                                 None => what,
-                            }),
+                            })),
                     )
                     .into_any_element(),
             );

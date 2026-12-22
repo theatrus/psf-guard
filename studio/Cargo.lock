@@ -4572,6 +4572,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "chrono",
  "dirs 7.0.0",
  "embed-resource",
  "flate2",

@@ -177,7 +177,17 @@ result, kept in `update-notice.json` in Studio's settings folder.
 
 ## Open a picture
 
-Open a picture in any of six ways:
+Click **Open** to see **Recent pictures** and **Browse PSF Guard…**.
+On wide windows they appear side by side. In a narrow window the server
+chooser comes first. **Open now** marks the current picture. When two
+recent pictures have the same name, Studio shows when you last edited each one
+in local time. If the times also match, it shows the filenames too.
+
+In the editor, the line below the toolbar shows what you are editing.
+While tools run, it also shows progress and **Stop**. Click the triangle
+beside **Settings** to see **Activity** and **Problems**.
+
+You can open a picture in six ways.
 
 - In PSF Guard, open a project's stacks and click **Open *target* in PSF
   Studio** over the color stacks. A mosaic project also lists its mosaic

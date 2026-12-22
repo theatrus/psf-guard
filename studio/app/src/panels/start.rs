@@ -15,10 +15,21 @@ use super::panes::{CONTROL, QUIET, SELECTED, WARNING};
 use super::widgets::Panel;
 use super::{Options, Studio};
 use crate::studio_model::{Document, Row};
-use gpui::{div, prelude::*, rgb, AnyElement, Context, SharedString};
+use gpui::{div, prelude::*, px, rgb, AnyElement, Context, Role, SharedString};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
+
+// Keep the full width of the stacking controls when there is room for
+// recent pictures alongside them. Page adds 16 points on either side.
+const ACTIONS_WIDTH: f32 = 688.0;
+const RECENT_WIDTH: f32 = 420.0;
+const COLUMN_GAP: f32 = 16.0;
+const PAGE_PADDING: f32 = 32.0;
+
+fn start_columns(width: f32, has_recent: bool) -> bool {
+    has_recent && width >= ACTIONS_WIDTH + RECENT_WIDTH + COLUMN_GAP + PAGE_PADDING
+}
 
 /// How many pictures the page lists.
 const MOST_RECENT: usize = 12;
@@ -170,6 +181,8 @@ pub struct RecentPicture {
     /// When the document was last written.
     pub changed: SystemTime,
     pub origin: Origin,
+    // Distinguish copies without making every row show a long date.
+    changed_label: Option<String>,
 }
 
 /// The pictures in `folder`, newest first by when each document was last
@@ -196,7 +209,7 @@ pub fn recent_pictures(folder: &Path, most: usize) -> Vec<RecentPicture> {
     // Newest first; pictures written at the same moment go by name, so the
     // list does not reorder itself.
     found.sort_by(|first, second| second.0.cmp(&first.0).then(first.2.cmp(&second.2)));
-    found
+    let mut recent: Vec<_> = found
         .into_iter()
         .take(most)
         .map(|(changed, store, document)| RecentPicture {
@@ -205,8 +218,38 @@ pub fn recent_pictures(folder: &Path, most: usize) -> Vec<RecentPicture> {
             store,
             document,
             changed,
+            changed_label: None,
         })
-        .collect()
+        .collect();
+    // The list is capped at twelve. Compare the displayed times too, since
+    // copying a picture can preserve the original modification time.
+    let times: Vec<_> = recent
+        .iter()
+        .map(|picture| {
+            chrono::DateTime::<chrono::Local>::from(picture.changed)
+                .format("%b %-d, %Y at %H:%M:%S")
+                .to_string()
+        })
+        .collect();
+    for i in 0..recent.len() {
+        let mut copies = (0..recent.len())
+            .filter(|&j| i != j && recent[i].title == recent[j].title)
+            .peekable();
+        if copies.peek().is_some() {
+            let label = if copies.any(|j| times[i] == times[j]) {
+                let file = recent[i]
+                    .store
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                format!("{} · {file}", times[i])
+            } else {
+                times[i].clone()
+            };
+            recent[i].changed_label = Some(label);
+        }
+    }
+    recent
 }
 
 /// A picture's title: its document's name when a person gave it one, else
@@ -270,13 +313,16 @@ pub fn recent_line(picture: &RecentPicture, now: SystemTime) -> String {
     };
     let changed = format!(
         "Changed {}",
-        super::server_panel::ago(seconds(picture.changed), seconds(now))
+        picture
+            .changed_label
+            .clone()
+            .unwrap_or_else(|| super::server_panel::ago(seconds(picture.changed), seconds(now)))
     );
     match &picture.origin {
         Origin::Server(address) if address.is_empty() => {
             format!("{changed} · from a PSF Guard server")
         }
-        Origin::Server(address) => format!("{changed} · from the PSF Guard server {address}"),
+        Origin::Server(address) => format!("{changed} · {address}"),
         Origin::Files => format!("{changed} · from stack files"),
         Origin::LightFrames => format!("{changed} · from light frames stacked in Studio"),
         Origin::Workspace => format!("{changed} · from a workspace file"),
@@ -416,7 +462,7 @@ impl Studio {
     }
 
     /// The start page, over the tree, the canvas and the inspector.
-    pub(super) fn start_page(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn start_page(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         // A stacking run started here shows its own page until its picture
         // opens.
         if let Some(page) = self.stacking_run_page(cx) {
@@ -433,25 +479,33 @@ impl Studio {
                 let is_open = open_now.as_ref() == Some(&picture.store);
                 let mut line = recent_line(picture, now);
                 if is_open {
-                    line.push_str(" · open now");
+                    line.insert_str(0, "Open now · ");
                 }
                 div()
                     .id(("start-recent", index))
+                    .role(Role::Button)
+                    .aria_label(format!("{} · {line}", picture.title))
+                    .tooltip(super::top_bar::tip(picture.title.clone(), line.clone()))
                     .px_3()
                     .py_2()
                     .rounded_sm()
                     .cursor_pointer()
                     .bg(rgb(if is_open { SELECTED } else { CONTROL }))
+                    .hover(|row| row.border_color(rgb(SELECTED)))
+                    .border_1()
+                    .border_color(rgb(if is_open { SELECTED } else { CONTROL }))
                     .flex()
                     .flex_col()
                     .child(
                         div()
+                            .truncate()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(SharedString::from(picture.title.clone())),
                     )
                     .child(
                         div()
                             .text_xs()
+                            .truncate()
                             .text_color(rgb(if is_open { 0xd8dee6 } else { QUIET }))
                             .child(SharedString::from(line)),
                     )
@@ -465,9 +519,20 @@ impl Studio {
             })
             .collect();
         let has_picture = self.has_picture();
-        let button = |label: &'static str, id: &'static str| Self::button(label, id, false);
+        let button = |label: &'static str, id: &'static str| {
+            Self::button(label, id, false)
+                .role(Role::Button)
+                .aria_label(label)
+        };
         let missing = &self.start.missing_catalogs;
-        let mut page = Page::new("start", "Open a picture").width(720.0);
+        let columns = start_columns(width, !rows.is_empty());
+        let extra = if columns {
+            RECENT_WIDTH + COLUMN_GAP
+        } else {
+            0.0
+        };
+        let mut page =
+            Page::new("start", "Open a picture").width(ACTIONS_WIDTH + PAGE_PADDING + extra);
         if has_picture {
             page = page.end(Self::action(Self::act(
                 "Back to the picture",
@@ -478,12 +543,12 @@ impl Studio {
             )));
         }
         if !missing.is_empty() {
-            page = page.with(
+            page = page.child(
                 Panel::of_cards()
                     .named(format!("Not installed: {}", missing.join(", ")))
                     .edge(WARNING)
                     .child(Self::note(
-                        "Without them, a new picture is not plate solved and its colors are not calibrated.",
+                        "Install these catalogs to plate solve new pictures and calibrate their colors.",
                     ))
                     .child(Self::action_line().child(
                         button("Install in Settings…", "start-install").on_click(cx.listener(
@@ -495,16 +560,33 @@ impl Studio {
                     )),
             );
         }
-        page.card("Recent pictures")
+        let recent = Panel::of_cards()
+            .named("Recent pictures")
             .children(rows.is_empty().then(|| Self::note("No pictures yet.")))
-            .children(rows)
-            .card("New picture from stack files")
-            .children(self.stack_files_block(cx))
-            .card("New picture from light frames")
-            .children(self.stacking_block(cx))
-            .card("Open a workspace file")
+            .children(rows);
+        let server = Panel::of_cards()
+            .named("PSF Guard")
             .child(Self::note(
-                "Opens a whole picture from a .psfstudio file: edits, history and stacks.",
+                "Open target stacks or a saved picture from a server.",
+            ))
+            .child(Self::action_line().child(
+                button("Browse PSF Guard…", "start-server").on_click(cx.listener(
+                    |this, _, window, cx| {
+                        if !this.servers.open {
+                            this.toggle_server_panel(window, cx);
+                        }
+                        cx.notify();
+                    },
+                )),
+            ));
+        let files = Panel::of_cards()
+            .named("New picture from stack files")
+            .children(self.stack_files_block(cx))
+            .named("New picture from light frames")
+            .children(self.stacking_block(cx))
+            .named("Open a workspace file")
+            .child(Self::note(
+                "Import edits, history and stacks from a .psfstudio file.",
             ))
             .child(Self::action_line().child(
                 button("Import workspace…", "start-workspace").on_click(cx.listener(
@@ -514,37 +596,48 @@ impl Studio {
                     },
                 )),
             ))
-            .card("Open from a PSF Guard server")
+            .named("Catalogs and models")
             .child(Self::note(
-                "Opens a target's stacks, or a picture saved on the server.",
-            ))
-            .child(Self::action_line().child(
-                button("Choose a server and target…", "start-server").on_click(cx.listener(
-                    |this, _, window, cx| {
-                        if !this.servers.open {
-                            this.toggle_server_panel(window, cx);
-                        }
-                        cx.notify();
-                    },
-                )),
-            ))
-            .card("Catalogs and models")
-            .child(Self::note(
-                "Install the star catalogs and the Seiza models that color calibration, plate solving, noise reduction, sharpening and star removal need.",
+                "Install star catalogs for plate solving and color calibration, or models for noise reduction, sharpening and star removal.",
             ))
             .child(Self::action_line().child(
                 button("Settings…", "start-settings").on_click(cx.listener(|this, _, _, cx| {
                     this.show_settings(true);
                     cx.notify();
                 })),
-            ))
-            .into_any_element()
+            ));
+        if columns {
+            page.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(COLUMN_GAP))
+                    .child(div().flex_1().min_w_0().child(recent))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(ACTIONS_WIDTH))
+                            .child(server.with(files)),
+                    ),
+            )
+        } else {
+            // Keep the server chooser in sight even with a full recent list.
+            page.with(server).with(recent).with(files)
+        }
+        .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_page_preserves_the_stacking_column_on_small_windows() {
+        assert!(!start_columns(1024.0, true));
+        assert!(start_columns(1280.0, true));
+        assert!(!start_columns(1920.0, false));
+    }
 
     fn touch(path: &Path, text: &str, seconds_ago: u64) {
         std::fs::write(path, text).unwrap();
@@ -592,11 +685,35 @@ mod tests {
         assert_eq!(listed[1].origin, Origin::Files);
         let line = recent_line(&listed[1], SystemTime::now());
         assert_eq!(line, "Changed 1 hour ago · from stack files");
-        assert!(recent_line(&listed[0], SystemTime::now())
-            .ends_with("from the PSF Guard server http://guard:3000"));
+        assert!(recent_line(&listed[0], SystemTime::now()).ends_with(" · http://guard:3000"));
         // No more than asked for, and none from a folder that is not there.
         assert_eq!(recent_pictures(folder.path(), 1).len(), 1);
         assert!(recent_pictures(&at("nowhere"), 12).is_empty());
+    }
+
+    #[test]
+    fn matching_titles_show_local_times_and_identical_times_show_the_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        for (stem, seconds) in [("first", 300), ("second", 330), ("copy", 330)] {
+            let path = folder.path().join(stem);
+            touch(&path.with_extension("pgtiles"), "", 0);
+            let document = path.with_extension("json");
+            touch(&document, r#"{"name":"Iris"}"#, 0);
+            std::fs::File::options()
+                .write(true)
+                .open(document)
+                .unwrap()
+                .set_modified(now - Duration::from_secs(seconds))
+                .unwrap();
+        }
+        let listed = recent_pictures(folder.path(), 12);
+        let first = recent_line(&listed[0], now);
+        assert!(first.contains(" at "));
+        assert!(!first.contains("first"));
+        assert!(recent_line(&listed[1], now).ends_with(" · copy"));
+        assert!(recent_line(&listed[2], now).ends_with(" · second"));
+        assert!(recent_line(&recent_pictures(folder.path(), 1)[0], now).contains("ago"));
     }
 
     #[test]
