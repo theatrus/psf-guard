@@ -8,7 +8,7 @@ import type { ObservingSettings } from '../../../api/types';
 
 const empty = (scope: ObservingSettings['scope'], scope_id: string): ObservingSettings => ({ scope, scope_id, revision: 0, enabled: null, site_id: null, project_order: null, overrides: { weights: {}, importance: null, minimum_dwell_ms: null, switch_margin: null } });
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });
-function mount(conflict = false, rigs = [{ id: 'rig', name: 'RedCat' }]) {
+function mount(conflict = false, rigs = [{ id: 'rig', name: 'RedCat' }], extras: { id: string; name: string }[] = []) {
   const saved: ObservingSettings[] = [];
   const rig = { ...empty('rig', 'rig'), site_id: 'site' };
   const global = { ...empty('global', 'global'), project_order: ['andromeda', 'orion'], scheduling: { minimum_altitude_degrees: 25 } };
@@ -19,7 +19,7 @@ function mount(conflict = false, rigs = [{ id: 'rig', name: 'RedCat' }]) {
     http.get('/api/director/v1/preferences/:scope/:id', ({ params }) => ok(params.scope === 'rig' ? rig : params.scope === 'global' ? global : empty('site', String(params.id)))),
     http.put('/api/director/v1/preferences/:scope/:id', async ({ request }) => { const body = await request.json() as ObservingSettings; saved.push(body); return conflict ? HttpResponse.json({ success: false, error: 'revision conflicts' }, { status: 409 }) : ok({ ...body, revision: body.revision + 1 }); }),
   );
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><ObservingPreferences projectId="orion" rigs={rigs} projects={[{ id: 'orion', name: 'Orion' }, { id: 'andromeda', name: 'Andromeda' }]} /></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><ObservingPreferences projectId="orion" rigs={rigs} projects={[{ id: 'orion', name: 'Orion' }, { id: 'andromeda', name: 'Andromeda' }, ...extras]} /></QueryClientProvider>);
   return saved;
 }
 
@@ -41,12 +41,42 @@ describe('project priority controls', () => {
     await screen.findByText('Project priority saved.');
     expect(saved[0]).toMatchObject({ scope: 'global', project_order: ['orion', 'andromeda'], revision: 0, overrides: empty('global', 'global').overrides });
   });
+  it('saves an order beyond the former 256 project limit and updates the current rank', async () => {
+    const saved = mount(false, [], Array.from({ length: 255 }, (_, i) => ({ id: String(i), name: `Sky ${i}` })));
+    await screen.findByText('Show this plan (2 of 257)');
+    fireEvent.click(screen.getByLabelText('Move Orion up'));
+    expect(screen.getByText('Show this plan (1 of 257)')).toBeEnabled();
+    fireEvent.click(screen.getByText('Save priority'));
+    await screen.findByText('Project priority saved.');
+    expect(saved[0].project_order).toHaveLength(257);
+  });
+  it('moves directly, keeping the other plans in order until saved', async () => {
+    const saved = mount(false, [], [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Move Orion from position 2' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Move to position' }));
+    const input = dialog.getByRole('spinbutton');
+    expect(input).toHaveFocus();
+    const move = dialog.getByRole('button', { name: 'Move' });
+    for (const value of ['', '0', '1.5', '2', '5']) {
+      fireEvent.change(input, { target: { value } });
+      expect(move).toBeDisabled();
+    }
+    fireEvent.change(input, { target: { value: '4' } });
+    fireEvent.click(move);
+    expect(screen.getByText('Show this plan (4 of 4)')).toBeEnabled();
+    expect(saved).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Save priority' }));
+    await screen.findByText('Project priority saved.');
+    expect(saved[0].project_order).toEqual(['andromeda', 'a', 'b', 'orion']);
+  });
+
   it('inherits globally by default and allows an explicit rig override', async () => {
     const saved = mount();
     await screen.findByText('Following global order');
     fireEvent.change(screen.getByLabelText('Priority scope'), { target: { value: 'rig' } });
     const inherit = await screen.findByLabelText('Use inherited order');
     expect(inherit).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Move Orion from position 2' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Move Orion up' })).toBeDisabled();
     fireEvent.click(inherit);
     fireEvent.click(screen.getByRole('button', { name: 'Move Orion up' }));

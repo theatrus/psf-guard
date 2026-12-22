@@ -129,9 +129,9 @@ describe('the Library with Planning', () => {
     await waitFor(() => expect(names()).toEqual(['Pelican']));
     // Heart Nebula is planned but follows its import, so it is not listed.
     expect(screen.queryByTestId('library-family')).not.toBeInTheDocument();
-    const pill = screen.getByText('Needs activating', { selector: '.library-pill' });
-    expect(pill).toHaveAttribute('title', 'Needs activating: RedCat differs from the plan in Target Scheduler');
-    fireEvent.click(screen.getByRole('button', { name: 'Activate the Pelican plan' }));
+    const pill = screen.getByText('Activation needed', { selector: '.library-pill' });
+    expect(pill).toHaveAttribute('title', 'Activation needed: RedCat differs from the plan in Target Scheduler');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview activation for Pelican' }));
     expect(await screen.findByRole('dialog', { name: 'Activate Pelican on the rigs' })).toBeInTheDocument();
     // Activated, the plan leaves this list, and the dialog stays to show how it went.
     server.use(http.get('/api/director/v1/plans', () => ok({ rows: plans.map(row => ({ ...row, activation_due: null })), warnings: [] })));
@@ -203,7 +203,7 @@ describe('the Library with Planning', () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
     mount('/');
-    fireEvent.click(await screen.findByRole('button', { name: '1 plan with nothing captured yet' }));
+    fireEvent.click(await screen.findByRole('button', { name: '1 plan without frames' }));
     expect(scroll).toHaveBeenCalled();
   });
 

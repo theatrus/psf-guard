@@ -78,7 +78,7 @@ describe('rig and target switcher', () => {
 
   it('says so when no project is in scope', async () => {
     mount('/');
-    expect(await screen.findByLabelText('Rig: none in scope')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Rig: none selected')).toBeInTheDocument();
   });
 
   it('opens Images when a rig is chosen from the Library, and reads a stale target as all targets', async () => {

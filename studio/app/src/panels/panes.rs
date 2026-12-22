@@ -1796,7 +1796,7 @@ impl Studio {
         }
     }
 
-    fn context_strip(&self) -> impl IntoElement {
+    fn context_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (what, of) = self.editing_words();
         let on_a_mask = matches!(self.selected, Row::Mask(_) | Row::LayerMask(_));
         let tool = match (self.tool, &self.selected) {
@@ -1826,6 +1826,8 @@ impl Studio {
             .items_center()
             .gap_3()
             .px_3()
+            .min_h(px(40.0))
+            .flex_wrap()
             .py_1()
             .bg(rgb(if marked { MASK_CONTEXT } else { BACKGROUND }))
             .child(
@@ -1858,6 +1860,7 @@ impl Studio {
                     .filter(|_| self.tool == Tool::Brush)
                     .map(|why| div().text_xs().child(why)),
             )
+            .child(self.run_controls(cx))
     }
 
     // ---- the bar over the canvas ----------------------------------------
@@ -1908,6 +1911,9 @@ impl Studio {
         let Some(typed) = self.renaming.clone() else {
             return div()
                 .id("picture-name")
+                .max_w(px(280.0))
+                .truncate()
+                .tooltip(super::top_bar::tip(self.picture_name(), "Click to rename"))
                 .px_2()
                 .py_1()
                 .rounded_sm()
@@ -1985,34 +1991,33 @@ impl Studio {
             .into_any_element()
     }
 
-    fn top_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The editor already has a strip below the toolbar. Keep progress
+    /// and Stop here so starting a run does not reflow the toolbar or
+    /// change the canvas bounds. Other pages have only the toolbar.
+    fn shows_context(&self) -> bool {
+        !self.start_shown() && !self.settings_shown() && !self.video.open
+    }
+
+    fn run_controls(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let progress = self.run_progress();
         div()
-            .flex_none()
-            .h(px(44.0))
-            .w_full()
-            .relative()
-            // The list of problems and of what is under way, over the
-            // canvas.
-            .children(
-                self.problems_panel(cx)
-                    .map(|panel| gpui::deferred(panel).with_priority(2)),
-            )
+            .flex_1()
+            .min_w(px(if self.shows_context() || progress.is_some() {
+                300.0
+            } else {
+                0.0
+            }))
             .flex()
             .items_center()
             .gap_2()
-            .px_3()
-            .bg(rgb(PANE))
-            // The picture, history, the view, HDR and inspection, in
-            // groups: see `top_bar.rs`.
-            .children(self.bar_controls(window, cx))
             .child(
                 div()
                     .flex_1()
-                    .pl_3()
+                    .min_w_0()
                     .overflow_hidden()
                     .text_xs()
                     .text_color(rgb(QUIET))
-                    .when_some(self.run_progress(), |status, (what, share, elapsed)| {
+                    .when_some(progress, |status, (what, share, elapsed)| {
                         let seconds = elapsed.as_secs();
                         status
                             .flex()
@@ -2020,7 +2025,7 @@ impl Studio {
                             .gap_2()
                             .child(Self::progress_bar(120.0, share, elapsed))
                             .child(format!("{}:{:02}", seconds / 60, seconds % 60))
-                            .child(div().overflow_hidden().child(what))
+                            .child(div().min_w_0().truncate().child(what))
                     })
                     .when(
                         !self.is_running() && self.run_status().starts_with("Not "),
@@ -2082,9 +2087,12 @@ impl Studio {
                     let automatic = self.auto_run.on && !self.auto_run.gave_up(self.run_needed());
                     bar.child(
                         div()
+                            .id("pending-tools")
                             .pr_2()
                             .text_xs()
-                            .whitespace_nowrap()
+                            .min_w_0()
+                            .truncate()
+                            .tooltip(super::top_bar::tip("Tools to run", names.join(", ")))
                             .child(if automatic {
                                 format!("About to run: {}", names.join(", "))
                             } else {
@@ -2100,10 +2108,49 @@ impl Studio {
                     ))
                 },
             )
+    }
+
+    fn top_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex_none()
+            // Let complete groups wrap, including the run controls and the
+            // extra inspection buttons that can appear while editing.
+            .min_h(px(44.0))
+            .py(px(6.0))
+            .flex_wrap()
+            .w_full()
+            .relative()
+            // The list of problems and of what is under way, over the
+            // canvas.
+            .children(
+                self.problems_panel(cx)
+                    .map(|panel| gpui::deferred(panel).with_priority(2)),
+            )
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .bg(rgb(PANE))
+            // The picture, history, the view, HDR and inspection, in
+            // groups: see `top_bar.rs`.
+            .children(self.bar_controls(window, cx))
+            .when(!self.shows_context(), |bar| {
+                bar.child(self.run_controls(cx))
+            })
             .children(self.update_button(cx))
-            .when(self.has_picture(), |bar| bar.child(self.problems_mark(cx)))
-            .child(self.settings_button(cx))
-            .child(Self::help_button(cx))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .ml_auto()
+                    .when(self.has_picture(), |tools| {
+                        tools.child(self.problems_mark(cx))
+                    })
+                    .child(self.settings_button(cx))
+                    .child(Self::help_button(cx)),
+            )
     }
 
     /// One label per pane, drawn in the pane's top left corner: what the
@@ -2332,8 +2379,8 @@ impl Render for Studio {
             // covers the rows.
             // The video mode edits no row.
             .when(
-                !self.start_shown() && !self.settings_shown() && !self.video.open,
-                |page| page.child(self.context_strip()),
+                self.shows_context(),
+                |page| page.child(self.context_strip(cx)),
             )
             .child(
                 div()
@@ -2493,7 +2540,7 @@ impl Render for Studio {
                     // the canvas, so the list of MCP edits is drawn over
                     // them too.
                     .when(self.start_shown(), |area| {
-                        area.child(self.start_page(cx)).children(
+                        area.child(self.start_page(window.viewport_size().width.into(), cx)).children(
                             self.mcp_feed_panel(super::mcp_feed::FeedCorner::Bottom, cx)
                                 .filter(|_| !self.settings_shown()),
                         )

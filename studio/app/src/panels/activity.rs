@@ -590,7 +590,8 @@ impl Studio {
         if !self.opening {
             return None;
         }
-        let busy = self.busy();
+        // Individual tasks and their progress are in the activity panel.
+        // Listing them here made the message wider than the canvas.
         Some(
             div()
                 .absolute()
@@ -608,11 +609,9 @@ impl Studio {
                         .border_1()
                         .border_color(rgb(CONTROL))
                         .text_xs()
-                        .child(if busy.is_empty() {
-                            "Opening the picture…".to_string()
-                        } else {
-                            format!("Opening the picture: {}", busy.join(", "))
-                        }),
+                        .max_w_full()
+                        .truncate()
+                        .child("Opening picture…"),
                 )
                 .into_any_element(),
         )

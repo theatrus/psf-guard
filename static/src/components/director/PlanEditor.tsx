@@ -130,7 +130,7 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
   const unsaved = !!plan && !!base && !samePlan(plan, base);
   // Drop the draft for the newest saved copy, asking first when that loses edits.
   const reload = () => {
-    if (canWrite && unsaved && !window.confirm('Drop the unsaved exposure changes and load the saved plan?')) return;
+    if (canWrite && unsaved && !window.confirm('Discard unsaved exposure changes and load the saved plan?')) return;
     setNotice(''); setProblem(''); save.reset();
     void loaded.refetch().then(result => { if (result.data) take(result.data.plan ?? emptyPlan(projectId)); });
   };
@@ -392,15 +392,18 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
         {plan.objectives.length === 0 && <p className="director-muted">No objectives yet</p>}
         <ul className="plan-objectives">
           {plan.objectives.map(objective => <li key={objective.id} className="plan-objective">
-            <label>Bandpass<select aria-label="Objective bandpass" value={objective.bandpass_id} onChange={event => changeObjective(objective.id, { bandpass_id: event.target.value })}>
-              {options.map(option => <option key={option.id} value={option.id}>{option.name}{option.kind === 'narrowband' ? ' (narrowband)' : ''}</option>)}
+            <label><span>Bandpass</span><select aria-label="Objective bandpass" value={objective.bandpass_id} onChange={event => changeObjective(objective.id, { bandpass_id: event.target.value })}>
+              {options.filter(option => option.kind !== 'narrowband').map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+              <optgroup label="Narrowband">
+                {options.filter(option => option.kind === 'narrowband').map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+              </optgroup>
               {!options.some(o => o.id === objective.bandpass_id) && <option value={objective.bandpass_id}>{objective.bandpass_id}</option>}
             </select></label>
-            <label>Purpose<select aria-label="Objective purpose" value={objective.purpose} onChange={event => changeObjective(objective.id, { purpose: event.target.value })}>
+            <label><span>Purpose</span><select aria-label="Objective purpose" value={objective.purpose} onChange={event => changeObjective(objective.id, { purpose: event.target.value })}>
               {PURPOSES.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               {!PURPOSES.some(p => p.id === objective.purpose) && <option value={objective.purpose}>{objective.purpose}</option>}
             </select></label>
-            <label>Goal<span className="plan-goal">
+            <label><span>Goal</span><span className="plan-goal">
               <NumberInput aria-label="Objective goal" min={0} step="any" value={objective.goal.value} onChange={event => changeObjective(objective.id, { goal: { ...objective.goal, value: number(event.target.value, 0) } as DirectorObjective['goal'] })} />
               <select aria-label="Objective goal unit" value={objective.goal.kind} title={`Converts at ${goalExposure(objective, plan, rigList, templatesByRig)} s per frame`}
                 onChange={event => changeObjective(objective.id, { goal: convertGoal(objective.goal, event.target.value as 'hours' | 'frames', goalExposure(objective, plan, rigList, templatesByRig)) })}>
@@ -413,8 +416,8 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
       </fieldset>
     </form>
     <section className="plan-rigs" aria-label={controls ? 'Exposures per rig' : 'Rigs'}>
-      <h4 className="plan-rigs-heading">{controls ? 'Each rig' : 'Rigs'}</h4>
-      <p className="director-muted">{controls ? 'Add or drop rigs on the Rigs tab' : 'Tick a rig to add it to the plan.'}</p>
+      <h4 className="plan-rigs-heading">{controls ? 'Exposures per rig' : 'Rigs'}</h4>
+      <p className="director-muted">{controls ? 'Manage rigs on the Rigs tab.' : 'Select a rig to add it to the plan.'}</p>
       {controls && !rigs.isPending && inPlan.length === 0 && <p className="director-muted">No rigs yet</p>}
       {rigs.isError && <p className="director-error" role="alert">Rigs could not be loaded: {message(rigs.error)} <button type="button" onClick={() => void rigs.refetch()}>Retry</button></p>}
       {!rigs.isError && rigList.length === 0 && <p className="director-muted">{rigs.isPending ? 'Loading rigs...' : 'No rig has planning enabled yet.'}</p>}

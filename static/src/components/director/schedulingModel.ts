@@ -5,6 +5,7 @@ export type LimitKey = keyof SchedulingValues;
 /** One Target Scheduler scheduling limit, as the plan shows and edits it. */
 export interface LimitSpec {
   key: LimitKey;
+  group: 'Altitude and horizon' | 'Timing and transit' | 'Exposure sequence';
   label: string;
   kind: 'number' | 'flag' | 'choice';
   /** The values a choice offers, with their labels. */
@@ -29,18 +30,18 @@ export const FLATS_HANDLING_CHOICES: ReadonlyArray<{ value: number; label: strin
 ];
 
 export const LIMITS: LimitSpec[] = [
-  { key: 'minimum_altitude_degrees', label: 'Minimum altitude', kind: 'number', unit: '°', min: 0, max: 90, step: 0.1, hint: 'Lowest altitude to image at.' },
-  { key: 'maximum_altitude_degrees', label: 'Maximum altitude', kind: 'number', unit: '°', min: 0, max: 90, step: 0.1, zero: 'none', hint: 'Highest altitude to image at; 0 for no limit.' },
-  { key: 'use_custom_horizon', label: 'Custom horizon', kind: 'flag', hint: "Follow the N.I.N.A. profile's custom horizon instead of a flat minimum altitude." },
-  { key: 'horizon_offset_degrees', label: 'Horizon offset', kind: 'number', unit: '°', min: -90, max: 90, step: 0.1, hint: 'Degrees added to the custom horizon.' },
-  { key: 'meridian_window_minutes', label: 'Meridian window', kind: 'number', unit: 'min', min: 0, max: 719, step: 1, zero: 'off', hint: 'Image only this many minutes either side of the meridian; 0 turns it off.' },
-  { key: 'meridian_avoidance_before_minutes', label: 'Avoid before transit', kind: 'number', unit: 'min', min: 0, max: 360, step: 1, zero: 'off', hint: 'Director pauses this plan before transit. Leave blank to inherit; 0 disables this side. N.I.N.A. meridian flips still apply.' },
-  { key: 'meridian_avoidance_after_minutes', label: 'Avoid after transit', kind: 'number', unit: 'min', min: 0, max: 360, step: 1, zero: 'off', hint: 'Director pauses this plan after transit. Leave blank to inherit; 0 allows imaging again at transit when before-transit avoidance is set.' },
-  { key: 'minimum_time_minutes', label: 'Minimum time', kind: 'number', unit: 'min', min: 0, max: 1440, step: 1, hint: 'Shortest stretch worth starting the project for.' },
-  { key: 'dither_every', label: 'Dither every', kind: 'number', unit: 'frames', min: 0, max: 10000, step: 1, zero: 'per template', hint: "Exposures between dithers; 0 follows each exposure template's setting." },
-  { key: 'filter_switch_frequency', label: 'Filter switch every', kind: 'number', unit: 'frames', min: 0, max: 10000, step: 1, zero: 'automatic', hint: 'Exposures before changing filter; 0 lets Target Scheduler decide.' },
-  { key: 'smart_exposure_order', label: 'Smart exposure order', kind: 'flag', hint: 'Let Target Scheduler order exposures for the best conditions.' },
-  { key: 'flats_handling', label: 'Flats handling', kind: 'choice', choices: FLATS_HANDLING_CHOICES, hint: "When Target Scheduler's flats instructions take flats for the project's lights: off, at most a number of days after a night's lights, once the target is complete, or only through the Immediate Flats instruction." },
+  { group: 'Altitude and horizon', key: 'minimum_altitude_degrees', label: 'Minimum altitude', kind: 'number', unit: '°', min: 0, max: 90, step: 0.1, hint: 'Lowest altitude to image at.' },
+  { group: 'Altitude and horizon', key: 'maximum_altitude_degrees', label: 'Maximum altitude', kind: 'number', unit: '°', min: 0, max: 90, step: 0.1, zero: 'none', hint: 'Highest altitude to image at; 0 for no limit.' },
+  { group: 'Altitude and horizon', key: 'use_custom_horizon', label: 'Custom horizon', kind: 'flag', hint: "Follow the N.I.N.A. profile's custom horizon instead of a flat minimum altitude." },
+  { group: 'Altitude and horizon', key: 'horizon_offset_degrees', label: 'Horizon offset', kind: 'number', unit: '°', min: -90, max: 90, step: 0.1, hint: 'Degrees added to the custom horizon.' },
+  { group: 'Timing and transit', key: 'meridian_window_minutes', label: 'Meridian window', kind: 'number', unit: 'min', min: 0, max: 719, step: 1, zero: 'off', hint: 'Image only this many minutes either side of the meridian; 0 turns it off.' },
+  { group: 'Timing and transit', key: 'meridian_avoidance_before_minutes', label: 'Avoid before transit', kind: 'number', unit: 'min', min: 0, max: 360, step: 1, zero: 'off', hint: 'Director pauses this plan before transit. Leave blank to inherit; 0 disables this side. N.I.N.A. meridian flips still apply.' },
+  { group: 'Timing and transit', key: 'meridian_avoidance_after_minutes', label: 'Avoid after transit', kind: 'number', unit: 'min', min: 0, max: 360, step: 1, zero: 'off', hint: 'Director pauses this plan after transit. Leave blank to inherit; 0 allows imaging again at transit when before-transit avoidance is set.' },
+  { group: 'Timing and transit', key: 'minimum_time_minutes', label: 'Minimum time', kind: 'number', unit: 'min', min: 0, max: 1440, step: 1, hint: 'Shortest stretch worth starting the project for.' },
+  { group: 'Exposure sequence', key: 'dither_every', label: 'Dither every', kind: 'number', unit: 'frames', min: 0, max: 10000, step: 1, zero: 'per template', hint: "Exposures between dithers; 0 follows each exposure template's setting." },
+  { group: 'Exposure sequence', key: 'filter_switch_frequency', label: 'Filter switch every', kind: 'number', unit: 'frames', min: 0, max: 10000, step: 1, zero: 'automatic', hint: 'Exposures before changing filter; 0 lets Target Scheduler decide.' },
+  { group: 'Exposure sequence', key: 'smart_exposure_order', label: 'Smart exposure order', kind: 'flag', hint: 'Let Target Scheduler order exposures for the best conditions.' },
+  { group: 'Exposure sequence', key: 'flats_handling', label: 'Flats handling', kind: 'choice', choices: FLATS_HANDLING_CHOICES, hint: "When Target Scheduler's flats instructions take flats for the project's lights: off, at most a number of days after a night's lights, once the target is complete, or only through the Immediate Flats instruction." },
 ];
 
 /** Target Scheduler's defaults, what an unset limit falls back to. */

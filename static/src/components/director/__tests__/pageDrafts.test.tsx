@@ -55,7 +55,8 @@ describe('page save bar', () => {
     expect(screen.getByText('edited')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Framing'), { target: { value: 'M 57' } });
     expect(bar()).toHaveTextContent('Unsaved changes in Framing and Plan.');
-    // And what changed in each.
+    // Expand the review to see each change without a clipped title.
+    fireEvent.click(screen.getByText('Unsaved changes'));
     const changed = screen.getByRole('list', { name: 'What changed' });
     expect(changed).toHaveTextContent('Framing: M 1 → M 57');
     expect(changed).toHaveTextContent('Plan: 40 → 120');

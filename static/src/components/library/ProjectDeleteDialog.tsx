@@ -133,7 +133,7 @@ export default function ProjectDeleteDialog({ request, onClose, onDeleted }: Pro
           {preview.linked_plan && !preview.linked_plan.from_collaboration && <p className="project-delete-note">
             {preview.linked_plan.databases > 1
               ? `Its plan, ${preview.linked_plan.name}, keeps its other ${count(preview.linked_plan.databases - 1, 'database')} and no longer plans work for this rig.`
-              : `Its plan, ${preview.linked_plan.name}, keeps its framing and moves to Plans with nothing captured yet.`}
+              : `Its plan, ${preview.linked_plan.name}, keeps its framing and moves to Plans without frames.`}
           </p>}
           {changed && !busy && <p className="project-delete-error" role="alert">
             The project changed after you opened this dialog. Check the new counts, then delete again.

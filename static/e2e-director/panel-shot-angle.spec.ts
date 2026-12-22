@@ -73,7 +73,7 @@ test("a locked panel's target is planned at the angle its frames were shot at", 
     await expect(saveBar).toContainText('r1c1 planned at the shot angle');
     await saveBar.getByRole('button', { name: 'Save changes' }).click();
     await expect(saveBar).toContainText('All changes saved');
-    await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: /^Activate/ }).click();
+    await page.getByRole('region', { name: 'Activation needed' }).getByRole('button', { name: /^Preview activation/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Activate on the rigs' });
     const changes = dialog.getByLabel('Field data activation');
     await expect(changes).toContainText('angle 30.0° → 40.0°, as its 3 frames were shot; frames rejected before stay rejected');

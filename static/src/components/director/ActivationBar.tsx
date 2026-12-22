@@ -19,11 +19,11 @@ export default function ActivationBar({ projectId, drafts, canWrite, open, onOpe
   /** Close the dialog on the Framing tab, for a plan that needs a framing first. */
   onFraming?: () => void;
 }) {
-  const { last, notSynced, notSent, unsent } = useActivationState(projectId);
+  const { notSynced, notSent, unsent } = useActivationState(projectId);
   const { activate, send } = useActivationBar(projectId, canWrite, drafts.unsaved.length);
   const sendAgain = useSendAgain(projectId);
   return <>
-    {(activate || send) && <div className="draft-bar is-due" role="region" aria-label="Needs activating">
+    {(activate || send) && <div className="draft-bar is-due" role="region" aria-label="Activation needed">
       <p className="draft-bar-message">{activate ? notSynced : notSent}</p>
       <div className="draft-bar-actions">
         {send && <button type="button" className={activate ? undefined : 'is-primary'} disabled={sendAgain.isPending}
@@ -31,7 +31,7 @@ export default function ActivationBar({ projectId, drafts, canWrite, open, onOpe
           <RefreshCw size={16} />{sendAgain.isPending ? 'Sending…' : sendLabel(unsent)}
         </button>}
         {/* The summary's button hides while the bar is up, so the bar opens the dialog either way. */}
-        <button type="button" className={activate ? 'is-primary' : undefined} onClick={onOpen}><Send size={16} />{activate && last.data ? 'Activate again…' : 'Activate…'}</button>
+        <button type="button" className={activate ? 'is-primary' : undefined} onClick={onOpen}><Send size={16} />Preview activation…</button>
       </div>
     </div>}
     <Dialog open={open} title="Activate on the rigs" onClose={onClose} className="activation-dialog">

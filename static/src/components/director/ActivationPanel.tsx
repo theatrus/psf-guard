@@ -341,7 +341,7 @@ export default function ActivationPanel({ projectId, onReport, shownElsewhere, o
   useEffect(() => {
     if (report?.applied && (!document.activeElement || document.activeElement === document.body)) outcome.current?.focus();
   }, [report]);
-  // Save and activate… goes with the note it sits in; the status line, which
+  // Save and preview… goes with the note it sits in; the status line, which
   // says the preview is on its way, takes focus so it stays in the dialog.
   const statusLine = useRef<HTMLParagraphElement>(null);
   const wasUnsaved = useRef(unsavedPlan);
@@ -393,9 +393,9 @@ export default function ActivationPanel({ projectId, onReport, shownElsewhere, o
       : <p className="director-muted">Activated</p>)}
     {!last.data && last.isSuccess && !notReady && <p className="director-muted">{matches ? 'Activated' : notSynced}</p>}
     {canWrite && unsavedPlan && <div className="activation-unsaved" role="note" aria-label="Unsaved changes">
-      <p>Unsaved changes in {unsavedLabels.join(', ')}. Save them before activating.</p>
+      <p>Unsaved changes in {unsavedLabels.join(', ')}. Save to preview the changes on each rig.</p>
       <div className="director-actions">
-        <button type="button" disabled={writing} onClick={() => run(() => save.mutate())}><Save size={16} />{save.isPending ? 'Saving…' : 'Save and activate…'}</button>
+        <button type="button" disabled={writing} onClick={() => run(() => save.mutate())}><Save size={16} />{save.isPending ? 'Saving…' : 'Save and preview…'}</button>
       </div>
     </div>}
     <div className="activation-status">

@@ -373,13 +373,13 @@ describe('Activation panel', () => {
     const savePlan = vi.fn(async () => true);
     const view = mount(true, { unsavedPlan: true, savePlan });
     const note = await screen.findByRole('note', { name: 'Unsaved changes' });
-    expect(note).toHaveTextContent('Unsaved changes in Plan. Save them before activating.');
+    expect(note).toHaveTextContent('Unsaved changes in Plan. Save to preview the changes on each rig.');
     // No preview of a plan about to change, and nothing to activate.
     await new Promise(resolve => setTimeout(resolve, 400));
     expect(previewCount()).toBe(0);
     expect(savePlan).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
-    fireEvent.click(within(note).getByRole('button', { name: 'Save and activate…' }));
+    fireEvent.click(within(note).getByRole('button', { name: 'Save and preview…' }));
     await waitFor(() => expect(savePlan).toHaveBeenCalledTimes(1));
     expect(previewCount()).toBe(0);
     // Saved: the page's draft clears, and the preview follows by itself.
@@ -392,7 +392,7 @@ describe('Activation panel', () => {
   it('does not preview a plan that could not be saved', async () => {
     const { previewCount } = fixture();
     mount(true, { unsavedPlan: true, savePlan: async () => false });
-    fireEvent.click(await screen.findByRole('button', { name: 'Save and activate…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save and preview…' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('was not saved');
     expect(previewCount()).toBe(0);
   });
@@ -507,11 +507,11 @@ describe('Activation panel', () => {
     ])));
   });
 
-  it('keeps focus in the dialog once Save and activate… has saved', async () => {
+  it('keeps focus in the dialog once Save and preview… has saved', async () => {
     fixture();
     const savePlan = vi.fn(async () => true);
     const view = mount(true, { unsavedPlan: true, savePlan });
-    const save = await screen.findByRole('button', { name: 'Save and activate…' });
+    const save = await screen.findByRole('button', { name: 'Save and preview…' });
     save.focus();
     fireEvent.click(save);
     await waitFor(() => expect(savePlan).toHaveBeenCalledTimes(1));

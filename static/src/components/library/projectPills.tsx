@@ -33,7 +33,6 @@ export function StateControl({ state, name, dbName, editable, pending = null, on
     if (pending !== null || next === state) return;
     if (window.confirm(`Set ${name} to ${stateLabel(next)} in ${dbName}? Target Scheduler uses this state the next time it selects a target.`)) onChange(next);
   };
-  // The pill draws the caret, inside its rounded edge.
   return <span className={`library-pill library-pill-state library-pill-select is-state-${shown}`}>
     <select value={shown} aria-label={`State of ${name} in ${dbName}`} disabled={pending !== null}
       title="Target Scheduler project state in this database" onChange={event => choose(Number(event.target.value))}>
@@ -46,7 +45,7 @@ export function StateControl({ state, name, dbName, editable, pending = null, on
  *  is met; the image count when there is no goal. */
 export function ProgressPill({ accepted, desired, totalImages, title }: { accepted: number; desired: number; totalImages: number; title?: string }) {
   const done = percentDone(accepted, desired);
-  if (desired <= 0) return <span className="library-pill library-pill-progress is-open" title={title ?? 'No desired frame count in Target Scheduler'}>{totalImages} images</span>;
+  if (desired <= 0) return <span className="library-pill library-pill-progress is-open" title={title ?? 'No desired frame count in Target Scheduler'}>{totalImages} {totalImages === 1 ? 'image' : 'images'}</span>;
   const finished = accepted >= desired;
   return <span className={`library-pill library-pill-progress${finished ? ' is-done' : ''}`} title={title ?? `${accepted} of ${desired} desired frames accepted`}>
     <span className="library-pill-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, done ?? 0)}%` }} /></span>

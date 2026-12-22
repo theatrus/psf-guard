@@ -36,7 +36,7 @@ statement scans them once.
 
 ## Deleting a plan
 
-Under **Plans with nothing captured yet**, each plan has a delete button
+Under **Plans without frames**, each plan has a delete button
 beside **Rename**, for editors on a server with database management. The
 dialog lists the plan's project in each database it links, with its
 targets and exposure plans. **Delete plan** deletes each project as the
@@ -104,8 +104,7 @@ These were settled with the owner on 2026-10-22.
   calibrated copies PSF Guard made of them.
 - **The plan drops the rig.** A plan that linked the project keeps its
   framing and its other databases, and drops the work it planned for this
-  rig. A plan with no database left moves to Plans with nothing captured
-  yet, where it can be deleted.
+  rig. A plan with no database left moves to Plans without frames, where it can be deleted.
 
 ## What goes
 

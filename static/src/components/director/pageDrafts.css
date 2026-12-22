@@ -59,27 +59,19 @@
   border: 1px solid var(--color-warning-light);
 }
 
-/* What changed sits on the same line, cut short; the full list is in its
-   title. */
+.draft-review { min-width: 0; }
+.draft-review summary { cursor: pointer; line-height: 18px; padding: 5px 0; }
+.draft-review[open] { flex-basis: 100%; }
 .draft-bar-changes {
-  display: flex;
-  flex: 1 1 12rem;
-  gap: 12px;
-  min-width: 0;
-  margin: 0;
+  margin: 4px 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  max-height: 25vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
   color: var(--color-text-secondary);
-  overflow: hidden;
-  white-space: nowrap;
 }
-
-.draft-bar-changes li {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.draft-bar-changes li + li { margin-top: 4px; }
 
 .draft-bar.is-due {
   border-color: var(--color-primary);
@@ -87,9 +79,4 @@
 
 .activation-dialog {
   width: min(56rem, calc(100vw - 2rem));
-}
-
-/* On a phone the changes take a line of their own. */
-@media (max-width: 700px) {
-  .draft-bar-changes { flex-basis: 100%; order: 3; }
 }

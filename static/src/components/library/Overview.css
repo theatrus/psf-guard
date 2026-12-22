@@ -209,15 +209,23 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px 24px;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 
 .projects-toolbar-heading {
-  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-size: 0.82rem;
+}
+
+.projects-toolbar-heading h2 {
+  font-size: 1.5rem;
 }
 
 .projects-toolbar p {
-  margin: 4px 0 0;
+  margin: 0;
   color: var(--color-text-muted);
   font-size: 0.82rem;
 }
@@ -247,7 +255,8 @@
 
 .projects-toolbar-view {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
@@ -264,6 +273,23 @@
 .projects-toolbar .toolbar-search {
   flex: 1 1 10rem;
   min-width: 10rem;
+}
+
+/* When the controls have their own row, share the heading line with
+   the jump to plans that have no captures yet. */
+@media (max-width: 1320px) {
+  .projects-toolbar-heading {
+    flex: 1 1 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+  }
+
+  .projects-toolbar-heading .library-link-button {
+    margin-left: auto;
+    text-align: left;
+  }
 }
 
 .project-activity-group + .project-activity-group {
@@ -415,6 +441,23 @@
   content: '· ';
 }
 
+/* Reserve enough space to identify the project before fitting badges.
+   Wrap individual badges below the name when they would crowd it out. */
+.library-cell-name {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+
+.overview .library-cell-name > .library-name,
+.overview .library-cell-name > .library-family-name {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.library-cell-name > :not(.library-name):not(.library-family-name) {
+  flex: none;
+}
+
 /* Library columns. One grid on .library-groups gives every pill kind its own
    track; groups, lists, families, family heads and rows pass the tracks down
    through subgrid, so a pill sits at the same x on every row of the list.
@@ -424,10 +467,10 @@
    headings span every track.
 
    Widths, widest first:
-   - above 1366px, one line with every column;
-   - 1181-1366px, one line; the dates show the age and keep the range in
+   - above 1599px, one line with every column;
+   - 1280-1599px, one line; the dates show the age and keep the range in
      their tooltip;
-   - 861-1180px, two lines: the name with the view links and plan, then
+   - 861-1279px, two lines: the name with the view links and plan, then
      the pills;
    - 761-860px, three lines: the name, then database, state, progress and
      grades, then dates, calibration and the view links;
@@ -515,18 +558,6 @@
       grid-column: 1 / -1;
     }
 
-    /* The name takes the flexible track and ends in an ellipsis; its badges
-       follow it inside the cell. */
-    .overview .library-cell-name > .library-name,
-    .overview .library-cell-name > .library-family-name {
-      flex: 1 1 auto;
-      min-width: 0;
-    }
-
-    .library-cell-name > :not(.library-name):not(.library-family-name) {
-      flex: none;
-    }
-
     /* Pills fill their column, so each kind reads as one even block. The
        state and calibration pills keep their own size. */
     .library-cell-db > .library-pill,
@@ -548,7 +579,7 @@
 
   /* Short of the full width the dates keep the age; the range stays in the
      tooltip. A project with no dates keeps its "No dates". */
-  @media (min-width: 761px) and (max-width: 1366px) {
+  @media (min-width: 761px) and (max-width: 1599px) {
     .overview .library-groups .library-dates-range:not(:last-child) {
       display: none;
     }
@@ -565,7 +596,7 @@
   /* Two lines: the name, view links and plan, then the pills below. The
      links sit over the dates and calibration tracks, which take the spare
      width. */
-  @media (min-width: 861px) and (max-width: 1180px) {
+  @media (min-width: 861px) and (max-width: 1279px) {
     .overview .library-groups {
       grid-template-columns:
         [fold] auto
@@ -666,16 +697,6 @@
   .library-cell-dates { grid-area: 4 / 1 / auto / -1; justify-self: start; }
   .library-cell-grades { grid-area: 5 / 1 / auto / -1; justify-self: start; }
   .library-cell-views { grid-area: 5 / 1 / auto / -1; justify-self: end; gap: 2px; }
-
-  .overview .library-cell-name > .library-name,
-  .overview .library-cell-name > .library-family-name {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .library-cell-name > :not(.library-name):not(.library-family-name) {
-    flex: none;
-  }
 
   /* A line of its own has room for the age beside the range. */
   .overview .library-groups .library-pill-dates small {
@@ -1120,7 +1141,9 @@
   .overview {
     padding: 15px 0;
   }
+}
 
+@media (max-width: 960px) {
   .overview-summary {
     grid-template-columns: auto 1fr;
     gap: 12px 18px;
@@ -1204,6 +1227,14 @@
     flex-direction: column;
   }
 
+  .projects-toolbar-heading {
+    flex: none;
+  }
+
+  .projects-toolbar-heading .library-link-button {
+    margin-left: 0;
+  }
+
   .projects-toolbar-controls,
   .projects-toolbar-filters {
     flex: none;
@@ -1232,6 +1263,10 @@
   .overview {
     padding: 10px 0;
   }
+
+  /* Keep view links clear of four-digit counts and leave room for the state. */
+  .library-cell-views { grid-row: 6; }
+  .library-cell-db { max-width: calc(100% - 7.5rem); }
 
   .summary-metrics {
     grid-template-columns: repeat(2, 1fr);

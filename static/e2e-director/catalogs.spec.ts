@@ -47,7 +47,7 @@ test('every database project is a plan, shared GUIDs make one plan across rigs, 
     await expect(andromeda.getByText('Planned', { exact: true })).toBeVisible();
     await expect(andromeda.locator('[data-project-key]')).toHaveCount(2);
     // A plan with nothing captured yet has no Library row; it waits in the plans section.
-    await expect(page.getByRole('region', { name: 'Plans with nothing captured yet' }).getByTestId('plan-row').filter({ hasText: 'Andromeda older setup' })).toHaveCount(1);
+    await expect(page.getByRole('region', { name: 'Plans without frames' }).getByTestId('plan-row').filter({ hasText: 'Andromeda older setup' })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'New rig' })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('library-plans-desktop.png'), fullPage: true });
     const mappings = await Promise.all(slugs.map(async slug => (await (await request.get(`/api/director/v1/catalogs/${slug}/mappings`)).json()).data));
@@ -107,10 +107,23 @@ test('every database project is a plan, shared GUIDs make one plan across rigs, 
     // Target Scheduler settings and targets.
     await tab('Rigs').click();
     const rigs = page.getByRole('region', { name: 'Rigs' });
-    await expect(rigs.getByRole('group', { name: 'C925 data' })).toContainText('project');
-    await expect(rigs.getByRole('group', { name: 'Redcat data' })).toContainText('project');
+    // A shared project name is already in the heading. Both rigs still
+    // expose their own settings, without opening any forms yet.
+    for (const name of ['C925 data', 'Redcat data']) {
+      const rig = rigs.getByRole('group', { name });
+      await expect(rig.getByRole('button', { name: 'Target Scheduler settings' })).toHaveAttribute('aria-expanded', 'false');
+      await expect(rig.locator('.plan-rig-head')).not.toContainText('Andromeda exposures');
+    }
+    await rigs.getByRole('button', { name: 'Target Scheduler settings' }).first().click();
     await expect(page.getByLabel('RA (decimal hours)').first()).toHaveValue('0.712313');
     await expect(page.getByLabel('Ha desired count').first()).toHaveValue('40');
+    const rigSettings = rigs.getByRole('button', { name: 'Target Scheduler settings' }).first();
+    const description = rigs.getByLabel('Description').first();
+    await description.fill('Draft description');
+    await rigSettings.click();
+    await expect(description).toBeHidden();
+    await rigSettings.click();
+    await expect(description).toHaveValue('Draft description');
     await tab('Exposures').click();
     await expect(page.getByRole('region', { name: 'Acquisition plan' })).toBeVisible();
     // The plan's own scheduling limit, on the Rigs tab, saved from the bar and shown per rig.
@@ -120,6 +133,7 @@ test('every database project is a plan, shared GUIDs make one plan across rigs, 
     await expect(tab('Rigs')).toContainText('●');
     await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save changes' }).click();
     await expect(limits.getByRole('row', { name: /^Minimum altitude/ })).toContainText('30°from this plan');
+    await limits.locator('summary').filter({ hasText: 'Timing and transit' }).click();
     const beforeTransit = limits.getByRole('spinbutton', { name: 'Avoid before transit' });
     const afterTransit = limits.getByRole('spinbutton', { name: 'Avoid after transit' });
     await expect(beforeTransit).toHaveAttribute('placeholder', 'Director session');
@@ -148,8 +162,8 @@ test('every database project is a plan, shared GUIDs make one plan across rigs, 
     await expect(page.getByRole('tab', { name: /^Activate/ })).toHaveCount(0);
     await expect(page.getByTestId('summary-activation')).toHaveText("Can't activate yet");
     await expect(page.getByTestId('summary-not-ready')).toHaveText('Choose a panel rig or enter a panel size in Framing first.');
-    await expect(page.getByRole('button', { name: /^Activate/ })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Needs activating' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Preview activation/ })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Activation needed' })).toHaveCount(0);
     await tab('Priority and defaults').click();
     const preferences = page.getByRole('region', { name: 'Project priority' });
     await preferences.getByRole('button', { name: 'Move Andromeda older setup up' }).click();
@@ -189,6 +203,7 @@ test('every database project is a plan, shared GUIDs make one plan across rigs, 
     await expect(page.getByRole('heading', { name: 'Andromeda exposures' })).toBeVisible();
     // The database the card came from leads the Rigs tab.
     await tab('Rigs').click();
+    await rigs.getByRole('button', { name: 'Target Scheduler settings' }).first().click();
     await expect(page.getByLabel('RA (decimal hours)').first()).toHaveValue('0.712313');
     // The workspace's address is the Target Scheduler GUID both rigs share.
     expect(new URL(page.url().split('#')[1], 'http://test').searchParams.get('plan')).toBe(shared.toLowerCase());

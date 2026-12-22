@@ -64,7 +64,7 @@ export default function RigTargetSelect() {
   // Nothing to choose reads as a label, not a control: a caption over the
   // value, in the muted inset the scope uses for facts.
   if (members.length === 0) {
-    return <span className="rig-target-fixed is-empty" aria-label="Rig: none in scope"><small>Rig</small><span>None in scope</span></span>;
+    return <span className="rig-target-fixed is-empty" aria-label="Rig: none selected"><small>Rig</small><span>None selected</span></span>;
   }
   const single = members.length === 1;
   const lone = single ? targetsOf(members[0]) : [];
@@ -149,9 +149,9 @@ function CalibrationRigSelect({ members, databases, dbId, projectId, onChoose }:
 }) {
   if (members.length < 2) {
     const name = members[0]?.db_name ?? databases.find(entry => entry.id === dbId)?.name;
-    return <span className={`rig-target-fixed${name ? '' : ' is-empty'}`} aria-label={`Rig: ${name ?? 'none in scope'}`}
+    return <span className={`rig-target-fixed${name ? '' : ' is-empty'}`} aria-label={`Rig: ${name ?? 'none selected'}`}
       data-testid="calibration-rig" title="Calibration shows one rig's library; a project chip on the page narrows it">
-      <small>Rig</small><span>{name ?? 'None in scope'}</span>
+      <small>Rig</small><span>{name ?? 'None selected'}</span>
     </span>;
   }
   const key = (member: Member) => `${member.db_id}:${member.id}`;

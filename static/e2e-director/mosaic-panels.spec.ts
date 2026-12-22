@@ -101,7 +101,7 @@ test('a shot target stays put while panels are added round it, and activates as 
     const saveBar = page.getByRole('region', { name: 'Unsaved changes' });
     await saveBar.getByRole('button', { name: 'Save changes' }).click();
     await expect(saveBar).toContainText('All changes saved');
-    await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: /^Activate/ }).click();
+    await page.getByRole('region', { name: 'Activation needed' }).getByRole('button', { name: /^Preview activation/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Activate on the rigs' });
     // The preview appears without a click.
     await expect(dialog.getByLabel('Askar data activation')).toContainText('Heart Nebula p2');
@@ -171,7 +171,7 @@ test('panels are named by a pattern and by hand, and activation gives the names 
   try {
     await page.goto('/#/?db=parked');
     // Nothing is shot yet, so the plan is listed among the plans, not the Library's projects.
-    const plans = page.getByRole('region', { name: 'Plans with nothing captured yet' });
+    const plans = page.getByRole('region', { name: 'Plans without frames' });
     await expect(plans.getByTestId('plan-row').filter({ hasText: 'Lantern Field' })).toHaveCount(1);
     const view = await rigProfile(request, slug);
     const optics = { sensor_width_px: 6248, sensor_height_px: 4176, pixel_size_um: 3.76, focal_length_mm: 749, aperture_mm: 107, rotation: { mode: 'manual', angle_degrees: 0 } };
@@ -215,7 +215,7 @@ test('panels are named by a pattern and by hand, and activation gives the names 
     const saveBar = page.getByRole('region', { name: 'Unsaved changes' });
     await saveBar.getByRole('button', { name: 'Save changes' }).click();
     await expect(saveBar).toContainText('All changes saved');
-    await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: /^Activate/ }).click();
+    await page.getByRole('region', { name: 'Activation needed' }).getByRole('button', { name: /^Preview activation/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Activate on the rigs' });
     const preview = dialog.getByLabel('Ridge data activation');
     // The target that was there is the first panel's, and takes its name.
@@ -235,7 +235,7 @@ test('panels are named by a pattern and by hand, and activation gives the names 
     await first.press('Enter');
     await saveBar.getByRole('button', { name: 'Save changes' }).click();
     await expect(saveBar).toContainText('All changes saved');
-    await page.getByRole('region', { name: 'Needs activating' }).getByRole('button', { name: /^Activate/ }).click();
+    await page.getByRole('region', { name: 'Activation needed' }).getByRole('button', { name: /^Preview activation/ }).click();
     await expect(preview).toContainText('renamed from Lantern Field Panel 1');
     await expect(dialog.getByRole('status')).toHaveText('Preview ready');
     await dialog.getByRole('button', { name: 'Activate', exact: true }).click();
@@ -269,14 +269,14 @@ test('a plan made from a Target Scheduler mosaic calls its panels what the targe
   expect((await request.post('/api/databases', { data: { name: 'Quarry data', slug, db_path: dbPath, image_dirs: [root] } })).ok()).toBeTruthy();
   try {
     await page.goto('/#/?db=parked');
-    const plans = page.getByRole('region', { name: 'Plans with nothing captured yet' });
+    const plans = page.getByRole('region', { name: 'Plans without frames' });
     await expect(plans.getByTestId('plan-row').filter({ hasText: 'Quarry Field' })).toHaveCount(1);
     await plans.getByRole('link', { name: 'Open Quarry Field' }).click();
     // The panels have the targets' names, and later panels are numbered on.
     await expect(page.getByRole('list', { name: 'Panels' }).getByRole('button')).toHaveText([/^Panel 1/, /^Panel 2/]);
     await expect(page.getByRole('combobox', { name: 'Panel names' })).toHaveValue('number');
     // The plan matches Target Scheduler, so there is nothing to activate.
-    await expect(page.getByRole('region', { name: 'Needs activating' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Activation needed' })).toHaveCount(0);
     // The Library reads the same names for its mosaic views.
     const mosaic = (await (await request.get(`/api/db/${slug}/projects/1/mosaic`)).json()).data.mosaic;
     expect(mosaic.panels.map((entry: { panel_id: string; panel_name?: string }) => [entry.panel_id, entry.panel_name])).toEqual([['r1c1', 'Panel 1'], ['r1c2', 'Panel 2']]);

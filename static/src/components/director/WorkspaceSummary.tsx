@@ -1,12 +1,13 @@
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Check, Send, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Send, TriangleAlert } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { useDirectorStatus } from '../../hooks/useDirectorStatus';
 import type { DirectorObjective, DirectorRigProfileSummary } from '../../api/types';
 import { useActivationState } from './activationState';
 import { formatDec, formatRaHours } from './framingModel';
-import { KNOWN_BANDPASSES } from './planModel';
+import { KNOWN_BANDPASSES, objectiveName } from './planModel';
 import { retryWhenBusy } from './retry';
 
 /** What a rig still lacks for planning: the parts of its profile the
@@ -22,16 +23,32 @@ function rigGaps(rig: DirectorRigProfileSummary | undefined): string[] {
 
 const bandpassName = (id: string) => KNOWN_BANDPASSES.find(entry => entry.id === id)?.name ?? id;
 
-function goalText(objective: DirectorObjective): string {
-  const { kind, value } = objective.goal;
-  return `${bandpassName(objective.bandpass_id)} · ${kind === 'frames' ? `${value} frames per rig` : `${value} h`}`;
+// A count applies to each listed band, never to the group as a whole.
+function groupedGoals(objectives: DirectorObjective[]) {
+  const groups = new Map<string, { bands: string[]; unit: string }>();
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const { bandpass_id } of objectives) {
+    if (seen.has(bandpass_id)) repeated.add(bandpass_id);
+    seen.add(bandpass_id);
+  }
+  for (const objective of objectives) {
+    const { goal, bandpass_id } = objective;
+    const amount = goal.kind === 'frames' ? `${goal.value} ${goal.value === 1 ? 'frame' : 'frames'}` : `${goal.value} h`;
+    const group = groups.get(amount) ?? { bands: [], unit: goal.kind === 'frames' ? ' per rig' : '' };
+    group.bands.push(repeated.has(bandpass_id) ? objectiveName(objective) : bandpassName(bandpass_id));
+    groups.set(amount, group);
+  }
+  return Array.from(groups, ([amount, { bands, unit }]) =>
+    <span key={amount} className="workspace-pill">{bands.join(', ')} · {amount}{bands.length > 1 && ' each'}{unit}</span>);
 }
 
 /** The workspace's summary, once at the top of every tab: the project,
  *  where it points, what it asks for, each rig and whether it is ready, and
  *  whether the rig databases have what is saved. Each fact lives here so
  *  the tabs need not repeat it. */
-export default function WorkspaceSummary({ projectId, projectName, back, rigs, onActivation, hideActivation = false }: {
+export default function WorkspaceSummary({ projectId, projectName, back, rigs, onActivation, hideActivation = false, children }: {
+  children?: React.ReactNode;
   projectId: string;
   projectName: string;
   /** The Library address to go back to. */
@@ -48,6 +65,10 @@ export default function WorkspaceSummary({ projectId, projectName, back, rigs, o
   const { last, savedPlan, savedFraming, behind, notSynced, unsent, matches, checking, unchecked, notReady } = useActivationState(projectId);
   const status = useDirectorStatus();
   const profiles = useQuery({ queryKey: ['directorRigProfiles'], queryFn: apiClient.getDirectorRigProfiles, retry: retryWhenBusy, retryDelay: 700, refetchOnWindowFocus: false });
+  const [expanded, setExpanded] = useState(false);
+  const detailId = useId();
+  const rigDetails = rigs.map(rig => ({ ...rig, gaps: profiles.data ? rigGaps(profiles.data.find(entry => entry.rig.id === rig.id)) : [] }));
+  const missing = rigDetails.filter(rig => rig.gaps.length > 0).length;
   const framing = savedFraming.data?.draft;
   const objectives = savedPlan.data?.plan?.objectives ?? [];
   // Rows that already match count as activated, recorded or not. Not "Active":
@@ -64,15 +85,21 @@ export default function WorkspaceSummary({ projectId, projectName, back, rigs, o
     : notReady ? { tone: 'behind', text: "Can't activate yet", title: notReady }
     : matches && unsent.length === 0 ? synced
     : last.data
-      ? behind.length > 0 || unsent.length > 0 ? { tone: 'behind', text: 'Needs activating', title: notSynced }
+      ? behind.length > 0 || unsent.length > 0 ? { tone: 'behind', text: 'Activation needed', title: notSynced }
         : unchecked ? { tone: 'behind', ...unchecked }
         : synced
-      : last.isSuccess ? { tone: 'behind', text: 'Needs activating', title: notSynced } : null;
+      : last.isSuccess ? { tone: 'behind', text: 'Activation needed', title: notSynced } : null;
   return <div className="workspace-summary" aria-label="Plan summary" role="region">
     <div className="workspace-summary-head">
       <Link className="workspace-pill workspace-back" to={`/?${back}`}><ArrowLeft size={14} />Library</Link>
-      <h2 className="workspace-summary-name">{projectName}</h2>
+      <h2 className="workspace-summary-name" title={projectName}>{projectName}</h2>
       {status.data && !status.data.database_management && <span className="workspace-pill" title="This server does not write to rig databases" data-testid="summary-drafts-only">Drafts only</span>}
+      <button type="button" className="workspace-details" aria-controls={detailId} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        Details
+        {missing > 0 && <span><TriangleAlert size={13} aria-hidden="true" />{missing}<span className="workspace-tab-edited-text">{missing === 1 ? ' rig needs setup' : ' rigs need setup'}</span></span>}
+        <ChevronDown size={14} />
+      </button>
+      {children}
       {/* Where the plan stands is a pill; the action beside it is a button. */}
       {activation && !hideActivation && <span className="workspace-activation">
         <span className={`workspace-pill${activation.tone ? ` is-${activation.tone}` : ''}`} data-testid="summary-activation" title={activation.title}>
@@ -82,25 +109,25 @@ export default function WorkspaceSummary({ projectId, projectName, back, rigs, o
         </span>
         {notReady
           ? <span className="workspace-activation-reason" data-testid="summary-not-ready">{notReady}</span>
-          : onActivation && <button type="button" className="workspace-activate" title="Preview an activation" onClick={onActivation}><Send size={14} aria-hidden="true" />Activate…</button>}
+          : onActivation && <button type="button" className="workspace-activate" title="Review changes before applying them to the rigs" onClick={onActivation}><Send size={14} aria-hidden="true" />Preview activation…</button>}
       </span>}
     </div>
-    <div className="workspace-summary-line">
+    <div id={detailId} className={`workspace-summary-line${expanded ? ' is-expanded' : ''}`}>
       {framing
-        ? <span className="workspace-pill is-strong" data-testid="summary-target">{framing.target_name} <small>{formatRaHours(framing.center.ra_degrees)} {formatDec(framing.center.dec_degrees)}</small></span>
+        ? <span className="workspace-pill is-strong" data-testid="summary-target">{framing.target_name !== projectName && framing.target_name} <small>{formatRaHours(framing.center.ra_degrees)} {formatDec(framing.center.dec_degrees)}</small></span>
         : savedFraming.isSuccess && <span className="workspace-pill">No framing saved yet</span>}
       {objectives.length > 0
-        ? <span className="workspace-pills" data-testid="summary-goals">{objectives.map(objective => <span key={objective.id} className="workspace-pill">{goalText(objective)}</span>)}</span>
+        ? <span className="workspace-pills" data-testid="summary-goals">{groupedGoals(objectives)}</span>
         : savedPlan.isSuccess && <span className="workspace-pill">No objectives yet</span>}
-      {rigs.map(rig => {
-        const gaps = profiles.data ? rigGaps(profiles.data.find(entry => entry.rig.id === rig.id)) : [];
+      {rigDetails.map(rig => {
+        const { gaps } = rig;
         return <span key={rig.id} className={`workspace-pill workspace-rig${gaps.length ? ' is-missing' : ' is-ok'}`}
           title={gaps.length ? `${rig.name}: ${gaps.join(', ')}. Open the database under Settings → Databases & rigs → Overview, then choose Rig setup.` : `${rig.name} is set up`}>
           {gaps.length ? <TriangleAlert size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
           {rig.name}{gaps.length > 0 && <small> · {gaps.join(', ')}</small>}{rig.off && <small> · off</small>}
         </span>;
       })}
-      {rigs.length === 0 && <span className="workspace-pill">No rig in this plan yet</span>}
+      {rigs.length === 0 && <span className="workspace-pill">No rigs assigned</span>}
     </div>
   </div>;
 }

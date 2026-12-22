@@ -1,39 +1,49 @@
-/* The shared exposure template library: one editable row per template. */
 .template-library .director-toolbar { flex-wrap: wrap; }
-.template-copy { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); }
+.template-copy { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); max-width: 100%; }
+.template-copy select { min-width: 0; }
 .template-copy-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
-.template-copy-list button { min-height: 30px; padding: 4px 10px; font-size: 13px; }
+.template-copy-list button { min-height: 30px; padding: 4px 10px; font-size: 13px; overflow-wrap: anywhere; }
 .template-copy-list small { color: var(--color-text-secondary); }
-.template-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.template-table th { text-align: left; font-weight: 500; color: var(--color-text-secondary); padding: 4px 6px; white-space: nowrap; }
-.template-table td { padding: 3px 6px; border-top: 1px solid var(--color-border-secondary); vertical-align: middle; }
-.template-table input { width: 100%; min-width: 4.5rem; box-sizing: border-box; background: var(--color-input-bg); color: var(--color-input-text); border: 1px solid var(--color-input-border); border-radius: 4px; padding: 5px 7px; font: inherit; }
-.template-table input[type='number'] { min-width: 4rem; }
-.template-table td:first-child input { min-width: 9rem; }
-/* Short numbers, and a heading that may wrap, so the row's buttons stay in view. */
-.template-table th.template-wrap { white-space: normal; }
-.template-table td.template-narrow input { min-width: 3.5rem; }
-.template-table tr.is-dirty td { background: color-mix(in srgb, var(--color-primary) 6%, transparent); }
-.template-table .plan-goal { display: inline-flex; align-items: center; gap: 4px; }
-.template-actions { white-space: nowrap; }
-.template-actions button { min-height: 30px; padding: 4px 8px; margin-right: 4px; }
-.template-moon { border: 0; margin: 8px 0; padding: 8px 0; width: min(880px, calc(100vw - 112px)); max-width: 100%; min-width: 0; box-sizing: border-box; position: sticky; left: 0; }
-.template-moon legend { font-weight: 600; }
+.template-list { list-style: none; margin: 12px 0; padding: 0; container-type: inline-size; }
+.template-row { border-top: 1px solid var(--color-border-secondary); padding: 0 12px; font-size: 14px; overflow-wrap: anywhere; }
+.template-row:last-child { border-bottom: 1px solid var(--color-border-secondary); }
+.template-row:has([aria-expanded='true']) { background: var(--color-bg-secondary); padding-bottom: 14px; }
+.template-row.is-dirty { box-shadow: inset 3px 0 var(--state-set-border); }
+.template-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr) 23rem; gap: 12px; align-items: center; padding: 12px 0; font-variant-numeric: tabular-nums; }
+.template-summary small, .template-hint { display: block; margin: 4px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.template-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: center; gap: 6px; }
+.template-library .template-actions button { padding: 6px 9px; font-size: 13px; min-height: 34px; }
+.template-actions button[aria-expanded='true'] { color: var(--state-on-fg); background: var(--state-on-bg); border-color: var(--state-on-border); }
+.template-actions button[aria-expanded='true'] .template-chevron { transform: rotate(180deg); }
+.template-row .template-fields, .template-row .template-moon {
+  min-width: 0; margin: 10px 0 0; border: 0; padding: 0; font-size: 13px;
+}
+.template-fields, .template-moon-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 10px 16px; }
+.template-moon-fields { grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr)); }
+.template-row legend { font-size: 14px; font-weight: 600; margin: 0 0 8px; padding: 0; }
+.template-row .template-fields label, .template-row .template-moon-fields label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin: 0; color: var(--color-text-secondary); }
 .template-moon > label { display: inline-flex; align-items: center; gap: 6px; margin: 0 20px 12px 0; }
-.template-table .template-moon input[type='checkbox'] { width: auto; min-width: 0; }
-.template-moon-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 20px; }
-.template-moon-fields label { display: flex; flex-direction: column; gap: 6px; }
-.template-moon-fields span { display: flex; align-items: center; gap: 6px; color: var(--color-text-secondary); }
-.template-table .template-moon-fields input { width: 100px; min-width: 0; }
-/* A rig's Target Scheduler templates: narrower names, so Save stays in view. */
-.rig-templates .template-table td:first-child input { min-width: 6.5rem; }
-.rig-templates .template-table th, .rig-templates .template-table td { padding-left: 4px; padding-right: 4px; }
-.rig-templates .template-table td:first-child small { display: block; margin-top: 2px; }
-.rig-templates .template-table input[type='number'] { min-width: 4.25rem; }
-.rig-templates .template-table td.rig-template-bin input { min-width: 3rem; }
-.rig-template-details { font-size: 13px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--color-border-secondary); }
-.rig-template-details h5 { margin: 0 0 4px; }
-.rig-template-details .template-moon { width: 100%; position: static; }
-.rig-template-details .template-moon input[type='checkbox'] { width: auto; }
-.rig-template-details .template-moon-fields input { width: 100px; }
-.rig-template-details .template-moon-fields select { width: auto; }
+.template-row .twilight-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.template-moon .template-fields { margin-top: 12px; }
+.template-moon-fields span { display: flex; align-items: center; gap: 8px; }
+.template-row input:not([type='checkbox']), .template-row select {
+  min-width: 0; width: 100%; box-sizing: border-box; height: 36px; font: inherit;
+  background: var(--color-input-bg); color: var(--color-input-text);
+  border: 1px solid var(--color-input-border); border-radius: 4px; padding: 6px 8px;
+}
+.template-row .template-moon-fields input[type='number'] { width: 90px; flex: none; }
+@container (max-width: 880px) {
+  .template-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .template-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@container (max-width: 620px) {
+  .template-fields, .template-row .twilight-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .template-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .template-summary > div:first-child { grid-column: 1 / -1; }
+  .template-row { padding-inline: 8px; }
+}
+.template-row .twilight-fields input[type='number'] { width: 100%; flex: 1; }
+.template-row .template-actions .template-toggle { font-size: 13px; padding-inline: 8px; }
+@container (max-width: 320px) {
+  .template-row .twilight-fields { grid-template-columns: minmax(0, 1fr); }
+}

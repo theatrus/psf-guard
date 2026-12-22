@@ -420,7 +420,7 @@ describe('Framing view', () => {
     const { saves } = fixture(); mount();
     await screen.findByLabelText('Target name');
     fireEvent.change(screen.getByLabelText('Find a target'), { target: { value: 'Nowhere Nebula' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
     expect(await screen.findByText(/No catalog knows/)).toBeInTheDocument();
     expect(screen.getByLabelText('Target name')).toHaveValue('M31');
     fireEvent.change(screen.getByLabelText('Find a target'), { target: { value: 'NGC 7000' } });
@@ -438,7 +438,7 @@ describe('Framing view', () => {
     expect(screen.getByTestId('framing-view-center')).toHaveTextContent('00h 42m 44.3s');
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
     // With nothing saved yet there is no saved framing to go back to.
-    expect(screen.queryByRole('button', { name: 'Back to saved framing' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restore saved framing' })).not.toBeInTheDocument();
   });
 
   it('focuses the object name search for a plan just made, and only then', async () => {
@@ -495,19 +495,19 @@ describe('Framing view', () => {
       layout: gridLayout({ rows: 1, columns: 1, overlap_percent: 20 }), panel_rig_id: rigA.rig.id, panel: { width_degrees: 5.38, height_degrees: 3.6 }, shown_rig_ids: [], survey_id: 'dss2_color', view_fov_degrees: 8, updated_at_ms: 1 };
     fixture(draft); mount();
     expect(await screen.findByLabelText('Target name')).toHaveValue('Heart');
-    expect(screen.getByRole('button', { name: 'Back to saved framing' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Restore saved framing' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Find a target'), { target: { value: 'NGC 7000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
     expect(await screen.findByText('Moved the target to NGC 7000.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Position angle degrees'), { target: { value: '90' } });
-    const back = screen.getByRole('button', { name: 'Back to saved framing' });
+    const back = screen.getByRole('button', { name: 'Restore saved framing' });
     expect(back).toBeEnabled();
     fireEvent.click(back);
-    expect(screen.getByText('Back to saved framing revision 3.')).toBeInTheDocument();
+    expect(screen.getByText('Restored framing revision 3.')).toBeInTheDocument();
     expect(screen.getByLabelText('Target name')).toHaveValue('Heart');
     expect(screen.getByLabelText('Right ascension degrees')).toHaveValue(38.2);
     expect(screen.getByLabelText('Position angle degrees')).toHaveValue(15);
-    expect(screen.getByRole('button', { name: 'Back to saved framing' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Restore saved framing' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 
@@ -734,7 +734,7 @@ describe('Framing view', () => {
     fireEvent.change(screen.getByLabelText('Survey'), { target: { value: 'finkbeiner_halpha' } });
     expect(screen.getByLabelText('Survey')).toHaveValue('finkbeiner_halpha');
     expect(drafts.current!.unsaved).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Back to saved framing' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Restore saved framing' })).toBeDisabled();
     expect(window.localStorage.getItem('psf-guard.framing.survey')).toBe('finkbeiner_halpha');
 
     // Opened again, this plan or another shows the layer this browser picked.
@@ -1006,11 +1006,11 @@ describe('Framing view', () => {
     const box = screen.getByLabelText('Askar 107 outline');
     expect(box).toBeChecked();
     expect(box).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Back to saved framing' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Restore saved framing' })).toBeDisabled();
     // Hidden for the visit, still with nothing to save.
     fireEvent.click(box);
     expect(document.querySelectorAll('.framing-overlay')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Back to saved framing' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Restore saved framing' })).toBeDisabled();
     fireEvent.click(box);
     expect(document.querySelectorAll('.framing-overlay')).toHaveLength(1);
     // Picked to frame the plan, Askar stays outlined: the shot panel is
@@ -1155,7 +1155,7 @@ describe('Framing view', () => {
     fireEvent.click(within(screen.getByRole('group', { name: 'C925 data' })).getByRole('button', { name: 'Frame separately' }));
     fireEvent.change(screen.getByLabelText('C925 data right ascension degrees'), { target: { value: '11.6847' } });
     fireEvent.change(screen.getByLabelText('Find a target'), { target: { value: 'NGC 7000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
     expect(await screen.findByText('Moved the target to NGC 7000.')).toBeInTheDocument();
     // The separate framing keeps its place beside the target, not at M31.
     expect(valueOf('C925 data right ascension degrees')).toBeGreaterThan(314.75);
@@ -1833,7 +1833,7 @@ describe('Mosaic panels', () => {
     expect(screen.getByRole('button', { name: 'Undo panel change' })).toBeDisabled();
   });
 
-  it('starts a fresh panel history after Discard and Back to saved framing', async () => {
+  it('starts a fresh panel history after Discard and Restore saved framing', async () => {
     fixture(placed([{ id: 'r1c1', x: 0, y: 0, locked: false }]));
     const drafts = mountOnPage();
     await waitFor(() => expect(document.querySelectorAll('.framing-panel polygon')).toHaveLength(1));
@@ -1844,7 +1844,7 @@ describe('Mosaic panels', () => {
     await waitFor(() => expect(document.querySelectorAll('.framing-panel polygon')).toHaveLength(1));
     expect(screen.getByRole('button', { name: 'Undo panel change' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: "Add a column on the mosaic's east side" }));
-    fireEvent.click(screen.getByRole('button', { name: 'Back to saved framing' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore saved framing' }));
     expect(document.querySelectorAll('.framing-panel polygon')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Undo panel change' })).toBeDisabled();
   });

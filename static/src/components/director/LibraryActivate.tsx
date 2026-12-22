@@ -12,7 +12,7 @@ import './DirectorPage.css';
 export function NeedsActivationPill({ row }: { row: DirectorPlanRow }) {
   const reason = activationDueText(row);
   if (!reason) return null;
-  return <span className="library-pill library-pill-due" title={reason}>Needs activating</span>;
+  return <span className="library-pill library-pill-due" title={reason}>Activation needed</span>;
 }
 
 type Open = (plan: { id: string; name: string }) => void;
@@ -20,7 +20,7 @@ const ActivationDialog = createContext<Open | null>(null);
 
 /** The Library's activation dialog, one for the page. A row's button opens
  *  it; it stays open after Activate even when the plan, now on its rigs,
- *  leaves a Needs activating list, so the result can be read. */
+ *  leaves the Activation needed list, so the result can be read. */
 export function LibraryActivationHost({ children }: { children: ReactNode }) {
   const [plan, setPlan] = useState<{ id: string; name: string } | null>(null);
   return <ActivationDialog.Provider value={setPlan}>
@@ -51,10 +51,10 @@ export default function ActivateButton({ row, name, variant = 'icon' }: {
   const title = `${reason}. Opens a preview of each rig's changes before anything is written.`;
   const onClick = (event: React.MouseEvent) => { event.stopPropagation(); open({ id: row.project.id, name }); };
   return variant === 'icon'
-    ? <button type="button" className="library-planning library-activate" title={title} aria-label={`Activate the ${name} plan`} onClick={onClick}>
+    ? <button type="button" className="library-planning library-activate" title={title} aria-label={`Preview activation for ${name}`} onClick={onClick}>
         <Send size={14} aria-hidden="true" />
       </button>
-    : <button type="button" className="project-settings-button library-activate" title={title} aria-label={`Activate the ${name} plan`} onClick={onClick}>
-        <Send size={14} aria-hidden="true" />Activate…
+    : <button type="button" className="project-settings-button library-activate" title={title} aria-label={`Preview activation for ${name}`} onClick={onClick}>
+        <Send size={14} aria-hidden="true" />Preview activation…
       </button>;
 }

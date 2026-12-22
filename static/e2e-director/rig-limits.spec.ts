@@ -42,7 +42,9 @@ test("a rig's Target Scheduler limits reach every project in its database on App
     await expect(projects.getByTestId('rig-scheduling-summary')).toHaveText('All 2 projects in Limits rig have these limits.');
 
     await fields.getByRole('spinbutton', { name: 'Minimum altitude' }).fill('25');
+    await fields.locator('summary').filter({ hasText: 'Timing and transit' }).click();
     await fields.getByRole('spinbutton', { name: 'Meridian window' }).fill('20');
+    await fields.locator('summary').filter({ hasText: 'Exposure sequence' }).click();
     await fields.getByRole('combobox', { name: 'Flats handling' }).selectOption({ label: 'Within 1 day' });
     // Unsaved, the list still shows the saved limits.
     await expect(projects.getByTestId('rig-scheduling-summary')).toContainText('The list shows the saved limits.');

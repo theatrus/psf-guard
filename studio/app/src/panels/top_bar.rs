@@ -37,7 +37,7 @@ const BUTTON: f32 = 28.0;
 const ICON: f32 = 18.0;
 /// The window width, in points, below which the bar leaves out the
 /// program's name.
-const NARROW: f32 = 1300.0;
+const NARROW: f32 = 1440.0;
 /// The width of the tool strip.
 pub(super) const STRIP: f32 = 40.0;
 
@@ -200,6 +200,18 @@ fn mode_set() -> gpui::Div {
         .p(px(2.0))
         .rounded_md()
         .bg(rgb(BACKGROUND))
+}
+
+/// Keep the divider and related controls together across line breaks.
+fn bar_group(controls: Vec<AnyElement>) -> AnyElement {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(separator())
+        .children(controls)
+        .into_any_element()
 }
 
 /// A line between two groups of the bar.
@@ -521,7 +533,7 @@ impl Studio {
         }
 
         // History.
-        bar.push(separator().into_any_element());
+        let mut history = Vec::new();
         let (undo_keys, redo_keys) = if cfg!(target_os = "macos") {
             ("Command-Z", "Shift-Command-Z")
         } else {
@@ -551,7 +563,7 @@ impl Studio {
                 Look::Disabled
             };
             let button = icon_button(id, drawing, look, name, what);
-            bar.push(if look == Look::Disabled {
+            history.push(if look == Look::Disabled {
                 button.into_any_element()
             } else {
                 button
@@ -562,25 +574,23 @@ impl Studio {
                     .into_any_element()
             });
         }
+        bar.push(bar_group(history));
 
         // The view: how the canvas is divided, and the view's own stretch.
-        bar.push(separator().into_any_element());
-        bar.push(
-            mode_set()
-                .children(Split::ALL.into_iter().enumerate().map(|(index, split)| {
-                    let (name, what) = layout_words(split);
-                    Self::icon_act(
-                        ("split", index),
-                        layout_icon(split),
-                        Look::Mode(self.split == split),
-                        name,
-                        what,
-                        cx,
-                        move |this| this.set_split(split),
-                    )
-                }))
-                .into_any_element(),
-        );
+        bar.push(bar_group(vec![mode_set()
+            .children(Split::ALL.into_iter().enumerate().map(|(index, split)| {
+                let (name, what) = layout_words(split);
+                Self::icon_act(
+                    ("split", index),
+                    layout_icon(split),
+                    Look::Mode(self.split == split),
+                    name,
+                    what,
+                    cx,
+                    move |this| this.set_split(split),
+                )
+            }))
+            .into_any_element()]));
         // The zoom, as Lightroom's Navigator has it.
         let [fit, fill, hundred] = self.zoom_in_force();
         bar.push(
@@ -693,8 +703,8 @@ impl Studio {
 
         // HDR belongs to the whole picture, so its switch and headroom sit
         // in the bar, wherever the work is.
-        bar.push(separator().into_any_element());
-        bar.push(
+        let mut hdr = Vec::new();
+        hdr.push(
             Self::icon_act(
                 "toolbar-hdr",
                 icons::HDR,
@@ -712,7 +722,7 @@ impl Studio {
         // An HDR picture on a canvas that cannot show it brighter than
         // white: say so beside the switch.
         if let Some(why) = self.hdr_not_shown() {
-            bar.push(
+            hdr.push(
                 div()
                     .id("hdr-not-shown")
                     .flex_none()
@@ -728,7 +738,7 @@ impl Studio {
             );
         }
         if let Some(headroom) = self.document.headroom {
-            bar.push(
+            hdr.push(
                 div()
                     .flex_none()
                     .flex()
@@ -758,10 +768,11 @@ impl Studio {
                     .into_any_element(),
             );
         }
+        bar.push(bar_group(hdr));
 
         // Inspection: what shows over the picture to check it.
-        bar.push(separator().into_any_element());
-        bar.push(
+        let mut inspection = Vec::new();
+        inspection.push(
             Self::icon_act(
                 "show-clipping",
                 icons::CLIPPING,
@@ -781,7 +792,7 @@ impl Studio {
         );
         // What of an HDR picture is brighter than white, beside Clipping.
         if self.document.headroom.is_some() {
-            bar.push(
+            inspection.push(
                 Self::icon_act(
                     "show-hdr-range",
                     icons::HDR_RANGE,
@@ -802,7 +813,7 @@ impl Studio {
         }
         // What the picture's color space or the screen lacks.
         let output = super::color_picker::space_name(self.document.output_space());
-        bar.push(
+        inspection.push(
             Self::icon_act(
                 "show-gamut",
                 icons::GAMUT,
@@ -817,7 +828,7 @@ impl Studio {
             )
             .into_any_element(),
         );
-        bar.push(
+        inspection.push(
             Self::icon_act(
                 "signal-map",
                 icons::SIGNAL_MAP,
@@ -829,7 +840,7 @@ impl Studio {
             )
             .into_any_element(),
         );
-        bar.push(
+        inspection.push(
             Self::icon_act(
                 "loupe",
                 icons::LOUPE,
@@ -843,7 +854,7 @@ impl Studio {
         );
         // The stacks' numbers, beside the loupe that shows them.
         if self.loupe_on {
-            bar.push(
+            inspection.push(
                 Self::icon_act(
                     "loupe-numbers",
                     icons::LOUPE_NUMBERS,
@@ -856,28 +867,27 @@ impl Studio {
                 .into_any_element(),
             );
         }
+        bar.push(bar_group(inspection));
+
         // The video mode covers the canvas and the panels beside it.
         if has_picture {
-            bar.push(separator().into_any_element());
             let open = self.video.open;
-            bar.push(
-                Self::icon_act(
-                    "video-mode",
-                    icons::VIDEO,
-                    Look::Toggle(open),
-                    "Video",
-                    "Make a fly-through video",
-                    cx,
-                    move |this| {
-                        if open {
-                            this.close_video();
-                        } else {
-                            this.open_video();
-                        }
-                    },
-                )
-                .into_any_element(),
-            );
+            bar.push(bar_group(vec![Self::icon_act(
+                "video-mode",
+                icons::VIDEO,
+                Look::Toggle(open),
+                "Video",
+                "Make a fly-through video",
+                cx,
+                move |this| {
+                    if open {
+                        this.close_video();
+                    } else {
+                        this.open_video();
+                    }
+                },
+            )
+            .into_any_element()]));
         }
         bar
     }

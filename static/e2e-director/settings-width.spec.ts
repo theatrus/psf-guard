@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { applyRealSchema } from '../e2e/fixtures/sync';
 import { openSettings } from '../e2e/helpers';
 
-/** Where Settings and the template table sit, and how far each scrolls. */
+/** Where Settings and the template list sit, and how far each scrolls. */
 async function measure(page: Page) {
   return page.evaluate(() => {
     const box = (selector: string) => {
@@ -21,15 +21,13 @@ async function measure(page: Page) {
       page: box('.tauri-settings .settings-setups'),
       body: box('.tauri-settings .modal-body'),
       content: box('.rig-setup-content'),
-      table: box('.rig-templates .director-table-scroll'),
+      list: box('.rig-templates .template-list'),
     };
   });
 }
 
-// Settings keeps its full width and its place, and the template table scrolls
-// inside its own box: a table wider than the page must not widen Settings or
-// leave columns that only selecting text can reach (#1300).
-test('Settings keeps its width and the rig template table scrolls on its own', async ({ page, request }) => {
+// The template list must not widen Settings or push actions offscreen (#1300).
+test('Settings keeps its width and rig templates fit without sideways scrolling', async ({ page, request }, testInfo) => {
   const run = process.env.PSF_GUARD_DIRECTOR_E2E_TMP!;
   const dir = fs.mkdtempSync(path.join(run, 'settings-width-'));
   const slug = `settings-width-${randomUUID()}`;
@@ -59,7 +57,7 @@ test('Settings keeps its width and the rig template table scrolls on its own', a
     await page.getByRole('tab', { name: 'Rig setup', exact: true }).click();
     await page.getByRole('tab', { name: 'Target Scheduler templates', exact: true }).click();
     const templates = page.getByRole('region', { name: 'Target Scheduler templates' });
-    await expect(templates.getByRole('table')).toBeVisible();
+    await expect(templates.getByRole('list')).toBeVisible();
 
     for (const width of [1920, 1366, 1100, 820]) {
       await page.setViewportSize({ width, height: 900 });
@@ -75,23 +73,21 @@ test('Settings keeps its width and the rig template table scrolls on its own', a
       expect(at.body.scrollWidth, why).toBeLessThanOrEqual(at.body.clientWidth);
       // The rig's page uses the whole Settings page, not a narrow column.
       expect(at.page.right - at.page.left, why).toBeGreaterThanOrEqual(at.body.clientWidth - 2 * 32 - 1);
-      // The table's box stays inside the rig's page; a wider table scrolls in it.
-      expect(at.table.right, why).toBeLessThanOrEqual(at.content.right + 1);
-      // From a common laptop width up, the whole table shows without scrolling.
-      if (width >= 1366) expect(at.table.scrollWidth, why).toBeLessThanOrEqual(at.table.clientWidth);
+      expect(at.list.right, why).toBeLessThanOrEqual(at.content.right + 1);
+      expect(at.list.scrollWidth, why).toBeLessThanOrEqual(at.list.clientWidth);
     }
 
-    // At 820 px the table is wider than its box. Reaching the last column with
-    // the keyboard scrolls the table, not Settings.
+    // Keyboard users can reach both editors without shifting the page.
+    await templates.getByRole('button', { name: 'Edit Ha 300' }).click();
     const moon = templates.getByRole('button', { name: 'Moon and twilight settings for Ha 300' });
     await moon.focus();
     await expect(moon).toBeInViewport();
     let at = await measure(page);
-    expect(at.table.scrollWidth, JSON.stringify(at)).toBeGreaterThan(at.table.clientWidth);
-    expect(at.table.scrollLeft, JSON.stringify(at)).toBeGreaterThan(0);
+    expect(at.list.scrollWidth, JSON.stringify(at)).toBeLessThanOrEqual(at.list.clientWidth);
+    expect(at.list.scrollLeft, JSON.stringify(at)).toBe(0);
     expect(at.layout.scrollLeft, JSON.stringify(at)).toBe(0);
 
-    // The Moon settings open inside the table's visible box.
+    // The Moon settings open inside the list's visible box.
     await moon.click();
     const moonFields = templates.getByRole('group', { name: 'Ha 300: Moon and twilight' });
     await expect(moonFields).toBeVisible();
@@ -99,6 +95,14 @@ test('Settings keeps its width and the rig template table scrolls on its own', a
     const fields = await moonFields.boundingBox();
     expect(at.layout.scrollLeft, JSON.stringify(at)).toBe(0);
     expect(fields!.x + fields!.width, JSON.stringify({ at, fields })).toBeLessThanOrEqual(at.content.right + 1);
+    for (const width of [1100, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(async () => {
+        const { list } = await measure(page);
+        return list.scrollWidth - list.clientWidth;
+      }).toBeLessThanOrEqual(1);
+      await templates.screenshot({ path: testInfo.outputPath(`Rig-templates-${width}.png`) });
+    }
   } finally {
     database.close();
   }

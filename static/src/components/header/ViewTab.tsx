@@ -12,8 +12,7 @@ interface ViewTabProps {
 
 /**
  * One view in the header, shown by its icon. The current view always shows
- * its name. Any other slides its name out of the button once the pointer
- * rests on it, or on keyboard focus.
+ * its name. Other labels appear below their icons on hover or focus.
  */
 export default function ViewTab({ label, icon: Icon, current, disabled, title, onClick }: ViewTabProps) {
   return (

@@ -50,7 +50,11 @@ test("a rig's forecast timings save from Rig setup and inherit when cleared", as
     await page.getByRole('button', { name: 'Save rig profile', exact: true }).click();
     await expect.poll(timing).toEqual({ autofocus_seconds: 180, autofocus_every_minutes: 60 });
     // Download and dither both show the default again.
-    await expect(fields.getByText('15 s · default')).toHaveCount(2);
+    for (const name of ['Download', 'Dither']) {
+      const input = fields.getByRole('spinbutton', { name, exact: true });
+      await expect(input).toHaveAttribute('placeholder', '15 s');
+      await expect(input.locator('../..').locator('.scheduling-source')).toHaveText('default');
+    }
 
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

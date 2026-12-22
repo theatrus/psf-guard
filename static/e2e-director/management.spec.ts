@@ -16,7 +16,7 @@ test('plans without a database survive reload, conflicts, and narrow viewports i
   await expect(settings).toHaveCount(0);
   await page.waitForTimeout(1500);
   await expect(settings).toHaveCount(0);
-  const plans = page.getByRole('region', { name: 'Plans with nothing captured yet' });
+  const plans = page.getByRole('region', { name: 'Plans without frames' });
   await plans.getByRole('button', { name: 'New plan' }).click();
   await page.getByLabel('Plan name').fill('Multi-rig Andromeda');
   const createdResponse = page.waitForResponse(response => response.url().endsWith('/api/director/v1/projects') && response.request().method() === 'POST');
@@ -85,5 +85,5 @@ test('a disabled Director has no navigation entry or editable records', async ({
   // The Library has no Planning section either.
   await page.goto('/#/');
   await expect(page.getByRole('heading', { name: 'No databases configured' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Plans with nothing captured yet' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Plans without frames' })).toHaveCount(0);
 });

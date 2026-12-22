@@ -52,5 +52,5 @@ export function activationDueText(row: DirectorPlanRow): string | null {
     due.differs.length > 0 && `${names(due.differs)} ${due.differs.length === 1 ? 'differs' : 'differ'} from the plan in Target Scheduler`,
     (due.unsent ?? []).length > 0 && `${listed(due.unsent)} ${due.unsent.length === 1 ? "hasn't" : "haven't"} received this activation`,
   ].filter((reason): reason is string => !!reason);
-  return `Needs activating: ${reasons.join('; ')}`;
+  return `Activation needed: ${reasons.join('; ')}`;
 }

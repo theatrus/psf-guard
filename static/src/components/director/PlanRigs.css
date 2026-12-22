@@ -1,7 +1,19 @@
+.plan-rig-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.plan-rig-header:has([aria-expanded='true']) { margin-bottom: 12px; }
+.plan-rig-list .plan-rig-head span { font-size: 13px; }
+
 .plan-rig-list .plan-rig-head {
   display: flex;
   align-items: baseline;
-  margin: 0 0 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .plan-rig-list .director-attach {
