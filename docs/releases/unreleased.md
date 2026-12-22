@@ -6,6 +6,25 @@
 
 ## Changes
 
+- Compare exposure templates in **Presets** and **Rig setup**. Click
+  **Edit** for exposure and camera settings. Under **Dithering**, choose
+  **Use default**, **Off** or **Every N frames**.
+- In **Planning**, **Show this plan** jumps to the current project's rank.
+  Click any rank to move a project directly to a new position.
+  Expand **Unsaved changes** to review edits. On phones, **Details**
+  shows coordinates, goals and rig setup warnings.
+  Scheduling defaults sit beside the list on wide screens. Priority now
+  supports the same 1,024 plans as the server. **Exposures** lines up
+  objectives under shared headings. **Save and preview…** saves your
+  edits so you can review rig changes before you click **Activate**.
+- Compact Library rows leave room for project names beside new and missing
+  frame counts. Hovering over a view icon shows its name below the icon
+  without shifting the other buttons.
+- PSF Studio shows **Browse PSF Guard…** beside recent pictures in wide
+  windows and above them in narrow ones. Pictures with the same name show
+  when you last changed them. Toolbar controls wrap in groups.
+  In the editor, progress and **Stop** share the line below the toolbar.
+
 - When a catalog's frames are no longer below its image folders, preview
   generation counts them once instead of failing them again on every
   pass. The **Generating previews** row shows how many files were not
