@@ -337,9 +337,14 @@ one whose stars do not line up with the others'.
 Studio keeps the fused stack with the picture and fuses again only when one
 of the files changes.
 
-The picture is not opened when a stack cannot be plate solved, or when the
-stacks share too few stars. Studio shows the reason. To open the picture
-without fusing, leave one stack of the channel on the list.
+The fused stack covers the sky of the stack whose pixels it is on. Sky that
+only the other stacks show is left out. Each of the others must overlap that
+stack, but they do not have to overlap each other.
+
+The picture is not opened when a stack cannot be plate solved, has too few
+stars to measure, or does not overlap the stack whose pixels are used.
+Studio shows the reason. To open the picture without fusing, leave one stack
+of the channel on the list.
 
 A channel with several stacks takes no **Stars only** file and no **A comet
 stack**: each of those belongs to one stack's pixels.
@@ -750,11 +755,12 @@ stack and the telescope whose pixels the stack is on. It also notes a
 telescope whose stars are too small for its pixels, and one whose stars do
 not line up with the others'.
 
-A filter is not stacked when one of its stacks cannot be plate solved, or
-when the stacks share too few stars. The run's page shows the reason. To
-stack every telescope's lights as one stack, choose **Stack together**
-under **Lights from several telescopes**. Lights whose frames are another
-size than the reference frame's are then left out.
+A filter is not stacked when one of its stacks cannot be plate solved, has
+too few stars to measure, or does not overlap the stack whose pixels are
+used. The run's page shows the reason. To stack every telescope's lights as
+one stack, choose **Stack together** under **Lights from several
+telescopes**. Lights whose frames are another size than the reference
+frame's are then left out.
 
 A mosaic's lights are always stacked together.
 
