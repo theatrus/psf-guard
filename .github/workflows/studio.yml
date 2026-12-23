@@ -36,7 +36,7 @@ jobs:
       run:
         working-directory: studio
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         # Self-hosted: keep target/ from earlier jobs (the runner's cleanup removes everything else).
         clean: ${{ runner.environment == 'github-hosted' }}
@@ -59,7 +59,7 @@ jobs:
       run:
         working-directory: studio
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         # Self-hosted: keep target/ from earlier jobs (the runner's cleanup removes everything else).
         clean: ${{ runner.environment == 'github-hosted' }}
@@ -107,7 +107,7 @@ jobs:
         {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
         MCP
     - name: Upload the Linux archive and AppImage
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: psf-studio-linux-x86_64
         path: |
