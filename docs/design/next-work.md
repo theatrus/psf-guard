@@ -99,6 +99,19 @@ this order after item 10's last step.
 | 38 | [Small traits between the crates](#small-traits-between-the-crates) | Done (2026-12-19): `StackHost` keeps the crate's own state and requires `StudioHost`, `WbppRuns`, `PreviewQueue`, `StackCatalogs` and `StackUpkeep` |
 | 39 | [Divide PSF Studio and PSF Guard in the repository](#divide-psf-studio-and-psf-guard-in-the-repository) | Done (2026-12-19): the server's Studio state and routes are in `crates/guard/studio-pictures`; `CLAUDE.md` lists the crates PSF Studio builds |
 
+The ninth round, asked for on 2026-12-23: one stack for each filter, and one
+color picture, from several telescopes. The design is in
+[One image from several telescopes](multi-rig-views.md#410-one-image-from-several-telescopes).
+PSF Studio comes first.
+
+| # | Item | Status |
+|---|---|---|
+| 40 | One canvas for every filter of a picture in PSF Studio: the sharpest telescope's frame, or all the sky covered | Next |
+| 41 | Mosaics from several telescopes in PSF Studio | Needs a Seiza change for weights by pixel |
+| 42 | Fused stacks in PSF Guard, inside one catalog | Not started |
+| 43 | Fused stacks across catalogs, including mosaics whose panels Director divides between rigs | Not started |
+| 44 | Color pictures from fused stacks | Not started |
+
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
 
