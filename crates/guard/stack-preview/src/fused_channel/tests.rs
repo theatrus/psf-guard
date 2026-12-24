@@ -371,3 +371,15 @@ fn a_fused_channel_records_each_telescope_and_where_its_frames_are() {
         (canvas.canvas.width as usize, canvas.canvas.height as usize)
     );
 }
+
+#[test]
+fn a_card_s_notes_read_as_sentences_and_none_repeats() {
+    let mut note = None;
+    for sentence in ["Long: Check the overlaps.", "Full restack", "Full restack"] {
+        crate::mono_build::add_note(&mut note, sentence);
+    }
+    assert_eq!(
+        note.as_deref(),
+        Some("Long: Check the overlaps. Full restack")
+    );
+}

@@ -196,7 +196,7 @@ pub(super) fn choose_references<S: StackHost>(
 pub(super) fn add_note(note: &mut Option<String>, sentence: &str) {
     *note = Some(match note.take() {
         Some(previous) if previous.contains(sentence) => previous,
-        Some(previous) => format!("{previous}. {sentence}"),
+        Some(previous) => format!("{}. {sentence}", previous.trim_end_matches('.')),
         None => sentence.to_string(),
     });
 }
@@ -558,6 +558,10 @@ pub(super) fn stack_telescopes<S: StackHost>(
         });
         let (part, anchor) = with_reference(state, job, group.of_telescope(telescope), peers);
         let reference = (!part.mosaic).then(|| ImageId(part.frames[0].image_id));
+        // The notes on this telescope's stack are read apart from those on
+        // the others, so that the card can say which stack each is about.
+        let mut notes = None;
+        update(&mut |status| notes = status.resume_note.take());
         let before = status()?;
         let lights = LightsToStack::of_telescope(job, part, anchor, at, telescope, &before);
         let path = lights.outputs.fits.clone();
@@ -570,6 +574,10 @@ pub(super) fn stack_telescopes<S: StackHost>(
         // are free until then.
         drop(stacked);
         update(&mut |status| {
+            if let Some(note) = &status.resume_note {
+                add_note(&mut notes, &format!("{}: {note}", telescope.label));
+            }
+            status.resume_note = notes.take();
             let orientation = status.sky_orientation.take();
             let calibration = status.calibration.clone();
             let (accepted, rejected, exposure) = (
@@ -680,6 +688,10 @@ pub(super) fn fuse_telescopes<S: StackHost>(
     else {
         return Ok(GroupOutcome::Cancelled);
     };
+    // A telescope's clipping map is of its own pixels, and nothing shows it.
+    for part in &parts {
+        let _ = std::fs::remove_file(clipped_path_beside(&part.path));
+    }
     if let Err(error) = kept.keep(&canvas) {
         tracing::warn!(job_id, "Could not keep the target's canvas: {error}");
     }
