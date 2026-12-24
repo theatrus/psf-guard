@@ -9,7 +9,7 @@ use psf_guard_installs::catalog_install::{CatalogInstallPreset, CatalogInstallPr
 use psf_stacking::ids::DatabaseId;
 use serde_json::Value;
 
-use super::row::{JobRow, RowControl, RowKind, RowStatus};
+use super::row::{JobRow, RowControl, RowKind, RowLink, RowStatus};
 use super::state::TsSyncJob;
 use crate::previews::{PreviewKind, PreviewRun};
 
@@ -124,6 +124,35 @@ pub(super) fn ts_sync_row(job: &TsSyncJob) -> Option<JobRow> {
         }
         .automatic(job.automatic),
     )
+}
+
+/// A fused project being fused, or waiting for another one.
+pub(super) fn fusion_row(
+    id: psf_guard_fusion::model::FusedProjectId,
+    name: &str,
+    job: &psf_guard_fusion::view::FusionJob,
+) -> JobRow {
+    JobRow {
+        detail: job.doing.clone(),
+        status: if job.queued {
+            RowStatus::Queued
+        } else if job.waiting_for.is_some() {
+            RowStatus::Waiting
+        } else {
+            RowStatus::Running
+        },
+        waiting_for: job.waiting_for.clone(),
+        control: Some(RowControl::Fusion { project_id: id }),
+        stoppable: !job.stopping,
+        link: Some(RowLink::fused(id)),
+        ..JobRow::new(
+            format!("fusion:{id}"),
+            RowKind::Fusion,
+            "Fusing stacks",
+            name,
+        )
+    }
+    .automatic(job.automatic)
 }
 
 /// A backup: a person's from Settings, or the schedule's, which pauses for

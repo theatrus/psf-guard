@@ -1,9 +1,9 @@
 # Multi-rig views
 
-Status: **Proposed**, except §4.10, whose first step is approved. None of the
+Status: **Proposed**, except §4.10, whose first four steps are built. None of the
 views are built. The answers in §7 are proposals the user has not confirmed;
 settle them before phase 1.
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 This record plans views across rigs. It extends
 [Multi-database architecture](multi-database.md) and borrows from
@@ -229,7 +229,7 @@ of them.
 | PSF Studio, from light frames | Stacks each telescope's lights on their own, then fuses the stacks of a filter. |
 | PSF Studio, from stack files | Fuses two or more stacks of one channel. |
 | PSF Studio, from a server target | Opens the stacks of one target in one catalog. It cannot add another rig's stacks. |
-| PSF Guard | Stacks each telescope's lights in one catalog on their own, then fuses the stacks of a filter. It does not fuse across catalogs. |
+| PSF Guard | Stacks each telescope's lights in one catalog on their own, then fuses the stacks of a filter. A fused project does the same with projects of several catalogs. |
 | Mosaics in PSF Studio | Stacks each telescope's panels that touch, then fuses the stacks. |
 | Mosaics in PSF Guard | As in PSF Studio, inside one catalog. |
 
@@ -315,7 +315,8 @@ without the next. Mosaics are part of every step from step 2 on.
    telescopes' own stacks are kept beside it for download and have no cards.
    A target's canvas is kept in `stack-canvases` below the stack folder, so
    its filters share one grid.
-4. **Fuse across catalogs.** A **fused project** joins projects of several
+4. **Fuse across catalogs.** Done. `crates/guard/fusion` has the database,
+   the job and the `/api/fusion` routes. A **fused project** joins projects of several
    catalogs, and is kept in a database of its own (see "The fusion database").
    It has a fused stack for each filter. This covers a mosaic whose panels
    Director divides between rigs. Each rig's own stack is built in its own
@@ -336,7 +337,7 @@ works with Director off, and nothing is added to any rig's catalog.
 
 | Table | What it has |
 |---|---|
-| Fused projects | An id that never changes, a name, the sky covered, the canvas, and the Director plan it was made from, if any |
+| Fused projects | An id that never changes, a name, the sky covered, and whether its targets are the panels of one mosaic |
 | Members | A catalog's registry id and a project's GUID |
 | Targets | A name, the panel number for a mosaic, and for each member the target's GUID |
 | Stacks | The target, the filter, the canvas and the finished file |
@@ -347,15 +348,17 @@ works with Director off, and nothing is added to any rig's catalog.
   in their rigs' catalogs, and grading one there marks the fused stack out of
   date.
 - **Files** are kept under `<cache>/fusion/<project id>/`. A catalog can no
-  longer be given the slug `fusion`. The storage budget and the cleanup of old
-  files cover this folder as they cover a catalog's.
-- **The Library** lists a fused project as a project, with its rigs. Its
-  Stacks page shows the fused stacks and, under each, the rigs' own.
+  longer be given the slug `fusion`. The canvas is kept there too. A new
+  stack replaces the last one of its filter, and a sweep removes files that no
+  project or stack in the database uses. The storage limit for old stack
+  previews does not delete fused stacks.
+- **The Library** lists fused projects above the other projects. A fused
+  project's page shows the fused stacks and, under each, the rigs' own.
 - **A catalog that is removed or cannot be read** leaves the fused project and
   its finished stacks. The page shows which rig is missing, and the stacks are
   not fused again until it is back or a person takes it out.
 - **PSF Studio** opens a fused project from the server as it opens a target,
-  and saves pictures to it.
+  and saves pictures to it. Step 5 adds this.
 - **Backups** include the database, as they include Director's plans.
 
 ##### Where the data came from
@@ -363,8 +366,7 @@ works with Director off, and nothing is added to any rig's catalog.
 Each fused stack keeps a record of every stack it was made from. The record
 is written when the stack is fused and is never changed afterwards. It has:
 
-- **The rig:** its name and its Director rig id if it has one, with the
-  telescope, camera, focal length and pixel scale from the frames' headers.
+- **The rig:** its name, with the telescope, camera, focal length and pixel scale from the frames' headers.
 - **The place:** the catalog's registry id and name, the project's and
   target's GUIDs and names, and the panel.
 - **The stack:** its revision and fingerprint, the filter's name on that rig,
@@ -385,13 +387,12 @@ Pages link in both directions:
 | A fused stack | Each source stack, its project on its rig, and the frames that went into it |
 | A project's Stacks page on one rig | The fused projects that use it, and whether each is up to date |
 | A frame's details | The fused stacks it is part of |
-| A color picture or a Studio picture | The fused stacks it uses, and from those the rigs |
-| A Director plan | Its fused project |
+| A color picture or a Studio picture (step 5) | The fused stacks it uses, and from those the rigs |
 
 A link whose catalog is missing shows the recorded names and why it cannot be
-opened. Totals such as exposure time are added up by rig, telescope, filter
-and night, for a fused project as for a single one. AstroBin export uses them
-to list every telescope and camera.
+opened. The records have what an AstroBin export needs to list every telescope
+and camera with its frames, exposure and nights. The export does not read them
+yet.
 
 This replaces the rule in §4.9 for what fused projects make. That rule
 avoided a second place for files because its key would change whenever a
@@ -401,11 +402,15 @@ project joined or left. A fused project's id does not change.
 
 - **Which projects belong together:** a shared Target Scheduler GUID or a
   shared Director plan (§4.1). Never a name.
-  PSF Guard suggests a fused project for these. A person can also choose the
-  projects, since the choice is kept in the fused project.
+  Step 4 suggests projects with the same GUID, and those with a target within
+  1° of the project's. It does not read Director plans yet: a plan's rig
+  projects point at the same sky, so they are suggested for that. A person
+  chooses, and the choice is kept in the fused project.
 - **Which targets belong together:** the same Director panel or the same
-  target GUID. Otherwise PSF Guard suggests targets whose stacks overlap on
-  the sky, and a person confirms the match once.
+  target GUID. Otherwise PSF Guard matches the targets that point nearest to
+  each other, within 1°, and a person confirms the match once.
+- **Copies:** two catalogs can hold the same frames after a sync. Projects
+  that share a frame GUID are not fused, since those frames would count twice.
 - **Which stacks can be fused:** stacks of one filter that are plate solved
   from their pixels. A mono stack and a one-shot color stack are not fused.
   Comet stacks are not fused.
@@ -413,11 +418,14 @@ project joined or left. A fused project's id does not change.
   catalog, revision and fingerprint in its key. A fused stack of two cameras
   in one catalog (step 3) stays with that catalog.
 - **When it is rebuilt:** a new stack from any rig marks the fused stack out
-  of date. The automatic refresh then fuses again, once for each batch.
+  of date. When stacks are refreshed automatically, PSF Guard then fuses
+  again, one minute after the last change, or after 30 minutes when changes
+  keep coming.
 - **What the coverage map shows:** for a fused stack, how much each telescope
   counts at each place. Fused stacks have no map today.
-- **Jobs:** one tracked job. It waits for the channel builds it needs, as a
-  color composition does, and checks memory before it starts.
+- **Jobs:** one tracked job, which fuses one project at a time. It reads the
+  stacks that are finished, and holds the rigs' stack lease while it reads one,
+  so no build replaces the file.
 
 #### Checks before each step merges
 

@@ -149,6 +149,12 @@ pub struct Snapshot {
         String,
         psf_guard_studio_pictures::home_moves::RunningMove,
     )>,
+    /// Fused projects being fused, and those that wait for their turn.
+    pub fusions: Vec<(
+        psf_guard_fusion::model::FusedProjectId,
+        String,
+        psf_guard_fusion::view::FusionJob,
+    )>,
     /// The person's work that background jobs wait for, if any runs.
     pub interactive: Option<String>,
 }
@@ -181,6 +187,7 @@ impl Default for Snapshot {
             studio_pictures: Vec::new(),
             planning_pushes: Vec::new(),
             studio_moves: Vec::new(),
+            fusions: Vec::new(),
             interactive: None,
         }
     }

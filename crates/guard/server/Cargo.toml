@@ -43,6 +43,7 @@ psf-guard-installs = { path = "../installs" }
 psf-guard-quality = { path = "../quality" }
 psf-guard-workers = { path = "../workers" }
 psf-guard-backup = { path = "../backup" }
+psf-guard-fusion = { path = "../fusion" }
 psf-guard-studio-pictures = { path = "../studio-pictures" }
 psf-guard-frames = { path = "../frames" }
 psf-guard-settings = { path = "../settings" }

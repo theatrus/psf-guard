@@ -26,7 +26,7 @@ pub(super) struct Catalogs<'a> {
 
 /// The folder of the star catalog as plate solving takes it: `None` for
 /// Seiza's standard places.
-pub(super) fn star_folder(astrometry: &AstrometryContext) -> Option<PathBuf> {
+pub fn star_folder(astrometry: &AstrometryContext) -> Option<PathBuf> {
     match astrometry.catalog_source() {
         GaiaSource::Standard => None,
         GaiaSource::At(folder) => Some(folder),
@@ -34,7 +34,7 @@ pub(super) fn star_folder(astrometry: &AstrometryContext) -> Option<PathBuf> {
 }
 
 /// Whether stacks can be plate solved with the catalogs installed now.
-pub(super) fn stars_installed(astrometry: &AstrometryContext) -> bool {
+pub fn stars_installed(astrometry: &AstrometryContext) -> bool {
     psf_stacking::fuse::star_catalog_installed(star_folder(astrometry).as_deref())
 }
 
@@ -427,12 +427,18 @@ pub(super) fn telescope_fits_path(
 
 /// The canvas a target's fused stacks are placed on, so that its filters
 /// share one grid. It is kept beside the stacks.
-pub(super) struct TargetCanvas {
+pub struct KeptCanvas {
     path: PathBuf,
     cover: Cover,
 }
 
-impl TargetCanvas {
+impl KeptCanvas {
+    /// The canvas kept in the file at `path`, for stacks that `cover` this
+    /// much of the sky.
+    pub fn at(path: PathBuf, cover: Cover) -> Self {
+        Self { path, cover }
+    }
+
     pub(super) fn of(
         stack_root: &FsPath,
         target: StackTarget,
@@ -451,28 +457,35 @@ impl TargetCanvas {
         }
     }
 
+    /// The canvas kept now. `None` before the target's first fused stack.
+    pub fn kept(&self) -> Option<SharedCanvas> {
+        let text = std::fs::read(&self.path).ok()?;
+        serde_json::from_slice(&text).ok()
+    }
+
     /// The canvas for `stacks`, which are plate solved: the target's, while
-    /// it suits them, or a new one, which the target then has.
-    pub(super) fn for_stacks(&self, stacks: &[StackPart]) -> Result<SharedCanvas, String> {
-        let stacks: Vec<&StackPart> = stacks.iter().collect();
+    /// it suits them, or a new one, which the target then has. At most
+    /// `at_once` of them are fused into one stack, which a new canvas must
+    /// leave the memory for.
+    pub fn for_stacks(
+        &self,
+        stacks: &[&StackPart],
+        at_once: usize,
+    ) -> Result<SharedCanvas, String> {
         // The scale and the sky these stacks call for, whatever memory is
         // free now.
-        let wanted = SharedCanvas::lay_out(&stacks, self.cover, None, None)?;
-        let kept = std::fs::read(&self.path)
-            .ok()
-            .and_then(|text| serde_json::from_slice::<SharedCanvas>(&text).ok())
-            .filter(|canvas| suits(canvas, &wanted, &stacks));
-        if let Some(canvas) = kept {
+        let wanted = SharedCanvas::lay_out(stacks, self.cover, None, None)?;
+        if let Some(canvas) = self.kept().filter(|kept| suits(kept, &wanted, stacks)) {
             return Ok(canvas);
         }
         // A one-shot-color stack has three channels, and nothing here says
         // which these are.
-        let most = psf_stacking::fuse::largest_canvas(stacks.len(), 3);
-        SharedCanvas::lay_out(&stacks, self.cover, None, most)
+        let most = psf_stacking::fuse::largest_canvas(at_once, 3);
+        SharedCanvas::lay_out(stacks, self.cover, None, most)
     }
 
     /// Keeps `canvas` for the target's other filters.
-    pub(super) fn keep(&self, canvas: &SharedCanvas) -> Result<(), String> {
+    pub fn keep(&self, canvas: &SharedCanvas) -> Result<(), String> {
         if let Some(folder) = self.path.parent() {
             std::fs::create_dir_all(folder)
                 .map_err(|error| format!("Creating {}: {error}", folder.display()))?;

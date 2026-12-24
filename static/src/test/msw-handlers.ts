@@ -84,6 +84,9 @@ export const handlers = [
     folders: ['cache', 'stacks', 'calibration'].map((kind) => ({ kind, path: '/cache', next_path: '/cache', source: 'default', chosen: null })),
   } })),
   ...scoringDefaultsHandlers,
+  // No project is fused with another rig's, unless a test says so.
+  ...['projects', 'candidates', 'uses'].map((list) =>
+    http.get(`/api/fusion/${list}`, () => HttpResponse.json({ success: true, data: [], error: null }))),
   http.get('/api/ts-sync', () => HttpResponse.json({ success: true, data: [], error: null })),
   // A project has no PSF Studio documents unless a test says so.
   http.get('/api/db/:dbId/studio-documents', () => HttpResponse.json({ success: true, data: [], error: null })),

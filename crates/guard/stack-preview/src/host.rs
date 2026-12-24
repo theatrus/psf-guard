@@ -3,7 +3,7 @@
 //! stack previews take any `StackHost` rather than the server's whole state.
 
 use crate::catalog::StackCatalog;
-use psf_stacking::ids::DatabaseId;
+use psf_stacking::ids::{DatabaseId, ProjectId};
 use std::sync::Arc;
 
 /// The server, as stack previews see it: the builds, refreshes and
@@ -95,4 +95,7 @@ pub trait StackUpkeep: Send + Sync + 'static {
     fn quality_paused(&self, ctx: &dyn StackCatalog) -> bool;
     /// Whether the Seiza noise model is installed, and its state.
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall;
+    /// A project's finished stacks changed: work that is made from them
+    /// outside their catalog may be out of date.
+    fn stacks_changed(self: &Arc<Self>, _catalog: &DatabaseId, _project: ProjectId) {}
 }

@@ -407,9 +407,15 @@ export function isRigsPath(pathname: string): boolean {
   return pathname === '/rigs';
 }
 
+/** A fused project: the stacks of several databases as one. */
+export function isFusedPath(pathname: string): boolean {
+  return pathname === '/fused';
+}
+
 /** Routes that show every database, where a parked `db` slug means nothing. */
 export function isMergedPath(pathname: string): boolean {
-  return isOverviewPath(pathname) || isSkyPath(pathname) || isRigsPath(pathname) || isPlanningPath(pathname);
+  return isOverviewPath(pathname) || isSkyPath(pathname) || isRigsPath(pathname) || isPlanningPath(pathname)
+    || isFusedPath(pathname);
 }
 
 /**

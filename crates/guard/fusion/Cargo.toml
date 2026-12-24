@@ -1,0 +1,34 @@
+[package]
+name = "psf-guard-fusion"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "Fused projects: one target's stacks from the catalogs of several rigs, fused into one for each filter"
+
+[dependencies]
+psf-guard-api = { path = "../api" }
+psf-guard-core = { path = "../core" }
+psf-guard-stack-preview = { path = "../stack-preview" }
+psf-studio-core = { path = "../../shared/psf-studio-core" }
+axum = { version = "0.8", features = ["macros"] }
+sha2 = "0.11"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+ts-rs.workspace = true
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+seiza.workspace = true
+psf-stacking = { path = "../../shared/psf-stacking", features = ["test-support"] }
+psf-guard-core = { path = "../core", features = ["test-support"] }
+psf-guard-quality = { path = "../quality", features = ["test-support"] }
+psf-guard-workers = { path = "../workers", features = ["test-support"] }
+psf-guard-frames = { path = "../frames", features = ["test-support"] }
+psf-guard-stack-preview = { path = "../stack-preview", features = ["test-support"] }
+tempfile = "3.27"

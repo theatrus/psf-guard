@@ -308,6 +308,16 @@ impl StackUpkeep for AppState {
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall {
         psf_guard_installs::noise_model::install_state(self)
     }
+
+    fn stacks_changed(self: &Arc<Self>, catalog: &DatabaseId, project: ProjectId) {
+        psf_guard_fusion::job::stacks_changed(self, catalog, project);
+    }
+}
+
+impl psf_guard_fusion::host::FusionHost for AppState {
+    fn fusion(&self) -> &psf_guard_fusion::host::Fusion<Self> {
+        &self.fusion
+    }
 }
 
 impl StackCatalog for DatabaseContext {

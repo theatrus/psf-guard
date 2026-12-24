@@ -16,6 +16,7 @@ export * from '../generated/api/calibrations';
 export * from '../generated/api/catalog';
 export * from '../generated/api/common';
 export * from '../generated/api/databases';
+export * from '../generated/api/fusion';
 export * from '../generated/api/images';
 export * from '../generated/api/import';
 export * from '../generated/api/mosaic';

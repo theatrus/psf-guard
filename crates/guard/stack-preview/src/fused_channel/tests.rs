@@ -358,7 +358,7 @@ fn a_fused_channel_records_each_telescope_and_where_its_frames_are() {
     );
 
     // The target keeps its canvas, so another filter lands on it.
-    let kept = TargetCanvas::of(
+    let kept = KeptCanvas::of(
         &job.stack_root,
         StackTarget::from(TargetId(1)),
         Cover::OneFrame,

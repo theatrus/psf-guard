@@ -187,6 +187,7 @@ pub fn api_router(state: Arc<AppState>) -> Router {
     let api_routes = routes::server_routes()
         .nest("/director/v1", psf_guard_director::routes())
         .merge(psf_guard_backup::job::routes::<AppState>())
+        .merge(psf_guard_fusion::routes::routes::<AppState>())
         .nest(
             "/workers/v1",
             psf_guard_workers::workers::routes::worker_routes::<AppState>(),
@@ -481,6 +482,7 @@ async fn run_server_internal(
     psf_guard_sync::ts_sync_run::spawn(Arc::clone(&state));
     // Periodic backups, when Settings turned them on.
     psf_guard_backup::job::spawn(Arc::clone(&state));
+    psf_guard_fusion::job::spawn_sweep(&state);
     psf_guard_director::spawn_collaboration(Arc::clone(&state));
     psf_guard_director::spawn_site_forecasts(&state);
     psf_guard_director::spawn_night_plan_refresh(&state);

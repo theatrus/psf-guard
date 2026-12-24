@@ -4903,6 +4903,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "psf-guard-fusion"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-guard-frames",
+ "psf-guard-quality",
+ "psf-guard-stack-preview",
+ "psf-guard-workers",
+ "psf-stacking",
+ "psf-studio-core",
+ "rusqlite",
+ "seiza",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
 name = "psf-guard-import"
 version = "0.1.0"
 dependencies = [
@@ -5052,6 +5077,7 @@ dependencies = [
  "psf-guard-director-interop",
  "psf-guard-director-meta",
  "psf-guard-frames",
+ "psf-guard-fusion",
  "psf-guard-import",
  "psf-guard-installs",
  "psf-guard-mcp",

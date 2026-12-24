@@ -214,7 +214,7 @@ fn each_row_links_to_the_view_of_its_work() {
         links[0],
         RowLink {
             view: LinkView::Sequence,
-            db: "db-a".into(),
+            db: Some("db-a".into()),
             project: Some(ProjectId(4)),
             target: Some(42),
             params: vec![("filterName".into(), "Ha".into())],
@@ -998,6 +998,47 @@ fn backups_show_their_progress_and_trigger() {
     assert_eq!(row.status, RowStatus::Waiting);
     assert_eq!(row.detail, "Waiting for a stack build");
     assert!(row.automatic && row.background);
+}
+
+#[test]
+fn fused_projects_link_to_their_page_and_can_be_stopped() {
+    let project = psf_guard_fusion::model::FusedProjectId::new();
+    let job = psf_guard_fusion::view::FusionJob {
+        queued: false,
+        automatic: false,
+        doing: "H-alpha: fusing 2 stacks".into(),
+        waiting_for: None,
+        stopping: false,
+    };
+    let running = Snapshot {
+        fusions: vec![(project, "North field".into(), job.clone())],
+        ..Snapshot::default()
+    };
+    let row = row_list(&running).remove(0);
+    assert_eq!(row.title, "Fusing stacks");
+    assert_eq!(row.scope, "North field");
+    assert_eq!(row.detail, "H-alpha: fusing 2 stacks");
+    assert!(row.stoppable && !row.automatic);
+    let link = row.link.unwrap();
+    assert_eq!(
+        (link.db, link.params),
+        (None, vec![("id".to_string(), project.to_string())])
+    );
+
+    let refresh = Snapshot {
+        fusions: vec![(
+            project,
+            "North field".into(),
+            psf_guard_fusion::view::FusionJob {
+                automatic: true,
+                stopping: true,
+                ..job
+            },
+        )],
+        ..Snapshot::default()
+    };
+    let row = row_list(&refresh).remove(0);
+    assert!(row.automatic && row.background && !row.stoppable);
 }
 
 #[test]

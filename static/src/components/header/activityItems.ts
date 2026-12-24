@@ -18,7 +18,8 @@ export type ActivityControl =
   | { kind: 'noise-model-download' }
   | { kind: 'sky-map-install' }
   | { kind: 'license-check'; key: string }
-  | { kind: 'studio-home'; dbId: string };
+  | { kind: 'studio-home'; dbId: string }
+  | { kind: 'fusion'; projectId: string };
 
 /** The job a row's Pause or Resume button calls. */
 export interface ActivityPause {
@@ -93,9 +94,9 @@ export interface ActivityItem {
 }
 
 /** The URL of a job's view: `/{view}?db=…&project=…&target=…`, then its
- *  other parameters in order. */
+ *  other parameters in order. A view of several databases has no `db`. */
 export function linkPath(link: JobLink): string {
-  const search = new URLSearchParams({ db: link.db });
+  const search = new URLSearchParams(link.db ? { db: link.db } : {});
   if (link.project != null) search.set('project', String(link.project));
   if (link.target != null) search.set('target', String(link.target));
   for (const [name, value] of link.params ?? []) search.set(name, value);
@@ -120,6 +121,8 @@ function controlOf(control: JobControl): ActivityControl {
       return { kind: 'license-check', key: control.key };
     case 'wbpp-queued':
       return { kind: 'wbpp-queued', dbId: control.db_id, queueId: control.queue_id };
+    case 'fusion':
+      return { kind: 'fusion', projectId: control.project_id };
     case 'preview':
       return { kind: 'preview', preview: control.preview, key: control.key };
     default:

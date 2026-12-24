@@ -371,6 +371,7 @@ pub(super) fn publish_build<S: StackHost>(state: &Arc<S>, output: BuildOutput) {
         // The project's Studio pictures the server has rendered are
         // rendered again from the new stacks, as background work.
         super::studio_render::after_stacks_changed(state, &ctx, job.project_id);
+        state.stacks_changed(&database_id, job.project_id);
     }
     state.stack_previews().prune_cache(&stack_root);
 }
@@ -573,6 +574,7 @@ pub(super) fn stack_telescopes<S: StackHost>(
         // The stack is read again to be fused: its pixels and the workers
         // are free until then.
         drop(stacked);
+        let mut exposure_seconds = None;
         update(&mut |status| {
             if let Some(note) = &status.resume_note {
                 add_note(&mut notes, &format!("{}: {note}", telescope.label));
@@ -590,6 +592,7 @@ pub(super) fn stack_telescopes<S: StackHost>(
                 telescope.accepted_frames = accepted;
                 telescope.rejected_frames = rejected;
                 telescope.total_exposure_seconds = exposure;
+                exposure_seconds = Some(exposure);
                 telescope.reference_image_id = reference;
                 telescope.sky_orientation = orientation;
                 telescope.calibration = Some(calibration);
@@ -609,6 +612,10 @@ pub(super) fn stack_telescopes<S: StackHost>(
             psf_stacking::telescopes::pointing_hint(&lights, &path)
         };
         parts.push(StackPart {
+            lights: psf_stacking::fuse::PartLights {
+                telescope: lights.iter().find_map(|light| light.telescope.clone()),
+                exposure_seconds,
+            },
             label: telescope.label.clone(),
             path,
             hint,
@@ -679,8 +686,8 @@ pub(super) fn fuse_telescopes<S: StackHost>(
         .get(job_id)
         .map(|job| job.groups[group.index].target_id)
         .ok_or_else(|| "Stack job disappeared while running".to_string())?;
-    let kept = fused_channel::TargetCanvas::of(stack_root, target, fusion.cover, north_up);
-    let canvas = kept.for_stacks(&parts)?;
+    let kept = fused_channel::KeptCanvas::of(stack_root, target, fusion.cover, north_up);
+    let canvas = kept.for_stacks(&parts.iter().collect::<Vec<_>>(), parts.len())?;
     options.canvas = Some(&canvas);
     let output = fits_path(stack_root, job_id, group.index);
     let Some(fused) =

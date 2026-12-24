@@ -635,6 +635,9 @@ fn replace_database_context(
         state.databases.write().unwrap().remove(db_id);
     }
     state.add_database(new_ctx.clone());
+    if (db_id, &previous_entry.name) != (new_id, &new_ctx.name) {
+        psf_guard_fusion::host::catalog_renamed(&**state, db_id, new_id, &new_ctx.name);
+    }
     Ok(())
 }
 

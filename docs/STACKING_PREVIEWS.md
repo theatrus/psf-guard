@@ -186,8 +186,83 @@ How PSF Guard sorts the lights:
 - A target marked as a comet is stacked together, because its two stacks must
   line up frame for frame.
 
-A fused stack has no depth chart. Telescopes in different databases are not
-fused.
+A fused stack has no depth chart. To fuse telescopes in different databases,
+use a [fused project](#fuse-projects-of-several-rigs).
+
+### Fuse projects of several rigs
+
+A **fused project** combines projects of two or more databases that show the
+same sky. It has one stack for each filter, made from the rigs' own stacks. The
+rigs' databases do not change: their frames, grades, plans and stacks stay
+where they are.
+
+Before you start, build the stacks on each rig's Stacks page, and install the
+star catalog under **Settings › Storage & backups › Reference catalogs**.
+
+1. Open one rig's project and go to **Stacks**.
+2. Click **Fuse with other rigs**. The button is there when another project
+   has the same Target Scheduler project or a target within 1° of this
+   project's. A project that is already fused has a link to its fused project
+   there instead; to add another rig, open it and click **Edit › Change rigs**.
+3. Choose the projects to fuse with it, then click **Match targets**.
+4. Check that each row has the targets that show the same sky, and change any
+   that do not match. When the targets are the panels of one mosaic, select
+   **One mosaic** to join them into one stack for each filter.
+5. Choose the **Sky to cover**: the frame of one telescope, or all the sky any
+   telescope shows.
+6. Click **Create and fuse**.
+
+The fused project's page opens and shows the progress. Click **Stop** to stop
+the work; the stacks that are finished stay.
+
+#### The fused project's page
+
+The Library lists fused projects above the other projects. On the page, each
+filter's card shows:
+
+- the fused stack. Click it to open it at full size, or click **FITS** to
+  download the linear file;
+- whether it is up to date, and what changed if it is not;
+- the stacks it was made from, with each rig's share, frames, exposure, star
+  width and nights. The rig's name opens its own stacks, and **Lights** opens
+  its frames of that filter.
+
+Links lead back too. A rig's Stacks page shows the fused projects that use its
+stacks, and a frame's **Image Information** shows the fused projects that
+contain it.
+
+#### Keep fused stacks up to date
+
+A fused stack goes out of date when a rig's stack is built again or a new
+filter is added. Click **Fuse** to fuse what changed. If **Automatically
+refresh stack previews** is on, PSF Guard does this itself, one minute after the
+rigs' last new stack. A person always fuses a project the first time.
+
+Click **Edit** to change the name, the sky, the targets or the rigs. Click
+**Delete** to delete the fused project and its fused stacks. The rigs' projects,
+frames and stacks are kept.
+
+If you remove a rig's database, or it cannot be opened, the fused stacks stay
+and still show where they came from. They are not fused again until the database
+is back, or until you click **Edit › Change rigs** and take the rig out.
+
+#### What can be fused
+
+- PSF Guard matches filters by what they are, so `Ha` on one rig and `H-alpha`
+  on another are fused.
+- Stacks from color cameras and from mono cameras are not fused together.
+- Stacks that follow a comet and stacks made by WBPP are not used.
+- When a filter has a stack from only one rig, that stack is placed on the
+  fused project's pixels, so all of the filters line up.
+- A project that holds copies of the same frames, as after a sync between two
+  databases, cannot be fused with the original: its frames would count twice.
+- Each project needs a Target Scheduler GUID. If one has none, open its
+  database in Settings and click **Fill in GUIDs**.
+
+Fused projects are kept in `fusion.sqlite` beside the server's registry, and
+their files in the `fusion` folder of the cache. A backup includes the
+database. The files are not in the backup, since PSF Guard can make them again
+from the rigs' stacks. Cleaning up old stack previews does not delete them.
 
 ### Stacking method
 
@@ -3882,6 +3957,24 @@ immutable cached response for the rebuilt output.
   catalog grade.
 
 ## HTTP API
+
+Fused projects are not part of one database, so their endpoints have no
+database slug:
+
+```text
+GET    /api/fusion/projects
+POST   /api/fusion/projects
+GET    /api/fusion/projects/{id}
+PUT    /api/fusion/projects/{id}          (with the revision that was read)
+DELETE /api/fusion/projects/{id}
+POST   /api/fusion/projects/{id}/fuse
+POST   /api/fusion/projects/{id}/stop
+GET    /api/fusion/candidates?catalog={db}&project_id={project}
+POST   /api/fusion/match                  (matches targets; saves nothing)
+GET    /api/fusion/uses?catalog={db}&project_id={project}[&image_id={image}]
+GET    /api/fusion/stacks/{stack}/image[?size=screen|original]
+GET    /api/fusion/stacks/{stack}/fits
+```
 
 The grid uses these per-database endpoints:
 

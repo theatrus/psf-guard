@@ -12,6 +12,7 @@ import CalibrationPage from '../components/calibration/CalibrationPage';
 import PlanPage from '../components/director/PlanPage';
 import LegacyPlanningRedirect from '../components/director/LegacyPlanningRedirect';
 import StudioConnectPage from '../components/app/StudioConnectPage';
+import FusedProjectPage from '../components/fusion/FusedProjectPage';
 import StudioPicture from '../components/studioPicture/StudioPicture';
 
 // Create React Query client
@@ -67,6 +68,11 @@ const router = createHashRouter([
       {
         path: "stacks",
         element: <StacksView />
+      },
+      {
+        // Projects of several databases whose stacks are fused: `?id=…`.
+        path: "fused",
+        element: <FusedProjectPage />
       },
       {
         path: "sky",

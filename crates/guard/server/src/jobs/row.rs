@@ -68,6 +68,7 @@ pub enum RowKind {
     Pregeneration,
     WbppCleanup,
     StudioFiles,
+    Fusion,
 }
 
 /// The two lines a person can reorder. Each runs one job at a time.
@@ -92,22 +93,51 @@ impl RowQueue {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 #[ts(rename = "JobControl")]
 pub enum RowControl {
-    Stack { job_id: String },
-    Duplicates { db_id: DatabaseId },
-    Rejects { db_id: DatabaseId },
-    TargetPositions { db_id: DatabaseId },
+    Stack {
+        job_id: String,
+    },
+    Duplicates {
+        db_id: DatabaseId,
+    },
+    Rejects {
+        db_id: DatabaseId,
+    },
+    TargetPositions {
+        db_id: DatabaseId,
+    },
     Backup,
-    TsSync { job_id: String },
-    WbppRunning { db_id: DatabaseId },
-    WbppQueued { db_id: DatabaseId, queue_id: String },
-    Preview { preview: PreviewKind, key: String },
-    Import { db_id: DatabaseId },
-    Export { db_id: DatabaseId },
+    TsSync {
+        job_id: String,
+    },
+    WbppRunning {
+        db_id: DatabaseId,
+    },
+    WbppQueued {
+        db_id: DatabaseId,
+        queue_id: String,
+    },
+    Preview {
+        preview: PreviewKind,
+        key: String,
+    },
+    Import {
+        db_id: DatabaseId,
+    },
+    Export {
+        db_id: DatabaseId,
+    },
     CatalogInstall,
     NoiseModelDownload,
     SkyMapInstall,
-    LicenseCheck { key: String },
-    StudioHome { db_id: DatabaseId },
+    LicenseCheck {
+        key: String,
+    },
+    StudioHome {
+        db_id: DatabaseId,
+    },
+    Fusion {
+        project_id: psf_guard_fusion::model::FusedProjectId,
+    },
 }
 
 /// The job a row's Pause or Resume button calls
@@ -129,6 +159,8 @@ pub enum LinkView {
     Sequence,
     Stacks,
     Calibration,
+    /// A fused project, which belongs to no database.
+    Fused,
 }
 
 /// The view that shows what a job works on. The client builds the URL:
@@ -137,7 +169,10 @@ pub enum LinkView {
 #[ts(rename = "JobLink")]
 pub struct RowLink {
     pub view: LinkView,
-    pub db: String,
+    /// Absent for a view of several databases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub db: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub project: Option<ProjectId>,
@@ -154,11 +189,23 @@ impl RowLink {
     pub(super) fn view(view: LinkView, db: &DatabaseId) -> Self {
         Self {
             view,
-            db: db.to_string(),
+            db: Some(db.to_string()),
             project: None,
             target: None,
             params: Vec::new(),
         }
+    }
+
+    /// The page of a fused project.
+    pub(super) fn fused(project: psf_guard_fusion::model::FusedProjectId) -> Self {
+        Self {
+            view: LinkView::Fused,
+            db: None,
+            project: None,
+            target: None,
+            params: Vec::new(),
+        }
+        .param("id", project.to_string())
     }
 
     pub(super) fn param(mut self, name: &str, value: impl Into<String>) -> Self {

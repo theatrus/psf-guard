@@ -93,6 +93,8 @@ pub enum FileRole {
     DesktopSettings,
     /// Director's planning store.
     DirectorMeta,
+    /// The projects fused from several catalogs.
+    Fusion,
     /// The server's TOML configuration file.
     ServerConfig,
     /// The record of remote sync actions.
@@ -190,6 +192,11 @@ impl Locations {
                 self.director_meta
                     .clone()
                     .unwrap_or_else(|| psf_guard_core::server_files::director_meta_path(registry)),
+            ),
+            (
+                FileRole::Fusion,
+                FileKind::Sqlite,
+                psf_guard_core::server_files::fusion_path(registry),
             ),
         ];
         if let Some(config) = &self.server_config {
