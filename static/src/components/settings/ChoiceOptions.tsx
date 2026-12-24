@@ -35,7 +35,7 @@ export default function ChoiceOptions<T>({
           <span>
             <span className="stack-method-label">
               {option.label}
-              {option.recommended && <em className="stack-method-default"> recommended</em>}
+              {option.recommended && <> <em className="stack-method-default">recommended</em></>}
             </span>
             <small>{option.help}</small>
           </span>
