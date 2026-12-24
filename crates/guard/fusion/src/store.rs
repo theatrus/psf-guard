@@ -60,8 +60,9 @@ CREATE TABLE fused_stack(
     id TEXT PRIMARY KEY NOT NULL,
     project TEXT NOT NULL REFERENCES fused_project(id) ON DELETE CASCADE,
     target TEXT REFERENCES fused_target(id) ON DELETE CASCADE,
-    filter TEXT NOT NULL,
+    filter TEXT NOT NULL COLLATE NOCASE,
     inputs TEXT NOT NULL,
+    canvas TEXT NOT NULL,
     created INTEGER NOT NULL,
     summary TEXT NOT NULL,
     notes TEXT NOT NULL);
@@ -341,14 +342,15 @@ impl FusionStore {
                 tx.execute("DELETE FROM fused_stack WHERE id = ?1", [replaced])?;
             }
             tx.execute(
-                "INSERT INTO fused_stack(id, project, target, filter, inputs, created, summary, notes)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO fused_stack(id, project, target, filter, inputs, canvas, created, summary, notes)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     stack.id,
                     stack.project,
                     stack.target,
                     stack.filter,
                     stack.inputs,
+                    stack.canvas,
                     stack.created_unix_seconds,
                     stack.summary,
                     notes,
@@ -595,7 +597,7 @@ fn project(conn: &Connection, id: FusedProjectId) -> Result<FusedProject> {
 fn stack(conn: &Connection, id: FusedStackId) -> Result<FusedStack> {
     let mut found = conn
         .query_row(
-            "SELECT project, target, filter, inputs, created, summary, notes
+            "SELECT project, target, filter, inputs, canvas, created, summary, notes
              FROM fused_stack WHERE id = ?1",
             [id],
             |row| {
@@ -605,9 +607,10 @@ fn stack(conn: &Connection, id: FusedStackId) -> Result<FusedStack> {
                     target: row.get(1)?,
                     filter: row.get(2)?,
                     inputs: row.get(3)?,
-                    created_unix_seconds: row.get(4)?,
-                    summary: row.get(5)?,
-                    notes: json(row, 6)?,
+                    canvas: row.get(4)?,
+                    created_unix_seconds: row.get(5)?,
+                    summary: row.get(6)?,
+                    notes: json(row, 7)?,
                     sources: Vec::new(),
                 })
             },

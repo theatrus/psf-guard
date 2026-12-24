@@ -166,9 +166,7 @@ pub struct FusedTargetDraft {
 /// be read after a catalog is removed or a rig is renamed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct StackSource {
-    /// The rig's name, and its telescope and camera from the frames'
-    /// headers.
-    pub rig: String,
+    /// The telescope and camera from the frames' headers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub telescope: Option<String>,
@@ -184,7 +182,10 @@ pub struct StackSource {
     pub catalog_name: String,
     pub project: String,
     pub project_name: String,
-    pub target: String,
+    /// The target's GUID. Absent for a stack of a whole mosaic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub target: Option<String>,
     pub target_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -193,6 +194,10 @@ pub struct StackSource {
     /// The stack's build and its place in it, and the revision of its file.
     pub job: String,
     pub group: usize,
+    /// Its telescope's place on a card that is itself fused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub telescope_index: Option<usize>,
     pub revision: String,
     /// The filter's name on that rig.
     pub filter: String,
@@ -235,6 +240,9 @@ pub struct FusedStack {
     /// Identifies the stacks it was made from and how, so that a change to
     /// any of them can be seen.
     pub inputs: String,
+    /// Identifies the canvas it is on, which the target's other filters
+    /// share.
+    pub canvas: String,
     #[ts(type = "number")]
     pub created_unix_seconds: i64,
     /// One sentence: what each stack counts for, and which pixels the fused

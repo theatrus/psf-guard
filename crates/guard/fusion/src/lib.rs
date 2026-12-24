@@ -8,5 +8,8 @@
 //! calibration files: those stay in the rigs' catalogs. See
 //! `docs/design/multi-rig-views.md`, §4.10.
 
+pub mod host;
+pub mod job;
 pub mod model;
+mod sources;
 pub mod store;

@@ -111,6 +111,7 @@ fn a_record_without_an_exposure_reads_as_zero() {
 use super::*;
 use crate::test_host::TestCatalog;
 use crate::test_host::TestHost;
+use crate::test_stacks::{ready_group, sky_orientation};
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::{ImageId, ProjectId, StackTarget, TargetId};
 use psf_stacking::stacking::{StackWeighting, SOURCE_ORIENTATION_NAME};
@@ -154,59 +155,6 @@ fn an_unreadable_index_stops_the_sweep() {
     std::fs::remove_file(stacks.join("latest-project-1.json")).unwrap();
     StackPreviewManager::<TestHost>::default().prune_cache(cache.path());
     assert!(!job.exists());
-}
-
-fn sky_orientation() -> StackSkyOrientation {
-    StackSkyOrientation::source_frame(100, 80, orientation_source::SKY_ANCHOR)
-}
-
-fn ready_group(target_id: i32, filter_name: &str, image_id: i32) -> StackGroupStatus {
-    let image_id = ImageId(image_id);
-    StackGroupStatus {
-        comet: None,
-        fusion: None,
-        index: 0,
-        target_id: StackTarget(target_id),
-        target_name: format!("Target {target_id}"),
-        filter_name: filter_name.into(),
-        exposure_group: None,
-        state: StackGroupState::Ready,
-        phase: "ready".into(),
-        total_candidates: 2,
-        eligible_frames: 2,
-        quality_excluded: 0,
-        missing_files: 0,
-        calibration_excluded: 0,
-        processed_frames: 2,
-        accepted_frames: 2,
-        rejected_frames: 0,
-        reused_frames: 0,
-        resume_note: None,
-        output_channels: 1,
-        sky_orientation: Some(sky_orientation()),
-        reference_image_id: Some(image_id),
-        color_calibration: None,
-        color_calibration_basis: None,
-        color_calibration_outdated: None,
-        preview_stretch_version: None,
-        preview_revision: None,
-        live_preview: None,
-        preview_render_failed: None,
-        total_exposure_seconds: 120.0,
-        preview_url: None,
-        fits_url: None,
-        snr: None,
-        snr_url: None,
-        final_pass: None,
-        calibration_progress: None,
-        error: None,
-        calibration: psf_stacking::calibration::AppliedCalibration::default(),
-        input_images: vec![StackInputImage {
-            image_id,
-            grading_status: 1,
-        }],
-        frames: Vec::new(),
-    }
 }
 
 #[test]

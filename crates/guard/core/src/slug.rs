@@ -31,10 +31,20 @@ pub fn compute_default_slug(db_path: &str) -> String {
     format!("db-{:08x}", fnv1a_32(canonical.as_bytes()))
 }
 
-/// Validate a user-supplied slug. Rules: `^[a-z0-9][a-z0-9-]{0,63}$`.
+/// The cache folder of the projects fused from several catalogs, which no
+/// catalog can have as its slug.
+pub const FUSION: &str = "fusion";
+
+/// Validate a user-supplied slug. Rules: `^[a-z0-9][a-z0-9-]{0,63}$`, and
+/// not [`FUSION`].
 pub fn validate_slug(slug: &str) -> Result<(), String> {
     if slug.is_empty() {
         return Err("slug cannot be empty".into());
+    }
+    if slug == FUSION {
+        return Err(format!(
+            "slug cannot be {FUSION}, the folder of the projects fused from several databases"
+        ));
     }
     if slug.len() > 64 {
         return Err("slug must be 64 characters or fewer".into());

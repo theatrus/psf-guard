@@ -66,7 +66,6 @@ fn edited(project: &FusedProject) -> FusedProjectDraft {
 
 fn source(catalog: &str) -> StackSource {
     StackSource {
-        rig: format!("{catalog} rig"),
         telescope: Some(catalog.into()),
         camera: None,
         focal_length_mm: Some(600.0),
@@ -75,11 +74,12 @@ fn source(catalog: &str) -> StackSource {
         catalog_name: format!("{catalog} rig"),
         project: format!("{catalog}-project"),
         project_name: "Field".into(),
-        target: format!("{catalog}-One"),
+        target: Some(format!("{catalog}-One")),
         target_name: "One".into(),
         panel: None,
         job: "job".into(),
         group: 0,
+        telescope_index: None,
         revision: "1".into(),
         filter: "Ha".into(),
         frames: vec![SourceFrame {
@@ -102,6 +102,7 @@ fn fused(project: &FusedProject, target: Option<FusedTargetId>) -> FusedStack {
         target,
         filter: "Ha".into(),
         inputs: "inputs".into(),
+        canvas: "canvas".into(),
         created_unix_seconds: 1,
         summary: "Half each".into(),
         notes: vec!["Look at the edge".into()],
@@ -136,7 +137,7 @@ fn a_project_reads_back_as_saved_and_a_stale_page_cannot_save() {
     // It is all there after a restart.
     drop(store);
     let store = FusionStore::open(&folder.path().join("fusion.sqlite")).unwrap();
-    assert_eq!(store.projects().unwrap(), [changed.clone()]);
+    assert_eq!(store.projects().unwrap(), std::slice::from_ref(&changed));
     assert_eq!(
         store.projects_with(&"long".into(), "long-project").unwrap(),
         [changed]

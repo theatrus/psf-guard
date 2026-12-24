@@ -16,6 +16,7 @@ pub mod color;
 pub mod color_calibration;
 mod color_memory;
 pub mod color_steps;
+pub mod finished;
 mod fused_channel;
 pub mod host;
 mod janitor;
@@ -42,6 +43,8 @@ pub mod studio_render;
 pub mod studio_sources;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_host;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_stacks;
 pub mod wbpp_queue;
 pub mod wbpp_run;
 pub mod wbpp_stacks;
@@ -113,7 +116,7 @@ use psf_stacking::models::AcquiredImage;
 // A channel's integration, its checkpoint and the types they share live in
 // `psf-stacking`, which PSF Studio builds too.
 use fused_channel::Catalogs;
-pub use fused_channel::{FusedTelescope, StackFusion};
+pub use fused_channel::{star_folder, stars_installed, FusedTelescope, KeptCanvas, StackFusion};
 use psf_stacking::stacking::maps::{
     read_stack_maps, stack_maps_path_beside, write_stack_maps, StackMaps,
 };
