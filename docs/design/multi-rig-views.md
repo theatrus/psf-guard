@@ -291,7 +291,8 @@ without the next. Mosaics are part of every step from step 2 on.
 1. **A canvas in the shared stacking crate, and a choice in PSF Studio.**
    `fuse_stacks` takes a canvas in place of the index of a part. A person
    chooses between two:
-   - **Sharpest telescope's frame**: today's result.
+   - **One telescope's frame**: the frame of the telescope with the finest
+     pixels, which is today's result.
    - **All the sky covered**: every telescope's field, at the finest pixel
      scale that fits in memory. The page shows the scale used.
 
@@ -421,11 +422,23 @@ and from step 2 on a real mosaic with uneven panels:
   single stack, where both cover the sky;
 - no visible step in brightness where one telescope's field or one panel
   ends;
-- a galaxy's or nebula's brightness matches the reference stack within 2%.
+- the brightness of a galaxy or nebula is between that of the stacks it was
+  fused from.
+
+Step 1 was checked on H-alpha and OIII stacks from two telescopes with 1.19
+and 1.03 arcsecond pixels, on both canvases. In H-alpha, 90% of the stars were
+within 0.1 pixels of their place in each stack. Star widths and noise matched
+the better stack, and no step showed where the smaller field ended.
+
+The last check first asked for a match within 2% of the reference stack. That
+cannot hold for these stacks. The ratio between the two telescopes was 0.22 for
+stars and 0.15 for the nebula, as it would be with H-alpha filters of different
+widths. No single scale fits both. Seiza's scale, 0.20, is between them, so the
+nebula in the fused stack is a little different from either telescope's.
 
 #### Open questions
 
-1. **Which canvas is the default?** Proposed: **Sharpest telescope's
+1. **Which canvas is the default?** Proposed: **One telescope's
    frame** for a single field, since the outer sky of the other choice comes
    from one telescope and is softer and noisier than the middle. **All the
    sky covered** for a mosaic, which would lose panels otherwise.
