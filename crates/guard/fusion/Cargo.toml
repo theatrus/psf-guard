@@ -1,0 +1,19 @@
+[package]
+name = "psf-guard-fusion"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "Fused projects: one target's stacks from the catalogs of several rigs, fused into one for each filter"
+
+[dependencies]
+psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+ts-rs.workspace = true
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3.27"

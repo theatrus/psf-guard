@@ -32,6 +32,7 @@ members = [
     "crates/guard/catalog",
     "crates/guard/core",
     "crates/guard/frames",
+    "crates/guard/fusion",
     "crates/guard/import",
     "crates/guard/installs",
     "crates/guard/mcp",

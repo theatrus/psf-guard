@@ -4903,6 +4903,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "psf-guard-fusion"
+version = "0.1.0"
+dependencies = [
+ "psf-stacking",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
 name = "psf-guard-import"
 version = "0.1.0"
 dependencies = [
