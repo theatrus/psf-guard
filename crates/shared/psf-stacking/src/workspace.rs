@@ -675,10 +675,10 @@ pub struct ChannelSummary {
     /// [`Scan::match_calibration`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matched: Option<MatchedLights>,
-    /// The telescopes and cameras the lights were taken with, when there
-    /// is more than one: a run stacks each one's lights on their own and
-    /// fuses the stacks ([`Telescopes::Fuse`]). Empty for the lights of
-    /// one telescope, and for a mosaic's.
+    /// The telescopes and cameras the lights were taken with, each with
+    /// the same name for every filter of the target. A run stacks each
+    /// one's lights on their own and fuses the stacks
+    /// ([`Telescopes::Fuse`]). Empty for a mosaic's lights.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub telescopes: Vec<String>,
 }
@@ -1005,19 +1005,23 @@ impl Scan {
             channel.one_shot_color |= light.bayer_pattern.is_some();
         }
         for target in &mut targets {
+            let lights: Vec<&FrameMeta> = self
+                .lights
+                .iter()
+                .filter(|light| same_name(&target_name(light), &target.name))
+                .collect();
+            let telescopes = instruments(&lights);
             for channel in &mut target.channels {
-                let lights: Vec<&FrameMeta> = self
-                    .lights
+                channel.telescopes = telescopes
                     .iter()
-                    .filter(|light| {
-                        same_name(&target_name(light), &target.name)
-                            && same_filter(&filter_name(light), &channel.filter)
+                    .filter(|telescope| {
+                        telescope
+                            .lights
+                            .iter()
+                            .any(|light| same_filter(&filter_name(light), &channel.filter))
                     })
+                    .map(|telescope| telescope.label.clone())
                     .collect();
-                let parts = instruments(&lights);
-                if parts.len() > 1 {
-                    channel.telescopes = parts.into_iter().map(|part| part.label).collect();
-                }
             }
             target
                 .channels

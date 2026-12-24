@@ -727,7 +727,7 @@ into one picture. The star catalog must be installed: see
    [Stack light frames into a picture](#stack-light-frames-into-a-picture)
    describes.
 2. Check the note under the table of filters. It lists the telescopes
-   Studio found for a filter, and shows whether the star catalog is
+   Studio found, and shows whether the star catalog is
    installed.
 3. Under **Sky in the picture**, choose what the picture covers. See
    [Choose the sky in the picture](#choose-the-sky-in-the-picture).

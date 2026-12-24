@@ -299,12 +299,12 @@ pub(super) fn filter_label(channel: &ChannelSummary) -> &str {
     channel.filter.as_deref().unwrap_or(NO_FILTER)
 }
 
-/// What a run does with the filters of `target` whose lights are from more
-/// than one telescope or camera, as sentences for the start page. Empty
-/// when no stacked filter has such lights, and for a mosaic, whose lights
-/// are stacked together. `catalog` says whether the star catalog, which
+/// What a run does with the lights of `target` when they are from more than
+/// one telescope or camera, as sentences for the start page. Empty when the
+/// stacked filters' lights are from one, and for a mosaic, whose lights are
+/// stacked together. `catalog` says whether the star catalog, which
 /// fusing plate solves with, is on this computer; it is asked only when
-/// stacks are to be fused.
+/// stacks are to be fused or placed on the same pixels.
 pub(super) fn telescopes_note(
     target: &TargetSummary,
     request: &Request,
@@ -319,7 +319,33 @@ pub(super) fn telescopes_note(
         .iter()
         .filter(|channel| !request.leaves_out(channel) && channel.telescopes.len() > 1)
         .collect();
-    let first = several.first()?;
+    let Some(first) = several.first() else {
+        // Each filter's lights are from one telescope, but not the same one.
+        let mut telescopes: Vec<&str> = Vec::new();
+        for channel in &target.channels {
+            for telescope in &channel.telescopes {
+                if !request.leaves_out(channel) && !telescopes.contains(&telescope.as_str()) {
+                    telescopes.push(telescope);
+                }
+            }
+        }
+        if telescopes.len() < 2 || request.stacking.telescopes == Telescopes::Together {
+            return None;
+        }
+        let from = format!(
+            "The filters have lights from {} telescopes or cameras ({}).",
+            telescopes.len(),
+            telescopes.join("; ")
+        );
+        return Some(if catalog() {
+            format!("{from} Every filter's stack is placed on the same pixels.")
+        } else {
+            format!(
+                "{from} Lining up their stacks may need the star catalog, which is not \
+                 installed. Install it in Settings."
+            )
+        });
+    };
     let filters = match several.as_slice() {
         [one] => format!("{} has", filter_label(one)),
         many => format!("{} filters have", many.len()),
@@ -666,6 +692,7 @@ fn stack_and_prepare_once(
         .map(|origin| (origin.file, origin.split.mode))
         .collect();
     let mut files = outcome.stack_files();
+    let has_added = !added.is_empty();
     files.extend(added);
     let splits: Vec<_> = files
         .iter()
@@ -680,7 +707,9 @@ fn stack_and_prepare_once(
         marks: &marks,
         roles: &roles,
         title,
-        cover: None,
+        // The run placed its own stacks. Files a person added are lined up
+        // with them.
+        cover: has_added.then(|| super::fuse_files::picture_cover(&sources).unwrap_or_default()),
     };
     super::open::prepare_files(host, &files, &choices, store, document, run).map_err(|error| {
         let failed = outcome
@@ -2442,7 +2471,7 @@ mod tests {
             name: "Field".to_string(),
             channels: vec![
                 channel("Ha", &["Refractor", "Reflector"]),
-                channel("O3", &[]),
+                channel("O3", &["Reflector"]),
             ],
         };
         let request = Request::default();
@@ -2481,6 +2510,27 @@ mod tests {
             ..Request::default()
         };
         assert_eq!(telescopes_note(&target, &mosaic, || true), None);
+
+        // Filters that are each from one telescope, but not the same one,
+        // are placed on the same pixels.
+        let apart = TargetSummary {
+            name: "Field".to_string(),
+            channels: vec![channel("Ha", &["Refractor"]), channel("O3", &["Reflector"])],
+        };
+        assert_eq!(
+            telescopes_note(&apart, &request, || true).as_deref(),
+            Some(
+                "The filters have lights from 2 telescopes or cameras (Refractor; Reflector). \
+                 Every filter's stack is placed on the same pixels."
+            )
+        );
+        let missing = telescopes_note(&apart, &request, || false).unwrap();
+        assert!(missing.contains("may need the star catalog"), "{missing}");
+        assert_eq!(
+            telescopes_note(&apart, &together, || panic!("not asked")),
+            None
+        );
+        assert_eq!(telescopes_note(&apart, &left_out, || true), None);
     }
 
     fn found() -> Found {
