@@ -953,6 +953,11 @@ mod tests {
                 .and_then(|(_, value)| value.as_str().map(|text| text.trim().to_string()))
         };
         assert_eq!(text("FUSED2").as_deref(), Some("Refractor"));
+        // The canvas is there for the channels of a color picture.
+        assert_eq!(
+            psf_studio_core::shared_canvas::canvas_of(&read.headers).map(str::len),
+            Some(32)
+        );
         assert_eq!(card("FUSN2"), Some(10.0));
         // What only the caller knows about the lights is there too.
         assert_eq!(text("FUSTEL2").as_deref(), Some("80 mm - f/6"));

@@ -2597,27 +2597,23 @@ impl RegisteredChannels {
                 // A comet stack's stars are trails, so it is not
                 // registered on them: it is placed by its twin's
                 // registration.
-                let every: Vec<(StackColorRole, &LinearImage)> = images()
+                let every: Vec<PlacedStack<'_>> = images()
+                    .zip(&frames)
                     .zip(&comets)
                     .filter(|(_, comet)| comet.is_none())
-                    .map(|(image, _)| image)
+                    .map(|(((role, image), frame), _)| (role, image, frame))
                     .collect();
                 let mut registered =
-                    register_channels((roles[0], &grid.image), &every, gpu, |_, _| Ok(()))
-                        .map_err(anyhow::Error::msg)?
-                        .into_iter();
+                    register_off_canvas((roles[0], &grid.image, grid), &every, gpu)?.into_iter();
                 let mut registrations = Vec::with_capacity(frames.len());
                 // The first measured nucleus on the grid, which the others
                 // are moved onto.
                 let mut first_measured: Option<(f64, f64)> = None;
                 for (comet, placed) in comets.iter().zip(placed_comets.iter_mut()) {
-                    registrations.push(Some(match comet {
-                        None => {
-                            registered
-                                .next()
-                                .expect("a registration for every stack not made on a comet")
-                                .1
-                        }
+                    registrations.push(match comet {
+                        None => registered
+                            .next()
+                            .expect("an answer for every stack not made on a comet"),
                         Some(comet) => {
                             let (registration, comet) = comet.place(
                                 roles[0],
@@ -2630,9 +2626,9 @@ impl RegisteredChannels {
                                 first_measured = Some(comet.nucleus);
                             }
                             *placed = Some(comet);
-                            registration
+                            Some(registration)
                         }
-                    }));
+                    });
                 }
                 (
                     (roles[0], grid.image.width, grid.image.height),
@@ -2640,46 +2636,14 @@ impl RegisteredChannels {
                 )
             }
             None => {
-                // Stacks fused on one canvas have the same sky at every
-                // pixel, so they are where they belong.
-                let on_canvas: Vec<bool> = frames
-                    .iter()
-                    .map(|frame| {
-                        crate::shared_canvas::on_one_canvas(
-                            header_and_size(&frames[0]),
-                            header_and_size(frame),
-                        )
-                    })
+                let every: Vec<PlacedStack<'_>> = images()
+                    .zip(&frames)
+                    .map(|((role, image), frame)| (role, image, frame))
                     .collect();
-                let others: Vec<(StackColorRole, &LinearImage)> = images()
-                    .zip(&on_canvas)
-                    .skip(1)
-                    .filter(|(_, on_canvas)| !**on_canvas)
-                    .map(|(image, _)| image)
-                    .collect();
-                let mut registered = if others.is_empty() {
-                    Vec::new()
-                } else {
-                    register_channels(images().next().expect("a stack"), &others, gpu, |_, _| {
-                        Ok(())
-                    })
-                    .map_err(anyhow::Error::msg)?
-                }
-                .into_iter();
+                let others = register_off_canvas(every[0], &every[1..], gpu)?;
                 (
                     (roles[0], frames[0].image.width, frames[0].image.height),
-                    on_canvas
-                        .iter()
-                        .enumerate()
-                        .map(|(at, on_canvas)| {
-                            (at > 0 && !on_canvas).then(|| {
-                                registered
-                                    .next()
-                                    .expect("a registration for every stack off the canvas")
-                                    .1
-                            })
-                        })
-                        .collect::<Vec<_>>(),
+                    std::iter::once(None).chain(others).collect(),
                 )
             }
         };
@@ -3773,11 +3737,48 @@ fn find_nucleus(image: &LinearImage) -> Option<(f64, f64)> {
     seiza_stacking::locate_nucleus(image, near, 2.0 * scale).or(Some(near))
 }
 
-/// A stack's headers and its size in pixels.
-fn header_and_size(
-    frame: &seiza_stacking::FitsFrame,
-) -> (&[(String, seiza_fits::HeaderValue)], (usize, usize)) {
-    (&frame.headers, (frame.image.width, frame.image.height))
+/// A channel's stack: the image to register it by, and its file.
+type PlacedStack<'a> = (
+    StackColorRole,
+    &'a LinearImage,
+    &'a seiza_stacking::FitsFrame,
+);
+
+/// Registers stacks on the stars of `reference`. A stack fused on the
+/// reference's canvas has the same sky at every pixel, so it needs no
+/// registration and has none in the result.
+fn register_off_canvas(
+    reference: PlacedStack<'_>,
+    stacks: &[PlacedStack<'_>],
+    gpu: &GpuOptions,
+) -> anyhow::Result<Vec<Option<seiza_stacking::RegistrationResult>>> {
+    let known = |stack: &seiza_stacking::FitsFrame| {
+        crate::shared_canvas::on_one_canvas(
+            (
+                &reference.2.headers,
+                (reference.2.image.width, reference.2.image.height),
+            ),
+            (&stack.headers, (stack.image.width, stack.image.height)),
+        )
+    };
+    let off: Vec<(StackColorRole, &LinearImage)> = stacks
+        .iter()
+        .filter(|(_, _, stack)| !known(stack))
+        .map(|(role, image, _)| (*role, *image))
+        .collect();
+    let mut registered = if off.is_empty() {
+        Vec::new()
+    } else {
+        register_channels((reference.0, reference.1), &off, gpu, |_, _| Ok(()))
+            .map_err(anyhow::Error::msg)?
+    }
+    .into_iter();
+    Ok(stacks
+        .iter()
+        .map(|(_, _, stack)| {
+            (!known(stack)).then(|| registered.next().expect("one for each stack registered").1)
+        })
+        .collect())
 }
 
 fn open_mono(path: &Path) -> Result<seiza_stacking::FitsFrame> {

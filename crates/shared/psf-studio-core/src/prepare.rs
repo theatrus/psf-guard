@@ -5596,6 +5596,56 @@ mod tests {
         }
     }
 
+    /// Stacks with one canvas in their headers are not matched on their
+    /// stars. These are two pixels apart, which a registration would undo.
+    #[test]
+    fn stacks_on_one_canvas_are_not_registered() {
+        let folder = tempfile::tempdir().unwrap();
+        let shifted = |x: f64| SimilarityTransform {
+            translation_x: x,
+            ..SimilarityTransform::IDENTITY
+        };
+        let on = |file: &str, filter: &str, x: f64, canvas: &str| {
+            let path = write_sky(folder.path(), file, filter, shifted(x));
+            let frame = crate::image_io::open_linear_frame(&path).unwrap();
+            let path = path.with_extension("fits");
+            seiza_stacking::write_processed_image_fits_f32(
+                &path,
+                &frame.image,
+                &[],
+                &[WriteHeaderCard::new(
+                    crate::shared_canvas::CANVAS_CARD,
+                    HeaderValue::String(canvas.into()),
+                )],
+            )
+            .unwrap();
+            path
+        };
+        let ha = on("ha.xisf", "Ha", 0.0, "one");
+        let oiii = on("oiii.xisf", "OIII", 2.0, "one");
+        let other = on("sii.xisf", "SII", 2.0, "two");
+        let prepared = RegisteredChannels::prepare(
+            &[
+                (StackColorRole::Ha, ha.as_path()),
+                (StackColorRole::Oiii, oiii.as_path()),
+                (StackColorRole::Sii, other.as_path()),
+            ],
+            None::<&LinearProgram<'_, NoTools>>,
+            None,
+            &seiza_stacking::GpuOptions::cpu(),
+        )
+        .unwrap();
+        let moved: Vec<Option<f64>> = prepared
+            .placements
+            .iter()
+            .map(|placement| {
+                let registration = placement.registration.as_ref()?;
+                Some(registration.drift_pixels.round())
+            })
+            .collect();
+        assert_eq!(moved, [None, None, Some(2.0)]);
+    }
+
     /// A Background extraction step with the multiscale method runs as any
     /// other: the store's record of the fit is Seiza's grid model, and a
     /// region a person drew is kept out of the cells it is made from.
