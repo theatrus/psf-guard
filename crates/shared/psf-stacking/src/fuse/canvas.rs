@@ -530,6 +530,7 @@ mod tests {
 
     fn part(label: &str, solution: StackSolution) -> StackPart {
         StackPart {
+            lights: Default::default(),
             path: format!("{label}.fits").into(),
             label: label.to_string(),
             hint: PointingHint::default(),

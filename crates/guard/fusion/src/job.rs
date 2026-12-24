@@ -13,7 +13,9 @@ use psf_guard_core::job_line::Lease;
 use psf_guard_stack_preview::finished::{draw_stack, lights_of, StackLights};
 use psf_guard_stack_preview::{KeptCanvas, StackActivityKind};
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
-use psf_stacking::fuse::{fuse_stacks, solve_part, FuseOptions, SharedCanvas, StackPart};
+use psf_stacking::fuse::{
+    fuse_stacks, solve_part, FuseOptions, PartLights, SharedCanvas, StackPart,
+};
 use psf_stacking::ids::{DatabaseId, ProjectId};
 use psf_studio_core::calibration::StackSolution;
 use serde::Serialize;
@@ -557,6 +559,10 @@ impl<H: FusionHost> Work<'_, H> {
                 return Ok(None);
             }
             let part = StackPart {
+                lights: PartLights {
+                    telescope: None,
+                    exposure_seconds: Some(source.stack.exposure_seconds),
+                },
                 path: source.stack.path.clone(),
                 label: source.label.clone(),
                 hint: Default::default(),
@@ -567,6 +573,10 @@ impl<H: FusionHost> Work<'_, H> {
                 parts.push((
                     StackPart {
                         hint: known.lights.hint,
+                        lights: PartLights {
+                            telescope: known.lights.telescope.clone(),
+                            ..part.lights
+                        },
                         solution: Some(known.solution.clone()),
                         ..part
                     },
@@ -582,6 +592,10 @@ impl<H: FusionHost> Work<'_, H> {
                 lights_of(&*source.rig.catalog, &source.stack).map_err(|error| error.message())?;
             let mut part = StackPart {
                 hint: lights.hint,
+                lights: PartLights {
+                    telescope: lights.telescope.clone(),
+                    ..part.lights
+                },
                 ..part
             };
             let lease = self.lease(&part);

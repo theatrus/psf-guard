@@ -1,6 +1,7 @@
 import type {
   FusedMemberView,
   FusedProjectDraft,
+  FusedTargetDraft,
   FusedTargetId,
   FusionProposal,
   SkyCover,
@@ -29,6 +30,20 @@ const isTargetOf = (rig: FusedMemberView, target: string) => rig.targets.some((o
 const sameRig = (left: FusedMemberView, right: FusedMemberView) =>
   left.member.catalog === right.member.catalog && left.member.project === right.member.project;
 
+/** The targets of a row on each rig. A target that no rig lists now, as
+ *  when its database cannot be read, stays with its database's rig. */
+function picksOf(target: FusedTargetDraft, rigs: FusedMemberView[]): (string | null)[] {
+  const picks = rigs.map((rig) => target.members
+    .find((member) => member.catalog === rig.member.catalog && isTargetOf(rig, member.target))
+    ?.target ?? null);
+  for (const member of target.members) {
+    if (picks.includes(member.target)) continue;
+    const rig = rigs.findIndex((entry, at) => entry.member.catalog === member.catalog && picks[at] === null);
+    if (rig >= 0) picks[rig] = member.target;
+  }
+  return picks;
+}
+
 export function formOf(draft: FusedProjectDraft, rigs: FusedMemberView[]): FusionForm {
   return {
     name: draft.name,
@@ -40,9 +55,7 @@ export function formOf(draft: FusedProjectDraft, rigs: FusedMemberView[]): Fusio
       id: target.id,
       name: target.name,
       panel: target.panel,
-      picks: rigs.map((rig) => target.members
-        .find((member) => member.catalog === rig.member.catalog && isTargetOf(rig, member.target))
-        ?.target ?? null),
+      picks: picksOf(target, rigs),
     })),
   };
 }

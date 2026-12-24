@@ -8,7 +8,7 @@ import type { FusedProjectView, FusionCandidate } from '../../../api/types';
 import FusedProjectPage from '../FusedProjectPage';
 import FusedProjectsSection from '../FusedProjectsSection';
 import { FrameFusion, ProjectFusion } from '../FusionUses';
-import { fused, long, proposal } from './fixtures';
+import { fused, long, proposal, third, wide } from './fixtures';
 
 const ok = (data: unknown) => HttpResponse.json({ success: true, data, error: null });
 
@@ -95,6 +95,34 @@ describe('a fused project', () => {
         targets: [{ id: 'target-1', name: 'Field', members: [{ catalog: 'wide', target: 'w-2' }, { catalog: 'long', target: 'l-1' }] }],
       }),
     });
+  });
+
+  it('takes a rig out that cannot be read', async () => {
+    const away = { ...long, project_id: undefined, problem: 'The database Long rig is not registered.', targets: [] };
+    serve({ ...fused, members: [wide, away], channels: [{ ...fused.channels[0], state: 'kept', changes: [] }] });
+    server.use(
+      http.get('/api/fusion/candidates', () => ok([{
+        catalog: 'third', catalog_name: 'Third rig', project_id: 3, project: 'p-3', project_name: 'North field',
+        same_project: true, frames: 5,
+      }])),
+      http.post('/api/fusion/match', () => ok({
+        draft: { ...proposal.draft, members: [wide.member, third.member], targets: [
+          { name: 'Field', members: [{ catalog: 'wide', target: 'w-1' }, { catalog: 'third', target: 't-1' }] },
+        ] },
+        members: [wide, third],
+      })),
+    );
+    show(null, '/fused?id=fused-1');
+    expect(await screen.findByRole('button', { name: 'Fuse' })).toHaveAttribute('title', 'A rig cannot be read now');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Long rig target for Field')).toHaveDisplayValue('Cannot be read now');
+    fireEvent.click(screen.getByRole('button', { name: 'Change rigs' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Long rig cannot be read now.');
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Third rig/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Match targets' }));
+    expect(await screen.findByLabelText('Third rig target for Field')).toHaveDisplayValue('Field');
+    expect(screen.getByLabelText('Wide rig target for Field')).toHaveDisplayValue('Field');
+    expect(screen.queryByLabelText('Long rig target for Field')).toBeNull();
   });
 
   it('deletes only after a person confirms, then opens the Library', async () => {

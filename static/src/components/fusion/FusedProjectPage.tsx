@@ -92,6 +92,7 @@ export default function FusedProjectPage() {
   }
   const { project, job } = view;
   const waiting = view.channels.some((channel) => channel.state === 'new' || channel.state === 'out_of_date');
+  const missing = view.members.some((rig) => rig.problem);
   const failure = run.error?.message ?? view.error;
 
   return (
@@ -115,7 +116,7 @@ export default function FusedProjectPage() {
                 type="button"
                 className="action-button accept"
                 disabled={!waiting || run.isPending}
-                title={waiting ? undefined : 'Every fused stack is up to date'}
+                title={waiting ? undefined : missing ? 'A rig cannot be read now' : 'Every fused stack is up to date'}
                 onClick={() => run.mutate('fuse')}
               >
                 Fuse

@@ -47,6 +47,15 @@ pub fn made_with() -> String {
     )
 }
 
+/// What a caller knows about the lights of a stack that the stack's own
+/// header may not record. The fused file's header repeats it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PartLights {
+    pub telescope: Option<String>,
+    /// The total exposure.
+    pub exposure_seconds: Option<f64>,
+}
+
 /// One telescope's stack of a filter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StackPart {
@@ -58,6 +67,7 @@ pub struct StackPart {
     /// Where the stack points and its pixel scale, when the caller knows
     /// them: a stack's own header often does not record them.
     pub hint: PointingHint,
+    pub lights: PartLights,
     /// The stack's plate solution with its distortion, when the caller has
     /// one of these pixels. `None` solves the stack.
     pub solution: Option<StackSolution>,
@@ -403,7 +413,7 @@ pub fn fuse_stacks(
     .with_comment("stacks of different telescopes fused")];
     cards.extend(frames.cards(parts.len()));
     for (at, (part, source)) in fused_parts.iter().zip(&sources).enumerate().take(99) {
-        cards.extend(source.cards(at + 1, part));
+        cards.extend(source.cards(at + 1, part, &parts[at].lights));
     }
     // The canvas's own solution, in place of the one a stack's header has
     // for its own pixels.
@@ -633,8 +643,14 @@ impl Source {
 
     /// The cards that describe this source in the fused stack's header.
     /// `number` counts the sources from 1.
-    fn cards(&self, number: usize, part: &FusedPart) -> Vec<seiza_fits::WriteHeaderCard> {
+    fn cards(
+        &self,
+        number: usize,
+        part: &FusedPart,
+        lights: &PartLights,
+    ) -> Vec<seiza_fits::WriteHeaderCard> {
         use seiza_fits::{HeaderValue, WriteHeaderCard};
+        let telescope = lights.telescope.as_ref().or(self.telescope.as_ref());
         let mut cards = vec![
             WriteHeaderCard::new(
                 format!("FUSED{number}"),
@@ -643,7 +659,7 @@ impl Source {
             WriteHeaderCard::new(format!("FUSW{number}"), HeaderValue::Float(part.share))
                 .with_comment("share of the fused stack, 0 to 1"),
         ];
-        for (key, text) in [("FUSTEL", &self.telescope), ("FUSCAM", &self.camera)] {
+        for (key, text) in [("FUSTEL", telescope), ("FUSCAM", self.camera.as_ref())] {
             if let Some(text) = text {
                 cards.push(WriteHeaderCard::new(
                     format!("{key}{number}"),
@@ -657,6 +673,12 @@ impl Source {
                     .with_comment("accepted input frames of this stack"),
             );
         }
+        if let Some(seconds) = lights.exposure_seconds {
+            cards.push(
+                WriteHeaderCard::new(format!("FUSEXP{number}"), HeaderValue::Float(seconds))
+                    .with_comment("[s] total exposure of this stack"),
+            );
+        }
         cards
     }
 }
@@ -667,6 +689,7 @@ fn header_text(text: &str) -> String {
     text.chars()
         .map(|letter| match letter {
             '×' => 'x',
+            '·' => '-',
             letter if letter.is_ascii() && !letter.is_ascii_control() => letter,
             _ => '?',
         })
@@ -853,6 +876,7 @@ mod tests {
             let path = folder.path().join(format!("{label}.fits"));
             let solution = stack_of(&path, 0.0, size, scale, star_width, sigma, seed);
             StackPart {
+                lights: Default::default(),
                 path,
                 label: label.to_string(),
                 hint: PointingHint::default(),
@@ -861,10 +885,14 @@ mod tests {
         };
         // A long telescope with fine pixels and a noisy stack, and a short
         // one with coarse pixels, broader stars and a deep stack.
-        let parts = [
+        let mut parts = [
             part("Reflector", 320, 1.0, 3.0, 6.0, 11),
             part("Refractor", 200, 1.6, 4.0, 1.5, 12),
         ];
+        parts[1].lights = PartLights {
+            telescope: Some("80 mm · f/6".into()),
+            exposure_seconds: Some(3600.0),
+        };
         let output = folder.path().join("fused.fits");
         let mut said = Vec::new();
         let fused = fuse_stacks(
@@ -918,6 +946,10 @@ mod tests {
         };
         assert_eq!(text("FUSED2").as_deref(), Some("Refractor"));
         assert_eq!(card("FUSN2"), Some(10.0));
+        // What only the caller knows about the lights is there too.
+        assert_eq!(text("FUSTEL2").as_deref(), Some("80 mm - f/6"));
+        assert_eq!(card("FUSEXP2"), Some(3600.0));
+        assert_eq!(card("FUSEXP1"), None);
         assert!((card("FUSW1").unwrap() + card("FUSW2").unwrap() - 1.0).abs() < 1e-6);
         let alone = crate::image_io::open_linear_frame(&parts[0].path).unwrap();
         let spread = |image: &seiza_stacking::LinearImage| {
@@ -961,6 +993,7 @@ mod tests {
             let path = folder.path().join(format!("{label}.fits"));
             let solution = stack_of(&path, 0.0, 320, 1.0, 3.0, 3.0, seed);
             StackPart {
+                lights: Default::default(),
                 path,
                 label: label.to_string(),
                 hint: PointingHint::default(),
@@ -1036,6 +1069,7 @@ mod tests {
             let seed = 20 + east as u64;
             let solution = stack_of(&path, east, 320, 1.0, 3.0, 1.5, seed);
             StackPart {
+                lights: Default::default(),
                 path,
                 label: label.to_string(),
                 hint: PointingHint::default(),
@@ -1069,6 +1103,7 @@ mod tests {
             let size = (320.0 / scale) as usize;
             let solution = stack_of(&path, east, size, scale, 3.0, 1.5, 30 + east as u64);
             StackPart {
+                lights: Default::default(),
                 path,
                 label: label.to_string(),
                 hint: PointingHint::default(),
@@ -1185,6 +1220,7 @@ mod tests {
     #[test]
     fn a_failed_fusion_says_which_telescope_s_stack_it_concerns() {
         let part = |label: &str| StackPart {
+            lights: Default::default(),
             path: PathBuf::from(format!("{label}.fits")),
             label: label.to_string(),
             hint: PointingHint::default(),

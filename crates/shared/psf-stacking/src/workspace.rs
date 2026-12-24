@@ -1658,6 +1658,7 @@ impl Workspace {
             return Ok(());
         };
         let mut part = StackPart {
+            lights: Default::default(),
             path,
             label: "the mosaic as it is".to_string(),
             hint: Default::default(),
@@ -2413,6 +2414,7 @@ impl ChannelBuild<'_> {
             stacks.push(TelescopeStack {
                 name: build.name.clone(),
                 part: StackPart {
+                    lights: Default::default(),
                     path: stack.path.clone(),
                     label,
                     hint: match piece.panels.len() > 1 {
@@ -3036,6 +3038,7 @@ fn solved_light(
     }
     lights.iter().take(2).find_map(|light| {
         let mut part = StackPart {
+            lights: Default::default(),
             path: light.path.clone(),
             label: target_name(light),
             hint: pointing_hint(&[*light], &light.path),
@@ -4507,6 +4510,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let workspace = Workspace::at(folder.path());
         let part = StackPart {
+            lights: Default::default(),
             path: "a.fits".into(),
             label: "Refractor".to_string(),
             hint: Default::default(),

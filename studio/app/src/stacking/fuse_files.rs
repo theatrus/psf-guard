@@ -146,6 +146,7 @@ fn channels_of(stacks: &[StackFile]) -> Vec<Channel> {
     let mut channels: Vec<Channel> = Vec::new();
     for (stack, label) in plain.iter().zip(labels(&files)) {
         let part = StackPart {
+            lights: Default::default(),
             path: stack.path.clone(),
             label,
             hint: PointingHint::default(),
@@ -450,6 +451,7 @@ mod tests {
         // The picture's H-alpha stack was fused on the second file's
         // pixels, and OIII from the first telescope was placed there.
         let solved = StackPart {
+            lights: Default::default(),
             path: narrow.path.clone(),
             label: "narrow_Ha.fits".to_string(),
             hint: PointingHint::default(),

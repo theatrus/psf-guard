@@ -610,6 +610,7 @@ pub(super) fn stack_telescopes<S: StackHost>(
             psf_stacking::telescopes::pointing_hint(&lights, &path)
         };
         parts.push(StackPart {
+            lights: Default::default(),
             label: telescope.label.clone(),
             path,
             hint,

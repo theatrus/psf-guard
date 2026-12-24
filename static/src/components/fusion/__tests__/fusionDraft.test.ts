@@ -15,6 +15,11 @@ describe('the form of a fused project', () => {
     });
   });
 
+  it("keeps the targets of a rig that cannot be read", () => {
+    const away = { ...long, project_id: undefined, problem: 'Not registered', targets: [] };
+    expect(draftOf(formOf(fused.project, [wide, away])).targets).toEqual(fused.project.targets);
+  });
+
   it('moves a target to the row it is chosen in', () => {
     const two = addRow(form());
     const moved = pick(two, two.rows[1].key, 1, 'l-1');

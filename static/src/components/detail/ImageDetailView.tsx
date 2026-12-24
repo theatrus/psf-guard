@@ -952,6 +952,8 @@ export default function ImageDetailView({
           </div>
         )}
         
+        <FrameFusion dbId={dbId} projectId={image.project_id} imageId={image.id} />
+
         {/* Two-column layout for other metadata */}
         <dl>
           {starData && (
@@ -1021,8 +1023,6 @@ export default function ImageDetailView({
             </>
           )}
         </dl>
-
-        <FrameFusion dbId={dbId} projectId={image.project_id} imageId={image.id} />
 
         <ImageFileLocation
           dbId={dbId}

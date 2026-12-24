@@ -30,8 +30,7 @@ export default function FusedProjectDialog({ of, onClose }: Props) {
   const startName = 'start' in of
     ? of.name
     : fused?.members.find((rig) => rig.project_id !== undefined)?.member.catalog_name;
-  // Changing the rigs reads every one of them.
-  const canChooseRigs = !!start && (!fused || reached.length === fused.members.length);
+  const missing = (fused?.members ?? []).filter((rig) => rig.project_id === undefined);
 
   const [form, setForm] = useState<FusionForm | null>(() => fused && formOf(fused.project, fused.members));
   const [choosing, setChoosing] = useState(!fused);
@@ -41,13 +40,14 @@ export default function FusedProjectDialog({ of, onClose }: Props) {
   const candidates = useQuery({
     queryKey: [...FUSION_KEY, 'candidates', start && choiceKey(start)],
     queryFn: () => apiClient.getFusionCandidates(start!),
-    enabled: choosing && canChooseRigs,
+    enabled: choosing && !!start,
     refetchInterval: false,
   });
-  // The same project on other rigs is chosen until the person changes it.
-  const picked = chosen ?? new Set((candidates.data ?? [])
-    .filter((candidate) => candidate.same_project && candidate.project)
-    .map(choiceKey));
+  // Until the person changes it: the same project on other rigs, or the
+  // only project there is.
+  const usable = (candidates.data ?? []).filter((candidate) => candidate.project);
+  const picked = chosen ?? new Set(
+    usable.filter((candidate) => candidate.same_project || usable.length === 1).map(choiceKey));
   const pickedProjects = (candidates.data ?? []).filter((candidate) => picked.has(choiceKey(candidate)));
 
   const match = useMutation({
@@ -97,7 +97,7 @@ export default function FusedProjectDialog({ of, onClose }: Props) {
     </>
   ) : (
     <>
-      {canChooseRigs && (
+      {start && (
         <button type="button" className="header-button" onClick={() => setChoosing(true)} disabled={busy}>
           {fused ? 'Change rigs' : 'Back'}
         </button>
@@ -123,6 +123,11 @@ export default function FusedProjectDialog({ of, onClose }: Props) {
             Choose the projects to fuse with {startName}. PSF Guard combines each filter&apos;s stacks into one, and
             changes nothing in the rigs&apos; databases.
           </p>
+          {missing.map((rig) => (
+            <p key={`${rig.member.catalog}:${rig.member.project}`} className="fusion-hint">
+              {rig.member.catalog_name} cannot be read now. <strong>Match targets</strong> takes it out of this project.
+            </p>
+          ))}
           {candidates.isLoading && <p role="status">Looking for projects of the same sky…</p>}
           {candidates.data?.length === 0 && <p>No other project has a target within 1° of this one.</p>}
           <FusionRigChoice

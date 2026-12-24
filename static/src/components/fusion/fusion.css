@@ -367,6 +367,7 @@
 
 .fused-list a:hover {
   border-color: var(--color-border-quaternary);
+  color: var(--color-text-primary);
 }
 
 .fused-list a:focus-visible {
