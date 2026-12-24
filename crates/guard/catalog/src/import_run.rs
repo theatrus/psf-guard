@@ -206,7 +206,7 @@ pub fn run_import<H: ImportHost>(
     {
         job::set_stage(&job_store, claim, "wbpp");
         psf_guard_stack_preview::wbpp_stacks::import_planned(
-            psf_guard_stack_preview::wbpp_stacks::StackStore::from(ctx.stack_catalog()),
+            psf_guard_stack_preview::made_elsewhere::StackStore::from(ctx.stack_catalog()),
             &mut outcome.wbpp_masters,
         );
         let added = outcome

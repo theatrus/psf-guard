@@ -171,12 +171,15 @@ impl StudioHost for AppState {
         psf_guard_studio_pictures::folder_routes::usable_folder(self, database, home)
     }
     fn studio_home(&self, database: &DatabaseId) -> Option<psf_guard_core::catalog::StudioHome> {
-        self.get_database(database)
-            .map(|ctx| ctx.studio_home.clone())
+        self.stacks_of(database)
+            .map(|ctx| ctx.catalog().studio_home.clone())
     }
     fn forget_studio_renders(&self, database: &DatabaseId, document_id: &str) {
-        if let Some(ctx) = self.get_database(database) {
-            psf_guard_stack_preview::studio_render::sweep::forget(&ctx.cache_dir_path, document_id);
+        if let Some(ctx) = self.stacks_of(database) {
+            psf_guard_stack_preview::studio_render::sweep::forget(
+                &ctx.catalog().cache_dir_path,
+                document_id,
+            );
         }
     }
 }
@@ -292,6 +295,19 @@ impl StackCatalogs for AppState {
 
     fn catalog(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>> {
         AppState::get_database(self, id).map(|ctx| ctx as Arc<dyn StackCatalog>)
+    }
+
+    fn stacks_of(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>> {
+        if id.as_str() == psf_guard_core::slug::FUSION {
+            return psf_guard_fusion::host::stacks(self);
+        }
+        self.catalog(id)
+    }
+
+    fn all_stacks(&self) -> Vec<Arc<dyn StackCatalog>> {
+        let mut all = StackCatalogs::all_databases(self);
+        all.extend(psf_guard_fusion::host::stacks(self));
+        all
     }
 }
 

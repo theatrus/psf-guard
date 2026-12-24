@@ -411,6 +411,14 @@ pub fn fuse_stacks(
         seiza_fits::HeaderValue::Integer(parts.len() as i64),
     )
     .with_comment("stacks of different telescopes fused")];
+    // What tells a picture's channels that they need no registration.
+    cards.push(
+        seiza_fits::WriteHeaderCard::new(
+            psf_studio_core::shared_canvas::CANVAS_CARD,
+            seiza_fits::HeaderValue::String(shared.id()),
+        )
+        .with_comment("canvas shared by the filters"),
+    );
     cards.extend(frames.cards(parts.len()));
     for (at, (part, source)) in fused_parts.iter().zip(&sources).enumerate().take(99) {
         cards.extend(source.cards(at + 1, part, &parts[at].lights));

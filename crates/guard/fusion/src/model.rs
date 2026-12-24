@@ -2,7 +2,7 @@
 //! targets matched between them, and where each fused stack came from.
 
 use psf_stacking::fuse::Cover;
-use psf_stacking::ids::{DatabaseId, ImageId};
+use psf_stacking::ids::{DatabaseId, ImageId, ProjectId, TargetId};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -101,6 +101,9 @@ pub struct TargetMember {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct FusedTarget {
     pub id: FusedTargetId,
+    /// Its row in the catalog of fused projects, whose stacks and pictures
+    /// are kept as a rig's catalog keeps its own. Never used again.
+    pub number: TargetId,
     pub name: String,
     /// The panel, in a mosaic.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -113,6 +116,8 @@ pub struct FusedTarget {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct FusedProject {
     pub id: FusedProjectId,
+    /// Its row in the catalog of fused projects. Never used again.
+    pub number: ProjectId,
     pub name: String,
     /// How much of the sky its stacks cover.
     pub cover: Cover,

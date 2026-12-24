@@ -30,7 +30,7 @@ use std::fmt::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use crate::catalog::RouteCatalog;
+use crate::catalog::RouteStacks;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 // Shared with PSF Studio.
@@ -1406,7 +1406,7 @@ async fn restore_processing<S: StackHost>(
         return Err(NotRestored::Skip("it is not a processing run".into()));
     };
     let ctx = state
-        .catalog(&database_id)
+        .stacks_of(&database_id)
         .ok_or_else(|| NotRestored::Skip(format!("database {database_id} is gone")))?;
     let source = match super::stack_processing_source(state, &ctx, &job_id, group_index) {
         Ok(source) => source,
@@ -2661,7 +2661,7 @@ fn render_fits_variant<S: StackHost>(
 }
 
 pub async fn get_stack_stretch_image(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
@@ -2722,7 +2722,7 @@ fn processed_fits_path(
 }
 
 pub async fn download_stack_stretch_fits(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     let (path, label) = processed_fits_path(ctx.catalog().stack_root.as_path(), &stretch_id)?;
@@ -2755,7 +2755,7 @@ pub async fn download_stack_stretch_fits(
 /// GET /api/db/{db}/stack-previews/stretch/{id}/fits/window: a rectangle of
 /// the file that route downloads, for the inspector's pointer readout.
 pub async fn read_stack_stretch_window(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
@@ -2765,7 +2765,7 @@ pub async fn read_stack_stretch_window(
 
 /// GET /api/db/{db}/stack-previews/stretch/{id}/stars
 pub async fn get_stack_stretch_stars_image(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
@@ -2799,7 +2799,7 @@ pub async fn get_stack_stretch_stars_image(
 
 /// GET /api/db/{db}/stack-previews/stretch/{id}/stars-fits
 pub async fn download_stack_stretch_stars_fits(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, stretch_id)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&stretch_id)?;

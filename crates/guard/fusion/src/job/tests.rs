@@ -1,6 +1,7 @@
 use super::*;
 use crate::host::Fusion;
 use crate::model::{FusedProjectDraft, FusedTargetDraft, Member, TargetMember};
+use psf_guard_stack_preview::finished::finished_stacks;
 use psf_guard_stack_preview::test_host::{TestCatalog, TestHost};
 use psf_guard_stack_preview::test_stacks::{
     finished_entry, keep_finished, ready_group, stack_file,
@@ -191,8 +192,9 @@ pub(crate) fn fuse(state: &Arc<TestHost>, project: FusedProjectId, asked: bool) 
 fn the_rigs_stacks_of_a_filter_are_fused_and_the_record_says_whose_they_are() {
     let folder = tempfile::tempdir().unwrap();
     let state = server(folder.path());
-    let store = crate::host::store(&*state).unwrap();
-    let project = store.create(&draft()).unwrap();
+    let projects = crate::host::projects_to_change(&*state).unwrap();
+    let store = &projects.store;
+    let project = projects.create(&draft()).unwrap();
 
     // Neither rig has a stack yet.
     let status = fuse(&state, project.id, true);
@@ -223,8 +225,8 @@ fn the_rigs_stacks_of_a_filter_are_fused_and_the_record_says_whose_they_are() {
     let share: f64 = sources.iter().map(|source| source.share).sum();
     assert!((share - 1.0).abs() < 1e-6, "{share}");
     for stack in &stacks {
-        let files = state.fusion().stack_files(project.id, stack.id);
-        assert!(files.fits.is_file() && files.screen().is_file() && files.original().is_file());
+        let files = projects.catalog.files(stack.id);
+        assert!(files.fits.is_file() && files.screen.is_file() && files.original.is_file());
     }
 }
 
@@ -232,8 +234,9 @@ fn the_rigs_stacks_of_a_filter_are_fused_and_the_record_says_whose_they_are() {
 fn only_a_filter_with_new_stacks_is_fused_again() {
     let folder = tempfile::tempdir().unwrap();
     let state = server(folder.path());
-    let store = crate::host::store(&*state).unwrap();
-    let project = store.create(&draft()).unwrap();
+    let projects = crate::host::projects_to_change(&*state).unwrap();
+    let store = &projects.store;
+    let project = projects.create(&draft()).unwrap();
     stacked(&state, "long", "a", &["Ha", "OIII"]);
     stacked(&state, "short", "b", &["Ha"]);
     fuse(&state, project.id, true);
@@ -247,17 +250,24 @@ fn only_a_filter_with_new_stacks_is_fused_again() {
     let after = store.stacks(project.id).unwrap();
     assert_ne!(after[0].id, before[0].id);
     assert_eq!(after[1], before[1]);
-    // The files of the one it replaced are gone.
-    let files = state.fusion().stack_files(project.id, before[0].id);
-    assert!(!files.fits.exists() && !files.screen().exists());
+    // The one it replaced is no longer listed, so the cleanup of stacks
+    // removes it.
+    let listed: Vec<String> = finished_stacks(&*projects.catalog, project.number)
+        .unwrap()
+        .into_iter()
+        .map(|stack| stack.revision)
+        .collect();
+    let kept: Vec<String> = after.iter().map(|stack| stack.id.to_string()).collect();
+    assert_eq!(listed, kept);
 }
 
 #[test]
 fn a_missing_rig_leaves_the_finished_stacks() {
     let folder = tempfile::tempdir().unwrap();
     let state = server(folder.path());
-    let store = crate::host::store(&*state).unwrap();
-    let project = store.create(&draft()).unwrap();
+    let projects = crate::host::projects_to_change(&*state).unwrap();
+    let store = &projects.store;
+    let project = projects.create(&draft()).unwrap();
     stacked(&state, "long", "a", &["Ha"]);
     stacked(&state, "short", "b", &["Ha"]);
     fuse(&state, project.id, true);
@@ -302,32 +312,29 @@ fn requests_a_person_makes_come_first_and_changes_settle() {
 }
 
 #[test]
-fn only_old_files_of_no_stack_are_swept() {
+fn only_old_folders_of_deleted_projects_are_swept() {
     let folder = tempfile::tempdir().unwrap();
     let state = server(folder.path());
-    let store = crate::host::store(&*state).unwrap();
-    let project = store.create(&draft()).unwrap();
+    let projects = crate::host::projects_to_change(&*state).unwrap();
+    let project = projects.create(&draft()).unwrap();
     let old = std::time::SystemTime::now() - Duration::from_secs(3 * 86_400);
     let place = |path: std::path::PathBuf, age: std::time::SystemTime| {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, b"stack").unwrap();
-        std::fs::File::options()
-            .write(true)
-            .open(&path)
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("canvas.json"), b"canvas").unwrap();
+        std::fs::File::open(&path)
             .unwrap()
             .set_modified(age)
             .unwrap();
         path
     };
-    let own = state.fusion().folder(project.id);
-    let left_behind = place(own.join(format!("{}.fits", FusedStackId::new())), old);
+    let gone = place(state.fusion().folder(FusedProjectId::new()), old);
     let fresh = place(
-        own.join(format!("{}.fits", FusedStackId::new())),
+        state.fusion().folder(FusedProjectId::new()),
         std::time::SystemTime::now(),
     );
-    let canvas = place(own.join("canvas-mosaic-AllSky.json"), old);
-    let other = place(folder.path().join("fusion/notes/readme.txt"), old);
+    let kept = place(state.fusion().folder(project.id), old);
+    let other = place(state.fusion().folders().join("notes"), old);
     sweep(&*state).unwrap();
-    assert!(!left_behind.exists());
-    assert!(fresh.exists() && canvas.exists() && other.exists());
+    assert!(!gone.exists());
+    assert!(fresh.exists() && kept.exists() && other.exists());
 }

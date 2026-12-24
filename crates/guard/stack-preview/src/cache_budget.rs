@@ -232,7 +232,7 @@ pub fn sweep_studio_when_due<H: StackHost>(state: &H, now: Instant) -> bool {
         }
         *swept = Some(now);
     }
-    for ctx in state.all_databases() {
+    for ctx in state.all_stacks() {
         if state.shutdown().is_stopping() {
             break;
         }
@@ -268,7 +268,7 @@ impl Folder {
 /// Every database's storage folders, one entry per distinct folder.
 fn folders<H: StackHost>(state: &H) -> Vec<Folder> {
     let mut folders: Vec<Folder> = Vec::new();
-    for ctx in state.all_databases() {
+    for ctx in state.all_stacks() {
         let catalog = ctx.catalog();
         for (kind, path) in [
             (StorageKind::Cache, &catalog.cache_dir_path),

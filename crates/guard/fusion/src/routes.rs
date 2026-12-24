@@ -1,6 +1,6 @@
 //! The fused projects' routes, under `/api/fusion`.
 
-use crate::host::{existing, store, FusionHost};
+use crate::host::{existing, projects, projects_to_change, FusionHost};
 use crate::matching::{candidates, propose, refuse_copies, Candidate};
 use crate::model::{FusedProject, FusedProjectDraft, FusedProjectId, FusedStackId, Member};
 use crate::sources::{find, project_guid};
@@ -11,6 +11,7 @@ use axum::response::Response;
 use axum::{Json, Router};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_stack_preview::made_elsewhere::OutsideFiles;
 use psf_guard_stack_preview::{
     stack_fits_response, stack_png_response, StackPreviewImageQuery, StackPreviewImageSize,
 };
@@ -31,6 +32,7 @@ impl From<FusionError> for AppError {
             FusionError::Database(_)
             | FusionError::Io(_)
             | FusionError::NotAFusionDatabase(_)
+            | FusionError::Catalog(_)
             | FusionError::Newer { .. } => AppError::InternalError(error.to_string()),
         }
     }
@@ -145,7 +147,7 @@ async fn create<H: FusionHost>(
     State(state): State<Arc<H>>,
     Json(draft): Json<FusedProjectDraft>,
 ) -> Answer<FusedProject> {
-    blocking(move || Ok(store(&*state)?.create(&draft)?)).await
+    blocking(move || Ok(projects_to_change(&*state)?.create(&draft)?)).await
 }
 
 /// A change to a fused project that was read at `revision`.
@@ -162,7 +164,10 @@ async fn update<H: FusionHost>(
     Path(id): Path<FusedProjectId>,
     Json(request): Json<UpdateFusedProjectRequest>,
 ) -> Answer<FusedProject> {
-    blocking(move || Ok(store(&*state)?.update(id, request.revision, &request.draft)?)).await
+    blocking(move || {
+        Ok(projects_to_change(&*state)?.update(id, request.revision, &request.draft)?)
+    })
+    .await
 }
 
 /// Deletes a fused project and its fused stacks. The rigs' projects and
@@ -172,8 +177,9 @@ async fn delete<H: FusionHost>(
     Path(id): Path<FusedProjectId>,
 ) -> Answer<()> {
     blocking(move || {
-        let store = existing(&*state)?.ok_or(FusionError::NotFound)?;
-        store.delete(id)?;
+        projects(&*state)?
+            .ok_or(FusionError::NotFound)?
+            .delete(id)?;
         crate::job::stop(&*state, id);
         let folder = state.fusion().folder(id);
         if let Err(error) = std::fs::remove_dir_all(&folder)
@@ -213,22 +219,19 @@ async fn stop<H: FusionHost>(
 async fn files<H: FusionHost>(
     state: Arc<H>,
     id: FusedStackId,
-) -> Result<(crate::host::StackFiles, String), AppError> {
+) -> Result<(OutsideFiles, String), AppError> {
     tokio::task::spawn_blocking(move || {
         let store = existing(&*state)?.ok_or(FusionError::NotFound)?;
         let stack = store.stack(id)?;
         let project = store.project(stack.project)?;
-        let target = stack
-            .target
-            .and_then(|id| project.targets.iter().find(|target| target.id == id))
-            .map(|target| target.name.as_str())
+        let target = Some(project.target_name(stack.target))
             .filter(|name| !name.eq_ignore_ascii_case(&project.name));
         let name: Vec<&str> = [Some(project.name.as_str()), target, Some(&stack.filter)]
             .into_iter()
             .flatten()
             .collect();
         Ok((
-            state.fusion().stack_files(stack.project, id),
+            crate::catalog::stack_files(state.fusion().folders(), id),
             file_name(&name.join("-")),
         ))
     })
@@ -260,8 +263,8 @@ async fn stack_image<H: FusionHost>(
 ) -> Result<Response, AppError> {
     let (files, _) = files(state, id).await?;
     let path = match query.size {
-        StackPreviewImageSize::Screen => files.screen(),
-        StackPreviewImageSize::Original => files.original(),
+        StackPreviewImageSize::Screen => files.screen,
+        StackPreviewImageSize::Original => files.original,
     };
     stack_png_response(&path, false).await
 }

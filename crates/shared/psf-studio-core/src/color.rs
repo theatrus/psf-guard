@@ -216,6 +216,23 @@ pub fn register_channels(
     Ok(registered)
 }
 
+/// An image on the grid that `transform` maps it to, which is `grid` pixels
+/// wide and high. An image that is on the grid already is returned as it is.
+pub fn on_grid(
+    image: LinearImage,
+    grid: (usize, usize),
+    transform: seiza_stacking::SimilarityTransform,
+    gpu: &GpuOptions,
+) -> Result<LinearImage, String> {
+    if transform == seiza_stacking::SimilarityTransform::IDENTITY
+        && (image.width, image.height) == grid
+    {
+        return Ok(image);
+    }
+    resample_to_reference_with_gpu(&image, grid.0, grid.1, transform, gpu)
+        .map_err(|error| error.to_string())
+}
+
 /// Places a registered channel on the reference channel's grid.
 pub fn place_on_reference(
     role: StackColorRole,

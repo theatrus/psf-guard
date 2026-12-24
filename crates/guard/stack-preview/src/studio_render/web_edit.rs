@@ -36,7 +36,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::picture::{self, Draft, Wanted};
-use crate::catalog::RouteCatalog;
+use crate::catalog::RouteStacks;
 use psf_guard_api::access::RequestAccess;
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
@@ -722,7 +722,7 @@ fn tree<S: StackHost>(
 /// `GET /studio-documents/{id}/tree`
 pub async fn tree_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db, id)): Path<(DatabaseId, String)>,
     Query(query): Query<TreeQuery>,
 ) -> Result<Json<ApiResponse<TreeAnswer>>, AppError> {
@@ -774,7 +774,7 @@ const MAX_COMMANDS: usize = 512;
 /// rendered: the page asks the render route for the draft's picture.
 pub async fn edit_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db, id)): Path<(DatabaseId, String)>,
     Json(body): Json<EditRequest>,
 ) -> Result<Json<ApiResponse<EditAnswer>>, AppError> {
@@ -865,7 +865,7 @@ fn saved_by(access: Option<Extension<RequestAccess>>) -> String {
 /// as it is when another save arrived first, as PSF Studio's save answers.
 pub async fn save_route<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(DatabaseId, String)>,
     Json(body): Json<SaveRequest>,

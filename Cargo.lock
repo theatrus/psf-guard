@@ -4906,6 +4906,7 @@ dependencies = [
 name = "psf-guard-fusion"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "axum",
  "psf-guard-api",
  "psf-guard-core",

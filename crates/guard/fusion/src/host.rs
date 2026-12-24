@@ -1,9 +1,12 @@
 //! What fused projects need from the server, and what they keep in it.
 
+use crate::catalog::FusedCatalog;
 use crate::job::{FuseWork, Known};
-use crate::model::{FusedProjectId, FusedStackId};
+use crate::model::{FusedProject, FusedProjectDraft, FusedProjectId};
 use crate::store::{FusionError, FusionStore};
+use psf_guard_core::config::StorageRoots;
 use psf_guard_core::job_line::catalog::CatalogJobs;
+use psf_guard_stack_preview::catalog::StackCatalog;
 use psf_guard_stack_preview::host::StackHost;
 use psf_stacking::ids::DatabaseId;
 use std::path::{Path, PathBuf};
@@ -17,20 +20,57 @@ pub trait FusionHost: StackHost {
 /// The fused projects of a server: their database, their files and the job
 /// that fuses.
 pub struct Fusion<H: FusionHost> {
-    /// The folder with the fused stacks, in the cache folder.
-    files: PathBuf,
-    store: Mutex<Option<Arc<FusionStore>>>,
+    roots: StorageRoots,
+    opened: Mutex<Option<FusedProjects>>,
     pub(crate) jobs: CatalogJobs<FuseWork<H>>,
     /// What was found out about the rigs' stacks since the server started.
     pub(crate) known: Known,
 }
 
+/// The fusion database, and the catalog that lists its stacks. A change to
+/// a project goes through here, so that the catalog follows it.
+#[derive(Clone)]
+pub(crate) struct FusedProjects {
+    pub store: Arc<FusionStore>,
+    pub catalog: Arc<FusedCatalog>,
+}
+
+impl FusedProjects {
+    pub fn create(&self, draft: &FusedProjectDraft) -> Result<FusedProject, FusionError> {
+        let project = self.store.create(draft)?;
+        self.catalog.follow(&self.store)?;
+        Ok(project)
+    }
+
+    pub fn update(
+        &self,
+        id: FusedProjectId,
+        revision: u64,
+        draft: &FusedProjectDraft,
+    ) -> Result<FusedProject, FusionError> {
+        let project = self.store.update(id, revision, draft)?;
+        self.catalog.follow(&self.store)?;
+        self.catalog
+            .publish(&self.store, id)
+            .map_err(FusionError::Catalog)?;
+        Ok(project)
+    }
+
+    pub fn delete(&self, id: FusedProjectId) -> Result<(), FusionError> {
+        let project = self.store.project(id)?;
+        self.store.delete(id)?;
+        self.catalog.follow(&self.store)?;
+        self.catalog.forget(project.number);
+        Ok(())
+    }
+}
+
 impl<H: FusionHost> Fusion<H> {
-    /// Fused projects whose files are in `cache_root`.
-    pub fn new(cache_root: impl AsRef<Path>) -> Self {
+    /// Fused projects whose files are below the server's storage folders.
+    pub fn new(roots: impl Into<StorageRoots>) -> Self {
         Self {
-            files: psf_guard_core::server_files::fusion_files(cache_root.as_ref()),
-            store: Mutex::default(),
+            roots: roots.into(),
+            opened: Mutex::default(),
             jobs: CatalogJobs::new(),
             known: Known::default(),
         }
@@ -38,39 +78,36 @@ impl<H: FusionHost> Fusion<H> {
 
     /// The database at `path`, opened. `None` when there is none yet and
     /// `create` does not ask for it.
-    fn open(&self, path: &Path, create: bool) -> Result<Option<Arc<FusionStore>>, FusionError> {
-        let mut store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(store) = &*store {
-            return Ok(Some(Arc::clone(store)));
+    fn open(&self, path: &Path, create: bool) -> Result<Option<FusedProjects>, FusionError> {
+        let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(projects) = &*opened {
+            return Ok(Some(projects.clone()));
         }
         if !create && !path.is_file() {
             return Ok(None);
         }
-        let opened = Arc::new(FusionStore::open(path)?);
-        *store = Some(Arc::clone(&opened));
-        Ok(Some(opened))
+        let projects = FusedProjects {
+            store: Arc::new(FusionStore::open(path)?),
+            catalog: Arc::new(FusedCatalog::new(&self.roots)?),
+        };
+        projects.catalog.follow(&projects.store)?;
+        *opened = Some(projects.clone());
+        Ok(Some(projects))
     }
 
-    /// The folder with a project's files.
-    pub fn folder(&self, project: FusedProjectId) -> PathBuf {
-        self.files.join(project.to_string())
+    /// The folder with what a project's stacks were laid out on.
+    pub(crate) fn folder(&self, project: FusedProjectId) -> PathBuf {
+        self.folders().join(project.to_string())
     }
 
-    /// The files of one fused stack.
-    pub(crate) fn stack_files(&self, project: FusedProjectId, stack: FusedStackId) -> StackFiles {
-        StackFiles {
-            fits: self.folder(project).join(format!("{stack}.fits")),
-        }
-    }
-
-    /// The folder with every project's files.
-    pub(crate) fn files(&self) -> &Path {
-        &self.files
+    /// The folder with a folder for each project.
+    pub(crate) fn folders(&self) -> PathBuf {
+        crate::catalog::stack_root(&self.roots)
     }
 }
 
-/// The server's fusion database, if a fused project was ever saved.
-pub(crate) fn existing<H: FusionHost>(state: &H) -> Result<Option<Arc<FusionStore>>, FusionError> {
+/// The server's fused projects, if one was ever saved.
+pub(crate) fn projects<H: FusionHost>(state: &H) -> Result<Option<FusedProjects>, FusionError> {
     match state.registry_path() {
         Some(registry) => state
             .fusion()
@@ -79,8 +116,13 @@ pub(crate) fn existing<H: FusionHost>(state: &H) -> Result<Option<Arc<FusionStor
     }
 }
 
-/// The server's fusion database, made when there is none yet.
-pub(crate) fn store<H: FusionHost>(state: &H) -> Result<Arc<FusionStore>, FusionError> {
+/// The server's fusion database, if a fused project was ever saved.
+pub(crate) fn existing<H: FusionHost>(state: &H) -> Result<Option<Arc<FusionStore>>, FusionError> {
+    Ok(projects(state)?.map(|projects| projects.store))
+}
+
+/// The server's fused projects, with a database made when there is none yet.
+pub(crate) fn projects_to_change<H: FusionHost>(state: &H) -> Result<FusedProjects, FusionError> {
     let registry = state.registry_path().ok_or_else(|| {
         FusionError::Invalid(
             "This server was started without a database registry, which fused projects are kept \
@@ -95,32 +137,15 @@ pub(crate) fn store<H: FusionHost>(state: &H) -> Result<Arc<FusionStore>, Fusion
         .expect("an opened or created store"))
 }
 
-/// The files of a fused stack.
-pub(crate) struct StackFiles {
-    pub fits: PathBuf,
-}
-
-impl StackFiles {
-    pub fn screen(&self) -> PathBuf {
-        self.fits.with_extension("png")
-    }
-
-    pub fn original(&self) -> PathBuf {
-        self.fits.with_extension("original.png")
-    }
-
-    pub fn remove(&self) {
-        for path in [
-            psf_stacking::stacking::maps::stack_maps_path_beside(&self.fits),
-            self.screen(),
-            self.original(),
-            self.fits.clone(),
-        ] {
-            if let Err(error) = std::fs::remove_file(&path)
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                tracing::warn!("Could not remove {}: {error}", path.display());
-            }
+/// The fused projects as a catalog of finished stacks, for the server's
+/// [`psf_guard_stack_preview::host::StackCatalogs::stacks_of`]. `None` when
+/// no fused project was ever saved.
+pub fn stacks<H: FusionHost>(state: &H) -> Option<Arc<dyn StackCatalog>> {
+    match projects(state) {
+        Ok(projects) => projects.map(|projects| projects.catalog as Arc<dyn StackCatalog>),
+        Err(error) => {
+            tracing::warn!("The fused stacks could not be listed: {error}");
+            None
         }
     }
 }

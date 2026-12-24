@@ -2640,20 +2640,45 @@ impl RegisteredChannels {
                 )
             }
             None => {
-                let others: Vec<(StackColorRole, &LinearImage)> = images().skip(1).collect();
-                let registered =
+                // Stacks fused on one canvas have the same sky at every
+                // pixel, so they are where they belong.
+                let on_canvas: Vec<bool> = frames
+                    .iter()
+                    .map(|frame| {
+                        crate::shared_canvas::on_one_canvas(
+                            header_and_size(&frames[0]),
+                            header_and_size(frame),
+                        )
+                    })
+                    .collect();
+                let others: Vec<(StackColorRole, &LinearImage)> = images()
+                    .zip(&on_canvas)
+                    .skip(1)
+                    .filter(|(_, on_canvas)| !**on_canvas)
+                    .map(|(image, _)| image)
+                    .collect();
+                let mut registered = if others.is_empty() {
+                    Vec::new()
+                } else {
                     register_channels(images().next().expect("a stack"), &others, gpu, |_, _| {
                         Ok(())
                     })
-                    .map_err(anyhow::Error::msg)?;
+                    .map_err(anyhow::Error::msg)?
+                }
+                .into_iter();
                 (
                     (roles[0], frames[0].image.width, frames[0].image.height),
-                    std::iter::once(None)
-                        .chain(
-                            registered
-                                .into_iter()
-                                .map(|(_, registration)| Some(registration)),
-                        )
+                    on_canvas
+                        .iter()
+                        .enumerate()
+                        .map(|(at, on_canvas)| {
+                            (at > 0 && !on_canvas).then(|| {
+                                registered
+                                    .next()
+                                    .expect("a registration for every stack off the canvas")
+                                    .1
+                            })
+                        })
                         .collect::<Vec<_>>(),
                 )
             }
@@ -3746,6 +3771,13 @@ fn find_nucleus(image: &LinearImage) -> Option<(f64, f64)> {
         rough.1 * scale + (scale - 1.0) / 2.0,
     );
     seiza_stacking::locate_nucleus(image, near, 2.0 * scale).or(Some(near))
+}
+
+/// A stack's headers and its size in pixels.
+fn header_and_size(
+    frame: &seiza_stacking::FitsFrame,
+) -> (&[(String, seiza_fits::HeaderValue)], (usize, usize)) {
+    (&frame.headers, (frame.image.width, frame.image.height))
 }
 
 fn open_mono(path: &Path) -> Result<seiza_stacking::FitsFrame> {

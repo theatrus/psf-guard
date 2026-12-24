@@ -10,7 +10,7 @@ use super::{
 };
 use crate::host::StackHost;
 use psf_studio_core::color::StackColorRole;
-use seiza_stacking::{resample_to_reference_with_gpu, LinearImage, ReferenceRegion};
+use seiza_stacking::{LinearImage, ReferenceRegion};
 use seiza_stretch::StretchStack;
 use std::collections::BTreeMap;
 use std::path::Path as FsPath;
@@ -153,7 +153,7 @@ pub(super) fn calibrate_before_star_removal(
             let Some(transform) = registered_transforms.get(&role) else {
                 return failed(format!("{} was not registered", role.label()));
             };
-            match resample_to_reference_with_gpu(&frame.image, width, height, *transform, gpu) {
+            match crate::color_steps::on_grid(frame.image, (width, height), *transform, gpu) {
                 Ok(image) => image,
                 Err(error) => {
                     return failed(format!("{} could not be aligned: {error}", role.label()))

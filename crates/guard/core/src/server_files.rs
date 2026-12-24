@@ -30,12 +30,6 @@ pub fn fusion_path(registry: &Path) -> PathBuf {
     beside(registry, "fusion.sqlite")
 }
 
-/// The folder with the fused stacks below a cache folder. No catalog may
-/// have this name as its id ([`crate::slug::validate_slug`]).
-pub fn fusion_files(cache_root: &Path) -> PathBuf {
-    cache_root.join(crate::slug::FUSION)
-}
-
 /// The collaboration credentials, which backups leave out unless asked to
 /// keep secrets.
 pub fn collaboration_credentials_path(registry: &Path) -> PathBuf {

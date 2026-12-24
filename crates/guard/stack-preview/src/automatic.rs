@@ -1428,33 +1428,41 @@ pub(super) fn compose_colors_after<S: StackHost>(
         ) {
             continue;
         }
-        let planned = match color::requests_after_build(
+        compose_target_colors(
+            state,
             ctx,
             job.project_id,
             target_id,
             job.color_defaults.as_ref(),
-        ) {
-            Ok(planned) => planned,
-            Err(error) => {
-                tracing::warn!(
-                    db = %ctx.catalog().id.as_str(),
-                    project_id = %job.project_id,
-                    %target_id,
-                    "could not plan the color previews after a build: {error:?}"
-                );
-                continue;
-            }
-        };
-        for request in planned.requests {
-            enqueue_color_after(
-                state,
-                ctx,
-                job.project_id,
-                &request,
-                job.automatic,
-                planned.first,
+            job.automatic,
+        );
+    }
+}
+
+/// Compose the color previews of a target whose channels have new stacks:
+/// those it has, from the newest stacks, or its first with `defaults`.
+pub(super) fn compose_target_colors<S: StackHost>(
+    state: &Arc<S>,
+    ctx: &Arc<dyn StackCatalog>,
+    project_id: ProjectId,
+    target_id: StackTarget,
+    defaults: Option<&color::StackColorProcessing>,
+    automatic: bool,
+) {
+    let planned = match color::requests_after_build(ctx, project_id, target_id, defaults) {
+        Ok(planned) => planned,
+        Err(error) => {
+            tracing::warn!(
+                db = %ctx.catalog().id.as_str(),
+                %project_id,
+                %target_id,
+                "could not plan the color previews after a build: {error:?}"
             );
+            return;
         }
+    };
+    for request in planned.requests {
+        enqueue_color_after(state, ctx, project_id, &request, automatic, planned.first);
     }
 }
 

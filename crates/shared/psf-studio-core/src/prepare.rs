@@ -1092,8 +1092,12 @@ where
     for (name, words) in &prepared.sums {
         report(&format!("  {}: {words}", document.input_label(name)));
     }
-    for placement in &prepared.placements {
+    for (at, placement) in prepared.placements.iter().enumerate() {
         match &placement.registration {
+            None if at > 0 => report(&format!(
+                "  {:?} is on the same canvas as the reference",
+                placement.role
+            )),
             None => report(&format!("  {:?} is the reference", placement.role)),
             Some(registration) => report(&format!(
                 "  {:?} registered: {:.3} px RMS, {:.1} px drift, {} stars",

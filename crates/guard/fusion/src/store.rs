@@ -22,7 +22,7 @@ mod tests;
 
 /// Marks the file as a fusion database: "PGFU".
 const APPLICATION_ID: i32 = 0x5047_4655;
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 /// How long a statement waits for another process, such as a backup.
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -76,6 +76,18 @@ CREATE TABLE fused_source(
 CREATE INDEX fused_source_project ON fused_source(catalog, source_project);
 ";
 
+/// Schema 2: a number for each project and target, for the pages and files
+/// that identify those of a rig's catalog by their rows. A number is not
+/// used again after its project or target is deleted, so that a link or a
+/// saved picture never shows another one's stacks.
+const NUMBERS: &str = "
+CREATE TABLE fused_number(
+    number INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner TEXT NOT NULL UNIQUE);
+INSERT INTO fused_number(owner) SELECT id FROM fused_project ORDER BY rowid;
+INSERT INTO fused_number(owner) SELECT id FROM fused_target ORDER BY rowid;
+";
+
 /// Why the fusion database could not do what was asked.
 #[derive(Debug)]
 pub enum FusionError {
@@ -93,6 +105,8 @@ pub enum FusionError {
     Changed,
     /// The project cannot be saved as described, and why.
     Invalid(String),
+    /// The catalog of the fused stacks could not be made, and why.
+    Catalog(String),
 }
 
 impl std::fmt::Display for FusionError {
@@ -115,6 +129,12 @@ impl std::fmt::Display for FusionError {
                 "This fused project was changed after you opened it. Reload it and try again",
             ),
             Self::Invalid(why) => f.write_str(why),
+            Self::Catalog(why) => {
+                write!(
+                    f,
+                    "The fused projects could not be listed for stacks: {why}"
+                )
+            }
         }
     }
 }
@@ -132,6 +152,18 @@ impl std::error::Error for FusionError {
 impl From<rusqlite::Error> for FusionError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Database(error)
+    }
+}
+
+impl From<psf_guard_core::catalog::StoreFailure> for FusionError {
+    fn from(failure: psf_guard_core::catalog::StoreFailure) -> Self {
+        Self::Catalog(failure.to_string())
+    }
+}
+
+impl psf_guard_core::catalog::StoreError for FusionError {
+    fn is_corruption(&self) -> bool {
+        matches!(self, Self::Database(error) if psf_guard_core::catalog::is_corruption_error(error))
     }
 }
 
@@ -161,14 +193,18 @@ impl FusionStore {
             [],
             |row| row.get(0),
         )?;
-        if application == 0 && version == 0 && empty {
+        let made = application == 0 && version == 0 && empty;
+        if made {
             tx.execute_batch(SCHEMA)?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         } else if application != APPLICATION_ID {
             return Err(FusionError::NotAFusionDatabase(path.to_owned()));
         } else if version > SCHEMA_VERSION {
             return Err(FusionError::Newer { found: version });
+        }
+        if made || version < 2 {
+            tx.execute_batch(NUMBERS)?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         tx.commit()?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
@@ -242,6 +278,7 @@ impl FusionStore {
                     draft.mosaic,
                 ],
             )?;
+            number(tx, &id)?;
             save_members(tx, id, draft, &HashSet::new())?;
             project(tx, id)
         })
@@ -458,6 +495,12 @@ fn validate(draft: &FusedProjectDraft) -> Result<()> {
     Ok(())
 }
 
+/// Gives a new project or target its number.
+fn number(tx: &Transaction<'_>, owner: &dyn rusqlite::ToSql) -> Result<()> {
+    tx.execute("INSERT INTO fused_number(owner) VALUES(?1)", [owner])?;
+    Ok(())
+}
+
 /// Writes a project's members and targets. A target of the draft with an id
 /// in `known` keeps it, and its stacks.
 fn save_members(
@@ -491,7 +534,11 @@ fn save_members(
                     target.name.trim()
                 )));
             }
-            None => FusedTargetId::new(),
+            None => {
+                let target_id = FusedTargetId::new();
+                number(tx, &target_id)?;
+                target_id
+            }
         };
         if !kept.insert(target_id) {
             return Err(FusionError::Invalid(format!(
@@ -531,11 +578,13 @@ fn save_members(
 fn project(conn: &Connection, id: FusedProjectId) -> Result<FusedProject> {
     let mut found = conn
         .query_row(
-            "SELECT name, cover, mosaic, revision FROM fused_project WHERE id = ?1",
+            "SELECT name, cover, mosaic, revision, number FROM fused_project
+             JOIN fused_number ON owner = id WHERE id = ?1",
             [id],
             |row| {
                 Ok(FusedProject {
                     id,
+                    number: row.get(4)?,
                     name: row.get(0)?,
                     cover: json(row, 1)?,
                     mosaic: row.get(2)?,
@@ -562,12 +611,16 @@ fn project(conn: &Connection, id: FusedProjectId) -> Result<FusedProject> {
         })?
         .collect::<rusqlite::Result<_>>()?;
     found.targets = conn
-        .prepare("SELECT id, name, panel FROM fused_target WHERE project = ?1 ORDER BY place")?
+        .prepare(
+            "SELECT id, name, panel, number FROM fused_target
+             JOIN fused_number ON owner = id WHERE project = ?1 ORDER BY place",
+        )?
         .query_map([id], |row| {
             Ok(FusedTarget {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 panel: row.get(2)?,
+                number: row.get(3)?,
                 members: Vec::new(),
             })
         })?

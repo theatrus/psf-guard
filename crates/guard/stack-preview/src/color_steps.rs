@@ -17,8 +17,8 @@ use seiza_stacking::{CancelSignal, LinearImage};
 // with PSF Studio.
 pub use psf_studio_core::color::{
     correct_channel_backgrounds, fit_channel_background, fit_continuum_line, fit_uses_model,
-    place_on_reference, refit_channel_background, register_channels, stretch_for_display, unscreen,
-    BackgroundEvent, DisplayStretch, RegistrationEvent, MAX_REGISTRATION_RMS_PIXELS,
+    on_grid, place_on_reference, refit_channel_background, register_channels, stretch_for_display,
+    unscreen, BackgroundEvent, DisplayStretch, RegistrationEvent, MAX_REGISTRATION_RMS_PIXELS,
 };
 
 /// What a chain of processing tools is doing.

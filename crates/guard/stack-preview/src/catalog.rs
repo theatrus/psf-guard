@@ -145,6 +145,7 @@ macro_rules! forward_stack_catalog {
 
 forward_stack_catalog!(@generic T, Arc<T>, this => (**this));
 forward_stack_catalog!(RouteCatalog, this => (*this.0));
+forward_stack_catalog!(RouteStacks, this => (*this.0));
 
 /// The file of frame `image_id` for plate solving, and its target's
 /// coordinates when the catalog knows them.
@@ -215,6 +216,46 @@ where
         state
             .catalog(&db_id)
             .map(RouteCatalog)
+            .ok_or((StatusCode::NOT_FOUND, format!("unknown database: {db_id}")))
+    }
+}
+
+/// What the `{db_id}` path segment of a route names, for a route that reads
+/// or processes finished stacks: an open catalog, or the server's fused
+/// projects ([`super::host::StackCatalogs::stacks_of`]). A route that reads
+/// or changes frames, grades or plans takes [`RouteCatalog`] instead, so it
+/// answers 404 for fused projects.
+pub struct RouteStacks(pub Arc<dyn StackCatalog>);
+
+impl RouteStacks {
+    /// The catalog, for work that outlives the request.
+    pub fn stack_catalog(&self) -> Arc<dyn StackCatalog> {
+        Arc::clone(&self.0)
+    }
+}
+
+impl std::ops::Deref for RouteStacks {
+    type Target = dyn StackCatalog;
+    fn deref(&self) -> &Self::Target {
+        &*self.0
+    }
+}
+
+impl<S> axum::extract::FromRequestParts<Arc<S>> for RouteStacks
+where
+    S: super::host::StackCatalogs,
+{
+    type Rejection = (axum::http::StatusCode, String);
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &Arc<S>,
+    ) -> Result<Self, Self::Rejection> {
+        use axum::http::StatusCode;
+        let db_id = psf_guard_core::route_database::database_id(parts, state).await?;
+        state
+            .stacks_of(&db_id)
+            .map(RouteStacks)
             .ok_or((StatusCode::NOT_FOUND, format!("unknown database: {db_id}")))
     }
 }

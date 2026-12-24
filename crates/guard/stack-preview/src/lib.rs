@@ -23,6 +23,7 @@ mod janitor;
 pub mod journal;
 mod line_work;
 pub mod live;
+pub mod made_elsewhere;
 pub mod master_cleanup;
 pub use live::LiveStackPreview;
 use psf_stacking::ids::{ImageId, ProjectId, StackTarget, TargetId};
@@ -103,7 +104,7 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::catalog::RouteCatalog;
+use crate::catalog::{RouteCatalog, RouteStacks};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
 use psf_guard_core::exposure_groups::{ExposureGroup, ProjectExposureGroups};
@@ -1925,7 +1926,7 @@ pub(crate) fn interrupt_automatic<S: StackHost>(state: &S) {
 /// tell "stopped" from "too late".
 pub async fn cancel_stack_preview_job<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, project_id, job_id)): Path<(DatabaseId, ProjectId, String)>,
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
@@ -2090,7 +2091,7 @@ pub async fn set_osc_mode<S: StackHost>(
 
 pub async fn get_latest_stack_previews<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<LatestStackPreviews>>, AppError> {
     let path = latest_path(ctx.catalog().stack_root.as_path(), project_id);
@@ -2145,7 +2146,7 @@ pub async fn get_latest_stack_previews<S: StackHost>(
 
 pub async fn get_stack_preview_job<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, project_id, job_id)): Path<(DatabaseId, ProjectId, String)>,
 ) -> Result<Json<ApiResponse<StackPreviewJob>>, AppError> {
     validate_job_id(&job_id)?;
@@ -2167,7 +2168,7 @@ pub async fn get_stack_preview_job<S: StackHost>(
 }
 
 pub async fn get_stack_preview_image(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
@@ -2219,7 +2220,7 @@ pub async fn stack_png_response(path: &FsPath, live: bool) -> Result<Response, A
 /// A group's progressive signal-to-noise curve, including interpretation
 /// corrections for mosaics whose sidecars predate coverage-aware reporting.
 pub async fn get_stack_preview_snr(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
@@ -2255,7 +2256,7 @@ pub async fn get_stack_preview_snr(
 }
 
 pub async fn download_stack_preview_fits(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
@@ -2267,7 +2268,7 @@ pub async fn download_stack_preview_fits(
 /// GET …/stack-previews/{job}/{group}/telescopes/{telescope}/fits: the
 /// stack of one telescope's lights, before it was fused with the others.
 pub async fn download_telescope_stack_fits(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index, telescope)): Path<(DatabaseId, String, usize, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
@@ -2315,7 +2316,7 @@ pub async fn stack_fits_response(path: &FsPath, filename: &str) -> Result<Respon
 /// clipped, as the stacker recorded it, for continuum subtraction in
 /// PSF-Studio. Not found when the stacker kept no map.
 pub async fn download_stack_preview_clipped(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
@@ -2349,7 +2350,7 @@ pub struct StackMapsResponse {
 /// GET …/stack-previews/{job}/{group}/maps: how many frames reached each
 /// part of the stack, and how many samples the stack left out there.
 pub async fn get_stack_preview_maps(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Json<ApiResponse<StackMapsResponse>>, AppError> {
     validate_job_id(&job_id)?;
@@ -2367,7 +2368,7 @@ pub async fn get_stack_preview_maps(
 /// GET …/stack-previews/{job}/{group}/fits/window: a rectangle of the stack
 /// FITS, for the inspector's pointer readout.
 pub async fn read_stack_preview_window(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {
@@ -2384,7 +2385,7 @@ pub async fn read_stack_preview_window(
 /// integrated frame is solved.
 pub async fn get_stack_preview_solution<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Json<ApiResponse<Option<crate::sky::StackSolution>>>, AppError> {
     let context = Arc::clone(&ctx.stack_catalog());
@@ -2404,7 +2405,7 @@ pub async fn get_stack_preview_solution<S: StackHost>(
 
 pub async fn apply_stack_preview_stretch<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<StackProcessingSelectionQuery>,
     Json(request): Json<stretch::StackViewProcessingRequest>,
@@ -2432,7 +2433,7 @@ pub struct StackProcessingSelectionQuery {
 
 pub async fn get_stack_preview_processing<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<StackProcessingSelectionQuery>,
 ) -> Result<Json<ApiResponse<Option<stretch::StackStretchPreview>>>, AppError> {
@@ -2459,7 +2460,7 @@ pub async fn get_stack_preview_processing<S: StackHost>(
 
 pub async fn clear_stack_preview_processing<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<StackProcessingSelectionQuery>,
 ) -> Result<StatusCode, AppError> {
@@ -2994,7 +2995,7 @@ pub fn spawn_janitor<S: StackHost>(state: &Arc<S>) {
             std::time::Duration::from_secs(60 * 60),
         ),
         |state| async move {
-            for ctx in state.all_databases() {
+            for ctx in state.all_stacks() {
                 if state.shutdown().is_stopping() {
                     return;
                 }

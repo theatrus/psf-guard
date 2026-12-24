@@ -544,7 +544,7 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
             continue;
         }
         let manager = state.stack_previews();
-        let Some(ctx) = state.catalog(&reapply.database_id) else {
+        let Some(ctx) = state.stacks_of(&reapply.database_id) else {
             manager.forget_reapply(&channel);
             continue;
         };
@@ -702,7 +702,7 @@ pub(super) fn run_finished<S: StackHost>(state: &Arc<S>, run_id: &str, outcome: 
         if let Some(entry) = manager.reapplies.lock().unwrap().get_mut(&channel) {
             entry.run_id = None;
         }
-        if let Some(ctx) = state.catalog(&reapply.database_id) {
+        if let Some(ctx) = state.stacks_of(&reapply.database_id) {
             let _ = stretch::clear_carry_run(
                 ctx.catalog().stack_root.as_path(),
                 &reapply.source_key,
@@ -715,7 +715,7 @@ pub(super) fn run_finished<S: StackHost>(state: &Arc<S>, run_id: &str, outcome: 
     // turn coming: it settles as stopped below, like one turned off while
     // waiting, so its card stops saying it is reprocessing.
     manager.forget_reapply(&channel);
-    let Some(ctx) = state.catalog(&reapply.database_id) else {
+    let Some(ctx) = state.stacks_of(&reapply.database_id) else {
         return;
     };
     let settled = match &outcome {
@@ -854,7 +854,7 @@ pub fn turned_off<S: StackHost>(state: &Arc<S>) {
         if let Some(run_id) = &reapply.run_id {
             manager.request_cancel(run_id);
         }
-        if let Some(ctx) = state.catalog(&reapply.database_id) {
+        if let Some(ctx) = state.stacks_of(&reapply.database_id) {
             let _ = stretch::end_carry(
                 ctx.catalog().stack_root.as_path(),
                 &reapply.source_key,
@@ -908,7 +908,7 @@ pub(super) fn recover<S: StackHost>(state: &Arc<S>) {
         .map(|reapply| (reapply.source_key.clone(), reapply.revision.clone()))
         .collect::<HashSet<_>>();
     let mut recovered = 0;
-    for ctx in state.all_databases() {
+    for ctx in state.all_stacks() {
         for waiting in stretch::waiting_carries(ctx.catalog().stack_root.as_path()) {
             if known.contains(&(waiting.key.clone(), waiting.revision.clone())) {
                 continue;
