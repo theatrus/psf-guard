@@ -1,8 +1,9 @@
 # Multi-rig views
 
-Status: **Proposed**. Nothing is built. The answers in §7 are proposals the
-user has not confirmed; settle them before phase 1.
-Last updated: 2026-10-15
+Status: **Proposed**, except §4.10, whose first step is approved. None of the
+views are built. The answers in §7 are proposals the user has not confirmed;
+settle them before phase 1.
+Last updated: 2026-12-23
 
 This record plans views across rigs. It extends
 [Multi-database architecture](multi-database.md) and borrows from
@@ -187,13 +188,8 @@ about this frame's pixels.
 First, per-rig stacks side by side (phase 3). Building, calibration and
 caching stay per rig; no new artifacts.
 
-Later, a **stack of stacks**: integrate each rig on its own, with its own
-masters, rejection and weights; then register the integrations onto one grid,
-normalise, weight each by its noise at the output sampling, and average
-without rejection. That is colour composition's shape, one input per rig. One
-`LiveStacker` across rigs would take one set of masters, sigma-clip the
-sharper rig's star cores against the softer rig's, and overweight the
-upsampled rig. A combined same-filter stack stays out of scope (§8).
+Then one stack from several telescopes: see
+[One image from several telescopes](#410-one-image-from-several-telescopes).
 
 ### 4.8 Cross-rig colour composites
 
@@ -219,6 +215,240 @@ fingerprint and artifact revision. Budgets, the janitor
 database. A foreign input that disappears marks the job out of date. A plan
 namespace would give every cache tool a second root and change key whenever a
 project is attached or detached.
+
+### 4.10 One image from several telescopes
+
+Planned on 2026-12-23. A person who shoots a target with two or more
+telescopes gets one stack for each filter, and one color picture, from all
+of them.
+
+#### What works today
+
+| Where | Today |
+|---|---|
+| PSF Studio, from light frames | Stacks each telescope's lights on their own, then fuses the stacks of a filter. |
+| PSF Studio, from stack files | Fuses two or more stacks of one channel. |
+| PSF Studio, from a server target | Opens the stacks of one target in one catalog. It cannot add another rig's stacks. |
+| PSF Guard | Never fuses. Each stack is made from one catalog's frames, and lights of every camera in that catalog go into the same stack. |
+| Mosaics | All lights are stacked together, whatever telescope they are from. |
+
+Seiza has what is needed. `FusionInput::prepare` resamples a solved stack
+onto any grid, and `fuse` weights each stack by how sharp and how clean it
+is. Since 0.73.3 the stacks need not all overlap each other.
+
+#### Two limits to remove first
+
+1. **The fused stack covers one telescope's frame.** `fuse_stacks` uses the
+   frame of the stack with the finest pixels. A wide telescope's sky outside
+   that frame is dropped, and a stack that lies outside it cannot be fused.
+2. **Each filter chooses its own frame.** Ha can end up on one telescope's
+   pixels and OIII on another's. Color then has to register them again, from
+   stars, across different pixel scales.
+
+One **canvas** for each picture removes both: a sky position, an angle, a
+pixel scale and a size that every filter is resampled onto once.
+
+#### Mosaics
+
+A mosaic and several telescopes meet in three ways, and all three use the
+same steps:
+
+| Case | Example |
+|---|---|
+| Every telescope shoots the whole mosaic | Two rigs each shoot all four panels. |
+| The panels are divided between telescopes | Director gives panels 1 and 3 to one rig and panel 2 to another. |
+| One telescope shoots a wide frame, another shoots parts of it | A close-up of the core inside a wide mosaic. |
+
+1. Sort the lights by telescope and camera.
+2. Stack each telescope's lights with the mosaic stacker, which keeps its
+   lens correction. Panels of one telescope that do not touch become
+   separate stacks: panels 1 and 3 above are two stacks.
+3. Fuse all of those stacks on one canvas that covers every panel. Panels
+   that do not touch are linked through the stacks between them, which
+   Seiza can do since 0.73.3.
+
+Three things need work before the result can be trusted:
+
+- **Uneven depth.** `fuse` gives each stack one noise level for its whole
+  area. A mosaic with 40 frames on one panel and 5 on the next would be
+  weighted as if both were equally clean. Seiza needs to accept a weight for
+  each pixel. The coverage map every new stack keeps supplies it. This is a
+  Seiza change.
+- **Uneven sharpness.** `fuse` also measures one star width for each stack.
+  Panels shot on nights with different seeing differ. Measure how much this
+  costs on real mosaics before deciding whether Seiza should handle it.
+- **Memory.** `fuse` needs about 16 bytes for each pixel of each stack, plus
+  40 for each pixel of the canvas. Two mono stacks on a 300-megapixel canvas
+  need about 22 GB. The canvas therefore uses coarser pixels when the finest
+  scale does not fit. Fusing in tiles would remove the limit, but Seiza
+  transforms each stack whole today.
+
+#### Steps
+
+Each step is one pull request unless it says otherwise, and is useful
+without the next. Mosaics are part of every step from step 2 on.
+
+1. **A canvas in the shared stacking crate, and a choice in PSF Studio.**
+   `fuse_stacks` takes a canvas in place of the index of a part. A person
+   chooses between two:
+   - **One telescope's frame**: the frame of the telescope with the finest
+     pixels, which is today's result.
+   - **All the sky covered**: every telescope's field, at the finest pixel
+     scale that fits in memory. The page shows the scale used.
+
+   Every filter of a picture uses the same canvas, and a filter from a
+   single telescope is resampled onto it too. A picture that is already open
+   keeps its frame, so its crop and masks stay in place.
+2. **Mosaics from several telescopes in PSF Studio.** One Seiza pull request
+   for weights by pixel, then the three cases above. **Lights from several
+   telescopes** then also applies to a mosaic, which today is always stacked
+   together.
+3. **Fuse in PSF Guard, inside one catalog.** The code that sorts lights by
+   telescope and camera moves from Studio's stacking workspace to a module
+   both apps use. A target or mosaic with lights from two cameras gets one
+   stack for each camera, and a fused stack made from those.
+4. **Fuse across catalogs.** A **fused project** joins projects of several
+   catalogs, and is kept in a database of its own (see "The fusion database").
+   It has a fused stack for each filter. This covers a mosaic whose panels
+   Director divides between rigs. Each rig's own stack is built in its own
+   catalog, with its own calibration frames, as today. The fused stack reads
+   the finished stacks and never the frames.
+5. **Color from the fused stacks.** A color picture uses the fused stacks,
+   or Ha from one rig and RGB from another. On a shared canvas the channels
+   are already aligned, so this replaces the registration work in phase 4.
+   PSF Studio opens the result from the server like any other target.
+
+#### The fusion database
+
+A project belongs to one catalog, and a catalog may be a Target Scheduler
+database that N.I.N.A. also writes. A picture from several rigs belongs to
+none of them. PSF Guard therefore keeps fused projects in a database of its
+own, `fusion.sqlite`, beside the registry as `director-meta.sqlite` is. It
+works with Director off, and nothing is added to any rig's catalog.
+
+| Table | What it has |
+|---|---|
+| Fused projects | An id that never changes, a name, the sky covered, the canvas, and the Director plan it was made from, if any |
+| Members | A catalog's registry id and a project's GUID |
+| Targets | A name, the panel number for a mosaic, and for each member the target's GUID |
+| Stacks | The target, the filter, the canvas and the finished file |
+| Sources | For each fused stack, every stack it was made from (see "Where the data came from") |
+
+- **It is not a catalog.** It has no frames, grades or calibration files, and
+  it is not listed among the databases, imported into or synced. Frames stay
+  in their rigs' catalogs, and grading one there marks the fused stack out of
+  date.
+- **Files** are kept under `<cache>/fusion/<project id>/`. A catalog can no
+  longer be given the slug `fusion`. The storage budget and the cleanup of old
+  files cover this folder as they cover a catalog's.
+- **The Library** lists a fused project as a project, with its rigs. Its
+  Stacks page shows the fused stacks and, under each, the rigs' own.
+- **A catalog that is removed or cannot be read** leaves the fused project and
+  its finished stacks. The page shows which rig is missing, and the stacks are
+  not fused again until it is back or a person takes it out.
+- **PSF Studio** opens a fused project from the server as it opens a target,
+  and saves pictures to it.
+- **Backups** include the database, as they include Director's plans.
+
+##### Where the data came from
+
+Each fused stack keeps a record of every stack it was made from. The record
+is written when the stack is fused and is never changed afterwards. It has:
+
+- **The rig:** its name and its Director rig id if it has one, with the
+  telescope, camera, focal length and pixel scale from the frames' headers.
+- **The place:** the catalog's registry id and name, the project's and
+  target's GUIDs and names, and the panel.
+- **The stack:** its revision and fingerprint, the filter's name on that rig,
+  the number of frames and their GUIDs, the total exposure, the nights, and
+  the calibration masters.
+- **Its part in the result:** its share, star width, and how much of the
+  canvas it covers.
+
+The record has the names as well as the ids, so it can still be read after a
+catalog is removed or a rig is renamed. The fused file's FITS header lists the
+rig, telescope, camera, frames, exposure and share of each source, so the file
+explains itself outside PSF Guard.
+
+Pages link in both directions:
+
+| From | To |
+|---|---|
+| A fused stack | Each source stack, its project on its rig, and the frames that went into it |
+| A project's Stacks page on one rig | The fused projects that use it, and whether each is up to date |
+| A frame's details | The fused stacks it is part of |
+| A color picture or a Studio picture | The fused stacks it uses, and from those the rigs |
+| A Director plan | Its fused project |
+
+A link whose catalog is missing shows the recorded names and why it cannot be
+opened. Totals such as exposure time are added up by rig, telescope, filter
+and night, for a fused project as for a single one. AstroBin export uses them
+to list every telescope and camera.
+
+This replaces the rule in §4.9 for what fused projects make. That rule
+avoided a second place for files because its key would change whenever a
+project joined or left. A fused project's id does not change.
+
+#### Rules
+
+- **Which projects belong together:** a shared Target Scheduler GUID or a
+  shared Director plan (§4.1). Never a name.
+  PSF Guard suggests a fused project for these. A person can also choose the
+  projects, since the choice is kept in the fused project.
+- **Which targets belong together:** the same Director panel or the same
+  target GUID. Otherwise PSF Guard suggests targets whose stacks overlap on
+  the sky, and a person confirms the match once.
+- **Which stacks can be fused:** stacks of one filter that are plate solved
+  from their pixels. A mono stack and a one-shot color stack are not fused.
+  Comet stacks are not fused.
+- **Where the result is kept:** with the fused project, with every source's
+  catalog, revision and fingerprint in its key. A fused stack of two cameras
+  in one catalog (step 3) stays with that catalog.
+- **When it is rebuilt:** a new stack from any rig marks the fused stack out
+  of date. The automatic refresh then fuses again, once for each batch.
+- **What the coverage map shows:** for a fused stack, how much each telescope
+  counts at each place. Fused stacks have no map today.
+- **Jobs:** one tracked job. It waits for the channel builds it needs, as a
+  color composition does, and checks memory before it starts.
+
+#### Checks before each step merges
+
+Seiza 0.73.3 was tested on simulated fields for stacks that do not overlap,
+so each step is also checked on real stacks from at least two telescopes,
+and from step 2 on a real mosaic with uneven panels:
+
+- stars line up within 0.3 pixels across the frame, edges included;
+- star widths and noise in the fused stack are no worse than in the best
+  single stack, where both cover the sky;
+- no visible step in brightness where one telescope's field or one panel
+  ends;
+- the brightness of a galaxy or nebula is between that of the stacks it was
+  fused from.
+
+Step 1 was checked on H-alpha and OIII stacks from two telescopes with 1.19
+and 1.03 arcsecond pixels, on both canvases. In H-alpha, 90% of the stars were
+within 0.1 pixels of their place in each stack. Star widths and noise matched
+the better stack, and no step showed where the smaller field ended.
+
+The last check first asked for a match within 2% of the reference stack. That
+cannot hold for these stacks. The ratio between the two telescopes was 0.22 for
+stars and 0.15 for the nebula, as it would be with H-alpha filters of different
+widths. No single scale fits both. Seiza's scale, 0.20, is between them, so the
+nebula in the fused stack is a little different from either telescope's.
+
+#### Open questions
+
+1. **Which canvas is the default?** Proposed: **One telescope's
+   frame** for a single field, since the outer sky of the other choice comes
+   from one telescope and is softer and noisier than the middle. **All the
+   sky covered** for a mosaic, which would lose panels otherwise.
+2. **Does a fused stack appear by itself?** Proposed: a person builds it the
+   first time, and the automatic refresh keeps it current after that.
+3. **Two cameras in one catalog:** always fuse, or keep **Stack together**
+   as a choice, as Studio does? Proposed: fuse by default and keep the
+   choice.
+
+A picture of a fused project (§4.10) is kept with that project instead.
 
 ## 5. Phased plan
 
@@ -303,7 +533,9 @@ segment per member, above a read-only `useCalibrationHealth` summary.
 - *Done when* Images, Sequence and Stacks all have an All rigs form, and
   nothing pools frames across rigs.
 
-**Phase 4: Seiza groundwork.** Solve-seeded registration (a starting
+**Phase 4: Seiza groundwork.** Seiza now has the grid and the weights: see
+§4.10, whose shared canvas replaces this phase for stacks that are plate
+solved. The phase as first planned: Solve-seeded registration (a starting
 transform from both images' WCS, refined on stars); reprojection onto a
 caller-chosen TAN grid, SIP-aware for wide fields; sampling-aware weights for
 combining resampled integrations.
@@ -345,8 +577,9 @@ Each lands with its phase, not in this record's PR.
    profiles compare frames within one rig. Across rigs, sort by per-rig
    scores, never raw HFR, star counts or ADU."
 4. **Phase 5, artifacts below the slug.** "An artifact built from several
-   databases lives under its reference input's slug; its cache key includes
-   every input's slug and source fingerprint."
+   databases lives with its fused project, or under its reference input's
+   slug when it has none; its cache key includes every input's slug and
+   source fingerprint."
 
 ## 7. Open questions
 
@@ -358,8 +591,8 @@ Each lands with its phase, not in this record's PR.
    AstroBin export already do. The prerequisite PR makes it so.
 4. **Can one selection span rigs?** Proposed: no. A selection belongs to the
    anchor rig, because every batch action writes one database.
-5. **Is a combined same-filter stack in scope?** Proposed: not now. Per-rig
-   stacks first, then cross-rig colour after the Seiza PR, then reconsider.
+5. **Is a combined same-filter stack in scope?** Yes, decided on 2026-12-23,
+   mosaics included. §4.10 has the steps; PSF Studio comes first.
 6. **Can a target be narrowed across rigs?** Proposed: only by Director panel
    id. Without a panel record, picking a target leaves `rigs=all`.
 7. **Two rigs in one database?** Proposed: keep members as `(db, project)`
@@ -370,10 +603,6 @@ Each lands with its phase, not in this record's PR.
 
 ## 8. Out of scope for now
 
-- Combined same-filter integration across rigs. Reconsider once phase 5
-  proves the registration path; until then, WBPP.
-- Stitching mosaic panels across rigs into one image. Panels stay side by
-  side, as Planning draws them.
 - One selection spanning rigs, with `(db, id)` keys in the URL.
 - Cross-rig sky evidence beyond an advisory label.
 - Folding filter aliases across rigs; the AstroBin filter map could serve.
