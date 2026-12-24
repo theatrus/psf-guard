@@ -1,5 +1,61 @@
 [
   {
+    "version": "0.17.0",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Returning to 0.16 requires a backup",
+        "body": "Version 0.17 upgrades the planning database to save night forecasts. Version 0.16 can only use a copy from before the upgrade. Restoring that copy loses later changes."
+      },
+      {
+        "title": "Update remote workers",
+        "body": "Update workers to match the server so they can stack images. Older workers can still run processing tools."
+      },
+      {
+        "title": "Review collaboration target names",
+        "body": "At the next activation, automatically named mosaic targets will use panel numbers starting at 1. Activate on the rig applies renames without a preview. Custom names and existing files stay unchanged."
+      },
+      {
+        "title": "Color previews take longer to open once",
+        "body": "PSF Guard rebuilds each color preview the first time you open it. Your installed Gaia DR3 catalogs still work."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "Compare the forecast with captures",
+        "body": "Open a night’s details to compare planned and captured frames by target and filter. Check gaps between exposures and see how long Director spent centering, changing filters and dithering."
+      },
+      {
+        "title": "Move a plan directly to its new rank",
+        "body": "In Priority and defaults, click Show this plan, then click its rank to move it. Expand Unsaved changes to review your edits before saving."
+      },
+      {
+        "title": "Exclude calibration frames by reason",
+        "body": "Filter by a reason such as Too dim. Keep out all excludes every match across all pages after you confirm the count."
+      },
+      {
+        "title": "Check coverage and rejection maps",
+        "body": "Open the maps on a stack card or under Stack in Studio to see where fewer frames contributed or more samples were rejected. Rebuild older stacks to get maps."
+      },
+      {
+        "title": "Calibrate narrow fields with Gaia DR4",
+        "body": "Click Check Gaia DR4 on a color preview or in Studio’s Color calibration step to download just the area around your target."
+      },
+      {
+        "title": "Combine data from several telescopes",
+        "body": "With a star catalog installed, Studio can combine stacks of the same filter, giving sharper, cleaner stacks more weight."
+      },
+      {
+        "title": "Adjust stars and dust separately",
+        "body": "In Studio, use Seiza star removal to separate halos, spikes and galaxies. Choose From depth in Masks to isolate foreground dust."
+      },
+      {
+        "title": "Make a video in Studio",
+        "body": "Open Video and choose Plan a tour to fly through the picture, or Steps to show how each edit changed it."
+      }
+    ]
+  },
+  {
     "version": "0.16.4",
     "deprecations": [],
     "upgradeNotes": [

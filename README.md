@@ -23,22 +23,21 @@ Scheduler plans and reviewed grades.
 · **[Repository guides](docs/README.md)**
 · **[Report an issue](https://github.com/theatrus/psf-guard/issues)**
 
-## New in 0.16
+## New in 0.17
 
-**PSF Guard and PSF Studio** can [drizzle dithered exposures](docs/STACKING_PREVIEWS.md#stacking-method)
-onto a finer grid, including mosaic panels. Set your rig's filters and check
-the camera sensor to [calibrate broadband color](docs/STACKING_PREVIEWS.md#color-space)
-for sRGB previews in Guard and Rec. 2020 editing in Studio.
+**PSF Guard** compares each night’s forecast with the frames you captured
+by target and filter. Check where time went between exposures, then use
+[coverage and rejection maps](docs/STACKING_PREVIEWS.md#coverage-and-rejection-maps)
+to see which parts of a stack have fewer samples.
 
-**PSF Studio** lets you [add to a picture](studio/README.md#add-one-thing-to-a-picture-without-starting-again)
-without replacing the whole recipe. Combine LRGB stacks into a cleaner
-luminance, keep stars below white with a Masked stretch, or protect a galaxy
-with a catalog mask. [Proof the export](studio/README.md#proof-an-exports-colors)
-to see which colors will change before you save the file.
+**PSF Studio** can [combine lights from several telescopes](studio/README.md#stack-lights-from-several-telescopes),
+process foreground dust separately and [make a video](studio/README.md#make-a-fly-through-video)
+of a flight through your picture or the steps you took to process it.
 
-> **Before you upgrade**, keep a separate copy of any picture you need to
-> open in an older Studio. Read the [0.16 release notes](docs/releases/v0.16.0.md)
-> for download links, compatibility and changes to export settings.
+> **Before you upgrade**, back up your planning database if you might return
+> to 0.16. It cannot open the upgraded database. Read the
+> [0.17 release notes](docs/releases/v0.17.0.md) for backup steps, worker
+> updates and changes to collaboration target names.
 
 ![PSF Studio with the layers of a narrowband picture and the Adjustment menu](docs/screenshots/studio-015.jpg)
 
