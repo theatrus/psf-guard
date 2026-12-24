@@ -14,3 +14,14 @@
   - PSF Studio can fuse stacks that show different parts of one stack's
     field. Each must overlap the stack whose pixels the fused stack is on,
     but not the others.
+- PSF Studio places every filter of a picture from several telescopes on the
+  same pixels. You can combine H-alpha from one telescope with OIII from
+  another when their pixel scales differ; before, Studio could not line them up
+  when the scales differed by more than 8%.
+- Under **Sky in the picture**, choose **All the sky covered** to keep the sky
+  of every telescope. **One telescope's frame** is the default and covers the
+  frame of the telescope with the finest pixels, as before. Pictures you already
+  made keep their frame. See
+  [Choose the sky in the picture](../../studio/README.md#choose-the-sky-in-the-picture).
+- The FITS header of a fused stack lists the name, camera, frames and share of
+  each stack it was made from.

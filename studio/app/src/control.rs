@@ -242,6 +242,17 @@ fn merge(base: &mut Value, patch: &Value) {
     }
 }
 
+/// The part of the sky a picture from several telescopes covers, when
+/// `params` give one.
+fn cover_of(params: &Value) -> Result<Option<psf_stacking::fuse::Cover>, String> {
+    match &params["cover"] {
+        Value::Null => Ok(None),
+        cover => serde_json::from_value(cover.clone())
+            .map(Some)
+            .map_err(|_| "`cover` is one_frame or all_sky".to_string()),
+    }
+}
+
 fn uuid_param(params: &Value, name: &str) -> Result<uuid::Uuid, String> {
     params[name]
         .as_str()
@@ -1065,6 +1076,13 @@ impl Studio {
                             file.display()
                         )));
                     }
+                }
+                match cover_of(params) {
+                    Ok(Some(cover)) => {
+                        self.set_cover(super::new_picture::Listed::OpenPicture, cover)
+                    }
+                    Ok(None) => {}
+                    Err(why) => return Some(Err(why)),
                 }
                 if params["apply"] == true && !self.apply_picture_files() {
                     return Some(Err(self.run_status().to_string()));
@@ -1942,8 +1960,12 @@ impl Studio {
                         Ok(roles) => roles,
                         Err(error) => return Some(Err(error)),
                     };
+                    let cover = match cover_of(params) {
+                        Ok(cover) => cover.unwrap_or_default(),
+                        Err(why) => return Some(Err(why)),
+                    };
                     match modes {
-                        Ok(modes) if self.open_files_as(files, &modes, &marks, &roles) => {
+                        Ok(modes) if self.open_files_as(files, &modes, &marks, &roles, cover) => {
                             Ok(json!({ "started": true, "running": self.is_running() }))
                         }
                         Ok(_) => Err(self.run_status().to_string()),
@@ -1959,9 +1981,16 @@ impl Studio {
             // oiii or sii), `mode` (rgb, ha_oiii or sii_oiii, for a
             // one-shot-color stack) or `stars` (true or false). Answers
             // with the list and the reasons it cannot be opened yet.
+            // `cover`, one_frame or all_sky, is the part of the sky the
+            // picture covers when a channel has several stacks.
             "stack_files" => {
                 if params["clear"] == true {
                     self.remove_stack_files(None);
+                }
+                match cover_of(params) {
+                    Ok(Some(cover)) => self.set_cover(super::new_picture::Listed::NewPicture, cover),
+                    Ok(None) => {}
+                    Err(why) => return Some(Err(why)),
                 }
                 let paths = |value: &Value| {
                     serde_json::from_value::<Vec<PathBuf>>(value.clone()).unwrap_or_default()
