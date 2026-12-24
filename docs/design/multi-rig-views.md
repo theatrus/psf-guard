@@ -306,29 +306,67 @@ without the next. Mosaics are part of every step from step 2 on.
    telescope and camera moves from Studio's stacking workspace to a module
    both apps use. A target or mosaic with lights from two cameras gets one
    stack for each camera, and a fused stack made from those.
-4. **Fuse across catalogs.** The Stacks page of a project that several rigs
-   share gets an **All rigs** choice (phase 3), with a fused stack for each
-   filter. This covers a mosaic whose panels Director divides between rigs.
-   Each rig's own stack is built in its own catalog, with its own calibration
-   frames, as today. The fused stack reads the finished stacks and never the
-   frames.
+4. **Fuse across catalogs.** A **fused project** joins projects of several
+   catalogs, and is kept in a database of its own (see "The fusion database").
+   It has a fused stack for each filter. This covers a mosaic whose panels
+   Director divides between rigs. Each rig's own stack is built in its own
+   catalog, with its own calibration frames, as today. The fused stack reads
+   the finished stacks and never the frames.
 5. **Color from the fused stacks.** A color picture uses the fused stacks,
    or Ha from one rig and RGB from another. On a shared canvas the channels
    are already aligned, so this replaces the registration work in phase 4.
    PSF Studio opens the result from the server like any other target.
 
+#### The fusion database
+
+A project belongs to one catalog, and a catalog may be a Target Scheduler
+database that N.I.N.A. also writes. A picture from several rigs belongs to
+none of them. PSF Guard therefore keeps fused projects in a database of its
+own, `fusion.sqlite`, beside the registry as `director-meta.sqlite` is. It
+works with Director off, and nothing is added to any rig's catalog.
+
+| Table | What it has |
+|---|---|
+| Fused projects | An id that never changes, a name, the sky covered, the canvas, and the Director plan it was made from, if any |
+| Members | A catalog's registry id and a project's GUID |
+| Targets | A name, the panel number for a mosaic, and for each member the target's GUID |
+| Stacks | The target, the filter, the revision and fingerprint of each source stack, and the finished file |
+
+- **It is not a catalog.** It has no frames, grades or calibration files, and
+  it is not listed among the databases, imported into or synced. Frames stay
+  in their rigs' catalogs, and grading one there marks the fused stack out of
+  date.
+- **Files** are kept under `<cache>/fusion/<project id>/`. A catalog can no
+  longer be given the slug `fusion`. The storage budget and the cleanup of old
+  files cover this folder as they cover a catalog's.
+- **The Library** lists a fused project as a project, with its rigs. Its
+  Stacks page shows the fused stacks and, under each, the rigs' own.
+- **A catalog that is removed or cannot be read** leaves the fused project and
+  its finished stacks. The page shows which rig is missing, and the stacks are
+  not fused again until it is back or a person takes it out.
+- **PSF Studio** opens a fused project from the server as it opens a target,
+  and saves pictures to it.
+- **Backups** include the database, as they include Director's plans.
+
+This replaces the rule in §4.9 for what fused projects make. That rule
+avoided a second place for files because its key would change whenever a
+project joined or left. A fused project's id does not change.
+
 #### Rules
 
 - **Which projects belong together:** a shared Target Scheduler GUID or a
   shared Director plan (§4.1). Never a name.
+  PSF Guard suggests a fused project for these. A person can also choose the
+  projects, since the choice is kept in the fused project.
 - **Which targets belong together:** the same Director panel or the same
   target GUID. Otherwise PSF Guard suggests targets whose stacks overlap on
   the sky, and a person confirms the match once.
 - **Which stacks can be fused:** stacks of one filter that are plate solved
   from their pixels. A mono stack and a one-shot color stack are not fused.
   Comet stacks are not fused.
-- **Where the result is kept:** under the catalog of the reference rig, with
-  every source's catalog, revision and fingerprint in its key (§4.9).
+- **Where the result is kept:** with the fused project, with every source's
+  catalog, revision and fingerprint in its key. A fused stack of two cameras
+  in one catalog (step 3) stays with that catalog.
 - **When it is rebuilt:** a new stack from any rig marks the fused stack out
   of date. The automatic refresh then fuses again, once for each batch.
 - **What the coverage map shows:** for a fused stack, how much each telescope
@@ -360,6 +398,8 @@ and from step 2 on a real mosaic with uneven panels:
 3. **Two cameras in one catalog:** always fuse, or keep **Stack together**
    as a choice, as Studio does? Proposed: fuse by default and keep the
    choice.
+
+A picture of a fused project (§4.10) is kept with that project instead.
 
 ## 5. Phased plan
 
@@ -488,8 +528,9 @@ Each lands with its phase, not in this record's PR.
    profiles compare frames within one rig. Across rigs, sort by per-rig
    scores, never raw HFR, star counts or ADU."
 4. **Phase 5, artifacts below the slug.** "An artifact built from several
-   databases lives under its reference input's slug; its cache key includes
-   every input's slug and source fingerprint."
+   databases lives with its fused project, or under its reference input's
+   slug when it has none; its cache key includes every input's slug and
+   source fingerprint."
 
 ## 7. Open questions
 
