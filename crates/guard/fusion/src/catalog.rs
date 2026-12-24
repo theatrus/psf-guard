@@ -146,8 +146,13 @@ impl FusedCatalog {
     }
 
     /// Takes a deleted project's stacks and color previews off the lists.
-    /// The hourly cleanup removes their files.
+    /// The hourly cleanup removes their files. Call it once the project is out
+    /// of the database, so that no list is written after this.
     pub(crate) fn forget(&self, project: ProjectId) {
+        let _no_list_being_written = self
+            .publishing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         psf_guard_stack_preview::forget_project_stacks(&self.catalog, project);
     }
 }
