@@ -2243,7 +2243,9 @@ pub struct OscOrigin {
 pub struct FusedOrigin {
     /// The channel's stacks, in the order a person listed their files.
     pub parts: Vec<FusedPart>,
-    /// Which of `parts` the fused stack has the pixels of.
+    /// Which of `parts` gives the fused stack its levels. Unless the
+    /// picture covers all the sky its stacks show, the stack is on that
+    /// part's pixels or on those of a stack of another channel.
     pub grid: usize,
 }
 
@@ -2272,15 +2274,15 @@ impl FusedPart {
     }
 }
 
-/// The stack `parts`, a channel's stacks, are fused into: a file in
-/// `folder`, the picture's sources folder, with `grid` the part whose
-/// pixels it has.
+/// The stack `parts`, a channel's stacks, are fused into, or the file one
+/// stack is placed in on the picture's canvas: a file in `folder`, the
+/// picture's sources folder, with `grid` the part that gives its levels.
 ///
-/// The file is named by its identity, which is made of `made_with`, the
-/// parts' identities in their order and `grid`. So a file that is there
-/// already is these stacks fused this way, and is kept; a changed stack
-/// file, another list, another grid or a newer way of fusing give another
-/// file. Nothing is written here.
+/// The file is named by its identity, which is made of `made_with`, how
+/// and on what canvas it is made, and the parts' identities in their order.
+/// So a file that is there already is these stacks fused this way, and is
+/// kept; a changed stack file, another list, another canvas or a newer way
+/// of fusing give another file. Nothing is written here.
 pub fn fused_stack_file(
     parts: &[StackFile],
     grid: usize,
@@ -2292,7 +2294,7 @@ pub fn fused_stack_file(
         bail!("no stacks were given to fuse");
     };
     let mut hasher = Sha256::new();
-    hasher.update(format!("fused|{made_with}|{grid}").as_bytes());
+    hasher.update(format!("fused|{made_with}").as_bytes());
     for part in parts {
         hasher.update(format!("|{}", part.identity).as_bytes());
     }
@@ -2307,7 +2309,10 @@ pub fn fused_stack_file(
         path: folder.join(stack_file_name(&identity, 0)),
         revision: identity.clone(),
         identity,
-        label: format!("Fused: {}", names.join(", ")),
+        label: match names.as_slice() {
+            [one] => (*one).to_string(),
+            several => format!("Fused: {}", several.join(", ")),
+        },
         osc: None,
         stars: false,
         comet: false,
@@ -7145,16 +7150,19 @@ mod tests {
         assert_eq!(fused.label, "Fused: wide_Ha.fits, narrow_Ha.fits");
         assert!(fused.path.starts_with(&sources));
         // The same files fused the same way are the same file; another
-        // order, another way of fusing or another grid are not.
+        // order or another way of fusing are not.
         let again = fused_stack_file(&parts, 1, "v1", &sources).unwrap();
         assert_eq!(again.path, fused.path);
         for other in [
             fused_stack_file(&[narrow.clone(), wide.clone()], 1, "v1", &sources).unwrap(),
             fused_stack_file(&parts, 1, "v2", &sources).unwrap(),
-            fused_stack_file(&parts, 0, "v1", &sources).unwrap(),
         ] {
             assert_ne!(other.path, fused.path);
         }
+
+        // One stack placed on the picture's canvas keeps its own name.
+        let placed = fused_stack_file(&parts[..1], 0, "v1", &sources).unwrap();
+        assert_eq!(placed.label, wide.label);
 
         write_file_sources(&sources, &[fused, oiii.clone()], (4, 3)).unwrap();
         assert_eq!(
