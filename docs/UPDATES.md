@@ -205,18 +205,19 @@ key and its password are stored in the local macOS Keychain under:
 - `PSF Guard Tauri Updater Private Key`
 - `PSF Guard Tauri Updater Password`
 
-The release workflow reads the GitHub Actions secrets
-`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Copy the
-Keychain values into those secrets without printing them:
+The release workflow reads the secrets `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from the `release` environment. Do not add
+them to the repository's own secrets, which any workflow on any branch can
+read. Copy the Keychain values into the environment without printing them:
 
 ```bash
 security find-generic-password -a "$USER" \
   -s "PSF Guard Tauri Updater Private Key" -w |
-  gh secret set TAURI_SIGNING_PRIVATE_KEY
+  gh secret set TAURI_SIGNING_PRIVATE_KEY --env release
 
 security find-generic-password -a "$USER" \
   -s "PSF Guard Tauri Updater Password" -w |
-  gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+  gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release
 ```
 
 Do not place either private value in the repository, a release asset, or the
