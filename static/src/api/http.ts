@@ -33,6 +33,9 @@ const initializeApi = async () => {
       headers: {
         'Content-Type': 'application/json',
       },
+      // The server sets no XSRF cookie. Without this, axios looks for one
+      // before it sends each request, which delays the request.
+      withXSRFToken: false,
     });
 
     // Every reply names the server's frontend build. A page served by that
