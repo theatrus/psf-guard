@@ -109,7 +109,7 @@ PSF Studio comes first.
 | 40 | One canvas for every filter of a picture in PSF Studio: the sharpest telescope's frame, or all the sky covered | Next |
 | 41 | Mosaics from several telescopes in PSF Studio | Needs a Seiza change for weights by pixel |
 | 42 | Fused stacks in PSF Guard, inside one catalog | Not started |
-| 43 | Fused projects across catalogs, kept in a `fusion.sqlite` of their own, with a fused stack for each filter; includes mosaics whose panels Director divides between rigs | Not started |
+| 43 | Fused projects across catalogs, kept in a `fusion.sqlite` of their own, with a fused stack for each filter, a record of the rig, frames and share behind each, and links both ways; includes mosaics whose panels Director divides between rigs | Not started |
 | 44 | Color pictures from fused stacks | Not started |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and

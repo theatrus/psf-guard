@@ -330,7 +330,8 @@ works with Director off, and nothing is added to any rig's catalog.
 | Fused projects | An id that never changes, a name, the sky covered, the canvas, and the Director plan it was made from, if any |
 | Members | A catalog's registry id and a project's GUID |
 | Targets | A name, the panel number for a mosaic, and for each member the target's GUID |
-| Stacks | The target, the filter, the revision and fingerprint of each source stack, and the finished file |
+| Stacks | The target, the filter, the canvas and the finished file |
+| Sources | For each fused stack, every stack it was made from (see "Where the data came from") |
 
 - **It is not a catalog.** It has no frames, grades or calibration files, and
   it is not listed among the databases, imported into or synced. Frames stay
@@ -347,6 +348,41 @@ works with Director off, and nothing is added to any rig's catalog.
 - **PSF Studio** opens a fused project from the server as it opens a target,
   and saves pictures to it.
 - **Backups** include the database, as they include Director's plans.
+
+##### Where the data came from
+
+Each fused stack keeps a record of every stack it was made from. The record
+is written when the stack is fused and is never changed afterwards. It has:
+
+- **The rig:** its name and its Director rig id if it has one, with the
+  telescope, camera, focal length and pixel scale from the frames' headers.
+- **The place:** the catalog's registry id and name, the project's and
+  target's GUIDs and names, and the panel.
+- **The stack:** its revision and fingerprint, the filter's name on that rig,
+  the number of frames and their GUIDs, the total exposure, the nights, and
+  the calibration masters.
+- **Its part in the result:** its share, star width, and how much of the
+  canvas it covers.
+
+The record has the names as well as the ids, so it can still be read after a
+catalog is removed or a rig is renamed. The fused file's FITS header lists the
+rig, telescope, camera, frames, exposure and share of each source, so the file
+explains itself outside PSF Guard.
+
+Pages link in both directions:
+
+| From | To |
+|---|---|
+| A fused stack | Each source stack, its project on its rig, and the frames that went into it |
+| A project's Stacks page on one rig | The fused projects that use it, and whether each is up to date |
+| A frame's details | The fused stacks it is part of |
+| A color picture or a Studio picture | The fused stacks it uses, and from those the rigs |
+| A Director plan | Its fused project |
+
+A link whose catalog is missing shows the recorded names and why it cannot be
+opened. Totals such as exposure time are added up by rig, telescope, filter
+and night, for a fused project as for a single one. AstroBin export uses them
+to list every telescope and camera.
 
 This replaces the rule in §4.9 for what fused projects make. That rule
 avoided a second place for files because its key would change whenever a
