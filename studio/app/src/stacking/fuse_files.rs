@@ -232,11 +232,12 @@ fn lay_out(
 /// left as it is, unless the picture has a canvas or the stacks may be
 /// from several telescopes and `cover` is given.
 ///
-/// `cover` is the part of the sky the picture covers, `None` for the
-/// picture's own, and for a picture stacked from light frames, whose stacks
-/// were placed when they were built. The canvas is laid out once: a picture that is prepared
-/// again keeps it, unless `cover` differs from it. `earlier` is for a
-/// picture prepared before it had one ([`picture_grid_files`]).
+/// `cover` is the part of the sky the picture covers. `None` keeps the
+/// picture's own, and is for a picture stacked from light frames, whose
+/// stacks were placed when they were built. The canvas is laid out once: a
+/// picture that is prepared again keeps it, unless `cover` differs from it.
+/// `earlier` is for a picture prepared before it had one
+/// ([`picture_grid_files`]).
 ///
 /// [`picture_grid_files`]: psf_studio_core::prepare::picture_grid_files
 pub(super) fn fuse_channels(

@@ -332,9 +332,10 @@ picture stays on the pixels it had, so its crop and its masks stay in place.
 A channel whose stars are in a file of their own, or that has a comet stack,
 keeps its stack as it is unless it has several stacks to fuse.
 
-**Stack files** in Picture setup lists every file. Under the list it shows
-each file's share of the fused stack and the pixels the stack is on. It also notes a stack whose stars are too small for its pixels, and
-one whose stars do not line up with the others'.
+**Stack files** in Picture setup lists every file. Under the list it shows each
+file's share of the fused stack and the pixels the stack is on. It also notes a
+stack whose stars are too small for its pixels, and one whose stars do not line
+up with the others'.
 
 Studio keeps the fused stack with the picture and fuses again only when one
 of the files changes.
@@ -756,35 +757,27 @@ picture you already stacked stays on the pixels it was on, so its crop
 and its masks stay in place. The fused stack is no sharper than its
 sharpest stack: fusing does not deconvolve.
 
-The run's page shows which telescope's lights are being stacked. Picture
-setup shows, under the filter's row, each telescope's share of the fused
-stack and the pixels the stack is on. The fused file's FITS header lists
-each telescope's name, camera, frames and share. Picture setup also notes a
-telescope whose stars are too small for its pixels, and one whose stars do
-not line up with the others'.
+The run's page shows which telescope's lights are being stacked. Picture setup
+shows, under the filter's row, each telescope's share of the fused stack and
+the pixels the stack is on. The fused file's FITS header lists each telescope's
+name, camera, frames and share. Picture setup also notes a telescope whose
+stars are too small for its pixels, and one whose stars do not line up with the
+others'.
 
-A filter is not stacked when one of its stacks cannot be plate solved, has
-too few stars to measure, or shows no sky the picture covers. The run's page
-shows the reason. A filter with lights from only one telescope is still
-stacked when it cannot be plate solved, and Studio registers it on its stars
-instead. To stack every telescope's lights as
-one stack, choose **Stack together** under **Lights from several
-telescopes**. Lights whose frames are another size than the reference
-frame's are then left out.
+A filter is not stacked when one of its stacks cannot be plate solved, has too
+few stars to measure, or shows no sky the picture covers. The run's page shows
+the reason. A filter with lights from only one telescope is still stacked when
+it cannot be plate solved, and Studio registers it on its stars instead. To
+stack every telescope's lights as one stack, choose **Stack together** under
+**Lights from several telescopes**. Lights whose frames are another size than
+the reference frame's are then left out.
 
 A mosaic's lights are always stacked together.
 
 #### Choose the sky in the picture
 
-**Sky in the picture** applies to pictures from several telescopes and to
-stack files when a channel has more than one stack:
-
-Studio also places stack files on the same pixels, and shows the choice, when
-they are from different telescopes or cameras, such as one H-alpha file from one
-telescope and one OIII file from another. It compares the pixel scales in the
-files' headers or, when a header has none, the cameras or the frame sizes. This
-needs the star catalog. Stacks that turn out to have the same pixel scale stay
-as they are.
+**Sky in the picture** chooses how much of the sky a picture from several
+telescopes covers:
 
 - **One telescope's frame** covers the frame of the telescope with the finest
   pixels. Sky that only the others show is left out. This is the default.
@@ -803,6 +796,13 @@ The picture keeps its frame when you add lights or files later. When part of a
 new telescope's sky is outside **All the sky covered**, Studio notes it. To lay
 the picture out again, switch to **One telescope's frame**, update the picture,
 and switch back.
+
+Studio shows the choice for stack files when a channel has more than one
+stack, or when the files are from different telescopes or cameras, such as an
+H-alpha file from one telescope and an OIII file from another. To tell them
+apart, Studio compares the pixel scales in the files' headers or, when a header
+has none, the cameras or the frame sizes. Lining up stacks with different pixel
+scales needs the star catalog.
 
 For a picture made from light frames, change the choice under **Stacking** in
 Picture setup and click **Update stacks**. For a picture made from stack files,
