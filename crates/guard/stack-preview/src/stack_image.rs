@@ -46,7 +46,7 @@ fn mono<S: StackHost>(
     Ok(StackImage {
         path: fits_path(context.catalog().stack_root.as_path(), job_id, group_index),
         key: format!("mono-{job_id}-{group_index}"),
-        carried: crate::sky::mono_stack_solution(context, &group),
+        carried: crate::sky::mono_stack_solution(context, job_id, &group),
         reference_image_id: group.reference_image_id,
     })
 }

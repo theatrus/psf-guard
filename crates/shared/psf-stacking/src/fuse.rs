@@ -423,6 +423,7 @@ pub fn fuse_stacks(
     for (at, (part, source)) in fused_parts.iter().zip(&sources).enumerate().take(99) {
         cards.extend(source.cards(at + 1, part, &parts[at].lights));
     }
+    cards.extend(pointing_cards(&on, width, height));
     // The canvas's own solution, in place of the one a stack's header has
     // for its own pixels.
     cards.extend(on.fits_header_cards().into_iter().map(|(key, value)| {
@@ -453,6 +454,29 @@ pub fn fuse_stacks(
         parts: fused_parts,
         notes,
     }))
+}
+
+/// Where the canvas is and its scale, in the cards every plate solver
+/// starts from.
+fn pointing_cards(
+    canvas: &seiza::Wcs,
+    width: usize,
+    height: usize,
+) -> [seiza_fits::WriteHeaderCard; 3] {
+    let (ra, dec) = canvas.pixel_to_world((width as f64 - 1.0) / 2.0, (height as f64 - 1.0) / 2.0);
+    [
+        ("RA", ra, "[deg] center of the canvas"),
+        ("DEC", dec, "[deg] center of the canvas"),
+        (
+            "PIXSCALE",
+            canvas.scale_arcsec_per_px(),
+            "[arcsec/px] scale of the canvas",
+        ),
+    ]
+    .map(|(key, value, comment)| {
+        seiza_fits::WriteHeaderCard::new(key, seiza_fits::HeaderValue::Float(value))
+            .with_comment(comment)
+    })
 }
 
 /// The maps kept beside the stack at `path`, when it has them and they are
@@ -958,6 +982,14 @@ mod tests {
             psf_studio_core::shared_canvas::canvas_of(&read.headers).map(str::len),
             Some(32)
         );
+        // Its solution is the canvas's, whose center a plate solver starts
+        // from.
+        let canvas = psf_studio_core::shared_canvas::canvas_solution(&output).unwrap();
+        let (ra, dec) = canvas.pixel_to_world(159.5, 159.5);
+        assert!((card("RA").unwrap() - ra).abs() < 1e-6);
+        assert!((card("DEC").unwrap() - dec).abs() < 1e-6);
+        assert!((card("PIXSCALE").unwrap() - canvas.scale_arcsec_per_px()).abs() < 1e-6);
+        assert!(psf_studio_core::shared_canvas::canvas_solution(&parts[0].path).is_none());
         assert_eq!(card("FUSN2"), Some(10.0));
         // What only the caller knows about the lights is there too.
         assert_eq!(text("FUSTEL2").as_deref(), Some("80 mm - f/6"));

@@ -95,6 +95,39 @@ describe('a color card with no preview yet', () => {
   });
 });
 
+describe('the Masters button', () => {
+  it('is on the card of lights\' stacks, and not of stacks made from other stacks', async () => {
+    const completed: StackColorJob = {
+      ...queued, state: 'completed', artifact_revision: 'rev', preview_url: '/preview.png', fits_url: '/color.fits',
+    };
+    server.use(
+      http.get('/api/stack-activity', () => ok({ active: [] })),
+      http.get('/api/processing-setups', () => ok({ schema_version: 1, setups: [], default_color: null })),
+      http.get('/api/db/test/projects/1/stack-previews/color', () => ok({
+        targets: [{
+          target_id: 42, target_name: 'M31', available_roles: roles.map((role) => ({ role, filter_name: role })),
+          source_candidates: sources, ambiguous_roles: [], unmapped_filters: [],
+          rgb_available: true, lrgb_available: false, narrowband_palettes: [],
+        }],
+        jobs: [completed],
+      })),
+    );
+    const panel = (onOpenImage?: (imageId: number) => void) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+      return render(<QueryClientProvider client={client}>
+        <StackColorPreviewPanel dbId="test" projectId={1} sourceRevision="initial"
+          channelBuildRunning={false} outdatedSourceKeys={new Set()} canCompute onOpenImage={onOpenImage} />
+      </QueryClientProvider>);
+    };
+    const masters = 'Inspect calibration masters for RGB';
+    const { unmount } = panel(() => undefined);
+    expect(await screen.findByRole('button', { name: masters })).toBeInTheDocument();
+    unmount();
+    panel();
+    expect(await screen.findByRole('button', { name: 'Rebuild RGB color preview' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: masters })).not.toBeInTheDocument();
+  });
+});
 
 describe('the PSF Studio link', () => {
   it('carries a one-time ticket on a server that needs sign-in', async () => {

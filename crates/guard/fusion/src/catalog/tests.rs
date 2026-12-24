@@ -65,6 +65,14 @@ fn fused_stacks_are_listed_as_a_catalog_lists_its_own() {
     assert_eq!(seen, [(target, name, "H-alpha"), (target, name, "OIII")]);
     assert!(listed.iter().all(|stack| stack.path.is_file()));
 
+    // No frame has a fused stack's grid: its place on the sky is its
+    // canvas's.
+    let drawn = psf_guard_stack_preview::sky::stacks_for(&*projects.catalog);
+    let canvas = psf_studio_core::shared_canvas::canvas_solution(&listed[0].path).unwrap();
+    let place = drawn[&target][0].wcs.as_ref().unwrap();
+    assert!((place.crval1 - canvas.crval.0).abs() < 1e-9);
+    assert!((place.crpix2 - canvas.crpix.1).abs() < 1e-9);
+
     projects.delete(project.id).unwrap();
     assert!(finished_stacks(&*projects.catalog, project.number)
         .unwrap()

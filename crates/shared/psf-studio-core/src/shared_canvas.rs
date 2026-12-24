@@ -6,6 +6,7 @@
 //! canvas have the same sky at every pixel, so they need no registration.
 
 use seiza_fits::HeaderValue;
+use std::path::Path;
 
 /// The FITS keyword with the id of the canvas a stack is on. Canvases that
 /// differ in any pixel's place have different ids.
@@ -32,6 +33,14 @@ pub fn on_one_canvas(
     right: (&[(String, HeaderValue)], (usize, usize)),
 ) -> bool {
     left.1 == right.1 && canvas_of(left.0).is_some_and(|canvas| canvas_of(right.0) == Some(canvas))
+}
+
+/// The plate solution of the canvas the stack at `path` is on. `None` for a
+/// stack that was not placed on one: the solution in its header may be a
+/// frame's, for that frame's pixels.
+pub fn canvas_solution(path: &Path) -> Option<seiza::Wcs> {
+    canvas_of(&seiza_image_io::read_header(path).ok()?.cards)?;
+    seiza_image_io::read_solve_prior(path).ok()?.wcs
 }
 
 #[cfg(test)]

@@ -2396,7 +2396,7 @@ pub async fn get_stack_preview_solution<S: StackHost>(
             .into_iter()
             .find(|group| group.index == group_index && group.state == StackGroupState::Ready)
             .ok_or(AppError::NotFound)?;
-        Ok::<_, AppError>(crate::sky::mono_stack_solution(&context, &group))
+        Ok::<_, AppError>(crate::sky::mono_stack_solution(&context, &job_id, &group))
     })
     .await
     .map_err(|_| AppError::InternalError("The stack's plate solution lookup stopped".into()))??;
