@@ -47,6 +47,7 @@ named `other.auth.json` and so on.
 | `collaboration-credentials.json` | Collaboration service tokens |
 | `desktop.json` | The desktop app's server port |
 | `director-meta.sqlite` | Planning's store: rigs, sites, plans and pairings |
+| `fusion.sqlite` | Fused projects: their rigs, targets and what each fused stack was made from |
 | The server's TOML file | When the server started with `--config` |
 | `remote-sync-audit.jsonl` | The record of remote sync actions, in the cache folder |
 | `remote-sync-latest.json` | Each database's latest Sync actions, for the Live page, in the cache folder |

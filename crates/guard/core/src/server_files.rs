@@ -62,7 +62,12 @@ mod tests {
             collaboration_credentials_path(real),
             Path::new("/settings/collaboration-credentials.json")
         );
+        assert_eq!(fusion_path(real), Path::new("/settings/fusion.sqlite"));
         let test = Path::new("/tmp/psf-guard-test.json");
+        assert_eq!(
+            fusion_path(test),
+            Path::new("/tmp/psf-guard-test.fusion.sqlite")
+        );
         assert_eq!(
             director_meta_path(test),
             Path::new("/tmp/psf-guard-test.director-meta.sqlite")

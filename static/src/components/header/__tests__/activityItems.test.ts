@@ -58,6 +58,9 @@ describe('header items from the jobs route', () => {
       .toBe('/calibration?db=astro&calKind=flat&calRig=c925');
     expect(jobItem(row({ key: 'l', link: { view: 'stacks', db: 'db-a', project: 3 } })).href)
       .toBe('/stacks?db=db-a&project=3');
+    expect(linkPath({ view: 'fused', params: [['id', 'f-1']] })).toBe('/fused?id=f-1');
+    expect(jobItem(row({ key: 'f', control: { kind: 'fusion', project_id: 'f-1' } })).control)
+      .toEqual({ kind: 'fusion', projectId: 'f-1' });
   });
 
   it('adds when a processing run started, in local time, to its detail', () => {

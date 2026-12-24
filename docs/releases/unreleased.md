@@ -39,8 +39,16 @@
   stack for all of the lights, choose **Stack together** under **Settings ›
   Processing › Stacking › Several telescopes**. See
   [Lights from several telescopes](../STACKING_PREVIEWS.md#lights-from-several-telescopes).
-- The FITS header of a fused stack lists the name, camera, frames and share of
-  each stack it was made from.
+- A **fused project** combines projects of several rigs, each in its own
+  database, into one stack for each filter, mosaics included. Open a project's
+  Stacks page and click **Fuse with other rigs**; PSF Guard suggests the
+  projects that show the same sky and matches their targets for you to check.
+  The rigs' databases do not change. Each fused stack shows the share, frames,
+  exposure and nights of every rig, with links to that rig's stacks and
+  lights, and each rig's project and frames link back. See
+  [Fuse projects of several rigs](../STACKING_PREVIEWS.md#fuse-projects-of-several-rigs).
+- The FITS header of a fused stack lists the name, telescope, camera, frames,
+  exposure and share of each stack it was made from, as far as they are known.
 - When you apply processing to a stack just as PSF Guard starts to repeat the
   old settings on it, PSF Guard now always stops its own run. Sometimes that
   run stayed in the line and used the tools for a result nobody would see.
